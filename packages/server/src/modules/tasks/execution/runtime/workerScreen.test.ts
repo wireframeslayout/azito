@@ -10,6 +10,49 @@ it('records indistinguishable Claude suggestion and same-text draft at the start
   expect(readInputBox('claude', suggestion)).toEqual({ state: 'filled', text: 'give another tip' });
 });
 
+describe('Claude retry notice', () => {
+  const NOTICE = 'Send a message to try again';
+  const real = fixture('claude-2.1.358-linux-api-error.ansi');
+  const rule = '─'.repeat(80);
+  const status = '  user@host | …/project | …\n  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 2 agents';
+  const plain = (above: string, input = `❯ ${NOTICE}`): string => `${above}\n${rule}\n${input}\n${rule}\n${status}\n`;
+  const error = '∷ API Error: Connection refused — a firewall or proxy may be blocking it\n  (ECONNREFUSED)';
+  const hint = '                                        new task? /clear to save 108.8k tokens';
+  const ambiguous = { state: 'ambiguous', text: NOTICE };
+
+  it('reads the dim notice of the captured screen as an empty input', () => {
+    expect(readInputBox('claude', real)).toEqual({ state: 'empty' });
+  });
+  it('reads the same words typed by a person as a draft, also right after the failure', () => {
+    expect(readInputBox('claude', fixture('claude-2.1.358-linux-api-error-typed.ansi'))).toEqual({ state: 'filled', text: NOTICE });
+  });
+  it('allows the cursor on the first cell of the notice only', () => {
+    const notice = `\x1b[2m${NOTICE}\x1b[0m`;
+    expect(readInputBox('claude', real.replace(notice, `\x1b[7mS\x1b[0;2m${NOTICE.slice(1)}\x1b[0m`))).toEqual({ state: 'empty' });
+    expect(readInputBox('claude', real.replace(notice, `\x1b[7mS\x1b[0m${NOTICE.slice(1)}`))).toEqual({ state: 'filled', text: NOTICE });
+  });
+  it('reads a capture without attributes as empty right after a failed request', () => {
+    expect(readInputBox('claude', plain(`${error}\n${hint}\n\n                    ◐ medium · /effort`))).toEqual({ state: 'empty' });
+  });
+  it('cannot tell without attributes when the conversation does not end in a failed request', () => {
+    expect(readInputBox('claude', plain(''))).toEqual(ambiguous);
+    expect(readInputBox('claude', plain(`${error}\n\n● Done.`))).toEqual(ambiguous);
+    expect(readInputBox('claude', plain('❯ API Error: what does it mean?'))).toEqual(ambiguous);
+    expect(readInputBox('claude', plain('● The log says\n  API Error: Connection refused'))).toEqual(ambiguous);
+  });
+  it('reads the notice in the 2.0.x frame', () => {
+    const frame = (input: string): string => `${error}\n╭${'─'.repeat(40)}╮\n│ > ${input} │\n╰${'─'.repeat(40)}╯\n  bypass permissions on`;
+    expect(readInputBox('claude', frame(NOTICE))).toEqual({ state: 'empty' });
+    expect(readInputBox('claude', frame(`\x1b[2m${NOTICE}\x1b[0m`))).toEqual({ state: 'empty' });
+    expect(readInputBox('claude', frame(`\x1b[39m${NOTICE}`))).toEqual({ state: 'filled', text: NOTICE });
+  });
+  it('leaves other words and a longer input as they were', () => {
+    expect(readInputBox('claude', plain(error, `❯ ${NOTICE} later`))).toEqual({ state: 'filled', text: `${NOTICE} later` });
+    expect(readInputBox('claude', plain(error, `❯ ${NOTICE}\n  `))).toEqual({ state: 'filled', text: NOTICE });
+    expect(readInputBox('claude', plain(error, '❯ Try "hello"'))).toEqual({ state: 'ambiguous', text: 'Try "hello"' });
+  });
+});
+
 describe('tuiAgentKindOfWorkerType', () => {
   it('reads the agent from the worker type', () => {
     expect(tuiAgentKindOfWorkerType('claude')).toBe('claude');

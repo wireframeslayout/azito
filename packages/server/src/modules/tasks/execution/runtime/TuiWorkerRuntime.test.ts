@@ -287,6 +287,16 @@ describe('TuiWorkerRuntime.sendPrompt — the worker has to be at an empty input
     expect(h.promptFiles.stage).not.toHaveBeenCalled();
     expect(h.workerInput.typePrompt).not.toHaveBeenCalled();
   });
+  it('sends over the captured retry notice', async () => {
+    const h = sendHarness('claude', { idle: fixture('claude-2.1.358-linux-api-error.ansi') });
+    expect(await h.send()).toBeNull();
+    expect(h.workerInput.typePrompt).toHaveBeenCalledTimes(1);
+  });
+  it('refuses the words of the retry notice typed by a person', async () => {
+    const h = sendHarness('claude', { idle: fixture('claude-2.1.358-linux-api-error-typed.ansi') });
+    expect(await h.send()).toMatchObject({ name: 'TuiNotReadyError', reason: 'input_not_empty' });
+    expect(h.workerInput.typePrompt).not.toHaveBeenCalled();
+  });
   it('currently times out on the captured Claude suggestion', async () => {
     const h = sendHarness('claude', { idle: fixture('claude-2.1.319-tmux-ghost.ansi') });
     expect(await h.send()).toMatchObject({ name: 'TuiNotReadyError', reason: 'input_not_empty' });
