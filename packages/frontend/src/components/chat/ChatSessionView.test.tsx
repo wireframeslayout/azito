@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import ChatSessionView from './ChatSessionView';
 
@@ -54,6 +55,23 @@ it('keeps the text and says it beside it when only what follows cannot be read',
   seen.feed = { loading: false, error: null, notFound: false };
   render(<ChatSessionView sessionId={1} onTitle={() => {}} />);
   expect(screen.getByRole('status').textContent).toContain('transcriptFailure.agent_unreachable');
+});
+
+it('offers to look again for a record that is missing', () => {
+  const retry = vi.fn();
+  seen.failure = 'conversation_missing';
+  seen.feed = { loading: false, error: null, notFound: true, retry };
+  render(<ChatSessionView sessionId={1} onTitle={() => {}} />);
+  render(<>{seen.log.notFoundAction as ReactNode}</>);
+  fireEvent.click(screen.getByRole('button', { name: 'retry' }));
+  expect(retry).toHaveBeenCalled();
+});
+
+it('says beside the text that the record is no longer found', () => {
+  seen.failure = 'conversation_missing';
+  seen.feed = { loading: false, error: null, notFound: false };
+  render(<ChatSessionView sessionId={1} onTitle={() => {}} />);
+  expect(screen.getByRole('status').textContent).toContain('transcriptFailure.conversation_missing');
 });
 
 it('says the record is missing on a screen of its own', () => {

@@ -164,6 +164,28 @@ describe.skipIf(process.platform === 'win32')('GET /api/sessions/:id/transcript'
     }
   });
 
+  it('says so when a file that was read is gone, however it came to be written', async () => {
+    const session = conversation();
+    // Written by a CLI, or by a turn that was cut off: nothing marked it.
+    const file = write(hubDir(), session.harnessSessionId, 'seen');
+    expect((await read(session.id)).status).toBe(200);
+    fs.rmSync(file);
+    expect((await read(session.id)).body.code).toBe('conversation_missing');
+  });
+
+  it('reads a conversation left a second time from the folder it was in that time', async () => {
+    const session = conversation();
+    const first = session.harnessSessionId;
+    const second = randomUUID();
+    sessions.changeConversation(session.id, first, second);
+    sessions.changeConversation(session.id, second, first, otherDir());
+    sessions.changeConversation(session.id, first, randomUUID(), null);
+    write(hubDir(), first, 'where it was at first');
+    write(otherDir(), first, 'where it was last');
+    expect(texts((await read(session.id, `?conversation=${first}`)).body)).toEqual(['where it was last']);
+    expect(sessions.conversations(session.id).map((c) => c.harnessSessionId).sort()).toEqual([first, second].sort());
+  });
+
   it('answers from the shorter file\'s end when the asked place is past it', async () => {
     const session = conversation();
     const file = write(hubDir(), session.harnessSessionId, 'short');

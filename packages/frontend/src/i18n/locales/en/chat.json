@@ -104,6 +104,7 @@
     "conversation_conflict": "Stopped: this conversation collided with another one. Start a new chat."
   },
   "transcriptFailure": {
+    "conversation_missing": "The conversation's record is no longer found. What follows appears once it is back.",
     "agent_unreachable": "Cannot reach {{server}}, so the conversation cannot be read. It appears by itself once the server is back.",
     "agent_outdated": "The AZITO agent on {{server}} is too old to read the conversation. It appears by itself once the agent is updated.",
     "agent_bad_response": "The answer of the AZITO agent on {{server}} could not be read. Update the agent.",

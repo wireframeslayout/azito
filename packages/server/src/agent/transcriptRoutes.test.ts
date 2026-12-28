@@ -51,7 +51,7 @@ describe('agent transcript routes', () => {
 
   describe('a conversation in a named configuration folder', () => {
     const other = () => path.join(root, 'other-claude');
-    const url = (leaf: 'entries-in' | 'exists-in', configDir = other(), id = SID, extra = '') => (
+    const url = (leaf: 'entries-in' | 'exists-in' | 'meta-in', configDir = other(), id = SID, extra = '') => (
       `/api/transcripts/claude/sessions/${id}/${leaf}?configDir=${encodeURIComponent(configDir)}${extra}`
     );
     const get = (target: string, headers: Record<string, string> = AUTH) => app.inject({ method: 'GET', url: target, headers });
@@ -91,6 +91,44 @@ describe('agent transcript routes', () => {
           expect([response.statusCode, response.json()]).toEqual([403, { error: 'transcript_unreadable' }]);
         } finally { fs.chmodSync(target, before); }
       }
+    });
+
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('is not kept from being read by another project folder that may not be read', async () => {
+      write('readable');
+      // Listed before and after the conversation's own.
+      for (const name of ['a-closed', 'z-closed']) fs.mkdirSync(path.join(other(), 'projects', name), { mode: 0o000 });
+      try {
+        expect((await get(url('exists-in'))).statusCode).toBe(200);
+        expect((await get(url('entries-in'))).json().entries).toHaveLength(1);
+        expect((await get(url('meta-in'))).json()).toMatchObject({ cwd: '/work/proj' });
+        // Nowhere else to be found: whether it is in the closed one cannot be told.
+        const unknown = await get(url('entries-in', other(), '22222222-2222-2222-2222-222222222222'));
+        expect([unknown.statusCode, unknown.json()]).toEqual([403, { error: 'transcript_unreadable' }]);
+      } finally {
+        for (const name of ['a-closed', 'z-closed']) fs.chmodSync(path.join(other(), 'projects', name), 0o700);
+      }
+    });
+
+    it.skipIf(process.platform === 'win32')('reads a conversation whose project folder is a link, as it says it is there', async () => {
+      const kept = path.join(root, 'kept');
+      fs.mkdirSync(kept);
+      fs.writeFileSync(path.join(kept, `${SID}.jsonl`), userLine('k1', 'behind a link'));
+      fs.mkdirSync(path.join(other(), 'projects'), { recursive: true });
+      fs.symlinkSync(kept, path.join(other(), 'projects', 'linked'));
+      expect((await get(url('exists-in'))).statusCode).toBe(200);
+      expect((await get(url('entries-in'))).json().entries[0].blocks).toEqual([{ kind: 'text', text: 'behind a link' }]);
+    });
+
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('lists the folder, and does not call one that may not be read empty', async () => {
+      const list = (configDir = other()) => get(`/api/transcripts/claude/sessions-in?configDir=${encodeURIComponent(configDir)}&limit=10`);
+      expect((await list()).json()).toEqual({ sessions: [] });
+      write('listed');
+      expect((await list()).json().sessions).toMatchObject([{ sessionId: SID, cwd: '/work/proj' }]);
+      fs.chmodSync(path.join(other(), 'projects'), 0o000);
+      try {
+        expect((await list()).statusCode).toBe(403);
+      } finally { fs.chmodSync(path.join(other(), 'projects'), 0o700); }
+      expect((await list('relative')).statusCode).toBe(400);
     });
 
     it('refuses a folder that is not an absolute path, an id that is not one, and a caller without the token', async () => {

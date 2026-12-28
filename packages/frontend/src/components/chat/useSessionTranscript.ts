@@ -7,6 +7,15 @@ const noop = () => {};
 
 /** Why the server's files cannot be read for now: it passes once the server is back or its agent updated. */
 const HOST_FAILURES: ReadonlySet<string> = new Set(['agent_unreachable', 'agent_outdated', 'agent_bad_response']);
+const RETRY_FIRST_MS = 2000;
+const RETRY_MAX_MS = 15_000;
+
+/** A record that is not found may come back (a folder moved and put back): looked for, seldom. */
+function retryAfter({ error, code }: { error: string; code?: string }, failures: number): number | null {
+  const reason = code ?? error;
+  if (reason === 'conversation_missing') return RETRY_MAX_MS;
+  return HOST_FAILURES.has(reason) ? Math.min(RETRY_FIRST_MS * 2 ** (failures - 1), RETRY_MAX_MS) : null;
+}
 
 /** The entries of a headless conversation, read through the hub from the harness's transcript on the conversation's server. */
 export function useSessionTranscript(sessionId: number, harnessSessionId: string) {
@@ -29,7 +38,7 @@ export function useSessionTranscript(sessionId: number, harnessSessionId: string
         return asked && body.nextOffset !== undefined && body.nextOffset < Number(asked[1]) ? { status: 409, body: result.body } : result;
       },
       onConflict: () => reloadRef.current(),
-      isTransient: (error) => HOST_FAILURES.has(error),
+      retryAfter,
     };
     return self;
   }, [sessionId, harnessSessionId]);

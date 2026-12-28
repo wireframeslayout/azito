@@ -8,7 +8,7 @@ import type { SqliteTurnRepository } from './SqliteTurnRepository';
 import { conversationKey } from './startMode';
 
 export interface SessionTranscriptDeps {
-  sessions: Pick<SqliteSessionRepository, 'find' | 'conversations'>;
+  sessions: Pick<SqliteSessionRepository, 'find' | 'conversations' | 'markSeen'>;
   turns: Pick<SqliteTurnRepository, 'isNoticeTurn'>;
   server(name: string): ServerConfig | null;
   transcriptSourceProvider: TranscriptSourceProvider;
@@ -38,14 +38,23 @@ export class SessionTranscript {
     if (!source) throw new SessionError(501, 'unsupported_server', `The conversation files of ${session.serverName} cannot be read`);
     const isNotice = (commandId: string) => this.deps.turns.isNoticeTurn(commandId);
 
+    // Text that was shown had a file, however it was written (a CLI, a turn that was cut off): its loss is said, not shown as empty.
+    const wasRead = () => this.deps.sessions.markSeen(session.id, { harnessSessionId: id, configDir });
+
     if (before !== undefined) {
       const older = await source.readSessionBefore(id, before);
-      if (older) return toReadBeforeResponse(withNotices(older, isNotice));
+      if (older) {
+        wasRead();
+        return toReadBeforeResponse(withNotices(older, isNotice));
+      }
       this.assertNeverWritten(session, id, configDir);
       return { entries: [], prevOffset: 0, hasOlder: false };
     }
     const read = await source.readSession(id, offset);
-    if (read) return toReadResponse(withNotices(read, isNotice));
+    if (read) {
+      wasRead();
+      return toReadResponse(withNotices(read, isNotice));
+    }
     this.assertNeverWritten(session, id, configDir);
     return { entries: [], nextOffset: 0, truncated: false, startOffset: 0, hasOlder: false };
   }

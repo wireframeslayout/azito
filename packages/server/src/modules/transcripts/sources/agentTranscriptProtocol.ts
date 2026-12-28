@@ -33,8 +33,14 @@ export function agentSessionPath(agentType: string, sessionId: string, leaf: 'me
  * A Claude Code conversation kept in a named configuration folder of the agent's host. A route of its own, so that an agent
  * that does not know it answers 404 instead of reading its default folder.
  */
-export function agentFolderSessionPath(sessionId: string, leaf: 'entries-in' | 'exists-in', configDir: string): string {
+export function agentFolderSessionPath(sessionId: string, leaf: 'entries-in' | 'exists-in' | 'meta-in', configDir: string): string {
   return `${agentSessionsPath('claude')}/${encodeURIComponent(sessionId)}/${leaf}?configDir=${encodeURIComponent(configDir)}`;
+}
+
+export function agentFolderSessionsPath(configDir: string, limit: number | undefined): string {
+  const params = new URLSearchParams({ configDir });
+  if (limit !== undefined) params.set('limit', String(limit));
+  return `${agentSessionsPath('claude')}-in?${params.toString()}`;
 }
 
 /** 403 body's error: the files are there but the agent may not read them. */

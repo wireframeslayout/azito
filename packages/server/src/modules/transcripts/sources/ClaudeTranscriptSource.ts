@@ -440,6 +440,28 @@ function listSessionFiles(projectsDir: string): { file: string; projectDir: stri
   return results;
 }
 
+/**
+ * The one way a conversation's file is looked for by its ID: `<projects>/<any folder>/<id>.jsonl`, links followed as
+ * `claude --resume` does. `failure`: the first thing that kept a folder from being looked into; it matters only when no
+ * folder has the file.
+ */
+function lookForSessionFile(projectsDir: string, projects: fs.Dirent[], sessionId: string): { file: string | null; failure: unknown } {
+  let failure: unknown = null;
+  for (const project of projects) {
+    if (project.isFile()) continue;
+    const file = path.join(projectsDir, project.name, `${sessionId}.jsonl`);
+    try {
+      if (fs.statSync(file).isFile()) return { file, failure: null };
+      failure ??= new Error(`${file} is not a regular file`);
+    } catch (err) {
+      // Only a missing entry (ENOENT: no such file, or a dangling link) is "not there". ENOTDIR here means projects/<entry> is
+      // something that is not a folder (e.g. a link to a file): the storage is not as expected, so it cannot be told.
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') failure ??= err;
+    }
+  }
+  return { file: null, failure };
+}
+
 function extractPreviewText(content: unknown): string | null {
   if (typeof content === 'string') {
     const trimmed = content.trim();
@@ -836,9 +858,9 @@ export class ClaudeTranscriptSource implements TranscriptReader {
   /**
    * sessionId → ファイルパスのキャッシュ（インスタンス寿命内で保持）。CodexTranscriptSource と同じ
    * パターン: getActivityStatus 等が getSessionMtimeMs → getSessionTailState のように findSessionFile を
-   * 連続呼び出しするケースで、全プロジェクト配下の再帰走査を毎回繰り返さないようにする。キャッシュ
+   * 連続呼び出しするケースで、全プロジェクト配下の走査を毎回繰り返さないようにする。キャッシュ
    * ヒット時は fs.existsSync でファイルの生存だけ確認して使い回し、消えていた場合と新規セッション
-   * （キャッシュミス）の場合のみ listSessionFiles() で再走査する。
+   * （キャッシュミス）の場合のみ lookForSessionFile() で探し直す。
    */
   private readonly sessionFileCache = new Map<string, string>();
 
@@ -991,10 +1013,16 @@ export class ClaudeTranscriptSource implements TranscriptReader {
       this.sessionFileCache.delete(sessionId);
     }
 
-    const files = listSessionFiles(this.projectsDir());
-    this.warmSessionFileCache(files);
-    const match = files.find(({ file }) => path.basename(file, '.jsonl') === sessionId);
-    return match ? match.file : null;
+    const projectsDir = this.projectsDir();
+    let projects: fs.Dirent[];
+    try {
+      projects = fs.readdirSync(projectsDir, { withFileTypes: true });
+    } catch {
+      return null;
+    }
+    const { file } = lookForSessionFile(projectsDir, projects, sessionId);
+    if (file) this.sessionFileCache.set(sessionId, file);
+    return file;
   }
 
   /**
@@ -1011,15 +1039,21 @@ export class ClaudeTranscriptSource implements TranscriptReader {
 
   /**
    * `projects/<どのフォルダーでも>/<id>.jsonl` があるか（`claude --resume <id>` が探す範囲と同じ。窓の cwd には頼らない）。
-   * findSessionFile と違い、読めないもの・壊れているものを「無い」にしない:
+   * findSessionFile と探し方は同じ（`lookForSessionFile`）で、違うのは読めないもの・壊れているものを「無い」にしないこと:
    * - 「無い」は、設定フォルダー（projects の親）があり、そこに projects が無い（ENOENT）か、どの projects/<folder>/ にも <id>.jsonl が無い場合だけ。
    * - 設定フォルダー自体が無いのは確かめられない（Claude が使う CLAUDE_CONFIG_DIR は、このプロセスの環境と違う場所かもしれない）ので投げる。
-   * - projects が一覧できない（ENOTDIR・権限・I/O）、<id>.jsonl が通常のファイルでない、stat できない場合も投げる。
+   * - projects が一覧できない（ENOTDIR・権限・I/O）場合は投げる。<id>.jsonl が通常のファイルでない、stat できないフォルダーは、ほかの
+   *   フォルダーにファイルが無いときだけ投げる。
    *
    * 残る制限: 利用者のシェルの rc だけで CLAUDE_CONFIG_DIR を変えていて、しかもこのプロセスの設定フォルダー（既定の ~/.claude）にも
    * projects がある場合は、会話が別の場所にあっても「無い」と答えてしまう。プロセスから pane のシェルの環境は見えない。
    */
   sessionExists(sessionId: string): boolean {
+    return this.locateSession(sessionId) !== null;
+  }
+
+  /** The file `sessionExists` answers about; null when there certainly is none. */
+  locateSession(sessionId: string): string | null {
     if (!SESSION_ID_PATTERN.test(sessionId)) throw new Error(`Invalid session id: ${sessionId}`);
     const projectsDir = this.projectsDir();
     let projects: fs.Dirent[];
@@ -1036,24 +1070,11 @@ export class ClaudeTranscriptSource implements TranscriptReader {
         }
         throw configErr;
       }
-      return false;
+      return null;
     }
-    for (const project of projects) {
-      if (project.isFile()) continue;
-      const file = path.join(projectsDir, project.name, `${sessionId}.jsonl`);
-      let stat: fs.Stats;
-      try {
-        stat = fs.statSync(file);
-      } catch (err) {
-        // Only a missing entry (ENOENT: no such file, or a dangling link) is "not there". ENOTDIR here means projects/<entry> is
-        // something that is not a folder (e.g. a link to a file): the storage is not as expected, so it cannot be told.
-        if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;
-        throw err;
-      }
-      if (!stat.isFile()) throw new Error(`${file} is not a regular file`);
-      return true;
-    }
-    return false;
+    const { file, failure } = lookForSessionFile(projectsDir, projects, sessionId);
+    if (!file && failure) throw failure;
+    return file;
   }
 
   getSessionMtimeMs(sessionId: string): number | null {

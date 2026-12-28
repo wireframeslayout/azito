@@ -58,7 +58,9 @@
 
 会話の本文は DB に写さない。`GET /api/sessions/:id/transcript`（`offset` は続き、`before` は遡り、`conversation` は前の ID）が、会話のサーバー（`local` はハブ、agent サーバーは agent 経由）の、会話の設定フォルダーにある記録を読む。設定フォルダーは台帳から決め、画面からは受け取らない。一度もファイルを確かめていない会話は、記録が無ければ空の応答。確かめたことがあるのに無ければ 404 `conversation_missing`。読めないときは 503 `agent_unreachable`、501 `agent_outdated` / `unsupported_server`、502 `agent_bad_response` / `transcript_unreadable`。
 
-agent サーバーで設定フォルダーを指定した会話は、agent の `entries-in` / `exists-in` で読む（読めるのは `<設定フォルダー>/projects/<フォルダー>/<ID>.jsonl` だけ）。再開や「チャットに戻る」の前の存在確認も同じ口を使う。この口を持たない古い agent では、「無い」とは扱わず `agent_outdated` で止まる。
+記録を読めた会話は、ファイルがあったと台帳に残す。CLI だけで発言した会話や、最初の回が途中で落ちた会話でも、あとで記録が無くなれば `conversation_missing` になる。画面は `conversation_missing` のあいだ 15 秒ごとに読み直し、出ている本文は消さない。
+
+agent サーバーで設定フォルダーを指定した会話は、agent の `entries-in` / `exists-in` で読み、CLI が知らせずに別の会話へ移っていないかは `meta-in` / `sessions-in` で確かめる（読めるのは `<設定フォルダー>/projects/<フォルダー>/<ID>.jsonl` だけ）。再開や「チャットに戻る」の前の存在確認も同じ口を使う。この口を持たない古い agent では、「無い」とは扱わず `agent_outdated` で止まる。
 
 ## 前の版に戻す（`azito rollback`）
 

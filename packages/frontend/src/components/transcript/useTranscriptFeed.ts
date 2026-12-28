@@ -11,10 +11,6 @@ import type {
 } from './transcriptTypes';
 
 const POLL_INTERVAL_MS = 2000;
-const RETRY_MAX_MS = 15_000;
-
-/** How long to wait after the `failures`th failure in a row. */
-const retryDelay = (failures: number) => Math.min(POLL_INTERVAL_MS * 2 ** (failures - 1), RETRY_MAX_MS);
 
 /** Where a conversation's entries are read from. Must keep its identity while it names the same conversation. */
 export interface TranscriptSource {
@@ -23,10 +19,12 @@ export interface TranscriptSource {
   /** A 409: what was asked for is no longer part of this conversation. Not set: it is an ordinary error. */
   onConflict?: () => void;
   /**
-   * Whether this failure is expected to pass by itself (the conversation's server is away): the first read is then made
-   * again on its own, and reads that keep failing that way are spaced out. Not set: a failed first read stays failed.
+   * For a failure expected to pass by itself (the conversation's server is away, its record not there just now): how long
+   * to wait before reading again, `failures` being how many there were in a row; null when it is not one. Such a first read
+   * is made again on its own, nothing is read before the wait is over, and a 404 does not take away what is shown.
+   * Not set, or null: a failed first read stays failed.
    */
-  isTransient?: (error: string) => boolean;
+  retryAfter?: (body: { error: string; code?: string }, failures: number) => number | null;
 }
 
 /** What the view does to keep its place as entries arrive (see TranscriptLog). */
@@ -159,35 +157,32 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     view.current?.reset();
 
     let failures = 0;
+    let delay = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Nothing is reset for another try: what is on screen (why it failed) stays until a read succeeds.
     const tryLater = () => {
-      failures += 1;
-      const wait = () => {
-        timer = setTimeout(() => {
-          if (document.visibilityState === 'visible') load();
-          else wait();
-        }, retryDelay(failures));
-      };
-      wait();
+      timer = setTimeout(() => {
+        if (document.visibilityState === 'visible') load();
+        else tryLater();
+      }, delay);
     };
     const load = () => source.read<ReadSessionResult | TranscriptErrorResponse>('')
       .then(({ status, body }) => {
         if (generationRef.current !== myGeneration) return;
         if (status === 409 && source.onConflict) { source.onConflict(); return; }
-        if (status === 404) {
-          setError(null);
-          setNotFound(true);
-          setLoading(false);
-          return;
-        }
         if (status !== 200 || isErrorResponse(body)) {
-          const message = isErrorResponse(body) ? body.error : `HTTP ${status}`;
-          setError(message);
+          const wait = isErrorResponse(body) ? source.retryAfter?.(body, failures + 1) ?? null : null;
+          setNotFound(status === 404);
+          setError(status === 404 ? null : isErrorResponse(body) ? body.error : `HTTP ${status}`);
           setLoading(false);
-          if (source.isTransient?.(message)) tryLater();
+          if (wait !== null) {
+            failures += 1;
+            delay = wait;
+            tryLater();
+          }
           return;
         }
+        setNotFound(false);
         setError(null);
         setEntries(body.entries);
         nextOffsetRef.current = body.nextOffset;
@@ -204,7 +199,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
         setError(err instanceof Error ? err.message : String(err));
         setLoading(false);
         // The hub itself may be away for a moment while the server is waited for.
-        if (failures > 0) tryLater();
+        if (delay > 0) tryLater();
       });
     void load();
 
@@ -226,25 +221,27 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     // conversation from the new one's place, and what it answered would count as the new one's.
     const conversation = generationRef.current;
     let stopped = false;
-    // Only for a source that says which failures pass: the clock waits longer the longer they go on.
+    // Only for a source that says which failures pass. Kept by the read itself, so that no caller of it goes around the wait.
     let failures = 0;
     let notBefore = 0;
 
     const read = async (): Promise<boolean> => {
-      if (stopped || generationRef.current !== conversation || nextOffsetRef.current === null) return false;
+      if (stopped || generationRef.current !== conversation || nextOffsetRef.current === null || Date.now() < notBefore) return false;
       const myGeneration = conversation;
       try {
         const { status, body } = await source.read<ReadSessionResult | TranscriptErrorResponse>(`offset=${nextOffsetRef.current}`);
         if (generationRef.current !== myGeneration) return false;
         if (status === 409 && source.onConflict) { source.onConflict(); return false; }
-        if (status === 404) {
-          setNotFound(true);
-          return false;
-        }
         if (status !== 200 || isErrorResponse(body)) {
+          const wait = isErrorResponse(body) ? source.retryAfter?.(body, failures + 1) ?? null : null;
+          if (wait !== null) {
+            failures += 1;
+            // Half a turn early, so that the clock's own drift does not put the read off by a whole turn.
+            notBefore = Date.now() + wait - POLL_INTERVAL_MS / 2;
+          } else if (status === 404) {
+            setNotFound(true);
+          }
           // 一時的なサーバーエラー: 次回tickでリトライする（UIには出さない、ポーリングは継続）
-          // Half a turn early, so that the clock's own drift does not put the read off by a whole turn.
-          if (isErrorResponse(body) && source.isTransient?.(body.error)) notBefore = Date.now() + retryDelay(++failures) - POLL_INTERVAL_MS / 2;
           return false;
         }
         failures = 0;
@@ -269,7 +266,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
 
     const tick = async () => {
       // A slow read is not joined by more of them from the clock.
-      if (inFlight || document.visibilityState !== 'visible' || Date.now() < notBefore) return;
+      if (inFlight || document.visibilityState !== 'visible') return;
       inFlight = true;
       await readNow();
       inFlight = false;

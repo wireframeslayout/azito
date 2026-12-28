@@ -27,9 +27,9 @@ import { usePendingMessages } from './usePendingMessages';
 import { watchChat } from '../../lib/watchedChats';
 import { waitingTurns, withoutWaiting } from './waitingTurns';
 
-/** Why a conversation's text cannot be read (`conversation_missing` has its own screen). */
+/** Why a conversation's text cannot be read. */
 const WORDED_FAILURES: ReadonlySet<string> = new Set([
-  'agent_unreachable', 'agent_outdated', 'agent_bad_response', 'transcript_unreadable', 'unsupported_server',
+  'agent_unreachable', 'agent_outdated', 'agent_bad_response', 'transcript_unreadable', 'unsupported_server', 'conversation_missing',
 ]);
 
 interface ChatSessionViewProps {
@@ -146,7 +146,7 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
         <>
           <HandoffRefusal handoff={handoff} />
           {/* What is on screen stays; only what follows it cannot be read. */}
-          {failureText && !missing && !feed.loading && !feed.error && !feed.notFound && (
+          {failureText && !feed.loading && !feed.error && !feed.notFound && (
             <div className="chat-refusal"><Notice tone="warning">{failureText}</Notice></div>
           )}
         </>
@@ -158,6 +158,7 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
         notFound: feed.notFound,
         notFoundTitle: missing ? t('transcriptMissing.title') : undefined,
         notFoundDescription: missing ? t('transcriptMissing.description') : undefined,
+        notFoundAction: missing ? <Button size="sm" onClick={feed.retry}>{t('retry')}</Button> : undefined,
         error: feed.error,
         errorDescription: failureText,
         onRetry: feed.retry,

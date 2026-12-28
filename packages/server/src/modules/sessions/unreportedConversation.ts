@@ -37,7 +37,7 @@ export function unreportedConversation(deps: UnreportedDeps): (server: ServerCon
     if (!session.cliOpened || session.cliSessionId === null || session.cliConfigDir === null) return false;
     try {
       const configDir = asRecorded(session, session.cliConfigDir, (await deps.claudeFolder(server)).folder);
-      const source = deps.transcriptSourceProvider.forServer(server, configDir)?.find((s) => s.agentType === 'claude');
+      const source = deps.transcriptSourceProvider.forConversation(server, configDir);
       if (!source) throw new Error(`The conversation files of ${server.name} cannot be read`);
       const known = new Set([
         ...deps.sessions.knownConversationIds(server.name),

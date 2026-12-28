@@ -104,6 +104,7 @@
     "conversation_conflict": "会話が別の会話と重なったため停止しました。新しいチャットを始めてください。"
   },
   "transcriptFailure": {
+    "conversation_missing": "会話の記録が見つからなくなりました。戻ると、続きを表示します。",
     "agent_unreachable": "{{server}} につながらないため、会話を読めません。つながると自動で表示します。",
     "agent_outdated": "{{server}} の AZITO agent が古いため、会話を読めません。agent を更新すると自動で表示します。",
     "agent_bad_response": "{{server}} の AZITO agent の応答を読めませんでした。agent を更新してください。",

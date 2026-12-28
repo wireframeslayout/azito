@@ -66,12 +66,58 @@ describe('useSessionTranscript', () => {
   });
 
   it('does not repeat a failure that does not pass by itself', async () => {
-    answers.read = () => ({ status: 404, body: { error: 'gone', code: 'conversation_missing' } });
+    answers.read = () => ({ status: 404, body: { error: 'gone', code: 'session_not_found' } });
     const hook = open();
     await wait(60_000);
     expect(answers.paths).toHaveLength(1);
-    expect(hook.result.current.failure).toBe('conversation_missing');
     expect(hook.result.current.feed.notFound).toBe(true);
+  });
+
+  const missing = { status: 404, body: { error: 'gone', code: 'conversation_missing' } };
+
+  it('looks for a record that is not there every 15 s, and shows it once it is back', async () => {
+    answers.read = () => missing;
+    const hook = open();
+    await wait(0);
+    expect([hook.result.current.failure, hook.result.current.feed.notFound]).toEqual(['conversation_missing', true]);
+    await wait(14_999);
+    expect(answers.paths).toHaveLength(1);
+    await wait(1);
+    expect(answers.paths).toHaveLength(2);
+    answers.read = () => page(['back'], 10);
+    await wait(15_000);
+    expect([ids(hook), hook.result.current.feed.notFound, hook.result.current.failure]).toEqual([['back'], false, null]);
+  });
+
+  it('keeps the text shown when the record goes, and goes on when it is back', async () => {
+    answers.read = () => page(['one'], 10);
+    const hook = open();
+    await wait(0);
+    answers.read = () => missing;
+    await wait(2000);
+    await wait(10_000);
+    expect([ids(hook), hook.result.current.feed.notFound, hook.result.current.failure]).toEqual([['one'], false, 'conversation_missing']);
+    expect(answers.paths).toHaveLength(2);
+    answers.read = () => page(['two'], 20);
+    await wait(4000);
+    expect([ids(hook), hook.result.current.failure]).toEqual([['one', 'two'], null]);
+  });
+
+  it('holds back every read until the wait is over, also the ones asked for now, but not "try again"', async () => {
+    answers.read = () => page(['one'], 10);
+    const hook = open();
+    await wait(0);
+    answers.read = () => missing;
+    await wait(2000);
+    for (let i = 0; i < 5; i += 1) {
+      await act(async () => { expect(await hook.result.current.feed.readNow()).toBe(false); });
+      await wait(1000);
+    }
+    expect(answers.paths).toHaveLength(2);
+    answers.read = () => page(['again'], 10);
+    await act(async () => { hook.result.current.feed.retry(); });
+    await wait(0);
+    expect(ids(hook)).toEqual(['again']);
   });
 
   it('keeps the text while what follows cannot be read, and goes on when it can', async () => {
