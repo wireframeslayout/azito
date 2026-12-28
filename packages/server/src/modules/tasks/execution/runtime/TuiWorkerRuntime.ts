@@ -325,7 +325,7 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
     for (;;) {
       screen = await this.captureScreen(ctx);
       if (inputHoldsLine(readInputBox(kind, screen), instruction)) return;
-      if (Date.now() >= deadline) throw await this.stoppedWithInputCleared(ctx, kind, instruction, 'prompt_not_typed');
+      if (Date.now() >= deadline) throw (await this.stoppedWithInputCleared(ctx, kind, instruction, 'prompt_not_typed')).error;
       await sleep(LINE_DRAW_POLL_MS);
     }
   }
@@ -346,12 +346,13 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
         if (Date.now() >= deadline) break;
         await sleep(SUBMIT_CONFIRM_POLL_MS);
       }
-      if (box.state === 'unknown') throw await this.stoppedWithInputCleared(ctx, kind, instruction, 'input_state_unknown');
+      if (box.state === 'unknown') throw (await this.stoppedWithInputCleared(ctx, kind, instruction, 'input_state_unknown')).error;
       if (resendEnter) await this.workerInput.submitPrompt(ctx.server, ctx.handle, { run: ctx.run, unitId: ctx.unitId }, ctx.supervisorTarget);
     }
     const notSubmitted = await this.stoppedWithInputCleared(ctx, kind, instruction, 'prompt_not_submitted');
-    if (!notSubmitted.inputLeft) markWorkerPromptSubmission(notSubmitted, 'no');
-    throw notSubmitted;
+    // Only a line this task cleared itself (a Ctrl+U did it) is certainly unsent; a line that was already gone may have been submitted by a late Enter.
+    if (notSubmitted.clearedByTask && !notSubmitted.busyAfterClear) markWorkerPromptSubmission(notSubmitted.error, 'no');
+    throw notSubmitted.error;
   }
 
   private async captureScreenOrNull(ctx: WorkerContext): Promise<string | null> {
@@ -369,19 +370,21 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
    * Takes the task's line back with Ctrl+U while the remaining input can still be identified as ours. If a wrapped remainder can no
    * longer be identified, stop and leave it for the user to clear. Returns the last input state, or null if the screen could not be read.
    */
-  private async clearOwnLine(ctx: WorkerContext, kind: TuiAgentKind, instruction: string): Promise<{ screen: string; box: InputBox } | null> {
+  private async clearOwnLine(ctx: WorkerContext, kind: TuiAgentKind, instruction: string): Promise<{ screen: string; box: InputBox; clears: number } | null> {
     let screen = await this.captureScreenOrNull(ctx);
     if (screen === null) return null;
     let box = readInputBox(kind, screen);
+    let clears = 0;
     if (inputHoldsLine(box, instruction)) {
       for (let keys = 0; keys < CLEAR_MAX_KEYS && inputHoldsLine(box, instruction); keys++) {
         await this.workerInput.clearInputLine(ctx.server, ctx.handle);
+        clears++;
         await sleep(CLEAR_POLL_MS);
         screen = (await this.captureScreenOrNull(ctx)) ?? screen;
         box = readInputBox(kind, screen);
       }
     }
-    return { screen, box };
+    return { screen, box, clears };
   }
 
   /**
@@ -389,16 +392,20 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
    * seen empty at the end (our line could not be removed, or something else is in it, or it cannot be read), the message says to look at it
    * before resuming.
    */
-  private async stoppedWithInputCleared(ctx: WorkerContext, kind: TuiAgentKind, instruction: string, reason: TuiNotReadyReason): Promise<TuiNotReadyError> {
-    let left: { screen: string; box: InputBox } | null;
+  private async stoppedWithInputCleared(ctx: WorkerContext, kind: TuiAgentKind, instruction: string, reason: TuiNotReadyReason): Promise<{ error: TuiNotReadyError; clearedByTask: boolean; busyAfterClear: boolean }> {
+    let left: { screen: string; box: InputBox; clears: number } | null;
     try {
       left = await this.clearOwnLine(ctx, kind, instruction);
     } catch (err) {
       // The reason that stopped the task stays; the failure of the cleanup is added to it.
-      return new TuiNotReadyError(reason, '', true, true, err instanceof Error ? err.message : String(err));
+      return { error: new TuiNotReadyError(reason, '', true, true, err instanceof Error ? err.message : String(err)), clearedByTask: false, busyAfterClear: false };
     }
-    if (left === null) return new TuiNotReadyError(reason, '', true, true);
-    return new TuiNotReadyError(reason, left.screen, left.box.state !== 'empty', left.box.state === 'unknown' || left.box.state === 'ambiguous');
+    if (left === null) return { error: new TuiNotReadyError(reason, '', true, true), clearedByTask: false, busyAfterClear: false };
+    return {
+      error: new TuiNotReadyError(reason, left.screen, left.box.state !== 'empty', left.box.state === 'unknown' || left.box.state === 'ambiguous'),
+      clearedByTask: left.clears > 0 && left.box.state === 'empty',
+      busyAfterClear: isWorkerBusy(kind, left.screen),
+    };
   }
 
   /** The same for an error that is not one of the checks' (a failed look at the screen, a key that did not go): the original error is kept, with a note when the input may hold a line. */

@@ -1615,6 +1615,109 @@ it('an answer whose input cannot be read after Enter is not restored, is recorde
   await app.close();
 });
 
+it('an answer that fails on a review task with no waiting question goes back to review', async () => {
+  const id = world.createTask('t');
+  const run = world.seedActive(id, `w${id}`);
+  world.taskRepo.updateStatus(run, 'review');
+  const app = Fastify();
+  await app.register(tasksRoutes, world.routeOptions());
+  await app.ready();
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+  const answering = app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload: { answers: [{ index: 0, value: 'Option A' }] } });
+  await waitForDegradedLogs(id, 1);
+  world.setDefaultUnitId(null);
+  release();
+  await holding;
+  const failed = await answering;
+
+  expect(failed.statusCode).toBe(500);
+  const task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('review');
+  expect(task.pendingQuestions).toBeNull();
+  expect(answerComments(id)).toHaveLength(1);
+  expect(logsContaining(id, 'answer_not_sent')).toBeGreaterThanOrEqual(1);
+  expect(answersSubmitted(id)).toBe(0);
+  await app.close();
+});
+
+async function archiveWhileSending(marked: Error): Promise<{ id: number }> {
+  const id = world.createTask('t');
+  questionRun(id);
+  const app = Fastify();
+  await app.register(tasksRoutes, world.routeOptions());
+  await app.ready();
+  let rejectPrompt!: (err: unknown) => void;
+  const runtime = stubFollowUpRuntime(async () => {
+    await new Promise<void>((_, reject) => { rejectPrompt = reject; });
+  });
+  const res = await app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload: { answers: [{ index: 0, value: 'Option A' }] } });
+  expect(res.statusCode).toBe(200);
+  await waitFor(() => runtime.sendPrompt.mock.calls.length === 1);
+  await world.archiveService.archive(id, OPERATOR_PRINCIPAL);
+  expect(world.taskArchivedAt(id)).not.toBeNull();
+  rejectPrompt(marked);
+  await app.close();
+  return { id };
+}
+
+it('archiving while a prompt is being sent does not restore the question when the prompt certainly was not submitted', async () => {
+  const { id } = await archiveWhileSending(markWorkerPromptSubmission(new Error('input is not ready'), 'no'));
+  await waitFor(() => logsContaining(id, 'answer_not_sent') >= 1);
+
+  const task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('archived');
+  expect(world.taskArchivedAt(id)).not.toBeNull();
+  expect(task.pendingQuestions).toBeNull();
+  expect(answerComments(id)).toHaveLength(1);
+  expect(logsContaining(id, 'send_error')).toBe(0);
+});
+
+it('archiving while a prompt is being sent does not overwrite the archived status with failed', async () => {
+  const { id } = await archiveWhileSending(new Error('send-keys failed after Enter'));
+  await waitFor(() => logsContaining(id, 'send_error') >= 1);
+
+  const task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('archived');
+  expect(world.taskArchivedAt(id)).not.toBeNull();
+  expect(answerComments(id)).toHaveLength(1);
+  expect(logsContaining(id, 'answer_not_sent')).toBe(0);
+});
+
+it('an answer refused after its base branch was detected does not start or overwrite the changed task', async () => {
+  const id = world.createTask('t');
+  const run = questionRun(id);
+  world.taskRepo.update(id, { baseBranch: null });
+  let enteredRun!: () => void;
+  const runEntered = new Promise<void>((r) => { enteredRun = r; });
+  let releaseRun!: () => void;
+  const runReleased = new Promise<void>((r) => { releaseRun = r; });
+  world.transport.run.mockImplementation(async () => {
+    enteredRun();
+    await runReleased;
+    return { stdout: '', stderr: '', code: 0 };
+  });
+  const app = Fastify();
+  await app.register(tasksRoutes, world.routeOptions());
+  await app.ready();
+  const answering = app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload: { answers: [{ index: 0, value: 'Option A' }] } });
+  await runEntered;
+  const changed = JSON.stringify([{ text: 'Changed?', type: 'text' }]);
+  world.taskRepo.updateRun(run, { pendingQuestions: changed });
+  releaseRun();
+  const res = await answering;
+
+  expect(res.statusCode).toBe(409);
+  expect(res.json()).toMatchObject({ code: 'answer_outdated' });
+  const task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('waiting_input');
+  expect(task.pendingQuestions).toBe(changed);
+  expect(answersSubmitted(id)).toBe(0);
+  expect(answerComments(id)).toHaveLength(1);
+  await app.close();
+});
+
 function addPrimaryWindowForFollowUp(id: number): void {
   const windowName = `w${id}`;
   world.addPrimaryWindow(id, windowName);

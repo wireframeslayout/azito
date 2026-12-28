@@ -139,10 +139,13 @@ export interface FollowUpOptions extends StartCallbacks {
 /** An answer on its way to the worker: until it is certainly with the worker, a failure puts the waiting question back. */
 interface AnswerAttempt {
   run: RunRef | null;
+  priorStatus: TaskStatus | null;
   pendingQuestions: string | null;
   logged: boolean;
   /** How many answers had been submitted when this call was made: another one since means this answer is stale. */
   answersMark: number;
+  /** The follow-up has passed its transition and the task is in_progress under it. */
+  started: boolean;
   delivered: boolean;
   restored: boolean;
 }
@@ -185,29 +188,44 @@ export class ExecuteTaskUseCase {
    */
   private restoreUnsentAnswer(attempt: AnswerAttempt | null, unitId: number, err: unknown): RunRef | null {
     if (!attempt?.run || attempt.delivered || attempt.restored) return null;
+    const run = attempt.run;
     if (
       err instanceof OutdatedStartError ||
       err instanceof RunReplacedError ||
       err instanceof TaskNotFoundError
     ) return null;
-    if (this.taskRepo.isReplaced(attempt.run)) return null;
+    if (this.taskRepo.isReplaced(run)) return null;
     attempt.restored = true;
+    const currentStatus = this.taskRepo.findByRun(run)?.status;
+    const message = err instanceof Error ? err.message : String(err);
+    const logOnly = (): RunRef => {
+      this.appendLog(run, unitId, 'status_change', { status: 'error', operation: 'answer_not_sent', message });
+      return run;
+    };
     if (err instanceof ExecutionGatePendingApprovalError) {
-      this.taskRepo.updateRun(attempt.run, {
+      if (currentStatus !== 'pending_approval') return logOnly();
+      this.taskRepo.updateRun(run, {
         pendingQuestions: attempt.pendingQuestions,
         pendingOperationPriorStatus: 'waiting_input',
         pendingFollowUpPhases: null,
       });
-      return attempt.run;
+      return run;
     }
-    this.taskRepo.updateRun(attempt.run, { pendingQuestions: attempt.pendingQuestions });
-    this.taskRepo.updateStatus(attempt.run, 'waiting_input');
-    this.appendLog(attempt.run, unitId, 'status_change', {
-      status: 'waiting_input',
-      operation: 'answer_not_sent',
-      message: err instanceof Error ? err.message : String(err),
-    });
-    return attempt.run;
+    // After the start the run owns the task only while it is still in_progress: an archived (or otherwise moved on) run keeps its status.
+    const stillOurs = attempt.started
+      ? currentStatus === 'in_progress'
+      : currentStatus === attempt.priorStatus || currentStatus === 'failed';
+    if (!stillOurs) return logOnly();
+    const restoreStatus: TaskStatus = attempt.priorStatus === 'review' && attempt.pendingQuestions === null ? 'review' : 'waiting_input';
+    this.taskRepo.updateRun(run, { pendingQuestions: attempt.pendingQuestions });
+    this.taskRepo.updateStatus(run, restoreStatus);
+    this.appendLog(run, unitId, 'status_change', { status: restoreStatus, operation: 'answer_not_sent', message });
+    return run;
+  }
+
+  /** A follow-up that no longer owns the task (archived, or moved on by another action) must not write its status back. */
+  private isRunInProgress(run: RunRef): boolean {
+    return this.taskRepo.findByRun(run)?.status === 'in_progress';
   }
 
   private readonly gitInfoCollector: GitInfoCollector;
@@ -1788,7 +1806,7 @@ export class ExecuteTaskUseCase {
   private followUpLocked(unitId: number, taskId: number, comment: string, opts: FollowUpOptions | undefined, answersMark: number): Promise<void> {
     // An answer must not lose the waiting question if it cannot start, whether it was approved or sent to /answer.
     const attempt: AnswerAttempt | null = opts?.answersQuestion
-      ? { run: null, pendingQuestions: null, logged: Boolean(opts.answerRecorded), answersMark, delivered: false, restored: false }
+      ? { run: null, priorStatus: null, pendingQuestions: null, logged: Boolean(opts.answerRecorded), answersMark, started: false, delivered: false, restored: false }
       : null;
     const result = this.followUpLockedAttempt(unitId, taskId, comment, opts, attempt);
     result.catch((err: unknown) => {
@@ -1811,6 +1829,7 @@ export class ExecuteTaskUseCase {
     const run: RunRef = opts?.expected ? opts.expected.run : this.taskRepo.continueRun(taskId);
     if (attempt) {
       attempt.run = run;
+      attempt.priorStatus = task.status;
       attempt.pendingQuestions = task.pendingQuestions;
       // Written as soon as the run is fixed, before any check below can refuse: the answer text is never lost.
       if (!attempt.logged) {
@@ -1866,11 +1885,14 @@ export class ExecuteTaskUseCase {
     // and body is re-saved automatically.
     this.enforceExecutionGate(task, unitId, { operation: 'follow_up', run }, fuBaseBranch, comment, opts?.phaseNames);
 
-    opts?.transition?.(task, run);
+    // Checked again just before the transition: a change that landed while the base branch was detected must not be overwritten.
+    const currentTask = opts?.expected ? this.assertExpectedStart(opts.expected, this.taskRepo.findByRun(run)) : task;
+    opts?.transition?.(currentTask, run);
     this.taskRepo.updateStatus(run, 'in_progress');
+    if (attempt) attempt.started = true;
     // What a person asks for next is reviewed anew; an answer to the agent's question goes on with what was used up.
     if (!opts?.answersQuestion) this.taskRepo.updateRun(run, { selfReviewCount: 0 });
-    opts?.onStarted?.(task, run);
+    opts?.onStarted?.(currentTask, run);
 
     // ===== Pre-lock phase (Issue #274) =====
     // Wake sleeping primary windows and detect running sessions BEFORE
@@ -2232,7 +2254,7 @@ export class ExecuteTaskUseCase {
           // follow-up (answer, plan approval) only turns the thrown error into its own failure. An answer goes back to waiting instead.
           if (!attempt) {
             if (notReady) this.logWorkerNotReady(run, unitId, launchErr);
-            this.taskRepo.updateStatus(run, 'failed');
+            if (this.isRunInProgress(run)) this.taskRepo.updateStatus(run, 'failed');
           }
           if (tokenId) {
             try {
@@ -2351,7 +2373,7 @@ export class ExecuteTaskUseCase {
         followUpSignalStream.stop();
         if (this.restoreUnsentAnswer(attempt, unitId, new Error(streamFailure.message))) return;
         this.appendLog(run, unitId, 'status_change', { status: 'error', message: streamFailure.message });
-        this.taskRepo.updateStatus(run, 'failed');
+        if (this.isRunInProgress(run)) this.taskRepo.updateStatus(run, 'failed');
         return;
       }
       try {
@@ -2368,7 +2390,7 @@ export class ExecuteTaskUseCase {
           ...(notReady ? { reason: notReady } : {}),
           message: (err as Error).message,
         });
-        this.taskRepo.updateStatus(run, 'failed');
+        if (this.isRunInProgress(run)) this.taskRepo.updateStatus(run, 'failed');
         return;
       }
 
@@ -2481,7 +2503,7 @@ export class ExecuteTaskUseCase {
       .catch((err: Error) => {
         if (this.restoreUnsentAnswer(attempt, unitId, err)) return;
         this.appendLog(run, unitId, 'status_change', { status: 'error', message: err.message });
-        this.taskRepo.updateStatus(run, 'failed');
+        if (this.isRunInProgress(run)) this.taskRepo.updateStatus(run, 'failed');
       })
       .finally(() => {
         const remainingFollowUp = (this.runningExecutions.get(unitId) || []).filter((e) => e.runId !== run.runId);

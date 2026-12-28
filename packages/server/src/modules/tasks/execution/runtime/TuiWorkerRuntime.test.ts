@@ -649,6 +649,38 @@ describe('TuiWorkerRuntime.sendPrompt — the line has to be drawn, submitted an
     expect(workerPromptSubmissionOf(err)).toBe('no');
   });
 
+  it.each(['codex', 'claude'] as const)('does not call a %s prompt unsent when its line was already gone at the cleanup (a late Enter, no Ctrl+U)', async (kind) => {
+    const h = sendHarness(kind, { enterIgnored: 99 });
+    const original = h.tmux.captureScreen.getMockImplementation()!;
+    let afterSecondEnter = 0;
+    h.tmux.captureScreen.mockImplementation(async () => {
+      if (h.workerInput.submitPrompt.mock.calls.length >= 2) {
+        afterSecondEnter++;
+        if (afterSecondEnter >= 19) return { stdout: workerScreenWith(''), stderr: '', code: 0 };
+      }
+      return original();
+    });
+    const err = await h.send();
+    expect(err).toMatchObject({ name: 'TuiNotReadyError', reason: 'prompt_not_submitted', inputLeft: false });
+    expect(h.workerInput.clearInputLine).not.toHaveBeenCalled();
+    expect(workerPromptSubmissionOf(err)).toBe('maybe');
+  });
+
+  it.each(['codex', 'claude'] as const)('leaves a %s prompt as maybe when the worker is busy after its line was cleared', async (kind) => {
+    const h = sendHarness(kind, { enterIgnored: 99 });
+    const original = h.tmux.captureScreen.getMockImplementation()!;
+    const busy = kind === 'codex'
+      ? workerScreenWith('').replace('Worked for 1s', '• Working (3s • esc to interrupt)')
+      : `✻ Thinking… (esc to interrupt)\n${workerScreenWith('')}`;
+    h.tmux.captureScreen.mockImplementation(async () => (
+      h.workerInput.clearInputLine.mock.calls.length > 0 ? { stdout: busy, stderr: '', code: 0 } : original()
+    ));
+    const err = await h.send();
+    expect(err).toMatchObject({ name: 'TuiNotReadyError', reason: 'prompt_not_submitted' });
+    expect(h.workerInput.clearInputLine).toHaveBeenCalledTimes(1);
+    expect(workerPromptSubmissionOf(err)).toBe('maybe');
+  });
+
   it('says to clear the input before resuming when the line could not be taken back', async () => {
     const h = sendHarness('codex', { enterIgnored: 99, cannotClear: true });
     const err = await h.send();
