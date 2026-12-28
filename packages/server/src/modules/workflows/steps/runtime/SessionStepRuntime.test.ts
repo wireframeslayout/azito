@@ -9,7 +9,7 @@ import type { IContentExtractor } from '../../../llm/ContentExtractor';
 import type { RunRef } from '../../../runs/Run';
 import { SqliteRunRepository } from '../../../runs/SqliteRunRepository';
 import {
-  createFixture, deliveries, destroyFixture, fakeLog, startHarness, until, type Fixture, type Harness, type HarnessOptions,
+  createFixture, deliveries, destroyFixture, fakeLog, runnerRecord, startHarness, isAlive, until, type Fixture, type Harness, type HarnessOptions,
 } from '../../../sessions/testing/sessionHarness';
 import { SqliteTaskRepository } from '../../../tasks/SqliteTaskRepository';
 import { hashRunSnapshot } from '../../snapshot/fingerprint';
@@ -58,7 +58,7 @@ async function start(options: HarnessOptions = {}): Promise<void> {
     contentExtractor: { generateSlug: async () => 'slug' } as unknown as IContentExtractor,
     dataDir: fixture.dataDir,
     warn: (message) => warnings.push(message),
-    timing: { quietMs: 300, scheduleMs: 60_000, retryMs: 200, stopMs: 20_000 },
+    timing: { quietMs: 300, scheduleMs: 60_000, retryMs: 200, haltMs: 2000, stopMs: 40_000 },
   });
   reports = new StepReports(new SqliteStepSessionRepository(harness.db));
 }
@@ -70,11 +70,13 @@ const release = (name: string): void => fs.writeFileSync(flag(name), '');
 /** A run whose steps each have a skill of their own; `bodies` are what the fake claude is told to do. */
 function makeRun(steps: SnapshotStep[], bodies: Record<string, string>, permissionMode: 'bypassPermissions' | 'default' = 'bypassPermissions'): RunRef {
   const profile = { harness: 'claude' as const, model: null, effort: null, permissionMode, extraArgs: [], id: 1, rev: 1 };
+  /** `deep` differs in a setting that needs claude to be started again. */
+  const profileOf = (name: string) => (name === 'deep' ? { ...profile, effort: 'high' as const } : profile);
   const snapshot: WorkflowRunSnapshot = {
     format: 'steps/1',
     workflow: { name: 'w', layer: 'builtin', version: createHash('sha256').update('w').digest('hex'), label: 'w' },
     steps: steps.map((s) => ({ ...s, skill: s.id })),
-    profiles: Object.fromEntries(steps.flatMap((s) => s.profiles).map((name) => [name, profile])),
+    profiles: Object.fromEntries(steps.flatMap((s) => s.profiles).map((name) => [name, profileOf(name)])),
     skills: Object.fromEntries(steps.map((s) => [s.id, { layer: 'builtin', body: bodies[s.id], files: [] }])),
     modules: {},
     target: {
@@ -110,25 +112,28 @@ interface Row {
   askedAgain: number;
   sessionId: number | null;
   commandId: string | null;
+  code: string | null;
 }
 
 const rows = (): Row[] => harness.db.prepare(`SELECT id, step_id AS stepId, lane, attempt, state, reason, summary, note,
-  asked_again AS askedAgain, session_id AS sessionId, command_id AS commandId FROM run_steps ORDER BY id`).all() as Row[];
+  asked_again AS askedAgain, session_id AS sessionId, command_id AS commandId, report_code AS code FROM run_steps ORDER BY id`).all() as Row[];
 const rowOf = (stepId: string, lane = 0): Row | undefined => rows().filter((r) => r.stepId === stepId && r.lane === lane).at(-1);
 const runStatus = (run: RunRef): string => (harness.db.prepare('SELECT status FROM runs WHERE id = ?').get(run.runId) as { status: string }).status;
 const texts = (commandId: string): string => String(fakeLog(fixture).find((entry) => entry.user === commandId)?.text);
 
-/** The row once its message has reached claude. */
+/** The row once claude has begun on its message. */
 async function handedOver(stepId: string, lane = 0, attempt = 1): Promise<Row> {
   await until(() => {
     const row = rowOf(stepId, lane);
-    return row?.attempt === attempt && row.commandId !== null && deliveries(fixture, row.commandId) === 1;
+    if (row?.attempt !== attempt || row.commandId === null || deliveries(fixture, row.commandId) !== 1) return false;
+    const state = harness.sessions.service.progress(row.sessionId!, row.commandId).turn?.state;
+    return state === 'running' || state === 'completed';
   }, `${stepId} to be handed over`);
   return rowOf(stepId, lane)!;
 }
 
 const report = (row: Row, more: Partial<StepReportInput> = {}): void => {
-  reports.report(row.sessionId!, { outcome: 'done', summary: `${row.stepId} is done`, ...more });
+  reports.report(row.sessionId!, { code: row.code!, outcome: 'done', summary: `${row.stepId} is done`, ...more });
 };
 const stateIs = (stepId: string, state: string): Promise<void> => until(() => rowOf(stepId)?.state === state, `${stepId} to be ${state}`);
 
@@ -146,6 +151,10 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     const b = await handedOver('b');
     expect(b.sessionId).toBe(a.sessionId);
     expect(texts(b.commandId!)).toContain('a is done');
+    // What is left of step a in the same conversation cannot speak for step b.
+    expect(b.code).not.toBe(a.code);
+    expect(texts(b.commandId!)).toContain(b.code!);
+    expect(() => report(b, { code: a.code! })).toThrow('No step waits for this report');
     report(b);
     release('b');
     await until(() => runStatus(run) === 'review', 'the run to end');
@@ -220,6 +229,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     const [question] = JSON.parse((harness.db.prepare('SELECT pending_questions AS q FROM runs WHERE id = ?').get(run.runId) as { q: string }).q) as
       Array<{ questionId: string; text: string }>;
     expect(question.text).toBe('Which color?');
+    expect(() => report(a)).toThrow('waits for the user');
     const answered = execution.runner.answer(a.id, question.questionId, `hold:${flag('second')}`);
     await until(() => rowOf('a')!.commandId !== a.commandId && deliveries(fixture, rowOf('a')!.commandId!) === 1, 'the answer to arrive');
     await answered;
@@ -255,7 +265,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     await execution.runner.stop(run);
     await until(() => harness.sessions.service.detail(a.sessionId!).turns[0].state === 'interrupted', 'the turn to be interrupted');
     expect(rowOf('a')).toMatchObject({ state: 'cancelled', reason: 'stopped_by_user' });
-    expect(() => report(a)).toThrow('no step running');
+    expect(() => report(a)).toThrow('No step waits for this report');
   });
 
   it('waits for a place instead of failing', async () => {
@@ -291,5 +301,69 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     expect(b.sessionId).not.toBe(a.sessionId);
     expect(b.note).toBe(`new_conversation: conversation ${a.sessionId} can take no message`);
     expect(b.reason).toBeNull();
+  });
+
+  it('stops what is left behind a question before the run waits for the answer', async () => {
+    await start();
+    const run = makeRun([step('a')], { a: `bg:${flag('task')} hold:${flag('a')}` });
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    report(a, { outcome: 'question', question: 'Which?' });
+    release('a');
+    await until(() => runStatus(run) === 'waiting_input', 'the question');
+    expect(harness.sessions.service.progress(a.sessionId!, a.commandId!)).toMatchObject({ background: false, working: false });
+  });
+
+  it('ends claude when it does not stop, so that the next step with other settings starts', async () => {
+    await start();
+    const run = makeRun(
+      [step('a', [], { conversation: 'run' }), step('b', ['a'], { conversation: 'run', profiles: ['deep'] })],
+      { a: `bg:${flag('task')} deaf hold:${flag('a')}`, b: `hold:${flag('b')}` },
+    );
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    report(a);
+    release('a');
+    const b = await handedOver('b');
+    expect(rowOf('a')!.state).toBe('done');
+    expect(b.sessionId).toBe(a.sessionId);
+    const [first, second] = fakeLog(fixture).filter((entry) => entry.start) as Array<{ pid: number }>;
+    expect(isAlive(first.pid)).toBe(false);
+    expect(second).toBeDefined();
+  });
+
+  it('does not take a report for a step whose runner was lost in work of its own', async () => {
+    await start();
+    const run = makeRun([step('a')], { a: `bg:${flag('task')}` });
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    release('task');
+    await until(() => harness.sessions.service.progress(a.sessionId!, a.commandId!).working, 'the turn of its own');
+    report(a);
+    const { pid, claudePid } = runnerRecord(fixture, a.sessionId!);
+    process.kill(claudePid, 'SIGKILL');
+    process.kill(pid, 'SIGKILL');
+    await stateIs('a', 'confirm');
+    expect(rowOf('a')!.reason).toBe('error: broken: runner_lost');
+  });
+
+  it('leaves it to a person when the runner is lost while only background work ran', async () => {
+    await start();
+    const run = makeRun([step('a')], { a: `bg:${flag('task')}` });
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    await until(() => harness.sessions.service.progress(a.sessionId!, a.commandId!).turn?.state === 'completed', 'the turn to end');
+    const { pid, claudePid } = runnerRecord(fixture, a.sessionId!);
+    process.kill(claudePid, 'SIGKILL');
+    process.kill(pid, 'SIGKILL');
+    await stateIs('a', 'confirm');
+    expect(rowOf('a')).toMatchObject({ reason: 'error: broken: runner_lost', askedAgain: 0 });
+  });
+
+  it('refuses a skill that asks for what there is no value for', async () => {
+    await start();
+    const run = makeRun([step('a')], { a: 'Do {{task.issue}}' });
+    await execution.runner.begin(run);
+    expect(rowOf('a')).toMatchObject({ state: 'confirm', reason: 'start_failed: unknown_variables: task.issue', sessionId: null });
   });
 });

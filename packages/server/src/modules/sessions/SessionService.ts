@@ -20,6 +20,8 @@ import type { LaunchId } from './host/RunnerDirectory';
 const TURNS_SHOWN = 100;
 /** The first messages a generated title is asked for: greetings may get none, so the next message tries again. */
 const TITLE_ASKS_UP_TO = 3;
+const HALT_LOOK_MS = 100;
+const HALT_ASK_AGAIN_MS = 1000;
 
 /** `waiting`: a question or permission request is for the user. `background`: only background tasks of the agent run. */
 /** `unreachable`: a runner may be working on a server the hub cannot reach just now. */
@@ -116,7 +118,8 @@ export class SessionService {
     return {
       number: session.number,
       turn: turn && { state: turn.state, reason: turn.reason },
-      working: work.selfTurn !== null || this.deps.turns.unfinished(id).length > 0,
+      // While it is not known what a lost runner was doing, the conversation is not taken to be at rest.
+      working: work.selfTurn !== null || this.deps.turns.unfinished(id).length > 0 || this.deps.runners.hasLostWork(id),
       background: work.background.length > 0,
       scheduled: isScheduled(work),
       lastResult: session.lastResult,
@@ -131,15 +134,29 @@ export class SessionService {
   }
 
   /**
-   * Stops all a conversation is doing: the turn it is in and its background work, and its process when something is
-   * scheduled in it. One the chat no longer has (archived, or open in a terminal) is left alone.
+   * Stops all a conversation is doing and resolves once none of it is left: its turns (its own too) and its background work
+   * are stopped, and its process is ended when that does not do it within `graceMs`, or something is scheduled in it.
+   * Rejects when it cannot be ended. One the chat no longer has (archived, or open in a terminal) is left alone.
    */
-  async halt(id: number): Promise<void> {
+  async halt(id: number, graceMs: number): Promise<void> {
     const session = this.deps.sessions.find(id);
     if (!session || session.archivedAt || session.owner !== 'chat') return;
-    await this.interrupt(id);
-    for (const task of this.deps.runners.work(id).background) await this.stopBackground(id, task.id);
-    if (isScheduled(this.deps.runners.work(id))) await this.deps.delivery.exclusive(id, () => this.deps.runners.retire(id));
+    const deadline = Date.now() + graceMs;
+    let askedAt = 0;
+    while (this.isBusy(id) && Date.now() < deadline) {
+      // A turn of its own may begin after the one that was stopped: asked again, not at every look.
+      if (Date.now() - askedAt >= HALT_ASK_AGAIN_MS) {
+        askedAt = Date.now();
+        await this.interrupt(id);
+        for (const task of this.deps.runners.work(id).background) await this.stopBackground(id, task.id);
+      }
+      await new Promise((resolve) => setTimeout(resolve, HALT_LOOK_MS));
+    }
+    if (!this.isBusy(id) && !isScheduled(this.deps.runners.work(id))) return;
+    await this.deps.delivery.exclusive(id, async () => {
+      await this.deps.runners.retire(id);
+      await this.deps.runners.assertNoOtherProcess(id);
+    });
   }
 
   detail(id: number): SessionDetail {

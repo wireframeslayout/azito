@@ -3,7 +3,7 @@ import { KeyedMutex } from '../../../../shared/keyedMutex';
 import { REQUEST_QUESTION_PREFIX, type StepEnd } from '../StepRuntime';
 import { decideStepEnd, type StepEndDecision } from './decideStepEnd';
 import type { StepConversations, StepTurn } from './StepConversations';
-import { ASK_AGAIN_MESSAGE } from './stepPrompt';
+import { askAgainMessage } from './stepPrompt';
 import type { StepSender } from './StepSender';
 import type { SqliteStepSessionRepository, StepSessionRow } from './SqliteStepSessionRepository';
 
@@ -145,7 +145,7 @@ export class StepEndWatcher {
     const commandId = randomUUID();
     if (!this.deps.rows.nextCommand(row.run, row.id, commandId, true)) return this.forget(row.id);
     try {
-      await this.deps.sender.send({ run: row.run, rowId: row.id, sessionId: watched.sessionId, commandId, text: ASK_AGAIN_MESSAGE });
+      await this.deps.sender.send({ run: row.run, rowId: row.id, sessionId: watched.sessionId, commandId, text: askAgainMessage(row.reportCode!) });
     } catch (err) {
       // Called off meanwhile: nobody waits for this end.
       if (!this.watched.has(row.id)) return;
@@ -156,19 +156,24 @@ export class StepEndWatcher {
 
   private async end(row: StepSessionRow, watched: Watched, look: StepTurn, end: StepEnd): Promise<void> {
     watched.told = row.commandId;
-    if (end.outcome !== 'question') {
-      this.forget(row.id);
-      // What is left running is ended before the run goes on: the next step may be given the same conversation.
-      if (look.background || look.scheduled) await this.stopLeftovers(watched.sessionId);
-    }
-    this.tell(row.id, end);
+    if (end.outcome !== 'question') this.forget(row.id);
+    // What is left running is ended before the run goes on, or waits for the user: the conversation is given more.
+    const failure = look.background || look.scheduled ? await this.stopLeftovers(watched.sessionId) : null;
+    if (failure === null) return this.tell(row.id, end);
+    // Not gone on as if it were over: something may still be at work in the worktree.
+    this.forget(row.id);
+    const reported = 'reason' in end && end.reason !== null ? `; ${end.outcome}: ${end.reason}` : `; ${end.outcome}`;
+    this.tell(row.id, { outcome: 'error', reason: `leftovers_not_stopped: ${failure}${reported}` });
   }
 
-  private async stopLeftovers(sessionId: number): Promise<void> {
+  /** The message of what could not be stopped, or null. */
+  private async stopLeftovers(sessionId: number): Promise<string | null> {
     try {
       await this.deps.conversations.stop(sessionId);
+      return null;
     } catch (err) {
       this.deps.warn(`[steps] what conversation ${sessionId} left running could not be stopped: ${messageOf(err)}`);
+      return messageOf(err);
     }
   }
 

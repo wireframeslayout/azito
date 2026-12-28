@@ -124,6 +124,8 @@ export class SessionRunners {
   private events: RunnerEvents = NO_EVENTS;
 
   readonly slots: RunnerSlots;
+  /** Runners whose connection ended and whose process is not yet known to be gone; true: one that was at work of its own. */
+  private readonly lostRunners = new Map<number, boolean>();
   /** Conversations with a message held back until their runner is done. */
   private readonly deferred = new Set<number>();
   /** Being started now: `claude` may call the hub before the hub is connected to its runner. */
@@ -215,6 +217,26 @@ export class SessionRunners {
       if (id !== wanted && this.deps.machineOf(id) === machine && this.events.isFree(id) && this.isIdle(id)) count++;
     }
     return count;
+  }
+
+  isLost(sessionId: number): boolean {
+    return this.lostRunners.has(sessionId);
+  }
+
+  /** Whether a lost runner was at a turn of its own or had background work, which no message of the hub speaks for. */
+  hasLostWork(sessionId: number): boolean {
+    return this.lostRunners.get(sessionId) === true;
+  }
+
+  /** The process of a lost runner is gone: what it was doing is cut off. False: none was lost. */
+  settleLost(sessionId: number): boolean {
+    if (!this.lostRunners.has(sessionId)) return false;
+    // One that ended by itself may have said so in what it wrote.
+    if (this.hasLostWork(sessionId) && this.deps.sessions.find(sessionId)?.lastResult?.end !== 'broken') {
+      this.deps.sessions.setLastResult(sessionId, { end: 'broken', reason: 'runner_lost', reply: '' });
+    }
+    this.lostRunners.delete(sessionId);
+    return true;
   }
 
   listen(events: RunnerEvents): void {
@@ -517,6 +539,7 @@ export class SessionRunners {
         onClosed();
         if (runner === null || this.live.get(session.id) !== runner) return;
         this.live.delete(session.id);
+        this.lostRunners.set(session.id, runner.work.selfTurn !== null || runner.work.background.length > 0);
         this.events.lost(session.id);
       },
     };
@@ -532,6 +555,8 @@ export class SessionRunners {
     const lastUsedAt = Date.parse(`${session.updatedAt.replace(' ', 'T')}Z`);
     runner = { link, closed, instance, lastUsedAt, features: featuresOf(welcome.features), work: earlyWork ?? welcome.work, launchSignature: welcome.launchSignature, claudeExit: null };
     this.live.set(session.id, runner);
+    // Reached again: it says itself what it is at.
+    this.lostRunners.delete(session.id);
     this.slots.occupy(session.id);
     this.deps.tools.runnerAlive(session.id, session.generation, instance);
     for (const record of early) this.receive(session, runner, record);

@@ -10,6 +10,7 @@
 //                starts (no message ID), which works until <file>.done exists
 //   /clear       start a new conversation under another ID
 //   orphan       exit while a child of its own still holds its output pipes
+//   deaf         from here on, interrupt and stop_task are heard and not acted on (`bg:` with `hold:` leaves a task behind)
 //   title-return:<text> / title-long / title-newline / title-error / title-silent / title-wait:<file>
 //                how generate_session_title is answered (by default `{ title: null }`)
 // A message that arrives while it works joins that work: one result for both, the later one completed first.
@@ -49,6 +50,7 @@ const QUESTIONS = [
   { question: 'Which extras?', header: 'Extras', multiSelect: true, options: [{ label: 'A', preview: 'a()' }, { label: 'B', preview: 'b()' }] },
 ];
 let inputEnded = false;
+let deaf = false;
 
 const lifecycle = (id, state) => out({ type: 'command_lifecycle', command_uuid: id, state });
 const tasksChanged = () => out({
@@ -129,8 +131,9 @@ function begin(uuid, message) {
     log({ orphanChild: child.pid });
     process.exit(1);
   }
-  if (hold) { current.timer = holdUntil(hold[1], 'held'); return; }
   if (bg) startBackground(bg[1]);
+  if (/\bdeaf\b/.test(text)) deaf = true;
+  if (hold) { current.timer = holdUntil(hold[1], 'held'); return; }
   if (/\bask\b/.test(text)) return request('AskUserQuestion', { questions: QUESTIONS });
   const permit = /permit:(\S+)/.exec(text);
   if (permit) {
@@ -209,6 +212,8 @@ function receive(line) {
     current.uuids.push(m.uuid);
   } else if (m.type === 'control_request' && m.request.subtype === 'generate_session_title') {
     titleRequest(m);
+  } else if (deaf && m.type === 'control_request' && ['interrupt', 'stop_task'].includes(m.request.subtype)) {
+    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
   } else if (m.type === 'control_request' && m.request.subtype === 'interrupt') {
     log({ interrupt: m.request_id });
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id } });

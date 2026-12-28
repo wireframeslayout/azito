@@ -7,6 +7,7 @@ import type { SessionAccess } from './wikiTools';
 export type StepToolServices = Pick<StepReports, 'hasRunningStep' | 'report'>;
 
 const stepReportInput = z.object({
+  code: z.string().min(1).describe('The code written in the latest step message you were given.'),
   outcome: z.enum(['done', 'failed', 'question']).describe('"done", "failed" (give `reason`) or "question" (give `question`).'),
   summary: z.string().min(1).describe('What was done or found, at most 4,000 characters. The next steps are given it.'),
   reason: z.string().optional().describe('Why the step failed.'),

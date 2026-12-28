@@ -5,7 +5,7 @@ import type { StepState } from '../StepRow';
 import type { StepReport } from './decideStepEnd';
 
 /** Why a running row has not been handed over yet. */
-export const WAITING_FOR_PLACE = 'waiting_for_place';
+const WAITING_FOR_PLACE = 'waiting_for_place';
 
 /** What a row of `run_steps` holds about the conversation that carries it out. */
 export interface StepSessionRow {
@@ -16,6 +16,10 @@ export interface StepSessionRow {
   sessionId: number | null;
   /** The message being waited on. */
   commandId: string | null;
+  /** The turn of that message; null before it is written down. */
+  turnState: string | null;
+  /** What a report has to name to be taken for this row. */
+  reportCode: string | null;
   report: StepReport | null;
   /** The message the report was made for. */
   reportTurn: string | null;
@@ -30,14 +34,16 @@ interface Row {
   reason: string | null;
   sessionId: number | null;
   commandId: string | null;
+  turnState: string | null;
+  reportCode: string | null;
   report: string | null;
   reportTurn: string | null;
   askedAgain: number;
 }
 
 const SELECT = `SELECT s.id, s.run_id AS runId, r.task_id AS taskId, s.state, s.reason, s.session_id AS sessionId,
-  s.command_id AS commandId, s.report, s.report_turn AS reportTurn, s.asked_again AS askedAgain
-  FROM run_steps s JOIN runs r ON r.id = s.run_id`;
+  s.command_id AS commandId, t.state AS turnState, s.report_code AS reportCode, s.report, s.report_turn AS reportTurn, s.asked_again AS askedAgain
+  FROM run_steps s JOIN runs r ON r.id = s.run_id LEFT JOIN session_turns t ON t.command_id = s.command_id`;
 
 function toRow({ runId, taskId, report, askedAgain, ...row }: Row): StepSessionRow {
   return { ...row, run: { runId, taskId }, report: report === null ? null : JSON.parse(report) as StepReport, askedAgain: askedAgain === 1 };
@@ -65,8 +71,8 @@ export class SqliteStepSessionRepository {
   }
 
   /** False: the row is not running any more, and nothing is to be sent for it. */
-  assign(run: RunRef, id: number, sessionId: number, commandId: string): boolean {
-    return this.write(run, "session_id = ?, command_id = ?, report = NULL, report_turn = NULL", [sessionId, commandId], id);
+  assign(run: RunRef, id: number, sessionId: number, commandId: string, reportCode: string): boolean {
+    return this.write(run, 'session_id = ?, command_id = ?, report_code = ?, report = NULL, report_turn = NULL', [sessionId, commandId, reportCode], id);
   }
 
   /** The next message of the same conversation: the report before it does not speak for it. */

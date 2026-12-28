@@ -8,7 +8,7 @@ export class StepRequestOutdatedError extends Error {
 
 /** A `step_report` that is not taken. Nothing was recorded; the message is for the agent to read. */
 export class StepReportError extends Error {
-  constructor(readonly code: 'step_not_running' | 'missing_field' | 'text_too_long', message: string) {
+  constructor(readonly code: 'step_not_running' | 'awaiting_answer' | 'missing_field' | 'text_too_long', message: string) {
     super(message);
     this.name = 'StepReportError';
   }

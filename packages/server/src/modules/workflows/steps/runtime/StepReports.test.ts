@@ -22,7 +22,9 @@ beforeEach(() => {
   db.prepare("INSERT INTO tasks (project_id, title) VALUES (1, 't')").run();
   db.prepare("INSERT INTO runs (task_id, number, status, engine) VALUES (1, 1, 'running', 'steps')").run();
   own = session(1, 1);
-  db.prepare("INSERT INTO run_steps (run_id, step_id, attempt, lane, state, session_id, command_id) VALUES (1, 'a', 1, 0, 'running', ?, 'c1')").run(own);
+  db.prepare("INSERT INTO run_steps (run_id, step_id, attempt, lane, state, session_id, command_id, report_code) VALUES (1, 'a', 1, 0, 'running', ?, 'c1', 'k1')").run(own);
+  db.prepare("INSERT INTO session_commands (id, session_id, generation, kind, state) VALUES ('c1', ?, 0, 'user', 'received')").run(own);
+  db.prepare("INSERT INTO session_turns (session_id, command_id, turn_kind, state) VALUES (?, 'c1', 'step', 'running')").run(own);
   rows = new SqliteStepSessionRepository(db);
   reports = new StepReports(rows);
 });
@@ -41,33 +43,48 @@ const refusal = (work: () => unknown): string => {
 describe('StepReports', () => {
   it('records the report for the message being waited on; a second one takes its place', () => {
     expect(reports.hasRunningStep(own)).toBe(true);
-    reports.report(own, { outcome: 'done', summary: 'first' });
-    reports.report(own, { outcome: 'failed', summary: 'second', reason: 'broke' });
+    reports.report(own, { code: 'k1', outcome: 'done', summary: 'first' });
+    reports.report(own, { code: 'k1', outcome: 'failed', summary: 'second', reason: 'broke' });
     expect(rows.get(1)).toMatchObject({ reportTurn: 'c1', report: { outcome: 'failed', summary: 'second', reason: 'broke', question: null } });
+  });
+
+  it('refuses the code of another step, and a report about a message claude has not begun on', () => {
+    expect(refusal(() => reports.report(own, { code: 'old', outcome: 'done', summary: 's' }))).toBe('step_not_running');
+    const turn = (state: string) => db.prepare("UPDATE session_turns SET state = ? WHERE command_id = 'c1'").run(state);
+    turn('accepted');
+    expect(refusal(() => reports.report(own, { code: 'k1', outcome: 'done', summary: 's' }))).toBe('step_not_running');
+    db.prepare("DELETE FROM session_turns WHERE command_id = 'c1'").run();
+    expect(refusal(() => reports.report(own, { code: 'k1', outcome: 'done', summary: 's' }))).toBe('step_not_running');
+    expect(rows.get(1)!.report).toBeNull();
+  });
+
+  it('keeps a question once its turn is over, until the answer is sent', () => {
+    reports.report(own, { code: 'k1', outcome: 'question', summary: 's', question: 'first' });
+    reports.report(own, { code: 'k1', outcome: 'question', summary: 's', question: 'Which?' });
+    db.prepare("UPDATE session_turns SET state = 'completed' WHERE command_id = 'c1'").run();
+    expect(refusal(() => reports.report(own, { code: 'k1', outcome: 'done', summary: 's' }))).toBe('awaiting_answer');
+    expect(rows.get(1)!.report).toMatchObject({ outcome: 'question', question: 'Which?' });
   });
 
   it('refuses the conversation of no step, another project\'s too', () => {
     const other = session(2, 2);
     expect(reports.hasRunningStep(other)).toBe(false);
-    expect(refusal(() => reports.report(other, { outcome: 'done', summary: 's' }))).toBe('step_not_running');
+    expect(refusal(() => reports.report(other, { code: 'k1', outcome: 'done', summary: 's' }))).toBe('step_not_running');
     expect(rows.get(1)!.report).toBeNull();
   });
 
-  it('refuses a report after the step ended, and one before its message was sent', () => {
-    rows.setWaitingForPlace({ taskId: 1, runId: 1 }, 1, true);
-    expect(refusal(() => reports.report(own, { outcome: 'done', summary: 's' }))).toBe('step_not_running');
-    rows.setWaitingForPlace({ taskId: 1, runId: 1 }, 1, false);
+  it('refuses a report after the step ended', () => {
     db.prepare("UPDATE run_steps SET state = 'cancelled' WHERE id = 1").run();
-    expect(refusal(() => reports.report(own, { outcome: 'done', summary: 's' }))).toBe('step_not_running');
+    expect(refusal(() => reports.report(own, { code: 'k1', outcome: 'done', summary: 's' }))).toBe('step_not_running');
   });
 
   it('takes 4,000 characters and says how long a longer summary is', () => {
-    expect(refusal(() => reports.report(own, { outcome: 'done', summary: 'あ'.repeat(4000) }))).toBe('taken');
-    expect(() => reports.report(own, { outcome: 'done', summary: 'x'.repeat(4001) })).toThrow('summary is 4001 characters');
+    expect(refusal(() => reports.report(own, { code: 'k1', outcome: 'done', summary: 'あ'.repeat(4000) }))).toBe('taken');
+    expect(() => reports.report(own, { code: 'k1', outcome: 'done', summary: 'x'.repeat(4001) })).toThrow('summary is 4001 characters');
   });
 
   it('needs the reason of a failure and the question of a question', () => {
-    expect(refusal(() => reports.report(own, { outcome: 'failed', summary: 's' }))).toBe('missing_field');
-    expect(refusal(() => reports.report(own, { outcome: 'question', summary: 's', question: ' ' }))).toBe('missing_field');
+    expect(refusal(() => reports.report(own, { code: 'k1', outcome: 'failed', summary: 's' }))).toBe('missing_field');
+    expect(refusal(() => reports.report(own, { code: 'k1', outcome: 'question', summary: 's', question: ' ' }))).toBe('missing_field');
   });
 });

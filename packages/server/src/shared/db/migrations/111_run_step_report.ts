@@ -6,6 +6,7 @@ export const description = 'run_steps: the report of a step; sessions: the conve
 export function up(db: Database.Database): void {
   db.exec(`
     ALTER TABLE run_steps ADD COLUMN report TEXT;
+    ALTER TABLE run_steps ADD COLUMN report_code TEXT;
     ALTER TABLE run_steps ADD COLUMN report_turn TEXT;
     ALTER TABLE run_steps ADD COLUMN asked_again INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE run_steps ADD COLUMN note TEXT;

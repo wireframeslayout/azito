@@ -317,7 +317,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
             if (turns.undelivered(session.id).length > 0) void reconcile(session.id);
             continue;
           }
-          if (turns.unfinished(session.id).length > 0 || requests.hasWaiting(session.id)) void reconcile(session.id);
+          if (turns.unfinished(session.id).length > 0 || requests.hasWaiting(session.id) || runners.isLost(session.id)) void reconcile(session.id);
         }
       }, deps.reconcileIntervalMs);
       timer.unref();

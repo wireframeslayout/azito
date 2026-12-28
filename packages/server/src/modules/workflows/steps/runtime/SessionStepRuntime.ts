@@ -1,4 +1,4 @@
-import { randomUUID } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import type { SqliteDatabase } from '../../../../shared/db/Database';
 import type { RunRef } from '../../../runs/Run';
 import type { ITaskRepository } from '../../../tasks/Task';
@@ -6,7 +6,7 @@ import type { StepRuntime, StepStart } from '../StepRuntime';
 import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { ConversationSettings, StepConversations } from './StepConversations';
 import type { StepEndWatcher } from './StepEndWatcher';
-import { answerMessage, stepPrompt } from './stepPrompt';
+import { answerMessage, stepPrompt, unknownVariables } from './stepPrompt';
 import type { StepSender } from './StepSender';
 import type { PreparedWorkspace, StepWorkspace } from './StepWorkspace';
 import type { SqliteStepSessionRepository } from './SqliteStepSessionRepository';
@@ -24,13 +24,16 @@ export interface SessionStepRuntimeDeps {
 }
 
 /** What this build cannot carry out is refused before anything is made. */
-function assertSupported({ profile, target }: StepStart): void {
+function assertSupported(step: StepStart): void {
+  const { profile, target } = step;
   if (profile.harness !== 'claude') throw new Error(`harness_unsupported: ${profile.harness} cannot carry out a step yet`);
   if (target.server.type !== 'local' || target.server.isolationIntent) {
     throw new Error('server_unsupported: steps run on the hub\'s own server only');
   }
   // A conversation takes no extra arguments: dropping them would start something else than the profile says.
   if (profile.extraArgs.length > 0) throw new Error(`extra_args_unsupported: the profile "${profile.name}" has extra arguments`);
+  const unknown = unknownVariables(step);
+  if (unknown.length > 0) throw new Error(`unknown_variables: ${unknown.join(', ')}`);
 }
 
 /** Carries the steps out as headless Claude Code conversations. */
@@ -49,9 +52,10 @@ export class SessionStepRuntime implements StepRuntime {
     const workspace = await this.deps.workspace.prepare(step);
     const sessionId = await this.conversationFor(step, run, workspace);
     const commandId = randomUUID();
-    if (!this.deps.rows.assign(run, step.stepRowId, sessionId, commandId)) return;
+    const code = randomBytes(4).toString('hex');
+    if (!this.deps.rows.assign(run, step.stepRowId, sessionId, commandId, code)) return;
     this.sessions.set(step.stepRowId, sessionId);
-    await this.deps.sender.send({ run, rowId: step.stepRowId, sessionId, commandId, text: stepPrompt(step, workspace) });
+    await this.deps.sender.send({ run, rowId: step.stepRowId, sessionId, commandId, text: stepPrompt(step, workspace, code) });
     this.deps.watcher.watch(step.stepRowId, sessionId);
   }
 
@@ -61,7 +65,7 @@ export class SessionStepRuntime implements StepRuntime {
       throw new Error('no_question: the step has no such question in a conversation');
     }
     const commandId = randomUUID();
-    const text = answerMessage(row.report.question!, answer);
+    const text = answerMessage(row.report.question!, answer, row.reportCode!);
     if (!this.deps.rows.nextCommand(row.run, stepRowId, commandId, false)) return;
     await this.deps.sender.send({ run: row.run, rowId: stepRowId, sessionId: row.sessionId, commandId, text });
     this.deps.watcher.watch(stepRowId, row.sessionId);

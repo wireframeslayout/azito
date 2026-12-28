@@ -1,11 +1,13 @@
 import { randomUUID } from 'crypto';
 import { StepReportError } from '../errors';
 import type { StepReport } from './decideStepEnd';
-import { WAITING_FOR_PLACE, type SqliteStepSessionRepository, type StepSessionRow } from './SqliteStepSessionRepository';
+import type { SqliteStepSessionRepository, StepSessionRow } from './SqliteStepSessionRepository';
 
 const TEXT_MAX = 4000;
 
 export interface StepReportInput {
+  /** The code written in the step's message. */
+  code: string;
   outcome: StepReport['outcome'];
   summary: string;
   reason?: string;
@@ -31,9 +33,9 @@ export class StepReports {
     return this.rows.running(sessionId) !== null;
   }
 
-  /** A second report of the same message takes the place of the first. */
+  /** A second report of the same message takes the place of the first, until a question of it waits for its answer. */
   report(sessionId: number, input: StepReportInput): { received: true; next: string } {
-    const row = this.runningRow(sessionId);
+    const row = this.runningRow(sessionId, input.code);
     const report: StepReport = {
       outcome: input.outcome,
       summary: input.summary,
@@ -48,10 +50,16 @@ export class StepReports {
     return { received: true, next: 'The report was received. You may end your reply now.' };
   }
 
-  private runningRow(sessionId: number): StepSessionRow {
+  private runningRow(sessionId: number, code: string): StepSessionRow {
     const row = this.rows.running(sessionId);
-    // A row that waits for a place has sent nothing yet: what arrives now is not about it.
-    if (row && row.reason !== WAITING_FOR_PLACE) return row;
-    throw new StepReportError('step_not_running', 'This conversation has no step running: nothing was recorded');
+    // A conversation goes on from step to step: what is left of an earlier one must not speak for this one. Nor can a
+    // report be about a message claude has not begun on.
+    if (!row || row.reportCode !== code || row.turnState === null || row.turnState === 'accepted') {
+      throw new StepReportError('step_not_running', 'No step waits for this report: nothing was recorded. Use the code of the latest step message you were given');
+    }
+    if (row.turnState === 'completed' && row.report?.outcome === 'question' && row.reportTurn === row.commandId) {
+      throw new StepReportError('awaiting_answer', 'The step waits for the user to answer your question: nothing was recorded. End your reply; the answer arrives as a message');
+    }
+    return row;
   }
 }

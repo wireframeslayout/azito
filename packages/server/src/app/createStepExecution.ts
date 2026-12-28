@@ -17,11 +17,13 @@ export interface StepExecutionTiming {
   scheduleMs: number;
   /** How often a step waiting for a place tries again. */
   retryMs: number;
+  /** How long a conversation gets to stop what it does before its process is ended. */
+  haltMs: number;
   /** How long a cancel waits for a conversation to stop. */
   stopMs: number;
 }
 
-export const DEFAULT_STEP_TIMING: StepExecutionTiming = { quietMs: 5_000, scheduleMs: 24 * 60 * 60_000, retryMs: 30_000, stopMs: 30_000 };
+export const DEFAULT_STEP_TIMING: StepExecutionTiming = { quietMs: 5_000, scheduleMs: 24 * 60 * 60_000, retryMs: 30_000, haltMs: 10_000, stopMs: 60_000 };
 
 export interface StepExecutionDeps extends Omit<StepWorkspaceDeps, 'taskRepo'> {
   db: SqliteDatabase;
@@ -33,7 +35,7 @@ export interface StepExecutionDeps extends Omit<StepWorkspaceDeps, 'taskRepo'> {
 /** The workflow steps carried out by the hub's conversations. */
 export function createStepExecution(deps: StepExecutionDeps): { runner: StepRunner; close(): void } {
   const { db, timing, warn } = deps;
-  const conversations = stepConversations(deps.sessions.service, deps.sessions.events);
+  const conversations = stepConversations(deps.sessions.service, deps.sessions.events, timing.haltMs);
   const rows = new SqliteStepSessionRepository(db);
   const sender = new StepSender(conversations, rows, timing.retryMs);
   const watcher: StepEndWatcher = new StepEndWatcher({

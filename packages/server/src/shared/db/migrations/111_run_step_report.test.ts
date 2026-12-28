@@ -14,8 +14,8 @@ describe('migration 111: step reports', () => {
     db.prepare(`INSERT INTO sessions (number, project_id, server_name, harness, harness_session_id, cwd, permission_mode)
       VALUES (1, 1, 'local', 'claude', 'h', '/w', 'bypassPermissions')`).run();
     applyMigrations(db, {});
-    expect(db.prepare('SELECT report, report_turn AS reportTurn, asked_again AS askedAgain, note FROM run_steps').get())
-      .toEqual({ report: null, reportTurn: null, askedAgain: 0, note: null });
+    expect(db.prepare('SELECT report_code AS code, report, report_turn AS reportTurn, asked_again AS askedAgain, note FROM run_steps').get())
+      .toEqual({ code: null, report: null, reportTurn: null, askedAgain: 0, note: null });
     expect(db.prepare('SELECT for_step AS forStep, last_result AS lastResult FROM sessions').get()).toEqual({ forStep: 0, lastResult: null });
     db.close();
   });

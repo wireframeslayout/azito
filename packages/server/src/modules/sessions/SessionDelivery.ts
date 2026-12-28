@@ -123,7 +123,10 @@ export class SessionDelivery {
       if (session.runnerInstance > 0 && await this.deps.host.isRunning(session.id)) return;
       // What the runner left unread is taken in even when no message is open (background work it cut off, say).
       if (await this.deps.runners.drainFile(session)) this.deps.changed(session.id);
-      if (await this.settleOrphans(session)) this.deps.changed(session.id);
+      const answered = await this.settleOrphans(session);
+      // Said even when nothing was open: a turn of its own or background work may have gone with the process.
+      const lost = this.deps.runners.settleLost(session.id);
+      if (answered || lost) this.deps.changed(session.id);
     }
     if (this.deps.runners.isBlocked) return;
     this.deps.runners.flushAnswers(session.id);

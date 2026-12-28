@@ -4,7 +4,7 @@ import type { SessionService } from '../modules/sessions/SessionService';
 import { NoPlaceError, type StepConversations } from '../modules/workflows/steps/runtime/StepConversations';
 
 /** The conversations of the hub as the workflow steps see them. */
-export function stepConversations(service: SessionService, events: SessionEvents): StepConversations {
+export function stepConversations(service: SessionService, events: SessionEvents, haltMs: number): StepConversations {
   return {
     create: async ({ taskId, projectId, serverName, cwd, title, model, effort, permissionMode }) => {
       const session = await service.create({ taskId, projectId, serverName, cwd, model, effort, permissionMode, step: { title } });
@@ -21,7 +21,7 @@ export function stepConversations(service: SessionService, events: SessionEvents
       }
     },
     look: (sessionId, commandId) => service.progress(sessionId, commandId),
-    stop: (sessionId) => service.halt(sessionId),
+    stop: (sessionId) => service.halt(sessionId, haltMs),
     onChanged: (listener) => events.subscribe(listener),
   };
 }
