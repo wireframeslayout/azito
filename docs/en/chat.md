@@ -102,6 +102,20 @@ Work that goes on after the answer, such as a development server, is listed unde
 - `/clear` starts a new conversation. Earlier ones can be read from the list at the top (read only).
 - Put away a finished chat with **Chat actions → Archive**. An archived chat takes no more messages. A chat in use in the CLI cannot be archived.
 
+## Fork a conversation
+
+From a finished reply you can make another chat that takes over the conversation up to there. The original is not changed.
+
+- Press "Fork from here" under a reply (on a phone, long-press the reply). A reply that is still being written does not offer it.
+- `/fork` in the input forks from the last reply. It is listed under the "azito" heading and is not sent to Claude.
+- Choose a name and a folder. The default is the folder of the original, and **the files are shared**. You can also choose another existing worktree of the same project: the conversation and the files may then not match, and the uncommitted changes of the original folder are not copied (their number is shown). No new worktree is made.
+- The model, effort and permission mode are taken over. Waiting messages, questions, background work and drafts are not.
+- Forking starts nothing. The first message starts the conversation with what was taken over; until then "Open in CLI" is not available.
+- In the new chat what was taken over is folded, and the "Forked from …" line leads back to the original. The fork keeps working when the original is archived or deleted.
+- In the original, the reply shows "conversations forked here". In the list, forks stand one step in under what they came from.
+- If Claude Code did not fork from the chosen reply, that chat is stopped and says why.
+- On an agent server, an AZITO agent that is too old cannot fork.
+
 ## Open in CLI, and back to chat
 
 You can continue the same conversation in Claude Code in a terminal. Only one of the chat and the CLI can write to it at a time.

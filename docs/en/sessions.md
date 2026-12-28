@@ -58,6 +58,12 @@ When the harness gives the conversation a new ID (`/clear`), `harnessSessionId` 
 
 The text of a conversation is not copied into the database: read `GET /api/transcripts/claude/<harnessSessionId>`.
 
+## Forks
+
+`POST /api/sessions/:id/forks { requestId, entryUuid, title?, cwd? }` only makes the conversation's row and starts nothing (201; the same `requestId` makes one). `entryUuid` must be a reply that ended a turn in the record of the current conversation (`turnEnd`: `stop_reason` `end_turn` / `stop_sequence`). `cwd` is a folder of the same server where a conversation may start. `GET /api/sessions/:id/fork-preview` counts the uncommitted changes of the source's folder (`null` when they cannot be counted). `forkedFrom` (on the fork) and `forks` of `GET /api/sessions/:id` (on the source) link the two.
+
+The first start is `--resume <source> --resume-session-at <uuid> --fork-session --session-id <new>`. A file under the new ID is always resumed, so nothing is forked twice. Without the source's file the start is refused (`fork_source_missing`). After the first turn the hub checks that the new file holds `entryUuid` and that the first message of a person after it is this conversation's own; otherwise it stops the conversation (`problem: fork_point_missing`). `--resume-session-at` is not listed by `claude --help` and may be gone in another version.
+
 ## Going back to an earlier version (`azito rollback`)
 
 Refused while a conversation is in a turn or has background work. Idle runners are ended after the hub is stopped and before the version is switched; if one does not end, nothing is changed and the hub is started again.

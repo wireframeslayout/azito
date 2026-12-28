@@ -216,6 +216,41 @@ test('has one tab send at a time, and another takes over under the same ID when 
   await expect(box(other)).toHaveValue('');
 });
 
+test('forks a chat from a finished reply: the fork takes over up to there, and both lead to each other', async ({ page }) => {
+  test.setTimeout(90_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  const source = await hub.harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  await open(page, source.id);
+  const log = page.getByRole('region', { name: '会話ログ' });
+  await say(page, '分かれる前の発言');
+  await expect(log.getByText('done', { exact: true })).toHaveCount(1);
+  await say(page, '分かれたあとの発言');
+  await expect(log.getByText('done', { exact: true })).toHaveCount(2);
+
+  await log.getByRole('button', { name: 'ここからフォーク' }).first().click();
+  const dialog = page.getByRole('dialog', { name: '会話をフォーク' });
+  await expect(dialog.getByText('ファイルは共有します', { exact: false })).toBeVisible();
+  await dialog.getByRole('textbox', { name: '名前' }).fill('別の案');
+  await dialog.getByRole('button', { name: 'フォーク', exact: true }).click();
+
+  // The new chat: what was taken over is folded, and ends at the reply it was forked from.
+  const fork = page.locator('.chat-session:visible');
+  await expect(fork.getByRole('button', { name: '引き継いだ会話を表示' })).toBeVisible();
+  await fork.getByRole('button', { name: '引き継いだ会話を表示' }).click();
+  await expect(fork.getByText('分かれる前の発言', { exact: true })).toBeVisible();
+  await expect(fork.getByText('分かれたあとの発言', { exact: true })).toHaveCount(0);
+  await say(page, '分かれた先の発言');
+  await expect(fork.getByText('分かれた先の発言', { exact: true })).toBeVisible();
+  await expect(fork.getByText('done', { exact: true })).toHaveCount(2);
+
+  // The same after a reload, and back to the source, which lists the fork under the reply.
+  await page.reload();
+  const again = page.locator('.chat-session:visible');
+  await expect(again.getByRole('button', { name: '引き継いだ会話を表示' })).toBeVisible();
+  await again.getByRole('button', { name: '元の会話へ' }).click();
+  await expect(page.locator('.chat-session:visible').getByRole('button', { name: 'ここから分かれた会話 1' })).toBeVisible();
+});
+
 test('shows a message from another conversation as a notice row, not as a bubble of the user', async ({ page }) => {
   test.setTimeout(90_000);
   await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });

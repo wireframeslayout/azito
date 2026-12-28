@@ -62,9 +62,10 @@ export default function ReplyActions({ onFork, forks, children }: ReplyActionsMo
           </ul>
         )}
       </div>
-      {onFork && (
+      {/* Only while it is open: a sheet for every reply of a long conversation would each hold a place among the overlays. */}
+      {sheetOpen && onFork && (
         <ActionSheet
-          open={sheetOpen}
+          open
           onClose={() => setSheetOpen(false)}
           title={t('fork.sheetTitle')}
           items={[{ label: t('fork.fromHere'), onClick: onFork }]}
