@@ -353,6 +353,7 @@ export const routeAccess = {
   'DELETE /api/windows/:id': operator,
   'PUT /api/windows/:id': operator,
   'POST /api/windows/:id/attachments': operatorAlways,
+  'GET /api/windows/:id/files': operatorAlways,
   'POST /api/windows/:id/capture-panes': operator,
   'POST /api/windows/:id/capture-session': operator,
   'POST /api/windows/:id/focus': operator,

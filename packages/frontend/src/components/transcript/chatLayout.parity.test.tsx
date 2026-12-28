@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
   } as never,
 }));
 
+vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => vi.fn().mockResolvedValue(false) }));
@@ -90,7 +91,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const terminal = () => render(<ConversationView windowId={5} sessionId="s1" agentType="claude" paneId="%1" agentDetected />);
+const terminal = () => render(<ConversationView windowId={5} serverName="srv" sessionId="s1" agentType="claude" paneId="%1" agentDetected />);
 const headless = () => render(<HotkeyProvider><ChatSessionView onOpenSession={() => {}} sessionId={1} onTitle={() => {}} /></HotkeyProvider>);
 const logGroups = (log: HTMLElement) => Array.from(log.querySelectorAll('.thread-group')).map((group) => group.outerHTML);
 
@@ -133,7 +134,7 @@ describe('the same conversation drawn by both entry points', () => {
 
   it('draws the loading state in the same frame in both entry points', async () => {
     resolveAnswer = () => ({ status: 200, body: new Promise(() => {}) as never });
-    const panel = render(<WindowChatPanel windowId={5} onOpenTerminal={() => {}} />);
+    const panel = render(<WindowChatPanel windowId={5} serverName="srv" onOpenTerminal={() => {}} />);
     const terminalColumn = panel.container.querySelector('.transcript-thread > .transcript-column');
     expect(terminalColumn).not.toBeNull();
     expect(panel.container.querySelector('.transcript-bubble.transcript-thread')).not.toBeNull();
@@ -153,7 +154,7 @@ describe('the same conversation drawn by both entry points', () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(url.includes('resolve-window')
       ? { resolved: false, reason: 'no_recent_session', paneId: '%1', agentDetected: true }
       : url.includes('input-candidates') ? { candidates: [], state: 'ready' } : page([])), { status: 200 })));
-    const panel = render(<WindowChatPanel windowId={5} onOpenTerminal={() => {}} />);
+    const panel = render(<WindowChatPanel windowId={5} serverName="srv" onOpenTerminal={() => {}} />);
     await waitFor(() => expect(panel.container.querySelector('.transcript-column h3')).not.toBeNull());
     const terminalHeadingStyle = panel.container.querySelector('.transcript-column h3')!.getAttribute('style');
     expect(panel.container.querySelector('.transcript-column > div[style*="text-align: center"]')).not.toBeNull();
@@ -167,7 +168,7 @@ describe('the same conversation drawn by both entry points', () => {
 
   it('draws an unreadable conversation with the same error-state structure in both entry points', async () => {
     resolveAnswer = () => ({ status: 500, body: { error: 'boom' } });
-    const panel = render(<WindowChatPanel windowId={5} onOpenTerminal={() => {}} />);
+    const panel = render(<WindowChatPanel windowId={5} serverName="srv" onOpenTerminal={() => {}} />);
     await waitFor(() => expect(panel.container.querySelector('.transcript-column .chat-state-actions button')).not.toBeNull());
     expect(panel.container.querySelector('.transcript-column h3')!.getAttribute('style')).toBeTruthy();
     panel.unmount();

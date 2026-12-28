@@ -3,10 +3,11 @@ import type { ITaskRepository } from '../tasks/Task';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
 import type { Session } from '../sessions/Session';
 import { SessionError } from '../sessions/Session';
-import type { StartLocationPolicy } from '../sessions/StartLocationPolicy';
+import type { StartLocation, StartLocationPolicy } from '../sessions/StartLocationPolicy';
 import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
 import { GitNotFoundError } from '../../shared/exec/commandSpec';
 import { explicitConfigDirForSession } from '../transcripts/windowConfigDir';
+import { locateWindowFolder, windowProjectId } from '../windows/windowFolder';
 import type { InputCatalogTarget, InputSurface } from '../agents/InputCatalog';
 
 export interface SessionLookup {
@@ -42,7 +43,8 @@ export class InputCandidateTargetResolver {
   async resolveSession(sessionId: number): Promise<InputCandidateTargetResolution> {
     const session = this.deps.sessions.find(sessionId);
     if (!session) throw new SessionError(404, 'session_not_found', `Session not found: ${sessionId}`);
-    return this.resolveFolder(session.harness, session.projectId, session.serverName, session.cwd, session.configDir, 'chat');
+    const locate = () => this.deps.locations.resolve(session.projectId, session.serverName, session.cwd);
+    return this.resolveFolder(session.harness, session.projectId, locate, session.configDir, 'chat');
   }
 
   async resolveWindow(windowId: number): Promise<InputCandidateTargetResolution> {
@@ -50,29 +52,23 @@ export class InputCandidateTargetResolver {
     if (!win) throw new SessionError(404, 'window_not_found', `Window not found: ${windowId}`);
     const harness = win.workerType ?? await this.deps.detectWindowHarness(win);
     if (harness === null) return { available: false, harness: null, reason: 'unsupported_harness' };
-    let projectId = win.projectId;
-    if (projectId === null && win.taskId !== null) {
-      projectId = this.deps.taskRepo.findById(win.taskId)?.projectId ?? null;
-    }
+    const projectId = windowProjectId(this.deps, win);
     if (projectId === null) return { available: false, harness, reason: 'trust_required' };
-    // The recorded working folder only: the pane's current folder is not looked at.
-    const requested = win.workingDirectory || this.deps.projectServerRepo.find(projectId, win.serverName)?.workingDirectory || null;
     // Only a config folder the user named: naming the default folder changes the files Claude Code reads.
     const configDir = explicitConfigDirForSession(win, win.agentSessionId);
-    return this.resolveFolder(harness, projectId, win.serverName, requested, configDir, 'window');
+    return this.resolveFolder(harness, projectId, () => locateWindowFolder(this.deps, win, projectId), configDir, 'window');
   }
 
   private async resolveFolder(
     harness: string,
     projectId: number,
-    serverName: string,
-    requested: string | null,
+    locate: () => Promise<StartLocation>,
     configDir: string | null,
     surface: InputSurface,
   ): Promise<InputCandidateTargetResolution> {
-    let location: Awaited<ReturnType<StartLocationPolicy['resolve']>>;
+    let location: StartLocation;
     try {
-      location = await this.deps.locations.resolve(projectId, serverName, requested);
+      location = await locate();
     } catch (err) {
       const reason = folderFailureReason(err);
       // Only the reason: the error's own words can carry host paths.

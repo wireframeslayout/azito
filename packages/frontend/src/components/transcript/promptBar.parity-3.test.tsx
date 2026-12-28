@@ -4,6 +4,7 @@ import PromptInputBar from './PromptInputBar';
 import ConversationView from './ConversationView';
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), apiWithStatus: vi.fn() }));
+vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
 vi.mock('../../api/client', () => ({ api: mocks.api, apiWithStatus: mocks.apiWithStatus, uploadFile: vi.fn() }));
 vi.mock('react-i18next', async (importOriginal) => {
   const t = (key: string) => key;
@@ -34,7 +35,7 @@ beforeEach(() => {
 });
 
 const bar = (props: Partial<React.ComponentProps<typeof PromptInputBar>> = {}) =>
-  render(<PromptInputBar windowId={5} paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} {...props} />);
+  render(<PromptInputBar windowId={5} serverName="srv" paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} {...props} />);
 const box = () => screen.getByRole('combobox') as HTMLTextAreaElement;
 
 describe('chat input', () => {
@@ -70,7 +71,7 @@ describe('chat input', () => {
   });
 
   it('P0697: サブエージェントの会話は入力欄を押せなくして理由を出す', async () => {
-    render(<ConversationView windowId={5} sessionId="s" agentType="claude" paneId="%1" agentDetected subagentId="a" />);
+    render(<ConversationView windowId={5} serverName="srv" sessionId="s" agentType="claude" paneId="%1" agentDetected subagentId="a" />);
     await act(async () => {});
     expect(box()).toBeDisabled();
     expect(document.body.textContent + box().placeholder).toContain('subagents.readOnly');
