@@ -49,7 +49,7 @@ After the UI token is changed, a running conversation keeps the old one until it
 - Consecutive tool operations are folded into one line such as "9 operations · Read 6, Search 2, Run 1". The kinds are Read, Search, Edit, Run and Other; kinds with 0 are left out (writes are Edit, not Read). When there are failures it also says "N failed". Click the line to expand it.
 - Time and model name appear once at the end of each group — a message, an answer or a run of tool operations.
 - There is no display-style switch: every chat uses bubbles. A terminal window keeps the Terminal / Chat switch; a headless chat keeps Open in CLI.
-- Loading, no conversation yet, and unreadable states look the same in both entry points. In a terminal window whose conversation is not known yet, a sent message still appears as a **Sending** bubble, stays when the conversation is resolved, and is replaced by the recorded message.
+- Loading, no conversation yet, and unreadable states look the same in both entry points.
 
 ## Send, wait, stop
 
@@ -59,7 +59,7 @@ After the UI token is changed, a running conversation keeps the old one until it
 - **Stop** ends the current work. Background work may stop with it.
 - What you send appears in the conversation at once (marked **Sending** until it is accepted), and the input is free for the next one. A message the hub refused comes back into the input with the reason. When it cannot be told whether one arrived (a dropped connection, for example) it stays as **Not known whether it was sent**: choose **Send again** or **Remove**. Sending again never makes it run twice, and what you write afterwards waits for it. A message cut off by a reload is sent again by itself (one older than 10 minutes waits for your choice).
 - What you are writing stays when the page is reloaded.
-- In the Chat view of a terminal window, the sent text also appears at once as a **Sending** bubble and clears the input. When the record has it, the bubble is replaced by the recorded message (never twice). The same text sent twice shows both, replaced one by one from the oldest; text already recorded before the send is never matched to it. When the pane refuses it (4xx), the bubble goes away, the text returns to the input ahead of anything typed since, and the reason is shown. When it cannot be told whether the text arrived (a dropped connection and so on), nothing is sent again by itself and the bubble says "Could not check whether it arrived. Check the terminal." The provisional bubble is kept only in memory: after a reload only what the record has is shown.
+- In the Chat view of a terminal window, sent text stays in the input until the hub accepts it (the input clears once accepted). If the pane refuses it (4xx) or it could not be sent, the text stays in the input and the reason is shown.
 
 ## Questions and permissions
 
