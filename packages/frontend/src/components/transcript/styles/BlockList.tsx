@@ -6,6 +6,7 @@ import { ReferenceText } from '../ReferenceText';
 import { SubagentOpenButton } from '../subagentLink';
 import type { TranscriptBlock } from '../transcriptTypes';
 import { ThinkingChip } from './ThinkingChip';
+import MediaBlocks from '../MediaBlocks';
 
 function TextBlock({ text, markdown, references }: { text: string; markdown: boolean; references: boolean }) {
   if (markdown) {
@@ -63,6 +64,8 @@ export function BlockList({ blocks, markdownText, thinkingSeconds, references = 
                 {block.text}
               </CollapsibleBlock>
             );
+          case 'media':
+            return <MediaBlocks key={i} blocks={[block]} />;
           default:
             return null;
         }

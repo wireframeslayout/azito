@@ -255,6 +255,14 @@ export const agentSessionRouteContract = {
     errors: { ...errors, 501: apiErrorSchema, 502: apiErrorSchema, 503: apiErrorSchema },
     validateInput: true,
   },
+  'GET /api/sessions/:id/media-url': {
+    summary: 'A short-lived URL of a picture or a file of a conversation.',
+    params,
+    query: z.object({ mediaId: z.string() }),
+    response: z.object({ url: z.string() }),
+    errors,
+    validateInput: true,
+  },
   'PATCH /api/sessions/:id': {
     summary: 'Name and settings. Settings take effect from the next start of the agent process.',
     params,

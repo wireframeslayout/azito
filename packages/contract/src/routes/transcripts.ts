@@ -7,7 +7,13 @@ const blockSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('thinking'), text: z.string() }),
   z.object({ kind: z.literal('tool_use'), name: z.string(), input: z.string(), truncated: z.boolean(), toolUseId: z.string().optional() }),
   z.object({ kind: z.literal('tool_result'), text: z.string(), truncated: z.boolean(), isError: z.boolean().optional() }),
+  /** A picture or a file of the conversation. Its bytes are asked for by `mediaId`; they are never in a list of entries. */
+  z.object({
+    kind: z.literal('media'), mediaId: z.string(), name: z.string(), mediaType: z.string(),
+    size: z.number().nullable(), state: z.enum(['ready', 'expired', 'unsupported', 'unreadable']),
+  }),
 ]);
+export type ContractTranscriptBlock = z.infer<typeof blockSchema>;
 const entrySchema = z.object({
   uuid: z.string(),
   type: z.enum(['user', 'assistant', 'system', 'tool', 'other', 'interrupted', 'command', 'interaction']),
@@ -57,9 +63,11 @@ const pendingQuestionSchema = z.object({
   terminalOnlyReason: z.enum(['not_ask_user_question', 'multiple_questions', 'multi_select', 'preview', 'option_count', 'pane_unknown', 'screen_unreadable', 'cursor_on_free_input']).optional(),
 });
 
-export const olderSchema = z.object({ entries: z.array(entrySchema), prevOffset: z.number(), hasOlder: z.boolean() });
+/** `mediaUnsupported`: the agent of the server is too old to tell the pictures and files of this conversation. */
+const media = { mediaUnsupported: z.literal(true).optional() };
+export const olderSchema = z.object({ entries: z.array(entrySchema), prevOffset: z.number(), hasOlder: z.boolean(), ...media });
 export const readSchema = z.object({
-  entries: z.array(entrySchema), nextOffset: z.number(), truncated: z.boolean(), startOffset: z.number(), hasOlder: z.boolean(),
+  entries: z.array(entrySchema), nextOffset: z.number(), truncated: z.boolean(), startOffset: z.number(), hasOlder: z.boolean(), ...media,
 });
 /** With `before`: the older entries. Otherwise from `offset`, and with `windowId` also what the window is asking. */
 const readOrOlderSchema = z.union([
@@ -123,6 +131,14 @@ export const transcriptRouteContract = {
       slashCommandsVisibleInLog: z.boolean().optional(),
     }),
     errors: { 400: apiErrorSchema, ...notFound },
+  },
+  'GET /api/windows/:id/media-url': {
+    summary: "A short-lived URL of a picture or a file of a window's conversation.",
+    params: z.object({ id: z.string() }),
+    query: z.object({ mediaId: z.string() }),
+    response: z.object({ url: z.string() }),
+    errors: { 400: apiErrorSchema, 404: apiErrorSchema },
+    validateInput: true,
   },
   'GET /api/transcripts/windows/:windowId/subagents': {
     summary: "The subagents of the window's conversation.",

@@ -104,6 +104,8 @@ export function useForkView({ detail, shown, entries, logRef, allowFork, onFork,
         older: unwritten ? history.older : undefined,
         loading: needsSource && history.loading,
         onOpen: unwritten ? () => setOpened(true) : undefined,
+        // Read from the source: its pictures are asked of the source too.
+        mediaScope: originId === null || !unwritten ? undefined : { scope: 'session', id: originId },
       },
       divider: (
         <ForkDivider

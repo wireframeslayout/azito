@@ -1,4 +1,4 @@
-import { stripReferenceBlock } from '@azito/shared';
+import { stripReferenceBlock, takeAttachmentPaths } from '@azito/shared';
 import type { TranscriptBlock, TranscriptEntry } from './transcriptTypes';
 
 /** How long an accepted message may stay out of the record before its sending mark is dropped (a conversation may not log it). */
@@ -27,15 +27,28 @@ export function normalizeEchoText(text: string): string {
   return stripReferenceBlock(text.replace(/\r\n?/g, '\n')).trim();
 }
 
+/** A message as the record has it: its text, and the attachments the record took out of that text. */
+interface Recorded {
+  text: string;
+  attached: ReadonlySet<string>;
+}
+
 /** What the user typed to make this entry: a message, or a local command the agent records as its own kind of entry. */
-function sentTextOf(entry: TranscriptEntry): string | null {
-  if (entry.type === 'command') return entry.commandName ? normalizeEchoText(entry.commandName) : null;
+function sentTextOf(entry: TranscriptEntry): Recorded | null {
+  if (entry.type === 'command') return entry.commandName ? { text: normalizeEchoText(entry.commandName), attached: new Set() } : null;
   if (entry.type !== 'user') return null;
+  const attached = new Set(entry.blocks.flatMap((block) => (block.kind === 'media' && block.mediaId.startsWith('att:') ? [block.mediaId.slice('att:'.length)] : [])));
   const text = normalizeEchoText(entry.blocks
     .filter((block): block is Extract<TranscriptBlock, { kind: 'text' }> => block.kind === 'text')
     .map((block) => block.text)
     .join('\n'));
-  return text.length > 0 ? text : null;
+  return text.length > 0 || attached.size > 0 ? { text, attached } : null;
+}
+
+/** The text of an echo as the record would show it: without the paths the record turned into attachments. */
+function asRecorded(text: string, attached: ReadonlySet<string>): string {
+  if (attached.size === 0) return text;
+  return normalizeEchoText(takeAttachmentPaths(text, (span) => attached.has(`${span.folder}/${span.name}`)).text);
 }
 
 export function isEchoQuiet(echo: AcceptedEcho, now: number): boolean {
@@ -53,9 +66,8 @@ export function nextEchoQuietAt(echoes: readonly AcceptedEcho[], now: number): n
   return next;
 }
 
-interface SentMessage {
+interface SentMessage extends Recorded {
   position: number;
-  text: string;
 }
 
 /** The recorded message each ordinary send takes: the whole text, oldest echo first, each record once. */
@@ -66,7 +78,7 @@ function matchWholeMessages(echoes: readonly AcceptedEcho[], sent: readonly Sent
     if (echo.addedToInput) continue;
     const from = Math.max(echo.afterOffset, takenUpTo);
     const target = normalizeEchoText(echo.text);
-    const match = sent.find((message) => message.position >= from && message.text === target);
+    const match = sent.find((message) => message.position >= from && message.text === asRecorded(target, message.attached));
     if (!match) continue;
     taken.set(echo, match.position);
     takenUpTo = match.position + 1;
@@ -91,8 +103,8 @@ export function reconcileEchoes(
 
   const sent: SentMessage[] = [];
   entries.forEach((entry, index) => {
-    const text = sentTextOf(entry);
-    if (text !== null) sent.push({ position: index - prepended, text });
+    const recorded = sentTextOf(entry);
+    if (recorded !== null) sent.push({ position: index - prepended, ...recorded });
   });
 
   const whole = matchWholeMessages(echoes, sent);
@@ -107,7 +119,7 @@ export function reconcileEchoes(
     const from = Math.max(echo.afterOffset, takenUpTo);
     const target = normalizeEchoText(echo.text);
     const position = echo.addedToInput
-      ? sent.find((message) => message.position >= Math.max(from, echo.matchFrom ?? from) && !wholePositions.has(message.position) && message.text.endsWith(target))?.position
+      ? sent.find((message) => message.position >= Math.max(from, echo.matchFrom ?? from) && !wholePositions.has(message.position) && message.text.endsWith(asRecorded(target, message.attached)))?.position
       : whole.get(echo);
     if (position !== undefined) {
       takenUpTo = Math.max(takenUpTo, position + 1);
