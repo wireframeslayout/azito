@@ -7,6 +7,7 @@ interface MessageRow {
   reply_to: string | null;
   from_number: number;
   to_number: number;
+  requested_to_number: number;
   from_name: string;
   body: string;
   notice_id: string;
@@ -20,7 +21,7 @@ interface MessageRow {
 function toMessage(row: MessageRow): ConversationMessage {
   return {
     id: row.id, threadId: row.thread_id, replyTo: row.reply_to, fromNumber: row.from_number, toNumber: row.to_number,
-    fromName: row.from_name, body: row.body, noticeId: row.notice_id, state: row.state, reason: row.reason,
+    requestedToNumber: row.requested_to_number, fromName: row.from_name, body: row.body, noticeId: row.notice_id, state: row.state, reason: row.reason,
     createdAt: row.created_at, notifiedAt: row.notified_at, readAt: row.read_at,
   };
 }
@@ -31,8 +32,8 @@ export class SqliteMessageRepository {
 
   insert(message: Omit<ConversationMessage, 'createdAt' | 'notifiedAt' | 'readAt'>): ConversationMessage {
     this.db.prepare(`
-      INSERT INTO conversation_messages (id, thread_id, reply_to, from_number, to_number, from_name, body, notice_id, state, reason)
-      VALUES (@id, @threadId, @replyTo, @fromNumber, @toNumber, @fromName, @body, @noticeId, @state, @reason)
+      INSERT INTO conversation_messages (id, thread_id, reply_to, from_number, to_number, requested_to_number, from_name, body, notice_id, state, reason)
+      VALUES (@id, @threadId, @replyTo, @fromNumber, @toNumber, @requestedToNumber, @fromName, @body, @noticeId, @state, @reason)
     `).run(message);
     return this.findById(message.id)!;
   }
@@ -64,7 +65,7 @@ export class SqliteMessageRepository {
   }
 
   markRead(id: string): void {
-    this.db.prepare("UPDATE conversation_messages SET state = 'read', read_at = datetime('now') WHERE id = ? AND state = 'notified'").run(id);
+    this.db.prepare("UPDATE conversation_messages SET state = 'read', read_at = datetime('now') WHERE id = ? AND state IN ('pending', 'notified')").run(id);
   }
 
   /** The latest messages sent to or by a number, newest first. */

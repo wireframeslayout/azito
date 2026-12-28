@@ -91,7 +91,7 @@ describe('send', () => {
     expect(sent).toEqual({ id, state: 'pending' });
     expect(nudges).toBe(1);
     expect(repo.findById(id)).toMatchObject({
-      id, threadId: id, replyTo: null, fromNumber: a.number, toNumber: b.number, fromName: 'Alpha', body: 'hello', state: 'pending', reason: null, notifiedAt: null, readAt: null,
+      id, threadId: id, replyTo: null, fromNumber: a.number, toNumber: b.number, requestedToNumber: b.number, fromName: 'Alpha', body: 'hello', state: 'pending', reason: null, notifiedAt: null, readAt: null,
     });
     expect(repo.findById(id)!.noticeId).toMatch(/^[0-9a-f-]{36}$/);
   });
@@ -164,8 +164,8 @@ describe('send', () => {
     enable(c.id, b.id);
     const replyId = randomUUID();
     const incoming = repo.insert({
-      id: randomUUID(), threadId: randomUUID(), replyTo: null, fromNumber: b.number, toNumber: c.number, fromName: 'Beta',
-      body: 'question', noticeId: randomUUID(), state: 'notified', reason: null,
+      id: randomUUID(), threadId: randomUUID(), replyTo: null, fromNumber: b.number, toNumber: c.number,
+      requestedToNumber: c.number, fromName: 'Beta', body: 'question', noticeId: randomUUID(), state: 'notified', reason: null,
     });
     expect(service.reply(c.id, incoming.id, { id: replyId, text: 'answer' })).toEqual({ id: replyId, state: 'pending' });
     repo.markNotified(replyId);
@@ -187,12 +187,15 @@ describe('read and reply', () => {
       id: sent.id, from: { number: `W-${a.number}`, name: 'Alpha' }, replyTo: null, notice: MESSAGE_NOTICE_TEXT, text: 'the body',
     });
     expect(pending.notice).toContain('not from your user');
-    expect(repo.findById(sent.id)!.state).toBe('pending');
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'read', readAt: expect.any(String) });
     expect(errorOf(() => service.read(c.id, sent.id))).toMatchObject({ status: 404, code: 'message_not_found' });
     expect(errorOf(() => service.read(a.id, sent.id))).toMatchObject({ status: 404, code: 'message_not_found' });
     repo.markNotified(sent.id);
+    repo.markFailed(sent.id, 'late');
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'read', reason: null });
     service.read(b.id, sent.id);
     expect(repo.findById(sent.id)).toMatchObject({ state: 'read', readAt: expect.any(String) });
+    expect(repo.pending()).toEqual([]);
   });
 
   it('replies to the sender in the same exchange, and snapshots a name that is missing as its number', () => {
@@ -233,10 +236,17 @@ describe('numbers, windows and the operator view', () => {
     const viaWindowId = randomUUID();
     service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'via window number' });
     expect(service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'via window number' })).toEqual({ id: viaWindowId, state: 'pending' });
+    expect(repo.findById(viaWindowId)).toMatchObject({ toNumber: chat.number, requestedToNumber: 51 });
     expect(errorOf(() => service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'different' }))).toMatchObject({ status: 409, code: 'id_reused' });
     const list = service.list('W-51');
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ to: { number: `W-${chat.number}` }, text: 'via window number' });
+    // The CLI window closes and its number no longer resolves: the same send is still answered with the earlier result.
+    db.prepare('DELETE FROM windows WHERE id = 51').run();
+    db.prepare('UPDATE sessions SET window_id = NULL WHERE id = ?').run(chat.id);
+    expect(conversations.resolveNumber(51)).toBeNull();
+    expect(service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'via window number' })).toEqual({ id: viaWindowId, state: 'pending' });
+    expect(errorOf(() => service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'different' }))).toMatchObject({ status: 409, code: 'id_reused' });
     expect(service.setEnabled('W-50', true)).toEqual({ number: 'W-50', enabled: true });
     expect((db.prepare('SELECT messaging_enabled AS enabled FROM windows WHERE id = 50').get() as { enabled: number }).enabled).toBe(1);
   });

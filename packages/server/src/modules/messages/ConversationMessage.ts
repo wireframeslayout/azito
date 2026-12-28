@@ -19,6 +19,8 @@ export interface ConversationMessage {
   /** The canonical W-number of the sender and of the receiver. */
   fromNumber: number;
   toNumber: number;
+  /** The W-number the sender wrote (for a reply, the sender's number it answered). */
+  requestedToNumber: number;
   /** The sender's name when it was sent (`W-n` when it had none). */
   fromName: string;
   body: string;

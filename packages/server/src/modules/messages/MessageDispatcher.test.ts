@@ -1,6 +1,8 @@
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
 import { SessionError } from '../sessions/Session';
@@ -23,7 +25,7 @@ const failed = (reason = 'gone'): CarryOutcome => ({ outcome: 'failed', reason }
 function message(overrides: Partial<ConversationMessage> = {}): ConversationMessage {
   const id = overrides.id ?? randomUUID();
   return {
-    id, threadId: id, replyTo: null, fromNumber: 1, toNumber: 2, fromName: 'W-1', body: 'the body', noticeId: randomUUID(),
+    id, threadId: id, replyTo: null, fromNumber: 1, toNumber: 2, requestedToNumber: 2, fromName: 'W-1', body: 'the body', noticeId: randomUUID(),
     state: 'pending', reason: null, createdAt: '2026-01-01 00:00:00', notifiedAt: null, readAt: null, ...overrides,
   };
 }
@@ -182,7 +184,8 @@ describe('MessageDispatcher', () => {
         throw new SessionError(409, 'earlier_pending', 'busy');
       },
       turnOfCommand: () => null,
-    } as unknown as Pick<SessionService, 'send' | 'turnOfCommand'>;
+      commandState: () => null,
+    } as unknown as Pick<SessionService, 'send' | 'turnOfCommand' | 'commandState'>;
     const carrier = new ChatNoticeCarrier({ conversations, sessions: () => refusing, warn: (m) => warnings.push(m) });
     d = new MessageDispatcher({ repo, conversations, carrier, warn: (m) => warnings.push(m), now: () => clock });
     await d.kick();
@@ -194,10 +197,109 @@ describe('MessageDispatcher', () => {
     await d.kick();
     expect(sendCalls).toBe(2);
   });
+
+  it('delivers to other targets while one send is still pending, and continues that target in order after it returns', async () => {
+    const a = makeSession();
+    const b = makeSession(2);
+    const c = makeSession(1);
+    const calls: string[] = [];
+    let releaseB!: () => void;
+    const bGate = new Promise<void>((resolve) => { releaseB = resolve; });
+    const d = dispatcher({
+      carry: async (m) => {
+        calls.push(m.id);
+        if (m.id === b1.id) await bGate;
+        return delivered;
+      },
+    });
+    const b1 = messages.send(a.id, { to: `W-${b.number}`, text: 'b1' });
+    const b2 = messages.send(a.id, { to: `W-${b.number}`, text: 'b2' });
+    const c1 = messages.send(a.id, { to: `W-${c.number}`, text: 'c1' });
+    const first = d.kick();
+    await until(() => repo.findById(c1.id)?.state === 'notified', 'C to be delivered while B waits');
+    expect(repo.findById(b1.id)).toMatchObject({ state: 'pending' });
+    expect(calls).not.toContain(b2.id);
+
+    const c2 = messages.send(a.id, { to: `W-${c.number}`, text: 'c2' });
+    const second = d.kick();
+    await until(() => repo.findById(c2.id)?.state === 'notified', 'a later C message to be delivered while B still waits');
+    expect(repo.findById(b1.id)).toMatchObject({ state: 'pending' });
+
+    releaseB();
+    await Promise.all([first, second]);
+    expect(repo.findById(b1.id)).toMatchObject({ state: 'notified' });
+    expect(repo.findById(b2.id)).toMatchObject({ state: 'notified' });
+    expect(calls.filter((id) => id === b1.id || id === b2.id)).toEqual([b1.id, b2.id]);
+  });
+
+  it('wakes a target whose conversation changed during the wait when the wait is over, once', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(20_000);
+      const a = makeSession();
+      const b = makeSession(2);
+      const calls: string[] = [];
+      const outcomes: CarryOutcome[] = [later('working'), delivered];
+      const d = new MessageDispatcher({
+        repo, conversations,
+        carrier: { carry: async (m) => { calls.push(m.id); return outcomes.shift() ?? delivered; } },
+        warn: (m) => warnings.push(m),
+        now: () => Date.now(),
+      });
+      const sent = messages.send(a.id, { to: `W-${b.number}`, text: 'waiting' });
+      await d.kick();
+      expect(calls).toEqual([sent.id]);
+      expect(repo.findById(sent.id)).toMatchObject({ state: 'pending', reason: 'working' });
+      vi.setSystemTime(21_000);
+      d.conversationChanged(b.id);
+      d.conversationChanged(b.id);
+      await vi.advanceTimersByTimeAsync(3_999);
+      expect(calls).toEqual([sent.id]);
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls).toEqual([sent.id, sent.id]);
+      expect(repo.findById(sent.id)).toMatchObject({ state: 'notified' });
+      d.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not start a delivery after stop and clears a scheduled wake', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(20_000);
+      const a = makeSession();
+      const b = makeSession(2);
+      const calls: string[] = [];
+      const d = new MessageDispatcher({
+        repo, conversations,
+        carrier: { carry: async (m) => { calls.push(m.id); return later('working'); } },
+        warn: (m) => warnings.push(m),
+        now: () => Date.now(),
+      });
+      const sent = messages.send(a.id, { to: `W-${b.number}`, text: 'waiting' });
+      await d.kick();
+      vi.setSystemTime(21_000);
+      d.conversationChanged(b.id);
+      d.stop();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(calls).toEqual([sent.id]);
+      await d.kick();
+      expect(calls).toEqual([sent.id]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('ChatNoticeCarrier', () => {
-  function harness(targets: Record<number, ConversationTarget>, enabled: Set<string>, send: (sessionId: number, message: { id: string; text: string; kind: string }) => Promise<unknown>) {
+  function harness(
+    targets: Record<number, ConversationTarget>,
+    enabled: Set<string>,
+    send: (sessionId: number, message: { id: string; text: string; kind: string }) => Promise<unknown>,
+    commandState: (commandId: string) => string | null = () => null,
+  ) {
     const conversations = {
       resolveNumber: (number: number) => targets[number] ?? null,
       isEnabled: (target: ConversationTarget) => enabled.has(`${target.kind}:${target.id}`),
@@ -213,7 +315,8 @@ describe('ChatNoticeCarrier', () => {
           return send(sessionId, input);
         },
         turnOfCommand,
-      }) as unknown as Pick<SessionService, 'send' | 'turnOfCommand'>,
+        commandState,
+      }) as unknown as Pick<SessionService, 'send' | 'turnOfCommand' | 'commandState'>,
       warn: (m) => warnings.push(m),
     });
     return { carrier, warnings, sent: () => sent };
@@ -229,6 +332,20 @@ describe('ChatNoticeCarrier', () => {
     expect(await carrier.carry(m)).toEqual(delivered);
     expect(sent()).toEqual({ sessionId: 2, message: { id: m.noticeId, text: noticeText(1, m.id), kind: 'notice' } });
     expect(sent()!.message.text).not.toContain(m.body);
+  });
+
+  it('answers later until claude has the notice, then delivered; a failed turn is failed with its reason', async () => {
+    const targets = { 1: sessionTarget(1), 2: sessionTarget(2) };
+    const enabled = new Set(['session:1', 'session:2']);
+    const accepted = async () => ({ turn: { state: 'accepted' } });
+    const recorded = harness(targets, enabled, accepted, () => 'sent');
+    expect(await recorded.carrier.carry(message())).toEqual(later('not_delivered_yet'));
+    const received = harness(targets, enabled, accepted, () => 'received');
+    expect(await received.carrier.carry(message())).toEqual(delivered);
+    const started = harness(targets, enabled, async () => ({ turn: { state: 'running' } }));
+    expect(await started.carrier.carry(message())).toEqual(delivered);
+    const failedTurn = harness(targets, enabled, async () => ({ turn: { state: 'failed', reason: 'start_failed' } }), () => 'sent');
+    expect(await failedTurn.carrier.carry(message())).toEqual(failed('start_failed'));
   });
 
   it('answers terminal targets later; missing, archived or switched-off conversations failed', async () => {
@@ -326,7 +443,33 @@ describe('delivery through sessions (hub restarts)', () => {
     expect(deliveries(fixture, row.noticeId)).toBe(1);
   });
 
-  it('hands a notice to claude once even when the hub stops after the handoff and before the ledger says notified', async () => {
+  const tsx = pathToFileURL(require.resolve('tsx')).href;
+
+  async function recordNoticeInDyingHub(
+    h: Harness,
+    message: { id: string; noticeId: string; fromNumber: number; toNumber: number; body: string },
+    sessionId: number,
+    step: string,
+  ): Promise<void> {
+    const repo = new SqliteMessageRepository(h.db);
+    repo.insert({
+      id: message.id, threadId: message.id, replyTo: null, fromNumber: message.fromNumber, toNumber: message.toNumber,
+      requestedToNumber: message.toNumber, fromName: `W-${message.fromNumber}`, body: message.body, noticeId: message.noticeId,
+      state: 'pending', reason: null,
+    });
+    h.close();
+    const role = path.join(__dirname, '../sessions/testing/hubRole.ts');
+    const child = spawn(process.execPath, [
+      '--import', tsx, role, JSON.stringify(fixture), String(sessionId), message.noticeId,
+      noticeText(message.fromNumber, message.id), step, 'notice',
+    ], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    const signal = await new Promise((resolve) => child.on('exit', (_code, sig) => resolve(sig)));
+    expect(signal, stderr).toBe('SIGKILL');
+  }
+
+  it('hands a notice to claude once when the hub stops after claude received it and before the ledger is written', async () => {
     hub = await start();
     const a = await newConversation(hub.sessions, fixture);
     const b = await newConversation(hub.sessions, fixture);
@@ -337,24 +480,84 @@ describe('delivery through sessions (hub restarts)', () => {
     const service = new MessageService({ repo, conversations, nudge: () => {}, listSessions: () => hub!.sessions.service.list({ archived: false }) });
     service.setEnabled(`W-${aNumber}`, true);
     service.setEnabled(`W-${bNumber}`, true);
+    const hold = path.join(fixture.root, 'release-before-handoff');
+    const busy = await hub.sessions.service.send(b, { id: randomUUID(), text: `hold:${hold}`, kind: 'typed' });
+    await until(() => deliveries(fixture, busy.turn.commandId) === 1, 'the held turn at the fake claude');
     const id = randomUUID();
     const noticeId = randomUUID();
     repo.insert({
-      id, threadId: id, replyTo: null, fromNumber: aNumber, toNumber: bNumber, fromName: `W-${aNumber}`,
+      id, threadId: id, replyTo: null, fromNumber: aNumber, toNumber: bNumber, requestedToNumber: bNumber, fromName: `W-${aNumber}`,
       body: 'already handed over', noticeId, state: 'pending', reason: null,
     });
-    await hub.sessions.service.send(b, { id: noticeId, text: noticeText(aNumber, id), kind: 'notice' });
-    await until(() => deliveries(fixture, noticeId) === 1, 'the notice at the fake claude');
-    await until(() => {
-      const turn = hub!.sessions.service.detail(b).turns.find((t) => t.commandId === noticeId);
-      return turn !== undefined && !['accepted', 'running'].includes(turn.state);
-    }, 'the notice turn to end');
-    hub.close();
+    const beforeLedger = vi.spyOn(repo, 'markNotified').mockImplementationOnce(() => {
+      // The hub stops here: claude has the notice, the ledger still says pending.
+      hub!.close();
+      hub = null;
+    });
+    const carrier = new ChatNoticeCarrier({ conversations, sessions: () => hub!.sessions.service, warn: () => {} });
+    const d = new MessageDispatcher({ repo, conversations, carrier, warn: () => {} });
+    await d.kick();
+    expect(beforeLedger).toHaveBeenCalledTimes(1);
+    expect(deliveries(fixture, noticeId)).toBe(1);
     hub = await start();
     const repo2 = new SqliteMessageRepository(hub.db);
-    const d = wire(hub, repo2);
-    await d.kick();
+    expect(repo2.findById(id)).toMatchObject({ state: 'pending' });
+    const d2 = wire(hub, repo2);
+    await d2.kick();
     expect(repo2.findById(id)).toMatchObject({ state: 'notified', notifiedAt: expect.any(String) });
+    expect(deliveries(fixture, noticeId)).toBe(1);
+    expect(hub.sessions.service.detail(b).turns.filter((t) => t.commandId === noticeId)).toHaveLength(1);
+    fs.writeFileSync(hold, '');
+    await until(() => hub!.sessions.service.detail(b).turns.find((t) => t.commandId === busy.turn.commandId)?.state === 'completed', 'the held turn to end');
+    beforeLedger.mockRestore();
+  });
+
+  it('fails the ledger with the reason when the hub stopped before claude got the notice and its start fails on restart', async () => {
+    hub = await start();
+    const a = await newConversation(hub.sessions, fixture);
+    const b = await newConversation(hub.sessions, fixture);
+    const aNumber = numberOf(hub.db, a);
+    const bNumber = numberOf(hub.db, b);
+    hub.db.prepare('UPDATE sessions SET messaging_enabled = 1 WHERE id IN (?, ?)').run(a, b);
+    const id = randomUUID();
+    const noticeId = randomUUID();
+    await recordNoticeInDyingHub(hub, { id, noticeId, fromNumber: aNumber, toNumber: bNumber, body: 'not handed over' }, b, 'afterRecord');
+    hub = null;
+    fs.writeFileSync(fixture.fakeClaude, "process.stderr.write('claude cannot start here\\n');\nprocess.exit(1);\n");
+    hub = await start();
+    const turnOf = () => hub!.sessions.service.detail(b).turns.find((t) => t.commandId === noticeId);
+    await until(() => {
+      const turn = turnOf();
+      return turn?.state === 'failed' || (turn?.state === 'broken' && (turn.reason ?? '').startsWith('delivery_unknown'));
+    }, 'the notice turn to end in failure');
+    const turn = turnOf();
+    expect(['failed', 'broken']).toContain(turn!.state);
+    const repo = new SqliteMessageRepository(hub.db);
+    const d = wire(hub, repo);
+    await d.kick();
+    expect(repo.findById(id)).toMatchObject({ state: 'failed', reason: expect.stringMatching(/Claude Code|claude|start/i) });
+    expect(repo.findById(id)!.reason).toBe(turn!.reason);
+    expect(deliveries(fixture, noticeId)).toBe(0);
+  });
+
+  it('delivers the notice once and marks it notified when the hub stopped before claude got it and its start succeeds on restart', async () => {
+    hub = await start();
+    const a = await newConversation(hub.sessions, fixture);
+    const b = await newConversation(hub.sessions, fixture);
+    const aNumber = numberOf(hub.db, a);
+    const bNumber = numberOf(hub.db, b);
+    hub.db.prepare('UPDATE sessions SET messaging_enabled = 1 WHERE id IN (?, ?)').run(a, b);
+    const id = randomUUID();
+    const noticeId = randomUUID();
+    await recordNoticeInDyingHub(hub, { id, noticeId, fromNumber: aNumber, toNumber: bNumber, body: 'not handed over' }, b, 'afterRecord');
+    hub = null;
+    hub = await start();
+    const repo = new SqliteMessageRepository(hub.db);
+    const d = wire(hub, repo);
+    await d.kick();
+    expect(repo.findById(id)).toMatchObject({ state: 'notified', reason: null, notifiedAt: expect.any(String) });
+    await until(() => deliveries(fixture, noticeId) === 1, 'the notice at the fake claude');
+    await d.kick();
     expect(deliveries(fixture, noticeId)).toBe(1);
     expect(hub.sessions.service.detail(b).turns.filter((t) => t.commandId === noticeId)).toHaveLength(1);
   });

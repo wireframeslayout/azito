@@ -121,12 +121,12 @@ Who sends and who reads is fixed by the conversation of the key (`access.session
 | `message_peers` | none | Lists the other conversations that accept messages (both sides enabled), with `number`, `name`, `project` and `activity` |
 | `message_send` | `to`, `text`, optional `id` (UUID) | Writes the message to the ledger as `pending`. The body is 1 to 64,000 characters. Sending to oneself is `to_self` |
 | `message_read` | `id` | Reads a message sent to this conversation, answering `from`, `sentAt`, `replyTo`, the fixed `notice` and `text` |
-| `message_reply` | `id`, `text`, optional `id` (UUID) | Replies to a received message, to its sender, in the same exchange (`threadId`) |
+| `message_reply` | `id`, `text`, optional `newId` (UUID) | Replies to a received message, to its sender, in the same exchange (`threadId`) |
 
 - The `id` of a send or reply is idempotent: the same `id` with the same content returns the existing `{ id, state }`; different content gets 409 `id_reused`
 - Arguments with the wrong shape (`to` not `W-n`, a body outside 1 to 64,000 characters, an `id` that is not a UUID) are `invalid_input`
 - A missing or archived receiver is `conversation_not_found`; either side having messaging off is 409 `messaging_off`; reusing an `id` with different content is 409 `id_reused`. Only the receiving conversation can read a message; anyone else gets `message_not_found`
-- `message_read` moves a message to `read` the first time it is read after being delivered as a notice (`notified`)
+- `message_read` moves a message to `read` the first time it is read, whether it is `pending` or `notified`
 
 ### Delivery
 

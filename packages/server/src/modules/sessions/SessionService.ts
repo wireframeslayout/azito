@@ -8,7 +8,7 @@ import { launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
 import { titleFromMessage } from './conversationTitle';
 import { appliedSettings, type AppliedSettings } from './appliedSettings';
-import { SessionError, type Effort, type PermissionMode, type Session, type SessionTurn, type TurnKind, type TurnState } from './Session';
+import { SessionError, type CommandState, type Effort, type PermissionMode, type Session, type SessionTurn, type TurnKind, type TurnState } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertChatHasIt, assertNoProblem, type SessionRunners } from './SessionRunners';
 import type { IRunnerHost } from './host/IRunnerHost';
@@ -168,6 +168,11 @@ export class SessionService {
   /** The turn a command ID started, or null when it has none. */
   turnOfCommand(commandId: string): SessionTurn | null {
     return this.deps.turns.turnOfCommand(commandId);
+  }
+
+  /** The delivery state of a command: recorded or sent until the runner takes it, then received. */
+  commandState(commandId: string): CommandState | null {
+    return this.deps.turns.command(commandId)?.state ?? null;
   }
 
   /** Whether a command ID is the notice of a message from another conversation. */

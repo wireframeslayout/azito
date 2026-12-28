@@ -19,6 +19,7 @@ export function up(db: Database.Database): void {
       reply_to TEXT,
       from_number INTEGER NOT NULL,
       to_number INTEGER NOT NULL,
+      requested_to_number INTEGER NOT NULL,
       from_name TEXT NOT NULL,
       body TEXT NOT NULL,
       notice_id TEXT NOT NULL UNIQUE,

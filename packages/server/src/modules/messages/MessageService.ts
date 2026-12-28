@@ -44,13 +44,13 @@ export class MessageService {
     const from = this.sessionOf(fromSessionId);
     const toNumber = parseNumber(input.to);
     if (toNumber === null) throw new MessageError(400, 'invalid_number', 'A conversation number is written like W-41');
-    const to = this.deps.conversations.resolveNumber(toNumber);
-    // Before any refusal: a message that was written down is answered as that, whatever has become of either
-    // conversation since. A sender takes a refusal to mean that nothing has its message.
+    // Before any refusal, even resolving the target: a message that was written down is answered as that, whatever
+    // has become of either conversation since. A sender takes a refusal to mean that nothing has its message.
     const known = this.knownDuplicate(input.id, {
-      fromNumber: from.number, toNumber: to?.number ?? toNumber, body: input.text, replyTo: null,
+      fromNumber: from.number, requestedToNumber: toNumber, body: input.text, replyTo: null,
     });
     if (known) return known;
+    const to = this.deps.conversations.resolveNumber(toNumber);
     if (!to || (to.kind === 'session' && to.archivedAt !== null) || from.archivedAt !== null) {
       throw new MessageError(404, 'conversation_not_found', 'No such conversation');
     }
@@ -59,7 +59,7 @@ export class MessageService {
     if (!this.deps.conversations.isEnabled(from) || !this.deps.conversations.isEnabled(to)) {
       throw new MessageError(409, 'messaging_off', 'Messaging is off for this conversation');
     }
-    return this.write(from, to, { id: input.id, text: input.text, replyTo: null, threadId: null });
+    return this.write(from, to, { id: input.id, text: input.text, replyTo: null, threadId: null, requestedToNumber: toNumber });
   }
 
   /** Replies to a message sent to this conversation: it goes to the sender, in the same exchange. */
@@ -69,11 +69,11 @@ export class MessageService {
     if (!original || original.toNumber !== from.number) {
       throw new MessageError(404, 'message_not_found', 'No such message for this conversation');
     }
-    const to = this.deps.conversations.resolveNumber(original.fromNumber);
     const known = this.knownDuplicate(input.id, {
-      fromNumber: from.number, toNumber: to?.number ?? original.fromNumber, body: input.text, replyTo: original.id,
+      fromNumber: from.number, requestedToNumber: original.fromNumber, body: input.text, replyTo: original.id,
     });
     if (known) return known;
+    const to = this.deps.conversations.resolveNumber(original.fromNumber);
     if (!to || (to.kind === 'session' && to.archivedAt !== null) || from.archivedAt !== null) {
       throw new MessageError(404, 'conversation_not_found', 'The sender\'s conversation is gone');
     }
@@ -82,7 +82,7 @@ export class MessageService {
     if (!this.deps.conversations.isEnabled(from) || !this.deps.conversations.isEnabled(to)) {
       throw new MessageError(409, 'messaging_off', 'Messaging is off for this conversation');
     }
-    return this.write(from, to, { id: input.id, text: input.text, replyTo: original.id, threadId: original.threadId });
+    return this.write(from, to, { id: input.id, text: input.text, replyTo: original.id, threadId: original.threadId, requestedToNumber: original.fromNumber });
   }
 
   /** Reads a message sent to this conversation. The first read marks it read. */
@@ -92,7 +92,7 @@ export class MessageService {
     if (!row || row.toNumber !== reader.number) {
       throw new MessageError(404, 'message_not_found', 'No such message for this conversation');
     }
-    if (row.state === 'notified') {
+    if (row.state === 'pending' || row.state === 'notified') {
       this.deps.repo.markRead(row.id);
       row = this.deps.repo.findById(row.id)!;
     }
@@ -134,12 +134,12 @@ export class MessageService {
 
   private knownDuplicate(
     id: string | undefined,
-    expected: { fromNumber: number; toNumber: number; body: string; replyTo: string | null },
+    expected: { fromNumber: number; requestedToNumber: number; body: string; replyTo: string | null },
   ): MessageSent | null {
     if (id === undefined) return null;
     const known = this.deps.repo.findById(id);
     if (!known) return null;
-    if (known.fromNumber === expected.fromNumber && known.toNumber === expected.toNumber
+    if (known.fromNumber === expected.fromNumber && known.requestedToNumber === expected.requestedToNumber
       && known.body === expected.body && known.replyTo === expected.replyTo) {
       return { id: known.id, state: known.state };
     }
@@ -155,7 +155,7 @@ export class MessageService {
   private write(
     from: SessionTarget,
     to: ConversationTarget,
-    input: { id?: string; text: string; replyTo: string | null; threadId: string | null },
+    input: { id?: string; text: string; replyTo: string | null; threadId: string | null; requestedToNumber: number },
   ): MessageSent {
     const id = input.id ?? randomUUID();
     this.deps.repo.insert({
@@ -164,6 +164,7 @@ export class MessageService {
       replyTo: input.replyTo,
       fromNumber: from.number,
       toNumber: to.number,
+      requestedToNumber: input.requestedToNumber,
       fromName: from.title ?? formatNumber(from.number),
       body: input.text,
       noticeId: randomUUID(),

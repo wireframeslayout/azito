@@ -121,12 +121,12 @@
 | `message_peers` | なし | 連絡を受け付けるほかの会話（両方有効）を `number`・`name`・`project`・`activity` で返す |
 | `message_send` | `to`・`text`・任意の `id`（UUID） | 台帳に `pending` で書く。本文は 1〜64,000 文字。自分自身へは `to_self` |
 | `message_read` | `id` | この会話に届いた連絡を読む。`from`・`sentAt`・`replyTo`・固定の `notice`・`text` を返す |
-| `message_reply` | `id`・`text`・任意の `id`（UUID） | 届いた連絡へ、同じ交換（`threadId`）のまま送り主に返す |
+| `message_reply` | `id`・`text`・任意の `newId`（UUID） | 届いた連絡へ、同じ交換（`threadId`）のまま送り主に返す |
 
 - 送る・返すの `id` は冪等。同じ `id`・同じ内容なら既存の `{ id, state }` を返し、別の内容なら 409 `id_reused`
 - 引数の形が違えば（`to` が `W-n` でない、本文が 1〜64,000 文字の外、`id` が UUID でないなど）`invalid_input`
 - 相手がアーカイブ済み・無いときは `conversation_not_found`、どちらかの会話が無効なら 409 `messaging_off`、別の内容に同じ `id` を使えば 409 `id_reused`。届いた連絡を読めるのは受け取った会話だけで、ほかは `message_not_found`
-- `message_read` は、知らせを届けた（`notified`）連絡を初めて読んだときに `read` にする
+- `message_read` は、読み手が連絡を初めて読んだときに `pending` でも `notified` でも `read` にする
 
 ### 配達
 
