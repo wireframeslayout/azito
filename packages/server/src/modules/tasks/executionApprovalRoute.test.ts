@@ -210,7 +210,6 @@ function makeOpts(existingTask: Task | null): WithTaskKeyedRepo<TasksRouteOption
     }),
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
-    threadRepo: {} as TasksRouteOptions['threadRepo'],
     threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
   };
 }
@@ -554,6 +553,31 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
 
     expect(res.statusCode).toBe(200);
     expect(opts.taskRestoreService.restore).toHaveBeenCalled();
+    expect(getTask().pendingOperation).toBeNull();
+  });
+
+  it("approving a 'restore' of a child whose parent is archived does not run it or mark the child failed", async () => {
+    const task = makeTask({ unitId: null, pendingOperation: 'restore', pendingOperationPriorStatus: 'archived' });
+    const { opts, getTask } = makeStatefulOpts(task);
+    opts.projectRepo.findById = vi.fn(() => ({ id: 10, name: 'P', slug: 'p', description: null, repositoryUrl: null, defaultBranch: 'main', sidekickPrompt: null, icon: null, color: null, defaultUnitId: null, servers: [], repositories: [], windows: [], createdAt: '', updatedAt: '' }));
+    const thread = (id: number, parentId: number | null, archivedAt: string | null) => ({
+      id, title: 't', projectId: 10, parentId, mainSessionId: null,
+      archivedAt, archivedWithParent: false, createdAt: '', updatedAt: '',
+    });
+    const threadRepo = {
+      find: vi.fn((id: number) => (id === 1 ? thread(1, 2, null) : id === 2 ? thread(2, null, '2026-01-01T00:00:00Z') : null)),
+    } as unknown as NonNullable<Parameters<typeof withThreadArchive>[1]>;
+    const fingerprint = currentFingerprint(opts, task);
+    const app = Fastify();
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts), threadRepo));
+    await app.ready();
+
+    const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
+    await new Promise((r) => setImmediate(r));
+
+    expect(res.statusCode).toBe(200);
+    expect(opts.taskRestoreService.restore).not.toHaveBeenCalled();
+    expect(getTask().status).toBe('archived');
     expect(getTask().pendingOperation).toBeNull();
   });
 

@@ -160,6 +160,61 @@ describe('ThreadArchiveService.archive', () => {
     expect(repo.find(root.id)?.updatedAt).toBe('2000-01-01 00:00:00');
   });
 
+  it('tidies up an active child created while the root was closing', async () => {
+    const root = parent();
+    let late: Thread | null = null;
+    close.mockImplementation(async (id) => {
+      if (id === root.id) late = child(root.id, 'Late');
+    });
+
+    await service.archive(root.id, OPERATOR_PRINCIPAL);
+
+    expect(late).not.toBeNull();
+    expect(repo.find(root.id)).toMatchObject({ archivedAt: expect.any(String), archivedWithParent: false });
+    expect(repo.find(late!.id)).toMatchObject({ archivedAt: expect.any(String), archivedWithParent: true });
+    expect(close.mock.calls.map(([id]) => id)).toEqual([root.id, late!.id]);
+    expect(assertCloseable.mock.calls.map(([id]) => id)).toEqual([root.id, late!.id]);
+  });
+
+  it('tidies up an active child when an archived root is archived again', async () => {
+    const root = parent();
+    await service.archive(root.id, OPERATOR_PRINCIPAL);
+    // A child left active under an archived root (a row written before the check, or by a racing writer).
+    const lateId = Number(db.prepare("INSERT INTO tasks (project_id, parent_id, title) VALUES (1, ?, 'Late')").run(root.id).lastInsertRowid);
+    close.mockClear();
+    assertCloseable.mockClear();
+
+    await service.archive(root.id, OPERATOR_PRINCIPAL);
+
+    expect(close.mock.calls.map(([id]) => id)).toEqual([lateId]);
+    expect(repo.find(root.id)).toMatchObject({ archivedAt: expect.any(String), archivedWithParent: false });
+    expect(repo.find(lateId)).toMatchObject({ archivedAt: expect.any(String), archivedWithParent: true });
+  });
+
+  it('skips a child deleted while it is being archived and finishes the root', async () => {
+    const root = parent();
+    const only = child(root.id);
+    close.mockImplementation(async (id) => {
+      if (id === only.id) db.prepare('DELETE FROM tasks WHERE id = ?').run(only.id);
+    });
+
+    await service.archive(root.id, OPERATOR_PRINCIPAL);
+
+    expect(repo.find(root.id)).toMatchObject({ archivedAt: expect.any(String), archivedWithParent: false });
+    expect(repo.find(only.id)).toBeNull();
+  });
+
+  it('finishes quietly when the root disappears while it is being archived', async () => {
+    const root = parent();
+    close.mockImplementation(async (id) => {
+      if (id === root.id) db.prepare('DELETE FROM tasks WHERE id = ?').run(root.id);
+    });
+
+    await expect(service.archive(root.id, OPERATOR_PRINCIPAL)).resolves.toBeUndefined();
+
+    expect(repo.find(root.id)).toBeNull();
+  });
+
   it('archives a project-less root with a child', async () => {
     const root = repo.create({ title: 'Cross', projectId: null });
     const only = repo.create({ title: 'Child', projectId: 2, parentId: root.id });
@@ -253,6 +308,98 @@ describe('ThreadArchiveService.unarchive', () => {
 
     expect(repo.find(root.id)).toMatchObject({ updatedAt: '2000-01-01 00:00:00', archivedAt: null, archivedWithParent: false });
     expect(reopen).not.toHaveBeenCalled();
+  });
+});
+
+describe('ThreadArchiveService.create', () => {
+  it('creates a root thread without a parent', async () => {
+    const thread = await service.create({ title: 'Root', projectId: null });
+
+    expect(thread).toMatchObject({ title: 'Root', projectId: null, parentId: null });
+    expect(repo.find(thread.id)).toEqual(thread);
+  });
+
+  it('creates a child under an active parent, and refuses one under an archived parent', async () => {
+    const root = parent();
+    const active = await service.create({ title: 'Child', projectId: 1, parentId: root.id });
+    expect(active.parentId).toBe(root.id);
+
+    repo.markArchived(root.id, false);
+    await expect(service.create({ title: 'Late', projectId: 1, parentId: root.id })).rejects.toMatchObject({ code: 'parent_archived' });
+    expect(repo.list({ parentId: root.id }).map((thread) => thread.id)).toEqual([active.id]);
+  });
+
+  it('holds the parent lock while an archive is in flight and refuses the child afterwards', async () => {
+    const root = parent();
+    let release!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    close.mockImplementation(async (id) => {
+      if (id === root.id) {
+        entered();
+        await gate;
+      }
+    });
+
+    const archiving = service.archive(root.id, OPERATOR_PRINCIPAL);
+    await started;
+    let settled = false;
+    const creating = service.create({ title: 'Late', projectId: 1, parentId: root.id });
+    creating.then(() => { settled = true; }, () => { settled = true; });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    release();
+    await archiving;
+
+    await expect(creating).rejects.toMatchObject({ code: 'parent_archived' });
+    expect(repo.list({ parentId: root.id })).toEqual([]);
+  });
+});
+
+describe('ThreadArchiveService.whileActive', () => {
+  it('runs work for an active child while holding the parent lock, so an archive waits for it', async () => {
+    const root = parent();
+    const only = child(root.id);
+    let release!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    const working = service.whileActive(only.id, async () => {
+      entered();
+      await gate;
+      return 'done';
+    });
+    await started;
+
+    const archiving = service.archive(root.id, OPERATOR_PRINCIPAL);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(close).not.toHaveBeenCalled();
+    release();
+    await expect(working).resolves.toBe('done');
+    await archiving;
+
+    expect(repo.find(root.id)?.archivedAt).not.toBeNull();
+    expect(repo.find(only.id)?.archivedAt).not.toBeNull();
+  });
+
+  it('refuses work for a child whose parent is archived, and does not run it', async () => {
+    const root = parent();
+    const only = child(root.id);
+    await service.archive(root.id, OPERATOR_PRINCIPAL);
+    const work = vi.fn(() => 'done');
+
+    await expect(service.whileActive(only.id, work)).rejects.toMatchObject({ code: 'parent_archived' });
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it('runs work for a missing thread and for a root thread', async () => {
+    const root = parent();
+    await service.archive(root.id, OPERATOR_PRINCIPAL);
+    expect(await service.whileActive(9999, () => 'missing')).toBe('missing');
+    expect(await service.whileActive(root.id, () => 'root')).toBe('root');
   });
 });
 

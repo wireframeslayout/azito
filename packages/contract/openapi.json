@@ -62495,6 +62495,15 @@
                     "error": {
                       "type": "string"
                     },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
                     "message": {
                       "type": "string"
                     },

@@ -220,7 +220,6 @@ function makeOpts(
     paneEnvService,
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
-    threadRepo: {} as TasksRouteOptions['threadRepo'],
     threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
   };
 }

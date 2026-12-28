@@ -198,7 +198,6 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Wi
     }),
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
-    threadRepo: {} as TasksRouteOptions['threadRepo'],
     threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
   };
   return { opts: routeOpts, task };

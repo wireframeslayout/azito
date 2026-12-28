@@ -189,7 +189,6 @@ function makeOpts(taskOverrides?: Partial<Task>): WithTaskKeyedRepo<TasksRouteOp
     }),
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
-    threadRepo: {} as TasksRouteOptions['threadRepo'],
     threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
   };
 }
@@ -242,9 +241,11 @@ describe('POST /api/tasks/:id/archive', () => {
   // .../execution-approval 404s once status isn't 'pending_approval') AND
   // un-restorable (checkExecutionGate still blocks on the leftover
   // pendingOperation) — permanently stuck. The fix consumes the pending
-  // approval as a denial (landing on 'archived', not denial's usual
-  // 'failed') atomically before archiving, via the SAME denyPendingApproval()
-  // path POST /api/tasks/:id/approve-execution's denial branch uses.
+  // approval as a denial atomically before archiving, via the SAME
+  // denyPendingApproval() path POST /api/tasks/:id/approve-execution's
+  // denial branch uses; the row is written 'failed' there and 'archived'
+  // only by the final updateRun after cleanup (logged and audited as
+  // 'archived').
   it('consumes a pending approval as a denial before archiving a task stuck in pending_approval (Issue #328)', async () => {
     const opts = makeOpts({
       status: 'pending_approval',
@@ -280,7 +281,7 @@ describe('POST /api/tasks/:id/archive', () => {
 
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.payload)).toEqual({ ok: true });
-    expect(opts.taskRepo.consumePendingApproval).toHaveBeenCalledWith(1, { status: 'archived' });
+    expect(opts.taskRepo.consumePendingApproval).toHaveBeenCalledWith(1, { status: 'failed' });
     expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'status_change', { status: 'archived', reason: 'execution_denied' });
     // Not left stuck: pendingOperation is cleared and status actually landed
     // on 'archived' — neither the un-approvable nor un-restorable dead end
@@ -365,7 +366,7 @@ describe('POST /api/tasks/:id/restore', () => {
     });
     const threadRepo = {
       find: vi.fn((id: number) => (id === 1 ? thread(1, 2) : id === 2 ? thread(2, null) : null)),
-    } as unknown as TasksRouteOptions['threadRepo'];
+    } as unknown as NonNullable<Parameters<typeof withThreadArchive>[1]>;
     const app = Fastify();
     await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts), threadRepo));
     await app.ready();
@@ -386,5 +387,45 @@ describe('POST /api/tasks/:id/restore', () => {
     const res = await app.inject({ method: 'POST', url: '/api/tasks/999/restore' });
 
     expect(res.statusCode).toBe(404);
+  });
+});
+
+describe('PUT /api/tasks/:id', () => {
+  const archivedParentThreadRepo = (): NonNullable<Parameters<typeof withThreadArchive>[1]> => {
+    const thread = (id: number, parentId: number | null, archivedAt: string | null) => ({
+      id, title: 't', projectId: 10, parentId, mainSessionId: null,
+      archivedAt, archivedWithParent: false, createdAt: '', updatedAt: '',
+    });
+    return {
+      find: vi.fn((id: number) => (id === 1 ? thread(1, 2, null) : id === 2 ? thread(2, null, '2026-01-01T00:00:00Z') : null)),
+    } as unknown as NonNullable<Parameters<typeof withThreadArchive>[1]>;
+  };
+
+  it('returns 409 parent_archived when changing the status of a child whose parent is archived', async () => {
+    const opts = makeOpts({ status: 'open' });
+    const app = Fastify();
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts), archivedParentThreadRepo()));
+    await app.ready();
+
+    const res = await app.inject({ method: 'PUT', url: '/api/tasks/1', payload: { status: 'in_progress' } });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'Parent thread 2 is archived; restore the parent thread first', code: 'parent_archived' });
+    expect(opts.taskRepo.update).not.toHaveBeenCalled();
+  });
+
+  it('allows archiving a child whose parent is archived and allows edits that do not change status', async () => {
+    const opts = makeOpts({ status: 'open' });
+    const app = Fastify();
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts), archivedParentThreadRepo()));
+    await app.ready();
+
+    const titleRes = await app.inject({ method: 'PUT', url: '/api/tasks/1', payload: { title: 'renamed' } });
+    expect(titleRes.statusCode).toBe(200);
+    expect(opts.taskRepo.update).toHaveBeenCalledWith(1, expect.objectContaining({ title: 'renamed' }));
+
+    const archiveRes = await app.inject({ method: 'PUT', url: '/api/tasks/1', payload: { status: 'archived' } });
+    expect(archiveRes.statusCode).toBe(200);
+    expect((opts.taskRepo.findById(1) as Task).status).toBe('archived');
   });
 });

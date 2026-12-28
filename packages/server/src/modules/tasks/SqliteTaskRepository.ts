@@ -333,7 +333,11 @@ export class SqliteTaskRepository implements ITaskRepository {
   }
 
   continueRun(taskId: number): RunRef {
-    return this.runs.continuation(taskId);
+    return this.db.transaction((): RunRef => {
+      const run = this.runs.continuation(taskId);
+      this.syncArchivedAt(taskId);
+      return run;
+    })();
   }
 
   isReplaced(run: RunRef): boolean {
@@ -341,11 +345,19 @@ export class SqliteTaskRepository implements ITaskRepository {
   }
 
   prepareRun(taskId: number): RunRef {
-    return this.runs.prepare(taskId);
+    return this.db.transaction((): RunRef => {
+      const run = this.runs.prepare(taskId);
+      this.syncArchivedAt(taskId);
+      return run;
+    })();
   }
 
   startRun(taskId: number, placement: RunPlacement): RunRef {
-    return this.runs.start(taskId, placement);
+    return this.db.transaction((): RunRef => {
+      const run = this.runs.start(taskId, placement);
+      this.syncArchivedAt(taskId);
+      return run;
+    })();
   }
 
   recordSnapshot(run: RunRef, snapshot: RunSnapshot): number | null {
@@ -444,7 +456,7 @@ export class SqliteTaskRepository implements ITaskRepository {
       if (!isCurrent) return;
       this.touchStmt.run(run.taskId);
       if (data.status) {
-        this.syncArchivedAt(run.taskId, data.status);
+        this.syncArchivedAt(run.taskId);
         this.revokeIfTokenRevokingStatus(run.taskId, data.status);
       }
     })();
@@ -463,7 +475,7 @@ export class SqliteTaskRepository implements ITaskRepository {
       if (apply() === 0) return false;
       this.touchStmt.run(run.taskId);
       if (status) {
-        this.syncArchivedAt(run.taskId, status);
+        this.syncArchivedAt(run.taskId);
         this.revokeIfTokenRevokingStatus(run.taskId, status);
       }
       return true;
@@ -532,15 +544,21 @@ export class SqliteTaskRepository implements ITaskRepository {
       if (!latest) return false;
       if (this.updateStatusStmt.run(status, latest.id).changes === 0) return false;
       this.touchStmt.run(taskId);
-      this.syncArchivedAt(taskId, status);
+      this.syncArchivedAt(taskId);
       this.revokeIfTokenRevokingStatus(taskId, status);
       return true;
     })();
   }
 
-  /** Rule: a task's `archived_at` says whether it is archived; it follows every successful write of its latest run's status. */
-  private syncArchivedAt(taskId: number, status: TaskStatus): void {
-    if (status === 'archived') this.setArchivedAtStmt.run(taskId);
+  /**
+   * Rule: a task's `archived_at` says whether its current run is archived. It is computed from the run `currentRunSql`
+   * names now, on every change of that run, not copied from the status a caller wrote — a write to an earlier run, or a
+   * successor taken away, leaves it right. A task with no run has no archived_at to touch.
+   */
+  private syncArchivedAt(taskId: number): void {
+    const latest = this.runs.latest(taskId);
+    if (!latest) return;
+    if (latest.status === 'archived') this.setArchivedAtStmt.run(taskId);
     else this.clearArchivedAtStmt.run(taskId);
   }
 

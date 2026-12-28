@@ -18,7 +18,6 @@ import type { WindowRespawnService } from '../windows/WindowRespawnService';
 import type { TaskRestoreService } from './TaskRestoreService';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { TaskCleanupService } from './TaskCleanupService';
-import type { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
 import type { ThreadArchiveService } from '../threads/ThreadArchiveService';
 import { ThreadError } from '../threads/Thread';
 import type { TaskTempFiles } from '../../shared/os/taskTempFiles';
@@ -128,7 +127,6 @@ export interface TasksRouteOptions {
   auditLogService: AuditLogService;
   /** Issue #28 Phase A後半: the sole task-creation funnel — see TaskOriginationService's own doc comment. */
   originationService: TaskOriginationService;
-  threadRepo: SqliteThreadRepository;
   threadArchiveService: ThreadArchiveService;
   /** Issue #28 third-party review fix: POST /api/tasks/:id/children resolves the calling task principal's active window generation here to scope its rate limit — see getActiveGeneration's doc comment. */
   taskTokenRepo: ITaskTokenRepository;
@@ -221,7 +219,7 @@ function toListItem(task: Task, windows: Window[]): RouteResponse<'GET /api/task
 }
 
 const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, done) => {
-  const { taskRepo, muxDriverRegistry, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService, taskRestoreService, unitTypeLoader, sidekickLoader, projectSecretRepo, auditLogService, originationService, taskTokenRepo, destroyPrimaryTaskWindow, scopedAuthEnabled, taskTempFiles, threadRepo, threadArchiveService } = opts;
+  const { taskRepo, muxDriverRegistry, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService, taskRestoreService, unitTypeLoader, sidekickLoader, projectSecretRepo, auditLogService, originationService, taskTokenRepo, destroyPrimaryTaskWindow, scopedAuthEnabled, taskTempFiles, threadArchiveService } = opts;
   /** The OS of a task input's server, or null when no known server is named (see validateGitFields). */
   const hostPlatformOfServer = (serverName: unknown): HostPlatform | null => hostPlatformOfServerName(serverRepo, transportFactory, serverName);
   const taskCleanupService = new TaskCleanupService({ serverRepo, worktreeServiceFactory, transportFactory, projectServerRepo, projectRepo, muxDriverRegistry, windowRepo, logRepo, taskTempFiles });
@@ -619,7 +617,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       }
 
       const outcome = await decideExecutionApproval(
-        { taskRepo, logRepo, unitRepo, projectRepo, projectServerRepo, serverRepo, projectSecretRepo, unitTypeLoader, sidekickLoader, windowRepo, respawnService, executeTaskUseCase, taskRestoreService, auditLog: auditLogService, transportFactory },
+        { taskRepo, logRepo, unitRepo, projectRepo, projectServerRepo, serverRepo, projectSecretRepo, unitTypeLoader, sidekickLoader, windowRepo, respawnService, executeTaskUseCase, taskRestoreService, threadArchiveService, auditLog: auditLogService, transportFactory },
         { taskId, unitId, approved: body.approved, fingerprint: body.approved ? (body.fingerprint as string) : undefined, origin, actor: request.principal ?? OPERATOR_PRINCIPAL },
         request.log,
       );
@@ -681,7 +679,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       // follow-up) — see validateTaskSourceFields' doc comment.
       const sourceFields = validateTaskSourceFields(source, source_ref);
       if ('error' in sourceFields) return reply.status(400).send({ error: sourceFields.error });
-      try {
+      const applyUpdate = async () => {
         const reviewSubagent = review_subagent !== undefined
           ? parseSubagentConfigInput(review_subagent, 'review_subagent')
           : undefined;
@@ -738,7 +736,17 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         };
         if (Object.values(runChanges).some((value) => value !== undefined)) taskRepo.updateRun(taskRepo.currentRun(id), runChanges);
         return { ok: true as const };
+      };
+      try {
+        // A child whose parent is archived cannot have its status changed (except to archived itself).
+        if (status !== undefined && status !== 'archived') {
+          return await threadArchiveService.whileActive(id, applyUpdate);
+        }
+        return await applyUpdate();
       } catch (err: unknown) {
+        if (err instanceof ThreadError && err.code === 'parent_archived') {
+          return reply.status(409).send({ error: err.message, code: 'parent_archived' });
+        }
         return reply.status(500).send({ error: (err as Error).message });
       }
     },
@@ -1188,15 +1196,13 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       if (task.status !== 'archived') {
         return reply.status(400).send({ error: `Task status '${task.status}' is not restorable` });
       }
-      const thread = threadRepo.find(id);
-      const parent = thread?.parentId != null ? threadRepo.find(thread.parentId) : null;
-      if (parent && parent.archivedAt !== null) {
-        return reply.status(409).send({ error: `Parent thread ${parent.id} is archived; restore the parent thread first`, code: 'parent_archived' });
-      }
       try {
-        const result = await taskRestoreService.restore(task, request.log);
+        const result = await threadArchiveService.whileActive(id, () => taskRestoreService.restore(task, request.log));
         return { ok: true as const, tmuxTarget: result.tmuxTarget, worktreePath: result.worktreePath };
       } catch (err) {
+        if (err instanceof ThreadError && err.code === 'parent_archived') {
+          return reply.status(409).send({ error: err.message, code: 'parent_archived' });
+        }
         // Gate-blocked restores (Issue #328) become 409/403, not a generic
         // 500 — same conversion every other execution entry point applies
         // (see replyToExecutionGateError's doc comment for the full list).

@@ -157,6 +157,7 @@ function makeOpts(task: Task, unit: Unit, opts: { gateAllows: boolean }): { opts
     sidekickLoader: {} as unknown as UnitsRouteOptions['sidekickLoader'],
     unitTypeLoader: { get: vi.fn(() => null) } as unknown as UnitsRouteOptions['unitTypeLoader'],
     muxDriverRegistry: { resolve: vi.fn(), has: vi.fn(() => true), register: vi.fn() } as unknown as UnitsRouteOptions['muxDriverRegistry'],
+    threadArchiveService: { whileActive: async (_id: number, work: () => Promise<unknown> | unknown) => work() } as unknown as UnitsRouteOptions['threadArchiveService'],
   };
   return { opts: routeOpts, currentTask: () => currentTask };
 }

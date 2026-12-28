@@ -60,6 +60,15 @@ describe('SqliteThreadRepository.create', () => {
     expectThreadError(() => repo.create({ title: 'Child', projectId: 1, parentId: 999 }), 'parent_not_found');
   });
 
+  it('rejects a child under an archived parent with parent_archived, and allows it again after unarchive', () => {
+    const parent = repo.create({ title: 'Parent', projectId: 1 });
+    repo.markArchived(parent.id, false);
+    expectThreadError(() => repo.create({ title: 'Child', projectId: 1, parentId: parent.id }), 'parent_archived');
+    repo.markUnarchived(parent.id);
+    const child = repo.create({ title: 'Child', projectId: 1, parentId: parent.id });
+    expect(child.parentId).toBe(parent.id);
+  });
+
   it('rejects a grandchild with too_deep', () => {
     const root = repo.create({ title: 'Root', projectId: 1 });
     const child = repo.create({ title: 'Child', projectId: 1, parentId: root.id });

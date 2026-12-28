@@ -37,10 +37,13 @@ export class SqliteThreadRepository {
     return this.db.transaction((): Thread => {
       const parentId = input.parentId ?? null;
       if (parentId !== null) {
-        const parent = this.db.prepare('SELECT id, parent_id FROM tasks WHERE id = ?').get(parentId) as
-          | { id: number; parent_id: number | null }
+        const parent = this.db.prepare('SELECT id, parent_id, archived_at FROM tasks WHERE id = ?').get(parentId) as
+          | { id: number; parent_id: number | null; archived_at: string | null }
           | undefined;
         if (!parent) throw new ThreadError('parent_not_found', `Parent thread ${parentId} does not exist`);
+        if (parent.archived_at !== null) {
+          throw new ThreadError('parent_archived', `Parent thread ${parentId} is archived; restore the parent thread first`);
+        }
         if (parent.parent_id !== null) throw new ThreadError('too_deep', `Thread ${parentId} already has a parent`);
         if (input.projectId === null) {
           throw new ThreadError('project_required', 'A thread with a parent requires a project');

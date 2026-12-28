@@ -67,6 +67,7 @@ export class TaskThreadRunCloser implements ThreadRunCloser {
       unitId,
       'archived',
       principal,
+      'failed',
     );
     if (!outcome.consumed) {
       throw new ThreadError('approval_conflict', `Task ${threadId}'s pending approval was already resolved by a concurrent request`);
