@@ -78,13 +78,13 @@ export class SqliteExecutionProfileRepository {
     return { kind: 'created', profile };
   }
 
-  /** Updates only when the stored revision still equals `rev`; the revision is bumped atomically. */
-  update(name: string, rev: number, fields: ExecutionProfileFields): UpdateExecutionProfileResult {
+  /** Updates only when the stored row still has `id` and `rev`; the revision is bumped atomically. */
+  update(name: string, id: number, rev: number, fields: ExecutionProfileFields): UpdateExecutionProfileResult {
     const result = this.db.prepare(
       `UPDATE execution_profiles
        SET label = ?, harness = ?, model = ?, effort = ?, permission_mode = ?, extra_args = ?, rev = rev + 1, updated_at = datetime('now')
-       WHERE name = ? AND rev = ?`,
-    ).run(fields.label, fields.harness, fields.model, fields.effort, fields.permissionMode, JSON.stringify(fields.extraArgs), name, rev);
+       WHERE name = ? AND id = ? AND rev = ?`,
+    ).run(fields.label, fields.harness, fields.model, fields.effort, fields.permissionMode, JSON.stringify(fields.extraArgs), name, id, rev);
     if (result.changes > 0) {
       const profile = this.findByName(name);
       if (!profile) throw new Error('The updated execution profile could not be read back');

@@ -37,7 +37,7 @@ import { sessionRouteContract } from './routes/sessions';
 import { wikiRouteContract } from './routes/wiki';
 import { mcpRouteContract } from './routes/mcp';
 export { WIKI_CONFLICTS, WIKI_PAGE_KINDS, WIKI_PROPOSAL_STATUSES } from './routes/wiki';
-export { EFFORTS, EXECUTION_HARNESSES, PERMISSION_MODES, type Effort, type ExecutionHarness, type PermissionMode } from './executionSettings';
+export { EFFORTS, EXECUTION_HARNESSES, MODEL_PATTERN, modelSchema, PERMISSION_MODES, type Effort, type ExecutionHarness, type PermissionMode } from './executionSettings';
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
 import { windowRouteContract } from './routes/windows';
 

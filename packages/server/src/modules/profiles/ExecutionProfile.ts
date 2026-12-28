@@ -30,6 +30,7 @@ export interface CreateExecutionProfileInput {
 }
 
 export interface UpdateExecutionProfileInput {
+  id: number;
   rev: number;
   label?: string;
   harness?: ExecutionHarness;

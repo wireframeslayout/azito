@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { apiErrorSchema, invalidRequestSchema, okSchema } from '../common';
-import { EFFORTS, EXECUTION_HARNESSES, PERMISSION_MODES } from '../executionSettings';
+import { EFFORTS, EXECUTION_HARNESSES, MODEL_PATTERN, PERMISSION_MODES } from '../executionSettings';
 import type { RouteDefinition } from '../route';
 
 // Execution profiles: named AI launch settings (harness, model, effort, permission mode, extra arguments).
@@ -11,6 +11,17 @@ const EXTRA_ARG_MAX_LENGTH = 1000;
 const EXTRA_ARGS_MAX_COUNT = 32;
 
 const profileName = z.string().max(64).regex(NAME_PATTERN);
+
+const labelInput = z.string().refine((value) => {
+  if (/[\r\n\0]/.test(value)) return false;
+  const trimmed = value.trim();
+  return trimmed.length >= 1 && trimmed.length <= 200;
+}, { message: 'must be 1-200 characters on one line after trimming' });
+
+const modelInput = z.string().refine((value) => {
+  const trimmed = value.trim();
+  return trimmed === '' || MODEL_PATTERN.test(trimmed);
+}, { message: 'must be a model name' });
 
 const extraArgSchema = z.string()
   .max(EXTRA_ARG_MAX_LENGTH)
@@ -37,19 +48,20 @@ export const executionProfileSchema = z.object({
 
 const createProfileBody = z.strictObject({
   name: profileName,
-  label: z.string(),
+  label: labelInput,
   harness: z.enum(EXECUTION_HARNESSES),
-  model: z.string().nullable().optional(),
+  model: modelInput.nullable().optional(),
   effort: effortInput.nullable().optional(),
   permissionMode: z.enum(PERMISSION_MODES),
   extraArgs: extraArgsSchema.optional(),
 });
 
 const updateProfileBody = z.strictObject({
+  id: z.number().int().min(1),
   rev: z.number().int().min(1),
-  label: z.string().optional(),
+  label: labelInput.optional(),
   harness: z.enum(EXECUTION_HARNESSES).optional(),
-  model: z.string().nullable().optional(),
+  model: modelInput.nullable().optional(),
   effort: effortInput.nullable().optional(),
   permissionMode: z.enum(PERMISSION_MODES).optional(),
   extraArgs: extraArgsSchema.optional(),

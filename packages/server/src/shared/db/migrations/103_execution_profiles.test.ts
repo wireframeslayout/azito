@@ -156,6 +156,67 @@ describe('migration 103: execution profiles', () => {
     for (const secret of ['bar baz', 'secret-model', 'line1', 'a'.repeat(50)]) expect(logs).not.toContain(secret);
   });
 
+  it('does not copy newly forbidden options, controlled codex config keys, or unquoted ~ paths', () => {
+    addUnit({ id: 1, name: 'Allowed Tools', workerType: 'claude', extraArgs: '--allowed-tools secret-tool' });
+    addUnit({ id: 2, name: 'Worktree', workerType: 'claude', extraArgs: '--worktree feature' });
+    addUnit({ id: 3, name: 'Yolo', workerType: 'codex', extraArgs: '--yolo secret-value' });
+    addUnit({ id: 4, name: 'Config Key', workerType: 'codex', extraArgs: '-c model=secret-value' });
+    addUnit({ id: 5, name: 'Config Tree', workerType: 'codex', extraArgs: '--config=mcp_servers.x.command=secret-value' });
+    addUnit({ id: 6, name: 'Tilde', workerType: 'claude', extraArgs: '~/secret-path' });
+    addUnit({ id: 7, name: 'Tilde User', workerType: 'claude', extraArgs: '--settings ~user/secret-path' });
+    addUnit({ id: 8, name: 'Tilde Equals', workerType: 'claude', extraArgs: '--settings=~/secret-path' });
+    addUnit({ id: 9, name: 'Review Word', workerType: 'codex', extraArgs: 'review' });
+    addUnit({ id: 10, name: 'Quoted Tilde', workerType: 'claude', extraArgs: "--settings '~/quoted-path'" });
+    addUnit({ id: 11, name: 'Plain', workerType: 'claude', extraArgs: '--x 1' });
+    const { logs } = migrate();
+    const byUnit = new Map(profiles().map((p) => [p.source_unit_id, p]));
+    for (let id = 1; id <= 9; id++) {
+      const row = byUnit.get(id)!;
+      expect(argsOf(row), `unit ${id}`).toEqual([]);
+      expect(row.label.endsWith('（追加の引数は写せませんでした）'), `unit ${id}`).toBe(true);
+    }
+    expect(argsOf(byUnit.get(10)!)).toEqual(['--settings', '~/quoted-path']);
+    expect(byUnit.get(10)!.label).toBe('Quoted Tilde');
+    expect(argsOf(byUnit.get(11)!)).toEqual(['--x', '1']);
+    expect(logs).toMatch(/Could not copy worker_extra_args for 9 unit\(s\)/);
+    for (const secret of ['secret-tool', 'secret-value', 'secret-path', 'quoted-path']) expect(logs).not.toContain(secret);
+  });
+
+  it('judges codex -c/--config keys in every form and lets other settings through', () => {
+    const rejected = [
+      '-c model=secret-value',
+      '-cmodel=secret-value',
+      '-c=model=secret-value',
+      '-c model_provider=secret-value',
+      '-c model_reasoning_effort=secret-value',
+      '-c sandbox_mode=secret-value',
+      '--config approval_policy=secret-value',
+      '--config=sandbox_workspace_write.network_access=secret-value',
+      '-c mcp_servers=secret-value',
+      '-c sandbox_workspace_write=secret-value',
+    ];
+    rejected.forEach((extraArgs, index) => {
+      addUnit({ id: index + 1, name: `Rejected ${index + 1}`, workerType: 'codex', extraArgs });
+    });
+    addUnit({ id: 20, name: 'Allowed Config', workerType: 'codex', extraArgs: '-c foo=bar --profile work' });
+    addUnit({ id: 21, name: 'Allowed Review Model', workerType: 'codex', extraArgs: '--config=review_model=fast' });
+    addUnit({ id: 22, name: 'Allowed Prefix', workerType: 'codex', extraArgs: '-c mcp_servers_extra=value' });
+    addUnit({ id: 23, name: 'Allowed Short Profile', workerType: 'codex', extraArgs: '-p work' });
+    const { logs } = migrate();
+    const byUnit = new Map(profiles().map((p) => [p.source_unit_id, p]));
+    for (let id = 1; id <= rejected.length; id++) {
+      const row = byUnit.get(id)!;
+      expect(argsOf(row), `unit ${id}`).toEqual([]);
+      expect(row.label.endsWith('（追加の引数は写せませんでした）'), `unit ${id}`).toBe(true);
+    }
+    expect(argsOf(byUnit.get(20)!)).toEqual(['-c', 'foo=bar', '--profile', 'work']);
+    expect(argsOf(byUnit.get(21)!)).toEqual(['--config=review_model=fast']);
+    expect(argsOf(byUnit.get(22)!)).toEqual(['-c', 'mcp_servers_extra=value']);
+    expect(argsOf(byUnit.get(23)!)).toEqual(['-p', 'work']);
+    expect(logs).toMatch(new RegExp(`Could not copy worker_extra_args for ${rejected.length} unit\\(s\\)`));
+    expect(logs).not.toContain('secret-value');
+  });
+
   it('creates review and implement profiles from enabled subagents with different harness or model', () => {
     addUnit({
       id: 1, name: 'Main', workerType: 'claude', workerModel: 'claude-model',

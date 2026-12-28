@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { apiErrorSchema, invalidRequestSchema } from '../common';
-import { EFFORTS, PERMISSION_MODES } from '../executionSettings';
+import { EFFORTS, PERMISSION_MODES, modelSchema } from '../executionSettings';
 import type { RouteDefinition } from '../route';
 
 // Headless conversations (chat with an agent that has no terminal). All operator only. The text of a conversation is not
@@ -9,7 +9,7 @@ import type { RouteDefinition } from '../route';
 const numberText = z.string().regex(/^[1-9][0-9]*$/);
 const uuid = z.uuid();
 const serverName = z.string().min(1).max(200);
-const model = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._\[\]:-]{0,99}$/);
+const model = modelSchema;
 const effort = z.enum(EFFORTS);
 const permissionMode = z.enum(PERMISSION_MODES);
 const messageText = z.string().min(1).max(200_000);

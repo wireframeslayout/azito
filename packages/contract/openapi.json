@@ -545,6 +545,11 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
                   "rev": {
                     "type": "integer",
                     "minimum": 1,
@@ -608,6 +613,7 @@
                   }
                 },
                 "required": [
+                  "id",
                   "rev"
                 ],
                 "additionalProperties": false

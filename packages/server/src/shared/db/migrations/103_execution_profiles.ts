@@ -36,22 +36,59 @@ const FORBIDDEN: Record<Harness, ForbiddenList> = {
       '--permission-mode',
       '--dangerously-skip-permissions',
       '--allowedTools',
+      '--allowed-tools',
+      '--disallowedTools',
+      '--disallowed-tools',
+      '--tools',
+      '--allow-dangerously-skip-permissions',
+      '--permission-prompts',
       '--mcp-config',
       '--strict-mcp-config',
+      '--bg',
+      '--background',
+      '--cloud',
+      '--desktop',
+      '--teleport',
+      '--remote-control',
+      '--from-pr',
+      '--tmux',
+      '--worktree',
+      '--no-session-persistence',
+      '--replay-user-messages',
+      '--json-schema',
+      '--help',
+      '--version',
       '--model',
       '--effort',
       '--verbose',
       '--include-partial-messages',
     ],
-    shorts: ['-p', '-r', '-c'],
+    shorts: ['-p', '-r', '-c', '-w', '-h', '-v'],
     words: [],
   },
   codex: {
-    longs: ['--json', '--model', '--sandbox', '--dangerously-bypass-approvals-and-sandbox', '--cd', '--output-last-message'],
-    shorts: ['-m', '-s', '-C', '-o'],
-    words: ['resume', 'exec'],
+    longs: [
+      '--json',
+      '--model',
+      '--sandbox',
+      '--dangerously-bypass-approvals-and-sandbox',
+      '--yolo',
+      '--ask-for-approval',
+      '--approve-for-me',
+      '--worktree',
+      '--remote',
+      '--cd',
+      '--output-last-message',
+      '--help',
+      '--version',
+    ],
+    shorts: ['-m', '-s', '-C', '-o', '-a', '-h', '-V'],
+    words: ['resume', 'exec', 'e', 'review', 'fork', 'cloud', 'mcp', 'login', 'logout', 'apply'],
   },
 };
+
+const CODEX_CONFIG_EXACT = new Set(['model', 'model_provider', 'model_reasoning_effort', 'sandbox_mode', 'approval_policy']);
+const CODEX_CONFIG_TREES = ['mcp_servers', 'sandbox_workspace_write'];
 
 const SHELL_SYNTAX = /["`$&|;<>()%^!\r\n]/;
 const EXTRA_ARGS_SUFFIX = '（追加の引数は写せませんでした）';
@@ -74,12 +111,16 @@ function normalizeModel(value: string | null): string | null {
 function splitCommandLine(line: string): string[] {
   const words: string[] = [];
   let current: string | null = null;
+  let atWordStart = true;
+  let afterLongEquals = false;
   let i = 0;
   while (i < line.length) {
     const ch = line[i];
     if (ch === ' ' || ch === '\t') {
       if (current !== null) words.push(current);
       current = null;
+      atWordStart = true;
+      afterLongEquals = false;
       i++;
       continue;
     }
@@ -89,11 +130,18 @@ function splitCommandLine(line: string): string[] {
       if (close < 0) throw new Error('unterminated single quote');
       current += line.slice(i + 1, close);
       i = close + 1;
+      atWordStart = false;
+      afterLongEquals = false;
       continue;
     }
     if (ch === '\\' && line[i + 1] === "'") throw new Error('escaped quote');
     if (SHELL_SYNTAX.test(ch)) throw new Error('shell syntax');
-    current += ch;
+    // A word starting with ~ or --name=~ is not copied: the value is not expanded, it is taken as written.
+    if (ch === '~' && (atWordStart || afterLongEquals)) throw new Error('tilde');
+    const next: string = current + ch;
+    afterLongEquals = ch === '=' && /^--[^=]+=$/.test(next);
+    atWordStart = false;
+    current = next;
     i++;
   }
   if (current !== null) words.push(current);
@@ -101,8 +149,33 @@ function splitCommandLine(line: string): string[] {
   return words;
 }
 
+function forbiddenCodexConfigKey(spec: string): string | null {
+  const equals = spec.indexOf('=');
+  const key = (equals >= 0 ? spec.slice(0, equals) : spec).trim();
+  if (key === '') return null;
+  if (CODEX_CONFIG_EXACT.has(key) || CODEX_CONFIG_TREES.some((root) => key === root || key.startsWith(`${root}.`))) return key;
+  return null;
+}
+
+/** The `-c` / `--config` setting this argument carries, or names as the next argument. */
+function codexConfigSpec(args: readonly string[], index: number): string | null {
+  const arg = args[index]!;
+  if (arg === '-c' || arg === '--config') return index + 1 < args.length ? args[index + 1]! : null;
+  if (arg.startsWith('--config=')) return arg.slice('--config='.length);
+  if (arg.startsWith('-c') && arg.length > 2) return arg.slice(2).replace(/^=/, '');
+  return null;
+}
+
 /** Returns the name of an argument that cannot be stored (never its value). */
-function forbiddenArgument(arg: string, harness: Harness): string | null {
+function forbiddenArgument(args: readonly string[], index: number, harness: Harness): string | null {
+  const arg = args[index]!;
+  if (harness === 'codex') {
+    const spec = codexConfigSpec(args, index);
+    if (spec !== null) {
+      const key = forbiddenCodexConfigKey(spec);
+      if (key !== null) return key;
+    }
+  }
   const list = FORBIDDEN[harness];
   for (const name of list.longs) {
     if (arg === name || arg.startsWith(`${name}=`)) return name;
@@ -118,9 +191,10 @@ function forbiddenArgument(arg: string, harness: Harness): string | null {
 
 function canCopyArgs(args: string[], harness: Harness): boolean {
   if (args.length > MAX_ARGS) return false;
-  for (const arg of args) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
     if (arg.length > MAX_ARG_LENGTH || /[\r\n\0]/.test(arg)) return false;
-    if (forbiddenArgument(arg, harness) !== null) return false;
+    if (forbiddenArgument(args, i, harness) !== null) return false;
   }
   return true;
 }

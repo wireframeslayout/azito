@@ -48,10 +48,16 @@ const createBody = (overrides: Record<string, unknown> = {}): Record<string, unk
 const postProfile = (body: Record<string, unknown>) => app.inject({ method: 'POST', url: '/api/execution-profiles', payload: body });
 const putProfile = (name: string, body: Record<string, unknown>) => app.inject({ method: 'PUT', url: `/api/execution-profiles/${name}`, payload: body });
 
+async function createdProfile(body: Record<string, unknown> = createBody()): Promise<{ id: number; rev: number } & Record<string, unknown>> {
+  const res = await postProfile(body);
+  expect(res.statusCode).toBe(201);
+  return res.json();
+}
+
 describe('execution profile routes', () => {
   it('creates profiles with 201, lists them by name and normalizes empty model/effort', async () => {
     expect((await app.inject('/api/execution-profiles')).json()).toEqual([]);
-    const made = await postProfile(createBody({ model: '  m1  ', effort: '', extraArgs: ['--settings', '/path/file.json'] }));
+    const made = await postProfile(createBody({ label: '  Alpha  ', model: '  m1  ', effort: '', extraArgs: ['--settings', '/path/file.json'] }));
     expect(made.statusCode).toBe(201);
     expect(made.json()).toMatchObject({
       name: 'alpha', label: 'Alpha', harness: 'claude', model: 'm1', effort: null,
@@ -89,6 +95,34 @@ describe('execution profile routes', () => {
     expect((await app.inject('/api/execution-profiles')).json()).toEqual([]);
   });
 
+  it('refuses new forbidden options, codex config keys and ~ arguments without echoing values', async () => {
+    const cases = [
+      { harness: 'claude', extraArgs: ['--allowed-tools=secret-value'], argument: '--allowed-tools' },
+      { harness: 'claude', extraArgs: ['-wsecret-value'], argument: '-w' },
+      { harness: 'codex', extraArgs: ['-c', 'model=secret-value'], argument: 'model' },
+      { harness: 'codex', extraArgs: ['--config=approval_policy=secret-value'], argument: 'approval_policy' },
+      { harness: 'codex', extraArgs: ['--yolo=secret-value'], argument: '--yolo' },
+      { harness: 'codex', extraArgs: ['review'], argument: 'review' },
+    ];
+    for (const [index, entry] of cases.entries()) {
+      const res = await postProfile(createBody({ name: `bad-new-${index}`, harness: entry.harness, extraArgs: entry.extraArgs }));
+      expect(res.statusCode, JSON.stringify(entry)).toBe(400);
+      expect(res.json()).toMatchObject({ code: 'invalid_extra_args', argument: entry.argument });
+      expect(res.body).not.toContain('secret-value');
+    }
+    const tilde = await postProfile(createBody({ name: 'tilde', extraArgs: ['~/secret-value'] }));
+    expect(tilde.statusCode).toBe(400);
+    expect(tilde.json()).toMatchObject({ code: 'invalid_extra_args' });
+    expect(tilde.json().reason).toContain('full path');
+    expect(tilde.json()).not.toHaveProperty('argument');
+    expect(tilde.body).not.toContain('secret-value');
+    expect((await app.inject('/api/execution-profiles')).json()).toEqual([]);
+
+    const allowed = await postProfile(createBody({ name: 'codex-config', harness: 'codex', extraArgs: ['-p', 'my-profile', '-c', 'foo=bar'] }));
+    expect(allowed.statusCode).toBe(201);
+    expect(allowed.json().extraArgs).toEqual(['-p', 'my-profile', '-c', 'foo=bar']);
+  });
+
   it('refuses malformed requests with 400 invalid_request without quoting values or accepting a name change', async () => {
     const badName = await postProfile(createBody({ name: 'Bad Name' }));
     expect(badName.statusCode).toBe(400);
@@ -101,42 +135,82 @@ describe('execution profile routes', () => {
     expect(badArgs.json()).toMatchObject({ code: 'invalid_request' });
     expect(badArgs.body).not.toContain('secret-value');
 
-    expect((await postProfile(createBody())).statusCode).toBe(201);
-    const rename = await putProfile('alpha', { rev: 1, name: 'beta' });
+    for (const label of ['   ', 'a'.repeat(201), 'line1\nline2', 'a\0b']) {
+      const badLabel = await postProfile(createBody({ label }));
+      expect(badLabel.statusCode, JSON.stringify(label)).toBe(400);
+      expect(badLabel.json()).toMatchObject({ code: 'invalid_request' });
+      expect(badLabel.body).not.toContain(label);
+    }
+    for (const model of ['bad model', '-bad', 'a'.repeat(101)]) {
+      const badModel = await postProfile(createBody({ model }));
+      expect(badModel.statusCode, model).toBe(400);
+      expect(badModel.json()).toMatchObject({ code: 'invalid_request' });
+    }
+
+    const created = await createdProfile();
+    const rename = await putProfile('alpha', { id: created.id, rev: 1, name: 'beta' });
     expect(rename.statusCode).toBe(400);
     expect(rename.json()).toMatchObject({ code: 'invalid_request' });
-    expect((await putProfile('alpha', { label: 'No rev' })).statusCode).toBe(400);
+    expect((await putProfile('alpha', { id: created.id, label: 'No rev' })).statusCode).toBe(400);
+    expect((await putProfile('alpha', { rev: 1, label: 'No id' })).statusCode).toBe(400);
     expect((await app.inject('/api/execution-profiles')).json()).toMatchObject([{ name: 'alpha', rev: 1 }]);
   });
 
   it('updates only the fields given, increments rev, and answers 409 stale with the current profile', async () => {
-    expect((await postProfile(createBody({ model: 'm1', effort: 'high', extraArgs: ['--a'] }))).statusCode).toBe(201);
-    const labelled = await putProfile('alpha', { rev: 1, label: 'Renamed' });
+    const created = await createdProfile(createBody({ model: 'm1', effort: 'high', extraArgs: ['--a'] }));
+    const labelled = await putProfile('alpha', { id: created.id, rev: 1, label: '  Renamed  ' });
     expect(labelled.statusCode).toBe(200);
     expect(labelled.json()).toMatchObject({ label: 'Renamed', harness: 'claude', model: 'm1', effort: 'high', extraArgs: ['--a'], rev: 2 });
-    const cleared = await putProfile('alpha', { rev: 2, model: '', effort: '' });
+    const cleared = await putProfile('alpha', { id: created.id, rev: 2, model: '', effort: '' });
     expect(cleared.statusCode).toBe(200);
     expect(cleared.json()).toMatchObject({ label: 'Renamed', model: null, effort: null, extraArgs: ['--a'], rev: 3 });
 
-    const stale = await putProfile('alpha', { rev: 1, label: 'Old' });
+    const stale = await putProfile('alpha', { id: created.id, rev: 1, label: 'Old' });
     expect(stale.statusCode).toBe(409);
     expect(stale.json()).toMatchObject({
-      code: 'stale', current: { name: 'alpha', label: 'Renamed', model: null, effort: null, extraArgs: ['--a'], rev: 3 },
+      code: 'stale', current: { id: created.id, name: 'alpha', label: 'Renamed', model: null, effort: null, extraArgs: ['--a'], rev: 3 },
     });
+    const wrongId = await putProfile('alpha', { id: created.id + 100, rev: 3, label: 'Old id' });
+    expect(wrongId.statusCode).toBe(409);
+    expect(wrongId.json()).toMatchObject({ code: 'stale', current: { id: created.id, rev: 3 } });
+  });
+
+  it('refuses a stale PUT from before a profile was deleted and recreated under the same name', async () => {
+    const original = await createdProfile(createBody({ label: 'Original' }));
+    await putProfile('alpha', { id: original.id, rev: 1, label: 'Changed' });
+    await app.inject({ method: 'DELETE', url: '/api/execution-profiles/alpha' });
+    const recreated = await createdProfile(createBody({ label: 'Recreated' }));
+    expect(recreated.id).not.toBe(original.id);
+
+    for (const old of [{ id: original.id, rev: 1 }, { id: original.id, rev: 2 }]) {
+      const stale = await putProfile('alpha', { ...old, label: 'Old request' });
+      expect(stale.statusCode).toBe(409);
+      expect(stale.json()).toMatchObject({ code: 'stale', current: { id: recreated.id, label: 'Recreated', rev: 1 } });
+    }
+    expect((await app.inject('/api/execution-profiles')).json()).toMatchObject([{ id: recreated.id, label: 'Recreated', rev: 1 }]);
+    expect((await putProfile('alpha', { id: recreated.id, rev: 1, label: 'Current request' })).statusCode).toBe(200);
   });
 
   it('answers 404 for a missing profile and revalidates existing extra arguments when the harness changes', async () => {
-    const missing = await putProfile('missing', { rev: 1, label: 'x' });
+    const missing = await putProfile('missing', { id: 1, rev: 1, label: 'x' });
     expect(missing.statusCode).toBe(404);
     expect(missing.json()).toMatchObject({ code: 'not_found' });
     expect((await app.inject({ method: 'DELETE', url: '/api/execution-profiles/missing' })).statusCode).toBe(404);
 
-    expect((await postProfile(createBody({ extraArgs: ['-m', 'secret-value'] }))).statusCode).toBe(201);
-    const changed = await putProfile('alpha', { rev: 1, harness: 'codex' });
+    const created = await createdProfile(createBody({ extraArgs: ['-m', 'secret-value'] }));
+    const changed = await putProfile('alpha', { id: created.id, rev: 1, harness: 'codex' });
     expect(changed.statusCode).toBe(400);
     expect(changed.json()).toMatchObject({ code: 'invalid_extra_args', argument: '-m' });
     expect(changed.body).not.toContain('secret-value');
     expect((await app.inject('/api/execution-profiles')).json()).toMatchObject([{ harness: 'claude', extraArgs: ['-m', 'secret-value'], rev: 1 }]);
+  });
+
+  it('refuses a stale update before checking invalid fields', async () => {
+    const created = await createdProfile(createBody({ extraArgs: ['-m', 'old-secret-value'] }));
+    const stale = await putProfile('alpha', { id: created.id, rev: 99, harness: 'codex', extraArgs: ['--model=new-secret-value'] });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json()).toMatchObject({ code: 'stale' });
+    expect(stale.body).not.toContain('new-secret-value');
   });
 
   it('deletes a profile with { ok: true } and answers 404 afterwards', async () => {
@@ -155,13 +229,13 @@ describe('execution profile routes', () => {
   });
 
   it('is for the operator only: a task token and a read client get 403', async () => {
-    expect((await postProfile(createBody())).statusCode).toBe(201);
+    const created = await createdProfile();
     for (const who of [{ class: 'task', id: 1 }, { class: 'client', scope: 'read' }] as Principal[]) {
       principal = who;
       const responses = await Promise.all([
         app.inject('/api/execution-profiles'),
         postProfile(createBody({ name: 'other' })),
-        putProfile('alpha', { rev: 1, label: 'x' }),
+        putProfile('alpha', { id: created.id, rev: 1, label: 'x' }),
         app.inject({ method: 'DELETE', url: '/api/execution-profiles/alpha' }),
       ]);
       for (const res of responses) {
