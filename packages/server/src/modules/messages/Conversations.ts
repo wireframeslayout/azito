@@ -21,6 +21,8 @@ export interface SessionTarget {
   cliConfigDir: string | null;
   windowId: number | null;
   enabled: boolean;
+  /** Whether a terminal notice can be delivered here: a local server on a non-Windows hub (a chat opened in the CLI). */
+  deliverable: boolean;
 }
 
 export interface WindowTarget {
@@ -68,6 +70,7 @@ interface SessionRow {
   cli_config_dir: string | null;
   window_id: number | null;
   messaging_enabled: number;
+  server_type: string;
 }
 
 interface WindowRow {
@@ -101,8 +104,9 @@ interface EnabledSessionRow {
 const SESSION_SELECT = `
   SELECT s.id, s.number, s.title, s.archived_at, s.project_id, COALESCE(p.name, '') AS project,
          s.server_name, s.owner, s.harness_session_id, s.cli_session_id, s.config_dir, s.cli_config_dir,
-         s.window_id, s.messaging_enabled
+         s.window_id, s.messaging_enabled, COALESCE(srv.type, '') AS server_type
   FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
+  LEFT JOIN servers srv ON srv.name = s.server_name
 `;
 
 const WINDOW_SELECT = `
@@ -205,6 +209,7 @@ export class Conversations {
       harnessSessionId: row.harness_session_id, cliSessionId: row.cli_session_id,
       configDir: row.config_dir, cliConfigDir: row.cli_config_dir, windowId: row.window_id,
       enabled: row.messaging_enabled === 1,
+      deliverable: isTerminalDeliverable(this.platform, row.server_type, 'claude'),
     };
   }
 

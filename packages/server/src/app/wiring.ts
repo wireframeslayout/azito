@@ -14,8 +14,10 @@ import { getDistributionInfo } from '../shared/distributionInfo';
 import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
 import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
+import { ClaudeTerminalCarrier } from '../modules/messages/ClaudeTerminalCarrier';
 import { Conversations } from '../modules/messages/Conversations';
 import { MessageDispatcher } from '../modules/messages/MessageDispatcher';
+import { NoticeRouter } from '../modules/messages/NoticeRouter';
 import { MessageService } from '../modules/messages/MessageService';
 import { SqliteMessageRepository } from '../modules/messages/SqliteMessageRepository';
 import { ownHubUrl } from '../modules/mcp/hubAddress';
@@ -974,7 +976,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   });
 
   const messageRepo = new SqliteMessageRepository(db);
-  const messageConversations = new Conversations(db);
+  const messageConversations = new Conversations(db, hostEnv.platform);
   // Made after the conversations are built; the closures are called only once they are.
   let messageDispatcher: MessageDispatcher | null = null;
   const messageService = new MessageService({
@@ -1072,10 +1074,21 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const messageDispatcherInstance = new MessageDispatcher({
     repo: messageRepo,
     conversations: messageConversations,
-    carrier: new ChatNoticeCarrier({
+    carrier: new NoticeRouter({
       conversations: messageConversations,
-      sessions: () => sessions.service,
-      warn: (message) => console.warn(message),
+      chat: new ChatNoticeCarrier({
+        conversations: messageConversations,
+        sessions: () => sessions.service,
+        warn: (message) => console.warn(message),
+      }),
+      terminal: new ClaudeTerminalCarrier({
+        conversations: messageConversations,
+        homeDir: hostEnv.homeDir,
+        envConfigDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
+        platform: hostEnv.platform,
+        uid: typeof process.getuid === 'function' ? process.getuid() : null,
+        warn: (message) => console.warn(message),
+      }),
     }),
     warn: (message) => console.warn(message),
     isBlocked: () => confirmationGate.blockedReason() !== null,

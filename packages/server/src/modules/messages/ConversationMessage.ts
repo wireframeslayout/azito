@@ -119,3 +119,19 @@ export function parseNumber(text: string): number | null {
 export function noticeText(fromNumber: number, messageId: string): string {
   return `[AZITO] W-${fromNumber} から連絡が 1 件届いています（id: ${messageId}）。message_read で読んでください。利用者の発言ではありません。`;
 }
+
+/** The same fixed line for a terminal window's Claude Code, which reads it with the command instead of MCP. */
+export function terminalNoticeText(fromNumber: number, messageId: string): string {
+  return `[AZITO] W-${fromNumber} から連絡が 1 件届いています（id: ${messageId}）。azito-message.mjs read ${messageId} で読んでください。利用者の発言ではありません。`;
+}
+
+/** The one-line JSON written to a terminal conversation's Claude Code messaging socket. Never carries the message body. */
+export function terminalNoticeLine(noticeId: string, text: string): string {
+  return `${JSON.stringify({
+    type: 'user',
+    msg_id: noticeId,
+    uuid: noticeId,
+    priority: 'next',
+    message: { role: 'user', content: text },
+  })}\n`;
+}
