@@ -94,6 +94,16 @@ describe('attached paths', () => {
     fs.rmSync(outside, { recursive: true, force: true });
   });
 
+  it('leave a name no file could have as text, and go on reading', () => {
+    attach('a.png');
+    const dir = path.join(home, '.azito', 'attachments', 'g2-s1');
+    for (const name of [`${'n'.repeat(400)}.png`, 'a\u0000b.png']) {
+      const written = `see ${path.join(dir, `1700000000000_0123abcd_${name}`)}`;
+      write([record(written)]);
+      expect(read()[0].blocks).toEqual([{ kind: 'text', text: written }]);
+    }
+  });
+
   it('say that a file is gone', () => {
     const file = attach('old.png');
     write([record(`see ${file}`)]);

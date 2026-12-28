@@ -1,4 +1,4 @@
-import { useId, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../ui';
 import { Icon } from '../ui/Icon';
@@ -23,6 +23,13 @@ export default function ImageLightbox({ images, index, onIndexChange, onClose }:
   const reason = expired ? 'media_gone' : load.status === 'error' ? load.reason : null;
   const step = (by: number) => onIndexChange(Math.min(images.length - 1, Math.max(0, index + by)));
 
+  // A button that becomes disabled (the last picture, one still loading) drops the focus, and the keys with it.
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const focused = document.activeElement;
+    if (!panel.current!.contains(focused) || (focused as HTMLButtonElement).disabled) panel.current!.focus();
+  }, [index, load.status]);
+
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'ArrowLeft') { event.preventDefault(); step(-1); }
     if (event.key === 'ArrowRight') { event.preventDefault(); step(1); }
@@ -30,7 +37,7 @@ export default function ImageLightbox({ images, index, onIndexChange, onClose }:
 
   return (
     <Overlay open onClose={onClose} labelledBy={titleId} maxWidth={960}>
-      <div className="media-lightbox" onKeyDown={onKeyDown}>
+      <div className="media-lightbox" ref={panel} tabIndex={-1} onKeyDown={onKeyDown}>
         <div className="media-lightbox-bar">
           <h2 id={titleId} className="media-lightbox-title">{image.name}</h2>
           {images.length > 1 && <span className="media-lightbox-count" aria-live="polite">{index + 1} / {images.length}</span>}

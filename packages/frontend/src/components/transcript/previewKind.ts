@@ -2,7 +2,7 @@ import { filePreviewKind } from '../preview/filePreviewKind';
 
 export type AttachmentPreviewKind = 'pdf' | 'docx' | 'pptx' | 'video' | 'audio' | 'text';
 
-const TEXT = /\.(txt|md|markdown|csv|tsv|json|jsonl|log|yaml|yml|toml|ini|xml|html|css|js|jsx|ts|tsx|py|rb|go|rs|java|c|h|cpp|sh|sql|diff|patch)$/i;
+const TEXT = /\.(txt|md|markdown|csv|tsv|json|jsonl|log|yaml|yml|toml|ini|xml|css|js|jsx|ts|tsx|py|rb|go|rs|java|c|h|cpp|sh|sql|diff|patch)$/i;
 
 /** How a chip can show a file without writing to it; null: it can only be saved. */
 export function attachmentPreviewKind(name: string): AttachmentPreviewKind | null {

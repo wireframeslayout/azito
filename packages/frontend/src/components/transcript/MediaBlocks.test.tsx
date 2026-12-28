@@ -74,6 +74,33 @@ describe('MediaBlocks', () => {
     await waitFor(() => expect(callApiWithStatus).toHaveBeenCalledTimes(2));
   });
 
+  it('saves a file again, from bytes read again', async () => {
+    let made = 0;
+    URL.createObjectURL = vi.fn(() => `blob:${++made}`);
+    const saved: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.href); });
+    show([image(1, { name: 'data.zip', mediaType: 'application/octet-stream' })]);
+    const chip = screen.getByRole('button', { name: /media\.saveFile .*data\.zip/ });
+    fireEvent.click(chip);
+    await waitFor(() => expect(saved).toEqual(['blob:1']));
+    fireEvent.click(chip);
+    await waitFor(() => expect(saved).toEqual(['blob:1', 'blob:2']));
+    click.mockRestore();
+  });
+
+  it('keeps the keys working when a step disables the button that was pressed', () => {
+    show([image(1), image(2)]);
+    fireEvent.click(screen.getByRole('button', { name: /media\.open .*shot-1/ }));
+    const next = screen.getByRole<HTMLButtonElement>('button', { name: /media\.next/ });
+    next.focus();
+    fireEvent.click(next);
+    const focused = document.activeElement as HTMLElement;
+    expect(screen.getByRole('dialog').contains(focused)).toBe(true);
+    expect((focused as HTMLButtonElement).disabled ?? false).toBe(false);
+    fireEvent.keyDown(focused, { key: 'ArrowLeft' });
+    expect(screen.getByRole('dialog').textContent).toContain('1 / 2');
+  });
+
   it('shows another file as a chip: a preview where one can read it, saving otherwise', () => {
     show([
       image(1, { name: 'notes.txt', mediaType: 'application/octet-stream' }),

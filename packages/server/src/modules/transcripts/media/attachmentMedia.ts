@@ -43,7 +43,8 @@ function locate(root: string, folder: string, name: string): { file: string; siz
   } catch (err) {
     const { code } = err as NodeJS.ErrnoException;
     if (code === 'ENOENT') return 'missing';
-    if (code === 'ENOTDIR') return null;
+    // A name no file can have is only something written in a message.
+    if (code === 'ENOTDIR' || code === 'ENAMETOOLONG') return null;
     throw err;
   }
   if (!stat.isFile()) return null;

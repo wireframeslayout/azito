@@ -40,13 +40,16 @@ export type MediaLoad =
   | { status: 'ready'; url: string }
   | { status: 'error'; reason: MediaFailure };
 
+const LOADING: MediaLoad = { status: 'loading' };
+
 /**
  * The bytes of one picture or file as a blob URL, read while `enabled`. `type` is what the blob is opened as; `retry`
  * reads again.
  */
 export function useMedia(mediaId: string, type: string, enabled: boolean): { load: MediaLoad; retry: () => void } {
   const scope = useContext(MediaScopeContext);
-  const [load, setLoad] = useState<MediaLoad>({ status: 'loading' });
+  // Kept with the ID it is of: the URL of another picture is never handed out, not even for one drawing.
+  const [state, setState] = useState<{ mediaId: string; load: MediaLoad }>({ mediaId, load: LOADING });
   const [attempt, setAttempt] = useState(0);
   const scopeName = scope?.scope;
   const scopeId = scope?.id;
@@ -54,29 +57,30 @@ export function useMedia(mediaId: string, type: string, enabled: boolean): { loa
   useEffect(() => {
     if (!enabled) return;
     if (scopeName === undefined || scopeId === undefined) {
-      setLoad({ status: 'error', reason: 'failed' });
+      setState({ mediaId, load: { status: 'error', reason: 'failed' } });
       return;
     }
     let active = true;
     let url: string | null = null;
-    setLoad({ status: 'loading' });
     fetchMedia({ scope: scopeName, id: scopeId }, mediaId)
       .then((blob) => {
         if (!active) return;
         url = URL.createObjectURL(new Blob([blob], { type }));
-        setLoad({ status: 'ready', url });
+        setState({ mediaId, load: { status: 'ready', url } });
       })
       .catch((err: unknown) => {
-        if (active) setLoad({ status: 'error', reason: err instanceof MediaError ? err.reason : 'failed' });
+        if (active) setState({ mediaId, load: { status: 'error', reason: err instanceof MediaError ? err.reason : 'failed' } });
       });
     return () => {
       active = false;
       if (url) URL.revokeObjectURL(url);
+      // What was read is gone with its URL.
+      setState({ mediaId, load: LOADING });
     };
   }, [scopeName, scopeId, mediaId, type, enabled, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
-  return { load, retry };
+  return { load: state.mediaId === mediaId ? state.load : LOADING, retry };
 }
 
 /** Saves a blob URL under a name. */

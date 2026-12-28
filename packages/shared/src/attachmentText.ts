@@ -10,7 +10,8 @@ export interface AttachmentSpan {
   name: string;
 }
 
-const PATH_TAIL = /[\\/]\.azito[\\/]attachments[\\/](g\d+-[sw]\d+)[\\/](\d+_[0-9a-f]{8}_[^\s\\/]+)(?!\S)/g;
+// eslint-disable-next-line no-control-regex
+const PATH_TAIL = /[\\/]\.azito[\\/]attachments[\\/](g\d+-[sw]\d+)[\\/](\d+_[0-9a-f]{8}_[^\s\\/\u0000-\u001f]+)(?!\S)/g;
 /** Where an absolute path may begin; the home directory before `.azito` may hold spaces. */
 const PATH_START = /(?<!\S)(?:\/|[A-Za-z]:[\\/]|\\\\)/g;
 /** The tags Claude Code records around a paste into its terminal. What stands inside them is the message. */
