@@ -42,7 +42,7 @@ export default function MaxChatsField({ serverName, value, onSaved }: MaxChatsFi
   const showRangeError = !unlimited && !isValidNumber;
 
   function startEdit() {
-    const current = lastPropRef.current;
+    const current = savedValue;
     setSavedValue(current);
     setInput(current === null ? '' : String(current));
     setUnlimited(current === null);

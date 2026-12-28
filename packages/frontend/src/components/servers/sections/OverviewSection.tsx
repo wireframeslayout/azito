@@ -470,7 +470,7 @@ export default function OverviewSection({
             </span>
           </KvRow>
           <KvRow label={t('overview.maxChatsLabel')}>
-            <MaxChatsField serverName={server.name} value={server.maxChats} onSaved={refresh} />
+            <MaxChatsField key={server.name} serverName={server.name} value={server.maxChats} onSaved={refresh} />
           </KvRow>
           <KvRow label={t('overview.muxRuntimeLabel')}>
             {tmuxBlockReason ? (

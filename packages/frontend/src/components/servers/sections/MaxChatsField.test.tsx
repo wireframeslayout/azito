@@ -86,6 +86,18 @@ it('shows the failure when the hub refuses the save and keeps the form open', as
   expect(screen.getByLabelText('overview.maxChatsLabel')).toBeInTheDocument();
 });
 
+it('opens the editor with the value just saved when the overview has not been read again yet', async () => {
+  mocks.callApiWithStatus.mockResolvedValue({ status: 200, body: { ok: true } });
+  const { onSaved } = openEditor(8);
+
+  fireEvent.change(screen.getByLabelText('overview.maxChatsLabel'), { target: { value: '3' } });
+  fireEvent.click(screen.getByRole('button', { name: 'common:actions.save' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+
+  fireEvent.click(screen.getByRole('button', { name: 'overview.maxChatsEdit' }));
+  expect(screen.getByLabelText('overview.maxChatsLabel')).toHaveValue(3);
+});
+
 it('keeps what is being typed when the overview is read again while editing', () => {
   const { rerender } = openEditor(8);
   const input = screen.getByLabelText('overview.maxChatsLabel');
