@@ -13,7 +13,11 @@
     "connected": "Connected",
     "connecting": "Connecting...",
     "error": "Error",
-    "disconnected": "Disconnected"
+    "disconnected": "Disconnected",
+    "reconnecting": "Reconnecting...",
+    "retry": "Reconnect",
+    "refused": "You don't have permission to open this browser",
+    "serverNotFound": "Server not found"
   },
   "newTab": "New Tab",
   "closeTab": "Close tab",
