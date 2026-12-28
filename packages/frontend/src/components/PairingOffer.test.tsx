@@ -68,6 +68,22 @@ it('does not register when this browser cannot keep the token', async () => {
   vi.restoreAllMocks();
 });
 
+it('keeps the token it had when the device is registered but its token cannot be saved', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+    return new Response(JSON.stringify({ token: 'azt.client.1.x' }), { status: 200 });
+  }));
+  window.location.hash = '';
+  render(<HotkeyProvider><PairingOffer /></HotkeyProvider>);
+  window.location.hash = '#pair=ABCD-EFGH';
+  act(() => { window.dispatchEvent(new Event('hashchange')); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'tokenGate.pairing.register' })); });
+  expect(screen.getByRole('alert')).toHaveTextContent('tokenGate.pairing.registeredNotStored');
+  expect(getUiToken()).toBe('a'.repeat(64));
+  expect(reload).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
+});
+
 it.each([{ kind: 'client' }, null])('does not speak of losing the UI token to a browser that does not hold it (%o)', (self) => {
   auth.self = self;
   window.location.hash = '';

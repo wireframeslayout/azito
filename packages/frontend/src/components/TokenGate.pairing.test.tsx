@@ -68,6 +68,27 @@ it('does not use the code up when no expiry is asked of a browser that keeps not
   refuse.mockRestore();
 });
 
+it.each([
+  ['the usual 60 days', false],
+  ['no expiry', true],
+])('says the device is registered when only saving the token fails (%s)', async (_name, neverExpires) => {
+  const write = Storage.prototype.setItem;
+  let refuse: ReturnType<typeof vi.spyOn> | undefined;
+  // Storage takes everything until the hub has answered. Without an expiry, only localStorage counts.
+  vi.stubGlobal('fetch', vi.fn(async () => {
+    refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (!neverExpires || this === localStorage) throw new DOMException('full', 'QuotaExceededError');
+      write.call(this, key, value);
+    });
+    return new Response(JSON.stringify({ token: 'azt.client.1.abc' }), { status: 200 });
+  }));
+  await register('abcd-efgh', { neverExpires });
+  expect(screen.getByRole('alert')).toHaveTextContent('tokenGate.pairing.registeredNotStored');
+  expect(getUiToken()).toBe('');
+  expect(isTokenNeverExpiring()).toBe(false);
+  refuse?.mockRestore();
+});
+
 it('explains the expiry choice with the pairing code, and the fixed 60 days only with the UI token', () => {
   render(<TokenGate><div>app</div></TokenGate>);
   expect(screen.getByText('tokenGate.storageDuration')).toBeInTheDocument();

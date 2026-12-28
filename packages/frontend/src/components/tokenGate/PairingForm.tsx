@@ -55,7 +55,8 @@ export default function PairingForm({ initialCode, onRegistered, onCancel, onSen
     onSendingChange?.(false);
     if (outcome.ok) {
       discardPairingCode();
-      if (!setUiToken(outcome.token, { neverExpires })) setError({ field: 'code', message: t('tokenGate.pairing.cannotStore') });
+      // The code is used up and the device registered by now, which the message has to say.
+      if (!setUiToken(outcome.token, { neverExpires })) setError({ field: 'code', message: t('tokenGate.pairing.registeredNotStored') });
       else onRegistered?.();
     } else setError({ field: 'code', message: t(`tokenGate.pairing.${outcome.reason}`, outcome.reason === 'tooManyAttempts' ? { minutes: outcome.minutes } : undefined) });
   };

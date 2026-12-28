@@ -78,4 +78,8 @@ it('drops the failure once another tab has made the change that was asked for', 
   otherTab(NEVER_EXPIRES);
   expect(toggle).toBeChecked();
   expect(screen.queryByRole('alert')).toBeNull();
+  // The old failure stays gone when the value goes back.
+  otherTab(Date.now() + 60_000);
+  expect(toggle).not.toBeChecked();
+  expect(screen.queryByRole('alert')).toBeNull();
 });
