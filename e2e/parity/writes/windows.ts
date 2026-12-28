@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import type { Locator } from '@playwright/test';
 import { write, type Write, type Ctx } from '../types';
-import { box, button, confirm, item } from './common';
+import { button, confirm, item } from './common';
 
 /** The row of a registered window in the objects list. */
 const row = async (ctx: Ctx, label: string): Promise<Locator> => {
@@ -85,8 +85,9 @@ export const windowWrites: Write[] = [
     await button(ctx, '作成して追加').click();
   }),
   write('POST /api/transcripts/window-input', 'chat-window', async (ctx) => {
-    await box(ctx, 'プロンプトを入力…').fill('見本の発言');
-    await box(ctx, 'プロンプトを入力…').press('Control+Enter');
+    const input = ctx.page.getByRole('combobox', { name: 'プロンプトを入力…' });
+    await input.fill('見本の発言');
+    await input.press('Control+Enter');
   }),
   write('POST /api/transcripts/window-signal', 'chat-window', async (ctx) => {
     const line = { uuid: `ask-${Date.now()}`, type: 'user', timestamp: new Date().toISOString(), message: { role: 'user', content: 'もう一度お願いします' } };

@@ -9,6 +9,7 @@ import { loadDraft, saveDraft } from './transcriptDrafts';
 import type { TranscriptEntry } from './transcriptTypes';
 import { useWindowEchoes } from './useWindowEchoes';
 
+vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 
@@ -45,7 +46,7 @@ beforeEach(() => {
   inputAnswer = async () => ({ status: 200, body: { ok: true } });
   localStorage.clear();
   vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
-    if (url.includes('/api/chat-commands')) return new Response(JSON.stringify({ commands: [] }), { status: 200 });
+    if (url.includes('/api/input-candidates')) return new Response(JSON.stringify({ candidates: [], state: 'ready' }), { status: 200 });
     if (url.includes('/api/transcripts/window-input')) {
       const body = JSON.parse(String(options?.body));
       inputCalls.push(body);
@@ -84,13 +85,13 @@ afterEach(() => {
 });
 
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-const box = () => screen.getByRole('textbox') as HTMLTextAreaElement;
+const box = () => screen.getByRole('combobox') as HTMLTextAreaElement;
 const userBubbles = (text: string) => screen.queryAllByText(text)
   .filter((node) => node.closest('.thread-group.is-user') !== null).length;
 const show = async (more: Partial<React.ComponentProps<typeof ConversationView>> = {}) => {
   const view = render(
     <StrictMode>
-      <ConversationView windowId={5} sessionId="s1" agentType="claude" paneId="%1" agentDetected {...more} />
+      <ConversationView windowId={5} serverName="srv" sessionId="s1" agentType="claude" paneId="%1" agentDetected {...more} />
     </StrictMode>,
   );
   await pass(50);
@@ -298,7 +299,7 @@ it('drops only the provisional bubble when the conversation changes, leaving eac
   await act(async () => {
     view.rerender(
       <StrictMode>
-        <ConversationView windowId={5} sessionId="s2" agentType="claude" paneId="%1" agentDetected />
+        <ConversationView windowId={5} serverName="srv" sessionId="s2" agentType="claude" paneId="%1" agentDetected />
       </StrictMode>,
     );
   });
@@ -318,7 +319,7 @@ it('drops only the provisional bubble when moving to a subagent view, leaving th
   await act(async () => {
     view.rerender(
       <StrictMode>
-        <ConversationView windowId={5} sessionId="s1" agentType="claude" paneId="%1" agentDetected subagentId="agent-1" />
+        <ConversationView windowId={5} serverName="srv" sessionId="s1" agentType="claude" paneId="%1" agentDetected subagentId="agent-1" />
       </StrictMode>,
     );
   });
@@ -337,7 +338,7 @@ it('does not show a provisional bubble when the conversation changes while the s
   await act(async () => {
     view.rerender(
       <StrictMode>
-        <ConversationView windowId={5} sessionId="s2" agentType="claude" paneId="%1" agentDetected />
+        <ConversationView windowId={5} serverName="srv" sessionId="s2" agentType="claude" paneId="%1" agentDetected />
       </StrictMode>,
     );
   });
@@ -357,7 +358,7 @@ it('does not show a provisional bubble when the conversation changes away and ba
   await act(async () => {
     view.rerender(
       <StrictMode>
-        <ConversationView windowId={5} sessionId="s2" agentType="claude" paneId="%1" agentDetected />
+        <ConversationView windowId={5} serverName="srv" sessionId="s2" agentType="claude" paneId="%1" agentDetected />
       </StrictMode>,
     );
   });
@@ -365,7 +366,7 @@ it('does not show a provisional bubble when the conversation changes away and ba
   await act(async () => {
     view.rerender(
       <StrictMode>
-        <ConversationView windowId={5} sessionId="s1" agentType="claude" paneId="%1" agentDetected />
+        <ConversationView windowId={5} serverName="srv" sessionId="s1" agentType="claude" paneId="%1" agentDetected />
       </StrictMode>,
     );
   });

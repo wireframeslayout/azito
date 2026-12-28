@@ -122,6 +122,11 @@ describe('InputCandidateService.list: cache', () => {
     expect(result.candidates.map((c) => c.name)).toEqual(['review']);
   });
 
+  it('offers a command the user defined even when Claude does not list it', async () => {
+    const { service } = serviceWith(fakeCatalog({ appendsFileCommands: false }), { overlays: () => [{ name: 'ship', userDefined: true }, { name: 'shipped' }] });
+    expect((await service.list('claude', target())).candidates.map((c) => c.name)).toEqual(['ship', 'review']);
+  });
+
   it('adds the definition commands to a harness with no / list (Codex)', async () => {
     const catalog = fakeCatalog({
       appendsFileCommands: true,

@@ -44,6 +44,7 @@ import webhookRoutes from '../modules/notifications/webhooks';
 import agentSignalRoutes from '../modules/tasks/turns/agentSignalRoutes';
 import windowsRoutes from '../modules/windows/routes';
 import windowAttachmentRoutes from '../modules/windows/windowAttachmentRoutes';
+import windowFileRoutes from '../modules/windows/windowFileRoutes';
 import { WindowAttachmentService } from '../modules/windows/WindowAttachmentService';
 import { AmbiguousWindowKindError, rawTargetProbeOf } from '../modules/tmux/storedWindowKind';
 import { MuxDriverUnavailableError } from '../modules/tmux/MuxCapabilityError';
@@ -56,7 +57,6 @@ import resourceGuardRoutes from '../modules/servers/resources/routes';
 import gitRoutes from '../modules/git/routes';
 import wikiRoutes from '../modules/wiki/routes';
 import sidekicksRoutes from '../modules/sidekicks/routes';
-import chatCommandsRoutes from '../modules/chat-commands/routes';
 import inputCandidateRoutes from '../modules/input-candidates/routes';
 import supervisorsRoutes from '../modules/supervisors/routes';
 import healthRoutes from '../modules/health/routes';
@@ -134,7 +134,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     executeTaskUseCase, agentActivityMonitor, interactionMonitor, paneHandleResolver, windowRespawnService, windowSleepService, taskRestoreService, sessionStrategyFactory, sessionCaptureService, usageService,
     transcriptSourceProvider, windowSessionResolver, windowActivityStatusService,
     pushService, vapidKeys, notificationBus, sidekickPackageService, sidekickPackageLoader,
-    sidekickSyncService, unitTypeLoader, chatCommandLoader, agentSignalService, supervisorRegistry, agentTurnRepo, turnSignalHub,
+    sidekickSyncService, unitTypeLoader, agentSignalService, supervisorRegistry, agentTurnRepo, turnSignalHub,
     browserSessionManager, browserGroupRepo, deployModeDetector, systemUpdateService, channelResolver, confirmationGate, auditLogService,
     originationService, scopedAuthEnabled, taskPaneEnvironmentService,
     clientService, clientConnections, pairingService, wsTickets,
@@ -643,6 +643,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(windowAttachmentRoutes, {
     attachmentService: new WindowAttachmentService(windowRepo, serverRepo, transportFactory, wiring.headlessConversations),
   });
+  await app.register(windowFileRoutes, { windowRepo, folders: wiring.windowFolderDeps, searchService: fileSearchService });
   await app.register(wikiRoutes, { wiki: wiring.wiki });
   // Settles what the last run left unfinished; not awaited, so that the wiki never delays the start. It does not throw.
   void wiring.wiki.init();
@@ -738,7 +739,6 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     wiring.messages.dispatcher.stop();
     await wiring.sessions.stop();
   });
-  await app.register(chatCommandsRoutes, { chatCommandLoader });
   await app.register(inputCandidateRoutes, {
     service: wiring.inputCandidateService,
     resolver: wiring.inputCandidateResolver,

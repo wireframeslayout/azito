@@ -127,9 +127,19 @@
     "draftRestored": "Draft restored",
     "agentNotDetectedWarning": "This window may not have an agent running yet. What you type will be sent to the shell as-is.",
     "slashCommandHint": "Slash command results won't show up in this chat. We recommend running it in Terminal mode instead.",
-    "commandPalette": {
-      "ariaLabel": "Command palette",
-      "empty": "No matching commands"
+    "inputSuggest": {
+      "ariaLabel": "Input suggestions",
+      "listLabel": "Suggestions",
+      "optionsLabel": "Choices for {{name}}",
+      "loading": "Loading suggestions…",
+      "unavailable": "Could not get suggestions from the harness",
+      "retry": "Try again",
+      "kinds": {
+        "command": "Commands",
+        "skill": "Skills",
+        "agent": "Agents",
+        "file": "Files"
+      }
     },
     "attach": {
       "label": "Attach file",
@@ -155,7 +165,6 @@
         "unsafe_folder_cannot_create": "The attachment folder (~/.azito/attachments) could not be created. Check the write permission of the home folder and the free disk space"
       }
     },
-    "filePalette": "Files",
     "fileSearchFailed": "Could not search the files."
   },
   "windowChat": {

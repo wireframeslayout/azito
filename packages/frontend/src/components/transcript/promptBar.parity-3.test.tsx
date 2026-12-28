@@ -4,13 +4,21 @@ import PromptInputBar from './PromptInputBar';
 import ConversationView from './ConversationView';
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), apiWithStatus: vi.fn() }));
+vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
 vi.mock('../../api/client', () => ({ api: mocks.api, apiWithStatus: mocks.apiWithStatus, uploadFile: vi.fn() }));
 vi.mock('react-i18next', async (importOriginal) => {
   const t = (key: string) => key;
   return { ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t, i18n: { language: 'ja' } }) };
 });
-vi.mock('./useChatCommands', () => ({
-  useChatCommands: () => [{ name: 'model', description: 'm', agentTypes: ['claude'], type: 'select', options: [{ value: 'opus', label: 'Opus' }], output: '/model ${value}' }],
+vi.mock('./useInputCandidates', () => ({
+  useInputCandidates: () => ({
+    status: 'ready',
+    candidates: [{
+      trigger: '/', kind: 'command', name: 'model', insert: '/model ', description: 'm',
+      options: [{ value: 'opus', label: 'Opus', insert: '/model opus' }],
+    }],
+    reload: vi.fn(),
+  }),
 }));
 vi.mock('./useTranscriptFeed', () => ({
   useTranscriptFeed: () => ({ entries: [], prepended: 0, loading: false, notFound: false, error: null, pendingInteraction: false, pendingQuestion: null, pendingContentIssue: null, readNow: vi.fn(async () => true), older: { load: vi.fn(), loading: false, hasOlder: false, error: null }, retry: vi.fn(), setPendingQuestion: vi.fn() }),
@@ -27,8 +35,8 @@ beforeEach(() => {
 });
 
 const bar = (props: Partial<React.ComponentProps<typeof PromptInputBar>> = {}) =>
-  render(<PromptInputBar windowId={5} paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} {...props} />);
-const box = () => screen.getByRole('textbox') as HTMLTextAreaElement;
+  render(<PromptInputBar windowId={5} serverName="srv" paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} {...props} />);
+const box = () => screen.getByRole('combobox') as HTMLTextAreaElement;
 
 describe('chat input', () => {
   it('P0690: エージェントが起動していないかもしれないときは注意を出し、送信はできる', async () => {
@@ -55,7 +63,7 @@ describe('chat input', () => {
     expect(screen.getByText('Opus')).toBeInTheDocument();
     fireEvent.keyDown(box(), { key: 'Escape' });
     expect(screen.queryByText('Opus')).toBeNull();
-    expect(screen.getByText('/model')).toBeInTheDocument();
+    expect(screen.getByRole('option')).toHaveTextContent('/model');
     fireEvent.keyDown(box(), { key: 'Enter' });
     expect(mocks.apiWithStatus).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(screen.getByText('Opus')); });
@@ -63,7 +71,7 @@ describe('chat input', () => {
   });
 
   it('P0697: サブエージェントの会話は入力欄を押せなくして理由を出す', async () => {
-    render(<ConversationView windowId={5} sessionId="s" agentType="claude" paneId="%1" agentDetected subagentId="a" />);
+    render(<ConversationView windowId={5} serverName="srv" sessionId="s" agentType="claude" paneId="%1" agentDetected subagentId="a" />);
     await act(async () => {});
     expect(box()).toBeDisabled();
     expect(document.body.textContent + box().placeholder).toContain('subagents.readOnly');

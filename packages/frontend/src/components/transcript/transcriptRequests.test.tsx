@@ -9,6 +9,7 @@ import SubagentChat from './SubagentChat';
 import WindowChatPanel from './WindowChatPanel';
 import WindowStopButton from './WindowStopButton';
 
+vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 
@@ -23,7 +24,7 @@ beforeEach(() => {
   localStorage.clear();
   vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
     if (url.includes('/api/transcripts/')) sent.push([url, options?.method, options?.body as string | undefined]);
-    return new Response(JSON.stringify(url.includes('chat-commands') ? { commands: [] } : answer(url)), { status: 200 });
+    return new Response(JSON.stringify(url.includes('input-candidates') ? { candidates: [], state: 'ready' } : answer(url)), { status: 200 });
   }));
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
@@ -38,7 +39,7 @@ afterEach(() => {
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 it("reads a subagent's entries", async () => {
-  render(<ConversationView windowId={5} sessionId="s 1" agentType="claude" paneId="%1" agentDetected subagentId="a/1" />);
+  render(<ConversationView windowId={5} serverName="srv" sessionId="s 1" agentType="claude" paneId="%1" agentDetected subagentId="a/1" />);
   await pass(2100);
   await pass(2100);
   expect(sent.slice(0, 2)).toEqual([
@@ -49,22 +50,22 @@ it("reads a subagent's entries", async () => {
 
 it('lists the subagents', async () => {
   answer = (url) => (url.includes('/subagents?') ? { sessionId: 's 1', subagents: [] } : { entries: [], nextOffset: 7, truncated: false, startOffset: 3, hasOlder: false });
-  render(<SubagentChat windowId={5} sessionId="s 1" agentType="claude" paneId="%1" agentDetected onParentChanged={() => {}} />);
+  render(<SubagentChat windowId={5} serverName="srv" sessionId="s 1" agentType="claude" paneId="%1" agentDetected onParentChanged={() => {}} />);
   await pass(50);
   expect(sent).toContainEqual(['/api/transcripts/windows/5/subagents?sessionId=s%201', undefined, undefined]);
 });
 
 it('asks which conversation a window is in', async () => {
   answer = () => ({ resolved: false, agentDetected: false, reason: 'no_recent_session' });
-  render(<WindowChatPanel windowId={5} onOpenTerminal={() => {}} />);
+  render(<WindowChatPanel windowId={5} serverName="srv" onOpenTerminal={() => {}} />);
   await pass(50);
   expect(sent).toEqual([['/api/transcripts/resolve-window?windowId=5', undefined, undefined]]);
 });
 
 it('types a message into the window', async () => {
   answer = () => ({ ok: true });
-  render(<PromptInputBar windowId={5} paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={() => {}} />);
-  const box = screen.getByRole('textbox');
+  render(<PromptInputBar windowId={5} serverName="srv" paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={() => {}} />);
+  const box = screen.getByRole('combobox');
   fireEvent.change(box, { target: { value: 'hello' } });
   await act(async () => { fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true }); });
   expect(sent).toEqual([['/api/transcripts/window-input', 'POST', '{"windowId":5,"paneId":"%1","text":"hello"}']]);

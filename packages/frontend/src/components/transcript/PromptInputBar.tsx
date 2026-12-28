@@ -1,16 +1,19 @@
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
+import { useServerPath } from '../../hooks/useServerPath';
+import { MAX_FILE_QUERY_LENGTH, toHostFilePaths } from '../../lib/chatFileSearch';
 import { uploadWindowAttachment } from '../../lib/windowAttachment';
 import { outcomeOf } from '../../lib/requestOutcome';
 import type { WindowViewMode } from '../../lib/windowViewMode';
 import ChatComposer from './ChatComposer';
 import { isErrorResponse } from './transcriptFormat';
 import type { TranscriptErrorResponse } from './transcriptTypes';
-import { useChatCommands } from './useChatCommands';
 
 interface PromptInputBarProps {
   readOnlyReason?: string;
   windowId: number;
+  /** The server the window is on: `@` file paths are written in its host's form. */
+  serverName: string;
   /** 送信先ペイン。resolve-window が固定で解決した値（ユーザー選択なし、Issue #69 仕様調整3で
    * ペインセレクトを撤去した）。 */
   paneId: string;
@@ -28,9 +31,9 @@ interface PromptInputBarProps {
    */
   slashCommandsVisibleInLog?: boolean;
   /**
-   * 設定駆動コマンドパレット（Issue #338 フェーズC）向けの workerType。判明している場合のみ
-   * GET /api/chat-commands を1回取得しパレット候補にする。未解決（pane-only 経路等）では
-   * undefined — パレットは出さないが送信機能自体は損なわれない。
+   * 入力の候補（ハーネス由来のコマンド・スキル・エージェント）を取るための workerType。
+   * 判明している場合のみ GET /api/input-candidates を1回取得する。未解決（pane-only 経路等）では
+   * undefined — 候補は出さないが送信機能自体は損なわれない。
    */
   agentType?: string;
   contextHistory: string[];
@@ -47,9 +50,18 @@ interface PromptInputBarProps {
  * ウィンドウのチャットの入力バー: 表示は ChatComposer、ここは送り先（resolve-window が固定したペインへの window-input と、
  * ウィンドウのホストへの添付）を持つ（Issue #69 仕様調整3: ペイン選択 UI は無い）。
  */
-export default function PromptInputBar({ windowId, paneId, agentDetected, slashCommandsVisibleInLog, agentType, recordOffset, onAccepted, ...composer }: PromptInputBarProps) {
+export default function PromptInputBar({ windowId, serverName, paneId, agentDetected, slashCommandsVisibleInLog, agentType, recordOffset, onAccepted, ...composer }: PromptInputBarProps) {
   const { t } = useTranslation('transcript');
-  const commands = useChatCommands(agentType);
+  const pathApi = useServerPath(serverName);
+
+  /** A window whose folder cannot be checked (409) has no files to offer: the `@` stays a plain character. */
+  const searchFiles = async (query: string): Promise<string[]> => {
+    if (query.length > MAX_FILE_QUERY_LENGTH) return [];
+    const { status, body } = await callApiWithStatus('GET /api/windows/:id/files', { params: { id: String(windowId) }, query: { q: query } });
+    if (status === 409) return [];
+    if (status !== 200) throw new Error(`HTTP ${status}`);
+    return toHostFilePaths(pathApi, (body as { files: string[] }).files);
+  };
 
   const send = async (text: string): Promise<string | null> => {
     const afterOffset = recordOffset ? recordOffset() : null;
@@ -68,7 +80,8 @@ export default function PromptInputBar({ windowId, paneId, agentDetected, slashC
       {...composer}
       send={send}
       upload={(file) => uploadWindowAttachment(windowId, file)}
-      commands={commands}
+      inputTarget={agentType ? { windowId } : undefined}
+      searchFiles={agentType ? searchFiles : undefined}
       warning={agentDetected ? undefined : t('promptBar.agentNotDetectedWarning')}
       slashCommandsUnseen={slashCommandsVisibleInLog === false}
     />

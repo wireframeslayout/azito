@@ -20,7 +20,7 @@ async function open(page: Page, chatId?: number): Promise<void> {
   await page.goto(`${hub.harness.baseUrl}/workspace/${hub.projectId}${chatId === undefined ? '' : `?chat=${chatId}`}`);
 }
 
-const box = (page: Page) => page.getByRole('textbox', { name: 'プロンプトを入力…' });
+const box = (page: Page) => page.getByRole('combobox', { name: 'プロンプトを入力…' });
 async function say(page: Page, text: string): Promise<void> {
   await box(page).fill(text);
   await page.getByRole('button', { name: '送信（Ctrl/Cmd+Enter）' }).click();

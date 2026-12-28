@@ -158,6 +158,7 @@ import { SqliteBrowserGroupRepository } from '../modules/browser/SqliteBrowserGr
 import { AgentRegistry, createDefaultRegistry } from '../modules/agents/registry';
 import { InputCandidateService } from '../modules/agents/InputCandidateService';
 import { InputCandidateTargetResolver } from '../modules/input-candidates/InputCandidateTargetResolver';
+import type { WindowFolderDeps } from '../modules/windows/windowFolder';
 import { overlaysFromChatCommands } from '../modules/input-candidates/overlay';
 import { StartLocationPolicy } from '../modules/sessions/StartLocationPolicy';
 
@@ -312,6 +313,8 @@ export interface ApplicationServices {
   inputCandidateService: InputCandidateService;
   /** Turns a conversation or a window into the server, folder and harness the input candidates are asked from. */
   inputCandidateResolver: InputCandidateTargetResolver;
+  /** How the folder a window works in is decided: the input candidates and the window's file search ask the same way. */
+  windowFolderDeps: WindowFolderDeps;
 }
 
 export interface MessagesModule {
@@ -684,25 +687,29 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   const inputCandidateService = new InputCandidateService({
     registry: infra.agentRegistry,
     transportFactory: infra.transportFactory,
-    overlaysFor: (harness) => overlaysFromChatCommands(infra.chatCommandLoader.listForAgentType(harness)),
+    overlaysFor: (harness) => overlaysFromChatCommands(infra.chatCommandLoader.listForAgentType(harness), infra.chatCommandLoader.userDefinedNames()),
   });
-  const inputCandidateResolver = new InputCandidateTargetResolver({
-    windowRepo: repos.windowRepo,
+  const windowFolderDeps: WindowFolderDeps = {
     taskRepo: repos.taskRepo,
     projectServerRepo: repos.projectServerRepo,
-    sessions: repos.headlessConversations,
     locations: new StartLocationPolicy({
       serverRepo: repos.serverRepo,
       projectServerRepo: repos.projectServerRepo,
       transportFactory: infra.transportFactory,
       worktreeServiceFactory: infra.worktreeServiceFactory,
     }),
+  };
+  const inputCandidateResolver = new InputCandidateTargetResolver({
+    ...windowFolderDeps,
+    detectWindowHarness: async (win) => (await windowSessionResolver.resolve(win)).agentType ?? null,
+    windowRepo: repos.windowRepo,
+    sessions: repos.headlessConversations,
   });
   return {
     sessionStrategyFactory, sessionCaptureService, daemonSessionChecker, transcriptSourceProvider, windowSessionResolver, windowActivityStatusService,
     windowRespawnService, windowSleepService, taskRestoreService, usageService, agentSignalService, taskEvents,
     originationService, taskPaneEnvironmentService, clientService, clientConnections, pairingService, wsTickets,
-    inputCandidateService, inputCandidateResolver,
+    inputCandidateService, inputCandidateResolver, windowFolderDeps,
   };
 }
 
