@@ -77,7 +77,7 @@ beforeEach(async () => {
       const { status, body } = resolveAnswer(url);
       return new Response(JSON.stringify(body), { status });
     }
-    if (url.includes('/api/transcripts/')) return new Response(JSON.stringify(page(entries)), { status: 200 });
+    if (url.includes('/api/transcripts/') || url.includes('/transcript?')) return new Response(JSON.stringify(page(entries)), { status: 200 });
     return new Response(JSON.stringify(options?.method ? { ok: true } : {}), { status: 200 });
   }));
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });

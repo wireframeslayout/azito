@@ -100,7 +100,7 @@ export class SessionService {
         ...turn, text: turn.state === 'accepted' || turn.state === 'running' ? this.deps.turns.command(turn.commandId)?.body ?? null : null,
       })),
       requests: this.deps.requests.list(id),
-      conversations: this.deps.sessions.conversations(id),
+      conversations: this.deps.sessions.conversations(id).map(({ harnessSessionId, endedAt }) => ({ harnessSessionId, endedAt })),
     };
   }
 

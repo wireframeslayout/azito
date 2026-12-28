@@ -2754,7 +2754,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
 
   /** The production probe over the hub's own conversation logs (a Claude reader on `projects`), or over whatever source is given. */
   function probeOver(source: TranscriptSource = new LocalTranscriptSource(new ClaudeTranscriptSource(projects))): ConversationProbe {
-    return new TranscriptConversationProbe({ forServer: () => [source] });
+    return new TranscriptConversationProbe({ forServer: () => [source], forConversation: () => null });
   }
 
   async function respawnWith(window: Window, probe: ConversationProbe, transportFactory?: Pick<TransportFactory, 'getTransport' | 'getFileOps' | 'hostProfileFor'>) {
@@ -2957,7 +2957,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
   });
 
   it('stops when the server kind has no readable conversation logs (ssh)', async () => {
-    const built = await respawnWith(makeWindow({ agentSessionId: SESSION }), new TranscriptConversationProbe({ forServer: () => null }));
+    const built = await respawnWith(makeWindow({ agentSessionId: SESSION }), new TranscriptConversationProbe({ forServer: () => null, forConversation: () => null }));
     expect(built.outcome).toBeInstanceOf(ConversationCheckError);
     untouched(built);
   });

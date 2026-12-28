@@ -113,7 +113,7 @@ export interface SessionCommand {
 /** A refusal the API answers with: `code` is what the screen branches on, `details` goes into the body. */
 export class SessionError extends Error {
   constructor(
-    readonly status: 400 | 404 | 409 | 502,
+    readonly status: 400 | 404 | 409 | 501 | 502,
     readonly code: string,
     message: string,
     readonly details: Record<string, unknown> = {},

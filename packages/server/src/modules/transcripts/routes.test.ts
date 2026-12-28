@@ -1866,6 +1866,7 @@ describe('GET /api/transcripts/:agent/:id for a window on another server', () =>
 
   const providerFor = (sources: TranscriptSource[] | null): TranscriptSourceProvider => ({
     forServer: (server) => (server.name === 'agent1' ? sources : null),
+    forConversation: () => null,
   });
 
   it('reads from the window\'s server (the agent), not from the hub', async () => {
@@ -1883,7 +1884,7 @@ describe('GET /api/transcripts/:agent/:id for a window on another server', () =>
   });
 
   it('answers 501 unsupported_server when the window\'s server has no readable conversation logs', async () => {
-    const app = appFor({ forServer: () => null });
+    const app = appFor({ forServer: () => null, forConversation: () => null });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=11` });
     expect(res.statusCode).toBe(501);
     expect(res.json()).toEqual({ error: 'unsupported_server' });

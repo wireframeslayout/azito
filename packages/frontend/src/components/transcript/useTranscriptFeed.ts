@@ -18,6 +18,13 @@ export interface TranscriptSource {
   read: <T>(query: string) => Promise<{ status: number; body: T }>;
   /** A 409: what was asked for is no longer part of this conversation. Not set: it is an ordinary error. */
   onConflict?: () => void;
+  /**
+   * For a failure expected to pass by itself (the conversation's server is away, its record not there just now): how long
+   * to wait before reading again, `failures` being how many there were in a row; null when it is not one. Such a first read
+   * is made again on its own, nothing is read before the wait is over, and a 404 does not take away what is shown.
+   * Not set, or null: a failed first read stays failed.
+   */
+  retryAfter?: (body: { error: string; code?: string }, failures: number) => number | null;
 }
 
 /** What the view does to keep its place as entries arrive (see TranscriptLog). */
@@ -150,20 +157,34 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     emptyOlderStreakRef.current = 0;
     view.current?.reset();
 
-    source.read<ReadSessionResult | TranscriptErrorResponse>('')
+    let failures = 0;
+    let delay = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Nothing is reset for another try: what is on screen (why it failed) stays until a read succeeds.
+    const tryLater = () => {
+      timer = setTimeout(() => {
+        if (document.visibilityState === 'visible') load();
+        else tryLater();
+      }, delay);
+    };
+    const load = () => source.read<ReadSessionResult | TranscriptErrorResponse>('')
       .then(({ status, body }) => {
         if (generationRef.current !== myGeneration) return;
         if (status === 409 && source.onConflict) { source.onConflict(); return; }
-        if (status === 404) {
-          setNotFound(true);
-          setLoading(false);
-          return;
-        }
         if (status !== 200 || isErrorResponse(body)) {
-          setError(isErrorResponse(body) ? body.error : `HTTP ${status}`);
+          const wait = isErrorResponse(body) ? source.retryAfter?.(body, failures + 1) ?? null : null;
+          setNotFound(status === 404);
+          setError(status === 404 ? null : isErrorResponse(body) ? body.error : `HTTP ${status}`);
           setLoading(false);
+          if (wait !== null) {
+            failures += 1;
+            delay = wait;
+            tryLater();
+          }
           return;
         }
+        setNotFound(false);
+        setError(null);
         setEntries(body.entries);
         nextOffsetRef.current = body.nextOffset;
         startOffsetRef.current = body.startOffset;
@@ -178,11 +199,15 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
         if (generationRef.current !== myGeneration) return;
         setError(err instanceof Error ? err.message : String(err));
         setLoading(false);
+        // The hub itself may be away for a moment while the server is waited for.
+        if (delay > 0) tryLater();
       });
+    void load();
 
     return () => {
       // アンマウント/次セッションへの切替直前にも世代を進め、直後にまだ飛行中の応答を確実に破棄する。
       generationRef.current += 1;
+      clearTimeout(timer);
     };
   }, [source, view, retryTick, onReset]);
 
@@ -198,23 +223,32 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     // conversation from the new one's place, and what it answered would count as the new one's.
     const conversation = generationRef.current;
     let stopped = false;
+    // Only for a source that says which failures pass. Kept by the read itself, so that no caller of it goes around the wait.
+    let failures = 0;
+    let notBefore = 0;
 
     const read = async (): Promise<boolean> => {
-      if (stopped || generationRef.current !== conversation || nextOffsetRef.current === null) return false;
+      if (stopped || generationRef.current !== conversation || nextOffsetRef.current === null || Date.now() < notBefore) return false;
       const myGeneration = conversation;
       try {
         const { status, body } = await source.read<ReadSessionResult | TranscriptErrorResponse>(`offset=${nextOffsetRef.current}`);
         // Stopped meanwhile: what comes next asks from the same place again, so this answer is not taken.
         if (stopped || generationRef.current !== myGeneration) return false;
         if (status === 409 && source.onConflict) { source.onConflict(); return false; }
-        if (status === 404) {
-          setNotFound(true);
-          return false;
-        }
         if (status !== 200 || isErrorResponse(body)) {
+          const wait = isErrorResponse(body) ? source.retryAfter?.(body, failures + 1) ?? null : null;
+          if (wait !== null) {
+            failures += 1;
+            // Half a turn early, so that the clock's own drift does not put the read off by a whole turn.
+            notBefore = Date.now() + wait - POLL_INTERVAL_MS / 2;
+          } else if (status === 404) {
+            setNotFound(true);
+          }
           // 一時的なサーバーエラー: 次回tickでリトライする（UIには出さない、ポーリングは継続）
           return false;
         }
+        failures = 0;
+        notBefore = 0;
         nextOffsetRef.current = body.nextOffset;
         setPendingInteraction(body.pendingInteraction ?? false);
         setPendingQuestion(body.pendingQuestion ?? null);

@@ -50,6 +50,8 @@ After the UI token is changed, a running conversation keeps the old one until it
 - Time and model name appear once at the end of each group — a message, an answer or a run of tool operations.
 - There is no display-style switch: every chat uses bubbles. A terminal window keeps the Terminal / Chat switch; a headless chat keeps Open in CLI.
 - Loading, no conversation yet, and unreadable states look the same in both entry points.
+- The text of a headless chat is Claude Code's record on the conversation's server, in the conversation's configuration folder. When it cannot be read, the reason is shown. If the server cannot be reached or its agent is too old, it is read again by itself and appears once the server is back (the agent is updated); text already on screen stays, with the reason below it. A record that was there and is not found is said as "The conversation's record was not found".
+- On an agent server, reading a conversation kept in a configuration folder other than the default needs an up-to-date agent.
 
 ## Send, wait, stop
 
