@@ -64,6 +64,17 @@ function createThrottler(intervalMs: number, fn: () => void): { trigger: () => v
   return { trigger, cancel };
 }
 
+function listGroupTabs(
+  browserSessionManager: BrowserSessionManager,
+  session: BrowserSession,
+  serverName: string,
+  groupId: string,
+): BrowserTabsMessage['tabs'] {
+  const list = browserSessionManager.listGroupTabs;
+  if (typeof list === 'function') return list.call(browserSessionManager, session, serverName, groupId);
+  return session.listGroupTabs(groupId);
+}
+
 export function handleBrowserConnection(
   ws: WebSocket,
   browserSessionManager: BrowserSessionManager,
@@ -108,17 +119,23 @@ export function handleBrowserConnection(
   browserSessionManager.getOrCreate(serverName, { hubOrigin })
     .then(async (session): Promise<{ session: BrowserSession; page: BrowserPage | null }> => {
       const restore = browserSessionManager.restoreGroupIfEmpty(session, serverName, groupId);
+      const wasInRestore = restore.hasTab(tabId);
       // Wait only for creation, never for navigation: a stalled goto on another
       // tab must not hold this connection (or the tab list) back.
-      if (restore.hasTab(tabId)) {
+      if (wasInRestore) {
         await restore.waitForTab(tabId);
       } else if (resume) {
         await restore.waitForCreation();
       }
+      // A restored tab that left the table while we waited was closed: return
+      // the tab list instead of recreating it.
+      if (wasInRestore && !restore.hasTab(tabId) && !session.getPage(groupId, tabId)) {
+        return { session, page: null };
+      }
       // resume for a tab in neither the saved tabs nor the current list: it was
       // closed while disconnected. Return the current tabs instead of recreating it.
       if (resume && !restore.hasTab(tabId) && !session.getPage(groupId, tabId)
-        && session.listGroupTabs(groupId).length > 0) {
+        && listGroupTabs(browserSessionManager, session, serverName, groupId).length > 0) {
         return { session, page: null };
       }
       const page = await session.getOrCreatePage(groupId, tabId);
@@ -134,7 +151,10 @@ export function handleBrowserConnection(
       if (page === null) {
         const sendTabs = () => {
           if (ws.readyState !== ws.OPEN) return;
-          const tabsMessage: BrowserTabsMessage = { type: 'tabs', tabs: session.listGroupTabs(groupId) };
+          const tabsMessage: BrowserTabsMessage = {
+            type: 'tabs',
+            tabs: listGroupTabs(browserSessionManager, session, serverName, groupId),
+          };
           ws.send(JSON.stringify(tabsMessage));
         };
         sendTabs();
@@ -243,7 +263,10 @@ export function handleBrowserConnection(
 
       const sendTabs = () => {
         if (ws.readyState !== ws.OPEN) return;
-        const tabsMessage: BrowserTabsMessage = { type: 'tabs', tabs: session.listGroupTabs(groupId) };
+        const tabsMessage: BrowserTabsMessage = {
+          type: 'tabs',
+          tabs: listGroupTabs(browserSessionManager, session, serverName, groupId),
+        };
         ws.send(JSON.stringify(tabsMessage));
       };
       sendTabs();

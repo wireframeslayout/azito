@@ -99,6 +99,7 @@ describe('handleBrowserConnection — message buffering before the page is ready
     const ready = deferred<typeof session>();
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(() => ready.promise),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -134,6 +135,7 @@ describe('handleBrowserConnection — message buffering before the page is ready
     const ready = deferred<typeof session>();
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(() => ready.promise),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -176,6 +178,7 @@ describe('handleBrowserConnection — message buffering before the page is ready
     const ready = deferred<typeof session>();
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(() => ready.promise),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -216,6 +219,7 @@ describe('handleBrowserConnection — IME composition cleanup on disconnect', ()
     const session = makeFakeSession(page);
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -251,6 +255,7 @@ describe('handleBrowserConnection — IME composition cleanup on disconnect', ()
     const session = makeFakeSession(page);
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -290,6 +295,7 @@ describe('handleBrowserConnection — queryEditable (#401 keyboard-toggle interi
     const session = makeFakeSession(page);
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -324,6 +330,7 @@ describe('handleBrowserConnection — queryEditable (#401 keyboard-toggle interi
     const session = makeFakeSession(page);
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -360,6 +367,7 @@ describe('handleBrowserConnection — queryEditable (#401 keyboard-toggle interi
     const session = makeFakeSession(page);
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -404,6 +412,7 @@ describe('handleBrowserConnection — queryEditable (#401 keyboard-toggle interi
     const session = makeFakeSession(page);
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -444,6 +453,7 @@ describe('handleBrowserConnection — filechooser forwarding', () => {
     const session = makeFakeSession(page);
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -474,6 +484,7 @@ describe('handleBrowserConnection — filechooser forwarding', () => {
     const session = makeFakeSession(page);
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -505,6 +516,7 @@ describe('handleBrowserConnection — filechooser forwarding', () => {
     const session = makeFakeSession(page);
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -539,6 +551,7 @@ describe('handleBrowserConnection — resume for a tab closed while disconnected
     session.listGroupTabs.mockReturnValue(remaining);
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -572,6 +585,7 @@ describe('handleBrowserConnection — resume for a tab closed while disconnected
     session.listGroupTabs.mockReturnValue([]);
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -603,6 +617,7 @@ describe('handleBrowserConnection — resume for a tab closed while disconnected
     const waitForTab = vi.fn(() => tabReady.promise);
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle({ tabs: ['t2'], waitForTab })),
       noteUserNavigation: vi.fn(),
@@ -628,6 +643,84 @@ describe('handleBrowserConnection — resume for a tab closed while disconnected
     expect(session.getOrCreatePage).toHaveBeenCalledWith('group-a', 't2');
   });
 
+  it('returns the list instead of recreating when a restored tab is closed while waiting', async () => {
+    const page = makeFakePage();
+    const session = makeFakeSession(page);
+    const remaining = [{ tabId: 't2', url: 'https://t2.test/', loading: false, title: null }];
+    session.getPage.mockReturnValue(undefined);
+    session.listGroupTabs.mockReturnValue(remaining);
+    const tabReady = deferred<void>();
+    const waitForTab = vi.fn(() => tabReady.promise);
+    const hasTab = vi.fn()
+      .mockReturnValueOnce(true)
+      .mockReturnValue(false);
+
+    const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
+      getOrCreate: vi.fn(async () => session),
+      restoreGroupIfEmpty: vi.fn(() => ({
+        hasTab,
+        waitForTab,
+        waitForCreation: () => Promise.resolve(),
+      })),
+      noteUserNavigation: vi.fn(),
+      noteTabClosed: vi.fn(),
+      checkIdle: vi.fn(),
+    };
+    const ws = new FakeWebSocket();
+
+    handleBrowserConnection(
+      ws as unknown as WebSocket,
+      manager as unknown as BrowserSessionManager,
+      'test-server',
+      'group-a',
+      't1',
+    );
+
+    await vi.waitFor(() => expect(waitForTab).toHaveBeenCalledWith('t1'));
+    expect(session.getOrCreatePage).not.toHaveBeenCalled();
+    tabReady.resolve();
+    await vi.waitFor(() => expect(ws.sent.length).toBeGreaterThan(0));
+
+    expect(session.getOrCreatePage).not.toHaveBeenCalled();
+    expect(page.incrementClient).not.toHaveBeenCalled();
+    expect(ws.sent.map((s) => JSON.parse(s))).toEqual([{ type: 'tabs', tabs: remaining }]);
+  });
+
+  it('sends the tab list in the order returned by the manager', async () => {
+    const page = makeFakePage();
+    const session = makeFakeSession(page);
+    session.listGroupTabs.mockReturnValue([
+      { tabId: 't2', url: 'https://t2.test/', loading: false, title: null },
+      { tabId: 't1', url: 'https://t1.test/', loading: false, title: null },
+    ]);
+    const ordered = [
+      { tabId: 't1', url: 'https://t1.test/', loading: false, title: null },
+      { tabId: 't2', url: 'https://t2.test/', loading: false, title: null },
+    ];
+
+    const manager = {
+      listGroupTabs: vi.fn(() => ordered),
+      getOrCreate: vi.fn(async () => session),
+      restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
+      noteUserNavigation: vi.fn(),
+      noteTabClosed: vi.fn(),
+      checkIdle: vi.fn(),
+    };
+    const ws = new FakeWebSocket();
+
+    handleBrowserConnection(
+      ws as unknown as WebSocket,
+      manager as unknown as BrowserSessionManager,
+      'test-server',
+      'group-a',
+      'tab-a',
+    );
+
+    await vi.waitFor(() => expect(ws.sent.length).toBeGreaterThan(0));
+    expect(ws.sent.map((s) => JSON.parse(s))).toContainEqual({ type: 'tabs', tabs: ordered });
+  });
+
   it('resume for a tab not in the saved tabs waits for creation and returns the restored tabs', async () => {
     const page = makeFakePage();
     const session = makeFakeSession(page);
@@ -641,6 +734,7 @@ describe('handleBrowserConnection — resume for a tab closed while disconnected
     const created = deferred<void>();
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle({
         tabs: ['t1', 't2'],
@@ -693,6 +787,7 @@ describe('handleBrowserConnection — resume for a tab closed while disconnected
     });
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -731,6 +826,7 @@ describe('handleBrowserConnection — resume for a tab closed while disconnected
     session.listGroupTabs.mockReturnValue([{ tabId: 't2', url: null, loading: false, title: null }]);
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -761,6 +857,7 @@ describe('handleBrowserConnection — pending prompts replay', () => {
     const session = makeFakeSession(page);
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -797,6 +894,7 @@ describe('handleBrowserConnection — pending prompts replay', () => {
     const session = makeFakeSession(page);
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -827,6 +925,7 @@ describe('handleBrowserConnection — restore interaction', () => {
     const session = makeFakeSession(page);
     const order: string[] = [];
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(() => { order.push('note'); }),
@@ -856,6 +955,7 @@ describe('handleBrowserConnection — restore interaction', () => {
     const session = makeFakeSession(page);
     const order: string[] = [];
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
       noteUserNavigation: vi.fn(),
@@ -896,6 +996,7 @@ describe('handleBrowserConnection — restore scenarios', () => {
     session.listGroupTabs.mockImplementation(() => (ready ? restored : []));
 
     const manager = {
+      listGroupTabs: vi.fn((_session: { listGroupTabs: (g: string) => unknown }, _server: string, g: string) => _session.listGroupTabs(g)),
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle({
         tabs: ['t1', 't2'],

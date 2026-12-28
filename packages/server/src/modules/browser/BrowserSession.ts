@@ -233,8 +233,8 @@ export class BrowserSession {
       // still in flight creates a fresh page instead of returning the one
       // being torn down.
       this.pageMap.delete(key);
-      await page.close().catch(() => {});
       this.emitter.emit('group-tabs-changed', groupId);
+      await page.close().catch(() => {});
     }
   }
 

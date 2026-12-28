@@ -11,11 +11,13 @@ function createPageWithFakeUnderlying() {
     reload: vi.fn(async () => {}),
     setViewportSize: vi.fn(async () => {}),
     goto: vi.fn(async () => {}),
+    close: vi.fn(async () => {}),
   };
   const page = new BrowserPage(rawPage as never);
   const send = vi.fn(async () => ({}));
-  (page as unknown as { cdp: unknown }).cdp = { send };
-  return { page, rawPage, send };
+  const detach = vi.fn(async () => {});
+  (page as unknown as { cdp: unknown }).cdp = { send, detach };
+  return { page, rawPage, send, detach };
 }
 
 describe('BrowserPage.dispatchInput', () => {
@@ -69,6 +71,28 @@ describe('BrowserPage.dispatchInput', () => {
     const { page, rawPage } = createPageWithFakeUnderlying();
     await page.dispatchInput({ type: 'navigate', url: 'http://169.254.169.254/latest/meta-data' });
     expect(rawPage.goto).not.toHaveBeenCalled();
+  });
+
+  it('navigate resolves true when goto succeeds and false when it rejects', async () => {
+    const { page, rawPage } = createPageWithFakeUnderlying();
+    expect(await page.navigate('http://localhost:5173')).toBe(true);
+    rawPage.goto.mockRejectedValueOnce(new Error('net::ERR_FAILED'));
+    expect(await page.navigate('http://localhost:5173/fail')).toBe(false);
+  });
+
+  it('close gives CDP cleanup and page.close a 3 second timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const { page, rawPage, send, detach } = createPageWithFakeUnderlying();
+      send.mockImplementation(() => new Promise(() => {}));
+      const closing = page.close();
+      await vi.advanceTimersByTimeAsync(3000);
+      await closing;
+      expect(detach).not.toHaveBeenCalled();
+      expect(rawPage.close).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('sends Page.stopLoading on stopLoading', async () => {

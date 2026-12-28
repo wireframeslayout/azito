@@ -8,12 +8,15 @@ const MAX_RESTORE_NAVIGATIONS = 3;
 
 export type { BrowserTabSnapshot };
 
-type RestoreTabState = 'pending' | 'navigating' | 'done';
+type RestoreTabState = 'pending' | 'navigating' | 'done' | 'failed';
+type RestoreFailureKind = 'creation' | 'navigation';
 
 interface RestoreTab {
   url: string | null;
   state: RestoreTabState;
-  userNavigated: boolean;
+  failure?: RestoreFailureKind;
+  failedUrl?: string | null;
+  failedNavigationCount?: number;
 }
 
 interface RestorePlan {
@@ -22,9 +25,17 @@ interface RestorePlan {
   groupId: string;
   tabs: Map<string, RestoreTab>;
   tabCreations: Map<string, Promise<void>>;
+  pendingCreations: Set<string>;
   creating: boolean;
   creationDone: Promise<void>;
   cancelled: boolean;
+}
+
+export interface BrowserGroupTab {
+  tabId: string;
+  url: string | null;
+  loading: boolean;
+  title: string | null;
 }
 
 interface GroupRestoreHandle {
@@ -50,6 +61,8 @@ export class BrowserSessionManager {
   private idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private snapshots = new Map<string, BrowserTabSnapshot[]>();
   private restores = new Map<string, RestorePlan>();
+  private sessionUnsubscribers = new Map<string, () => void>();
+  private suppressedRestoreTabs = new Map<string, Set<string>>();
   private activeRestoreNavigations = 0;
   private restoreNavigationQueue: Array<() => void> = [];
 
@@ -98,11 +111,52 @@ export class BrowserSessionManager {
     // that would overwrite the very snapshot restoration is meant to read
     // back from. The snapshot is only cleared explicitly, by closeGroup()
     // below (an intentional close, not an expiry).
-    session.onGroupTabsChanged((groupId) => {
+    const unsubscribe = session.onGroupTabsChanged((groupId) => {
       this.refreshGroupSnapshot(session, serverName, groupId);
     });
+    this.sessionUnsubscribers.set(serverName, unsubscribe);
 
     return session;
+  }
+
+  listGroupTabs(session: BrowserSession, serverName: string, groupId: string): BrowserGroupTab[] {
+    const key = snapshotKey(serverName, groupId);
+    const suppressed = this.suppressedRestoreTabs.get(key);
+    const live = session.listGroupTabs(groupId).filter((tab) => !suppressed?.has(tab.tabId));
+    const liveById = new Map(live.map((tab) => [tab.tabId, tab]));
+    const plan = this.restores.get(key);
+    const planCurrent = plan !== undefined && this.isPlanCurrent(plan);
+    const result: BrowserGroupTab[] = [];
+    const seen = new Set<string>();
+    if (planCurrent) {
+      for (const [tabId, entry] of plan.tabs) {
+        const liveTab = liveById.get(tabId);
+        if (liveTab) {
+          result.push({ ...liveTab });
+          seen.add(tabId);
+        } else if (entry.state !== 'done') {
+          result.push({ tabId, url: entry.url, loading: false, title: null });
+          seen.add(tabId);
+        }
+      }
+    } else {
+      const saved = this.snapshots.get(key);
+      if (saved) {
+        for (const { tabId } of saved) {
+          const liveTab = liveById.get(tabId);
+          if (liveTab && !seen.has(tabId)) {
+            result.push({ ...liveTab });
+            seen.add(tabId);
+          }
+        }
+      }
+    }
+    for (const liveTab of live) {
+      if (seen.has(liveTab.tabId)) continue;
+      result.push({ ...liveTab });
+      seen.add(liveTab.tabId);
+    }
+    return result;
   }
 
   private refreshGroupSnapshot(session: BrowserSession, serverName: string, groupId: string): void {
@@ -110,8 +164,11 @@ export class BrowserSessionManager {
     const plan = this.restores.get(key);
     // While a restore is still creating its tabs, live tabs are only part of the saved list.
     if (plan?.creating) return;
-    const tabs = session.listGroupTabs(groupId);
-    if (tabs.length === 0) {
+    const ordered = this.listGroupTabs(session, serverName, groupId);
+    if (ordered.length === 0) {
+      if (plan && this.isPlanCurrent(plan) && this.isRestoreComplete(plan)) {
+        this.restores.delete(key);
+      }
       // Issue #28 review fix 4: a group whose tabs just dropped to zero
       // through BrowserSession's OWN idle-TTL sweeper (sweepIdleGroups —
       // a non-forced close BrowserSessionManager.closeGroup() never sees,
@@ -126,19 +183,112 @@ export class BrowserSessionManager {
       this.browserGroupRepo?.remove(serverName, groupId);
       return;
     }
-    const saved = this.applyRestoreUrls(tabs, plan ?? null);
+    const saved = this.applyRestoreUrls(session, session.listGroupTabs(groupId), plan, ordered);
+    if (saved.length === 0) {
+      this.browserGroupRepo?.remove(serverName, groupId);
+      return;
+    }
     this.snapshots.set(key, saved);
     this.snapshotRepo?.saveGroup(serverName, groupId, saved);
+    if (plan && this.isPlanCurrent(plan) && this.isRestoreComplete(plan)) {
+      this.restores.delete(key);
+    }
   }
 
-  // Saved URLs stay in the snapshot while their restore is pending or navigating,
-  // and when the restored navigation finished (a failed one keeps its URL to retry).
-  private applyRestoreUrls(tabs: BrowserTabSnapshot[], plan: RestorePlan | null): BrowserTabSnapshot[] {
-    return tabs.map(({ tabId, url }) => {
-      const entry = plan?.tabs.get(tabId);
-      if (entry && !entry.userNavigated && entry.url) return { tabId, url: entry.url };
-      return { tabId, url };
-    });
+  // Saved URLs follow the restore table state: pending/navigating keep the
+  // table URL, a successful goto uses the current URL, and a failure keeps
+  // the table URL until that tab next navigates. Closed tabs are not written.
+  private applyRestoreUrls(
+    session: BrowserSession,
+    liveTabs: { tabId: string; url: string | null; loading: boolean; title: string | null }[],
+    plan: RestorePlan | null | undefined,
+    orderedTabs: BrowserGroupTab[],
+  ): BrowserTabSnapshot[] {
+    const liveById = new Map(liveTabs.map((tab) => [tab.tabId, tab]));
+    const planCurrent = plan != null && this.isPlanCurrent(plan);
+    const result: BrowserTabSnapshot[] = [];
+    for (const tab of orderedTabs) {
+      const liveTab = liveById.get(tab.tabId);
+      const entry = planCurrent ? plan.tabs.get(tab.tabId) : undefined;
+      if (!entry) {
+        if (liveTab) result.push({ tabId: tab.tabId, url: liveTab.url });
+        continue;
+      }
+      if (entry.state === 'pending' || entry.state === 'navigating') {
+        result.push({ tabId: tab.tabId, url: entry.url });
+        continue;
+      }
+      if (entry.state === 'done') {
+        if (liveTab) result.push({ tabId: tab.tabId, url: this.currentTabUrl(session, plan!.groupId, tab.tabId, liveTab.url) });
+        continue;
+      }
+      if (!liveTab) {
+        if (entry.failure === 'creation') result.push({ tabId: tab.tabId, url: entry.url });
+        continue;
+      }
+      const currentUrl = this.currentTabUrl(session, plan!.groupId, tab.tabId, liveTab.url);
+      if (this.hasTabMovedSinceFailure(session, plan!.groupId, tab.tabId, currentUrl, entry)) {
+        entry.state = 'done';
+        entry.failure = undefined;
+        entry.failedUrl = undefined;
+        entry.failedNavigationCount = undefined;
+        result.push({ tabId: tab.tabId, url: currentUrl });
+      } else {
+        result.push({ tabId: tab.tabId, url: entry.url });
+      }
+    }
+    return result;
+  }
+
+  private currentTabUrl(
+    session: BrowserSession,
+    groupId: string,
+    tabId: string,
+    listedUrl: string | null,
+  ): string | null {
+    if (listedUrl != null) return listedUrl;
+    return session.getPage(groupId, tabId)?.lastUrl ?? null;
+  }
+
+  private hasTabMovedSinceFailure(
+    session: BrowserSession,
+    groupId: string,
+    tabId: string,
+    currentUrl: string | null,
+    entry: RestoreTab,
+  ): boolean {
+    const page = session.getPage(groupId, tabId);
+    if (page && entry.failedNavigationCount !== undefined && page.navigationCount > entry.failedNavigationCount) {
+      return true;
+    }
+    if (entry.failedUrl !== undefined && currentUrl !== entry.failedUrl) return true;
+    if (entry.failure === 'creation' && !isBlankPageUrl(currentUrl)) return true;
+    return false;
+  }
+
+  private isRestoreComplete(plan: RestorePlan): boolean {
+    if (plan.creating || plan.pendingCreations.size > 0) return false;
+    if (plan.tabs.size === 0) return true;
+    for (const entry of plan.tabs.values()) {
+      if (entry.state !== 'done') return false;
+    }
+    return true;
+  }
+
+  private suppressRestoreTab(key: string, tabId: string): void {
+    let tabs = this.suppressedRestoreTabs.get(key);
+    if (!tabs) {
+      tabs = new Set();
+      this.suppressedRestoreTabs.set(key, tabs);
+    }
+    tabs.add(tabId);
+  }
+
+  private clearSuppressedRestoreTab(key: string, tabId: string): void {
+    const tabs = this.suppressedRestoreTabs.get(key);
+    if (!tabs) return;
+    tabs.delete(tabId);
+    if (tabs.size === 0) this.suppressedRestoreTabs.delete(key);
   }
 
   /** Records a keepalive receipt for the given groups of a running session (no-op if none). */
@@ -157,13 +307,24 @@ export class BrowserSessionManager {
   async closeGroup(serverName: string, groupId: string): Promise<void> {
     const key = snapshotKey(serverName, groupId);
     const plan = this.restores.get(key);
-    if (plan) plan.cancelled = true;
+    const settledTabs: string[] = [];
+    if (plan) {
+      plan.cancelled = true;
+      for (const tabId of plan.tabs.keys()) {
+        this.suppressRestoreTab(key, tabId);
+        if (!plan.pendingCreations.has(tabId)) settledTabs.push(tabId);
+      }
+    }
     this.restores.delete(key);
     this.snapshots.delete(key);
     this.snapshotRepo?.deleteGroup(serverName, groupId);
     const session = this.sessions.get(serverName);
-    if (!session) return;
+    if (!session) {
+      this.suppressedRestoreTabs.delete(key);
+      return;
+    }
     await session.closeGroup(groupId, { force: true });
+    for (const tabId of settledTabs) this.clearSuppressedRestoreTab(key, tabId);
     // The group just closed may have been the session's last one; re-check
     // whether the whole session is now idle.
     this.checkIdle(serverName);
@@ -212,8 +373,9 @@ export class BrowserSessionManager {
       key,
       serverName,
       groupId,
-      tabs: new Map(snapshot.map(({ tabId, url }) => [tabId, { url, state: 'pending' as const, userNavigated: false }])),
+      tabs: new Map(snapshot.map(({ tabId, url }) => [tabId, { url, state: 'pending' as const }])),
       tabCreations: new Map(),
+      pendingCreations: new Set(snapshot.map(({ tabId }) => tabId)),
       creating: true,
       creationDone: Promise.resolve(),
       cancelled: false,
@@ -240,7 +402,8 @@ export class BrowserSessionManager {
     let creation: Promise<BrowserPage>;
     try {
       creation = session.getOrCreatePage(plan.groupId, tabId);
-    } catch {
+    } catch (err) {
+      this.recordCreationFailure(plan, tabId, err);
       return Promise.resolve();
     }
     return creation.then(async (page) => {
@@ -249,15 +412,38 @@ export class BrowserSessionManager {
         if (session.getPage(plan.groupId, tabId) === page) {
           await session.closePage(plan.groupId, tabId).catch(() => {});
         }
+        plan.pendingCreations.delete(tabId);
+        this.clearSuppressedRestoreTab(plan.key, tabId);
         return;
       }
+      plan.pendingCreations.delete(tabId);
       const entry = plan.tabs.get(tabId);
       if (!entry?.url) {
         if (entry) entry.state = 'done';
+        this.refreshGroupSnapshot(session, plan.serverName, plan.groupId);
         return;
       }
+      if (entry.state === 'done') return;
       void this.navigateRestoredTab(session, plan, tabId, page);
-    }, () => {});
+    }, (err) => {
+      this.recordCreationFailure(plan, tabId, err);
+    });
+  }
+
+  private recordCreationFailure(plan: RestorePlan, tabId: string, err: unknown): void {
+    plan.pendingCreations.delete(tabId);
+    const entry = plan.tabs.get(tabId);
+    if (entry && entry.state !== 'done') {
+      entry.state = 'failed';
+      entry.failure = 'creation';
+      entry.failedUrl = undefined;
+      entry.failedNavigationCount = undefined;
+    }
+    if (!this.isPlanCurrent(plan)) {
+      this.clearSuppressedRestoreTab(plan.key, tabId);
+      return;
+    }
+    console.warn(`[browser] failed to restore tab ${tabId} in group ${plan.groupId} on ${plan.serverName}:`, err);
   }
 
   private async navigateRestoredTab(
@@ -280,9 +466,21 @@ export class BrowserSessionManager {
         return;
       }
       entry.state = 'navigating';
-      await page.dispatchInput({ type: 'navigate', url: entry.url }).catch(() => {});
+      const ok = await page.navigate(entry.url).catch(() => false);
       const after = plan.tabs.get(tabId);
-      if (after && after.state === 'navigating') after.state = 'done';
+      if (!after || after.state !== 'navigating' || !this.isPlanCurrent(plan)) return;
+      if (ok) {
+        after.state = 'done';
+        after.failure = undefined;
+        after.failedUrl = undefined;
+        after.failedNavigationCount = undefined;
+      } else {
+        after.state = 'failed';
+        after.failure = 'navigation';
+        after.failedUrl = page.lastUrl;
+        after.failedNavigationCount = page.navigationCount;
+      }
+      this.refreshGroupSnapshot(session, plan.serverName, plan.groupId);
     } finally {
       this.releaseRestoreNavigationSlot();
     }
@@ -308,16 +506,35 @@ export class BrowserSessionManager {
 
   /** A user navigated the tab: pending or running restore navigation yields to it. */
   noteUserNavigation(serverName: string, groupId: string, tabId: string): void {
-    const entry = this.restores.get(snapshotKey(serverName, groupId))?.tabs.get(tabId);
-    if (!entry) return;
-    entry.userNavigated = true;
+    const key = snapshotKey(serverName, groupId);
+    const plan = this.restores.get(key);
+    const entry = plan?.tabs.get(tabId);
+    if (!plan || !entry) return;
     entry.state = 'done';
+    entry.failure = undefined;
+    entry.failedUrl = undefined;
+    entry.failedNavigationCount = undefined;
+    if (this.isPlanCurrent(plan) && this.isRestoreComplete(plan)) {
+      const session = this.sessions.get(serverName);
+      if (session) {
+        this.refreshGroupSnapshot(session, serverName, groupId);
+      }
+      if (this.restores.get(key) === plan) this.restores.delete(key);
+    }
   }
 
   /** A tab was closed: it leaves the restore table and the snapshot, and is never restored again. */
   noteTabClosed(serverName: string, groupId: string, tabId: string): void {
     const key = snapshotKey(serverName, groupId);
-    this.restores.get(key)?.tabs.delete(tabId);
+    const plan = this.restores.get(key);
+    if (plan) {
+      const pending = plan.pendingCreations.has(tabId);
+      plan.tabs.delete(tabId);
+      if (pending) this.suppressRestoreTab(key, tabId);
+      if (this.isPlanCurrent(plan) && this.isRestoreComplete(plan)) {
+        this.restores.delete(key);
+      }
+    }
     this.removeTabFromSnapshot(serverName, groupId, tabId);
   }
 
@@ -354,10 +571,16 @@ export class BrowserSessionManager {
 
   async stop(serverName: string): Promise<void> {
     this.clearIdleTimer(serverName);
+    const unsubscribe = this.sessionUnsubscribers.get(serverName);
+    if (unsubscribe) {
+      unsubscribe();
+      this.sessionUnsubscribers.delete(serverName);
+    }
     for (const [key, plan] of this.restores) {
       if (plan.serverName !== serverName) continue;
       plan.cancelled = true;
       this.restores.delete(key);
+      this.suppressedRestoreTabs.delete(key);
     }
     const session = this.sessions.get(serverName);
     if (session) {

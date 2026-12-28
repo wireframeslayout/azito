@@ -60,6 +60,7 @@ export interface BrowserAuthInfo {
 
 const DIALOG_TIMEOUT_MS = 30_000;
 const FILECHOOSER_TIMEOUT_MS = 60_000;
+const CLOSE_TIMEOUT_MS = 3_000;
 
 export class BrowserPage {
   private cdp: CDPSession | null = null;
@@ -74,6 +75,7 @@ export class BrowserPage {
   private _pendingDialog: BrowserDialogInfo | null = null;
   private _pendingFileChooser: FileChooserInfo | null = null;
   private _pendingAuth: BrowserAuthInfo | null = null;
+  private _navigationCount = 0;
 
   constructor(private page: Page) {}
 
@@ -83,6 +85,7 @@ export class BrowserPage {
   get targetId(): string | null { return this._targetId; }
   get loading(): boolean { return this._loading; }
   get title(): string | null { return this._title; }
+  get navigationCount(): number { return this._navigationCount; }
   /** Prompts still waiting for an answer; replayed to a connection that (re)joins. */
   get pendingDialog(): BrowserDialogInfo | null { return this._pendingDialog; }
   get pendingFileChooser(): FileChooserInfo | null { return this._pendingFileChooser; }
@@ -108,6 +111,7 @@ export class BrowserPage {
       if (frame !== page.mainFrame()) return;
       const url = frame.url();
       this._lastUrl = url;
+      this._navigationCount++;
       this.emitter.emit('url', url);
       this.refreshTitle().catch(() => {});
     });
@@ -427,6 +431,20 @@ export class BrowserPage {
     }
   }
 
+  private async settleWithTimeout(task: Promise<unknown>, timeoutMs: number): Promise<void> {
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      task.then(finish, finish);
+    });
+  }
+
   async close(): Promise<void> {
     this._lastFrame = null;
     this._loading = false;
@@ -437,11 +455,24 @@ export class BrowserPage {
     this.emitter.removeAllListeners();
 
     if (this.cdp) {
-      try { await this.cdp.send('Page.stopScreencast'); } catch { /* ignore */ }
-      try { await this.cdp.detach(); } catch { /* ignore */ }
+      const cdp = this.cdp;
       this.cdp = null;
+      await this.settleWithTimeout((async () => {
+        try { await cdp.send('Page.stopScreencast'); } catch { /* ignore */ }
+        try { await cdp.detach(); } catch { /* ignore */ }
+      })(), CLOSE_TIMEOUT_MS);
     }
-    try { await this.page.close(); } catch { /* ignore */ }
+    await this.settleWithTimeout(this.page.close().catch(() => {}), CLOSE_TIMEOUT_MS);
+  }
+
+  async navigate(url: string): Promise<boolean> {
+    if (!this.cdp || !isAllowedUrl(url)) return false;
+    try {
+      await this.page.goto(url);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   onFrame(listener: (frame: BrowserFrame) => void): () => void {
@@ -704,8 +735,7 @@ export class BrowserPage {
         break;
       }
       case 'navigate': {
-        if (!isAllowedUrl(input.url)) break;
-        await this.page.goto(input.url).catch(() => {});
+        await this.navigate(input.url);
         break;
       }
       case 'back': {
