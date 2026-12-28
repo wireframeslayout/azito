@@ -376,8 +376,8 @@ describeWithSockets('ClaudeTerminalCarrier delivery ledger and terminal rules', 
 });
 
 describe('ClaudeTerminalCarrier targets', () => {
-  it('answers later terminal_not_supported for non-claude, remote, Windows and headless targets', async () => {
-    makeWindow({ id: 60, workerType: 'codex' });
+  it('answers later terminal_not_supported for a harness with no wake path, remote and Windows targets', async () => {
+    makeWindow({ id: 60, workerType: 'generic' });
     db.prepare("INSERT OR IGNORE INTO servers (name, type) VALUES ('remote', 'agent')").run();
     makeWindow({ id: 61, server: 'remote' });
     makeWindow({ id: 50 });

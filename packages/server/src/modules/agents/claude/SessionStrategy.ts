@@ -1,7 +1,7 @@
 import type { ISessionStrategy, RespawnConversation, RespawnLaunchTarget } from '../SessionStrategy';
 import type { ServerConfig } from '../../servers/Server';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
-import { isTerminalDeliverable } from '../../../shared/terminalMessaging';
+import { wakePathOf } from '../../../shared/terminalMessaging';
 import { findFilesByMtime, SESSION_SCAN_BUDGET_MS } from '../sessionScanUtils';
 import { pathApiFor } from '../../../shared/os/hostPath';
 import type { WorkerLaunch } from '../WorkerLaunch';
@@ -38,10 +38,10 @@ export class ClaudeSessionStrategy implements ISessionStrategy {
     if (conversation === 'attach' && (attachId || agentSessionId)) {
       return buildClaudeAttachLaunch(attachId || agentSessionId!.slice(0, 8));
     }
-    const deliverable = target !== null && isTerminalDeliverable({
+    const wakesBySocket = target !== null && wakePathOf({
       platform: target.platform, serverType: target.serverType, workerType: 'claude', ownerType: target.ownerType,
-    });
-    return buildClaudeLaunch({ model, extraArgs, blockMcp, messagingEnabled: messagingEnabled && deliverable }, agentSessionId, conversation === 'new');
+    }) === 'claude_socket';
+    return buildClaudeLaunch({ model, extraArgs, blockMcp, messagingEnabled: messagingEnabled && wakesBySocket }, agentSessionId, conversation === 'new');
   }
 
   async scanSessionId(server: ServerConfig, workingDirectory: string | null, afterTimestamp?: Date): Promise<string | null> {

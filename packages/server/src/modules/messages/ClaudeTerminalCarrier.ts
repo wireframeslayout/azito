@@ -94,7 +94,7 @@ export class ClaudeTerminalCarrier implements NoticeCarrier {
       if (target.archivedAt !== null) return { outcome: 'failed', reason: 'archived' };
       if (!this.deps.conversations.isEnabled(target)) return { outcome: 'failed', reason: 'messaging_off' };
       if (this.senderOff(message)) return { outcome: 'failed', reason: 'messaging_off' };
-      if (!target.deliverable) return { outcome: 'later', reason: 'terminal_not_supported' };
+      if (target.wakePath !== 'claude_socket') return { outcome: 'later', reason: 'terminal_not_supported' };
       const conversationId = target.cliSessionId ?? target.harnessSessionId;
       // The window row of a CLI chat stores the harness session id; the running claude may use the CLI-side id. A second row
       // claiming either one makes the window this conversation belongs to ambiguous.
@@ -107,7 +107,7 @@ export class ClaudeTerminalCarrier implements NoticeCarrier {
     }
     if (!this.deps.conversations.isEnabled(target)) return { outcome: 'failed', reason: 'messaging_off' };
     if (this.senderOff(message)) return { outcome: 'failed', reason: 'messaging_off' };
-    if (!target.deliverable) return { outcome: 'later', reason: 'terminal_not_supported' };
+    if (target.wakePath !== 'claude_socket') return { outcome: 'later', reason: 'terminal_not_supported' };
     if (!target.agentSessionId) return { outcome: 'later', reason: 'claude_not_running' };
     if (this.deps.conversations.hasOtherWindowWithAgentSession(target.agentSessionId, target.id)) {
       this.warnNotSent(message, 'session_ambiguous');

@@ -1,5 +1,5 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
-import { isTerminalDeliverable } from '../../shared/terminalMessaging';
+import { wakePathOf, type WakePath } from '../../shared/terminalMessaging';
 import type { SessionOwner } from '../sessions/Session';
 import type { WindowType } from '../windows/Window';
 
@@ -22,8 +22,8 @@ export interface SessionTarget {
   cliConfigDir: string | null;
   windowId: number | null;
   enabled: boolean;
-  /** Whether a terminal notice can be delivered here: Claude Code on the hub's Linux machine (a chat opened in the CLI). */
-  deliverable: boolean;
+  /** How a terminal notice reaches this chat opened in the CLI; null when it cannot (Claude Code on the hub's Linux machine only). */
+  wakePath: WakePath | null;
 }
 
 export interface WindowTarget {
@@ -39,8 +39,8 @@ export interface WindowTarget {
   configDir: string | null;
   agentSessionId: string | null;
   enabled: boolean;
-  /** Whether this window has the conditions a terminal notice needs: Claude Code on the hub's Linux machine, not a task window. */
-  deliverable: boolean;
+  /** How a terminal notice reaches this window without typing into its pane; null when it cannot. */
+  wakePath: WakePath | null;
 }
 
 export type ConversationTarget = SessionTarget | WindowTarget;
@@ -192,9 +192,9 @@ export class Conversations {
         kind: 'chat', sessionId: row.id, windowId: null, number: row.number, title: row.title, project: row.project,
       })),
       ...windows
-        .filter((row) => isTerminalDeliverable({
+        .filter((row) => wakePathOf({
           platform: this.platform, serverType: row.server_type, workerType: row.worker_type, ownerType: row.owner_type,
-        }))
+        }) !== null)
         .map((row): EnabledPeerRow => ({
           kind: 'terminal', sessionId: null, windowId: row.id, number: row.id, title: row.title, project: row.project,
         })),
@@ -218,7 +218,7 @@ export class Conversations {
       harnessSessionId: row.harness_session_id, cliSessionId: row.cli_session_id,
       configDir: row.config_dir, cliConfigDir: row.cli_config_dir, windowId: row.window_id,
       enabled: row.messaging_enabled === 1,
-      deliverable: isTerminalDeliverable({ platform: this.platform, serverType: row.server_type, workerType: 'claude', ownerType: null }),
+      wakePath: wakePathOf({ platform: this.platform, serverType: row.server_type, workerType: 'claude', ownerType: null }),
     };
   }
 
@@ -227,7 +227,7 @@ export class Conversations {
       kind: 'window', id: row.id, number: row.id, label: row.label, project: row.project, serverName: row.server_name,
       windowType: row.window_type, workerType: row.worker_type, configDir: row.claude_config_dir,
       agentSessionId: row.agent_session_id, enabled: row.messaging_enabled === 1,
-      deliverable: isTerminalDeliverable({
+      wakePath: wakePathOf({
         platform: this.platform, serverType: row.server_type, workerType: row.worker_type, ownerType: row.owner_type,
       }),
     };
