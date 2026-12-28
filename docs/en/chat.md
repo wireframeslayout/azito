@@ -109,7 +109,7 @@ A chat in which Claude has scheduled work for a time or an interval (a periodic 
 | Something scheduled | Keeps running | Ends 24 hours after the hub went away |
 | None of these | Ends after 5 minutes (the next message resumes it) | Ends after 10 minutes |
 
-- A change of the permission mode takes effect at once, without a new start (also while Claude is responding). When it cannot (an older runner, say), the chat says **Still running with the earlier permission**, and a stricter mode starts the process again as soon as it is free.
+- A change of the permission mode takes effect at once, without a new start (also while Claude is responding). When it cannot (an older runner, say), the chat says **Still running with the earlier permission**, and a stricter mode starts the process again as soon as it is free. A looser one (a chat started to ask may refuse to stop asking) takes effect from the next start.
 - Settings such as the model can be changed while something is scheduled. The next message starts the process again, and the schedule stays. When it cannot be started again (not enough memory, say), the running process is not ended.
 - While there is a schedule a new start would lose (a one-off time Claude set to go on later, or one made before `/clear`), the process is not started again. The message goes with the current settings, and the chat says **The settings take effect after the scheduled task has run.**
 - A chat with something scheduled is not ended to make room under the limit of chats running at once.

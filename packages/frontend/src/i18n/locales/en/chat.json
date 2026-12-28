@@ -105,7 +105,8 @@
     "settingsAfterSchedule": "The settings take effect after the scheduled task has run.",
     "permissionPending": "Still running with the earlier permission ({{mode}}).",
     "schedulesUnsaved": "The list of scheduled tasks could not be saved. After a new start some may not be counted.",
-    "schedulesStopped": "Scheduled tasks are stopped: the chat could not be started again, and nothing scheduled runs until it is."
+    "schedulesStopped": "Scheduled tasks are stopped: the chat could not be started again, and nothing scheduled runs until it is.",
+    "permissionNextStart": "Still running with the earlier permission ({{mode}}). The new one takes effect from the next start."
   },
   "problem": {
     "conversation_conflict": "Stopped: this conversation collided with another one. Start a new chat.",

@@ -108,10 +108,11 @@ The runner copies what `claude` has scheduled (`CronCreate`, `ScheduleWakeup`) f
 | Schedule | New start (`--resume`) | Stops counting |
 |---|---|---|
 | Recurring `CronCreate` | Kept | Deleted, or `maxAgeMs` after it was made |
-| One-off `CronCreate` | Kept | Fired (a turn of its own begins from 2 minutes before its time), or 10 minutes after its time |
+| One-off `CronCreate` | Kept | Fired, or 10 minutes after its time |
 | `ScheduleWakeup` | Lost | Fired, 10 minutes after its time, or `stop` |
 | Made before `/clear` | Lost (when the conversation after `/clear` is resumed) | As above |
 
+- A firing is told by the `command_lifecycle` line of the turn it begins (`state: started`, `wakeup_source`): `loop_wakeup` removes the wakeup, `schedule_wakeup` the one-offs that are due (from 2 minutes before). For an older `claude` without the line it is guessed from the `init` of a turn it started by itself.
 - A runner with something scheduled is not ended for being idle or to make a place. `shutdown` with `ifIdle` does not refuse for schedules (a settings change and a rollback can end it).
 - The list is written to `schedules.json` in the conversation's folder and read by a runner that resumes the same conversation ID. What a new start loses is noted as `schedules_lost`. A file that cannot be read is noted as `schedules_unreadable`, is not taken as "nothing", and keeps the runner for 24 hours from its last activity.
 - While there is a schedule that would be lost, changed settings do not start `claude` again: the message goes with the current ones (except for a stricter permission mode).

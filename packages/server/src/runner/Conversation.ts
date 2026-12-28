@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { backgroundTasksOf, controlErrorLine, controlResponseLine, denyResponse, isTitleAnswer, isToolRequest, readClaudeEvent, requestIdOf, type ClaudeEvent } from '../shared/sessionRunner/records';
+import { backgroundTasksOf, controlErrorLine, controlResponseLine, denyResponse, isTitleAnswer, isToolRequest, readClaudeEvent, requestIdOf, wakeupSourceOf, type ClaudeEvent } from '../shared/sessionRunner/records';
 import { hasSchedules, type OutputRecord, type ReceiptOutcome, type RunnerCommand, type RunnerWork } from '../shared/sessionRunner/protocol';
 import type { ScheduleState, ScheduleTracker } from '../shared/sessionRunner/scheduleTracker';
 import type { CommandLedger } from './CommandLedger';
@@ -245,15 +245,17 @@ export class Conversation {
   }
 
   private track(data: Record<string, unknown>, event: ClaudeEvent): void {
+    // The turn of a schedule is announced under an ID of its own: no message of ours.
+    const scheduled = wakeupSourceOf(data) !== null;
     for (const id of event.commandIds) {
-      if (event.started) this.started.add(id);
+      if (event.started && !scheduled) this.started.add(id);
       if (!event.end) continue;
       this.openCommands.delete(id);
       if (data.type === 'command_lifecycle') this.started.delete(id);
     }
     // A turn that begins with no message of ours is one the agent started by itself.
-    if (data.type === 'system' && data.subtype === 'init' && this.started.size === 0) {
-      this.selfTurn = `self-${randomUUID()}`;
+    if ((scheduled || (data.type === 'system' && data.subtype === 'init')) && this.started.size === 0) {
+      this.selfTurn ??= `self-${randomUUID()}`;
       this.changeSchedules(() => this.schedules.selfTurnStarted(Date.now()));
     }
     if (data.type === 'result') this.selfTurn = null;

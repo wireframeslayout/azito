@@ -62,6 +62,37 @@ describe('the list of what claude has scheduled', () => {
     expect(list.state.schedules[0].expiresAt).toBeCloseTo(NOW + HOUR + ONE_SHOT_GRACE_MS, 0);
   });
 
+  // The lines of the real one (2.1.358), before the turn's `init`.
+  const announce = (of: ScheduleTracker, wakeupSource: string, now: number) => (
+    of.read({ type: 'command_lifecycle', command_uuid: 'x', state: 'started', wakeup_source: wakeupSource }, now)
+  );
+
+  it('drops the wakeup when claude says it runs, whatever the clock says, and nothing else', () => {
+    const list = tracker();
+    once(list);
+    run(list, 'ScheduleWakeup', { scheduledFor: NOW + HOUR }, { reason: 'later' });
+    announce(list, 'loop_wakeup', NOW + HOUR - 5000);
+    expect(ids(list)).toEqual(['b']);
+  });
+
+  it('drops the one-shots that are due when claude says a job runs, and keeps the wakeup and the later ones', () => {
+    const list = tracker();
+    once(list, 'due', NOW + HOUR);
+    once(list, 'later', NOW + 2 * HOUR);
+    recurring(list);
+    run(list, 'ScheduleWakeup', { scheduledFor: NOW + HOUR }, { reason: 'x' });
+    announce(list, 'schedule_wakeup', NOW + HOUR - 60_000);
+    expect(ids(list)).toEqual(['later', 'a', WAKEUP_ID]);
+  });
+
+  it('guesses nothing from a turn that begins once claude has said what runs', () => {
+    const list = tracker();
+    once(list);
+    announce(list, 'schedule_wakeup', NOW);
+    list.selfTurnStarted(NOW + HOUR);
+    expect(ids(list)).toEqual(['b']);
+  });
+
   it('does not take a wakeup for fired before its time', () => {
     const list = tracker();
     run(list, 'ScheduleWakeup', { scheduledFor: NOW + HOUR }, { reason: 'later' });

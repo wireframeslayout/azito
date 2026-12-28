@@ -484,6 +484,24 @@ describe('a conversation with something scheduled', () => {
     await until(() => liveClaudes(fixture).length === 0, 'the idle runner to end');
   });
 
+  // The list is looked at, not the runner's end: a fired one must be gone at once, not after its ten minutes of grace.
+  it.each([['a one-shot', 'cron-once:1500', true], ['a wakeup', 'wakeup:1500', true], ['a one-shot of an older claude', 'cron-once:1500', false]])(
+    'takes %s off the list as soon as its turn has run',
+    async (_name, text, announces) => {
+      if (!announces) fs.writeFileSync(path.join(fixture.fakeStore, 'no-wakeup-source'), '');
+      await say(text);
+      expect(schedules()).toHaveLength(1);
+      await until(() => fired() === 1 && schedules().length === 0 && activity() === 'idle', 'the schedule to leave the list', 20_000);
+    },
+  );
+
+  it('is in a turn of its own while a schedule runs', async () => {
+    await say('cron-question:1000');
+    await until(() => activity() === 'waiting', 'the question of the scheduled turn');
+    await expect(service().interrupt(session)).resolves.toEqual({ interrupted: true });
+    await until(() => activity() === 'idle', 'idle');
+  });
+
   it('is started again for changed settings, and still counts what a resume brings back', async () => {
     await restartWith({ timing: { idleMs: 300 } });
     await say('cron:3600000');
@@ -609,11 +627,11 @@ describe('a permission changed while the agent runs', () => {
     expect(turns().at(-1)!.notices).toContainEqual({ kind: 'schedules_lost', descriptions: ['wake 3600000'] });
   });
 
-  it('that cannot be taken and is looser waits as other settings do', async () => {
+  it('that is looser and refused by a claude started to ask waits as other settings do', async () => {
     await service().update(session, { permissionMode: 'default' });
     await say('wakeup:3600000');
-    refuse();
     await service().update(session, { permissionMode: 'bypassPermissions' });
+    expect(modes()).toEqual(['bypassPermissions']);
     await say('again');
     await pause(600);
     expect(starts()).toHaveLength(1);

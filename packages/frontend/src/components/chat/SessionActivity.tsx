@@ -91,7 +91,12 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
           </ul>
         </section>
       )}
-      {permissionWaits && <Notice tone="warning" role="status">{t('notices.permissionPending', { mode: t(`permission.${applied.permissionMode}`) })}</Notice>}
+      {permissionWaits && (
+        <Notice tone="warning" role="status">
+          {/* A change to no prompts waits for the next start; a stricter one starts the agent again as soon as it is free. */}
+          {t(session.permissionMode === 'bypassPermissions' ? 'notices.permissionNextStart' : 'notices.permissionPending', { mode: t(`permission.${applied.permissionMode}`) })}
+        </Notice>
+      )}
       {settingsWait && <Notice tone="info" role="status">{t('notices.settingsAfterSchedule')}</Notice>}
       {!inCli && broken && (
         <Notice

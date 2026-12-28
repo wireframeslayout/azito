@@ -15,10 +15,11 @@
 //   cron-list / cron-delete     CronList / CronDelete of everything
 //   sub-cron:<ms>               a subagent makes a recurring job: its lines carry `parent_tool_use_id` and no
 //                               `tool_use_result`; the job is the conversation's all the same
-// set_permission_mode is answered as the real one does (any turn state). While $FAKE_CLAUDE_STORE/mode-error is there it
-// is refused.
+// set_permission_mode is answered as the real one does (any turn state). `bypassPermissions` is refused unless it was
+// started with it, and while $FAKE_CLAUDE_STORE/mode-error is there every change is.
 // As the real one: a resume brings the CronCreate jobs of that conversation ID back (not after /clear, under the new ID),
-// never a wakeup. A fired schedule is a turn of its own that begins with `init`.
+// never a wakeup. A fired schedule is a turn of its own: `command_lifecycle` `started` with `wakeup_source` under an ID
+// of its own, then `init`. While $FAKE_CLAUDE_STORE/no-wakeup-source is there the first line is left out (an older one).
 //   orphan       exit while a child of its own still holds its output pipes
 //   title-return:<text> / title-long / title-newline / title-error / title-silent / title-wait:<file>
 //                how generate_session_title is answered (by default `{ title: null }`)
@@ -139,7 +140,16 @@ setInterval(() => {
   if (due.recurring) due.nextFireAt = Date.now() + due.everyMs;
   else schedules.delete(due.id);
   log({ fired: due.id });
-  current = { uuids: [] };
+  if (fs.existsSync(path.join(store, 'no-wakeup-source'))) {
+    current = { uuids: [] };
+  } else {
+    const uuid = randomUUID();
+    current = { uuids: [uuid] };
+    out({
+      type: 'command_lifecycle', command_uuid: uuid, state: 'started',
+      ...(due.wakeup ? { wakeup_source: 'loop_wakeup', scheduled_for: due.nextFireAt } : { wakeup_source: 'schedule_wakeup' }),
+    });
+  }
   init();
   if (due.ask) return request('AskUserQuestion', { questions: QUESTIONS });
   succeed('fired');
@@ -310,7 +320,8 @@ function receive(line) {
     titleRequest(m);
   } else if (m.type === 'control_request' && m.request.subtype === 'set_permission_mode') {
     log({ permissionMode: m.request.mode });
-    if (fs.existsSync(path.join(store, 'mode-error'))) {
+    const notAllowed = m.request.mode === 'bypassPermissions' && flag('--permission-mode') !== 'bypassPermissions';
+    if (notAllowed || fs.existsSync(path.join(store, 'mode-error'))) {
       out({ type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'not allowed' } });
       return;
     }

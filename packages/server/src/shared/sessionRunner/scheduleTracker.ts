@@ -2,6 +2,7 @@
 // authority: a `CronList` result replaces the whole list.
 import { z } from 'zod';
 import type { RunnerSchedule } from './protocol';
+import { wakeupSourceOf } from './records';
 
 export const WAKEUP_ID = 'wakeup';
 /** A one-shot that no turn was seen to begin for stops counting this long after its time. */
@@ -64,6 +65,8 @@ function blocksOf(data: Record<string, unknown>): Record<string, unknown>[] {
 export class ScheduleTracker {
   private readonly calls = new Map<string, ToolCall>();
   private current: ScheduleState;
+  /** This `claude` has said what a turn of a schedule is: nothing is guessed from a turn that begins any more. */
+  private announces = false;
 
   constructor(initial: ScheduleState) {
     this.current = initial;
@@ -75,14 +78,19 @@ export class ScheduleTracker {
 
   /** Takes in one line of `claude`. `now`: epoch ms. */
   read(data: Record<string, unknown>, now: number): void {
+    const source = wakeupSourceOf(data);
+    if (source !== null) this.fired(source, now);
     if (data.type === 'system' && data.subtype === 'init' && typeof data.session_id === 'string') this.moveTo(data.session_id);
     if (data.type === 'assistant') this.noteCalls(data);
     if (data.type === 'user') this.takeResult(data, now);
   }
 
-  /** A turn `claude` started by itself began: what was due has fired. */
+  /**
+   * For a `claude` from before it said so: a turn it started by itself began, and what was due is taken to have fired. A
+   * wakeup never runs early: taken for fired too soon, a restart for new settings would lose it.
+   */
   selfTurnStarted(now: number): void {
-    // A wakeup never runs early: taken for fired too soon, a restart for new settings would lose it.
+    if (this.announces) return;
     this.keep((schedule) => (
       schedule.recurring || schedule.nextFireAt === null || now < schedule.nextFireAt - (schedule.id === WAKEUP_ID ? 0 : EARLY_FIRE_MS)
     ));
@@ -102,6 +110,16 @@ export class ScheduleTracker {
   /** `claude` has ended: nothing of this list is running. */
   clear(): void {
     this.current = { ...this.current, schedules: [], unknown: false };
+  }
+
+  private fired(source: string, now: number): void {
+    this.announces = true;
+    if (source === 'loop_wakeup') this.keep((schedule) => schedule.id !== WAKEUP_ID);
+    if (source !== 'schedule_wakeup') return;
+    // Which job it is is not said: a one-shot that is due (or all but) is taken to be it.
+    this.keep((schedule) => (
+      schedule.id === WAKEUP_ID || schedule.recurring || schedule.nextFireAt === null || now < schedule.nextFireAt - EARLY_FIRE_MS
+    ));
   }
 
   /**

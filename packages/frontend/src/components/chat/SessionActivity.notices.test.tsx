@@ -62,3 +62,12 @@ it('shows every message of a fork that was cut off before it could take them, in
   render(<SessionActivity detail={cut} entries={[]} pending={{ entries: [], sendingEntryId: null, queued: [], sending: false }} stream={STREAM as never} controls={{} as never} onSettled={() => {}} capabilities={headlessCapabilities('chat')} />);
   expect([...document.querySelectorAll('.fork-unsent')].map((line) => line.textContent)).toEqual(['first message', 'second message']);
 });
+
+it('says that a looser permission the running agent did not take applies from the next start', () => {
+  const settings = { model: null, effort: null, permissionMode: 'bypassPermissions' };
+  const value = detail({ kind: 'schedules_unreadable' }) as unknown as { session: Record<string, unknown> };
+  Object.assign(value.session, settings, { applied: { ...settings, permissionMode: 'default' }, schedules: [] });
+  show(value as never);
+  expect(screen.getByText('notices.permissionNextStart')).toBeInTheDocument();
+  expect(screen.queryByText('notices.permissionPending')).not.toBeInTheDocument();
+});
