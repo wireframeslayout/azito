@@ -44,7 +44,7 @@ describe('mayHaveSchedules', () => {
   it.each([
     ['there is no record', null, 0],
     ['the record is shorter than it was', said('a'), 10_000],
-    ['a line is longer than a read', `${said('x'.repeat(1000))}${said('b')}`, 0],
+    ['a line is longer than a read', `${said('x'.repeat(5000))}${said('b')}`, 0],
   ])('is true, and says why, when %s', async (_name, content, from) => {
     if (content !== null) fs.writeFileSync(file, content);
     await expect(has(from)).resolves.toBe(true);

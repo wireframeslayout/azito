@@ -32263,6 +32263,12 @@
                                 "type": "string"
                               }
                             },
+                            "schedules": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "seen": {
                               "type": [
                                 "string",
@@ -32432,6 +32438,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -32583,6 +32595,12 @@
                             "type": "string"
                           }
                         },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "seen": {
                           "type": [
                             "string",
@@ -32709,6 +32727,12 @@
                       }
                     },
                     "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
                       "type": "array",
                       "items": {
                         "type": "string"
