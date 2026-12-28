@@ -31,6 +31,8 @@ const entrySchema = z.object({
   peerName: z.string().optional(),
   /** The API message an assistant line belongs to (`type: 'assistant'`). */
   messageId: z.string().optional(),
+  /** The text a turn ended with: a conversation can be forked from here. */
+  turnEnd: z.literal(true).optional(),
 });
 
 /** A question that is open now, as the chat card shows it. */

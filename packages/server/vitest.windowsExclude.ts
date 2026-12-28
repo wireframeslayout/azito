@@ -65,6 +65,10 @@ export const WINDOWS_EXCLUDED_UNIT_TESTS: readonly WindowsExcludeEntry[] = [
     reason: 'sessionLifecycle.test.ts を agent の経路で回す（同じ POSIX の前提）',
   },
   {
+    file: 'src/modules/sessions/onAgent.sessionForks.test.ts',
+    reason: 'sessionForks.test.ts を agent の経路で回す（テスト用の agent が process.getuid を使う POSIX の前提）',
+  },
+  {
     file: 'src/modules/sessions/onAgent.requests.test.ts',
     reason: 'requests.test.ts を agent の経路で回す（同じ POSIX の前提）',
   },

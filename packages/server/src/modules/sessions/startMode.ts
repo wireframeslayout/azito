@@ -1,5 +1,23 @@
 import path from 'path';
-import { SessionError, type Session } from './Session';
+import { SessionError, type ForkSource, type Session } from './Session';
+
+/** How one start of `claude` gets its conversation. `fork`: as a copy of `from`, up to and including the record `at`. */
+export type StartMode =
+  | { kind: 'create' }
+  | { kind: 'resume' }
+  | { kind: 'fork'; from: string; at: string };
+
+/** What the current conversation of the row was forked from, or is still to be; null when it was not forked. */
+export function forkOf(session: Session): ForkSource | null {
+  return session.forkSource?.target === session.harnessSessionId ? session.forkSource : null;
+}
+
+/** A file under the row's own ID is always gone on with, so that a fork is never made a second time. */
+export function startModeOf(session: Session, fileExists: boolean): StartMode {
+  if (resumesConversation(session, fileExists)) return { kind: 'resume' };
+  const fork = forkOf(session);
+  return fork ? { kind: 'fork', from: fork.harnessSessionId, at: fork.entryUuid } : { kind: 'create' };
+}
 
 /** A conversation is its ID and its folder. */
 export function conversationKey(harnessSessionId: string, configDir: string | null): string {

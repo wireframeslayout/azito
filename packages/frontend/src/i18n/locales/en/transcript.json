@@ -138,7 +138,8 @@
         "command": "Commands",
         "skill": "Skills",
         "agent": "Agents",
-        "file": "Files"
+        "file": "Files",
+        "azito": "azito"
       }
     },
     "attach": {
@@ -206,5 +207,13 @@
     "openFromCall": "Open this subagent",
     "error": "Could not load subagents.",
     "readOnly": "View only. Return to the parent conversation to send a message."
+  },
+  "fork": {
+    "fromHere": "Fork from here",
+    "fromThisReply_one": "{{count}} conversation forked here",
+    "fromThisReply_other": "{{count}} conversations forked here",
+    "sheetTitle": "This reply",
+    "showInherited": "Show what was taken over",
+    "hideInherited": "Hide what was taken over"
   }
 }

@@ -735,7 +735,14 @@ function normalizeEntry(
     blocks,
     ...(model !== undefined ? { model } : {}),
     ...(entryType === 'assistant' && typeof message.id === 'string' ? { messageId: message.id } : {}),
+    ...(entryType === 'assistant' && endsTurn(record, message, blocks) ? { turnEnd: true as const } : {}),
   };
+}
+
+/** The text a turn ended with. The notice of a failed API call is written the same way and is no reply. */
+function endsTurn(record: Record<string, unknown>, message: Record<string, unknown>, blocks: TranscriptBlock[]): boolean {
+  return (message.stop_reason === 'end_turn' || message.stop_reason === 'stop_sequence')
+    && record.isApiErrorMessage !== true && blocks.some((block) => block.kind === 'text');
 }
 
 function stripAnsiEscapes(text: string): string {

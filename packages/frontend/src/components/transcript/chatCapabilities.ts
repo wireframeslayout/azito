@@ -4,6 +4,8 @@ export interface ChatCapabilities {
   streaming: boolean;
   /** Keeps an accepted-but-missing message in the outbox, to be resent or discarded by hand. */
   resendable: boolean;
+  /** A new conversation can be made from a finished reply. */
+  fork: boolean;
   /** Handing the conversation over to the other side, or null where there is none. */
   handoff: 'to_cli' | 'to_chat' | null;
 }
@@ -12,6 +14,7 @@ export interface ChatCapabilities {
 export const terminalCapabilities: ChatCapabilities = {
   streaming: false,
   resendable: false,
+  fork: false,
   handoff: null,
 };
 
@@ -20,6 +23,7 @@ export function headlessCapabilities(owner: 'chat' | 'cli' | 'none'): ChatCapabi
   return {
     streaming: true,
     resendable: true,
+    fork: true,
     handoff: owner === 'cli' ? 'to_chat' : 'to_cli',
   };
 }
