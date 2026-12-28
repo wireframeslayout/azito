@@ -114,11 +114,6 @@ function makeSnapshot(): WorkflowRunSnapshot {
   };
 }
 
-function looksLikeLegacySnapshot(content: string): boolean {
-  const parsed = JSON.parse(content) as Record<string, unknown>;
-  return !('format' in parsed) && 'manifest' in parsed && 'sidekickBodies' in parsed && 'sourceRef' in parsed;
-}
-
 let db: Database.Database;
 let taskId: number;
 
@@ -179,8 +174,6 @@ describe('storing a workflow run snapshot', () => {
       .all(run.runId, 'execution') as Array<{ content: string }>;
     expect(rows).toHaveLength(2);
 
-    expect(looksLikeLegacySnapshot(rows[0].content)).toBe(true);
-    expect(looksLikeLegacySnapshot(rows[1].content)).toBe(false);
     expect(() => parseRunSnapshot(rows[0].content)).toThrow(/legacy execution manifest/);
     expect(parseRunSnapshot(rows[1].content)).toEqual(snapshot);
   });

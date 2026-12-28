@@ -114,6 +114,16 @@ function makeSnapshot(): WorkflowRunSnapshot {
         onFail: 'plan',
         maxRetries: 2,
       },
+      {
+        id: 'review',
+        label: 'レビュー',
+        skill: 'planning-default',
+        after: ['implement'],
+        confirm: false,
+        writes: false,
+        conversation: 'new',
+        profiles: ['review'],
+      },
     ],
     profiles: {
       default: makeProfile(),
@@ -160,6 +170,7 @@ describe('hashRunSnapshot', () => {
 
     const changes: Array<[string, (s: WorkflowRunSnapshot) => void]> = [
       ['step order', (s) => { s.steps.reverse(); }],
+      ['step label', (s) => { s.steps[0].label = '計画 changed'; }],
       ['step connection', (s) => { s.steps[1].after = []; }],
       ['step profiles', (s) => { s.steps[0].profiles = ['review']; }],
       ['skill body', (s) => { s.skills['planning-default'].body = 'Plan changed'; }],
@@ -172,7 +183,6 @@ describe('hashRunSnapshot', () => {
       ['profile permissionMode', (s) => { s.profiles.default.permissionMode = 'default'; }],
       ['profile extraArgs', (s) => { s.profiles.default.extraArgs = ['--other']; }],
       ['workflow name', (s) => { s.workflow.name = 'other'; }],
-      ['workflow version', (s) => { s.workflow.version = 'v2'; }],
       ['workflow label', (s) => { s.workflow.label = 'Other'; }],
       ['branch base', (s) => { s.target.branches.base = 'develop'; }],
       ['branch target', (s) => { s.target.branches.target = 'develop'; }],
@@ -199,6 +209,7 @@ describe('hashRunSnapshot', () => {
     const base = hashRunSnapshot(makeSnapshot());
     const snapshot = makeSnapshot();
     snapshot.workflow.layer = 'project';
+    snapshot.workflow.version = 'v2';
     snapshot.skills['planning-default'].layer = 'user';
     snapshot.skills['implementing-default'].layer = 'user';
     snapshot.profiles.default.id = 99;
@@ -253,11 +264,11 @@ describe('parseRunSnapshot', () => {
 
     const missingAfter = makeSnapshot();
     missingAfter.steps[1].after = ['absent-step'];
-    expect(() => parseRunSnapshot(JSON.stringify(missingAfter))).toThrow(/waits for "absent-step"/);
+    expect(() => parseRunSnapshot(JSON.stringify(missingAfter))).toThrow(/absent-step".*written above/);
 
     const missingOnFail = makeSnapshot();
     missingOnFail.steps[1].onFail = 'absent-step';
-    expect(() => parseRunSnapshot(JSON.stringify(missingOnFail))).toThrow(/fails back to "absent-step"/);
+    expect(() => parseRunSnapshot(JSON.stringify(missingOnFail))).toThrow(/absent-step".*not an earlier step/);
 
     const missingModule = makeSnapshot();
     missingModule.skills['planning-default'].body = 'Use {{module.absentModule}}';
@@ -293,4 +304,104 @@ describe('parseRunSnapshot', () => {
     }
     expect(hashRunSnapshot(makeSnapshot())).not.toContain('sk-SENTINEL-PARSE-VALUE');
   });
+
+  it('rejects skill file paths outside scripts/ and references/, bad segments and duplicates', () => {
+    const invalidPaths = [
+      '/scripts/a.sh',
+      '../scripts/a.sh',
+      'scripts/../a.sh',
+      'scripts//a.sh',
+      'scripts/',
+      'scripts\\a.sh',
+      'other/a.sh',
+      'scripts',
+      './scripts/a.sh',
+      'C:/scripts/a.sh',
+    ];
+    for (const filePath of invalidPaths) {
+      const snapshot = makeSnapshot();
+      snapshot.skills['implementing-default'].files[0].path = filePath;
+      expect(() => parseRunSnapshot(JSON.stringify(snapshot)), filePath).toThrow(/invalid file path/);
+    }
+    const duplicate = makeSnapshot();
+    duplicate.skills['implementing-default'].files.push({
+      ...duplicate.skills['implementing-default'].files[0],
+      path: 'scripts/run.sh',
+    });
+    expect(() => parseRunSnapshot(JSON.stringify(duplicate))).toThrow(/duplicate file path/);
+
+    const nested = makeSnapshot();
+    nested.skills['implementing-default'].files[0].path = 'scripts/sub/run.sh';
+    expect(parseRunSnapshot(JSON.stringify(nested))).toEqual(nested);
+  });
+
+  it('applies the workflow definition step rules to snapshot steps', () => {
+    const duplicateId = makeSnapshot();
+    duplicateId.steps[1].id = 'plan';
+    expect(() => parseRunSnapshot(JSON.stringify(duplicateId))).toThrow(/duplicate step id/);
+
+    const laterAfter = makeSnapshot();
+    laterAfter.steps[0].after = ['implement'];
+    expect(() => parseRunSnapshot(JSON.stringify(laterAfter))).toThrow(/written above/);
+
+    const duplicateAfter = makeSnapshot();
+    duplicateAfter.steps[1].after = ['plan', 'plan'];
+    expect(() => parseRunSnapshot(JSON.stringify(duplicateAfter))).toThrow(/duplicate step "plan" in after/);
+
+    const badOnFail = makeSnapshot();
+    badOnFail.steps[1].onFail = 'review';
+    expect(() => parseRunSnapshot(JSON.stringify(badOnFail))).toThrow(/not an earlier step/);
+
+    const noConfirm = makeSnapshot();
+    noConfirm.steps[0].confirm = false;
+    expect(() => parseRunSnapshot(JSON.stringify(noConfirm))).toThrow(/needs a confirm = true step/);
+
+    const maxRetriesWithoutOnFail = makeSnapshot();
+    maxRetriesWithoutOnFail.steps[0].maxRetries = 2;
+    expect(() => parseRunSnapshot(JSON.stringify(maxRetriesWithoutOnFail))).toThrow(/maxRetries needs onFail/);
+
+    const multiProfileWrites = makeSnapshot();
+    multiProfileWrites.steps[2].profiles = ['default', 'review'];
+    multiProfileWrites.steps[2].writes = true;
+    expect(() => parseRunSnapshot(JSON.stringify(multiProfileWrites))).toThrow(/two or more profiles cannot have writes/);
+
+    const multiProfileRun = makeSnapshot();
+    multiProfileRun.steps[2].profiles = ['default', 'review'];
+    multiProfileRun.steps[2].conversation = 'run';
+    expect(() => parseRunSnapshot(JSON.stringify(multiProfileRun))).toThrow(/two or more profiles need conversation = "new"/);
+
+    const duplicateProfile = makeSnapshot();
+    duplicateProfile.steps[0].profiles = ['default', 'default'];
+    expect(() => parseRunSnapshot(JSON.stringify(duplicateProfile))).toThrow(/duplicate profile "default"/);
+
+    const parallelWrites = makeSnapshot();
+    parallelWrites.steps[2].after = ['plan'];
+    parallelWrites.steps[2].writes = true;
+    expect(() => parseRunSnapshot(JSON.stringify(parallelWrites))).toThrow(/parallel with "implement": both have writes = true/);
+
+    const parallelRun = makeSnapshot();
+    parallelRun.steps[2].after = ['plan'];
+    parallelRun.steps[2].conversation = 'run';
+    expect(() => parseRunSnapshot(JSON.stringify(parallelRun))).toThrow(/both use conversation = "run"/);
+  });
+
+  it('rejects unused profiles, skills and modules in a snapshot', () => {
+    const unusedProfile = makeSnapshot();
+    unusedProfile.profiles.unused = makeProfile({ id: 3 });
+    expect(() => parseRunSnapshot(JSON.stringify(unusedProfile))).toThrow(/profile "unused" is not used/);
+
+    const unusedSkill = makeSnapshot();
+    unusedSkill.skills['unused-skill'] = { layer: 'builtin', body: 'Unused', files: [] };
+    expect(() => parseRunSnapshot(JSON.stringify(unusedSkill))).toThrow(/skill "unused-skill" is not used/);
+
+    const unusedModule = makeSnapshot();
+    unusedModule.modules.unused = 'Unused';
+    expect(() => parseRunSnapshot(JSON.stringify(unusedModule))).toThrow(/module "unused" is not used/);
+
+    const usedModule = makeSnapshot();
+    usedModule.skills['planning-default'].body = 'Use {{module.guide}}';
+    usedModule.modules.guide = 'Guide';
+    expect(parseRunSnapshot(JSON.stringify(usedModule))).toEqual(usedModule);
+  });
+
 });

@@ -18,20 +18,29 @@ import {
 import { hashRunSnapshot, parseRunSnapshot } from './fingerprint';
 import type { RunTarget, SnapshotSkillFile } from './RunSnapshotContent';
 
-const fsControl = vi.hoisted(() => ({ vanishPath: null as string | null }));
+const fsControl = vi.hoisted(() => ({
+  vanishPath: null as string | null,
+  beforeOpen: null as ((file: string) => void) | null,
+  afterOpen: null as ((file: string) => void) | null,
+}));
 
 vi.mock('fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('fs')>();
   return {
     ...actual,
-    readFileSync: ((file: Parameters<typeof actual.readFileSync>[0], ...args: unknown[]) => {
-      if (typeof file === 'string' && fsControl.vanishPath !== null && file === fsControl.vanishPath) {
-        const err = new Error('gone') as NodeJS.ErrnoException;
-        err.code = 'ENOENT';
-        throw err;
+    openSync: ((file: Parameters<typeof actual.openSync>[0], flags: Parameters<typeof actual.openSync>[1], mode?: Parameters<typeof actual.openSync>[2]) => {
+      if (typeof file === 'string') {
+        if (fsControl.vanishPath !== null && file === fsControl.vanishPath) {
+          const err = new Error('gone') as NodeJS.ErrnoException;
+          err.code = 'ENOENT';
+          throw err;
+        }
+        fsControl.beforeOpen?.(file);
       }
-      return (actual.readFileSync as (...a: unknown[]) => unknown)(file, ...args);
-    }) as typeof actual.readFileSync,
+      const fd = mode === undefined ? actual.openSync(file, flags) : actual.openSync(file, flags, mode);
+      if (typeof file === 'string') fsControl.afterOpen?.(file);
+      return fd;
+    }) as typeof actual.openSync,
   };
 });
 
@@ -141,6 +150,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  fsControl.vanishPath = null;
+  fsControl.beforeOpen = null;
+  fsControl.afterOpen = null;
   fs.rmSync(tmp, { recursive: true, force: true });
   vi.restoreAllMocks();
 });
@@ -156,8 +168,15 @@ function writeSkillDir(name: string, files: Record<string, string | Buffer> = {}
   return dir;
 }
 
-function foundSkill(name: string, dir: string, body = 'Skill body'): SkillLookup {
-  return { kind: 'found', name, layer: 'builtin', body, dir };
+function foundSkill(dir: string, body = 'Skill body'): SkillLookup {
+  return { kind: 'found', layer: 'builtin', body, dir };
+}
+
+function loadWorkflowFromToml(name: string, toml: string): WorkflowLookup {
+  const builtin = fs.mkdtempSync(path.join(tmp, 'workflow-builtin-'));
+  fs.writeFileSync(path.join(builtin, `${name}.toml`), toml);
+  const loader = new WorkflowLoader({ builtin, global: path.join(tmp, 'workflow-global') });
+  return loader.get(name);
 }
 
 const singleStep = step({ id: 'plan', skill: 'skill-a' });
@@ -167,7 +186,7 @@ function simpleSources(overrides: Partial<Parameters<typeof makeSources>[0]> = {
   return makeSources({
     workflow: foundWorkflow(makeWorkflow([singleStep])),
     profiles: { default: makeProfile('default') },
-    skills: { 'skill-a': foundSkill('skill-a', dir) },
+    skills: { 'skill-a': foundSkill(dir) },
     ...overrides,
   });
 }
@@ -185,7 +204,7 @@ describe('buildRunSnapshot', () => {
       skill: (name) => {
         const pkg = sidekickLoader.findByName(name);
         if (!pkg) return { kind: 'not_found' };
-        return { kind: 'found', name: pkg.name, layer: pkg.layer, body: pkg.body, dir: pkg.dir };
+        return { kind: 'found', layer: pkg.layer, body: pkg.body, dir: pkg.dir };
       },
       module: (name) => {
         const value = (modules as unknown as Record<string, string>)[name];
@@ -242,40 +261,58 @@ describe('buildRunSnapshot', () => {
     const pushing = snapshot.skills['pushing-default'];
     expect(pushing.files.map((f) => f.path)).toEqual(['scripts/push.mjs', 'scripts/push.sh']);
     const pushSh = pushing.files.find((f) => f.path === 'scripts/push.sh')!;
-    // Windows has no POSIX execute bits; stat reports none there.
-    if (process.platform !== 'win32') expect(pushSh.executable).toBe(true);
+    expect(pushSh.executable).toBe(true);
     expect(pushSh.sha256).toBe(crypto.createHash('sha256').update(pushSh.content).digest('hex'));
 
     const parsed = parseRunSnapshot(JSON.stringify(snapshot));
     expect(hashRunSnapshot(parsed)).toBe(hashRunSnapshot(snapshot));
   });
 
-  it('fills omitted after with the previous step and yields the same fingerprint as the explicit form', () => {
-    const rawSteps: Array<Omit<WorkflowStep, 'after'> & { after?: string[] }> = [
-      { id: 'a', label: 'A', skill: 'skill-a', confirm: false, writes: false, conversation: 'new' },
-      { id: 'b', label: 'B', skill: 'skill-a', confirm: false, writes: false, conversation: 'new' },
-    ];
-    const omitted = makeWorkflow(rawSteps as WorkflowStep[]);
-    const explicit = makeWorkflow([
-      step({ id: 'a', label: 'A', after: [], skill: 'skill-a', conversation: 'new' }),
-      step({ id: 'b', label: 'B', after: ['a'], skill: 'skill-a', conversation: 'new' }),
-    ]);
+  it('loads omitted after through WorkflowLoader and keeps comments and the explicit form fingerprint-equal', () => {
+    const baseToml = `name = "demo"
+label = "Demo"
+
+[[steps]]
+id = "a"
+skill = "skill-a"
+conversation = "new"
+
+[[steps]]
+id = "b"
+skill = "skill-a"
+conversation = "new"
+`;
+    const omittedLookup = loadWorkflowFromToml('demo', baseToml);
+    const commentedLookup = loadWorkflowFromToml('demo', `# a comment only\n${baseToml}`);
+    const explicitLookup = loadWorkflowFromToml('demo', baseToml.replace('id = "b"\n', 'id = "b"\nafter = ["a"]\n'));
+
     const dir = writeSkillDir('skill-a', { 'scripts/run.sh': 'echo hi\n' });
     const profiles = { default: makeProfile('default') };
-    const skills = { 'skill-a': foundSkill('skill-a', dir) };
+    const skills = { 'skill-a': foundSkill(dir) };
+    const build = (workflow: WorkflowLookup) =>
+      buildRunSnapshot({ workflowName: 'demo', projectId: null, defaultProfile: 'default', target: makeTarget() },
+        makeSources({ workflow, profiles, skills }));
 
-    const a = buildRunSnapshot({ workflowName: 'wf', projectId: null, defaultProfile: 'default', target: makeTarget() },
-      makeSources({ workflow: foundWorkflow(omitted), profiles, skills }));
-    const b = buildRunSnapshot({ workflowName: 'wf', projectId: null, defaultProfile: 'default', target: makeTarget() },
-      makeSources({ workflow: foundWorkflow(explicit), profiles, skills }));
+    const omitted = build(omittedLookup);
+    const commented = build(commentedLookup);
+    const explicit = build(explicitLookup);
+    expect(omitted.ok).toBe(true);
+    expect(commented.ok).toBe(true);
+    expect(explicit.ok).toBe(true);
+    if (!omitted.ok || !commented.ok || !explicit.ok) return;
 
-    expect(a.ok).toBe(true);
-    expect(b.ok).toBe(true);
-    if (!a.ok || !b.ok) return;
-    expect(a.snapshot.steps.map((s) => s.after)).toEqual([[], ['a']]);
-    expect(b.snapshot.steps.map((s) => s.after)).toEqual([[], ['a']]);
-    expect(hashRunSnapshot(a.snapshot)).toBe(hashRunSnapshot(b.snapshot));
-    expect(JSON.stringify(a.snapshot)).toBe(JSON.stringify(b.snapshot));
+    expect(omitted.snapshot.workflow.version).not.toBe(commented.snapshot.workflow.version);
+    expect(omitted.snapshot.workflow.version).not.toBe(explicit.snapshot.workflow.version);
+    for (const result of [omitted, commented, explicit]) {
+      expect(result.snapshot.steps.map((step) => step.after)).toEqual([[], ['a']]);
+      expect(hashRunSnapshot(result.snapshot)).toBe(hashRunSnapshot(omitted.snapshot));
+    }
+    const withoutVersion = (snapshot: typeof omitted.snapshot) => ({
+      ...snapshot,
+      workflow: { ...snapshot.workflow, version: 'ignored' },
+    });
+    expect(withoutVersion(commented.snapshot)).toEqual(withoutVersion(omitted.snapshot));
+    expect(withoutVersion(explicit.snapshot)).toEqual(withoutVersion(omitted.snapshot));
   });
 
   it('returns all three problems at once and does not build a snapshot', () => {
@@ -290,8 +327,8 @@ describe('buildRunSnapshot', () => {
         workflow: foundWorkflow(workflow),
         profiles: { default: makeProfile('default') },
         skills: {
-          'skill-a': foundSkill('skill-a', writeSkillDir('skill-a')),
-          'uses-module': foundSkill('uses-module', dir, 'Use {{module.absent}} here'),
+          'skill-a': foundSkill(writeSkillDir('skill-a')),
+          'uses-module': foundSkill(dir, 'Use {{module.absent}} here'),
         },
         modules: {},
       }));
@@ -317,7 +354,7 @@ describe('buildRunSnapshot', () => {
       makeSources({
         workflow: foundWorkflow(workflow),
         profiles: { explicit: makeProfile('explicit') },
-        skills: { 'skill-a': foundSkill('skill-a', dir) },
+        skills: { 'skill-a': foundSkill(dir) },
       }));
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -331,7 +368,7 @@ describe('buildRunSnapshot', () => {
       makeSources({
         workflow: foundWorkflow(explicitOnly),
         profiles: { explicit: makeProfile('explicit') },
-        skills: { 'skill-a': foundSkill('skill-a', dir) },
+        skills: { 'skill-a': foundSkill(dir) },
       }));
     expect(okResult.ok).toBe(true);
   });
@@ -352,7 +389,7 @@ describe('buildRunSnapshot', () => {
           'p-claude-2': makeProfile('p-claude-2', { harness: 'claude' }),
           'p-codex': makeProfile('p-codex', { harness: 'codex' }),
         },
-        skills: { 'skill-a': foundSkill('skill-a', dir) },
+        skills: { 'skill-a': foundSkill(dir) },
       }));
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -372,12 +409,12 @@ describe('buildRunSnapshot', () => {
       p2: makeProfile('p2', { harness: 'claude' }),
     };
     const ok = buildRunSnapshot({ workflowName: 'wf', projectId: null, defaultProfile: 'p1', target: makeTarget() },
-      makeSources({ workflow: foundWorkflow(sameHarness), profiles, skills: { 'skill-a': foundSkill('skill-a', dir) } }));
+      makeSources({ workflow: foundWorkflow(sameHarness), profiles, skills: { 'skill-a': foundSkill(dir) } }));
     expect(ok.ok).toBe(true);
 
     const multi = makeWorkflow([step({ id: 'a', conversation: 'run', profiles: ['p1', 'p2'] })]);
     const bad = buildRunSnapshot({ workflowName: 'wf', projectId: null, defaultProfile: 'p1', target: makeTarget() },
-      makeSources({ workflow: foundWorkflow(multi), profiles, skills: { 'skill-a': foundSkill('skill-a', dir) } }));
+      makeSources({ workflow: foundWorkflow(multi), profiles, skills: { 'skill-a': foundSkill(dir) } }));
     expect(bad.ok).toBe(false);
     if (bad.ok) return;
     expect(bad.problems.map((p) => [p.stepId, p.code])).toEqual([['a', 'conversation_profiles']]);
@@ -418,7 +455,7 @@ describe('buildRunSnapshot', () => {
       makeSources({
         workflow: foundWorkflow(makeWorkflow([singleStep])),
         profiles: { default: makeProfile('default') },
-        skills: { 'skill-a': foundSkill('skill-a', dir) },
+        skills: { 'skill-a': foundSkill(dir) },
       }));
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -432,7 +469,7 @@ describe('buildRunSnapshot', () => {
       makeSources({
         workflow: foundWorkflow(makeWorkflow([step({ id: 'plan', skill: 'root-link' })])),
         profiles: { default: makeProfile('default') },
-        skills: { 'root-link': foundSkill('root-link', rootLink) },
+        skills: { 'root-link': foundSkill(rootLink) },
       }));
     expect(rootLinkResult.ok).toBe(false);
     if (!rootLinkResult.ok) expect(rootLinkResult.problems[0]).toMatchObject({ code: 'skill_unreadable' });
@@ -444,7 +481,7 @@ describe('buildRunSnapshot', () => {
       makeSources({
         workflow: foundWorkflow(makeWorkflow([step({ id: 'plan', skill: 'not-dir' })])),
         profiles: { default: makeProfile('default') },
-        skills: { 'not-dir': foundSkill('not-dir', notDir) },
+        skills: { 'not-dir': foundSkill(notDir) },
       }));
     expect(notDirResult.ok).toBe(false);
     if (!notDirResult.ok) expect(notDirResult.problems[0]).toMatchObject({ code: 'skill_unreadable' });
@@ -455,7 +492,7 @@ describe('buildRunSnapshot', () => {
       makeSources({
         workflow: foundWorkflow(makeWorkflow([step({ id: 'plan', skill: 'vanish' })])),
         profiles: { default: makeProfile('default') },
-        skills: { vanish: foundSkill('vanish', vanishDir) },
+        skills: { vanish: foundSkill(vanishDir) },
       }));
     fsControl.vanishPath = null;
     expect(vanishResult.ok).toBe(false);
@@ -470,7 +507,7 @@ describe('buildRunSnapshot', () => {
       makeSources({
         workflow: foundWorkflow(makeWorkflow([step({ id: 'plan', skill: 'many' })])),
         profiles: { default: makeProfile('default') },
-        skills: { many: foundSkill('many', many) },
+        skills: { many: foundSkill(many) },
       }));
     expect(manyResult.ok).toBe(false);
     if (!manyResult.ok) expect(manyResult.problems).toContainEqual(expect.objectContaining({ code: 'too_large', name: 'many' }));
@@ -480,7 +517,7 @@ describe('buildRunSnapshot', () => {
       makeSources({
         workflow: foundWorkflow(makeWorkflow([step({ id: 'plan', skill: 'big' })])),
         profiles: { default: makeProfile('default') },
-        skills: { big: foundSkill('big', big) },
+        skills: { big: foundSkill(big) },
       }));
     expect(bigResult.ok).toBe(false);
     if (!bigResult.ok) expect(bigResult.problems).toContainEqual(expect.objectContaining({ code: 'too_large', name: 'big' }));
@@ -491,45 +528,133 @@ describe('buildRunSnapshot', () => {
       makeSources({
         workflow: foundWorkflow(makeWorkflow([step({ id: 'plan', skill: 'small' })])),
         profiles: { default: makeProfile('default') },
-        skills: { small: foundSkill('small', small, '{{module.huge}}') },
+        skills: { small: foundSkill(small, '{{module.huge}}') },
         modules: { huge: hugeModule },
       }));
     expect(hugeResult.ok).toBe(false);
     if (!hugeResult.ok) expect(hugeResult.problems).toContainEqual(expect.objectContaining({ code: 'too_large', stepId: null }));
   });
 
-  it('keeps the snapshot and its fingerprint unchanged after source files and profiles change or are deleted', () => {
+  it('keeps the snapshot equal to a snapshot built again from the same input after source files and objects change', () => {
+    const workflow = makeWorkflow([singleStep]);
+    const profile = makeProfile('default');
+    const target = makeTarget();
     const dir = writeSkillDir('skill-a', { 'scripts/run.sh': 'echo original\n' });
-    const sources = makeSources({
-      workflow: foundWorkflow(makeWorkflow([singleStep]), 'builtin', 'v1'),
-      profiles: { default: makeProfile('default') },
-      skills: { 'skill-a': foundSkill('skill-a', dir, 'Original body') },
-    });
-    const result = buildRunSnapshot({ workflowName: 'wf', projectId: null, defaultProfile: 'default', target: makeTarget() }, sources);
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    const beforeJson = JSON.stringify(result.snapshot);
-    const beforeHash = hashRunSnapshot(result.snapshot);
+    const buildFrom = (
+      w: Workflow,
+      p: ExecutionProfile,
+      t: RunTarget,
+      skillDir: string,
+      body: string,
+    ) => buildRunSnapshot(
+      { workflowName: 'wf', projectId: null, defaultProfile: 'default', target: t },
+      makeSources({
+        workflow: foundWorkflow(w, 'builtin', 'v1'),
+        profiles: { default: p },
+        skills: { 'skill-a': foundSkill(skillDir, body) },
+      }),
+    );
 
+    const first = buildFrom(workflow, profile, target, dir, 'Original body');
+    const rebuiltFromSameInput = buildFrom(
+      makeWorkflow([singleStep]),
+      makeProfile('default'),
+      makeTarget(),
+      dir,
+      'Original body',
+    );
+    expect(first.ok).toBe(true);
+    expect(rebuiltFromSameInput.ok).toBe(true);
+    if (!first.ok || !rebuiltFromSameInput.ok) return;
+
+    const referenceJson = JSON.stringify(rebuiltFromSameInput.snapshot);
+    const referenceHash = hashRunSnapshot(rebuiltFromSameInput.snapshot);
+    expect(JSON.stringify(first.snapshot)).toBe(referenceJson);
+    expect(hashRunSnapshot(first.snapshot)).toBe(referenceHash);
+
+    workflow.label = 'Changed';
+    workflow.steps[0].label = 'Changed step';
+    profile.model = 'changed-model';
+    profile.extraArgs.push('--changed');
+    target.task.title = 'Changed title';
     fs.writeFileSync(path.join(dir, 'scripts', 'run.sh'), 'echo changed\n');
     fs.rmSync(dir, { recursive: true, force: true });
-    const changedSources: RunSnapshotSources = {
-      workflow: () => ({ kind: 'not_found' }),
-      profile: () => makeProfile('default', { model: 'changed-model' }),
-      skill: () => ({ kind: 'not_found' }),
-      module: () => null,
-    };
-    expect(JSON.stringify(result.snapshot)).toBe(beforeJson);
-    expect(hashRunSnapshot(result.snapshot)).toBe(beforeHash);
-    expect(changedSources.profile('default')?.model).toBe('changed-model');
 
-    const parsed = parseRunSnapshot(beforeJson);
-    expect(hashRunSnapshot(parsed)).toBe(beforeHash);
-    expect(JSON.stringify(parsed)).toBe(beforeJson);
+    expect(JSON.stringify(first.snapshot)).toBe(referenceJson);
+    expect(hashRunSnapshot(first.snapshot)).toBe(referenceHash);
+    const parsed = parseRunSnapshot(referenceJson);
+    expect(hashRunSnapshot(parsed)).toBe(referenceHash);
+    expect(JSON.stringify(parsed)).toBe(referenceJson);
   });
 
-  it('never puts extra argument values into problem messages or thrown errors', () => {
+  it('sanitizes repository URL credentials from the snapshot and never echoes the credentials', () => {
+    const urlSecret = 'ghp_SENTINEL_URL_SECRET';
+    const querySecret = 'url-query-SENTINEL-TOKEN';
+    const target = makeTarget();
+    target.repository!.url = `https://${urlSecret}@github.com/owner/repo.git?token=${querySecret}`;
+    const dir = writeSkillDir('skill-a', { 'scripts/run.sh': 'echo hi\n' });
+    const result = buildRunSnapshot(
+      { workflowName: 'wf', projectId: null, defaultProfile: 'default', target },
+      makeSources({
+        workflow: foundWorkflow(makeWorkflow([singleStep])),
+        profiles: { default: makeProfile('default') },
+        skills: { 'skill-a': foundSkill(dir) },
+      }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const snapshot = result.snapshot;
+    expect(snapshot.target.repository?.url).toBe('https://github.com/owner/repo.git');
+    const targetJson = JSON.stringify(snapshot.target);
+    expect(targetJson).not.toContain(urlSecret);
+    expect(targetJson).not.toContain(querySecret);
+    expect(snapshot.target.repository?.tokenDigest).not.toBe('repository-token-value');
+    expect(snapshot.target.secrets.namesDigest).not.toBe('SECRET_NAME');
+    expect(parseRunSnapshot(JSON.stringify(snapshot))).toEqual(snapshot);
+
+    const credentialed = structuredClone(snapshot);
+    credentialed.target.repository!.url = `https://${urlSecret}@github.com/owner/repo.git`;
+    let credentialMessage = '';
+    try {
+      parseRunSnapshot(JSON.stringify(credentialed));
+    } catch (err) {
+      credentialMessage = (err as Error).message;
+    }
+    expect(credentialMessage).toMatch(/repository URL/);
+    expect(credentialMessage).not.toContain(urlSecret);
+
+    const queryCredentialed = structuredClone(snapshot);
+    queryCredentialed.target.repository!.url = `https://github.com/owner/repo.git?token=${querySecret}`;
+    let queryMessage = '';
+    try {
+      parseRunSnapshot(JSON.stringify(queryCredentialed));
+    } catch (err) {
+      queryMessage = (err as Error).message;
+    }
+    expect(queryMessage).toMatch(/repository URL/);
+    expect(queryMessage).not.toContain(querySecret);
+
+    const malformedTarget = makeTarget();
+    malformedTarget.repository!.url = `https://[bad?token=${urlSecret}`;
+    const invalid = buildRunSnapshot(
+      { workflowName: 'wf', projectId: null, defaultProfile: 'default', target: malformedTarget },
+      makeSources({
+        workflow: foundWorkflow(makeWorkflow([singleStep])),
+        profiles: { default: makeProfile('default') },
+        skills: { 'skill-a': foundSkill(dir) },
+      }),
+    );
+    expect(invalid.ok).toBe(false);
+    if (invalid.ok) return;
+    expect(invalid.problems).toContainEqual(expect.objectContaining({ code: 'target_invalid', stepId: null }));
+    expect(JSON.stringify(invalid.problems)).not.toContain(urlSecret);
+    expect('snapshot' in invalid).toBe(false);
+  });
+
+  it('copies extraArgs into the snapshot for launch while never echoing their values in problems or parse errors', () => {
     const secretArg = '--api-key=sk-SENTINEL-ARGUMENT-VALUE';
+    const otherArg = '--other=SENTINEL-OTHER-ARG';
     const workflow = makeWorkflow([
       step({ id: 'a', conversation: 'run', profiles: ['claude-profile'] }),
       step({ id: 'b', conversation: 'run', after: ['a'], profiles: ['codex-profile'] }),
@@ -540,39 +665,261 @@ describe('buildRunSnapshot', () => {
         workflow: foundWorkflow(workflow),
         profiles: {
           'claude-profile': makeProfile('claude-profile', { harness: 'claude', extraArgs: [secretArg] }),
-          'codex-profile': makeProfile('codex-profile', { harness: 'codex', extraArgs: ['--other=SENTINEL-OTHER-ARG'] }),
+          'codex-profile': makeProfile('codex-profile', { harness: 'codex', extraArgs: [otherArg] }),
         },
-        skills: { 'skill-a': foundSkill('skill-a', dir) },
+        skills: { 'skill-a': foundSkill(dir) },
       }));
     expect(result.ok).toBe(false);
     if (result.ok) return;
     const serializedProblems = JSON.stringify(result.problems);
-    expect(serializedProblems).not.toContain('sk-SENTINEL-ARGUMENT-VALUE');
-    expect(serializedProblems).not.toContain('SENTINEL-OTHER-ARG');
+    expect(serializedProblems).not.toContain(secretArg);
+    expect(serializedProblems).not.toContain(otherArg);
 
-    const okResult = buildRunSnapshot({ workflowName: 'wf', projectId: null, defaultProfile: 'claude-profile', target: makeTarget() },
+    const missingModule = buildRunSnapshot({ workflowName: 'wf', projectId: null, defaultProfile: 'claude-profile', target: makeTarget() },
       makeSources({
         workflow: foundWorkflow(makeWorkflow([step({ id: 'a', skill: 'skill-a', conversation: 'run', profiles: ['claude-profile'] })])),
         profiles: { 'claude-profile': makeProfile('claude-profile', { extraArgs: [secretArg] }) },
-        skills: { 'skill-a': foundSkill('skill-a', dir, '{{module.missing}}') },
+        skills: { 'skill-a': foundSkill(dir, '{{module.missing}}') },
       }));
-    expect(okResult.ok).toBe(false);
-    if (!okResult.ok) expect(JSON.stringify(okResult.problems)).not.toContain('sk-SENTINEL-ARGUMENT-VALUE');
+    expect(missingModule.ok).toBe(false);
+    if (!missingModule.ok) expect(JSON.stringify(missingModule.problems)).not.toContain(secretArg);
 
     const parsed = buildRunSnapshot({ workflowName: 'wf', projectId: null, defaultProfile: 'claude-profile', target: makeTarget() },
       makeSources({
         workflow: foundWorkflow(makeWorkflow([step({ id: 'a', skill: 'skill-a', conversation: 'run', profiles: ['claude-profile'] })])),
         profiles: { 'claude-profile': makeProfile('claude-profile', { extraArgs: [secretArg] }) },
-        skills: { 'skill-a': foundSkill('skill-a', dir) },
+        skills: { 'skill-a': foundSkill(dir) },
       }));
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    const content = JSON.stringify(parsed.snapshot);
-    expect(content).not.toContain('repository-token-value');
-    expect(content).not.toContain('SECRET_VALUE_PLAINTEXT');
-    expect(parsed.snapshot.target.repository?.tokenDigest).not.toBe('repository-token-value');
-    expect(parsed.snapshot.target.secrets.namesDigest).not.toBe('SECRET_NAME');
+    expect(parsed.snapshot.profiles['claude-profile'].extraArgs).toEqual([secretArg]);
+    expect(JSON.stringify(parsed.snapshot.profiles)).toContain(secretArg);
+
+    const badArgs = structuredClone(parsed.snapshot);
+    badArgs.profiles['claude-profile'].extraArgs = [{ '--api-key': secretArg } as never];
+    let badArgsMessage = '';
+    try {
+      parseRunSnapshot(JSON.stringify(badArgs));
+    } catch (err) {
+      badArgsMessage = (err as Error).message;
+    }
+    expect(badArgsMessage).toMatch(/extraArgs\.0/);
+    expect(badArgsMessage).not.toContain(secretArg);
+
+    const badHarness = structuredClone(parsed.snapshot);
+    badHarness.profiles['claude-profile'].harness = 'generic' as never;
+    let badHarnessMessage = '';
+    try {
+      parseRunSnapshot(JSON.stringify(badHarness));
+    } catch (err) {
+      badHarnessMessage = (err as Error).message;
+    }
+    expect(badHarnessMessage).toMatch(/harness/);
+    expect(badHarnessMessage).not.toContain(secretArg);
     expect(() => parseRunSnapshot('{"bad":')).toThrow(/not valid JSON/);
+  });
+
+  it('rejects a missing, linked or non-directory skill folder as unreadable', () => {
+    const missingDir = path.join(tmp, 'skills', 'missing-folder');
+    const missing = buildRunSnapshot(
+      { workflowName: 'wf', projectId: null, defaultProfile: 'default', target: makeTarget() },
+      makeSources({
+        workflow: foundWorkflow(makeWorkflow([step({ id: 'plan', skill: 'missing-folder' })])),
+        profiles: { default: makeProfile('default') },
+        skills: { 'missing-folder': foundSkill(missingDir) },
+      }),
+    );
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) {
+      expect(missing.problems).toContainEqual(expect.objectContaining({ code: 'skill_unreadable', name: 'missing-folder' }));
+      expect(missing.problems[0].message).toMatch(/skill folder/);
+    }
+
+    const realSkillDir = writeSkillDir('real-folder');
+    const linkedDir = path.join(tmp, 'skills', 'linked-folder');
+    fs.symlinkSync(realSkillDir, linkedDir);
+    const linked = buildRunSnapshot(
+      { workflowName: 'wf', projectId: null, defaultProfile: 'default', target: makeTarget() },
+      makeSources({
+        workflow: foundWorkflow(makeWorkflow([step({ id: 'plan', skill: 'linked-folder' })])),
+        profiles: { default: makeProfile('default') },
+        skills: { 'linked-folder': foundSkill(linkedDir) },
+      }),
+    );
+    expect(linked.ok).toBe(false);
+    if (!linked.ok) {
+      expect(linked.problems).toContainEqual(expect.objectContaining({ code: 'skill_unreadable', name: 'linked-folder' }));
+      expect(linked.problems[0].message).toMatch(/symbolic link/);
+    }
+
+    const filePath = path.join(tmp, 'skills', 'folder-file');
+    fs.writeFileSync(filePath, 'not a directory');
+    const notDirectory = buildRunSnapshot(
+      { workflowName: 'wf', projectId: null, defaultProfile: 'default', target: makeTarget() },
+      makeSources({
+        workflow: foundWorkflow(makeWorkflow([step({ id: 'plan', skill: 'folder-file' })])),
+        profiles: { default: makeProfile('default') },
+        skills: { 'folder-file': foundSkill(filePath) },
+      }),
+    );
+    expect(notDirectory.ok).toBe(false);
+    if (!notDirectory.ok) {
+      expect(notDirectory.problems).toContainEqual(expect.objectContaining({ code: 'skill_unreadable', name: 'folder-file' }));
+      expect(notDirectory.problems[0].message).toMatch(/not a directory/);
+    }
+  });
+
+  it('continues checking modules and later files after a skill file fails or passes a size limit', () => {
+    const missingBody = buildRunSnapshot(
+      { workflowName: 'wf', projectId: null, defaultProfile: 'default', target: makeTarget() },
+      makeSources({
+        workflow: foundWorkflow(makeWorkflow([step({ id: 'plan', skill: 'bad-skill' })])),
+        profiles: { default: makeProfile('default') },
+        skills: { 'bad-skill': foundSkill(path.join(tmp, 'skills', 'missing-skill'), 'Use {{module.absent}}') },
+        modules: {},
+      }),
+    );
+    expect(missingBody.ok).toBe(false);
+    if (!missingBody.ok) {
+      expect(missingBody.problems.map((p) => p.code)).toEqual(['skill_unreadable', 'module_not_found']);
+    }
+
+    const many = writeSkillDir('many-problems');
+    fs.mkdirSync(path.join(many, 'scripts'));
+    for (let i = 0; i < 200; i++) {
+      fs.writeFileSync(path.join(many, 'scripts', `f${String(i).padStart(3, '0')}.txt`), 'x');
+    }
+    fs.writeFileSync(path.join(many, 'scripts', 'z-bad.bin'), Buffer.from([0xff, 0xfe, 0xfd]));
+    const manyResult = buildRunSnapshot(
+      { workflowName: 'wf', projectId: null, defaultProfile: 'default', target: makeTarget() },
+      makeSources({
+        workflow: foundWorkflow(makeWorkflow([step({ id: 'plan', skill: 'many-problems' })])),
+        profiles: { default: makeProfile('default') },
+        skills: { 'many-problems': foundSkill(many, 'Use {{module.absent}}') },
+        modules: {},
+      }),
+    );
+    expect(manyResult.ok).toBe(false);
+    if (!manyResult.ok) {
+      const codes = manyResult.problems.map((p) => p.code);
+      expect(codes).toContain('too_large');
+      expect(codes).toContain('skill_unreadable');
+      expect(codes).toContain('module_not_found');
+      expect(manyResult.problems.some((p) => p.message.includes('z-bad.bin'))).toBe(true);
+    }
+
+    const overBytes = writeSkillDir('over-bytes', {
+      'scripts/a-big.bin': Buffer.alloc(1024 * 1024 + 1, 0x61),
+      'scripts/b-bad.bin': Buffer.from([0xff, 0xfe, 0xfd]),
+      'scripts/c-ok.txt': 'ok',
+    });
+    const overBytesResult = buildRunSnapshot(
+      { workflowName: 'wf', projectId: null, defaultProfile: 'default', target: makeTarget() },
+      makeSources({
+        workflow: foundWorkflow(makeWorkflow([step({ id: 'plan', skill: 'over-bytes' })])),
+        profiles: { default: makeProfile('default') },
+        skills: { 'over-bytes': foundSkill(overBytes) },
+      }),
+    );
+    expect(overBytesResult.ok).toBe(false);
+    if (!overBytesResult.ok) {
+      expect(overBytesResult.problems.map((p) => p.code)).toEqual(['too_large', 'skill_unreadable']);
+      expect(overBytesResult.problems.some((p) => p.message.includes('b-bad.bin'))).toBe(true);
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('rejects a skill folder swapped to a symlink while files are read', () => {
+    const dir = writeSkillDir('race-folder', { 'scripts/x.txt': 'inside' });
+    const outside = path.join(tmp, 'outside-folder');
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, 'x.txt'), 'outside secret');
+    const scripts = path.join(dir, 'scripts');
+    const targetPath = path.join(scripts, 'x.txt');
+    fsControl.beforeOpen = (file) => {
+      if (file !== targetPath) return;
+      fsControl.beforeOpen = null;
+      fs.rmSync(scripts, { recursive: true, force: true });
+      fs.symlinkSync(outside, scripts);
+    };
+    const result = buildRunSnapshot(
+      { workflowName: 'wf', projectId: null, defaultProfile: 'default', target: makeTarget() },
+      makeSources({
+        workflow: foundWorkflow(makeWorkflow([step({ id: 'plan', skill: 'race-folder' })])),
+        profiles: { default: makeProfile('default') },
+        skills: { 'race-folder': foundSkill(dir) },
+      }),
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.problems).toContainEqual(expect.objectContaining({ code: 'skill_unreadable', name: 'race-folder' }));
+      expect(result.problems[0].message).toMatch(/does not match its path/);
+      expect(JSON.stringify(result.problems)).not.toContain('outside secret');
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('rejects a file whose path no longer has the opened dev/ino after reading', () => {
+    const dir = writeSkillDir('race-inode', { 'scripts/x.txt': 'inside' });
+    const outside = path.join(tmp, 'outside-inode');
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, 'x.txt'), 'outside secret');
+    const scripts = path.join(dir, 'scripts');
+    const saved = path.join(dir, 'scripts-saved');
+    const targetPath = path.join(scripts, 'x.txt');
+    fsControl.beforeOpen = (file) => {
+      if (file !== targetPath) return;
+      fs.renameSync(scripts, saved);
+      fs.symlinkSync(outside, scripts);
+    };
+    fsControl.afterOpen = (file) => {
+      if (file !== targetPath) return;
+      fsControl.beforeOpen = null;
+      fsControl.afterOpen = null;
+      fs.unlinkSync(scripts);
+      fs.renameSync(saved, scripts);
+    };
+    const result = buildRunSnapshot(
+      { workflowName: 'wf', projectId: null, defaultProfile: 'default', target: makeTarget() },
+      makeSources({
+        workflow: foundWorkflow(makeWorkflow([step({ id: 'plan', skill: 'race-inode' })])),
+        profiles: { default: makeProfile('default') },
+        skills: { 'race-inode': foundSkill(dir) },
+      }),
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.problems).toContainEqual(expect.objectContaining({ code: 'skill_unreadable', name: 'race-inode' }));
+      expect(result.problems[0].message).toMatch(/does not match its path/);
+      expect(JSON.stringify(result.problems)).not.toContain('outside secret');
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('rejects a file swapped to a symlink between listing and open', () => {
+    const dir = writeSkillDir('race-file', { 'scripts/x.txt': 'inside' });
+    const outside = path.join(tmp, 'outside-file');
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, 'x.txt'), 'outside secret');
+    const scripts = path.join(dir, 'scripts');
+    const targetPath = path.join(scripts, 'x.txt');
+    fsControl.beforeOpen = (file) => {
+      if (file !== targetPath) return;
+      fsControl.beforeOpen = null;
+      fs.unlinkSync(targetPath);
+      fs.symlinkSync(path.join(outside, 'x.txt'), targetPath);
+    };
+    const result = buildRunSnapshot(
+      { workflowName: 'wf', projectId: null, defaultProfile: 'default', target: makeTarget() },
+      makeSources({
+        workflow: foundWorkflow(makeWorkflow([step({ id: 'plan', skill: 'race-file' })])),
+        profiles: { default: makeProfile('default') },
+        skills: { 'race-file': foundSkill(dir) },
+      }),
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.problems).toContainEqual(expect.objectContaining({ code: 'skill_unreadable', name: 'race-file' }));
+      expect(result.problems[0].message).toMatch(/x\.txt/);
+      expect(JSON.stringify(result.problems)).not.toContain('outside secret');
+    }
   });
 
   it('reports missing or broken workflow lookups', () => {
@@ -590,28 +937,28 @@ describe('buildRunSnapshot', () => {
     });
   });
 
-  it('reads scripts and references below nested folders with executable flags and sorted paths', () => {
+  it('reads scripts and references below nested folders with deterministic executable flags and sorted paths', () => {
     const dir = writeSkillDir('nested', {
       'scripts/z.sh': '#!/bin/sh\necho z\n',
       'scripts/sub/a.sh': 'echo a\n',
       'references/guide.md': '# guide\n',
     });
-    fs.chmodSync(path.join(dir, 'scripts', 'z.sh'), 0o755);
-    fs.chmodSync(path.join(dir, 'references', 'guide.md'), 0o644);
+    // Mode bits differ from the snapshot's executable rule (and are absent on Windows).
+    fs.chmodSync(path.join(dir, 'scripts', 'sub', 'a.sh'), 0o644);
+    fs.chmodSync(path.join(dir, 'references', 'guide.md'), 0o755);
     const result = buildRunSnapshot({ workflowName: 'wf', projectId: null, defaultProfile: 'default', target: makeTarget() },
       makeSources({
         workflow: foundWorkflow(makeWorkflow([step({ id: 'plan', skill: 'nested' })])),
         profiles: { default: makeProfile('default') },
-        skills: { nested: foundSkill('nested', dir) },
+        skills: { nested: foundSkill(dir) },
       }));
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const files: SnapshotSkillFile[] = result.snapshot.skills.nested.files;
-    // Windows has no POSIX execute bits; stat reports none there.
     expect(files.map((f) => [f.path, f.executable])).toEqual([
       ['references/guide.md', false],
-      ['scripts/sub/a.sh', false],
-      ['scripts/z.sh', process.platform !== 'win32'],
+      ['scripts/sub/a.sh', true],
+      ['scripts/z.sh', true],
     ]);
     expect(files.every((f) => f.sha256 === crypto.createHash('sha256').update(f.content).digest('hex'))).toBe(true);
   });
@@ -624,7 +971,7 @@ describe('buildRunSnapshot', () => {
       makeSources({
         workflow: foundWorkflow(parsed),
         profiles: { default: makeProfile('default') },
-        skills: { 'skill-a': foundSkill('skill-a', dir) },
+        skills: { 'skill-a': foundSkill(dir) },
       }));
     expect(result.ok).toBe(true);
     if (!result.ok) return;

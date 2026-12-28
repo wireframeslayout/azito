@@ -29,6 +29,10 @@ export interface SnapshotProfile {
   model: string | null;
   effort: Effort | null;
   permissionMode: PermissionMode;
+  /**
+   * Copied as-is because it is needed to launch the profile. Profiles are not expected to store keys here;
+   * even if one does, its values must never be shown on a screen, written to logs or records, or put into errors.
+   */
   extraArgs: string[];
   id: number;
   rev: number;
@@ -79,6 +83,7 @@ export interface RunTarget {
   repository: {
     id: number;
     provider: string;
+    /** URL with credentials removed (`sanitizeDiscoveredRemoteUrl` form). */
     url: string;
     owner: string | null;
     repoName: string | null;
@@ -91,10 +96,25 @@ export interface RunTarget {
 
 export interface WorkflowRunSnapshot {
   format: typeof RUN_SNAPSHOT_FORMAT;
-  workflow: { name: string; layer: WorkflowLayer; version: string; label: string };
+  workflow: {
+    name: string;
+    layer: WorkflowLayer;
+    /** Raw TOML sha256 kept as a record; comments alone can change it, so it is not part of the fingerprint. */
+    version: string;
+    label: string;
+  };
   steps: SnapshotStep[];
   profiles: Record<string, SnapshotProfile>;
   skills: Record<string, SnapshotSkill>;
   modules: Record<string, string>;
   target: RunTarget;
+}
+
+const MODULE_REFERENCE = /\{\{module\.(\w+)\}\}/g;
+
+/** Names of `{{module.<name>}}` references in a skill body, each once, in order of first use. */
+export function moduleNamesIn(body: string): string[] {
+  const names = new Set<string>();
+  for (const match of body.matchAll(MODULE_REFERENCE)) names.add(match[1]);
+  return [...names];
 }

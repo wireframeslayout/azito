@@ -1,28 +1,26 @@
 import { createHash } from 'crypto';
 import { z } from 'zod';
 import { EFFORTS, EXECUTION_HARNESSES, PERMISSION_MODES } from '@azito/contract';
+import { sanitizeDiscoveredRemoteUrl } from '../../../shared/sanitizeDiscoveredRemoteUrl';
+import { checkStepRules } from '../stepRules';
 import { WORKFLOW_CONVERSATIONS, WORKFLOW_VERIFY_KINDS, type WorkflowLayer } from '../Workflow';
-import { RUN_SNAPSHOT_FORMAT, type SnapshotStep, type WorkflowRunSnapshot } from './RunSnapshotContent';
+import { RUN_SNAPSHOT_FORMAT, moduleNamesIn, type SnapshotStep, type WorkflowRunSnapshot } from './RunSnapshotContent';
 
-function canonicalize(value: unknown): string {
+/** JSON with object keys sorted at every depth; array order is kept. */
+export function canonicalJson(value: unknown): string {
   if (value === null) return 'null';
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
     return JSON.stringify(value);
   }
   if (Array.isArray(value)) {
-    return `[${value.map((item) => (item === undefined ? 'null' : canonicalize(item))).join(',')}]`;
+    return `[${value.map((item) => (item === undefined ? 'null' : canonicalJson(item))).join(',')}]`;
   }
   if (typeof value === 'object') {
     const record = value as Record<string, unknown>;
     const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort();
-    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalize(record[key])}`).join(',')}}`;
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',')}}`;
   }
   return JSON.stringify(value) ?? 'null';
-}
-
-/** JSON with object keys sorted at every depth; array order is kept. */
-export function canonicalJson(value: unknown): string {
-  return canonicalize(value);
 }
 
 function stepContent(step: SnapshotStep): Record<string, unknown> {
@@ -47,7 +45,6 @@ export function hashRunSnapshot(snapshot: WorkflowRunSnapshot): string {
     format: snapshot.format,
     workflow: {
       name: snapshot.workflow.name,
-      version: snapshot.workflow.version,
       label: snapshot.workflow.label,
     },
     steps: snapshot.steps.map(stepContent),
@@ -96,7 +93,7 @@ const stepSchema = z.object({
   conversation: z.enum(WORKFLOW_CONVERSATIONS),
   profiles: z.array(z.string().min(1)).min(1),
   onFail: z.string().optional(),
-  maxRetries: z.number().int().optional(),
+  maxRetries: z.number().int().min(1).max(5).optional(),
   verify: z.enum(WORKFLOW_VERIFY_KINDS).optional(),
 }).strict();
 
@@ -176,8 +173,6 @@ const runSnapshotSchema = z.object({
 
 type ParsedRunSnapshot = z.infer<typeof runSnapshotSchema>;
 
-const MODULE_REFERENCE = /\{\{module\.(\w+)\}\}/g;
-
 function hasOwn(record: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(record, key);
 }
@@ -191,12 +186,41 @@ function formatIssues(issues: readonly { path: readonly PropertyKey[]; message: 
     .join('; ');
 }
 
-function validateReferences(snapshot: ParsedRunSnapshot): void {
-  const stepIds = new Set<string>();
-  for (const step of snapshot.steps) {
-    if (stepIds.has(step.id)) throw new Error(`Invalid run snapshot: duplicate step id "${step.id}"`);
-    stepIds.add(step.id);
+function validateSkillFilePath(skillName: string, filePath: string, seen: Set<string>): void {
+  const segments = filePath.split('/');
+  const hasAllowedRoot = filePath.startsWith('scripts/') || filePath.startsWith('references/');
+  const hasBadSegment = segments.some((segment) => segment === '' || segment === '.' || segment === '..');
+  if (filePath.includes('\\') || !hasAllowedRoot || hasBadSegment) {
+    throw new Error(`Invalid run snapshot: skill "${skillName}" has an invalid file path "${filePath}"`);
   }
+  if (seen.has(filePath)) {
+    throw new Error(`Invalid run snapshot: skill "${skillName}" has duplicate file path "${filePath}"`);
+  }
+  seen.add(filePath);
+}
+
+function validateUnusedEntries(snapshot: ParsedRunSnapshot): void {
+  const usedProfiles = new Set(snapshot.steps.flatMap((step) => step.profiles));
+  for (const name of Object.keys(snapshot.profiles)) {
+    if (!usedProfiles.has(name)) throw new Error(`Invalid run snapshot: profile "${name}" is not used by any step`);
+  }
+  const usedSkills = new Set(snapshot.steps.map((step) => step.skill));
+  for (const name of Object.keys(snapshot.skills)) {
+    if (!usedSkills.has(name)) throw new Error(`Invalid run snapshot: skill "${name}" is not used by any step`);
+  }
+  const usedModules = new Set<string>();
+  for (const name of usedSkills) {
+    for (const moduleName of moduleNamesIn(snapshot.skills[name].body)) usedModules.add(moduleName);
+  }
+  for (const name of Object.keys(snapshot.modules)) {
+    if (!usedModules.has(name)) throw new Error(`Invalid run snapshot: module "${name}" is not used by any skill`);
+  }
+}
+
+function validateReferences(snapshot: ParsedRunSnapshot): void {
+  const ruleIssues = checkStepRules(snapshot.steps, { onFail: 'onFail', maxRetries: 'maxRetries' });
+  if (ruleIssues.length > 0) throw new Error(`Invalid run snapshot: ${formatIssues(ruleIssues)}`);
+
   for (const step of snapshot.steps) {
     for (const profile of step.profiles) {
       if (!hasOwn(snapshot.profiles, profile)) {
@@ -206,27 +230,27 @@ function validateReferences(snapshot: ParsedRunSnapshot): void {
     if (!hasOwn(snapshot.skills, step.skill)) {
       throw new Error(`Invalid run snapshot: step "${step.id}" uses skill "${step.skill}" which is not in the snapshot`);
     }
-    for (const dep of step.after) {
-      if (!stepIds.has(dep)) {
-        throw new Error(`Invalid run snapshot: step "${step.id}" waits for "${dep}" which is not in the snapshot`);
-      }
-    }
-    if (step.onFail !== undefined && !stepIds.has(step.onFail)) {
-      throw new Error(`Invalid run snapshot: step "${step.id}" fails back to "${step.onFail}" which is not in the snapshot`);
-    }
   }
   for (const [name, skill] of Object.entries(snapshot.skills)) {
-    for (const match of skill.body.matchAll(MODULE_REFERENCE)) {
-      const moduleName = match[1];
-      if (!hasOwn(snapshot.modules, moduleName)) {
-        throw new Error(`Invalid run snapshot: skill "${name}" uses module "${moduleName}" which is not in the snapshot`);
-      }
-    }
+    const seenPaths = new Set<string>();
     for (const file of skill.files) {
+      validateSkillFilePath(name, file.path, seenPaths);
       const digest = createHash('sha256').update(Buffer.from(file.content, 'utf8')).digest('hex');
       if (digest !== file.sha256) {
         throw new Error(`Invalid run snapshot: skill "${name}" file "${file.path}" sha256 does not match its content`);
       }
+    }
+    for (const moduleName of moduleNamesIn(skill.body)) {
+      if (!hasOwn(snapshot.modules, moduleName)) {
+        throw new Error(`Invalid run snapshot: skill "${name}" uses module "${moduleName}" which is not in the snapshot`);
+      }
+    }
+  }
+  validateUnusedEntries(snapshot);
+  if (snapshot.target.repository !== null) {
+    const url = snapshot.target.repository.url;
+    if (sanitizeDiscoveredRemoteUrl(url) !== url) {
+      throw new Error('Invalid run snapshot: repository URL must be sanitized (credentials removed)');
     }
   }
 }

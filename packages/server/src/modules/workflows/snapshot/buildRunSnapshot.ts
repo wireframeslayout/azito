@@ -1,12 +1,15 @@
+import { sanitizeDiscoveredRemoteUrl } from '../../../shared/sanitizeDiscoveredRemoteUrl';
 import type { ExecutionProfile } from '../../profiles/ExecutionProfile';
 import type { WorkflowLookup } from '../WorkflowLoader';
 import type { WorkflowStep } from '../Workflow';
+import { parseRunSnapshot } from './fingerprint';
 import { readSkillFiles } from './readSkillFiles';
 import {
   MAX_RUN_SNAPSHOT_BYTES,
   MAX_SKILL_SNAPSHOT_BYTES,
   MAX_SKILL_SNAPSHOT_FILES,
   RUN_SNAPSHOT_FORMAT,
+  moduleNamesIn,
   type RunTarget,
   type SnapshotProfile,
   type SnapshotSkill,
@@ -15,7 +18,7 @@ import {
 } from './RunSnapshotContent';
 
 export type SkillLookup =
-  | { kind: 'found'; name: string; layer: string; body: string; dir: string }
+  | { kind: 'found'; layer: string; body: string; dir: string }
   | { kind: 'not_found' }
   | { kind: 'broken'; message: string }
   | { kind: 'unreadable'; message: string };
@@ -43,7 +46,8 @@ export type RunSnapshotProblemCode =
   | 'skill_unreadable'
   | 'module_not_found'
   | 'too_large'
-  | 'conversation_profiles';
+  | 'conversation_profiles'
+  | 'target_invalid';
 
 export interface RunSnapshotProblem {
   stepId: string | null;
@@ -54,16 +58,17 @@ export interface RunSnapshotProblem {
 
 export type RunSnapshotResult = { ok: true; snapshot: WorkflowRunSnapshot } | { ok: false; problems: RunSnapshotProblem[] };
 
-type StepSkillOutcome =
-  | { ok: true; skill: SnapshotSkill }
-  | { ok: false; problems: Array<{ code: RunSnapshotProblemCode; name: string; message: string }> };
+interface SkillProblem {
+  code: RunSnapshotProblemCode;
+  name: string;
+  message: string;
+}
 
-const MODULE_REFERENCE = /\{\{module\.(\w+)\}\}/g;
-
-function extractModuleNames(body: string): string[] {
-  const names = new Set<string>();
-  for (const match of body.matchAll(MODULE_REFERENCE)) names.add(match[1]);
-  return [...names];
+interface LoadedSkill {
+  skill: SnapshotSkill | null;
+  /** The skill body is kept even when reading its files failed, so its module references are still checked. */
+  body: string | null;
+  problems: SkillProblem[];
 }
 
 function addProblem(problems: RunSnapshotProblem[], seen: Set<string>, problem: RunSnapshotProblem): void {
@@ -78,14 +83,12 @@ function sortedRecord<T>(entries: Map<string, T>): Record<string, T> {
 }
 
 function normalizedSteps(steps: WorkflowStep[], defaultProfile: string): SnapshotStep[] {
-  return steps.map((step, index) => {
-    const raw = step as WorkflowStep & { after?: string[] };
-    const after = raw.after ?? (index === 0 ? [] : [steps[index - 1].id]);
+  return steps.map((step) => {
     const out: SnapshotStep = {
       id: step.id,
       label: step.label,
       skill: step.skill,
-      after: [...after],
+      after: [...step.after],
       confirm: step.confirm,
       writes: step.writes,
       conversation: step.conversation,
@@ -99,28 +102,51 @@ function normalizedSteps(steps: WorkflowStep[], defaultProfile: string): Snapsho
 }
 
 export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSources): RunSnapshotResult {
+  const target = structuredClone(input.target);
+  let targetProblem: RunSnapshotProblem | null = null;
+  if (target.repository !== null) {
+    const url = sanitizeDiscoveredRemoteUrl(target.repository.url);
+    if (url === null) {
+      targetProblem = {
+        stepId: null,
+        code: 'target_invalid',
+        name: input.workflowName,
+        message: 'Repository URL is not a valid URL',
+      };
+    } else {
+      target.repository.url = url;
+    }
+  }
+
   const lookup = sources.workflow(input.workflowName, input.projectId);
   if (lookup.kind === 'not_found') {
     return {
       ok: false,
-      problems: [{ stepId: null, code: 'workflow_not_found', name: input.workflowName, message: `Workflow "${input.workflowName}" was not found` }],
+      problems: [
+        { stepId: null, code: 'workflow_not_found', name: input.workflowName, message: `Workflow "${input.workflowName}" was not found` },
+        ...(targetProblem === null ? [] : [targetProblem]),
+      ],
     };
   }
   if (lookup.kind === 'broken') {
     return {
       ok: false,
-      problems: [{
-        stepId: null,
-        code: 'workflow_broken',
-        name: input.workflowName,
-        message: `Workflow "${input.workflowName}" is broken: ${lookup.problem.reason}`,
-      }],
+      problems: [
+        {
+          stepId: null,
+          code: 'workflow_broken',
+          name: input.workflowName,
+          message: `Workflow "${input.workflowName}" is broken: ${lookup.problem.reason}`,
+        },
+        ...(targetProblem === null ? [] : [targetProblem]),
+      ],
     };
   }
 
   const loaded = lookup.loaded;
   const problems: RunSnapshotProblem[] = [];
   const seen = new Set<string>();
+  if (targetProblem !== null) addProblem(problems, seen, targetProblem);
   const steps = normalizedSteps(loaded.workflow.steps, input.defaultProfile);
 
   const profiles = new Map<string, SnapshotProfile>();
@@ -181,18 +207,18 @@ export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSo
     }
   }
 
-  const skillCache = new Map<string, StepSkillOutcome>();
+  const skillCache = new Map<string, LoadedSkill>();
   const skills = new Map<string, SnapshotSkill>();
-  const loadSkill = (name: string): StepSkillOutcome => {
+  const loadSkill = (name: string): LoadedSkill => {
     const skill = sources.skill(name);
     if (skill.kind === 'not_found') {
-      return { ok: false, problems: [{ code: 'skill_not_found', name, message: `Skill "${name}" was not found` }] };
+      return { skill: null, body: null, problems: [{ code: 'skill_not_found', name, message: `Skill "${name}" was not found` }] };
     }
     if (skill.kind === 'broken') {
-      return { ok: false, problems: [{ code: 'skill_broken', name, message: `Skill "${name}" is broken: ${skill.message}` }] };
+      return { skill: null, body: null, problems: [{ code: 'skill_broken', name, message: `Skill "${name}" is broken: ${skill.message}` }] };
     }
     if (skill.kind === 'unreadable') {
-      return { ok: false, problems: [{ code: 'skill_unreadable', name, message: `Skill "${name}" cannot be read: ${skill.message}` }] };
+      return { skill: null, body: null, problems: [{ code: 'skill_unreadable', name, message: `Skill "${name}" cannot be read: ${skill.message}` }] };
     }
     const bodyBytes = Buffer.byteLength(skill.body, 'utf8');
     const read = readSkillFiles(skill.dir, {
@@ -202,7 +228,8 @@ export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSo
     });
     if (!read.ok) {
       return {
-        ok: false,
+        skill: null,
+        body: skill.body,
         problems: read.problems.map((problem) => ({
           code: problem.code,
           name,
@@ -212,7 +239,11 @@ export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSo
         })),
       };
     }
-    return { ok: true, skill: { layer: skill.layer, body: skill.body, files: read.files } };
+    return {
+      skill: { layer: skill.layer, body: skill.body, files: read.files },
+      body: skill.body,
+      problems: [],
+    };
   };
 
   for (const step of steps) {
@@ -221,19 +252,16 @@ export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSo
       outcome = loadSkill(step.skill);
       skillCache.set(step.skill, outcome);
     }
-    if (!outcome.ok) {
-      for (const problem of outcome.problems) addProblem(problems, seen, { stepId: step.id, ...problem });
-      continue;
-    }
-    skills.set(step.skill, outcome.skill);
+    for (const problem of outcome.problems) addProblem(problems, seen, { stepId: step.id, ...problem });
+    if (outcome.skill !== null) skills.set(step.skill, outcome.skill);
   }
 
   const moduleCache = new Map<string, string | null>();
   const modules = new Map<string, string>();
   for (const step of steps) {
     const outcome = skillCache.get(step.skill);
-    if (!outcome?.ok) continue;
-    for (const moduleName of extractModuleNames(outcome.skill.body)) {
+    if (!outcome || outcome.body === null) continue;
+    for (const moduleName of moduleNamesIn(outcome.body)) {
       if (!moduleCache.has(moduleName)) moduleCache.set(moduleName, sources.module(moduleName));
       const content = moduleCache.get(moduleName) ?? null;
       if (content === null) {
@@ -263,10 +291,11 @@ export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSo
     profiles: sortedRecord(profiles),
     skills: sortedRecord(skills),
     modules: sortedRecord(modules),
-    target: structuredClone(input.target),
+    target,
   };
 
-  if (Buffer.byteLength(JSON.stringify(snapshot), 'utf8') > MAX_RUN_SNAPSHOT_BYTES) {
+  const serialized = JSON.stringify(snapshot);
+  if (Buffer.byteLength(serialized, 'utf8') > MAX_RUN_SNAPSHOT_BYTES) {
     return {
       ok: false,
       problems: [{
@@ -277,5 +306,5 @@ export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSo
       }],
     };
   }
-  return { ok: true, snapshot };
+  return { ok: true, snapshot: parseRunSnapshot(serialized) };
 }

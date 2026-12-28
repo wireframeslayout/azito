@@ -8,7 +8,7 @@ import type { HostPlatform } from '../../shared/os/hostEnv';
 import { isGitDirectoryName, normalizeGitPath } from './gitPath';
 import { CommandSpawnError, GitNotFoundError, type CommandResult } from '../../shared/exec/commandSpec';
 import { runGit } from './runGit';
-import { sanitizeDiscoveredRemoteUrl } from './sanitizeDiscoveredRemoteUrl';
+import { sanitizeDiscoveredRemoteUrl } from '../../shared/sanitizeDiscoveredRemoteUrl';
 
 export interface DiscoveredRemote {
   name: string;
