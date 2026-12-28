@@ -18,6 +18,9 @@ import { TerminalCarrier, type TerminalWakeRequest, type TerminalWaker } from '.
 const THREAD_A = '11111111-1111-4111-8111-111111111111';
 const THREAD_B = '22222222-2222-4222-8222-222222222222';
 const OK: CommandResult = { exitCode: 0, signal: null, stdout: '', stderr: '' };
+/** What a codex with the subcommand prints; one without it prints its general help, also with exit code 0. */
+const HELP: CommandResult = { ...OK, stdout: 'Usage: codex queue [OPTIONS] --thread <THREAD> --message <TEXT>' };
+const GENERAL_HELP: CommandResult = { ...OK, stdout: 'Codex CLI\n\nUsage: codex [OPTIONS] [PROMPT]' };
 
 let temp: string;
 let binDir: string;
@@ -65,7 +68,7 @@ function recorder(handlers: { help?: SpecHandler; queue?: SpecHandler } = {}): {
   const run = async (spec: CommandSpec): Promise<CommandResult> => {
     calls.push(spec);
     if (spec.args.length === 2 && spec.args[0] === 'queue' && spec.args[1] === '--help') {
-      return handlers.help ? handlers.help(spec) : OK;
+      return handlers.help ? handlers.help(spec) : HELP;
     }
     if (spec.args[0] === 'queue') {
       return handlers.queue ? handlers.queue(spec) : OK;
@@ -219,7 +222,7 @@ describe('CodexQueueWaker', () => {
     const codex = writeCodex(path.join(binDir, 'codex'));
     writeRollout(THREAD_A);
     let supportsQueue = false;
-    const { calls, run } = recorder({ help: () => (supportsQueue ? OK : { ...OK, exitCode: 2, stderr: 'unrecognized subcommand' }) });
+    const { calls, run } = recorder({ help: () => (supportsQueue ? HELP : GENERAL_HELP) });
     const { waker } = makeWaker({ run });
 
     const first = trackingRequest();
@@ -254,7 +257,7 @@ describe('CodexQueueWaker', () => {
     fs.symlinkSync(v1, link);
     writeRollout(THREAD_A);
     let usesNew = false;
-    const { calls, run } = recorder({ help: () => (usesNew ? OK : { ...OK, exitCode: 1 }) });
+    const { calls, run } = recorder({ help: () => (usesNew ? HELP : { ...HELP, exitCode: 1 }) });
     const { waker } = makeWaker({ run });
 
     expect(await waker.wake(trackingRequest().request)).toEqual({ outcome: 'later', reason: 'agent_outdated' });
@@ -279,7 +282,7 @@ describe('CodexQueueWaker', () => {
         attempt++;
         if (attempt === 1) throw new CommandTimeoutError(5000, '', '');
         if (attempt === 2) throw new CommandSpawnError('EACCES', 'denied');
-        return OK;
+        return HELP;
       },
     });
     const { waker } = makeWaker({ run });
@@ -354,7 +357,7 @@ describe('CodexQueueWaker', () => {
     await waitFor(() => helpCalls === 1);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(helpCalls).toBe(1);
-    resolveHelp(OK);
+    resolveHelp(HELP);
     expect(await first).toEqual({ outcome: 'delivered', terminal: true });
     expect(await second).toEqual({ outcome: 'delivered', terminal: true });
     expect(helpCalls).toBe(1);
@@ -565,7 +568,7 @@ describe('CodexQueueWaker with the message ledger', () => {
     await waitFor(() => repo.findById(claudeMessage.id)?.state === 'notified');
     expect(repo.findById(claudeMessage.id)).toMatchObject({ state: 'notified', notifiedVia: 'terminal' });
     expect(repo.findById(codexMessage.id)).toMatchObject({ state: 'pending' });
-    resolveHelp(OK);
+    resolveHelp(HELP);
     await running;
     expect(repo.findById(codexMessage.id)).toMatchObject({ state: 'notified', notifiedVia: 'terminal' });
     d.stop();

@@ -134,7 +134,8 @@ export class CodexQueueWaker implements TerminalWaker {
       const result = await this.deps.run(buildCommandSpec(realPath, ['queue', '--help'], {
         env, timeoutMs: HELP_TIMEOUT_MS, maxOutputBytes: OUTPUT_LIMIT_BYTES,
       }));
-      const available = result.exitCode === 0 && result.signal === null;
+      // A codex without the subcommand takes `queue` as a prompt and prints its general help, also with exit code 0.
+      const available = result.exitCode === 0 && result.signal === null && result.stdout.includes('--thread');
       this.support.set(key, available);
       return available ? { kind: 'available' } : { kind: 'outdated' };
     } catch (err) {
