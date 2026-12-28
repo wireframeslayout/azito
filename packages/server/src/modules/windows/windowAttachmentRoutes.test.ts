@@ -86,6 +86,18 @@ describe('POST /api/windows/:id/attachments', () => {
     payload: multipartBody(filename, content),
   });
 
+  posixOnly('answers the path under the home where ~/.azito is a link to somewhere else', async () => {
+    const elsewhere = path.join(tmp, 'elsewhere');
+    mkdirSync(elsewhere);
+    symlinkSync(elsewhere, path.join(hubHome, '.azito'));
+    const res = await upload(7, 'memo.txt', Buffer.from('hello'));
+    expect(res.statusCode).toBe(200);
+    const stored = (res.json() as { path: string }).path;
+    expect(path.dirname(stored)).toBe(attachmentsOf(hubHome, 7));
+    expect(realpathSync.native(stored)).toBe(path.join(elsewhere, 'attachments', 'g2-w7', path.basename(stored)));
+    expect(readFileSync(stored, 'utf8')).toBe('hello');
+  });
+
   it('writes the file under the hub user\'s ~/.azito/attachments for a local server and answers its absolute path', async () => {
     const content = Buffer.from('hello attachment');
     const res = await upload(7, 'memo.txt', content);

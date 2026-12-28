@@ -7,7 +7,7 @@ import type { SessionRequests } from './requests/SessionRequests';
 import { RUNNER_FEATURE_TITLE, hasSchedules, scheduleNames, type RunnerWork } from '../../shared/sessionRunner/protocol';
 import { launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
-import { titleFromMessage } from './conversationTitle';
+import { titleFromMessage, titleSourceOf } from './conversationTitle';
 import { appliedSettings, type AppliedSettings } from './appliedSettings';
 import { SessionError, type CommandState, type Effort, type ForkSource, type PermissionMode, type Session, type SessionTurn, type TurnKind, type TurnState } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
@@ -362,7 +362,7 @@ export class SessionService {
     const runner = this.deps.runners.get(sessionId);
     if (!runner || !runner.features.includes(RUNNER_FEATURE_TITLE)) return;
     try {
-      runner.link.title(randomUUID(), message.text);
+      runner.link.title(randomUUID(), titleSourceOf(message.text));
     } catch {
       // The connection went away just then: the name stays as it is, and the message was delivered all the same.
     }
