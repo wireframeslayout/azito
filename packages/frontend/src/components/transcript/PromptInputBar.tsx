@@ -72,12 +72,13 @@ export default function PromptInputBar({ windowId, serverName, paneId, agentDete
     }
     if (outcome.kind === 'unknown') return t('promptBar.outcomeUnknown');
     if (!isErrorResponse(outcome.body)) return t('promptBar.sendError');
-    return outcome.body.code ? t(`promptBar.reject.${outcome.body.code}`, { defaultValue: outcome.body.error }) : outcome.body.error;
+    return outcome.body.code ? t(`promptBar.reject.${outcome.body.code}`, { defaultValue: outcome.body.error, numbers: outcome.body.numbers?.join(', ') }) : outcome.body.error;
   };
 
   return (
     <ChatComposer
       {...composer}
+      self={{ windowId }}
       send={send}
       upload={(file) => uploadWindowAttachment(windowId, file)}
       inputTarget={agentType ? { windowId } : undefined}

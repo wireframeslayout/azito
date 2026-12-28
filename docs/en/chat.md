@@ -68,12 +68,25 @@ After the UI token is changed, a running conversation keeps the old one until it
 Type `/`, `$` or `@` in the input to see suggestions from the harness. They are loaded once when a conversation opens, and again only with **Try again**.
 
 - `/` at the start of the text lists the harness's commands, skills and plugin commands. A skill is inserted as `$name `. `$` at the start of a word lists the same skills.
-- `@` at the start of a word lists agents. Typing on also searches the files of the working folder (from 1 character, up to 30). In the Chat view of a terminal window, these are the files of the working folder recorded for the window (the project folder of that server when none is recorded); a `cd` in the pane is not followed. Typing the next character, closing the suggestions or leaving the screen gives the previous search up. A checked folder is remembered for 5 seconds (a folder that was swapped or removed is still noticed at every search). In a window whose folder cannot be checked to be inside the project folder or one of its worktrees, no files are listed and `@` is a plain character.
+- `@` at the start of a word lists chats and windows (see “Naming other chats and windows” below) and agents. Typing on also searches the files of the working folder (from 1 character, up to 30). In the Chat view of a terminal window, these are the files of the working folder recorded for the window (the project folder of that server when none is recorded); a `cd` in the pane is not followed. Typing the next character, closing the suggestions or leaving the screen gives the previous search up. A checked folder is remembered for 5 seconds (a folder that was swapped or removed is still noticed at every search). In a window whose folder cannot be checked to be inside the project folder or one of its worktrees, no files are listed and `@` is a plain character.
 - Choose with ↑↓ and confirm with Enter or Tab; Esc closes the list. With no rows, Enter, Tab and ↑↓ do what they normally do (newline, prompt history and so on). Keys for an IME while composing are left alone. Choosing replaces only the word being typed with the text to send; the words around it stay.
 - A command with choices (`/model`, for example) opens a second stage. Choosing a choice sends only its text (`/model opus`, for example) at once; anything else you wrote stays in the input. Esc goes back one stage.
 - While loading, **Loading suggestions…** is shown. When the harness could not be read, **Could not get suggestions from the harness** and **Try again** are shown, together with any candidates from the definition file (`chat-commands.json`). For an `@` with nothing to offer, this notice is not shown either. When there is nothing to offer, no suggestions box is shown.
 - Definitions in `chat-commands.json` are laid over the harness's candidates. A definition you added yourself is offered even when the harness does not list it. An option's `output` is sent with `${value}` replaced by its value. An option whose text to send is longer than 4,000 characters is left out whole, not shortened.
 - Switching conversations closes the list. It is not shown while sending or while the conversation is read only.
+
+### Naming other chats and windows
+
+`@W-41` in a message names the chat or window of that number, whether you type it or choose it from the suggestions.
+
+- `@` offers up to 8 chats and windows, found by name, number (`W-41` or `41`) or project: the one the number names first, then those of the current project, then the most recently used. A row shows the kind, number, project, server and state (responding / idle / sleeping). The conversation you are writing in and archived chats are not offered.
+- With a number written out (`@W-4`), only the row of that number is highlighted to begin with; without one, no row is and Enter makes a new line as usual (↑↓ still choose).
+- Backspace right behind a number removes the whole of it (one letter at a time while an IME is converting); Ctrl+Z brings it back.
+- Who the message names is listed under the input; × takes that number out of the text.
+- `@W-41` inside code (`` ` `` or ``` blocks) or inside a word (`a@W-41`, `@W-41x`) names nothing.
+- On sending, the hub looks up each number and gives the agent the name, project, server and state as data after your message; the conversation does not show it. The name given is the chat's title or the name of the window (the screen may show the terminal's title instead; the number is the same). When a number names nothing, or there are more than 10, the message is not sent: the reason is shown and the text stays in the input.
+- A sent `@W-41` is drawn with the current name and opens it when pressed; one that is gone says **Not found**.
+- Reaching the other side is the agent's work (the `azt-message` skill): naming it sends nothing by itself.
 
 ## Questions and permissions
 

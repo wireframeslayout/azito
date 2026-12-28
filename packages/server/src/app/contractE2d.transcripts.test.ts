@@ -79,6 +79,7 @@ beforeAll(async () => {
       closeQuestion: () => {}, recordRecoveredQuestion: () => {},
     },
     isNotice: () => false,
+    composeReferences: (text: string) => ({ text }),
   } as unknown as TranscriptsRouteOptions);
 });
 afterAll(() => app.close());

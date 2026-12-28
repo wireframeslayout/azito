@@ -37,7 +37,7 @@ import type { ISessionTerminal } from './terminal/ISessionTerminal';
 import type { Session } from './Session';
 import { SessionEvents, type SessionWaiting } from './SessionEvents';
 import { SessionRunners } from './SessionRunners';
-import { SessionService } from './SessionService';
+import { SessionService, type SessionServiceDeps } from './SessionService';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { SqliteTurnRepository } from './SqliteTurnRepository';
 import { StartLocationPolicy } from './StartLocationPolicy';
@@ -93,6 +93,7 @@ export interface SessionsDeps {
   /** The CLI's session starts still being placed (`CliConversationHooks`); `settle` is false when one stays unplaced. */
   cliStarts: { settle(serverName: string): Promise<boolean> };
   taskBelongsTo(taskId: number, projectId: number): boolean;
+  composeReferences: SessionServiceDeps['composeReferences'];
   notify(sessionId: number): void;
   tools: ConversationTools;
   claudeEnv(server: ServerConfig): Record<string, string>;
@@ -215,7 +216,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     if (agentServerOf(agentHosts, id)) reconnections.add(id);
   };
   const service = new SessionService({
-    sessions, turns, requests, runners, delivery, host, locations, searchLocations, tools: deps.tools, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed,
+    sessions, turns, requests, runners, delivery, host, locations, searchLocations, tools: deps.tools, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, composeReferences: deps.composeReferences, changed,
     isUnreachable: (id) => reconnections.isUnreachable(id),
   });
   // What is being picked up now: waited for before the hub closes its database.

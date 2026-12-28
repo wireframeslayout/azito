@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { appendReferenceBlock } from '@azito/shared';
 import { ClaudeTranscriptSource } from './ClaudeTranscriptSource';
 
 function tmpDir(): string {
@@ -1568,5 +1569,35 @@ describe('ClaudeTranscriptSource', () => {
       expect(before).toBe(0);
       expect(collected).toEqual(lines.map((_, i) => `message ${i}`));
     });
+  });
+});
+
+describe('ClaudeTranscriptSource and the references of a message', () => {
+  const composed = appendReferenceBlock('tell @W-7', [{ number: 'W-7', kind: 'chat', name: 'x', project: 'p', server: 'local', state: 'idle' }]);
+  const record = (uuid: string, content: string) => ({ type: 'user', uuid, timestamp: '2026-01-01T00:00:00Z', cwd: '/w', message: { role: 'user', content } });
+
+  it('shows a sent message, its queued form and the preview without the block, also inside a paste', async () => {
+    const dir = tmpDir();
+    const sessionId = '11111111-1111-4111-8111-111111111111';
+    writeSession(dir, 'p', sessionId, [
+      record('u1', composed),
+      record('u2', `\n\n<pasted_content id="24b2">\n${composed}\n</pasted_content id="24b2">\n`),
+      { type: 'attachment', uuid: 'a1', isSidechain: false, timestamp: '2026-01-01T00:00:00Z', attachment: { type: 'queued_command', commandMode: 'prompt', source_uuid: 'u3', prompt: composed } },
+    ]);
+    const source = new ClaudeTranscriptSource(dir);
+    const read = await source.readSession(sessionId);
+    expect(read!.entries.map((entry) => entry.blocks)).toEqual([1, 2, 3].map(() => [{ kind: 'text', text: 'tell @W-7' }]));
+    expect((await source.listSessions())[0]!.preview).toBe('tell @W-7');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('keeps a command with references a command row, without the block', async () => {
+    const dir = tmpDir();
+    const sessionId = '22222222-2222-4222-8222-222222222222';
+    const args = appendReferenceBlock('@W-7', [{ number: 'W-7', kind: 'chat', name: 'x', project: 'p', server: 'local', state: 'idle' }]);
+    writeSession(dir, 'p', sessionId, [record('u1', `<command-name>/review</command-name>\n<command-message>review</command-message>\n<command-args>${args}</command-args>`)]);
+    const read = await new ClaudeTranscriptSource(dir).readSession(sessionId);
+    expect(read!.entries).toEqual([expect.objectContaining({ type: 'command', commandName: '/review @W-7', blocks: [] })]);
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });
