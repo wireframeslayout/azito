@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { TranscriptEntry } from '../transcripts/sources/TranscriptSource';
 import { ForkPoints, forkRecords, type ForkPointsDeps } from './forkPoint';
+import { HubStoppingError } from './stopGate';
 
 const entry = (uuid: string, type: TranscriptEntry['type']): TranscriptEntry => ({ uuid, type, timestamp: null, blocks: [] });
 /** Lines of the fork's file: `own…` are messages and commands this conversation sent. */
@@ -10,7 +11,7 @@ const sourceCommand = entry('c-source', 'command');
 const ownMessage = entry('own-m', 'user');
 const ownCommand = entry('own-c', 'command');
 
-type File = TranscriptEntry[] | 'gone' | 'unreadable';
+type File = TranscriptEntry[] | 'gone' | 'unreadable' | 'stopping';
 
 /**
  * A fork from `a1` whose file holds `entries`, of a conversation whose file is `source`; with `window`, only the last that
@@ -24,6 +25,7 @@ async function check(entries: TranscriptEntry[], options: { source?: File; windo
   const readSession = vi.fn(async (id: string) => {
     const file = files[id];
     if (file === 'unreadable') throw new Error('offline');
+    if (file === 'stopping') throw new HubStoppingError();
     if (file === 'gone') return null;
     const startOffset = Math.max(file.length - (options.window ?? file.length), 0);
     return { entries: file.slice(startOffset), nextOffset: 0, truncated: false, startOffset, hasOlder: startOffset > 0 };
@@ -96,6 +98,10 @@ describe('whether a fork went on from the reply asked for', () => {
     for (const source of ['gone', 'unreadable', [sourceReply]] satisfies File[]) {
       expect(await check([a1, entry('x', 'assistant'), ownMessage], { source })).toEqual(left);
     }
+  });
+
+  it('goes no further when the hub stops while the source is read', async () => {
+    await expect(check([a1, entry('x', 'assistant')], { source: 'stopping' })).rejects.toBeInstanceOf(HubStoppingError);
   });
 
   it('is not said yet while nothing new is there', async () => {
