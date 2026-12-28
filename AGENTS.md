@@ -509,7 +509,7 @@ packages/
   `TuiWorkerRuntime.sendPrompt` types one shell-harmless line that names the file (`AZITO prompt file. ...: <path>`; a path with any shell-special character is refused). Before that the
   screen is read (`runtime/workerScreen.ts`): a Claude/Codex dialog (trust, bypass, Codex update prompt) or a pane back at a shell stops the task with `worker_not_ready: <reason>` and nothing is typed.
   Codex is launched with `-c check_for_update_on_startup=false`, and its worktree is trusted in `$CODEX_HOME/config.toml` (`agents/codex/ensureCodexTrust.ts`, appended section only) when the worktree is made
-- Codex's shared background server (0.164.0+) is avoided with `--no-daemon`, added only where the codex that starts takes it (`codex --no-daemon --help` succeeds) (#944, `agents/codex/noDaemon.ts`): a POSIX line asks its own shell (`$(codex --no-daemon --help … && echo --no-daemon)`);
+- Codex's shared background server (0.164.0+) is avoided with `--no-daemon`, added only where the codex that starts takes it (`codex --no-daemon --help` succeeds) (#944, `agents/codex/noDaemon.ts`; the arguments are read by `codexArguments.ts`, shared with the message delivery's process check: no flag for a non-conversation subcommand, `--remote`, or a line that cannot be split): a POSIX line asks its own shell (`$(codex --no-daemon --help … && echo --no-daemon)`);
   a Windows host is asked through `transport.run` and the codex asked is started by its full path (`probeNoDaemon.ts`, so `programFor` takes `run`). Recorded / displayed lines (`renderRecordedLine`) carry neither.
 
 ### Worktree Service
