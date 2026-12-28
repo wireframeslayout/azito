@@ -249,6 +249,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     },
     resume: (id) => void reconcile(id),
     ifFree: (id, work) => delivery.ifFree(id, work),
+    isFree: (id) => delivery.isFree(id),
   });
   const servers = new ServerConversations({
     sessions, turns, requests, ifFree: (id, work) => delivery.ifFree(id, work), hostOf: (server) => agentHostOf(agentHosts, server),

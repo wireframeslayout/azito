@@ -9,11 +9,7 @@
     "portRequired": "Port is required",
     "tokenRequired": "Token is required"
   },
-  "sessionState": {
-    "loading": "Loading sessions…",
-    "error": "Could not load sessions",
-    "partial": "Some session lists are unavailable"
-  },
+  "sessionState": { "loading": "Loading sessions…", "error": "Could not load sessions", "partial": "Some session lists are unavailable" },
   "status": {
     "online": "Online",
     "offline": "Offline",

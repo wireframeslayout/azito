@@ -4,6 +4,9 @@ import serversRoutes from './routes';
 import type { ServersRouteOptions } from './routes';
 import type { IServerRepository, ServerConfig } from './Server';
 import { KeyedMutex } from '../../shared/keyedMutex';
+import { registerAuthHook } from '../../app/authHook';
+import { formatTaskToken } from '../../shared/auth/taskTokenFormat';
+import { OPERATOR_PRINCIPAL } from '../../shared/auth/Principal';
 
 function makeServer(overrides: Partial<ServerConfig> = {}): ServerConfig {
   return {
@@ -63,6 +66,7 @@ function makeOpts(initial: ServerConfig | null = makeServer()) {
 
 async function buildApp(opts: ServersRouteOptions) {
   const app = Fastify();
+  app.addHook('onRequest', async (request) => { request.principal = OPERATOR_PRINCIPAL; });
   await app.register(serversRoutes, opts);
   return app;
 }
@@ -117,5 +121,34 @@ describe('PUT /api/servers/:name/max-chats', () => {
     expect(res.statusCode).toBe(404);
     expect(res.json()).toEqual({ error: 'Server not found' });
     expect(opts.serverRepo.setMaxChats).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('refuses a task token even with AZITO_SCOPED_AUTH=%s, and changes nothing', async (scopedAuthEnabled) => {
+    const opts = makeOpts();
+    const app = Fastify();
+    registerAuthHook(app, {
+      verifyUiToken: () => false,
+      taskTokenRepo: { verify: () => true },
+      clients: { authenticate: () => null },
+      sessionKeys: { authenticate: () => null },
+      connections: {} as never,
+      isMediaToken: () => false,
+      isDevtoolsPath: () => false,
+      auditLogService: { record: () => {} } as never,
+      scopedAuthEnabled,
+    });
+    await app.register(serversRoutes, opts);
+    try {
+      const res = await app.inject({
+        method: 'PUT', url: '/api/servers/box/max-chats',
+        headers: { authorization: `Bearer ${formatTaskToken(7, 'b'.repeat(64))}` },
+        payload: { maxChats: 3 },
+      });
+      expect(res.statusCode).toBe(403);
+      expect(res.json()).toMatchObject({ error: 'operator_required' });
+      expect(opts.serverRepo.setMaxChats).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
   });
 });

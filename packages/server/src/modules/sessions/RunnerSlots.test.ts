@@ -122,4 +122,50 @@ describe('RunnerSlots', () => {
     await s.reserve(13);
     await expect(s.reserve(2)).rejects.toMatchObject({ code: 'too_many_conversations', details: { limit: 1, serverName: 'a' } });
   });
+
+  it('refuses an ended conversation resumed after the limit was lowered to what the others now fill', async () => {
+    let max: number | null = 3;
+    const running = new Set([1, 2, 3]);
+    const s = new RunnerSlots(() => max, {
+      machineOf, existing: async () => [], endIdle: async () => false, idleCandidates: () => 0,
+      isConnected: (id) => running.has(id), isRunning: async (id) => running.has(id),
+    });
+    for (const id of [1, 2, 3]) await s.reserve(id);
+    for (const id of [1, 2, 3]) s.settle(id);
+    // Conversation 1 ended by itself; 2 and 3 still run.
+    running.delete(1);
+    max = 2;
+    await expect(s.reserve(1)).rejects.toMatchObject({ code: 'too_many_conversations', details: { limit: 2, serverName: 'a' } });
+  });
+
+  it('counts places again when the limit goes from unlimited back to a number', async () => {
+    let max: number | null = null;
+    const running = new Set<number>();
+    const s = new RunnerSlots(() => max, {
+      machineOf, existing: async () => [], endIdle: async () => false, idleCandidates: () => 0,
+      isConnected: (id) => running.has(id), isRunning: async (id) => running.has(id),
+    });
+    for (const id of [1, 2, 3]) await s.reserve(id);
+    for (const id of [1, 2, 3]) s.settle(id);
+    // 1 ended; 2 and 3 still run.
+    running.add(2);
+    running.add(3);
+    max = 2;
+    await expect(s.reserve(1)).rejects.toMatchObject({ code: 'too_many_conversations', details: { limit: 2, serverName: 'a' } });
+    max = 3;
+    await expect(s.reserve(1)).resolves.toBeUndefined();
+  });
+
+  it('keeps the place of a conversation whose process cannot be checked', async () => {
+    const s = new RunnerSlots(() => 1, {
+      machineOf, existing: async () => [], endIdle: async () => false, idleCandidates: () => 0,
+      isConnected: () => false, isRunning: async (id) => { if (id === 1) throw new Error('process list failed'); return false; },
+    });
+    await s.reserve(1);
+    s.settle(1);
+    // Resuming 1 keeps its place (it may still run) and does not take a second one.
+    await expect(s.reserve(1)).resolves.toBeUndefined();
+    s.settle(1);
+    await expect(s.reserve(2)).rejects.toMatchObject({ code: 'too_many_conversations', details: { limit: 1, serverName: 'a' } });
+  });
 });

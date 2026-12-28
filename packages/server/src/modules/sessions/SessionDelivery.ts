@@ -48,6 +48,11 @@ export class SessionDelivery {
     return this.exclusive(sessionId, work);
   }
 
+  /** Whether nothing is at this conversation now: what `ifFree` would run on. */
+  isFree(sessionId: number): boolean {
+    return !this.deps.mutex.isLocked(`session:${sessionId}`);
+  }
+
   /** Runs `work` alone among what touches this conversation's runner. */
   exclusive<T>(sessionId: number, work: () => Promise<T>): Promise<T> {
     return this.deps.mutex.withLock(`session:${sessionId}`, async () => {

@@ -32,6 +32,9 @@ export class RunnerSlots {
 
   async reserve(sessionId: number): Promise<void> {
     await this.count(sessionId);
+    // A conversation that had a place earlier (it was counted, or ran before) may have ended by itself: a place is kept only
+    // while it still runs. Looked at before the limit, so a resumed conversation cannot pass as already holding one.
+    if (this.taken.has(sessionId)) await this.releaseIfGone(sessionId);
     if (this.isFull(sessionId)) await this.prune();
     const limit = this.limitOf(sessionId);
     if (limit !== null && this.isFull(sessionId) && this.checks.idleCandidates(sessionId) < this.needed(sessionId)) {
@@ -112,11 +115,13 @@ export class RunnerSlots {
   }
 
   private async prune(): Promise<void> {
-    for (const id of [...this.taken]) {
-      // A check that cannot be made keeps the place: it is not known to be free.
-      if (this.isHeld(id) || await this.checks.isRunning(id).catch(() => true)) continue;
-      // Looked at again: a start may have begun while the processes were listed.
-      if (!this.isHeld(id)) this.taken.delete(id);
-    }
+    for (const id of [...this.taken]) await this.releaseIfGone(id);
+  }
+
+  /** Gives up the place of a conversation whose process is certainly gone; a check that cannot be made keeps it. */
+  private async releaseIfGone(sessionId: number): Promise<void> {
+    if (this.isHeld(sessionId) || await this.checks.isRunning(sessionId).catch(() => true)) return;
+    // Looked at again: a start may have begun while the processes were listed.
+    if (!this.isHeld(sessionId)) this.taken.delete(sessionId);
   }
 }

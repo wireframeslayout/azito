@@ -37,6 +37,8 @@ export interface RunnerEvents {
   resume(sessionId: number): void;
   /** Runs `work` if nothing else is at this conversation's runner; false otherwise. */
   ifFree(sessionId: number, work: () => Promise<boolean>): Promise<boolean>;
+  /** Whether nothing else is at this conversation's runner now (what `ifFree` would run on). */
+  isFree(sessionId: number): boolean;
 }
 
 export interface SessionRunnersDeps {
@@ -103,7 +105,7 @@ export function assertChatHasIt(session: Session): void {
   if (session.owner !== 'chat') throw new SessionError(409, 'owned_by_terminal', 'This conversation is open in a CLI window: go back to the chat first');
 }
 
-const NO_EVENTS: RunnerEvents = { changed: () => {}, partial: () => {}, lost: () => {}, resume: () => {}, ifFree: async () => false };
+const NO_EVENTS: RunnerEvents = { changed: () => {}, partial: () => {}, lost: () => {}, resume: () => {}, ifFree: async () => false, isFree: () => false };
 
 const ref = (session: Session): RunnerDirRef => ({ sessionId: session.id, sessionGeneration: session.generation });
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -210,7 +212,7 @@ export class SessionRunners {
     const machine = this.deps.machineOf(wanted);
     let count = 0;
     for (const id of this.live.keys()) {
-      if (id !== wanted && this.deps.machineOf(id) === machine && this.isIdle(id)) count++;
+      if (id !== wanted && this.deps.machineOf(id) === machine && this.events.isFree(id) && this.isIdle(id)) count++;
     }
     return count;
   }
