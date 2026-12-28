@@ -8,7 +8,7 @@ import { launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
 import { titleFromMessage } from './conversationTitle';
 import { appliedSettings, type AppliedSettings } from './appliedSettings';
-import { SessionError, type CommandState, type Effort, type PermissionMode, type Session, type SessionTurn, type TurnKind, type TurnState } from './Session';
+import { SessionError, type CommandState, type Effort, type LastResult, type PermissionMode, type Session, type SessionTurn, type TurnKind, type TurnState } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertChatHasIt, assertNoProblem, type SessionRunners } from './SessionRunners';
 import type { IRunnerHost } from './host/IRunnerHost';
@@ -25,7 +25,7 @@ const TITLE_ASKS_UP_TO = 3;
 /** `unreachable`: a runner may be working on a server the hub cannot reach just now. */
 export type SessionActivity = 'idle' | 'running' | 'waiting' | 'background' | 'needs_resolution' | 'unreachable';
 
-export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'seenConversations' | 'windowState' | 'titleSource'> {
+export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'seenConversations' | 'windowState' | 'titleSource' | 'forStep' | 'lastResult'> {
   activity: SessionActivity;
   applied: AppliedSettings | null;
   /** The state of the latest message, for a list to show what went wrong. Null before the first one. */
@@ -51,6 +51,22 @@ export interface CreateSessionInput {
   model: string | null;
   effort: Effort | null;
   permissionMode: PermissionMode;
+  /** For a workflow step, under this name. */
+  step?: { title: string };
+}
+
+/** Where a conversation stands with one of its messages: what a workflow step waits on. */
+export interface SessionProgress {
+  number: number;
+  /** The message's turn; null before it is written down. */
+  turn: { state: TurnState; reason: string | null } | null;
+  /** In a turn: a message's or one of its own. */
+  working: boolean;
+  background: boolean;
+  scheduled: boolean;
+  lastResult: LastResult | null;
+  /** The first question or permission request that waits for the user. */
+  requestId: number | null;
 }
 
 export interface SendResult {
@@ -78,6 +94,9 @@ export interface SessionServiceDeps {
   changed(sessionId: number): void;
 }
 
+/** A runner that knows of schedules (#939) lists them; one that does not has none the hub can know of. */
+const isScheduled = (work: RunnerWork): boolean => ((work as RunnerWork & { schedules?: unknown[] }).schedules?.length ?? 0) > 0;
+
 const continuation = (text: string): string => (
   'The work on my previous message was cut off. Check the conversation and the working tree for what was already done, '
   + `do not repeat it, and carry on. My previous message was:\n\n${text}`
@@ -87,7 +106,40 @@ export class SessionService {
   constructor(private readonly deps: SessionServiceDeps) {}
 
   list(filter: { projectId?: number; archived: boolean }): SessionView[] {
-    return this.deps.sessions.list(filter).map((session) => this.view(session));
+    return this.deps.sessions.list(filter).filter((session) => !session.forStep).map((session) => this.view(session));
+  }
+
+  progress(id: number, commandId: string): SessionProgress {
+    const session = this.require(id);
+    const work = this.deps.runners.work(id);
+    const turn = this.deps.turns.turnOfCommand(commandId);
+    return {
+      number: session.number,
+      turn: turn && { state: turn.state, reason: turn.reason },
+      working: work.selfTurn !== null || this.deps.turns.unfinished(id).length > 0,
+      background: work.background.length > 0,
+      scheduled: isScheduled(work),
+      lastResult: session.lastResult,
+      requestId: this.deps.requests.list(id).find((request) => request.state === 'open')?.id ?? null,
+    };
+  }
+
+  /** Whether a message can still go to this conversation, now or after its current work. */
+  usable(id: number): boolean {
+    const session = this.deps.sessions.find(id);
+    return session !== null && !session.archivedAt && session.owner === 'chat' && !session.problem && !this.deps.turns.unresolved(id);
+  }
+
+  /**
+   * Stops all a conversation is doing: the turn it is in and its background work, and its process when something is
+   * scheduled in it. One the chat no longer has (archived, or open in a terminal) is left alone.
+   */
+  async halt(id: number): Promise<void> {
+    const session = this.deps.sessions.find(id);
+    if (!session || session.archivedAt || session.owner !== 'chat') return;
+    await this.interrupt(id);
+    for (const task of this.deps.runners.work(id).background) await this.stopBackground(id, task.id);
+    if (isScheduled(this.deps.runners.work(id))) await this.deps.delivery.exclusive(id, () => this.deps.runners.retire(id));
   }
 
   detail(id: number): SessionDetail {
@@ -402,7 +454,7 @@ export class SessionService {
       : this.deps.requests.isWaitingForUser(session.id) ? 'waiting'
       : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
         : background.length > 0 ? 'background' : 'idle';
-    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, titleSource: _titleSource, ...shown } = session;
+    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, titleSource: _titleSource, forStep: _forStep, lastResult: _lastResult, ...shown } = session;
         const runner = this.deps.runners.get(session.id);
     const applied = runner ? appliedSettings(runner.launchSignature) : null;
     const latest = this.deps.turns.latest(session.id);

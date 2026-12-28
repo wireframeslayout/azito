@@ -1,7 +1,7 @@
 import { conversationKey } from './startMode';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { takeWindowNumber } from '../../shared/db/windowNumber';
-import type { Effort, PermissionMode, Session, SessionOwner, TitleSource, WindowState } from './Session';
+import type { Effort, LastResult, PermissionMode, Session, SessionOwner, TitleSource, WindowState } from './Session';
 
 export interface NewSession {
   taskId: number | null;
@@ -13,6 +13,8 @@ export interface NewSession {
   model: string | null;
   effort: Effort | null;
   permissionMode: PermissionMode;
+  /** For a workflow step, under this name. */
+  step?: { title: string };
 }
 
 export interface SessionSettings {
@@ -52,12 +54,14 @@ interface SessionRow {
   created_at: string;
   updated_at: string;
   archived_at: string | null;
+  for_step: number;
+  last_result: string | null;
 }
 
 function toSession(row: SessionRow): Session {
   if (row.number == null) throw new Error(`Session ${row.id} has no number`);
   return {
-    id: row.id, number: row.number, taskId: row.task_id, projectId: row.project_id, serverName: row.server_name, harness: row.harness,
+    id: row.id, number: row.number, forStep: row.for_step === 1, lastResult: row.last_result ? (JSON.parse(row.last_result) as LastResult) : null, taskId: row.task_id, projectId: row.project_id, serverName: row.server_name, harness: row.harness,
     harnessSessionId: row.harness_session_id, cwd: row.cwd, configDir: row.config_dir, model: row.model, effort: row.effort,
     permissionMode: row.permission_mode, owner: row.owner, generation: row.generation, runnerInstance: row.runner_instance,
     windowId: row.window_id, cliSessionId: row.cli_session_id, cliConfigDir: row.cli_config_dir, cliWindow: row.cli_window, cliOpened: row.cli_opened === 1, windowState: row.switching as WindowState, seenConversations: row.seen_conversations ? (JSON.parse(row.seen_conversations) as string[]) : [],
@@ -72,12 +76,13 @@ export class SqliteSessionRepository {
     return this.db.transaction(() => {
       const number = takeWindowNumber(this.db);
       const result = this.db.prepare(`
-        INSERT INTO sessions (number, task_id, project_id, server_name, harness, harness_session_id, cwd, config_dir, model, effort, permission_mode)
-        VALUES (@number, @taskId, @projectId, @serverName, 'claude', @harnessSessionId, @cwd, @configDir, @model, @effort, @permissionMode)
+        INSERT INTO sessions (number, task_id, project_id, server_name, harness, harness_session_id, cwd, config_dir, model, effort, permission_mode, for_step, title)
+        VALUES (@number, @taskId, @projectId, @serverName, 'claude', @harnessSessionId, @cwd, @configDir, @model, @effort, @permissionMode, @forStep, @title)
       `).run({
         number, taskId: data.taskId, projectId: data.projectId, serverName: data.serverName,
         harnessSessionId: data.harnessSessionId, cwd: data.cwd, configDir: data.configDir,
         model: data.model, effort: data.effort, permissionMode: data.permissionMode,
+        forStep: data.step ? 1 : 0, title: data.step?.title ?? null,
       });
       return this.find(Number(result.lastInsertRowid))!;
     })();
@@ -225,6 +230,10 @@ export class SqliteSessionRepository {
     const key = conversationKey(harnessSessionId, configDir);
     if (session.seenConversations.includes(key)) return;
     this.db.prepare('UPDATE sessions SET seen_conversations = ? WHERE id = ?').run(JSON.stringify([...session.seenConversations, key]), id);
+  }
+
+  setLastResult(id: number, result: LastResult): void {
+    this.db.prepare('UPDATE sessions SET last_result = ? WHERE id = ?').run(JSON.stringify(result), id);
   }
 
   setProblem(id: number, problem: NonNullable<Session['problem']>): void {

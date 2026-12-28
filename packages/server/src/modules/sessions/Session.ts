@@ -5,6 +5,13 @@ export type SessionOwner = 'chat' | 'cli' | 'none';
 
 export type WindowState = 'cli_opening' | 'cli_window_gone' | null;
 
+/** What the latest turn of `claude` came to, its own turns included. `reply`: the start of what it answered. */
+export interface LastResult {
+  end: 'completed' | 'interrupted' | 'failed' | 'broken';
+  reason: string | null;
+  reply: string;
+}
+
 /** Where `title` came from: the first line of the first message, a title Claude made, or the user. Null is as `user`. */
 export type TitleSource = 'first_message' | 'generated' | 'user';
 
@@ -12,6 +19,9 @@ export interface Session {
   id: number;
   /** The W-number shared with windows; never changed or reused. */
   number: number;
+  /** Made for a workflow step: not in the lists of conversations, and opened by its number only. */
+  forStep: boolean;
+  lastResult: LastResult | null;
   taskId: number | null;
   projectId: number;
   serverName: string;
@@ -70,13 +80,13 @@ export type TurnNotice =
   /** The agent was started for this message without the hub's tools (the wiki). */
   | { kind: 'tools_unavailable'; reason: 'hub_address_local' | 'hub_unreachable' | 'agent_outdated' | 'failed' };
 
-export type TurnKind = 'typed' | 'notice';
+export type TurnKind = 'typed' | 'notice' | 'step';
 
 export interface SessionTurn {
   id: number;
   sessionId: number;
   commandId: string;
-  /** `typed`: a message a person sent. `notice`: a notice delivered from another conversation. */
+  /** `typed`: a message a person sent. `notice`: a notice delivered from another conversation. `step`: what a workflow step asks. */
   kind: TurnKind;
   state: TurnState;
   reason: string | null;

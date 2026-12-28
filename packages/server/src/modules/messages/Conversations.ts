@@ -178,7 +178,7 @@ export class Conversations {
     const sessions = this.db.prepare(`
       SELECT s.id, s.number, s.title, COALESCE(p.name, '') AS project
       FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
-      WHERE s.messaging_enabled = 1 AND s.archived_at IS NULL ${excludeSession !== null ? 'AND s.id != ?' : ''}
+      WHERE s.messaging_enabled = 1 AND s.archived_at IS NULL AND s.for_step = 0 ${excludeSession !== null ? 'AND s.id != ?' : ''}
       ORDER BY s.number
     `).all(...(excludeSession !== null ? [excludeSession] : [])) as EnabledSessionRow[];
     const windows = this.db.prepare(`

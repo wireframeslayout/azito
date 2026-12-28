@@ -109,12 +109,13 @@ export class Conversation {
   /** `instance`: which start of the runner saw it, written with the end. */
   onExit(exit: ClaudeExit & { instance?: number }): void {
     const cut = this.background.map((task) => task.description);
+    const inOwnTurn = this.selfTurn !== null;
     this.openCommands.clear();
     this.openRequests.clear();
     this.started.clear();
     this.selfTurn = null;
     this.background = [];
-    this.emit('runner', { type: 'claude_exit', ...exit, ...(cut.length > 0 ? { background: cut } : {}) });
+    this.emit('runner', { type: 'claude_exit', ...exit, ...(cut.length > 0 ? { background: cut } : {}), ...(inOwnTurn ? { selfTurn: true } : {}) });
     this.listener?.work(this.work);
   }
 

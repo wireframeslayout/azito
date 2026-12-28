@@ -14,6 +14,8 @@ export function buildClaudeArgs(session: Session, resume: boolean, allowedTools:
     ...(session.model ? ['--model', session.model] : []),
     ...(session.effort ? ['--effort', session.effort] : []),
     ...(allowedTools.length > 0 ? ['--allowedTools', allowedTools.join(',')] : []),
+    // A step asks its questions with `step_report`: no one watches its conversation to answer this tool.
+    ...(session.forStep ? ['--disallowed-tools', 'AskUserQuestion'] : []),
   ];
 }
 

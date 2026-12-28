@@ -29357,7 +29357,8 @@
                             "type": "string",
                             "enum": [
                               "typed",
-                              "notice"
+                              "notice",
+                              "step"
                             ]
                           },
                           "state": {
@@ -63823,7 +63824,8 @@
                           "type": "string",
                           "enum": [
                             "typed",
-                            "notice"
+                            "notice",
+                            "step"
                           ]
                         },
                         "state": {
@@ -64621,7 +64623,8 @@
                               "type": "string",
                               "enum": [
                                 "typed",
-                                "notice"
+                                "notice",
+                                "step"
                               ]
                             },
                             "state": {

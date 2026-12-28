@@ -163,7 +163,8 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const events = new SessionEvents(deps.notify);
   const changed = (id: number): void => {
     const session = sessions.find(id);
-    if (session) {
+    // A step's requests are told to the run that waits for them, not pushed.
+    if (session && !session.forStep) {
       const { number, projectId, serverName, title } = session;
       for (const { kind } of requests.takeUnannounced(id)) deps.waiting({ sessionId: id, number, projectId, serverName, title, kind });
     }

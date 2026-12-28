@@ -115,10 +115,12 @@ function clearConversation(uuid) {
   finish({ subtype: 'success', is_error: false, result: '' }, 'completed');
 }
 
-function begin(uuid, text) {
+function begin(uuid, message) {
   current = { uuids: [uuid] };
   lifecycle(uuid, 'started');
   init();
+  // The words that say what to do are the message's own, not those of how a workflow step is to be reported.
+  const text = message.split('\n## How to report this step')[0];
   const hold = /hold:(\S+)/.exec(text);
   const bg = /bg:(\S+)/.exec(text);
   if (text === '/clear') return clearConversation(uuid);

@@ -61,7 +61,7 @@ const turnSchema = z.object({
   /** The ID the sender gave the message. */
   commandId: z.string(),
   /** `typed`: a message a person sent. `notice`: a notice delivered from another conversation. */
-  kind: z.enum(['typed', 'notice']),
+  kind: z.enum(['typed', 'notice', 'step']),
   state: z.enum(['accepted', 'running', 'completed', 'interrupted', 'broken', 'failed']),
   reason: z.string().nullable(),
   resolution: z.enum(['continued', 'ended']).nullable(),

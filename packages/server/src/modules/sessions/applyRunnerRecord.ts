@@ -2,7 +2,7 @@ import { readClaudeEvent, requestIdOf, titleFromControlResponse, type ClaudeEven
 import type { OutputRecord } from '../../shared/sessionRunner/protocol';
 import { titleFromMessage } from './conversationTitle';
 import type { SessionRequests } from './requests/SessionRequests';
-import type { Session } from './Session';
+import type { LastResult, Session } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
 
@@ -84,12 +84,22 @@ function applyTitle(sessions: SqliteSessionRepository, sessionId: number, data: 
   return title !== null && sessions.nameByTitle(sessionId, title);
 }
 
+const REPLY_KEPT = 500;
+
+function resultOf(data: Record<string, unknown>): LastResult {
+  const { end, reason } = readClaudeEvent(data);
+  const reply = typeof data.result === 'string' ? [...data.result].slice(0, REPLY_KEPT).join('') : '';
+  return { end: end!, reason: reason ?? null, reply };
+}
+
 /** What the runner itself saw: claude ending, and what became of a request. */
-function applyRunnerData({ turns, requests }: RecordStores, sessionId: number, data: Record<string, unknown>): boolean {
+function applyRunnerData({ sessions, turns, requests }: RecordStores, sessionId: number, data: Record<string, unknown>): boolean {
   if (data.type === 'request_answered') return requests.delivered(sessionId, String(data.request_id));
   if (data.type === 'request_gone') return requests.expire(sessionId, String(data.request_id), String(data.reason));
   if (data.type !== 'claude_exit') return false;
   const expired = requests.expireAll(sessionId, 'claude_exited');
+  // A turn of its own or background work it took with it has no result of its own.
+  if (data.selfTurn === true || data.background !== undefined) sessions.setLastResult(sessionId, { end: 'broken', reason: 'claude_exited', reply: '' });
   return claudeGone(turns, sessionId, data) || expired;
 }
 
@@ -105,7 +115,10 @@ function applyData(stores: RecordStores, sessionId: number, record: OutputRecord
     const { generation, runnerInstance } = sessions.find(sessionId)!;
     return requests.receive({ sessionId, generation, runnerInstance, turnId: currentTurnId(turns, sessionId) }, data);
   }
-  if (data.type === 'result' && !startedAnew(turns, sessionId)) sessions.markSeen(sessionId);
+  if (data.type === 'result') {
+    sessions.setLastResult(sessionId, resultOf(data));
+    if (!startedAnew(turns, sessionId)) sessions.markSeen(sessionId);
+  }
   return followConversation(stores, sessionId, data) || applyEvent(turns, readClaudeEvent(data));
 }
 
