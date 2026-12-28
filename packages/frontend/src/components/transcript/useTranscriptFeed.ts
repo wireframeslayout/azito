@@ -61,7 +61,7 @@ export interface TranscriptFeed {
 }
 
 /** A conversation's entries: the end of it first, then what follows (every 2 s while visible) and, on demand, what came before. */
-export function useTranscriptFeed(source: TranscriptSource, view: RefObject<TranscriptViewHandle | null>, onReset: () => void): TranscriptFeed {
+export function useTranscriptFeed(source: TranscriptSource, view: RefObject<TranscriptViewHandle | null>, onReset: () => void, paused = false): TranscriptFeed {
   const [entries, setEntries] = useState<TranscriptEntry[]>([]);
   const [prepended, setPrepended] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -81,6 +81,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
   // 場合のみ state/ref を更新する。不一致（＝別セッションへ切り替え済み、またはアンマウント済み）
   // なら黙って破棄し、旧セッションのエントリが新セッションの表示に混入するのを防ぐ。
   const generationRef = useRef(0);
+  const wasPausedRef = useRef(false);
 
   // 上方向ページング（Issue #69 Phase C）: startOffsetRef/hasOlderRef が判定の正（UI表示は
   // loadingOlder state のみに依存し、hasOlder 自体は再レンダー不要なため ref だけで持つ）。
@@ -187,6 +188,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
 
   // ライブ追従: 2秒間隔でoffset以降を取得し追記する。タブが非表示の間は取得しない。
   useEffect(() => {
+    if (paused) { wasPausedRef.current = true; return; }
     if (loading || notFound || error) return;
 
     let inFlight = false;
@@ -202,7 +204,8 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
       const myGeneration = conversation;
       try {
         const { status, body } = await source.read<ReadSessionResult | TranscriptErrorResponse>(`offset=${nextOffsetRef.current}`);
-        if (generationRef.current !== myGeneration) return false;
+        // Stopped meanwhile: what comes next asks from the same place again, so this answer is not taken.
+        if (stopped || generationRef.current !== myGeneration) return false;
         if (status === 409 && source.onConflict) { source.onConflict(); return false; }
         if (status === 404) {
           setNotFound(true);
@@ -238,6 +241,11 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
       inFlight = false;
     };
 
+    // What came while nothing was read is read at once.
+    if (wasPausedRef.current) {
+      wasPausedRef.current = false;
+      void tick();
+    }
     const intervalId = setInterval(tick, POLL_INTERVAL_MS);
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') tick();
@@ -250,7 +258,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
       readNowRef.current = async () => false;
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [source, view, loading, notFound, error]);
+  }, [source, view, loading, notFound, error, paused]);
 
   const retry = useCallback(() => setRetryTick((n) => n + 1), []);
   const readNow = useCallback(() => readNowRef.current(), []);
