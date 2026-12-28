@@ -4,6 +4,9 @@ export type SessionOwner = 'chat' | 'cli' | 'none';
 
 export type WindowState = 'cli_opening' | 'cli_window_gone' | null;
 
+/** Where `title` came from: the first line of the first message, a title Claude made, or the user. Null is as `user`. */
+export type TitleSource = 'first_message' | 'generated' | 'user';
+
 export interface Session {
   id: number;
   /** The W-number shared with windows; never changed or reused. */
@@ -40,6 +43,7 @@ export interface Session {
   /** A CLI was in that window: what it did is not known unless it said so. */
   cliOpened: boolean;
   title: string | null;
+  titleSource: TitleSource | null;
   /** Why the conversation was stopped for good; null normally. */
   problem: 'conversation_conflict' | null;
   /** Whether its Claude Code accepts notices from other conversations. */

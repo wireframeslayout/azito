@@ -10,6 +10,8 @@
 //                starts (no message ID), which works until <file>.done exists
 //   /clear       start a new conversation under another ID
 //   orphan       exit while a child of its own still holds its output pipes
+//   title-return:<text> / title-long / title-newline / title-error / title-silent / title-wait:<file>
+//                how generate_session_title is answered (by default `{ title: null }`)
 // A message that arrives while it works joins that work: one result for both, the later one completed first.
 // Every message it is handed is appended to $FAKE_CLAUDE_LOG (the proof of "given once"); the conversation is a file
 // under $FAKE_CLAUDE_STORE, so --session-id / --resume behave like the real ones.
@@ -167,6 +169,31 @@ function answered(response) {
   succeed(`answered: ${response.behavior}`);
 }
 
+function titleRequest(m) {
+  const description = typeof m.request.description === 'string' ? m.request.description : '';
+  log({ titleRequest: m.request_id, description, persist: m.request.persist });
+  if (/\btitle-silent\b/.test(description)) return;
+  const answer = () => {
+    if (/\btitle-error\b/.test(description)) {
+      out({ type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'no title' } });
+      return;
+    }
+    const returned = /title-return:(\S+)/.exec(description);
+    const title = returned ? returned[1]
+      : /\btitle-long\b/.test(description) ? 'あ'.repeat(80)
+        : /\btitle-newline\b/.test(description) ? '一行目\n二行目'
+          : null;
+    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { title } } });
+  };
+  const wait = /title-wait:(\S+)/.exec(description);
+  if (!wait) return answer();
+  const timer = setInterval(() => {
+    if (!fs.existsSync(wait[1])) return;
+    clearInterval(timer);
+    answer();
+  }, 20);
+}
+
 function receive(line) {
   const m = JSON.parse(line);
   if (m.type === 'user') {
@@ -178,6 +205,8 @@ function receive(line) {
     if (!current) return begin(m.uuid, text);
     lifecycle(m.uuid, 'started');
     current.uuids.push(m.uuid);
+  } else if (m.type === 'control_request' && m.request.subtype === 'generate_session_title') {
+    titleRequest(m);
   } else if (m.type === 'control_request' && m.request.subtype === 'interrupt') {
     log({ interrupt: m.request_id });
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id } });

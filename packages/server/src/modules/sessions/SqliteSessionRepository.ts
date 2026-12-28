@@ -1,7 +1,7 @@
 import { conversationKey } from './startMode';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { takeWindowNumber } from '../../shared/db/windowNumber';
-import type { Effort, PermissionMode, Session, SessionOwner, WindowState } from './Session';
+import type { Effort, PermissionMode, Session, SessionOwner, TitleSource, WindowState } from './Session';
 
 export interface NewSession {
   taskId: number | null;
@@ -46,6 +46,7 @@ interface SessionRow {
   switching: string | null;
   seen_conversations: string | null;
   title: string | null;
+  title_source: TitleSource | null;
   problem: Session['problem'];
   messaging_enabled: number;
   created_at: string;
@@ -60,7 +61,7 @@ function toSession(row: SessionRow): Session {
     harnessSessionId: row.harness_session_id, cwd: row.cwd, configDir: row.config_dir, model: row.model, effort: row.effort,
     permissionMode: row.permission_mode, owner: row.owner, generation: row.generation, runnerInstance: row.runner_instance,
     windowId: row.window_id, cliSessionId: row.cli_session_id, cliConfigDir: row.cli_config_dir, cliWindow: row.cli_window, cliOpened: row.cli_opened === 1, windowState: row.switching as WindowState, seenConversations: row.seen_conversations ? (JSON.parse(row.seen_conversations) as string[]) : [],
-    title: row.title, problem: row.problem, messagingEnabled: row.messaging_enabled === 1, createdAt: row.created_at, updatedAt: row.updated_at, archivedAt: row.archived_at,
+    title: row.title, titleSource: row.title_source, problem: row.problem, messagingEnabled: row.messaging_enabled === 1, createdAt: row.created_at, updatedAt: row.updated_at, archivedAt: row.archived_at,
   };
 }
 
@@ -97,8 +98,16 @@ export class SqliteSessionRepository {
   }
 
   update(id: number, settings: SessionSettings): void {
+    // Only a name the user changed is theirs; a settings save that sends back the same name leaves the source alone.
     this.db.prepare(`
-      UPDATE sessions SET title = @title, model = @model, effort = @effort, permission_mode = @permissionMode, updated_at = datetime('now')
+      UPDATE sessions SET
+        title = @title,
+        title_source = CASE
+          WHEN @title IS title THEN title_source
+          WHEN @title IS NULL OR @title = '' THEN NULL
+          ELSE 'user'
+        END,
+        model = @model, effort = @effort, permission_mode = @permissionMode, updated_at = datetime('now')
       WHERE id = @id
     `).run({ id, ...settings });
   }
@@ -159,7 +168,12 @@ export class SqliteSessionRepository {
 
   /** Names a conversation that has no name; one a person gave stays. */
   nameIfUnnamed(id: number, title: string): void {
-    this.db.prepare('UPDATE sessions SET title = ? WHERE id = ? AND title IS NULL').run(title, id);
+    this.db.prepare("UPDATE sessions SET title = ?, title_source = 'first_message' WHERE id = ? AND title IS NULL").run(title, id);
+  }
+
+  /** Replaces only a name AZITO made from the first message: never one the user gave, however late the title comes. */
+  nameByTitle(id: number, title: string): boolean {
+    return this.db.prepare("UPDATE sessions SET title = ?, title_source = 'generated' WHERE id = ? AND title_source = 'first_message'").run(title, id).changes > 0;
   }
 
   touch(id: number): void {

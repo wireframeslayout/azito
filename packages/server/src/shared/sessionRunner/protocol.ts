@@ -5,6 +5,9 @@ import type { BootClock } from '../os/bootClock';
 
 export const RUNNER_PROTOCOL = 1;
 
+/** What a runner says it can be asked to do besides commands (`welcome.features`). */
+export const RUNNER_FEATURE_TITLE = 'title';
+
 /** Set in the environment of every `claude` a runner starts: the harness hooks send nothing when it is there. */
 export const HEADLESS_SESSION_ENV = 'AZITO_HEADLESS_SESSION';
 
@@ -85,13 +88,15 @@ export type HubMessage =
   | { type: 'command'; command: RunnerCommand }
   | { type: 'respond'; requestId: string; response: Record<string, unknown> }
   | { type: 'ack'; seq: number }
+  /** Best effort: asks for a title of the conversation from the start of `text`. Never kept or sent again. */
+  | { type: 'title'; requestId: string; text: string }
   /** `ifIdle`: ignored while a turn, a request or a background task is open. */
   | { type: 'shutdown'; ifIdle?: boolean };
 
 export type RunnerMessage =
   | { type: 'challenge'; nonce: string; mac: string }
   | { type: 'refused'; reason: string }
-  | { type: 'welcome'; busy: boolean; lastSeq: number; launchSignature: string; openRequests: Record<string, unknown>[]; work: RunnerWork }
+  | { type: 'welcome'; busy: boolean; lastSeq: number; launchSignature: string; openRequests: Record<string, unknown>[]; work: RunnerWork; features?: string[] }
   | { type: 'work'; work: RunnerWork }
   | { type: 'record'; record: OutputRecord }
   | { type: 'partial'; data: Record<string, unknown> }

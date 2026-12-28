@@ -11,7 +11,9 @@ import type { ChatSession } from './sessionTypes';
 /** The name and how the agent runs. The latter takes effect the next time the agent's process starts. */
 export default function SessionSettingsDialog({ session, onClose, onSaved }: { session: ChatSession; onClose: () => void; onSaved: () => void }) {
   const { t } = useTranslation(['chat', 'common']);
-  const [title, setTitle] = useState(session.title ?? '');
+  // Compared with what the dialog was opened with: a title may be made for the chat while it is open.
+  const [openedTitle] = useState(session.title ?? '');
+  const [title, setTitle] = useState(openedTitle);
   const [settings, setSettings] = useState<AgentSettings>({ model: session.model ?? '', effort: session.effort ?? '', permissionMode: session.permissionMode });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -25,7 +27,7 @@ export default function SessionSettingsDialog({ session, onClose, onSaved }: { s
     try {
       const { status, body } = await callApiWithStatus('PATCH /api/sessions/:id', {
         params: { id: String(session.id) },
-        body: { title: title.trim() || null, model: settings.model || null, effort: settings.effort || null, permissionMode: settings.permissionMode },
+        body: { ...(title !== openedTitle && { title: title.trim() || null }), model: settings.model || null, effort: settings.effort || null, permissionMode: settings.permissionMode },
       });
       if (status === 200) { onSaved(); return; }
       setError(sessionErrorText(t, refusalOf(body) ?? { error: `HTTP ${status}` }));

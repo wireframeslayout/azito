@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { backgroundTasksOf, controlErrorLine, controlResponseLine, denyResponse, isToolRequest, readClaudeEvent, requestIdOf, type ClaudeEvent } from '../shared/sessionRunner/records';
+import { backgroundTasksOf, controlErrorLine, controlResponseLine, denyResponse, isTitleAnswer, isToolRequest, readClaudeEvent, requestIdOf, type ClaudeEvent } from '../shared/sessionRunner/records';
 import type { OutputRecord, ReceiptOutcome, RunnerCommand, RunnerWork } from '../shared/sessionRunner/protocol';
 import type { CommandLedger } from './CommandLedger';
 import type { OutputLog } from './OutputLog';
@@ -77,7 +77,8 @@ export class Conversation {
   }
 
   onLine(data: Record<string, unknown>): void {
-    this.lastActivity = performance.now();
+    // The answer to a title request is no work: it must not keep an idle runner alive.
+    if (!isTitleAnswer(data)) this.lastActivity = performance.now();
     // Text in progress is only for a hub that is watching: the transcript holds the whole message.
     if (data.type === 'stream_event') {
       this.listener?.partial(data);
@@ -92,6 +93,12 @@ export class Conversation {
     this.emit('claude', data);
     if (JSON.stringify(this.work) !== before) this.listener?.work(this.work);
     if (requestId && this.draining) void this.refuse(requestId);
+  }
+
+  /** Asks `claude` to name the conversation from `text`. Best effort: it is not work, and writing is not waited for. */
+  title(requestId: string, text: string): void {
+    if (!this.claude?.takesInput) return;
+    void this.claude.write(titleRequestLine(requestId, text)).catch(() => undefined);
   }
 
   /** Records something the runner saw, for the hub. */
@@ -207,6 +214,16 @@ export class Conversation {
     const record = this.output.append(source, data);
     if (record) this.listener?.record(record);
   }
+}
+
+const TITLE_DESCRIPTION_LIMIT = 2000;
+
+function titleRequestLine(requestId: string, text: string): Record<string, unknown> {
+  return {
+    type: 'control_request',
+    request_id: `title:${requestId}`,
+    request: { subtype: 'generate_session_title', description: [...text].slice(0, TITLE_DESCRIPTION_LIMIT).join(''), persist: false },
+  };
 }
 
 function claudeLine(command: RunnerCommand): Record<string, unknown> {
