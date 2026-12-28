@@ -3,9 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { uploadFile } from '../../api/client';
 import { callApiWithStatus, contractPath } from '../../api/contractClient';
 import { useServerPath } from '../../hooks/useServerPath';
+import { toHostFilePaths } from '../../lib/chatFileSearch';
 import * as outbox from '../../lib/chatOutbox';
 import type { Posted } from '../../lib/chatOutbox';
-import { joinRelative } from '../../lib/serverPath';
 import { WindowAttachmentError } from '../../lib/windowAttachment';
 import { changeDraft } from '../transcript/transcriptDrafts';
 import { refusalOf, sessionErrorText } from './sessionErrors';
@@ -91,8 +91,7 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
     const { status, body } = await callApiWithStatus('GET /api/sessions/:id/files', { params, query: { q: query } });
     if (status !== 200) throw new Error(`HTTP ${status}`);
     const { files } = body as { files: string[] };
-    // The search answers paths from the folder with `/`; the agent is given the host's own form.
-    return !pathApi || pathApi.sep === '/' ? files : files.map((path) => joinRelative(pathApi, '.', path));
+    return toHostFilePaths(pathApi, files);
   };
 
   return { submit, upload, searchFiles, refusal };

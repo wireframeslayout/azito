@@ -13,6 +13,7 @@ import type { WindowViewMode } from '../../lib/windowViewMode';
 
 interface WindowChatPanelProps {
   windowId: number;
+  serverName: string;
   onOpenTerminal: () => void;
   /** SP 端末⇄チャットのミニトグル（PromptInputBar 左端、Issue #69 S8）へ渡す現在値。
    * SP・TaskPanel 配下からのみ渡される（TerminalContainer 参照）。省略時はトグル自体を出さない
@@ -55,7 +56,7 @@ const POST_SEND_POLL_MAX_ATTEMPTS = 10;
 const askWindow = (windowId: number) => callApiWithStatus('GET /api/transcripts/resolve-window', { query: { windowId: String(windowId) } })
   .then(({ status, body }) => ({ status, body: body as ResolveWindowResult | TranscriptErrorResponse }));
 
-export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, onOpenTerminal }: WindowChatPanelProps) {
+export default function WindowChatPanel({ windowId, serverName, viewMode, onChangeViewMode, onOpenTerminal }: WindowChatPanelProps) {
   const { t } = useTranslation('transcript');
   const [state, setState] = useState<ResolveState>({ kind: 'loading' });
   const [retryTick, setRetryTick] = useState(0);
@@ -209,6 +210,7 @@ export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, 
         composer={(
           <PromptInputBar
             windowId={windowId}
+            serverName={serverName}
             paneId={state.paneId}
             draftKey={`window-${windowId}`}
             agentDetected={state.agentDetected}
@@ -230,6 +232,7 @@ export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, 
       key={`${windowId}:${state.sessionId}`}
       onParentChanged={resolve}
       windowId={windowId}
+      serverName={serverName}
       sessionId={state.sessionId}
       agentType={state.agentType}
       paneId={state.paneId}
