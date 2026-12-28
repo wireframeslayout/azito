@@ -69,3 +69,14 @@ export function controlErrorLine(requestId: string): Record<string, unknown> {
 export function isToolRequest(data: Record<string, unknown>): boolean {
   return (data.request as { subtype?: unknown } | undefined)?.subtype === 'can_use_tool';
 }
+
+/** The title `claude` answered a `title:…` request with; null for any other line, a failure, or no title. */
+export function titleFromControlResponse(data: Record<string, unknown>): string | null {
+  if (data.type !== 'control_response') return null;
+  const answer = data.response as { subtype?: unknown; request_id?: unknown; response?: unknown } | null | undefined;
+  if (!answer || typeof answer !== 'object' || answer.subtype !== 'success') return null;
+  if (typeof answer.request_id !== 'string' || !answer.request_id.startsWith('title:')) return null;
+  const body = answer.response as { title?: unknown } | null | undefined;
+  const title = body && typeof body === 'object' ? body.title : null;
+  return typeof title === 'string' ? title : null;
+}

@@ -25,5 +25,12 @@ export function shortened(data: Record<string, unknown>): Record<string, unknown
   if (Array.isArray(data.errors)) kept.errors = data.errors.slice(0, 3).map(cut);
   const request = data.request as { subtype?: unknown; tool_name?: unknown } | undefined;
   if (request) kept.request = { subtype: request.subtype, tool_name: request.tool_name };
+  // A title `claude` made: small, and the only thing of a `control_response` the hub still reads.
+  const answer = data.response as { subtype?: unknown; request_id?: unknown; response?: { title?: unknown } } | undefined;
+  if (answer && typeof answer === 'object' && typeof answer.request_id === 'string' && answer.request_id.startsWith('title:')) {
+    const title = answer.response && typeof answer.response === 'object' && typeof answer.response.title === 'string'
+      ? answer.response.title : null;
+    kept.response = { subtype: answer.subtype, request_id: answer.request_id, response: { title } };
+  }
   return kept;
 }
