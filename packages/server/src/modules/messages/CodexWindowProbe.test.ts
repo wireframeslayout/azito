@@ -284,6 +284,8 @@ describe('codexRole', () => {
     [['node', '/x/bin/codex', 'app-server', 'daemon'], 'other'],
     [['/bin/bash', '-lc', 'codex --no-daemon; sleep 30'], null],
     [['vim', 'codex'], null],
+    [['npm exec @openai/codex', ''], null],
+    [['/home/a user/bin/codex'], 'window'],
     [['node', '/opt/azito/azito-supervisor.cjs', '--server', 'local', '--', "codex '--no-daemon'"], null],
     [[], null],
   ])('%j is %s', (argv, role) => {

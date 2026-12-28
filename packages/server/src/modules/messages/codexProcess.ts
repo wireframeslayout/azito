@@ -22,8 +22,9 @@ export type ProcessArguments =
   | { kind: 'gone' }
   | { kind: 'unverified' };
 
+/** Empty for a name a process gave itself (npm shows as the one argument `npm exec @openai/codex`): that is not a program's path. */
 function baseName(argument: string | undefined): string {
-  return argument === undefined ? '' : argument.slice(argument.lastIndexOf('/') + 1);
+  return argument === undefined || /^\S+ exec /.test(argument) ? '' : argument.slice(argument.lastIndexOf('/') + 1);
 }
 
 function isNode(argv: readonly string[]): boolean {
