@@ -211,10 +211,8 @@ export class ExecuteTaskUseCase {
       });
       return run;
     }
-    // After the start the run owns the task only while it is still in_progress: an archived (or otherwise moved on) run keeps its status.
-    const stillOurs = attempt.started
-      ? currentStatus === 'in_progress'
-      : currentStatus === attempt.priorStatus || currentStatus === 'failed';
+    // An archived (or otherwise moved on) run keeps its status. `failed` is this attempt's own: a refusal inside it writes that first.
+    const stillOurs = currentStatus === 'failed' || currentStatus === (attempt.started ? 'in_progress' : attempt.priorStatus);
     if (!stillOurs) return logOnly();
     const restoreStatus: TaskStatus = attempt.priorStatus === 'review' && attempt.pendingQuestions === null ? 'review' : 'waiting_input';
     this.taskRepo.updateRun(run, { pendingQuestions: attempt.pendingQuestions });
@@ -224,8 +222,10 @@ export class ExecuteTaskUseCase {
   }
 
   /** A follow-up that no longer owns the task (archived, or moved on by another action) must not write its status back. */
-  private isRunInProgress(run: RunRef): boolean {
-    return this.taskRepo.findByRun(run)?.status === 'in_progress';
+  private isStillWorking(run: RunRef): boolean {
+    const status = this.taskRepo.findByRun(run)?.status;
+    // `running`: the state machine went on to a next phase.
+    return status === 'in_progress' || status === 'running';
   }
 
   private readonly gitInfoCollector: GitInfoCollector;
@@ -2254,7 +2254,7 @@ export class ExecuteTaskUseCase {
           // follow-up (answer, plan approval) only turns the thrown error into its own failure. An answer goes back to waiting instead.
           if (!attempt) {
             if (notReady) this.logWorkerNotReady(run, unitId, launchErr);
-            if (this.isRunInProgress(run)) this.taskRepo.updateStatus(run, 'failed');
+            if (this.isStillWorking(run)) this.taskRepo.updateStatus(run, 'failed');
           }
           if (tokenId) {
             try {
@@ -2373,7 +2373,7 @@ export class ExecuteTaskUseCase {
         followUpSignalStream.stop();
         if (this.restoreUnsentAnswer(attempt, unitId, new Error(streamFailure.message))) return;
         this.appendLog(run, unitId, 'status_change', { status: 'error', message: streamFailure.message });
-        if (this.isRunInProgress(run)) this.taskRepo.updateStatus(run, 'failed');
+        if (this.isStillWorking(run)) this.taskRepo.updateStatus(run, 'failed');
         return;
       }
       try {
@@ -2390,7 +2390,7 @@ export class ExecuteTaskUseCase {
           ...(notReady ? { reason: notReady } : {}),
           message: (err as Error).message,
         });
-        if (this.isRunInProgress(run)) this.taskRepo.updateStatus(run, 'failed');
+        if (this.isStillWorking(run)) this.taskRepo.updateStatus(run, 'failed');
         return;
       }
 
@@ -2503,7 +2503,7 @@ export class ExecuteTaskUseCase {
       .catch((err: Error) => {
         if (this.restoreUnsentAnswer(attempt, unitId, err)) return;
         this.appendLog(run, unitId, 'status_change', { status: 'error', message: err.message });
-        if (this.isRunInProgress(run)) this.taskRepo.updateStatus(run, 'failed');
+        if (this.isStillWorking(run)) this.taskRepo.updateStatus(run, 'failed');
       })
       .finally(() => {
         const remainingFollowUp = (this.runningExecutions.get(unitId) || []).filter((e) => e.runId !== run.runId);

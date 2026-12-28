@@ -1685,6 +1685,27 @@ it('archiving while a prompt is being sent does not overwrite the archived statu
   expect(logsContaining(id, 'answer_not_sent')).toBe(0);
 });
 
+it.each([
+  ['a refusal inside it wrote failed first', 'failed' as const, true, 'waiting_input'],
+  ['it had gone on to a next phase', 'running' as const, false, 'failed'],
+])('an answer that fails after %s ends as it should', async (_name, written, unsent, expected) => {
+  const id = world.createTask('t');
+  const run = questionRun(id);
+  stubFollowUpRuntime(async () => {
+    world.taskRepo.updateStatus(run, written);
+    const err = new Error('stopped');
+    throw unsent ? markWorkerPromptSubmission(err, 'no') : err;
+  });
+  const app = Fastify();
+  await app.register(tasksRoutes, world.routeOptions());
+  await app.ready();
+  const res = await app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload: { answers: [{ index: 0, value: 'Option A' }] } });
+  expect(res.statusCode).toBe(200);
+  await waitFor(() => world.taskRepo.findById(id)!.status === expected);
+  expect(world.taskRepo.findById(id)!.pendingQuestions !== null).toBe(unsent);
+  await app.close();
+});
+
 it('an answer refused after its base branch was detected does not start or overwrite the changed task', async () => {
   const id = world.createTask('t');
   const run = questionRun(id);
