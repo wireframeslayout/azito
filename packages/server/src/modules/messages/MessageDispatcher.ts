@@ -96,7 +96,8 @@ export class MessageDispatcher {
       if (this.deps.isBlocked?.()) return Promise.resolve();
       now = this.now();
       for (const [number, at] of this.retryAfter) if (at <= now) this.retryAfter.delete(number);
-      pending = this.deps.repo.pending().filter((message) => this.mayDeliver(message));
+      const deliverable = new Map<number, boolean>();
+      pending = this.deps.repo.pending().filter((message) => this.mayDeliver(message, deliverable));
     } catch (err) {
       this.warnDispatchError(err);
       return Promise.resolve();
@@ -202,7 +203,8 @@ export class MessageDispatcher {
       state.again = false;
       // Read what is pending when the run starts: a message written after `kick` but before this microtask runs must
       // be part of the same pass, in order with the rest.
-      const messages = this.deps.repo.pending().filter((message) => message.toNumber === number && this.mayDeliver(message));
+      const deliverable = new Map<number, boolean>();
+      const messages = this.deps.repo.pending().filter((message) => message.toNumber === number && this.mayDeliver(message, deliverable));
       for (const message of messages) {
         if (this.stopped) return;
         // It may have been read (or otherwise settled) since the ledger was looked at.
@@ -247,10 +249,14 @@ export class MessageDispatcher {
   }
 
   /** A message that waits for its agent to read it is tried again only once the window has a wake path (its harness changed). */
-  private mayDeliver(message: ConversationMessage): boolean {
+  private mayDeliver(message: ConversationMessage, cache: Map<number, boolean>): boolean {
     if (message.reason !== 'no_wake_path') return true;
+    const cached = cache.get(message.toNumber);
+    if (cached !== undefined) return cached;
     const target = this.deps.conversations.resolveNumber(message.toNumber);
-    return target !== null && target.wakePath !== null;
+    const deliverable = target !== null && target.wakePath !== null;
+    cache.set(message.toNumber, deliverable);
+    return deliverable;
   }
 
   private async carry(message: ConversationMessage, number: number, context: CarryContext): Promise<CarryOutcome> {

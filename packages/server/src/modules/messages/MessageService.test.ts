@@ -383,6 +383,26 @@ describe('terminal windows as peers and senders', () => {
     ]);
   });
 
+  it('reports wakes false for a chat opened in the CLI where no terminal wake path exists, but true for a headless chat', () => {
+    const a = makeSession(1, 'Alpha');
+    const headless = makeSession(2, 'Headless');
+    const cli = makeSession(2, 'CLI chat');
+    enable(a.id, headless.id, cli.id);
+    makeWindow(71, { enabled: false, label: 'CLI window' });
+    db.prepare('UPDATE sessions SET window_id = 71 WHERE id = ?').run(cli.id);
+    activity.set(headless.id, 'idle');
+    activity.set(cli.id, 'idle');
+    const macService = new MessageService({
+      repo, conversations: new Conversations(db, 'darwin'), nudge: () => {}, listSessions: () => [view(a.id), view(headless.id), view(cli.id)],
+    });
+    expect(macService.peers(a.id)).toEqual([
+      { number: formatNumber(headless.number), kind: 'chat', name: 'Headless', project: 'q', activity: 'idle', harness: 'claude', wakes: true },
+      { number: formatNumber(cli.number), kind: 'chat', name: 'CLI chat', project: 'q', activity: 'idle', harness: 'claude', wakes: false },
+    ]);
+    expect(macService.send(a.id, { to: formatNumber(cli.number), text: 'hello' }).wakes).toBe(false);
+    expect(macService.send(a.id, { to: formatNumber(headless.number), text: 'hello' }).wakes).toBe(true);
+  });
+
   it('lets a terminal window send, read and reply through its number, and refuses messaging itself', () => {
     const b = makeSession(1, 'Beta');
     enable(b.id);

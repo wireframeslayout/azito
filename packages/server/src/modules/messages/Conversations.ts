@@ -108,6 +108,8 @@ interface EnabledSessionRow {
   number: number;
   title: string | null;
   project: string;
+  window_id: number | null;
+  server_type: string | null;
 }
 
 const SESSION_SELECT = `
@@ -181,8 +183,9 @@ export class Conversations {
     const excludeSession = exclude?.kind === 'session' ? exclude.id : null;
     const excludeWindow = exclude?.kind === 'window' ? exclude.id : null;
     const sessions = this.db.prepare(`
-      SELECT s.id, s.number, s.title, COALESCE(p.name, '') AS project
+      SELECT s.id, s.number, s.title, COALESCE(p.name, '') AS project, s.window_id, COALESCE(srv.type, '') AS server_type
       FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
+      LEFT JOIN servers srv ON srv.name = s.server_name
       WHERE s.messaging_enabled = 1 AND s.archived_at IS NULL ${excludeSession !== null ? 'AND s.id != ?' : ''}
       ORDER BY s.number
     `).all(...(excludeSession !== null ? [excludeSession] : [])) as EnabledSessionRow[];
@@ -200,7 +203,8 @@ export class Conversations {
     return [
       ...sessions.map((row): EnabledPeerRow => ({
         kind: 'chat', sessionId: row.id, windowId: null, number: row.number, title: row.title, project: row.project,
-        harness: 'claude', wakes: true,
+        harness: 'claude',
+        wakes: row.window_id === null || wakePathOf({ platform: this.platform, serverType: row.server_type, workerType: 'claude', ownerType: null }) !== null,
       })),
       ...windows.flatMap((row): EnabledPeerRow[] => {
         const target = {

@@ -149,7 +149,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 
 ### 相手の一覧
 
-連絡を受け付けられるほかの会話を、番号・`kind`・名前・プロジェクト・活動・`harness`・`wakes` で返す。`kind` は `chat`（ヘッドレス。CLI で開いた会話も chat として 1 回だけ）か `terminal`（端末のエージェントのウィンドウ）。`harness` は `claude` / `codex` / `generic`（chat は `claude`）。`wakes` はハブが自動で知らせを届けられるか（chat は常に `true`、端末のウィンドウは `wakePathOf` が非 `null` のとき `true`）。端末のウィンドウは `canMessage`（後述）を満たすものだけを返し、`activity` は `null`。`generic` など `wakePath` の無いウィンドウも一覧に含まれ、`wakes: false` になる。自分の番号は含めず、連絡の設定が無効な自分には空を返す。MCP の `message_peers` と API の `peers` は同じ一覧を返す。
+連絡を受け付けられるほかの会話を、番号・`kind`・名前・プロジェクト・活動・`harness`・`wakes` で返す。`kind` は `chat`（ヘッドレス。CLI で開いた会話も chat として 1 回だけ）か `terminal`（端末のエージェントのウィンドウ）。`harness` は `claude` / `codex` / `generic`（chat は `claude`）。`wakes` はハブが自動で知らせを届けられるか（ヘッドレスの chat は `true`、CLI で開いた会話と端末のウィンドウは `wakePathOf` が非 `null` のとき `true`）。端末のウィンドウは `canMessage`（後述）を満たすものだけを返し、`activity` は `null`。`generic` など `wakePath` の無いウィンドウも一覧に含まれ、`wakes: false` になる。自分の番号は含めず、連絡の設定が無効な自分には空を返す。MCP の `message_peers` と API の `peers` は同じ一覧を返す。
 
 ### MCP の 4 つの道具
 

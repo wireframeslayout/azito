@@ -261,7 +261,8 @@ export class MessageService {
 
   /** Whether a notice reaches this conversation by itself; false when its agent reads from the inbox instead. */
   private wakes(target: ConversationTarget): boolean {
-    return target.kind === 'session' || target.wakePath !== null;
+    if (target.kind === 'session' && target.windowId === null) return true;
+    return target.wakePath !== null;
   }
 
   private wakesForNumber(number: number): boolean {

@@ -149,7 +149,7 @@ A terminal agent uses the harness command `azito-message.mjs` (skill `/azt-messa
 
 ### Peers
 
-Lists the other conversations that accept messages, with number, `kind`, name, project, activity, `harness` and `wakes`. `kind` is `chat` (headless, including a conversation opened in the CLI, listed once as a chat) or `terminal` (a terminal agent window). `harness` is `claude`, `codex` or `generic` (chats are `claude`). `wakes` says whether the hub can deliver a notice by itself (always `true` for chats; for a terminal window `true` when `wakePathOf` is non-null). Terminal windows appear only when `canMessage` holds (see below), with `activity: null`. Windows such as `generic` with no `wakePath` are listed with `wakes: false`. One's own number is not listed, and a conversation with messaging off gets an empty list. The MCP tool `message_peers` and the API `peers` return the same list.
+Lists the other conversations that accept messages, with number, `kind`, name, project, activity, `harness` and `wakes`. `kind` is `chat` (headless, including a conversation opened in the CLI, listed once as a chat) or `terminal` (a terminal agent window). `harness` is `claude`, `codex` or `generic` (chats are `claude`). `wakes` says whether the hub can deliver a notice by itself (`true` for a headless chat; for a chat opened in the CLI or a terminal window, `true` when `wakePathOf` is non-null). Terminal windows appear only when `canMessage` holds (see below), with `activity: null`. Windows such as `generic` with no `wakePath` are listed with `wakes: false`. One's own number is not listed, and a conversation with messaging off gets an empty list. The MCP tool `message_peers` and the API `peers` return the same list.
 
 ### The four MCP tools
 
