@@ -103,7 +103,7 @@ A `run_in_background` command and the like keeps running after its turn is compl
 
 ## Schedules
 
-The runner copies what `claude` has scheduled (`CronCreate`, `ScheduleWakeup`) from the `tool_use_result` of its output (`claude` is the authority: a `CronList` result replaces the whole list). It is not mixed into `background`; a conversation shows it as `schedules`.
+The runner copies what `claude` has scheduled (`CronCreate`, `ScheduleWakeup`) from the `tool_use_result` of its output (`claude` is the authority: a `CronList` result replaces the whole list; it also lists the wakeup, as a one-off of the same time under another ID, which is not counted twice). It is not mixed into `background`; a conversation shows it as `schedules`.
 
 | Schedule | New start (`--resume`) | Stops counting |
 |---|---|---|

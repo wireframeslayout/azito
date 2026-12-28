@@ -32,7 +32,7 @@ const listedSchema = z.object({
     id: z.string(), humanSchedule: z.string(), prompt: z.string(), recurring: z.boolean().optional(), nextFireAt: z.number().optional(),
   })),
 });
-const deletedSchema = z.object({ id: z.string() });
+const deletedSchema = z.object({ id: z.string(), endedLoopWakeup: z.boolean().optional() });
 const wakeupSchema = z.object({ scheduledFor: z.number(), stopped: z.boolean().optional() });
 
 const TOOLS = new Set(['CronCreate', 'CronList', 'CronDelete', 'ScheduleWakeup']);
@@ -204,7 +204,10 @@ export class ScheduleTracker {
     const parsed = listedSchema.safeParse(result);
     if (!parsed.success) return;
     const known = new Map(this.current.schedules.map((schedule) => [schedule.id, schedule]));
-    const jobs = parsed.data.jobs.map((job): RunnerSchedule => {
+    // The wakeup is listed as a one-shot of the same time under an ID of its own: it is not counted twice.
+    const wakeup = known.get(WAKEUP_ID);
+    const listed = parsed.data.jobs.filter((job) => known.has(job.id) || job.recurring === true || !wakeup || job.nextFireAt !== wakeup.nextFireAt);
+    const jobs = listed.map((job): RunnerSchedule => {
       const recurring = job.recurring === true;
       const before = known.get(job.id);
       // Not said by every listing: what is known stays, or a one-shot would be counted for ever.
@@ -216,14 +219,14 @@ export class ScheduleTracker {
         survivesRestart: before?.survivesRestart ?? true,
       };
     });
-    // A wakeup is not in the listing.
-    const wakeup = this.current.schedules.filter((schedule) => schedule.id === WAKEUP_ID);
-    this.current = { ...this.current, schedules: [...jobs, ...wakeup], unknown: false, unconfirmed: [] };
+    this.current = { ...this.current, schedules: wakeup ? [...jobs, wakeup] : jobs, unknown: false, unconfirmed: [] };
   }
 
   private deleted(result: unknown): void {
     const parsed = deletedSchema.safeParse(result);
-    if (parsed.success) this.keep((schedule) => schedule.id !== parsed.data.id);
+    if (!parsed.success) return;
+    const { id, endedLoopWakeup } = parsed.data;
+    this.keep((schedule) => schedule.id !== id && !(endedLoopWakeup === true && schedule.id === WAKEUP_ID));
   }
 
   private woken(call: ToolCall, result: unknown, now: number): void {

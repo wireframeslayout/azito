@@ -103,7 +103,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 
 ## 予約
 
-`claude` の予約（`CronCreate`・`ScheduleWakeup`）は、ランナーが出力の `tool_use_result` から写して持つ（正は `claude`。`CronList` の結果が来たら全件を置き換える）。`background` には混ぜず、会話の `schedules` に出す。
+`claude` の予約（`CronCreate`・`ScheduleWakeup`）は、ランナーが出力の `tool_use_result` から写して持つ（正は `claude`。`CronList` の結果が来たら全件を置き換える。Wakeup も別の ID・同じ時刻の 1 回きりとして出るので、二重に数えない）。`background` には混ぜず、会話の `schedules` に出す。
 
 | 予約 | 起動し直し（`--resume`） | 数えなくなるとき |
 |---|---|---|

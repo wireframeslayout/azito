@@ -106,8 +106,10 @@ function createCron(ms, recurring, ask) {
 }
 
 function wakeUp(ms) {
-  schedules.set('wakeup', { id: 'wakeup', recurring: false, nextFireAt: Date.now() + ms, wakeup: true });
-  tool('ScheduleWakeup', { delaySeconds: ms / 1000, reason: `wake ${ms}`, prompt: 'go on' }, { scheduledFor: Date.now() + ms, wasClamped: false });
+  const at = Date.now() + ms;
+  // Listed and deleted under an ID its own result does not say.
+  schedules.set('wakeup', { id: randomUUID().slice(0, 8), prompt: 'go on', recurring: false, everyMs: ms, nextFireAt: at, wakeup: true });
+  tool('ScheduleWakeup', { delaySeconds: ms / 1000, reason: `wake ${ms}`, prompt: 'go on' }, { scheduledFor: at, wasClamped: false });
 }
 
 function scheduling(text) {
@@ -122,13 +124,13 @@ function scheduling(text) {
     tool('ScheduleWakeup', { stop: true }, { scheduledFor: 0, stopped: true });
   }
   if (/\bcron-list\b/.test(text)) {
-    const jobs = [...schedules.values()].filter((job) => !job.wakeup);
+    const jobs = [...schedules.values()];
     tool('CronList', {}, { jobs: jobs.map((job) => ({ id: job.id, cron: '* * * * *', humanSchedule: `every ${job.everyMs}ms`, prompt: job.prompt, durable: false, nextFireAt: job.nextFireAt, ...(job.recurring ? { recurring: true } : {}) })) });
   }
   if (/\bcron-delete\b/.test(text)) {
-    for (const job of [...schedules.values()].filter((each) => !each.wakeup)) {
-      schedules.delete(job.id);
-      tool('CronDelete', { id: job.id }, { id: job.id });
+    for (const [key, job] of [...schedules]) {
+      schedules.delete(key);
+      tool('CronDelete', { id: job.id }, { id: job.id, ...(job.wakeup ? { endedLoopWakeup: true } : {}) });
     }
     fs.rmSync(cronFile(sessionId), { force: true });
   }
@@ -139,7 +141,7 @@ setInterval(() => {
   const due = [...schedules.values()].find((job) => Date.now() >= job.nextFireAt);
   if (!due) return;
   if (due.recurring) due.nextFireAt = Date.now() + due.everyMs;
-  else schedules.delete(due.id);
+  else schedules.delete(due.wakeup ? 'wakeup' : due.id);
   log({ fired: due.id });
   if (fs.existsSync(path.join(store, 'no-wakeup-source'))) {
     current = { uuids: [] };

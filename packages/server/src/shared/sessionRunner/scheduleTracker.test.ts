@@ -106,6 +106,20 @@ describe('the list of what claude has scheduled', () => {
     expect(ids(list)).toEqual(['r']);
   });
 
+  it('counts a wakeup once when it is listed too, and drops it when it is deleted under the ID it is listed with', () => {
+    const list = tracker();
+    const at = NOW + HOUR;
+    run(list, 'ScheduleWakeup', { scheduledFor: at }, { reason: 'later' });
+    // As the real one lists it.
+    run(list, 'CronList', { jobs: [
+      { id: 'r', humanSchedule: 'Every 30 minutes', prompt: 'tick', recurring: true, durable: false, nextFireAt: at },
+      { id: 'dde8b946', humanSchedule: 'Once at 4:10 AM', prompt: 'woke', durable: false, nextFireAt: at },
+    ] });
+    expect(ids(list)).toEqual(['r', WAKEUP_ID]);
+    run(list, 'CronDelete', { id: 'dde8b946', endedLoopWakeup: true });
+    expect(ids(list)).toEqual(['r']);
+  });
+
   it('keeps a later one-shot through every run of a recurring one whose next time is not known', () => {
     const list = tracker();
     recurring(list, 'minutely', NOW + 60_000);
