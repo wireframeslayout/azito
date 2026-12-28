@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { callApiWithStatus } from '../../api/contractClient';
-import type { InputCandidate } from './inputSuggest';
+import type { InputCandidate } from './suggestWords';
 
 export type InputCandidatesTarget = { sessionId: number } | { windowId: number };
 

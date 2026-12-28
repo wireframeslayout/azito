@@ -3,7 +3,7 @@ import { StrictMode, createElement } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useInputCandidates, type InputCandidatesTarget } from './useInputCandidates';
-import type { InputCandidate } from './inputSuggest';
+import type { InputCandidate } from './suggestWords';
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: call }));

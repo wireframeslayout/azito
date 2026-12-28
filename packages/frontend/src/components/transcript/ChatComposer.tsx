@@ -13,7 +13,7 @@ import { HistoryPopover } from './HistoryPopover';
 import InputSuggest, { inputSuggestListId, inputSuggestOptionId } from './InputSuggest';
 import { useInputCandidates, type InputCandidatesTarget } from './useInputCandidates';
 import { useInputSuggest } from './useInputSuggest';
-import type { TextReplacement } from './inputSuggest';
+import type { TextReplacement } from './suggestWords';
 import { AttachmentStatus } from './AttachmentStatus';
 import { useFileDropTarget } from '../../hooks/useFileDropTarget';
 import { useIsMobile } from '../../hooks/useIsMobile';

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ChatComposer, { type ChatComposerProps } from './ChatComposer';
 import PromptInputBar from './PromptInputBar';
 import { loadDraft, saveDraft } from './transcriptDrafts';
-import type { InputCandidate } from './inputSuggest';
+import type { InputCandidate } from './suggestWords';
 
 const { apiWithStatus } = vi.hoisted(() => ({ apiWithStatus: vi.fn() }));
 vi.mock('../../api/client', () => ({ api: vi.fn(), apiWithStatus }));

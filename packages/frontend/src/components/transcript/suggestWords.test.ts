@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { candidateMatchRank, rankCandidates, replaceSuggestWord, suggestTriggerAt, textWithoutWord, wordForChoice } from './inputSuggest';
+import { candidateMatchRank, rankCandidates, replaceSuggestWord, suggestTriggerAt, textWithoutWord, wordForChoice } from './suggestWords';
 
 describe('suggestTriggerAt', () => {
   it('finds a slash command only in the first word of the text', () => {

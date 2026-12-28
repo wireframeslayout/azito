@@ -9,7 +9,7 @@ import {
   type InputCandidateOption,
   type SuggestTrigger,
   type TextReplacement,
-} from './inputSuggest';
+} from './suggestWords';
 
 const FILE_DEBOUNCE_MS = 150;
 const MAX_FILE_ROWS = 30;
