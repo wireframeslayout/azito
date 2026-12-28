@@ -434,6 +434,14 @@ describe('StepRunner', () => {
     expect(rows()[0]).toMatchObject({ state: 'confirm', reason: 'start_failed: no terminal' });
   });
 
+  it('calls the partner off even when the reason cannot be written', async () => {
+    const run = makeRun([step('a')]);
+    runtime.failStart = () => new Error('no terminal');
+    db.exec("CREATE TRIGGER full BEFORE UPDATE ON run_steps BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    await expect(runner.begin(run)).rejects.toThrow('disk full');
+    expect(runtime.cancels).toEqual([idOf('a')]);
+  });
+
   it('keeps a result whose words an earlier report already held', async () => {
     const run = makeRun([step('a')]);
     await runner.begin(run);

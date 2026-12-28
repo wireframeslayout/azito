@@ -233,12 +233,16 @@ export class StepRunner {
    */
   private async giveUp(run: RunRef, stepRowId: number, reason: string): Promise<void> {
     if (this.rows.get(stepRowId)?.state !== 'running') return;
-    // Before the cancel: what the partner reports when it is called off must not be all that is left to read.
-    await this.turn(run, () => {
-      if (this.rows.get(stepRowId)?.state === 'running') this.rows.update(stepRowId, { reason });
-      return [];
-    });
-    const cancelFailure = await this.cancel(stepRowId);
+    let cancelFailure: string | null;
+    try {
+      // Before the cancel: what the partner reports when it is called off must not be all that is left to read.
+      await this.turn(run, () => {
+        if (this.rows.get(stepRowId)?.state === 'running') this.rows.update(stepRowId, { reason });
+        return [];
+      });
+    } finally {
+      cancelFailure = await this.cancel(stepRowId);
+    }
     // Ended, stopped or gone while it was being cancelled.
     if (this.rows.get(stepRowId)?.state !== 'running') return;
     await this.turn(run, () => {
