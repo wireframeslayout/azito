@@ -21,7 +21,8 @@ const ALLOWED: Record<string, [count: number, why: string]> = {
   'modules/tasks/Task.ts': [4, 'the interface'],
   'shared/db/currentRun.ts': [1, 'the one place that says it in SQL'],
   // A request from a person about the task as it is shown to them: asked once, at its entry.
-  'modules/tasks/routes.ts': [5, 'PUT, retry, archive and the approval screen write what is shown; an answer goes on with the run'],
+  'modules/tasks/routes.ts': [4, 'PUT, retry and the approval screen write what is shown; an answer goes on with the run'],
+  'modules/tasks/TaskThreadRunCloser.ts': [1, 'archiving a thread writes the run the task shows'],
   'modules/units/routes.ts': [1, 'a plan approval goes on with the run, asked once'],
   'modules/tasks/execution/ExecutionApprovalDecision.ts': [3, 'a decision is about what is waiting, i.e. shown; asked once per decision'],
   // The start of an operation that goes on with a run.

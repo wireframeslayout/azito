@@ -10,6 +10,8 @@ import { TaskOriginationService } from '../modules/tasks/origination/TaskOrigina
 import { SqliteProjectRepository } from '../modules/projects/SqliteProjectRepository';
 import { SqliteProjectServerRepository } from '../modules/projects/SqliteProjectServerRepository';
 import { SqliteWindowRepository } from '../modules/windows/SqliteWindowRepository';
+import { SqliteThreadRepository } from '../modules/threads/SqliteThreadRepository';
+import { withThreadArchive } from '../modules/tasks/testing/threadArchiveRoute';
 import { openDatabase, type SqliteDatabase } from '../shared/db/Database';
 import { createSecretFileGuard } from '../shared/os/secretFileGuard';
 import { bodyVariants, recordResponses, type Call } from '../test/recordResponses';
@@ -23,6 +25,7 @@ beforeAll(async () => {
   const projectRepo = new SqliteProjectRepository(db, windowRepo);
   const projectServerRepo = new SqliteProjectServerRepository(db);
   const taskRepo = new SqliteTaskRepository(db, new SqliteTaskTokenRepository(db));
+  const threadRepo = new SqliteThreadRepository(db);
   const logRepo = new SqliteExecutionLogRepository(db);
   projectRepo.create('P', 'p');
   const audit = { record: () => {} } as never;
@@ -30,7 +33,7 @@ beforeAll(async () => {
   app.addHook('onRequest', async (request) => {
     request.principal = request.headers['x-who'] === 'task' ? { class: 'task', id: 1 } : { class: 'operator' };
   });
-  await app.register(tasksRoutes, {
+  await app.register(tasksRoutes, withThreadArchive({
     taskRepo, projectRepo, projectServerRepo, logRepo, windowRepo,
     unitRepo: { findById: (id: number) => (id === 1 ? { id: 1, name: 'U', unitType: 'x' } : null) },
     serverRepo: { findByName: () => null },
@@ -45,7 +48,7 @@ beforeAll(async () => {
     taskTokenRepo: { getActiveGeneration: () => null },
     destroyPrimaryTaskWindow: vi.fn(), scopedAuthEnabled: false,
     taskTempFiles: { cleanup: async () => {} },
-  } as unknown as TasksRouteOptions);
+  } as unknown as TasksRouteOptions, threadRepo));
 });
 afterAll(async () => {
   await app.close();

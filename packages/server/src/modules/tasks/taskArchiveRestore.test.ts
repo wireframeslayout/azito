@@ -1,4 +1,5 @@
 import { withRunKeys, type WithTaskKeyedRepo } from './testing/runKeyedTaskRepo';
+import { withThreadArchive } from './testing/threadArchiveRoute';
 import { describe, it, expect, vi } from 'vitest';
 import Fastify from 'fastify';
 import tasksRoutes from './routes';
@@ -188,6 +189,8 @@ function makeOpts(taskOverrides?: Partial<Task>): WithTaskKeyedRepo<TasksRouteOp
     }),
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
+    threadRepo: {} as TasksRouteOptions['threadRepo'],
+    threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
   };
 }
 
@@ -195,7 +198,7 @@ describe('POST /api/tasks/:id/archive', () => {
   it('archives a task: stops execution, cleans up, removes windows, sets status to archived', async () => {
     const opts = makeOpts({ status: 'open' });
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/archive' });
@@ -210,7 +213,7 @@ describe('POST /api/tasks/:id/archive', () => {
   it('returns ok when task is already archived (idempotent)', async () => {
     const opts = makeOpts({ status: 'archived' });
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/archive' });
@@ -223,7 +226,7 @@ describe('POST /api/tasks/:id/archive', () => {
   it('returns 404 when task does not exist', async () => {
     const opts = makeOpts();
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/999/archive' });
@@ -270,7 +273,7 @@ describe('POST /api/tasks/:id/archive', () => {
     });
 
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/archive' });
@@ -304,7 +307,7 @@ describe('POST /api/tasks/:id/archive', () => {
     });
     opts.taskRepo.consumePendingApproval = vi.fn(() => false);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/archive' });
@@ -319,7 +322,7 @@ describe('POST /api/tasks/:id/restore', () => {
   it('restores an archived task via taskRestoreService', async () => {
     const opts = makeOpts({ status: 'archived' });
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/restore' });
@@ -332,7 +335,7 @@ describe('POST /api/tasks/:id/restore', () => {
   it('returns 400 when task is not archived', async () => {
     const opts = makeOpts({ status: 'open' });
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/restore' });
@@ -345,7 +348,7 @@ describe('POST /api/tasks/:id/restore', () => {
     const opts = makeOpts({ status: 'archived' });
     (opts.taskRestoreService.restore as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('Server unreachable'));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/restore' });
@@ -354,10 +357,30 @@ describe('POST /api/tasks/:id/restore', () => {
     expect(JSON.parse(res.payload)).toEqual({ error: 'Server unreachable' });
   });
 
+  it('returns 409 parent_archived when the parent thread is archived', async () => {
+    const opts = makeOpts({ status: 'archived' });
+    const thread = (id: number, parentId: number | null) => ({
+      id, title: 't', projectId: 10, parentId, mainSessionId: null,
+      archivedAt: '2026-01-01T00:00:00Z', archivedWithParent: false, createdAt: '', updatedAt: '',
+    });
+    const threadRepo = {
+      find: vi.fn((id: number) => (id === 1 ? thread(1, 2) : id === 2 ? thread(2, null) : null)),
+    } as unknown as TasksRouteOptions['threadRepo'];
+    const app = Fastify();
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts), threadRepo));
+    await app.ready();
+
+    const res = await app.inject({ method: 'POST', url: '/api/tasks/1/restore' });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'Parent thread 2 is archived; restore the parent thread first', code: 'parent_archived' });
+    expect(opts.taskRestoreService.restore).not.toHaveBeenCalled();
+  });
+
   it('returns 404 when task does not exist', async () => {
     const opts = makeOpts();
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/999/restore' });

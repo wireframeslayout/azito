@@ -18,6 +18,9 @@ import type { WindowRespawnService } from '../windows/WindowRespawnService';
 import type { TaskRestoreService } from './TaskRestoreService';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { TaskCleanupService } from './TaskCleanupService';
+import type { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
+import type { ThreadArchiveService } from '../threads/ThreadArchiveService';
+import { ThreadError } from '../threads/Thread';
 import type { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { invalidStoredWorkingDirectoryReason, rejectQualifiedBranchInput } from '../git/assertSafeGitArgs';
 import { hostPlatformOfServerName } from '../servers/hostPlatformOfServerName';
@@ -31,7 +34,7 @@ import { DuplicateAgentSessionError } from '../windows/DuplicateAgentSessionErro
 import { hashExecutionManifest } from './execution/ExecutionManifest';
 import { failAsyncTaskOperation } from './execution/AppendLog';
 import { buildExecutionSnapshot } from './execution/ExecutionSnapshot';
-import { decideExecutionApproval, decideExecutionPreApproval, denyPendingApproval, resolvePendingApprovalManifest, type ApprovalOrigin } from './execution/ExecutionApprovalDecision';
+import { decideExecutionApproval, decideExecutionPreApproval, resolvePendingApprovalManifest, type ApprovalOrigin } from './execution/ExecutionApprovalDecision';
 import type { UnitTypeLoader } from '../sidekicks/UnitTypeLoader';
 import type { SidekickPackageLoader } from '../sidekicks/SidekickPackageLoader';
 import type { SqliteProjectSecretRepository } from '../projects/SqliteProjectSecretRepository';
@@ -125,6 +128,8 @@ export interface TasksRouteOptions {
   auditLogService: AuditLogService;
   /** Issue #28 Phase A後半: the sole task-creation funnel — see TaskOriginationService's own doc comment. */
   originationService: TaskOriginationService;
+  threadRepo: SqliteThreadRepository;
+  threadArchiveService: ThreadArchiveService;
   /** Issue #28 third-party review fix: POST /api/tasks/:id/children resolves the calling task principal's active window generation here to scope its rate limit — see getActiveGeneration's doc comment. */
   taskTokenRepo: ITaskTokenRepository;
   /**
@@ -216,7 +221,7 @@ function toListItem(task: Task, windows: Window[]): RouteResponse<'GET /api/task
 }
 
 const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, done) => {
-  const { taskRepo, muxDriverRegistry, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService, taskRestoreService, unitTypeLoader, sidekickLoader, projectSecretRepo, auditLogService, originationService, taskTokenRepo, destroyPrimaryTaskWindow, scopedAuthEnabled, taskTempFiles } = opts;
+  const { taskRepo, muxDriverRegistry, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService, taskRestoreService, unitTypeLoader, sidekickLoader, projectSecretRepo, auditLogService, originationService, taskTokenRepo, destroyPrimaryTaskWindow, scopedAuthEnabled, taskTempFiles, threadRepo, threadArchiveService } = opts;
   /** The OS of a task input's server, or null when no known server is named (see validateGitFields). */
   const hostPlatformOfServer = (serverName: unknown): HostPlatform | null => hostPlatformOfServerName(serverRepo, transportFactory, serverName);
   const taskCleanupService = new TaskCleanupService({ serverRepo, worktreeServiceFactory, transportFactory, projectServerRepo, projectRepo, muxDriverRegistry, windowRepo, logRepo, taskTempFiles });
@@ -1161,55 +1166,16 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
   registerRoute(fastify, 'POST /api/tasks/:id/archive',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
-      const task = taskRepo.findById(id);
-      if (!task) return reply.status(404).send({ error: 'Task not found' });
-      if (task.status === 'archived') return { ok: true as const };
-
-      // A mux driver that is not usable answers 503 before the approval is consumed or anything else is changed.
-      taskCleanupService.assertWindowCloseable(task);
-
-      // A `pending_approval` task carries an outstanding untrusted-input
-      // execution gate (Issue #328) — this route used to overwrite `status`
-      // to 'archived' directly while leaving `pendingOperation` set, the same
-      // "changes status without touching the pending approval" bug the PUT
-      // /api/tasks/:id guard above already closed for arbitrary status edits
-      // (see that guard's own doc comment). Left as-is, the task became
-      // simultaneously un-approvable (GET .../execution-approval 404s once
-      // status is no longer 'pending_approval') and un-restorable
-      // (checkExecutionGate still sees the leftover pendingOperation and
-      // blocks the restore) — permanently stuck.
-      //
-      // Chosen fix: (b) consume the pending approval as a DENIAL, atomically,
-      // before archiving — not (a) reject the archive with 409. "Archive this,
-      // I don't need it anymore" already means "I don't want the pending
-      // operation to run either"; forcing the human to separately deny it
-      // first (via a UI screen that only shows for pending_approval tasks —
-      // ExecutionApprovalPanel, gone the moment they navigate away to hit
-      // archive) before they're allowed to archive would be a needless extra
-      // step for a decision they've already made. denyPendingApproval()
-      // reuses the SAME atomic consume + audit log path (`status_change` with
-      // `reason: 'execution_denied'`, forwarded over the same WS `task:status`
-      // bridge decideExecutionApproval's denial branch uses) so this leaves
-      // an identical audit trail to an explicit Deny — just with `'archived'`
-      // as the landing status instead of denial's usual 'failed' (this route
-      // is about to set 'archived' below anyway).
-      if (task.status === ('pending_approval' as TaskStatus)) {
-        const project = projectRepo.findById(task.projectId);
-        const unitId = resolveUnitId(task, project);
-        const outcome = denyPendingApproval({ taskRepo, logRepo, executeTaskUseCase, auditLog: auditLogService }, task, unitId, 'archived' as TaskStatus, request.principal ?? OPERATOR_PRINCIPAL);
-        if (!outcome.consumed) {
-          return reply.status(409).send({ error: `Task ${id}'s pending approval was already resolved by a concurrent request` });
+      try {
+        await threadArchiveService.archive(id, request.principal ?? OPERATOR_PRINCIPAL);
+        return { ok: true as const };
+      } catch (err) {
+        if (err instanceof ThreadError) {
+          if (err.code === 'thread_not_found') return reply.status(404).send({ error: 'Task not found' });
+          if (err.code === 'approval_conflict') return reply.status(409).send({ error: err.message });
         }
+        throw err;
       }
-
-      executeTaskUseCase.stopByTaskId(id);
-      await taskCleanupService.closeWindow(task, request.log);
-      await taskCleanupService.cleanup(task, request.log);
-      for (const win of windowRepo.findByTask(id)) {
-        windowRepo.remove(win.id);
-      }
-      taskRepo.updateRun(taskRepo.currentRun(id), { status: 'archived' as TaskStatus });
-      return { ok: true as const };
     },
   );
 
@@ -1221,6 +1187,11 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       if (!task) return reply.status(404).send({ error: 'Task not found' });
       if (task.status !== 'archived') {
         return reply.status(400).send({ error: `Task status '${task.status}' is not restorable` });
+      }
+      const thread = threadRepo.find(id);
+      const parent = thread?.parentId != null ? threadRepo.find(thread.parentId) : null;
+      if (parent && parent.archivedAt !== null) {
+        return reply.status(409).send({ error: `Parent thread ${parent.id} is archived; restore the parent thread first`, code: 'parent_archived' });
       }
       try {
         const result = await taskRestoreService.restore(task, request.log);

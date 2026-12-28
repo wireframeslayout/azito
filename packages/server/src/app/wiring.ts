@@ -102,6 +102,10 @@ import { SqliteProjectRepository } from '../modules/projects/SqliteProjectReposi
 import { SqliteProviderRepository } from '../modules/llm/SqliteProviderRepository';
 import { SqliteUnitRepository } from '../modules/units/SqliteUnitRepository';
 import { SqliteTaskRepository } from '../modules/tasks/SqliteTaskRepository';
+import { TaskCleanupService } from '../modules/tasks/TaskCleanupService';
+import { TaskThreadRunCloser } from '../modules/tasks/TaskThreadRunCloser';
+import { SqliteThreadRepository } from '../modules/threads/SqliteThreadRepository';
+import { ThreadArchiveService } from '../modules/threads/ThreadArchiveService';
 import { SqliteRunRepository } from '../modules/runs/SqliteRunRepository';
 import { SqliteTaskTokenRepository } from '../modules/tasks/tokens/SqliteTaskTokenRepository';
 import { SqliteExecutionLogRepository } from '../modules/tasks/SqliteExecutionLogRepository';
@@ -233,6 +237,7 @@ export interface Repositories {
   providerRepo: SqliteProviderRepository;
   unitRepo: SqliteUnitRepository;
   taskRepo: SqliteTaskRepository;
+  threadRepo: SqliteThreadRepository;
   runRepo: SqliteRunRepository;
   taskTokenRepo: SqliteTaskTokenRepository;
   logRepo: SqliteExecutionLogRepository;
@@ -319,6 +324,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   /** Records an agent server's OS / architecture from the agent's own report (after install / update, and when reached with none recorded). */
   agentHostRecorder: AgentHostRecorder;
   executeTaskUseCase: ExecuteTaskUseCase;
+  threadArchiveService: ThreadArchiveService;
   agentActivityMonitor: AgentActivityMonitor;
   interactionMonitor: InteractionMonitor;
   paneHandleResolver: PaneHandleResolver;
@@ -446,6 +452,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
   const unitRepo = new SqliteUnitRepository(db);
   const taskTokenRepo = new SqliteTaskTokenRepository(db);
   const taskRepo = new SqliteTaskRepository(db, taskTokenRepo);
+  const threadRepo = new SqliteThreadRepository(db);
   const runRepo = new SqliteRunRepository(db);
   const logRepo = new SqliteExecutionLogRepository(db);
   const projectServerRepo = new SqliteProjectServerRepository(db);
@@ -471,6 +478,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
     providerRepo,
     unitRepo,
     taskRepo,
+    threadRepo,
     runRepo,
     taskTokenRepo,
     logRepo,
@@ -1047,6 +1055,28 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
   const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor, cliStarts);
   executeTaskUseCase.setActivitySource(agentActivityMonitor);
+  const taskCleanupService = new TaskCleanupService({
+    serverRepo: repos.serverRepo,
+    worktreeServiceFactory: infra.worktreeServiceFactory,
+    transportFactory: infra.transportFactory,
+    projectServerRepo: repos.projectServerRepo,
+    projectRepo: repos.projectRepo,
+    muxDriverRegistry: infra.muxDriverRegistry,
+    windowRepo: repos.windowRepo,
+    logRepo: repos.logRepo,
+    taskTempFiles: infra.taskTempFiles,
+  });
+  const taskThreadRunCloser = new TaskThreadRunCloser({
+    taskRepo: repos.taskRepo,
+    taskCleanupService,
+    executeTaskUseCase,
+    windowRepo: repos.windowRepo,
+    projectRepo: repos.projectRepo,
+    logRepo: repos.logRepo,
+    auditLog: repos.auditLogService,
+    log: { warn: (message) => console.warn(message) },
+  });
+  const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, new KeyedMutex());
   const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 
   return {
@@ -1072,6 +1102,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     agentHostRecorder,
     ...appServices,
     executeTaskUseCase,
+    threadArchiveService,
     agentActivityMonitor,
     interactionMonitor,
     paneHandleResolver,

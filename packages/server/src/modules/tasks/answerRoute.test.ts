@@ -1,4 +1,5 @@
 import { withRunKeys, type WithTaskKeyedRepo } from './testing/runKeyedTaskRepo';
+import { withThreadArchive } from './testing/threadArchiveRoute';
 import { describe, it, expect, vi } from 'vitest';
 import Fastify from 'fastify';
 import tasksRoutes from './routes';
@@ -197,6 +198,8 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Wi
     }),
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
+    threadRepo: {} as TasksRouteOptions['threadRepo'],
+    threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
   };
   return { opts: routeOpts, task };
 }
@@ -206,7 +209,7 @@ describe('POST /api/tasks/:id/answer — untrusted-input execution gate (Issue #
     const originalTask = makeTask();
     const { opts, task } = makeOpts(originalTask, { gateAllows: false });
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -234,7 +237,7 @@ describe('POST /api/tasks/:id/answer — untrusted-input execution gate (Issue #
     const originalTask = makeTask({ executionApprovedFingerprintHash: 'matching-hash' });
     const { opts, task } = makeOpts(originalTask, { gateAllows: true });
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -259,7 +262,7 @@ describe('POST /api/tasks/:id/answer — untrusted-input execution gate (Issue #
     const { opts, task } = makeOpts(originalTask, { gateAllows: true });
     (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('tmux window creation failed'));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
