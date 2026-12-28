@@ -2,6 +2,7 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { parse } = require('smol-toml') as { parse: (raw: string) => Record<string, unknown> };
 import { z } from 'zod';
+import { checkStepRules } from './stepRules';
 import {
   WORKFLOW_CONVERSATIONS,
   WORKFLOW_EVENTS,
@@ -71,148 +72,24 @@ const baseWorkflowTomlSchema = z.object({
 }).strict();
 
 type WorkflowToml = z.infer<typeof baseWorkflowTomlSchema>;
-type StepToml = z.infer<typeof stepSchema>;
 type TriggerToml = z.infer<typeof triggerSchema>;
 type ScheduleToml = z.infer<typeof runSchema>;
 type RefineCtx = z.core.$RefinementCtx;
 
-interface StepDependencies {
-  /** The step each id names (its first use); checked against the steps written above when the id is used. */
-  idIndex: Map<string, number>;
-  /** For each step, the steps reachable by following `after` (its ancestors). */
-  ancestors: Set<string>[];
-}
-
-function checkDuplicateIds(steps: StepToml[], ctx: RefineCtx): { idIndex: Map<string, number>; hasDuplicate: boolean } {
-  const idIndex = new Map<string, number>();
-  let hasDuplicate = false;
-  steps.forEach((step, i) => {
-    const earlier = idIndex.get(step.id);
-    if (earlier !== undefined) {
-      hasDuplicate = true;
-      ctx.addIssue({
-        code: 'custom',
-        message: `duplicate step id "${step.id}" (already used by steps[${earlier}])`,
-        path: ['steps', i, 'id'],
-      });
-      return;
-    }
-    idIndex.set(step.id, i);
-  });
-  return { idIndex, hasDuplicate };
-}
-
-function resolveStepDependencies(steps: StepToml[], idIndex: Map<string, number>, ctx: RefineCtx): StepDependencies {
-  // Omitted `after` means the step just above (the first step starts at the beginning); an explicit [] is the start too.
-  const deps: string[][] = steps.map((step, i) => step.after ?? (i === 0 ? [] : [steps[i - 1].id]));
-  const ancestors: Set<string>[] = [];
-
-  steps.forEach((_step, i) => {
-    const anc = new Set<string>();
-    const seen = new Set<string>();
-    deps[i].forEach((dep, j) => {
-      if (seen.has(dep)) {
-        ctx.addIssue({ code: 'custom', message: `duplicate step "${dep}" in after`, path: ['steps', i, 'after', j] });
-      }
-      seen.add(dep);
-      const idx = idIndex.get(dep);
-      if (idx === undefined || idx >= i) {
-        ctx.addIssue({ code: 'custom', message: `"${dep}" must be a step written above this one`, path: ['steps', i, 'after', j] });
-        return;
-      }
-      anc.add(dep);
-      for (const a of ancestors[idx]) anc.add(a);
-    });
-    ancestors.push(anc);
-  });
-
-  return { idIndex, ancestors };
-}
-
-function hasConfirmAncestor(i: number, steps: StepToml[], deps: StepDependencies): boolean {
-  for (const id of deps.ancestors[i]) {
-    const idx = deps.idIndex.get(id);
-    if (idx !== undefined && idx < i && steps[idx].confirm) return true;
-  }
-  return false;
-}
-
-function checkProfiles(step: StepToml, i: number, ctx: RefineCtx): void {
-  if (step.profiles === undefined) return;
-  if (step.profiles.length >= 2) {
-    if (step.conversation !== 'new') {
-      ctx.addIssue({ code: 'custom', message: 'two or more profiles need conversation = "new"', path: ['steps', i, 'conversation'] });
-    }
-    if (step.writes) {
-      ctx.addIssue({ code: 'custom', message: 'two or more profiles cannot have writes = true', path: ['steps', i, 'writes'] });
-    }
-  }
-  const seen = new Set<string>();
-  step.profiles.forEach((profile, j) => {
-    if (seen.has(profile)) {
-      ctx.addIssue({ code: 'custom', message: `duplicate profile "${profile}"`, path: ['steps', i, 'profiles', j] });
-    }
-    seen.add(profile);
-  });
-}
-
-function areParallel(steps: StepToml[], deps: StepDependencies, i: number, j: number): boolean {
-  const a = steps[i].id;
-  const b = steps[j].id;
-  return !deps.ancestors[i].has(b) && !deps.ancestors[j].has(a);
-}
-
-/** Steps neither of which is before the other (in `after`): they run at the same time. */
-function checkParallelSteps(steps: StepToml[], deps: StepDependencies, ctx: RefineCtx): void {
-  for (let i = 0; i < steps.length; i++) {
-    for (let j = i + 1; j < steps.length; j++) {
-      if (!areParallel(steps, deps, i, j)) continue;
-      const a = steps[i];
-      const b = steps[j];
-      if (a.writes && b.writes) {
-        ctx.addIssue({ code: 'custom', message: `parallel with "${a.id}": both have writes = true`, path: ['steps', j, 'writes'] });
-      }
-      if (a.conversation === 'run' && b.conversation === 'run') {
-        ctx.addIssue({
-          code: 'custom',
-          message: `parallel with "${a.id}": both use conversation = "run" (set one to "new")`,
-          path: ['steps', j, 'conversation'],
-        });
-      }
-    }
-  }
-}
-
 function checkSteps(val: WorkflowToml, ctx: RefineCtx): void {
-  const steps = val.steps;
-  const { idIndex, hasDuplicate } = checkDuplicateIds(steps, ctx);
-  // Checks that walk `after` into step connections are meaningless while two steps share an id (only noise).
-  const deps = hasDuplicate ? undefined : resolveStepDependencies(steps, idIndex, ctx);
-
-  steps.forEach((step, i) => {
-    if (step.max_retries !== undefined && step.on_fail === undefined) {
-      ctx.addIssue({ code: 'custom', message: 'max_retries needs on_fail', path: ['steps', i, 'max_retries'] });
-    }
-    if (deps !== undefined) {
-      if (step.on_fail !== undefined && !deps.ancestors[i].has(step.on_fail)) {
-        ctx.addIssue({
-          code: 'custom',
-          message: `"${step.on_fail}" is not an earlier step reachable through after`,
-          path: ['steps', i, 'on_fail'],
-        });
-      }
-      if (step.writes && !hasConfirmAncestor(i, steps, deps)) {
-        ctx.addIssue({
-          code: 'custom',
-          message: 'writes = true needs a confirm = true step before it (reachable through after)',
-          path: ['steps', i, 'writes'],
-        });
-      }
-    }
-    checkProfiles(step, i, ctx);
-  });
-
-  if (deps !== undefined) checkParallelSteps(steps, deps, ctx);
+  const steps = val.steps.map((step) => ({
+    id: step.id,
+    after: step.after,
+    confirm: step.confirm,
+    writes: step.writes,
+    conversation: step.conversation,
+    profiles: step.profiles,
+    onFail: step.on_fail,
+    maxRetries: step.max_retries,
+  }));
+  for (const issue of checkStepRules(steps, { onFail: 'on_fail', maxRetries: 'max_retries' })) {
+    ctx.addIssue({ code: 'custom', message: issue.message, path: issue.path });
+  }
 }
 
 function knownEventInput(event: string): WorkflowInputKind | undefined {

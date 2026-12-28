@@ -228,7 +228,7 @@ packages/
         sidekicks/                # [mid] SidekickPackage (Claude Skill型パッケージ: SKILL.md+scripts/+references/),
                                   #       SidekickPackageLoader (builtin/user 2層マージ), SidekickPackageService, renderSidekickBody
         runs/                     # [upper] a task's executions (`runs`, `run_snapshots`): SqliteRunRepository, GET /api/tasks/:id/runs. A task's execution state is read from its newest run and written through a `RunRef` (which run an operation began with)
-        workflows/                # [mid] Workflow definitions (TOML in `harness/workflows/`, `<data dir>/workflows/`, `<data dir>/workflows/projects/<id>/`): Workflow の型と検査 (workflowSchema.ts)、3 層の読み込みと問題の報告 (WorkflowLoader.ts)、GET /api/workflows, GET /api/workflows/:name（operator のみ）
+        workflows/                # [mid] Workflow definitions (TOML in `harness/workflows/`, `<data dir>/workflows/`, `<data dir>/workflows/projects/<id>/`): Workflow の型と検査 (workflowSchema.ts)、3 層の読み込みと問題の報告 (WorkflowLoader.ts)、GET /api/workflows, GET /api/workflows/:name（operator のみ）。snapshot/ は実行前の写し（`steps/1`）の型 (RunSnapshotContent.ts)、工程ごとの写しの構築と全問題の収集 (buildRunSnapshot.ts)、スキルファイルの読み込み (readSkillFiles.ts)、指紋と読み戻し (fingerprint.ts)
         profiles/                 # [mid] 実行設定 (execution profile): AI の起動設定（ハーネス・モデル・考える深さ・許可・追加の引数）に名前を付けたもの。ExecutionProfileService / SqliteExecutionProfileRepository、GET/POST /api/execution-profiles, PUT/DELETE /api/execution-profiles/:name（operator のみ）
       tasks/                    # [upper] Task, TaskStatus, ExecutionLog, SqliteTaskRepository
           execution/               # ExecuteTaskUseCase, WorkerWaiter, PromptExpander, GitInfoCollector, PushVerifier
