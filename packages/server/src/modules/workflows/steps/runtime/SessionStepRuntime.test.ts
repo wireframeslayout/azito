@@ -619,8 +619,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       harness.db.prepare("UPDATE runs SET pending_questions = NULL, status = 'running' WHERE id = ?").run(run.runId);
       await restartHub();
       await recover();
-      await until(() => rowOf('a')!.commandId !== a.commandId && deliveries(fixture, rowOf('a')!.commandId!) === 1, 'the answer to arrive');
-      report(rowOf('a')!);
+      await until(() => rowOf('a')!.commandId !== a.commandId, 'the answer to be made');
+      report(await handedOver('a'));
       release('second');
       await stateIs('a', 'done');
       expect(deliveries(fixture, rowOf('a')!.commandId!)).toBe(1);
