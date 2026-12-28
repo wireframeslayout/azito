@@ -1,0 +1,179 @@
+import { describe, expect, it, vi } from 'vitest';
+import { InputCandidateTargetResolver } from './InputCandidateTargetResolver';
+import { SessionError, type Session } from '../sessions/Session';
+import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
+import type { ServerConfig } from '../servers/Server';
+import type { Window } from '../windows/Window';
+
+const server = { name: 'local', type: 'local' } as ServerConfig;
+
+const session = (overrides: Partial<Session> = {}): Session => ({
+  id: 1,
+  projectId: 7,
+  serverName: 'local',
+  harness: 'claude',
+  cwd: '/work/project',
+  configDir: '/home/u/.claude-work',
+  ...overrides,
+} as Session);
+
+const window = (overrides: Partial<Window> = {}): Window => ({
+  id: 3,
+  projectId: 7,
+  taskId: null,
+  serverName: 'local',
+  workerType: 'claude',
+  agentSessionId: 'sess-1',
+  claudeConfigDir: '/home/u/.claude',
+  workingDirectory: '/work/feature',
+  ...overrides,
+} as Window);
+
+function resolver(options: {
+  session?: Session | null;
+  trusted?: boolean;
+  resolve?: ReturnType<typeof vi.fn>;
+  win?: Window | undefined;
+  taskProjectId?: number | null;
+  projectFolder?: string | null;
+} = {}) {
+  const locations = {
+    resolve: options.resolve ?? vi.fn(async () => ({
+      server,
+      root: '/work/project',
+      cwd: '/work/project',
+    })),
+  };
+  const sessions = {
+    find: vi.fn(() => options.session === undefined ? null : options.session),
+    isTrusted: vi.fn(() => options.trusted ?? true),
+  };
+  const projectServerRepo = {
+    find: vi.fn(() => options.projectFolder === undefined || options.projectFolder === null
+      ? undefined
+      : { workingDirectory: options.projectFolder }),
+  };
+  const taskRepo = {
+    findById: vi.fn(() => options.taskProjectId === undefined || options.taskProjectId === null
+      ? undefined
+      : { projectId: options.taskProjectId }),
+  };
+  const instance = new InputCandidateTargetResolver({
+    windowRepo: { findById: vi.fn(() => options.win) },
+    taskRepo: taskRepo as never,
+    projectServerRepo: projectServerRepo as never,
+    sessions: sessions as never,
+    locations: locations as never,
+  });
+  return { instance, locations, sessions, projectServerRepo, taskRepo };
+}
+
+describe('InputCandidateTargetResolver.resolveSession', () => {
+  it('resolves a trusted conversation into the server, folder, config folder and chat surface', async () => {
+    const { instance, locations, sessions } = resolver({ session: session() });
+    const result = await instance.resolveSession(1);
+    expect(result).toEqual({
+      available: true,
+      harness: 'claude',
+      target: { server, cwd: '/work/project', configDir: '/home/u/.claude-work', surface: 'chat' },
+    });
+    expect(locations.resolve).toHaveBeenCalledWith(7, 'local', '/work/project');
+    expect(sessions.isTrusted).toHaveBeenCalledWith(7, 'local', '/work/project');
+  });
+
+  it('returns unavailable trust_required when the project folder is not trusted', async () => {
+    const { instance } = resolver({ session: session(), trusted: false });
+    expect(await instance.resolveSession(1)).toEqual({ available: false, harness: 'claude', reason: 'trust_required' });
+  });
+
+  it('keeps the SessionError code as the reason', async () => {
+    const resolve = vi.fn(async () => { throw new SessionError(409, 'outside_project', 'no'); });
+    const { instance } = resolver({ session: session(), resolve });
+    expect(await instance.resolveSession(1)).toEqual({ available: false, harness: 'claude', reason: 'outside_project' });
+  });
+
+  it('maps an unreachable agent to unreachable', async () => {
+    const resolve = vi.fn(async () => { throw new AgentUnreachableError('remote', 'refused'); });
+    const { instance } = resolver({ session: session(), resolve });
+    expect(await instance.resolveSession(1)).toEqual({ available: false, harness: 'claude', reason: 'unreachable' });
+  });
+
+  it('throws 404 session_not_found for a missing conversation', async () => {
+    const { instance } = resolver({ session: null });
+    const err = await instance.resolveSession(9).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SessionError);
+    expect(err).toMatchObject({ status: 404, code: 'session_not_found' });
+  });
+
+  it('rethrows an unexpected error', async () => {
+    const resolve = vi.fn(async () => { throw new Error('boom'); });
+    const { instance } = resolver({ session: session(), resolve });
+    await expect(instance.resolveSession(1)).rejects.toThrow('boom');
+  });
+});
+
+describe('InputCandidateTargetResolver.resolveWindow', () => {
+  it('uses the recorded worker type, recorded folder, config folder and the window surface', async () => {
+    const { instance, locations, sessions, projectServerRepo } = resolver({ win: window() });
+    const result = await instance.resolveWindow(3);
+    expect(result).toEqual({
+      available: true,
+      harness: 'claude',
+      target: { server, cwd: '/work/project', configDir: '/home/u/.claude', surface: 'window' },
+    });
+    expect(locations.resolve).toHaveBeenCalledWith(7, 'local', '/work/feature');
+    expect(projectServerRepo.find).not.toHaveBeenCalled();
+    expect(sessions.isTrusted).toHaveBeenCalledWith(7, 'local', '/work/project');
+  });
+
+  it('falls back to the project server folder when the window has no recorded folder', async () => {
+    const { instance, locations } = resolver({ win: window({ workingDirectory: null }), projectFolder: '/work/project' });
+    await instance.resolveWindow(3);
+    expect(locations.resolve).toHaveBeenCalledWith(7, 'local', '/work/project');
+  });
+
+  it('passes null when neither the window nor the project server records a folder', async () => {
+    const { instance, locations } = resolver({ win: window({ workingDirectory: null }), projectFolder: null });
+    await instance.resolveWindow(3);
+    expect(locations.resolve).toHaveBeenCalledWith(7, 'local', null);
+  });
+
+  it('takes the project from the task when the window has none', async () => {
+    const { instance, locations } = resolver({ win: window({ projectId: null, taskId: 42 }), taskProjectId: 8 });
+    await instance.resolveWindow(3);
+    expect(locations.resolve).toHaveBeenCalledWith(8, 'local', '/work/feature');
+  });
+
+  it('returns trust_required when no project is recorded', async () => {
+    const { instance, locations } = resolver({ win: window({ projectId: null, taskId: null }) });
+    expect(await instance.resolveWindow(3)).toEqual({ available: false, harness: 'claude', reason: 'trust_required' });
+    expect(locations.resolve).not.toHaveBeenCalled();
+  });
+
+  it('returns unsupported_harness for a window with no worker type', async () => {
+    const { instance, locations } = resolver({ win: window({ workerType: null }) });
+    expect(await instance.resolveWindow(3)).toEqual({ available: false, harness: null, reason: 'unsupported_harness' });
+    expect(locations.resolve).not.toHaveBeenCalled();
+  });
+
+  it('resolves a codex window as codex, without config folder when the session is not known', async () => {
+    const { instance } = resolver({ win: window({ workerType: 'codex', agentSessionId: null, claudeConfigDir: null }) });
+    expect(await instance.resolveWindow(3)).toEqual({
+      available: true,
+      harness: 'codex',
+      target: { server, cwd: '/work/project', configDir: null, surface: 'window' },
+    });
+  });
+
+  it('returns unavailable trust_required when the folder is not trusted', async () => {
+    const { instance } = resolver({ win: window(), trusted: false });
+    expect(await instance.resolveWindow(3)).toEqual({ available: false, harness: 'claude', reason: 'trust_required' });
+  });
+
+  it('throws 404 window_not_found for a missing window', async () => {
+    const { instance } = resolver({ win: undefined });
+    const err = await instance.resolveWindow(9).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SessionError);
+    expect(err).toMatchObject({ status: 404, code: 'window_not_found' });
+  });
+});

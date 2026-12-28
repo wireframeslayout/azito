@@ -57,6 +57,7 @@ import gitRoutes from '../modules/git/routes';
 import wikiRoutes from '../modules/wiki/routes';
 import sidekicksRoutes from '../modules/sidekicks/routes';
 import chatCommandsRoutes from '../modules/chat-commands/routes';
+import inputCandidateRoutes from '../modules/input-candidates/routes';
 import supervisorsRoutes from '../modules/supervisors/routes';
 import healthRoutes from '../modules/health/routes';
 import systemRoutes from '../modules/system/routes';
@@ -733,6 +734,10 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     await wiring.sessions.stop();
   });
   await app.register(chatCommandsRoutes, { chatCommandLoader });
+  await app.register(inputCandidateRoutes, {
+    service: wiring.inputCandidateService,
+    resolver: wiring.inputCandidateResolver,
+  });
   await app.register(supervisorsRoutes, { supervisorRegistry });
   await app.register(healthRoutes, { deployModeDetector, scopedAuthEnabled });
   await app.register(transcriptsRoutes, {
