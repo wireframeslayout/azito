@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ChatComposer from './ChatComposer';
-import { forgetDrafts } from './composerDraftStore';
+import { addPath, endComposing, forgetDrafts, startComposing } from './composerDraftStore';
 import PromptInputBar from './PromptInputBar';
 import { loadDraft } from './transcriptDrafts';
 
@@ -188,6 +188,22 @@ describe('PromptInputBar over text in the agent input', () => {
     fireEvent.change(textarea, { target: { value: 'next' } });
     await act(async () => { send(); });
     expect(onAccepted.mock.calls).toEqual([['hello', 3, true], ['next', 3, false]]);
+  });
+
+  it('types nothing when a change that waited would alter the refused message', async () => {
+    const { textarea } = renderBar();
+    await sendRefused(textarea);
+    // A path held back during a conversion goes in as the send starts, before the button is gone.
+    act(() => {
+      startComposing('k');
+      addPath('k', '/h/late.png');
+      endComposing('k');
+    });
+    fireEvent.click(anyway()!);
+    expect(apiWithStatus).toHaveBeenCalledTimes(1);
+    expect(textarea.value).toBe('hello /h/late.png');
+    expect(anyway()).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe('promptBar.reject.input_not_empty');
   });
 
   it('sends once when the same input is open in two places', async () => {
