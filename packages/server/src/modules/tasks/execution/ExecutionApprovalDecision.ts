@@ -1,7 +1,7 @@
 import type { ITaskRepository, Task } from '../Task';
 import type { TaskStatus } from '../TaskStatus';
 import type { IExecutionLogRepository } from '../ExecutionLog';
-import type { ExecuteTaskUseCase } from './ExecuteTaskUseCase';
+import type { ExecuteTaskUseCase, FollowUpOptions } from './ExecuteTaskUseCase';
 import type { IUnitRepository } from '../../units/Unit';
 import type { IProjectRepository } from '../../projects/Project';
 import type { IProjectServerRepository } from '../../projects/ProjectServer';
@@ -637,10 +637,20 @@ export async function decideExecutionApproval(
       // every remaining phase — JSON.parse throws inside the promise chain,
       // so it fails the approved operation like any other follow-up error.
       const savedPhases = task.pendingFollowUpPhases;
+      // An answer the gate held kept its question and status: this follow-up answers it, as /answer would.
+      const answersQuestion = priorStatus === 'waiting_input';
       Promise.resolve()
         .then(() => {
           const phases = savedPhases ? JSON.parse(savedPhases) as string[] : undefined;
-          return executeTaskUseCase.followUp(unitId as number, taskId, body, { phaseNames: phases });
+          const options: FollowUpOptions = { phaseNames: phases };
+          if (answersQuestion) {
+            options.answersQuestion = true;
+            options.transition = (_task, currentRun) => {
+              taskRepo.updateRun(currentRun, { pendingQuestions: null });
+              if (unitId !== null) appendLogAndEmit(logRepo, executeTaskUseCase.events, currentRun, unitId, 'status_change', { status: 'answers_submitted' });
+            };
+          }
+          return executeTaskUseCase.followUp(unitId as number, taskId, body, options);
         })
         .catch((err: unknown) => failApprovedOperation('follow_up', err));
     }

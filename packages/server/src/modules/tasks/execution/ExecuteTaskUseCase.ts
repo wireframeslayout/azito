@@ -57,6 +57,7 @@ import { PullRequestCreator } from './PullRequestCreator';
 import { PhaseLoopRunner } from './PhaseLoopRunner';
 import { appendLogAndEmit } from './AppendLog';
 import { OutdatedStartError } from './OutdatedStartError';
+import { TaskNotFoundError } from './TaskNotFoundError';
 import { HttpSignalTurnCoordinator } from './HttpSignalTurnCoordinator';
 import type { SupervisorRegistry } from '../../supervisors/SupervisorRegistry';
 import { shouldSupervise } from '../../supervisors/SupervisorLaunch';
@@ -122,6 +123,10 @@ export interface StartCallbacks {
 export interface StartExpectation {
   run: RunRef;
   statuses: TaskStatus[];
+  /** The questions the caller saw; changed ones mean the answer belongs to another question. */
+  pendingQuestions?: string | null;
+  /** The plan the caller saw; a changed one means the decision was made for another plan. */
+  planMarkdown?: string | null;
 }
 
 export interface FollowUpOptions extends StartCallbacks {
@@ -143,12 +148,18 @@ export class ExecuteTaskUseCase {
   }
 
   private assertExpectedStart(expected: StartExpectation, task: Task | null): Task {
+    if (!task) throw new TaskNotFoundError();
     if (this.taskRepo.isReplaced(expected.run)) {
       throw new OutdatedStartError(expected.run.taskId, `run ${expected.run.runId} was replaced`);
     }
-    if (!task) throw new OutdatedStartError(expected.run.taskId, 'the task does not exist');
     if (!expected.statuses.includes(task.status)) {
       throw new OutdatedStartError(expected.run.taskId, `status is '${task.status}'`);
+    }
+    if (expected.pendingQuestions !== undefined && expected.pendingQuestions !== task.pendingQuestions) {
+      throw new OutdatedStartError(expected.run.taskId, 'the questions changed');
+    }
+    if (expected.planMarkdown !== undefined && expected.planMarkdown !== task.planMarkdown) {
+      throw new OutdatedStartError(expected.run.taskId, 'the plan changed');
     }
     return task;
   }
@@ -911,7 +922,7 @@ export class ExecuteTaskUseCase {
     if (!unitForRun) throw new Error('Unit not found');
 
     const task = this.taskRepo.findById(taskId);
-    if (!task) throw new Error('Task not found');
+    if (!task) throw new TaskNotFoundError();
     // An execution refused before it starts makes no run: what it records goes on the run the task shows. (A block that waits
     // for an approval is the one exception, see the gate.)
     const beforeStart = (): RunRef => {
@@ -1721,7 +1732,7 @@ export class ExecuteTaskUseCase {
     if (!unitForRun) throw new Error('Unit not found');
 
     const task = this.taskRepo.findById(taskId);
-    if (!task) throw new Error('Task not found');
+    if (!task) throw new TaskNotFoundError();
     // A follow-up continues the run whose worker is there; everything below is written there, whatever starts meanwhile.
     let run: RunRef;
     if (opts?.expected) {
@@ -2417,7 +2428,7 @@ export class ExecuteTaskUseCase {
     if (!unitForRun) throw new Error('Unit not found');
 
     const task = this.taskRepo.findByRun(run);
-    if (!task) throw new Error('Task not found');
+    if (!task) throw new TaskNotFoundError();
 
     const { serverName, muxWorkspace, unit } = this.resolveExecutionEnv(task, unitId, () => run);
 

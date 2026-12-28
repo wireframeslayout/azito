@@ -9,6 +9,7 @@ import type { Unit } from './Unit';
 import type { FollowUpOptions, StartCallbacks } from '../tasks/execution/ExecuteTaskUseCase';
 import { ExecutionGatePendingApprovalError } from '../tasks/execution/ExecutionGate';
 import { OutdatedStartError } from '../tasks/execution/OutdatedStartError';
+import { TaskNotFoundError } from '../tasks/execution/TaskNotFoundError';
 import { ThreadError } from '../threads/Thread';
 
 // POST /api/units/:id/approve-plan — Issue #328 sixth-round review finding 1:
@@ -225,7 +226,7 @@ describe('POST /api/units/:id/approve-plan — untrusted-input execution gate (I
     expect(currentTask().currentPhase).toBe('planning');
     expect(opts.executeTaskUseCase.followUp).toHaveBeenCalledWith(
       20, 1, 'please redo this part',
-      expect.objectContaining({ expected: { run: runOf(1), statuses: ['phase_review'] } }),
+      expect.objectContaining({ expected: { run: runOf(1), statuses: ['phase_review'], planMarkdown: task.planMarkdown } }),
     );
     // 'resume_await_plan_review', not plain 'resume' (Issue #328 seventh-round
     // review symptom A) — see Task.pendingOperation's transition table.
@@ -270,7 +271,7 @@ describe('POST /api/units/:id/approve-plan — untrusted-input execution gate (I
     expect(currentTask().currentPhase).toBe('implementing');
     expect(opts.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(
       20, runOf(1),
-      expect.objectContaining({ expected: { run: runOf(1), statuses: ['phase_review'] } }),
+      expect.objectContaining({ expected: { run: runOf(1), statuses: ['phase_review'], planMarkdown: task.planMarkdown } }),
     );
     // 'resume_await_plan_review', not plain 'resume' (Issue #328 seventh-round
     // review symptom A) — see Task.pendingOperation's transition table.
@@ -302,7 +303,7 @@ describe('POST /api/units/:id/approve-plan — untrusted-input execution gate (I
   // no `task:status` WS event and stayed stuck showing 'phase_review'
   // forever. failResumedOperation now delegates to the shared
   // failAsyncTaskOperation() helper (AppendLog.ts), which emits too.
-  it('a resumeStateMachine rejection AFTER approval is not swallowed: marks the task failed and emits a status_change event', async () => {
+  it('a resumeStateMachine rejection before it starts returns 500 and leaves the task in phase_review', async () => {
     const task = makeTask({ status: 'phase_review', currentPhase: 'planning' });
     const { opts, currentTask } = makeOpts(task, makeUnit(), { gateAllows: true });
     (opts.executeTaskUseCase.resumeStateMachine as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('tmux window creation failed'));
@@ -316,17 +317,15 @@ describe('POST /api/units/:id/approve-plan — untrusted-input execution gate (I
       payload: { taskId: 1, approved: true },
     });
 
-    expect(res.statusCode).toBe(200);
-    // Flush the fire-and-forget resumeStateMachine() rejection's microtask.
-    for (let i = 0; i < 5; i++) await Promise.resolve();
-
-    expect(currentTask().status).toBe('failed');
-    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'command', expect.objectContaining({ type: 'approved_operation_failed', operation: 'resume' }));
-    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'status_change', expect.objectContaining({ status: 'failed', operation: 'resume' }));
-    expect(opts.executeTaskUseCase.events.emit).toHaveBeenCalledWith('log', expect.objectContaining({ taskId: 1, unitId: 20, type: 'status_change', content: expect.objectContaining({ status: 'failed' }) }));
+    expect(res.statusCode).toBe(500);
+    expect(currentTask().status).toBe('phase_review');
+    expect(currentTask().currentPhase).toBe('planning');
+    expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'command', expect.objectContaining({ type: 'approved_operation_failed' }));
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'user_comment', expect.anything());
   });
 
-  it('keeps the archived status and records the refusal when an approved resume finds the thread archived', async () => {
+  it('returns 409 with the thread error code when an approved resume finds the thread archived', async () => {
     const task = makeTask({ status: 'phase_review', currentPhase: 'planning' });
     const { opts, currentTask } = makeOpts(task, makeUnit(), { gateAllows: true });
     (opts.executeTaskUseCase.resumeStateMachine as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
@@ -342,24 +341,51 @@ describe('POST /api/units/:id/approve-plan — untrusted-input execution gate (I
       url: '/api/units/20/approve-plan',
       payload: { taskId: 1, approved: true },
     });
-    for (let i = 0; i < 5; i++) await Promise.resolve();
 
-    expect(res.statusCode).toBe(200);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'Thread 1 is archived; restore the thread first', code: 'thread_archived' });
     expect(currentTask().status).toBe('archived');
     expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
     expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'command', expect.objectContaining({ type: 'approved_operation_failed' }));
-    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'status_change', {
-      status: 'archived',
-      operation: 'resume',
-      reason: 'thread_archived',
-      message: 'Thread 1 is archived; restore the thread first',
+  });
+
+  it('a rejection with feedback that fails before it starts returns 500, records the feedback, and leaves the plan in phase_review', async () => {
+    const task = makeTask({ status: 'phase_review', currentPhase: 'planning', planMarkdown: 'original plan' });
+    const { opts, currentTask } = makeOpts(task, makeUnit(), { gateAllows: true });
+    (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('tmux window creation failed'));
+    const app = Fastify();
+    await app.register(unitsRoutes, withRunKeys(opts));
+    await app.ready();
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/units/20/approve-plan',
+      payload: { taskId: 1, approved: false, feedback: 'please redo this part' },
     });
-    expect(opts.executeTaskUseCase.events.emit).toHaveBeenCalledWith('log', expect.objectContaining({
-      taskId: 1,
-      unitId: 20,
-      type: 'status_change',
-      content: expect.objectContaining({ status: 'archived', operation: 'resume', reason: 'thread_archived' }),
-    }));
+
+    expect(res.statusCode).toBe(500);
+    expect(currentTask()).toMatchObject({ status: 'phase_review', currentPhase: 'planning', planMarkdown: 'original plan' });
+    expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
+    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'user_comment', expect.objectContaining({ text: 'please redo this part' }));
+  });
+
+  it('returns 404 when the task disappeared before the plan decision could start', async () => {
+    const task = makeTask({ status: 'phase_review', currentPhase: 'planning' });
+    const { opts } = makeOpts(task, makeUnit(), { gateAllows: true });
+    (opts.executeTaskUseCase.resumeStateMachine as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new TaskNotFoundError());
+    const app = Fastify();
+    await app.register(unitsRoutes, withRunKeys(opts));
+    await app.ready();
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/units/20/approve-plan',
+      payload: { taskId: 1, approved: true },
+    });
+
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ error: 'Task not found' });
+    expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
   });
 
   it('rejection with feedback returns 409 plan_outdated and writes nothing when the plan or run changed while it waited', async () => {

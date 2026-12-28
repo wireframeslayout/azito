@@ -31,10 +31,11 @@ import { muxWindowTarget } from '../tmux/muxWindowTarget';
 import type { ExecResult } from '../servers/transport/ServerTransport';
 import { replyToExecutionGateError } from './execution/ExecutionGate';
 import { OutdatedStartError } from './execution/OutdatedStartError';
+import { TaskNotFoundError } from './execution/TaskNotFoundError';
 import { RunReplacedError } from '../../shared/runReplaced';
 import { DuplicateAgentSessionError } from '../windows/DuplicateAgentSessionError';
 import { hashExecutionManifest } from './execution/ExecutionManifest';
-import { failAsyncTaskOperation } from './execution/AppendLog';
+import { appendLogAndEmit, failAsyncTaskOperation } from './execution/AppendLog';
 import { buildExecutionSnapshot } from './execution/ExecutionSnapshot';
 import { decideExecutionApproval, decideExecutionPreApproval, resolvePendingApprovalManifest, type ApprovalOrigin } from './execution/ExecutionApprovalDecision';
 import type { UnitTypeLoader } from '../sidekicks/UnitTypeLoader';
@@ -1115,7 +1116,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       };
       executeTaskUseCase.followUp(answerUnitId, id, followUpComment, {
         answersQuestion: true,
-        expected: { run, statuses: ['waiting_input', 'review'] },
+        expected: { run, statuses: ['waiting_input', 'review'], pendingQuestions: task.pendingQuestions },
         transition: (_task, currentRun) => {
           taskRepo.updateRun(currentRun, { pendingQuestions: null });
           logRepo.append(currentRun, answerUnitId, 'status_change', { status: 'answers_submitted', answers });
@@ -1143,8 +1144,16 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         if (err instanceof OutdatedStartError || err instanceof RunReplacedError) {
           return reply.status(409).send({ error: err.message, code: 'answer_outdated' });
         }
+        if (err instanceof ThreadError) {
+          return reply.status(409).send({ error: err.message, code: err.code });
+        }
+        if (err instanceof TaskNotFoundError) {
+          return reply.status(404).send({ error: 'Task not found' });
+        }
         if (replyToExecutionGateError(err, reply)) return reply;
-        failAnswerFollowUp(err);
+        // The answer did not start the worker: keep it in the run's log and leave the question and status as they were, so it can be sent again.
+        appendLogAndEmit(logRepo, executeTaskUseCase.events, run, answerUnitId, 'user_comment', { text: followUpComment });
+        throw err;
       }
 
       return { ok: true as const };

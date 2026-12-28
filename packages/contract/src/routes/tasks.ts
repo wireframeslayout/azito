@@ -201,8 +201,8 @@ export const taskRouteContract = {
     params: id,
     body: z.object({ answers: z.array(z.object({ index: z.number(), value: z.union([z.string(), z.number()]) })), additionalComment: z.string().optional() }),
     response: okSchema,
-    /** 409 `answer_outdated` when the task or its run changed while waiting for the thread lock. */
-    errors: { 400: apiErrorSchema, ...notFound, 403: apiErrorSchema, 409: apiErrorSchema.extend({ code: startOutdatedErrorCodeSchema.optional() }) },
+    /** 409 `answer_outdated` when the task, its run or its questions changed while waiting for the thread lock, or a thread archive refusal. */
+    errors: { 400: apiErrorSchema, ...notFound, 403: apiErrorSchema, 409: apiErrorSchema.extend({ code: z.union([startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema]).optional() }) },
   },
   'POST /api/tasks/:id/recover-session': {
     summary: "Start the task's window again on its conversation.",

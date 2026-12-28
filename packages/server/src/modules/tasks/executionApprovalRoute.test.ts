@@ -16,6 +16,7 @@ import { resolveInputPolicy } from '../projects/ProjectServer';
 import { buildRespawnManifestInput } from '../windows/WindowRespawnService';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { ThreadError } from '../threads/Thread';
+import type { FollowUpOptions } from './execution/ExecuteTaskUseCase';
 
 // GET /api/tasks/:id/execution-approval (Issue #51) — the browser-facing
 // read API for what the untrusted-input execution gate blocked and what a
@@ -1143,6 +1144,37 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
 
     expect(res.statusCode).toBe(200);
     expect(opts.executeTaskUseCase.followUp).toHaveBeenCalledWith(20, 1, 'Just a follow-up', { phaseNames: undefined });
+  });
+
+  it('approving a follow_up that was held while waiting for answers clears the questions and marks them submitted', async () => {
+    const questions = JSON.stringify([{ text: 'Which?', type: 'text' }]);
+    const task = makeTask({
+      pendingOperation: 'follow_up',
+      pendingOperationPriorStatus: 'waiting_input',
+      pendingQuestions: questions,
+      pendingFollowUpBody: 'Here are the answers to your questions: Q: Which?\nA: A',
+      pendingFollowUpPhases: null,
+    });
+    const { opts, getTask } = makeStatefulOpts(task);
+    let passed: FollowUpOptions | undefined;
+    (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mockImplementationOnce(async (_unitId: number, _taskId: number, _body: string, options?: FollowUpOptions) => {
+      passed = options;
+      options?.transition?.(getTask(), runOf(1));
+    });
+    const fingerprint = currentFingerprint(opts, task);
+    const app = Fastify();
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
+    await app.ready();
+
+    const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
+    await new Promise((r) => setImmediate(r));
+
+    expect(res.statusCode).toBe(200);
+    expect(passed).toMatchObject({ phaseNames: undefined, answersQuestion: true });
+    expect(typeof passed?.transition).toBe('function');
+    expect(getTask().pendingQuestions).toBeNull();
+    expect(getTask().status).toBe('running');
+    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'status_change', expect.objectContaining({ status: 'answers_submitted' }));
   });
 
   it('denying a follow_up operation clears pending body and sets failed', async () => {

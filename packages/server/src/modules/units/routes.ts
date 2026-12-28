@@ -16,9 +16,10 @@ import { HostProfileError } from '../../shared/os/hostProfile';
 import { ResourceExhaustedError } from '../servers/resources/ResourceGuard';
 import { replyToExecutionGateError } from '../tasks/execution/ExecutionGate';
 import { OutdatedStartError } from '../tasks/execution/OutdatedStartError';
+import { TaskNotFoundError } from '../tasks/execution/TaskNotFoundError';
 import { RunReplacedError } from '../../shared/runReplaced';
 import { resolveTaskServerName } from '../tasks/execution/TaskExecutionEnv';
-import { failAsyncTaskOperation } from '../tasks/execution/AppendLog';
+import { appendLogAndEmit, failAsyncTaskOperation } from '../tasks/execution/AppendLog';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import { ThreadError } from '../threads/Thread';
@@ -439,7 +440,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
           });
           let didStart = false;
           executeTaskUseCase.followUp(id, taskId, feedback, {
-            expected: { run, statuses: ['phase_review'] },
+            expected: { run, statuses: ['phase_review'], planMarkdown: task.planMarkdown },
             transition: (_task, currentRun) => {
               logRepo.append(currentRun, id, 'status_change', { status: 'plan_changes_requested', feedback });
               taskRepo.updateStatus(currentRun, 'running');
@@ -467,8 +468,16 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
             if (err instanceof OutdatedStartError || err instanceof RunReplacedError) {
               return reply.status(409).send({ error: err.message, code: 'plan_outdated' });
             }
+            if (err instanceof ThreadError) {
+              return reply.status(409).send({ error: err.message, code: err.code });
+            }
+            if (err instanceof TaskNotFoundError) {
+              return reply.status(404).send({ error: 'Task not found' });
+            }
             if (replyToExecutionGateError(err, reply)) return reply;
-            failResumedOperation('follow-up', err);
+            // The feedback did not start the worker: keep it in the run's log and leave the plan and status as they were, so it can be sent again.
+            appendLogAndEmit(logRepo, executeTaskUseCase.events, run, id, 'user_comment', { text: feedback });
+            throw err;
           }
         } else {
           // No feedback = full rejection — no worker is resumed, so no gate check needed.
@@ -498,7 +507,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       });
       let didResumeStart = false;
       executeTaskUseCase.resumeStateMachine(id, run, {
-        expected: { run, statuses: ['phase_review'] },
+        expected: { run, statuses: ['phase_review'], planMarkdown: task.planMarkdown },
         transition: (currentTask, currentRun) => {
           logRepo.append(currentRun, id, 'status_change', { status: 'plan_approved', feedback: feedback || undefined });
           if (feedback) {
@@ -530,8 +539,16 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
         if (err instanceof OutdatedStartError || err instanceof RunReplacedError) {
           return reply.status(409).send({ error: err.message, code: 'plan_outdated' });
         }
+        if (err instanceof ThreadError) {
+          return reply.status(409).send({ error: err.message, code: err.code });
+        }
+        if (err instanceof TaskNotFoundError) {
+          return reply.status(404).send({ error: 'Task not found' });
+        }
         if (replyToExecutionGateError(err, reply)) return reply;
-        failResumedOperation('resume', err);
+        // The approval did not start the worker: keep its feedback in the run's log and leave the plan and status as they were.
+        if (feedback) appendLogAndEmit(logRepo, executeTaskUseCase.events, run, id, 'user_comment', { text: feedback });
+        throw err;
       }
       return { ok: true as const };
     },

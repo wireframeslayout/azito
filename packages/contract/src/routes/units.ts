@@ -103,8 +103,8 @@ export const unitRouteContract = {
     params: id,
     body: z.object({ taskId: z.number(), approved: z.boolean(), feedback: z.string().optional() }),
     response: okSchema,
-    /** 409 `plan_outdated` when the task or its run changed while waiting for the thread lock. */
-    errors: { 400: apiErrorSchema, 403: apiErrorSchema, 404: apiErrorSchema, 409: apiErrorSchema.extend({ code: startOutdatedErrorCodeSchema.optional() }) },
+    /** 409 `plan_outdated` when the task, its run or its plan changed while waiting for the thread lock, or a thread archive refusal. */
+    errors: { 400: apiErrorSchema, 403: apiErrorSchema, 404: apiErrorSchema, 409: apiErrorSchema.extend({ code: z.union([startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema]).optional() }) },
   },
   'GET /api/units/:id/logs': { summary: "The Unit's execution log.", params: id, response: z.array(logSchema), errors: { 404: apiErrorSchema } },
 } satisfies Record<string, RouteDefinition>;

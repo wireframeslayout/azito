@@ -13,6 +13,7 @@ import { WindowRespawnService } from '../../windows/WindowRespawnService';
 import { SqliteTaskRepository } from '../SqliteTaskRepository';
 import { SqliteExecutionLogRepository } from '../SqliteExecutionLogRepository';
 import tasksRoutes, { type TasksRouteOptions } from '../routes';
+import unitsRoutes, { type UnitsRouteOptions } from '../../units/routes';
 import { SqliteTaskTokenRepository } from '../tokens/SqliteTaskTokenRepository';
 import { TaskCleanupService, type TaskCleanupDeps } from '../TaskCleanupService';
 import { TaskThreadRunCloser } from '../TaskThreadRunCloser';
@@ -41,6 +42,7 @@ interface World {
   respawnService: WindowRespawnService;
   logRepo: SqliteExecutionLogRepository;
   routeOptions: () => TasksRouteOptions;
+  unitsRouteOptions: () => UnitsRouteOptions;
   transport: {
     run: ReturnType<typeof vi.fn>;
     entered: Promise<void>;
@@ -107,8 +109,13 @@ function buildWorld(): World {
     sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const,
     isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '',
   };
+  const server2 = { ...server, name: 'srv2' };
   const projectServer = {
     projectId: 1, serverName: 'srv', workingDirectory: '/repo', branch: null, tmuxSession: 'azito',
+    inputPolicy: 'allow' as const, distributeCode: false, distributionRepositoryId: null,
+  };
+  const projectServer2 = {
+    projectId: 1, serverName: 'srv2', workingDirectory: null, branch: null, tmuxSession: 'azito',
     inputPolicy: 'allow' as const, distributeCode: false, distributionRepositoryId: null,
   };
   const project = {
@@ -125,17 +132,29 @@ function buildWorld(): World {
     taskTempServer: vi.fn(async () => ({ type: 'local' as const })),
   };
   const projectServerRepo = {
-    find: vi.fn(() => projectServer),
-    findByProject: vi.fn(() => [projectServer]),
+    find: vi.fn((_projectId: number, serverName?: string) => (serverName === 'srv2' ? projectServer2 : projectServer)),
+    findByProject: vi.fn(() => [projectServer, projectServer2]),
     findByServer: vi.fn(() => []),
   };
+  const openWindow = vi.fn(async (srv: { name: string }, workspace: string) => ({
+    ref: { kind: 'tmux' as const, workspace, window: `w-${srv.name}` },
+    result: { stdout: '', stderr: '', code: 0 },
+    windowName: `w-${srv.name}`,
+  }));
+  const resolvePane = vi.fn(async () => 'sess:1.1');
+  const sendKeysToHandle = vi.fn(async () => {});
+  const listWorkspaces = vi.fn(async () => [{ name: 'azito', kind: 'tmux' as const }]);
+  const prepareWorkspace = vi.fn(async () => {});
   const muxDriverRegistry = {
-    resolve: vi.fn(() => ({ closeWindow, closePane: vi.fn(), listPanesByRef: vi.fn(async () => []) })),
+    resolve: vi.fn(() => ({
+      closeWindow, closePane: vi.fn(), listPanesByRef: vi.fn(async () => []),
+      openWindow, resolvePane, sendKeysToHandle, listWorkspaces, prepareWorkspace, supportsPaneLabels: false,
+    })),
     supportedKinds: vi.fn(() => ['tmux']),
   };
   const serverRepo = {
-    findByName: vi.fn(() => server),
-    findAll: vi.fn(() => [server]),
+    findByName: vi.fn((name?: string) => (name === 'srv2' ? server2 : server)),
+    findAll: vi.fn(() => [server, server2]),
     findMetaByNames: vi.fn(() => []),
   };
   const projectRepo = { findById: vi.fn(() => project) };
@@ -342,6 +361,18 @@ function buildWorld(): World {
       threadArchiveService: archiveService,
       threadGate: gate,
     }) as unknown as TasksRouteOptions,
+    unitsRouteOptions: () => ({
+      unitRepo,
+      taskRepo,
+      logRepo,
+      executeTaskUseCase: executeUseCase,
+      projectRepo,
+      projectServerRepo,
+      serverRepo,
+      sidekickLoader,
+      unitTypeLoader,
+      muxDriverRegistry,
+    }) as unknown as UnitsRouteOptions,
     transport, closeCalls, stopByTaskId, server, setClosePause: (pause) => { closePause = pause; },
     createTask, seedActive, addPrimaryWindow, taskArchivedAt,
   };
@@ -756,4 +787,238 @@ it('takes the new lock key when the parent disappears while a child waits, and d
   expect(world.transport.run).not.toHaveBeenCalled();
   expect(world.taskRepo.findById(child)?.status).toBe('archived');
   expect(world.taskArchivedAt(child)).not.toBeNull();
+});
+
+function planReviewRun(id: number, planMarkdown: string): RunRef {
+  world.taskRepo.update(id, { baseBranch: 'main' });
+  const run = world.seedActive(id, `w${id}`);
+  world.taskRepo.updateStatus(run, 'phase_review');
+  world.taskRepo.updateRun(run, { planMarkdown });
+  return run;
+}
+
+function degradedLogs(taskId: number): number {
+  return world.logRepo.findByTask(taskId)
+    .filter((entry) => entry.type === 'command' && entry.content.includes('execution_policy_degraded')).length;
+}
+
+function logsContaining(taskId: number, text: string): number {
+  return world.logRepo.findByTask(taskId).filter((entry) => entry.content.includes(text)).length;
+}
+
+async function waitForDegradedLogs(taskId: number, count: number): Promise<void> {
+  for (let i = 0; i < 200 && degradedLogs(taskId) < count; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(degradedLogs(taskId)).toBeGreaterThanOrEqual(count);
+}
+
+it('restores with the server the task names when it was changed while the restore waited', async () => {
+  const id = world.createTask('t');
+  world.taskRepo.update(id, { baseBranch: 'main' });
+  const oldRun = world.seedActive(id, 'w-old');
+  world.taskRepo.updateStatus(oldRun, 'archived');
+  const task = world.taskRepo.findById(id)!;
+  db.prepare("INSERT INTO servers (name, type) VALUES ('srv2', 'local')").run();
+
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+  const restoring = world.restoreService.restore(task, { warn: noop });
+  await microtasks();
+  world.taskRepo.update(id, { serverName: 'srv2' });
+  release();
+  await holding;
+  await restoring;
+
+  const windows = world.windowRepo.findByTask(id);
+  expect(windows).toHaveLength(1);
+  expect(windows[0].serverName).toBe('srv2');
+  expect(world.taskRepo.findById(id)?.status).toBe('open');
+  expect(world.logRepo.findByTask(id).filter((entry) => entry.type === 'command' && entry.content.includes('execution_policy_degraded')).length).toBeGreaterThan(0);
+});
+
+it('refuses an answer as outdated when the questions changed while it waited, and changes nothing', async () => {
+  const id = world.createTask('t');
+  const run = questionRun(id);
+  const changedQuestions = JSON.stringify([{ text: 'Another question?', type: 'text' }]);
+  const app = Fastify();
+  await app.register(tasksRoutes, world.routeOptions());
+  await app.ready();
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+
+  const answering = app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload: { answers: [{ index: 0, value: 'Option A' }] } });
+  await waitForDegradedLogs(id, 1);
+  world.taskRepo.updateRun(run, { pendingQuestions: changedQuestions });
+  release();
+  await holding;
+  const res = await answering;
+
+  expect(res.statusCode).toBe(409);
+  expect(res.json()).toMatchObject({ code: 'answer_outdated' });
+  const task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('waiting_input');
+  expect(task.pendingQuestions).toBe(changedQuestions);
+  expect(answersSubmitted(id)).toBe(0);
+  expect(world.logRepo.findByTask(id).filter((entry) => entry.type === 'user_comment')).toEqual([]);
+  await app.close();
+});
+
+it('answers 404 when the task was deleted while the answer waited', async () => {
+  const id = world.createTask('t');
+  questionRun(id);
+  const app = Fastify();
+  await app.register(tasksRoutes, world.routeOptions());
+  await app.ready();
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+
+  const answering = app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload: { answers: [{ index: 0, value: 'Option A' }] } });
+  await waitForDegradedLogs(id, 1);
+  world.taskRepo.delete(id);
+  release();
+  await holding;
+  const res = await answering;
+
+  expect(res.statusCode).toBe(404);
+  expect(res.json()).toEqual({ error: 'Task not found' });
+  expect(world.taskRepo.findById(id)).toBeNull();
+  await app.close();
+});
+
+it('answers 404 when the task was deleted while the plan approval waited', async () => {
+  const id = world.createTask('t');
+  const run = planReviewRun(id, 'plan A');
+  const app = Fastify();
+  await app.register(unitsRoutes, world.unitsRouteOptions());
+  await app.ready();
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+
+  const approving = app.inject({ method: 'POST', url: '/api/units/10/approve-plan', payload: { taskId: id, approved: true } });
+  await waitForDegradedLogs(id, 1);
+  world.taskRepo.delete(id);
+  release();
+  await holding;
+  const res = await approving;
+
+  expect(res.statusCode).toBe(404);
+  expect(res.json()).toEqual({ error: 'Task not found' });
+  expect(world.taskRepo.findById(id)).toBeNull();
+  expect(logsContaining(id, 'plan_approved')).toBe(0);
+  expect(run.taskId).toBe(id);
+  await app.close();
+});
+
+it('refuses a plan approval as outdated when the plan changed while it waited, and changes nothing', async () => {
+  const id = world.createTask('t');
+  const run = planReviewRun(id, 'plan A');
+  const app = Fastify();
+  await app.register(unitsRoutes, world.unitsRouteOptions());
+  await app.ready();
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+
+  const approving = app.inject({ method: 'POST', url: '/api/units/10/approve-plan', payload: { taskId: id, approved: true, feedback: 'one more thing' } });
+  await waitForDegradedLogs(id, 1);
+  world.taskRepo.updateRun(run, { planMarkdown: 'plan B' });
+  release();
+  await holding;
+  const res = await approving;
+
+  expect(res.statusCode).toBe(409);
+  expect(res.json()).toMatchObject({ code: 'plan_outdated' });
+  const task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('phase_review');
+  expect(task.planMarkdown).toBe('plan B');
+  expect(logsContaining(id, 'plan_approved')).toBe(0);
+  expect(world.logRepo.findByTask(id).filter((entry) => entry.type === 'user_comment')).toEqual([]);
+  await app.close();
+});
+
+it('refuses a plan rejection with feedback as outdated when the plan changed while it waited, and changes nothing', async () => {
+  const id = world.createTask('t');
+  const run = planReviewRun(id, 'plan A');
+  const app = Fastify();
+  await app.register(unitsRoutes, world.unitsRouteOptions());
+  await app.ready();
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+
+  const rejecting = app.inject({ method: 'POST', url: '/api/units/10/approve-plan', payload: { taskId: id, approved: false, feedback: 'please redo this part' } });
+  await waitForDegradedLogs(id, 1);
+  world.taskRepo.updateRun(run, { planMarkdown: 'plan B' });
+  release();
+  await holding;
+  const res = await rejecting;
+
+  expect(res.statusCode).toBe(409);
+  expect(res.json()).toMatchObject({ code: 'plan_outdated' });
+  const task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('phase_review');
+  expect(task.planMarkdown).toBe('plan B');
+  expect(logsContaining(id, 'plan_changes_requested')).toBe(0);
+  expect(world.logRepo.findByTask(id).filter((entry) => entry.type === 'user_comment')).toEqual([]);
+  await app.close();
+});
+
+it('sends a waited-on answer to no run when a later run is waiting for input with the same questions', async () => {
+  const id = world.createTask('t');
+  const run = questionRun(id);
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+
+  const order: string[] = [];
+  const transitioned = vi.fn();
+  const started = vi.fn();
+  const waiting = world.executeUseCase.followUp(10, id, 'old answer', answerOptions(run, 'old', order, transitioned, started))
+    .then(() => 'resolved', (err: unknown) => err);
+  await microtasks();
+  const later = world.taskRepo.startRun(id, { unitId: 10, serverName: 'srv' });
+  world.taskRepo.updateStatus(later, 'waiting_input');
+  world.taskRepo.updateRun(later, { pendingQuestions: JSON.stringify([{ text: 'Which?', type: 'text' }]) });
+  release();
+  await holding;
+  const outcome = await waiting;
+
+  expect(outcome).toBeInstanceOf(OutdatedStartError);
+  expect(transitioned).not.toHaveBeenCalled();
+  expect(started).not.toHaveBeenCalled();
+  expect(order).toEqual([]);
+  expect(answersSubmitted(id)).toBe(0);
+  const task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('waiting_input');
+  expect(task.pendingQuestions).toBe(JSON.stringify([{ text: 'Which?', type: 'text' }]));
+  expect(world.taskRepo.currentRun(id).runId).toBe(later.runId);
+});
+
+it('accepts only one of two plan approvals that waited together, with the real use case and thread gate', async () => {
+  const id = world.createTask('t');
+  planReviewRun(id, 'plan A');
+  const app = Fastify();
+  await app.register(unitsRoutes, world.unitsRouteOptions());
+  await app.ready();
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+
+  const payload = { taskId: id, approved: true };
+  const first = app.inject({ method: 'POST', url: '/api/units/10/approve-plan', payload });
+  const second = app.inject({ method: 'POST', url: '/api/units/10/approve-plan', payload });
+  await waitForDegradedLogs(id, 2);
+  release();
+  await holding;
+  const responses = await Promise.all([first, second]);
+
+  expect(responses.map((response) => response.statusCode).sort()).toEqual([200, 409]);
+  const rejected = responses.find((response) => response.statusCode === 409)!;
+  expect(rejected.json()).toMatchObject({ code: 'plan_outdated' });
+  expect(logsContaining(id, 'plan_approved')).toBe(1);
+  await new Promise((resolve) => setImmediate(resolve));
+  await app.close();
 });

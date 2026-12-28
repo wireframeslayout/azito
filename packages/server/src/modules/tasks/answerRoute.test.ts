@@ -8,6 +8,7 @@ import type { Task } from './Task';
 import type { FollowUpOptions } from './execution/ExecuteTaskUseCase';
 import { ExecutionGatePendingApprovalError } from './execution/ExecutionGate';
 import { OutdatedStartError } from './execution/OutdatedStartError';
+import { TaskNotFoundError } from './execution/TaskNotFoundError';
 import { ThreadError } from '../threads/Thread';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 
@@ -261,13 +262,13 @@ describe('POST /api/tasks/:id/answer — untrusted-input execution gate (Issue #
     expect(opts.executeTaskUseCase.followUp).toHaveBeenCalledTimes(1);
     // An answer goes on with the same run: its count of self-reviews is kept (#803).
     expect(vi.mocked(opts.executeTaskUseCase.followUp).mock.calls[0][3]).toEqual(
-      expect.objectContaining({ answersQuestion: true, expected: { run: runOf(1), statuses: ['waiting_input', 'review'] } }),
+      expect.objectContaining({ answersQuestion: true, expected: { run: runOf(1), statuses: ['waiting_input', 'review'], pendingQuestions: originalTask.pendingQuestions } }),
     );
     const [, , followUpComment] = (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(followUpComment).toContain('Option A');
   });
 
-  it('a follow-up rejection AFTER the gate passed is not swallowed: logs the failure and marks the task failed', async () => {
+  it('a follow-up rejection before it starts is not swallowed: returns 500, records the answer, and leaves the task waiting', async () => {
     const originalTask = makeTask({ executionApprovedFingerprintHash: 'matching-hash' });
     const { opts, task } = makeOpts(originalTask, { gateAllows: true });
     (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('tmux window creation failed'));
@@ -281,25 +282,15 @@ describe('POST /api/tasks/:id/answer — untrusted-input execution gate (Issue #
       payload: { answers: [{ index: 0, value: 'Option A' }] },
     });
 
-    expect(res.statusCode).toBe(200);
-
-    // Flush the fire-and-forget followUp() rejection's microtask.
-    for (let i = 0; i < 5; i++) await Promise.resolve();
-
-    expect(task.status).toBe('failed');
-    // failAsyncTaskOperation() (AppendLog.ts) — the shared helper this catch
-    // now delegates to, also used by approve-execution's failApprovedOperation
-    // and approve-plan's failResumedOperation — always logs 'command' type
-    // 'approved_operation_failed' and, critically, ALSO emits a 'status_change'
-    // entry on the shared events EventEmitter (not just logRepo.append()), so
-    // other connected clients see a `task:status` WS event instead of staying
-    // stuck showing 'waiting_input'.
-    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'command', expect.objectContaining({ type: 'approved_operation_failed', operation: 'answer_followup' }));
-    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'status_change', expect.objectContaining({ status: 'failed', operation: 'answer_followup' }));
-    expect(opts.executeTaskUseCase.events.emit).toHaveBeenCalledWith('log', expect.objectContaining({ taskId: 1, unitId: 20, type: 'status_change', content: expect.objectContaining({ status: 'failed' }) }));
+    expect(res.statusCode).toBe(500);
+    expect(task.status).toBe('waiting_input');
+    expect(task.pendingQuestions).toBe(originalTask.pendingQuestions);
+    expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'command', expect.objectContaining({ type: 'approved_operation_failed' }));
+    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'user_comment', expect.objectContaining({ text: expect.stringContaining('Option A') }));
   });
 
-  it('keeps the archived status and records the refusal when follow-up start finds the thread archived', async () => {
+  it('returns 409 with the thread error code when follow-up start finds the thread archived', async () => {
     const originalTask = makeTask({ executionApprovedFingerprintHash: 'matching-hash' });
     const { opts, task } = makeOpts(originalTask, { gateAllows: true });
     (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
@@ -315,24 +306,33 @@ describe('POST /api/tasks/:id/answer — untrusted-input execution gate (Issue #
       url: '/api/tasks/1/answer',
       payload: { answers: [{ index: 0, value: 'Option A' }] },
     });
-    for (let i = 0; i < 5; i++) await Promise.resolve();
 
-    expect(res.statusCode).toBe(200);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'Thread 1 is archived; restore the thread first', code: 'thread_archived' });
     expect(task.status).toBe('archived');
     expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
     expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'command', expect.objectContaining({ type: 'approved_operation_failed' }));
-    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'status_change', {
-      status: 'archived',
-      operation: 'answer_followup',
-      reason: 'thread_archived',
-      message: 'Thread 1 is archived; restore the thread first',
+  });
+
+  it('returns 404 when the task disappeared before the answer could start', async () => {
+    const originalTask = makeTask({ executionApprovedFingerprintHash: 'matching-hash' });
+    const { opts, task } = makeOpts(originalTask, { gateAllows: true });
+    (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new TaskNotFoundError());
+    const app = Fastify();
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
+    await app.ready();
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/tasks/1/answer',
+      payload: { answers: [{ index: 0, value: 'Option A' }] },
     });
-    expect(opts.executeTaskUseCase.events.emit).toHaveBeenCalledWith('log', expect.objectContaining({
-      taskId: 1,
-      unitId: 20,
-      type: 'status_change',
-      content: expect.objectContaining({ status: 'archived', operation: 'answer_followup', reason: 'thread_archived' }),
-    }));
+
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ error: 'Task not found' });
+    expect(task.status).toBe('waiting_input');
+    expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'user_comment', expect.anything());
   });
 
   it('waits to reply until followUp has marked the task in progress and written the answer record', async () => {

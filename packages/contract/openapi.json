@@ -59693,10 +59693,22 @@
                       "type": "string"
                     },
                     "code": {
-                      "type": "string",
-                      "enum": [
-                        "answer_outdated",
-                        "plan_outdated"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "answer_outdated",
+                            "plan_outdated"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "parent_archived",
+                            "thread_archived",
+                            "has_active_subthreads"
+                          ]
+                        }
                       ]
                     },
                     "operation": {
@@ -62309,10 +62321,22 @@
                       "type": "string"
                     },
                     "code": {
-                      "type": "string",
-                      "enum": [
-                        "answer_outdated",
-                        "plan_outdated"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "answer_outdated",
+                            "plan_outdated"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "parent_archived",
+                            "thread_archived",
+                            "has_active_subthreads"
+                          ]
+                        }
                       ]
                     },
                     "operation": {
