@@ -218,7 +218,7 @@ packages/
           ssh/                     # SshClient (persistent shell pool, marker-based exec)
           auth/                    # Token-based auth for agent connections
           agent-deploy/            # AgentBundler, AgentInstaller, AgentUpdater, HarnessInstaller
-        agents/                   # [mid] Worker (Claude/Codex/Generic), SessionStrategy(Factory), IAgentProvider registry, LaunchCommand
+        agents/                   # [mid] Worker (Claude/Codex/Generic), SessionStrategy(Factory), IAgentProvider registry, LaunchCommand, InputCatalog/InputCandidateService (harness input suggestions)
         git/                      # [mid] IWorktreeService, Local/RemoteWorktreeService(Factory), GitDiffService, DiffParser,
                                   #       PathContainment (assertPathContained/assertDirectoryContained) — worktree listing API
                                   #       (GET .../git/worktrees) and diff scope (uncommitted/base/commit) also live here
@@ -247,6 +247,7 @@ packages/
                                   #         `WikiGit` uses plumbing commands with an allow-listed environment; writes hold `wikiLock`.
                                   #         Services take a `WikiAccess` (operator / one project's session). Routes `/api/wiki/*`: operator only.
         messages/                 # [upper] messages between conversations (docs/{ja,en}/sessions.md): ledger, W-number resolution, dispatcher, notice carrier, MCP tools
+        input-candidates/         # [upper] input suggestions of chats and windows (GET /api/input-candidates): InputCandidateTargetResolver (conversation/window -> server, folder, harness), overlays of the command definitions
         usage/                    # [upper] UsageService, Claude/CodexUsageCollector (token usage aggregation)
         notifications/            # [upper] NotificationBus, webhooks (agent-done), push subscriptions
           push/, ws/               # PushNotificationService, VapidKeyManager + notificationHandler

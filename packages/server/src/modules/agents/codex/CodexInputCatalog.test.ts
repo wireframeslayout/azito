@@ -45,6 +45,7 @@ describe('codexCandidatesFromOutput', () => {
     expect(codexCandidatesFromOutput(fixtureStdout, REQUEST_ID)).toEqual([
       { trigger: '$', kind: 'skill', name: 'deploy', insert: '$deploy ', description: 'Deploy the service' },
       { trigger: '$', kind: 'skill', name: 'review-pr', insert: '$review-pr ', description: 'Review a pull request' },
+      { trigger: '$', kind: 'skill', name: 'yomiyasu:yomiyasu', insert: '$yomiyasu:yomiyasu ', description: 'A plugin skill', source: 'plugin' },
     ]);
   });
 
@@ -112,7 +113,7 @@ describe('CodexInputCatalog.list', () => {
       { id: captured?.closeStdinWhen?.stdoutIncludes, method: 'skills/list', params: { cwds: ['/work/project'] } },
     ]);
     expect(typeof captured?.closeStdinWhen?.stdoutIncludes).toBe('string');
-    expect(result.map((c) => c.name)).toEqual(['deploy', 'review-pr']);
+    expect(result.map((c) => c.name)).toEqual(['deploy', 'review-pr', 'yomiyasu:yomiyasu']);
   });
 
   it('keeps the input open until the answer, so a server that ends on an early EOF still answers', async () => {

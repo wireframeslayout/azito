@@ -264,6 +264,24 @@ describe('runCommandSpec: closeStdinWhen', () => {
     expect(result.stdout).toBe('OPENMARKEREND');
   });
 
+  it('keeps reading a large output written after the marker closes stdin', async () => {
+    const length = 512 * 1024;
+    const script = `
+      process.stdin.on('data', () => {});
+      process.stdout.write('MARKER');
+      process.stdin.on('end', () => { process.stdout.write('x'.repeat(${length}), () => process.exit(0)); });
+      setInterval(() => {}, 1000);
+    `;
+    const result = await within(10_000, run(node(script, [], {
+      stdin: 'x',
+      closeStdinWhen: { stdoutIncludes: 'MARKER' },
+      timeoutMs: 5000,
+      maxOutputBytes: length + 100,
+    })));
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe(`MARKER${'x'.repeat(length)}`);
+  });
+
   it('finds a marker split across stdout chunks', async () => {
     const script = `
       process.stdin.on('data', () => {});

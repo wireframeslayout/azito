@@ -63,13 +63,13 @@ describe('claudeCandidatesFromOutput', () => {
     });
     expect(candidates.find((c) => c.name === 'doctor')).toMatchObject({ trigger: '/', kind: 'command', source: 'builtin' });
     expect(candidates.find((c) => c.name === 'color')?.source).toBe('builtin');
-    expect(candidates.find((c) => c.name === 'deploy')?.source).toBe('plugin');
+    expect(candidates.find((c) => c.name === 'vercel:deploy')?.source).toBe('plugin');
     expect(candidates.find((c) => c.name === 'synced-command')).not.toHaveProperty('source');
     expect(candidates.find((c) => c.name === 'researcher')).toEqual({
       trigger: '@',
       kind: 'agent',
       name: 'researcher',
-      insert: '@researcher ',
+      insert: '@agent-researcher ',
       description: 'Looks things up',
     });
     expect(candidates.some((c) => c.name === '__remote-workflow')).toBe(false);

@@ -42,6 +42,12 @@
               "description": "Review a pull request",
               "enabled": true,
               "scope": "project"
+            },
+            {
+              "name": "yomiyasu:yomiyasu",
+              "description": "A plugin skill",
+              "enabled": true,
+              "scope": "user"
             }
           ]
         }

@@ -41,6 +41,15 @@ describe('normalizeInputCandidate', () => {
     });
   });
 
+  it('inserts an agent as @agent-<name>, keeping its name', () => {
+    expect(normalizeInputCandidate(raw({ trigger: '@', kind: 'agent', name: 'researcher' }))).toEqual({
+      trigger: '@',
+      kind: 'agent',
+      name: 'researcher',
+      insert: '@agent-researcher ',
+    });
+  });
+
   it('drops names that are empty or internal (__ prefix)', () => {
     expect(normalizeInputCandidate(raw({ name: '' }))).toBeNull();
     expect(normalizeInputCandidate(raw({ name: '   \u0000' }))).toBeNull();
@@ -83,17 +92,19 @@ describe('normalizeInputCandidate', () => {
 });
 
 describe('inputCandidateSource', () => {
-  it('maps builtin, user, project, plugin and drops the rest', () => {
-    expect(inputCandidateSource(true, 'user')).toBe('builtin');
-    expect(inputCandidateSource(true, undefined)).toBe('builtin');
-    expect(inputCandidateSource(false, 'user')).toBe('user');
-    expect(inputCandidateSource(null, 'project')).toBe('project');
-    expect(inputCandidateSource(undefined, 'my-plugin:run')).toBe('plugin');
-    expect(inputCandidateSource(false, 'synced')).toBeUndefined();
-    expect(inputCandidateSource(false, 'workflow')).toBeUndefined();
-    expect(inputCandidateSource(false, ':x')).toBeUndefined();
-    expect(inputCandidateSource(false, 'x:')).toBeUndefined();
-    expect(inputCandidateSource(false, null)).toBeUndefined();
+  it('maps builtin, user, project, plugin by display name and drops the rest', () => {
+    expect(inputCandidateSource('review', true, 'user')).toBe('builtin');
+    expect(inputCandidateSource('review', true, undefined)).toBe('builtin');
+    expect(inputCandidateSource('a:b', true, 'user')).toBe('builtin');
+    expect(inputCandidateSource('review', false, 'user')).toBe('user');
+    expect(inputCandidateSource('a:b', false, 'user')).toBe('user');
+    expect(inputCandidateSource('review', null, 'project')).toBe('project');
+    expect(inputCandidateSource('vercel:deploy', undefined, undefined)).toBe('plugin');
+    expect(inputCandidateSource('vercel:deploy', false, 'synced')).toBe('plugin');
+    expect(inputCandidateSource('review', undefined, 'my-plugin:run')).toBeUndefined();
+    expect(inputCandidateSource('synced', false, 'synced')).toBeUndefined();
+    expect(inputCandidateSource('workflow', false, 'workflow')).toBeUndefined();
+    expect(inputCandidateSource('review', false, null)).toBeUndefined();
   });
 });
 

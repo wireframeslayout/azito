@@ -105,17 +105,15 @@ function clampText(value: string, max: number): string {
   return Array.from(value).slice(0, max).join('');
 }
 
-function inputInsert(trigger: InputTrigger, name: string): string {
-  return `${trigger}${name} `;
+function inputInsert(trigger: InputTrigger, kind: InputCandidateKind, name: string): string {
+  return kind === 'agent' ? `@agent-${name} ` : `${trigger}${name} `;
 }
 
-/** `builtin` wins; `user` / `project` are kept; a `plugin:command` source is `plugin`; anything else (`synced`, `workflow`, ...) is left out. */
-export function inputCandidateSource(builtin: boolean | null | undefined, source: string | null | undefined): InputCandidateSource | undefined {
+/** `builtin` wins; `user` / `project` are kept; a plugin command is named `plugin:command`; anything else (`synced`, `workflow`, ...) is left out. */
+export function inputCandidateSource(name: string, builtin: boolean | null | undefined, source: string | null | undefined): InputCandidateSource | undefined {
   if (builtin === true) return 'builtin';
-  if (source === null || source === undefined) return undefined;
   if (source === 'user' || source === 'project') return source;
-  const colon = source.indexOf(':');
-  if (colon > 0 && colon < source.length - 1) return 'plugin';
+  if (name.includes(':')) return 'plugin';
   return undefined;
 }
 
@@ -148,13 +146,13 @@ export function normalizeInputCandidate(raw: RawInputCandidate): InputCandidate 
     seenAliases.add(clean);
     aliases.push(clean);
   }
-  const source = inputCandidateSource(raw.builtin, raw.source);
+  const source = inputCandidateSource(name, raw.builtin, raw.source);
   const options = normalizeOptions(raw.options);
   return {
     trigger: raw.trigger,
     kind: raw.kind,
     name,
-    insert: inputInsert(raw.trigger, name),
+    insert: inputInsert(raw.trigger, raw.kind, name),
     ...(description ? { description } : {}),
     ...(argumentHint ? { argumentHint } : {}),
     ...(aliases.length > 0 ? { aliases } : {}),
@@ -216,7 +214,7 @@ export function applyInputCatalogOverlay(
         trigger: '/',
         kind: 'command',
         name,
-        insert: inputInsert('/', name),
+        insert: inputInsert('/', 'command', name),
         ...(description ? { description } : {}),
         ...(options.length > 0 ? { options } : {}),
       });

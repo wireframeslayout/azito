@@ -34,9 +34,8 @@
             "builtin": true
           },
           {
-            "name": "deploy",
-            "description": "Run the deploy plugin command",
-            "source": "deploy-plugin:deploy"
+            "name": "vercel:deploy",
+            "description": "Run the deploy plugin command"
           },
           {
             "name": "synced-command",
