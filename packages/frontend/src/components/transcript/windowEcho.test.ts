@@ -125,3 +125,24 @@ describe('windowEcho', () => {
     expect(reconcileEchoes(once, [entry('user', 'same')], 0, now)).toBe(once);
   });
 });
+
+describe('windowEcho with attachments', () => {
+  const path = '/home/u/.azito/attachments/g2-w1/1700000000000_0123abcd_a.png';
+  const media = { kind: 'media', mediaId: 'att:g2-w1/1700000000000_0123abcd_a.png', name: 'a.png', mediaType: 'image/png', size: 1, state: 'ready' } as const;
+  const recorded = (text: string): TranscriptEntry => ({
+    uuid: 'u', type: 'user', timestamp: null, blocks: [...(text === '' ? [] : [{ kind: 'text' as const, text }]), media],
+  });
+
+  it('matches the record, which shows the attached path as a picture', () => {
+    expect(reconcileEchoes([echo('e1', `look ${path}`)], [recorded('look')], 0, 1_000)).toEqual([]);
+  });
+
+  it('matches a message that was nothing but the attachment', () => {
+    expect(reconcileEchoes([echo('e1', path)], [recorded('')], 0, 1_000)).toEqual([]);
+  });
+
+  it('does not take another message for it', () => {
+    const echoes = [echo('e1', `other ${path}`)];
+    expect(reconcileEchoes(echoes, [recorded('look')], 0, 1_000)).toEqual(echoes);
+  });
+});

@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HotkeyProvider } from '../../hooks/useHotkeys';
+import MediaBlocks from './MediaBlocks';
+import { MediaScopeContext } from './mediaScope';
+import type { MediaBlock } from './transcriptTypes';
+
+const { callApiWithStatus } = vi.hoisted(() => ({ callApiWithStatus: vi.fn() }));
+vi.mock('../../api/contractClient', () => ({ callApiWithStatus }));
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-i18next')>(),
+  useTranslation: () => ({ t: (key: string, options?: Record<string, unknown>) => (options ? `${key} ${JSON.stringify(options)}` : key) }),
+}));
+
+const image = (n: number, more: Partial<MediaBlock> = {}): MediaBlock => (
+  { kind: 'media', mediaId: `m${n}`, name: `shot-${n}.png`, mediaType: 'image/png', size: 2048, state: 'ready', ...more }
+);
+const show = (blocks: MediaBlock[]) => render(
+  <HotkeyProvider>
+    <MediaScopeContext value={{ scope: 'session', id: 3 }}><MediaBlocks blocks={blocks} /></MediaScopeContext>
+  </HotkeyProvider>,
+);
+
+beforeEach(() => {
+  callApiWithStatus.mockResolvedValue({ status: 200, body: { url: '/api/media/token' } });
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('bytes')));
+  // Everything is in view.
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private readonly callback: (entries: { isIntersecting: boolean }[]) => void) {}
+    observe() { this.callback([{ isIntersecting: true }]); }
+    disconnect() {}
+  });
+  URL.createObjectURL = vi.fn(() => 'blob:picture');
+  URL.revokeObjectURL = vi.fn();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  callApiWithStatus.mockReset();
+});
+
+describe('MediaBlocks', () => {
+  it('shows two thumbnails and how many more there are, and asks only for what it shows', async () => {
+    show([image(1), image(2), image(3), image(4)]);
+    await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(2));
+    expect(screen.getByText('+2')).toBeTruthy();
+    expect(callApiWithStatus.mock.calls.map(([, input]) => input.query.mediaId)).toEqual(['m1', 'm2']);
+  });
+
+  it('opens a picture, steps to the next with the keyboard and stops at the end', async () => {
+    show([image(1), image(2)]);
+    fireEvent.click(screen.getByRole('button', { name: /media\.open .*shot-1/ }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).toContain('1 / 2');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: /media\.previous/ }).disabled).toBe(true);
+    fireEvent.keyDown(screen.getByText('1 / 2'), { key: 'ArrowRight' });
+    expect(dialog.textContent).toContain('2 / 2');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: /media\.next/ }).disabled).toBe(true);
+  });
+
+  it('says why a picture that is gone cannot be shown, without asking for it', () => {
+    show([image(1, { state: 'expired', size: null })]);
+    expect(screen.getByRole('status').textContent).toContain('media.failure.media_gone');
+    expect(callApiWithStatus).not.toHaveBeenCalled();
+  });
+
+  it('gives a reason and another try when the hub refuses', async () => {
+    callApiWithStatus.mockResolvedValue({ status: 501, body: { error: 'agent_outdated' } });
+    show([image(1)]);
+    await waitFor(() => expect(screen.getByText('media.failure.agent_outdated')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'media.retry' }));
+    await waitFor(() => expect(callApiWithStatus).toHaveBeenCalledTimes(2));
+  });
+
+  it('shows another file as a chip: a preview where one can read it, saving otherwise', () => {
+    show([
+      image(1, { name: 'notes.txt', mediaType: 'application/octet-stream' }),
+      image(2, { name: 'page.svg', mediaType: 'image/svg+xml', state: 'unsupported' }),
+    ]);
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.getByRole('button', { name: /media\.openFile .*notes\.txt/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /media\.saveFile .*page\.svg/ })).toBeTruthy();
+    expect(callApiWithStatus).not.toHaveBeenCalled();
+  });
+});
