@@ -232,6 +232,75 @@ describe('ClaudeTranscriptSource', () => {
   });
 
   describe('listSessions', () => {
+    const record = (text: string) => [{ type: 'user', uuid: 'u', cwd: '/w', message: { role: 'user', content: text } }];
+    const subagent = (projectDir: string, id: string) => {
+      const folder = path.join(projectDir, id, 'subagents');
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, 'agent-a1.meta.json'), JSON.stringify({ agentType: 'general', description: 'd' }));
+    };
+    const linked = (link: boolean, real: string, name: string) => {
+      if (!link) return path.join(dir, name);
+      fs.mkdirSync(path.join(outside, real), { recursive: true });
+      fs.symlinkSync(path.join(outside, real), path.join(dir, name));
+      return path.join(dir, name);
+    };
+    let outside: string;
+    beforeEach(() => { outside = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-outside-')); });
+    afterEach(() => { fs.rmSync(outside, { recursive: true, force: true }); });
+
+    it.skipIf(process.platform === 'win32').each([false, true])('keeps the body and the subagents of the copy it found, after a list (linked folders: %s)', (link) => {
+      const first = linked(link, 'one', 'a-first');
+      const second = linked(link, 'two', 'b-second');
+      writeSession(dir, 'a-first', SID_A, record('the one in use'));
+      writeSession(dir, 'b-second', SID_A, record('an old copy'));
+      subagent(first, SID_A);
+      fs.mkdirSync(second, { recursive: true });
+      const look = () => [service.readSession(SID_A)!.entries[0].blocks, service.listSubagents(SID_A)!.length];
+      const before = look();
+      expect(service.listSessions().map((found) => [found.sessionId, found.projectDir])).toEqual([[SID_A, 'a-first']]);
+      expect(look()).toEqual(before);
+      expect(before).toEqual([[{ kind: 'text', text: 'the one in use' }], 1]);
+    });
+
+    it.skipIf(process.platform === 'win32')('finds the subagents beside a record that is a link into another folder', () => {
+      writeSession(outside, 'kept', SID_A, record('hi'));
+      subagent(path.join(outside, 'kept'), SID_A);
+      fs.mkdirSync(path.join(dir, 'proj'));
+      fs.symlinkSync(path.join(outside, 'kept', `${SID_A}.jsonl`), path.join(dir, 'proj', `${SID_A}.jsonl`));
+      expect(service.listSubagents(SID_A)).toHaveLength(1);
+    });
+
+    it.skipIf(process.platform === 'win32').each([false, true])('lists only files named by a conversation ID (linked folder: %s)', (link) => {
+      const project = linked(link, 'kept', 'proj');
+      writeSession(dir, 'proj', SID_A, record('hi'));
+      fs.writeFileSync(path.join(project, 'notes.jsonl'), '{}\n');
+      fs.writeFileSync(path.join(project, `${SID_B}.backup.jsonl`), '{}\n');
+      expect(service.listSessions().map((found) => found.sessionId)).toEqual([SID_A]);
+    });
+
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('finds through links what it says is there, each folder once, past one it cannot read', async () => {
+      const record = [{ type: 'user', uuid: 'u', cwd: '/w', message: { role: 'user', content: 'hi' } }];
+      const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-linked-'));
+      writeSession(outside, 'kept', SID_A, record);
+      writeSession(outside, 'file', SID_B, record);
+      writeSession(dir, 'real', '33333333-3333-3333-3333-333333333333', record);
+      fs.symlinkSync(path.join(outside, 'kept'), path.join(dir, 'linked'));
+      fs.symlinkSync(path.join(outside, 'file', `${SID_B}.jsonl`), path.join(dir, 'real', `${SID_B}.jsonl`));
+      fs.symlinkSync(path.join(dir, 'real'), path.join(dir, 'another-name'));
+      fs.mkdirSync(path.join(dir, 'closed'), { mode: 0o000 });
+      try {
+        const listed = service.listSessions(10, { metadataOnly: true }).map((found) => found.sessionId).sort();
+        expect(listed).toEqual([SID_A, SID_B, '33333333-3333-3333-3333-333333333333']);
+        for (const id of listed) {
+          expect(service.sessionExists(id)).toBe(true);
+          expect(service.readSession(id)!.entries).toHaveLength(1);
+        }
+      } finally {
+        fs.chmodSync(path.join(dir, 'closed'), 0o700);
+        fs.rmSync(outside, { recursive: true, force: true });
+      }
+    });
+
     it('returns empty list when projects dir does not exist', () => {
       const svc = new ClaudeTranscriptSource(path.join(dir, 'nonexistent'));
       expect(svc.listSessions()).toEqual([]);

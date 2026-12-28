@@ -1,3 +1,4 @@
+import { WINDOWS_CODEX_PATH, windowsCodexHost } from '../agents/codex/testing/windowsCodexHost';
 import { RunReplacedError } from '../../shared/runReplaced';
 import { NO_CONVERSATIONS } from '../agents/testing/noConversations';
 import { withRunKeys, type WithTaskKeyedRepo } from './testing/runKeyedTaskRepo';
@@ -112,7 +113,7 @@ function makeDeps(overrides: Partial<WithTaskKeyedRepo<TaskRestoreDeps>> = {}): 
     },
     serverRepo: {
       findAll: vi.fn(() => []),
-      findByName: vi.fn(() => ({ name: 'test-server', type: 'local' as const, host: '', agentPort: null, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
+      findByName: vi.fn(() => ({ name: 'test-server', type: 'local' as const, host: '', agentPort: null, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01' })),
       create: vi.fn(),
       update: vi.fn(),
       updateAgentVersion: vi.fn(), updateHostProfile: vi.fn(),
@@ -120,6 +121,7 @@ function makeDeps(overrides: Partial<WithTaskKeyedRepo<TaskRestoreDeps>> = {}): 
       clearFingerprint: vi.fn(), updateIsolationIntent: vi.fn(),
       findMetaByNames: vi.fn(() => []),
       delete: vi.fn(),
+      setMaxChats: vi.fn(),
     },
     projectRepo: {
       findAll: vi.fn(() => []),
@@ -781,7 +783,7 @@ describe('TaskRestoreService', () => {
         // tell exactly which generation a given tmux/transport call saw.
         agentVersion: `gen-${generation}`,
         sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const,
-        isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01',
+        isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01',
       };
     });
     deps = makeDeps({
@@ -886,7 +888,7 @@ describe('TaskRestoreService', () => {
         transportFactory: agentTransportFactory(),
         serverRepo: {
           ...deps.serverRepo,
-          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
+          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01' })),
         },
       });
       service = new TaskRestoreService(withRunKeys(deps));
@@ -913,7 +915,7 @@ describe('TaskRestoreService', () => {
         transportFactory: agentTransportFactory(),
         serverRepo: {
           ...deps.serverRepo,
-          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
+          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01' })),
         },
       });
       service = new TaskRestoreService(withRunKeys(deps));
@@ -942,7 +944,7 @@ describe('TaskRestoreService', () => {
         transportFactory: agentTransportFactory(),
         serverRepo: {
           ...deps.serverRepo,
-          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
+          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01' })),
         },
       });
       service = new TaskRestoreService(withRunKeys(deps));
@@ -972,7 +974,7 @@ describe('TaskRestoreService', () => {
         transportFactory: agentTransportFactory(),
         serverRepo: {
           ...deps.serverRepo,
-          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
+          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01' })),
         },
       });
       service = new TaskRestoreService(withRunKeys(deps));
@@ -1009,7 +1011,7 @@ describe('TaskRestoreService', () => {
         transportFactory: agentTransportFactory(),
         serverRepo: {
           ...deps.serverRepo,
-          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
+          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01' })),
         },
       });
       service = new TaskRestoreService(withRunKeys(deps));
@@ -1035,7 +1037,7 @@ describe('TaskRestoreService', () => {
         transportFactory: agentTransportFactory(),
         serverRepo: {
           ...deps.serverRepo,
-          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
+          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01' })),
         },
         projectServerRepo: {
           ...deps.projectServerRepo,
@@ -1070,7 +1072,7 @@ describe('TaskRestoreService', () => {
         transportFactory: agentTransportFactory(),
         serverRepo: {
           ...deps.serverRepo,
-          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
+          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01' })),
         },
       });
       service = new TaskRestoreService(withRunKeys(deps));
@@ -1098,7 +1100,7 @@ describe('TaskRestoreService', () => {
         transportFactory: agentTransportFactory(),
         serverRepo: {
           ...deps.serverRepo,
-          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
+          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01' })),
         },
         projectServerRepo: {
           ...deps.projectServerRepo,
@@ -1132,7 +1134,7 @@ describe('TaskRestoreService', () => {
         transportFactory: agentTransportFactory(),
         serverRepo: {
           ...deps.serverRepo,
-          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
+          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01' })),
         },
       });
       service = new TaskRestoreService(withRunKeys(deps));
@@ -1253,7 +1255,7 @@ describe('TaskRestoreService', () => {
           transportFactory: agentTransportFactory(),
           serverRepo: {
             ...deps.serverRepo,
-            findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
+            findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01' })),
           },
           projectServerRepo: projectServerRepoWithToggle(true),
         });
@@ -1275,7 +1277,7 @@ describe('TaskRestoreService', () => {
           transportFactory: agentTransportFactory(),
           serverRepo: {
             ...deps.serverRepo,
-            findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
+            findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01' })),
           },
           projectServerRepo: projectServerRepoWithToggle(false),
         });
@@ -1315,7 +1317,7 @@ describe('TaskRestoreService', () => {
         fetchDistributionService,
         serverRepo: {
           ...deps.serverRepo,
-          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
+          findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01' })),
         },
         transportFactory: {
           getFileOps: vi.fn(() => hostFiles), hostProfileFor: vi.fn(() => null), getTransport: vi.fn(() => ({
@@ -1368,6 +1370,20 @@ describe('TaskRestoreService', () => {
       expect(options.program).toMatchObject({ cwd: worktreeDir, cols: 120, rows: 40 });
       expect(mockDriver().sendKeysToHandle).not.toHaveBeenCalled();
       expect(deps.windowRepo.add).toHaveBeenCalledWith(expect.objectContaining({ agentSessionId: '7a8b0f9c-1d2e-4f30-8a45-6b7c8d9e0f12', workingDirectory: worktreeDir }));
+    });
+
+    it('asks the host about --no-daemon before a Codex worker is resumed as the program', async () => {
+      (deps.worktreeServiceFactory.create as ReturnType<typeof vi.fn>).mockReturnValue({ create: vi.fn(async () => ({ path: worktreeDir, branch: 'feat/test-task' })), remove: vi.fn(async () => {}) });
+      (deps.sessionStrategyFactory.create as ReturnType<typeof vi.fn>).mockReturnValue({ supportsSession: true, buildResumeArgs: (id: string) => ['resume', id] });
+      (deps.unitRepo.findById as ReturnType<typeof vi.fn>).mockReturnValue({ id: 1, workerType: 'codex', workerModel: null, workerExtraArgs: null });
+      const transport = deps.transportFactory.getTransport({} as never);
+      (deps.transportFactory.getTransport as ReturnType<typeof vi.fn>).mockReturnValue({ ...transport, run: windowsCodexHost, files: () => transport.files() });
+
+      await service.restore(makeTask({ serverName: 'test-server', agentSessionId: '7a8b0f9c-1d2e-4f30-8a45-6b7c8d9e0f12', unitId: 1 }), log);
+
+      const options = (mockDriver().openWindow as ReturnType<typeof vi.fn>).mock.calls[0][3];
+      expect(options.program.argv[0]).toBe(WINDOWS_CODEX_PATH);
+      expect(options.program.argv.slice(-3)).toEqual(['resume', '--no-daemon', '7a8b0f9c-1d2e-4f30-8a45-6b7c8d9e0f12']);
     });
 
     it('prepares the host\'s Claude Code settings before the window that starts a Claude worker is opened (#497)', async () => {
@@ -1505,7 +1521,7 @@ describe('TaskRestoreService', () => {
       // just the scalar distributionRepositoryId) also differs between A
       // and B — the full identity a human actually reviews on the approval
       // screen.
-      const isolatedServer = { name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' };
+      const isolatedServer = { name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01' };
       const projectServerAtA = { projectId: 10, serverName: 'test-server', workingDirectory: worktreeDir, branch: 'main', tmuxSession: 'azito', inputPolicy: 'manual-approval' as const, distributeCode: true, distributionRepositoryId: 1 };
       const projectServerAtB = { ...projectServerAtA, distributionRepositoryId: 2 };
 

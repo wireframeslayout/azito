@@ -1,3 +1,4 @@
+import { WINDOWS_CODEX_PATH, windowsCodexHost } from '../../agents/codex/testing/windowsCodexHost';
 import { NO_CONVERSATIONS } from '../../agents/testing/noConversations';
 import { ExecutionGatePendingApprovalError } from './ExecutionGate';
 import { resolveExecutionManifest, hashExecutionManifest } from './ExecutionManifest';
@@ -128,7 +129,7 @@ function makeServer(overrides: Partial<ServerConfig> = {}): ServerConfig {
   defaultMux: 'tmux' as const, muxRuntime: 'system',
     isolationIntent: false,
     isolationVerifiedAt: null,
-    isolationReport: null, isolationCleanupReport: null,
+    isolationReport: null, isolationCleanupReport: null, maxChats: 8,
     createdAt: '2026-01-01T00:00:00Z',
     ...overrides,
   };
@@ -355,6 +356,7 @@ function buildUseCase(opts: {
     updateIsolationIntent: vi.fn(),
     findMetaByNames: vi.fn(() => []),
     delete: vi.fn(),
+    setMaxChats: vi.fn(),
   };
 
   const projectRepo: IProjectRepository = {
@@ -1805,6 +1807,7 @@ describe('ExecuteTaskUseCase.followUp http-signal execution mode (Issue: AZITOç›
       updateIsolationIntent: vi.fn(),
       findMetaByNames: vi.fn(() => []),
       delete: vi.fn(),
+      setMaxChats: vi.fn(),
     };
     const project = makeProject({ defaultUnitId: null });
     const projectRepo: IProjectRepository = {
@@ -3029,6 +3032,7 @@ describe('ExecuteTaskUseCase.execute() execution-gate self-invalidation regressi
       updateIsolationIntent: vi.fn(),
       findMetaByNames: vi.fn(() => []),
       delete: vi.fn(),
+      setMaxChats: vi.fn(),
     };
     const projectSecretRepo = { findByProjectWithValues: vi.fn(() => []), findByProject: vi.fn(() => []) };
     const unitTypeLoader = {
@@ -5496,8 +5500,8 @@ describe('ExecuteTaskUseCase on a host that starts the worker as the window\'s p
     rmSync(root, { recursive: true, force: true });
   });
 
-  function build(extra: { projectServer?: Parameters<typeof buildUseCase>[0]['projectServer']; server?: ServerConfig } = {}) {
-    const unit = makeUnit({ id: 80, workerType: 'claude', workerModel: 'opus' });
+  function build(extra: { projectServer?: Parameters<typeof buildUseCase>[0]['projectServer']; server?: ServerConfig; workerType?: string } = {}) {
+    const unit = makeUnit({ id: 80, workerType: extra.workerType ?? 'claude', workerModel: 'opus' });
     const task = makeTask({ id: 8, serverName: 'local-server', unitId: 80 });
     const built = buildUseCase({
       task,
@@ -5634,6 +5638,31 @@ describe('ExecuteTaskUseCase on a host that starts the worker as the window\'s p
     await expect(useCase.execute(80, 8)).rejects.toBeInstanceOf(ExecutionGateDeniedError);
 
     expect(prepareClaudeLaunch).not.toHaveBeenCalled();
+  });
+
+  it.each(['execute', 'follow-up'] as const)('%s: asks the host about --no-daemon before a Codex worker is the program', async (entry) => {
+    const { useCase, tmux, transportFactory, sessionStrategyFactory, task, worktreeServiceFactory } = build({ workerType: 'codex' });
+    const transport = transportFactory.getTransport();
+    transportFactory.getTransport.mockReturnValue({ ...transport, run: windowsCodexHost } as never);
+    sessionStrategyFactory.create.mockReturnValue({ supportsSession: true, needsPostLaunchScan: true, buildNewSessionArgs: () => [], buildResumeArgs: (id: string) => ['resume', id], scanSessionId: vi.fn(async () => null) } as never);
+    worktreeServiceFactory.create.mockReturnValue({ exists: vi.fn(async () => true), create: vi.fn(async () => ({ path: worktreePath, branch: 'task/8-slug' })), remove: vi.fn(async () => {}) });
+    let opened: { program?: { argv: string[] } } | undefined;
+    tmux.openWindow.mockImplementation((async (_srv: unknown, ws: string, _name: string, o: typeof opened) => {
+      opened = o;
+      return { ref: { kind: 'tmux' as const, workspace: ws, window: 'w1' }, result: { stdout: '', stderr: '', code: 0 } };
+    }) as never);
+
+    if (entry === 'execute') {
+      await useCase.execute(80, 8);
+    } else {
+      task.tmuxWindow = null;
+      task.agentSessionId = 's-1';
+      task.worktreePath = worktreePath;
+      await useCase.followUp(80, 8, 'please continue');
+    }
+
+    expect(opened?.program?.argv[0]).toBe(WINDOWS_CODEX_PATH);
+    expect(opened?.program?.argv).toContain('--no-daemon');
   });
 
   it('follow-up: a lost window is created again with the worker resumed as its program, without waking a shell window', async () => {

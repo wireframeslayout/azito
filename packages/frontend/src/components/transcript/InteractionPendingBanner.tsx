@@ -24,19 +24,9 @@ export function InteractionPendingBanner({ onChangeViewMode, issue }: Interactio
   const { t } = useTranslation('transcript');
 
   return (
-    <div className="raised-surface"
+    <div className="raised-surface chat-request is-banner"
       role="status"
       aria-live="polite"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: 'var(--space-3)',
-        margin: 'var(--space-2) 0',
-        padding: 'var(--space-2) var(--space-3)',
-        borderRadius: 'var(--radius-md)',
-        background: 'var(--bg-elevated)',
-      }}
     >
       <span
         className="raised-surface"
@@ -55,7 +45,7 @@ export function InteractionPendingBanner({ onChangeViewMode, issue }: Interactio
       >
         <Icon name="question" size={14} />
       </span>
-      <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--font-sm)', color: 'var(--text-dim)', overflowWrap: 'anywhere' }}>
+      <span className="chat-request-banner-text">
         {t('conversation.pendingInteraction.message')}
         {issue !== undefined && (
           <>

@@ -13,6 +13,17 @@ import { hkdfSync } from 'node:crypto';
 import { getDistributionInfo } from '../shared/distributionInfo';
 import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
+import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
+import { chatNoticeOutcome } from '../modules/messages/chatNoticeOutcome';
+import { ClaudeSocketWaker } from '../modules/messages/ClaudeSocketWaker';
+import { CodexQueueWaker } from '../modules/messages/CodexQueueWaker';
+import { createCodexWindowProbe } from '../modules/messages/CodexWindowProbe';
+import { TerminalCarrier } from '../modules/messages/TerminalCarrier';
+import { Conversations } from '../modules/messages/Conversations';
+import { MessageDispatcher } from '../modules/messages/MessageDispatcher';
+import { NoticeRouter } from '../modules/messages/NoticeRouter';
+import { MessageService } from '../modules/messages/MessageService';
+import { SqliteMessageRepository } from '../modules/messages/SqliteMessageRepository';
 import { ownHubUrl } from '../modules/mcp/hubAddress';
 import { WikiFiles } from '../modules/wiki/WikiFiles';
 import { wikiGitRunner } from '../modules/wiki/WikiGit';
@@ -44,6 +55,7 @@ import { TmuxClient } from '../modules/tmux/TmuxClient';
 import { MuxDriverRegistry } from '../modules/tmux/MuxDriverRegistry';
 import { probeMisaoDaemon, registerMisaoDriver, resolveMisaoRuntimeForHub, type MisaoHandle, type MisaoRuntime } from '../modules/tmux/misao/misaoDriver';
 import { getBundleRoot, getReleaseInfo } from '../shared/releaseInfo';
+import { azitoMessageReadCommand, localAzitoMessageScript } from '../shared/azitoMessageCommand';
 import { createSessions, RECONCILE_INTERVAL_MS, type Sessions } from '../modules/sessions/createSessions';
 import { SqliteSessionRepository } from '../modules/sessions/SqliteSessionRepository';
 import { runnerCommand } from '../modules/sessions/host/runnerEntry';
@@ -58,7 +70,7 @@ import { remoteCliTarget, remoteHubEndpoint } from '../modules/sessions/remoteTo
 import { readHubId } from '../modules/sessions/host/hubId';
 import { DEFAULT_RUNNER_TIMING } from '../modules/sessions/host/LocalRunnerHost';
 import { systemdProbe } from '../modules/sessions/host/posixLaunch';
-import { MAX_RUNNERS } from '../modules/sessions/SessionRunners';
+import { maxChatsOfServer } from '../modules/servers/maxChatsOfServer';
 import { readMisaoBundle } from '../modules/system/misao/MisaoBundle';
 import { HUB_SERVICE, runCommand } from '../modules/system/serviceManager';
 import { createMisaoServiceManager, createServiceManager } from '../modules/system/createServiceManager';
@@ -146,6 +158,11 @@ import { SqliteBrowserSnapshotRepository } from '../modules/browser/SqliteBrowse
 import { SqliteBrowserGroupRepository } from '../modules/browser/SqliteBrowserGroupRepository';
 
 import { AgentRegistry, createDefaultRegistry } from '../modules/agents/registry';
+import { InputCandidateService } from '../modules/agents/InputCandidateService';
+import { InputCandidateTargetResolver } from '../modules/input-candidates/InputCandidateTargetResolver';
+import type { WindowFolderDeps } from '../modules/windows/windowFolder';
+import { overlaysFromChatCommands } from '../modules/input-candidates/overlay';
+import { StartLocationPolicy } from '../modules/sessions/StartLocationPolicy';
 
 import { ExecuteTaskUseCase } from '../modules/tasks/execution/ExecuteTaskUseCase';
 import type { IPrimaryWindowWaker } from '../modules/tasks/execution/IPrimaryWindowWaker';
@@ -158,6 +175,7 @@ import { SessionCaptureService } from '../modules/windows/SessionCaptureService'
 import { WindowActivityStatusService } from '../modules/windows/WindowActivityStatusService';
 import { WindowSessionResolver } from '../modules/transcripts/WindowSessionResolver';
 import { TRANSCRIPT_SOURCES } from '../modules/transcripts/sources/registry';
+import { CodexTranscriptSource } from '../modules/transcripts/sources/CodexTranscriptSource';
 import { TranscriptConversationProbe } from '../modules/transcripts/TranscriptConversationProbe';
 import { DaemonSessionChecker } from '../modules/agents/claude/DaemonSessionChecker';
 import { HostTranscriptSourceProvider, type TranscriptSourceProvider } from '../modules/transcripts/sources/TranscriptSourceProvider';
@@ -296,6 +314,19 @@ export interface ApplicationServices {
   wsTickets: WsTicketStore;
   /** Issue #28 Phase A後半: the sole task-pane env builder — see TaskPaneEnvironmentService's own doc comment. */
   taskPaneEnvironmentService: TaskPaneEnvironmentService;
+  /** Input suggestions of a conversation or window: harness catalog with an overlay of the command definitions. */
+  inputCandidateService: InputCandidateService;
+  /** Turns a conversation or a window into the server, folder and harness the input candidates are asked from. */
+  inputCandidateResolver: InputCandidateTargetResolver;
+  /** How the folder a window works in is decided: the input candidates and the window's file search ask the same way. */
+  windowFolderDeps: WindowFolderDeps;
+}
+
+export interface MessagesModule {
+  service: MessageService;
+  dispatcher: MessageDispatcher;
+  repo: SqliteMessageRepository;
+  conversations: Conversations;
 }
 
 export interface SystemUpdateModule {
@@ -340,6 +371,8 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   /** The wiki's services; the routes and (later) MCP share them. */
   wiki: WikiModule;
   mcp: McpModule;
+  /** Messages between conversations: the routes, MCP tools and the dispatcher share them. */
+  messages: MessagesModule;
   /** GIT_ASKPASS launcher and the empty hooks directory for the git commands that run on the hub's own machine. */
   hubGitSupport: HubGitSupport;
 }
@@ -595,6 +628,10 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   const conversationGate = new ConversationGate({
     sessions: repos.headlessConversations, mutex: infra.sessionMutex, claudeCommand: ['claude'],
     claudeFolder: (serverName) => claudeFolder(serverOf(serverName)),
+    terminalTarget: (serverName) => {
+      const server = serverOf(serverName);
+      return { platform: infra.transportFactory.hostProfileFor(server)?.platform ?? null, serverType: server.type, ownerType: 'project' };
+    },
     cliTools,
     // Made below; asked only when something is launched.
     isRunning: (id) => conversations.isRunning(id),
@@ -656,10 +693,32 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   const windowActivityStatusService = new WindowActivityStatusService(repos.windowRepo, repos.serverRepo, windowSessionResolver);
   const usageService = new UsageService(infra.agentRegistry);
   const agentSignalService = new AgentSignalService(repos.agentTurnRepo, infra.turnSignalHub, repos.logRepo, repos.auditLogService);
+  const inputCandidateService = new InputCandidateService({
+    registry: infra.agentRegistry,
+    transportFactory: infra.transportFactory,
+    overlaysFor: (harness) => overlaysFromChatCommands(infra.chatCommandLoader.listForAgentType(harness), infra.chatCommandLoader.userDefinedNames()),
+  });
+  const windowFolderDeps: WindowFolderDeps = {
+    taskRepo: repos.taskRepo,
+    projectServerRepo: repos.projectServerRepo,
+    locations: new StartLocationPolicy({
+      serverRepo: repos.serverRepo,
+      projectServerRepo: repos.projectServerRepo,
+      transportFactory: infra.transportFactory,
+      worktreeServiceFactory: infra.worktreeServiceFactory,
+    }),
+  };
+  const inputCandidateResolver = new InputCandidateTargetResolver({
+    ...windowFolderDeps,
+    detectWindowHarness: async (win) => (await windowSessionResolver.resolve(win)).agentType ?? null,
+    windowRepo: repos.windowRepo,
+    sessions: repos.headlessConversations,
+  });
   return {
     sessionStrategyFactory, sessionCaptureService, daemonSessionChecker, transcriptSourceProvider, windowSessionResolver, windowActivityStatusService,
     windowRespawnService, windowSleepService, taskRestoreService, usageService, agentSignalService, taskEvents,
     originationService, taskPaneEnvironmentService, clientService, clientConnections, pairingService, wsTickets,
+    inputCandidateService, inputCandidateResolver, windowFolderDeps,
   };
 }
 
@@ -968,9 +1027,21 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     log: { warn: (m) => console.warn(m) },
   });
 
+  const messageRepo = new SqliteMessageRepository(db);
+  const messageConversations = new Conversations(db, hostEnv.platform, repos.windowRepo);
+  // Made after the conversations are built; the closures are called only once they are.
+  let messageDispatcher: MessageDispatcher | null = null;
+  const messageService = new MessageService({
+    repo: messageRepo,
+    conversations: messageConversations,
+    nudge: () => { if (messageDispatcher) void messageDispatcher.kick(); },
+    listSessions: () => sessions.service.list({ archived: false }),
+  });
+
   const mcp = createMcpModule({
     db,
     wiki,
+    messages: messageService,
     serverRepo: repos.serverRepo,
     // Not `localUrl` (the hooks' 127.0.0.1): a hub bound to a Tailscale address is not listening there.
     hubAddress: () => ownHubUrl(listeningAddress(), Object.values(os.networkInterfaces()).flatMap((list) => list ?? []).map((i) => i.address)),
@@ -1035,7 +1106,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     cgroup: hostEnv.platform === 'linux' ? systemdProbe(process.getuid!(), process.env) : null,
     timing: DEFAULT_RUNNER_TIMING,
     reconcileIntervalMs: RECONCILE_INTERVAL_MS,
-    maxRunners: MAX_RUNNERS,
+    maxChatsOf: (serverName) => maxChatsOfServer(repos.serverRepo, serverName),
     serverLock: infra.serverIsolationMutex,
     harnessPrefix,
     blocked,
@@ -1052,6 +1123,55 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     waiting: (event) => infra.notificationBus.emit({ type: 'agent-session:waiting', payload: event }),
     warn: (message) => console.warn(message),
   });
+  const messageDispatcherInstance = new MessageDispatcher({
+    repo: messageRepo,
+    conversations: messageConversations,
+    carrier: new NoticeRouter({
+      conversations: messageConversations,
+      chat: new ChatNoticeCarrier({
+        conversations: messageConversations,
+        sessions: () => sessions.service,
+        warn: (message) => console.warn(message),
+      }),
+      terminal: new TerminalCarrier({
+        conversations: messageConversations,
+        wakers: {
+          claude_socket: new ClaudeSocketWaker({
+            homeDir: hostEnv.homeDir,
+            envConfigDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
+            platform: hostEnv.platform,
+            uid: typeof process.getuid === 'function' ? process.getuid() : null,
+          }),
+          codex_queue: new CodexQueueWaker({
+            codexHome: localAgentHomesFromEnv(process.env).codexHome,
+            env: process.env,
+            transcriptSource: new CodexTranscriptSource(path.join(
+              localAgentHomesFromEnv(process.env).codexHome ?? path.join(hostEnv.homeDir, '.codex'), 'sessions',
+            )),
+            inspectWindow: createCodexWindowProbe({
+              platform: hostEnv.platform,
+              findWindow: (windowId) => repos.windowRepo.findById(windowId),
+              findServer: (serverName) => repos.serverRepo.findByName(serverName),
+              mux: { resolve: (server) => infra.muxDriverRegistry.resolve(server) },
+              listProcesses: (server) => infra.transportFactory.getTransport(server).listProcesses(),
+            }),
+            run: (spec) => runCommandSpec(spec, { ...runHostOf(hostEnv), isolatedEnv: true }),
+            warn: (message) => console.warn(message),
+          }),
+        },
+        chatOutcome: (noticeId) => {
+          const turn = sessions.service.turnOfCommand(noticeId);
+          return turn === null ? null : chatNoticeOutcome(turn, sessions.service.commandState(noticeId));
+        },
+        readCommand: (messageId) => azitoMessageReadCommand(process.execPath, localAzitoMessageScript(), messageId),
+        warn: (message) => console.warn(message),
+      }),
+    }),
+    warn: (message) => console.warn(message),
+    isBlocked: () => confirmationGate.blockedReason() !== null,
+  });
+  messageDispatcher = messageDispatcherInstance;
+  sessions.events.subscribe((sessionId) => messageDispatcherInstance.conversationChanged(sessionId));
   const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);
   const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
   const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor, cliStarts);
@@ -1061,6 +1181,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   return {
     wiki,
     mcp,
+    messages: { service: messageService, dispatcher: messageDispatcherInstance, repo: messageRepo, conversations: messageConversations },
     uiToken,
     confirmationGate,
     cliWrapperState: () => {

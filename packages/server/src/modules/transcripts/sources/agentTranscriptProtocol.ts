@@ -18,7 +18,7 @@ import {
 
 export const AGENT_TRANSCRIPT_API_PREFIX = '/api/transcripts';
 
-/** エージェント API の1回の一覧の上限件数。reader の既定（50）に任せる場合は指定しない。 */
+/** エージェント API の1回の一覧の上限件数（超える指定はここで切れる）。reader の既定（50）に任せる場合は指定しない。 */
 export const AGENT_LIST_MAX_LIMIT = 100;
 
 export function agentSessionsPath(agentType: string): string {
@@ -28,6 +28,23 @@ export function agentSessionsPath(agentType: string): string {
 export function agentSessionPath(agentType: string, sessionId: string, leaf: 'meta' | 'entries' | 'tail' | 'exists'): string {
   return `${agentSessionsPath(agentType)}/${encodeURIComponent(sessionId)}/${leaf}`;
 }
+
+/**
+ * A Claude Code conversation kept in a named configuration folder of the agent's host. A route of its own, so that an agent
+ * that does not know it answers 404 instead of reading its default folder.
+ */
+export function agentFolderSessionPath(sessionId: string, leaf: 'entries-in' | 'exists-in' | 'meta-in', configDir: string): string {
+  return `${agentSessionsPath('claude')}/${encodeURIComponent(sessionId)}/${leaf}?configDir=${encodeURIComponent(configDir)}`;
+}
+
+export function agentFolderSessionsPath(configDir: string, limit: number | undefined): string {
+  const params = new URLSearchParams({ configDir });
+  if (limit !== undefined) params.set('limit', String(limit));
+  return `${agentSessionsPath('claude')}-in?${params.toString()}`;
+}
+
+/** 403 body's error: the files are there but the agent may not read them. */
+export const AGENT_TRANSCRIPT_UNREADABLE = 'transcript_unreadable';
 
 /** 指定セッションが存在しないときの 404 本文の error。経路自体が無い（古いエージェント）404 と見分けるための印。 */
 export const AGENT_SESSION_NOT_FOUND = 'session_not_found';
@@ -43,6 +60,8 @@ export const subagentIdSchema = z.string().regex(/^[a-zA-Z0-9_-]+$/);
 export const subagentsResponseSchema = z.object({ subagents: z.array(z.object({
   id: subagentIdSchema, name: z.string(), description: z.string(), agentType: z.string(),
   model: z.string().nullable(), status: z.enum(['finished', 'unknown']),
+  // 古いエージェントは送らない。
+  toolUseId: z.string().nullable().default(null), startedAtMs: z.number().finite().nullable().default(null),
 })) });
 
 const offsetSchema = z.number().int().nonnegative();
@@ -51,7 +70,7 @@ const epochMsSchema = z.number().finite();
 const blockSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('text'), text: z.string() }),
   z.object({ kind: z.literal('thinking'), text: z.string() }),
-  z.object({ kind: z.literal('tool_use'), name: z.string(), input: z.string(), truncated: z.boolean() }),
+  z.object({ kind: z.literal('tool_use'), name: z.string(), input: z.string(), truncated: z.boolean(), toolUseId: z.string().optional() }),
   z.object({ kind: z.literal('tool_result'), text: z.string(), truncated: z.boolean(), isError: z.boolean().optional() }),
 ]);
 

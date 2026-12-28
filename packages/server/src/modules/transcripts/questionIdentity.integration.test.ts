@@ -32,7 +32,7 @@ const PANE = '%3';
 const WINDOW: Window = {
   id: 7, ownerType: 'project', projectId: 1, taskId: null, serverName: 'local', tmuxTarget: 'azito:agent-1.1', label: 'agent-1', labelSource: 'auto',
   isPrimary: false, windowType: 'agent', workerType: 'claude', workerModel: null, agentSessionId: null, launchCommand: null, workingDirectory: null,
-  paneLayout: null, sleeping: false, createdAt: '2026-01-01T00:00:00Z',
+  paneLayout: null, sleeping: false, messagingEnabled: false, createdAt: '2026-01-01T00:00:00Z',
 };
 const HOOK_TARGET = { serverName: 'local', sessionName: 'azito', windowIndex: 1, windowName: 'agent-1', paneIndex: 1 };
 const questions = [{ question: 'どれ?', multiSelect: false, options: [{ label: 'はい', description: '進める' }, { label: 'いいえ' }] }];
@@ -108,7 +108,7 @@ describe('a question\'s identity from the hook to the answer', () => {
       sources: [source], sourceProvider: new HostTranscriptSourceProvider([source], { getAgentTransport: (): never => { throw new Error('none'); } }),
       serverRepo: { findByName: () => server } as unknown as IServerRepository, transcriptPaneService: {} as unknown as TranscriptPaneService,
       windowSessionResolver: { resolve: async () => ({ resolved: true, agentType: 'claude', sessionId: currentSession, paneId: PANE, agentDetected: true }) } as unknown as WindowSessionResolver,
-      windowRepo, windowInputService, interactionMonitor: monitor,
+      windowRepo, windowInputService, interactionMonitor: monitor, isNotice: () => false,
     });
     await app.ready();
   }

@@ -6,7 +6,7 @@ import { execFile, execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { resolveCurrentHostEnv, type HostEnv } from '../shared/os/hostEnv';
+import { pathRulesOf, resolveCurrentHostEnv, type HostEnv } from '../shared/os/hostEnv';
 import { resolveRealPath } from '../shared/os/realPath';
 import { resolveTmuxRuntime } from '../modules/servers/transport/TmuxRuntime';
 import { LocalTransport } from '../modules/servers/transport/LocalTransport';
@@ -36,6 +36,7 @@ import { handleDevtoolsRelay } from '../modules/browser/devtools';
 import { createMisaoRelay } from './misaoRelay';
 import misaoRoutes from './misaoRoutes';
 import hostRoutes from './hostRoutes';
+import { AGENT_RUN_FEATURE_CLOSE_STDIN_WHEN, AGENT_RUN_FEATURE_DROP_ENV } from '../modules/servers/transport/agentHostProtocol';
 import processRoutes from './processRoutes';
 import hostResourcesRoutes from './hostResourcesRoutes';
 import fileOpsRoutes from './fileOpsRoutes';
@@ -45,7 +46,7 @@ import { agentAuthHook } from './authHook';
 import { listenWithRetry } from './listenRetry';
 import { createAgentLifecycle } from './agentLifecycle';
 import { processExists, readWindowsProcessCreation, startParentWatch } from './parentWatch';
-import { TRANSCRIPT_READERS } from '../modules/transcripts/sources/registry';
+import { TRANSCRIPT_READERS, claudeReadersByFolder } from '../modules/transcripts/sources/registry';
 import { resolveAgentMisaoSocket, type AgentMisaoHost, type AgentMisaoSocket, type AgentMisaoWindowsHost } from '../modules/servers/transport/agentMisaoSocket';
 import { MISAO_WINDOWS_DIR, parseHomeRelativeDir } from '../modules/servers/agent-deploy/windowsAgentConfig';
 import { buildServicePath } from '../modules/system/misao/misaoPaths';
@@ -204,7 +205,7 @@ async function main(): Promise<void> {
   // Registered after the auth hook above, so it is covered by it like every other /api route.
   await app.register(misaoRoutes, { socket: misaoSocket, host: misaoHost });
   // The host's own report (OS, architecture, default shell) for the hub, behind the same token check. A Windows host's default shell is its command interpreter (%ComSpec%), the one misao itself starts without a setting.
-  await app.register(hostRoutes, { host: { platform: hostEnv.platform, arch: hostEnv.arch, shell: hostEnv.platform === 'win32' ? process.env.ComSpec || null : resolveLoginShell(process.env), homeDir: hostEnv.homeDir, tmpDir: hostEnv.tmpDir, execPath: process.execPath } });
+  await app.register(hostRoutes, { host: { platform: hostEnv.platform, arch: hostEnv.arch, shell: hostEnv.platform === 'win32' ? process.env.ComSpec || null : resolveLoginShell(process.env), homeDir: hostEnv.homeDir, tmpDir: hostEnv.tmpDir, execPath: process.execPath, runFeatures: [AGENT_RUN_FEATURE_CLOSE_STDIN_WHEN, AGENT_RUN_FEATURE_DROP_ENV] } });
   // The processes of this host, for the hub's agent detection and resource measurement (one list for every OS).
   const processRunHost = runHostOf(hostEnv);
   await app.register(processRoutes, { listProcesses: () => listProcessesWith(hostEnv.platform, (spec) => runCommandSpec(spec, processRunHost)) });
@@ -216,7 +217,7 @@ async function main(): Promise<void> {
 
   // Conversation logs (Claude Code / Codex JSONL) for the hub's chat mode. Registered after the auth hook, so it is
   // covered by it; reads only this host's own agent session directories, addressed by agent type + session id.
-  await app.register(transcriptRoutes, { readers: TRANSCRIPT_READERS });
+  await app.register(transcriptRoutes, { readers: TRANSCRIPT_READERS, platform: pathRulesOf(hostEnv.platform), claudeReaderIn: claudeReadersByFolder() });
 
   // Headless conversations: the hub starts and reaches the session runners of this machine (behind the token, like every route).
   const uid = process.getuid?.() ?? 0;

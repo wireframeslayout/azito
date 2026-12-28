@@ -7,6 +7,7 @@ import type { TransportFactory } from '../../servers/transport/TransportFactory'
 import { CodexSessionStrategy } from './SessionStrategy';
 import { posixDialect } from '../../../shared/os/shellDialect';
 import { renderLaunchLine } from '../WorkerLaunch';
+import { noDaemonShellWord } from './noDaemon';
 import { LocalFileOps, localFileOpsHost } from '../../../shared/fs/LocalFileOps';
 
 const server: ServerConfig = {
@@ -21,7 +22,7 @@ const server: ServerConfig = {
   hostProfile: null, sshHostFingerprint: null,
   isolationIntent: false,
   isolationVerifiedAt: null,
-  isolationReport: null, isolationCleanupReport: null,
+  isolationReport: null, isolationCleanupReport: null, maxChats: 8,
   createdAt: '2026-01-01T00:00:00.000Z',
 };
 
@@ -57,6 +58,8 @@ function meta(sessionId: string, cwd: string | null, originator: string | null):
   return JSON.stringify({ type: 'session_meta', payload: { session_id: sessionId, cwd, originator } });
 }
 
+const PROBE = noDaemonShellWord('codex');
+
 /** The line the respawn launch is typed as. */
 function respawnLine(strategy: CodexSessionStrategy, sessionId: string | null, model: string | null, extraArgs: string | null, blockMcp = true): string {
   return renderLaunchLine(strategy.buildRespawnLaunch(sessionId, model, extraArgs, blockMcp), posixDialect);
@@ -76,7 +79,7 @@ describe('CodexSessionStrategy.buildRespawnLaunch (Issue #28 third-party review:
     // scoping.
     expect(resumed).toContain('-c mcp_servers.azt-mcp.enabled=false -c mcp_servers.azt-mcp.command=azt-mcp-disabled');
     expect(resumed).toBe(
-      'codex resume session-1 --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false -c mcp_servers.azt-mcp.enabled=false -c mcp_servers.azt-mcp.command=azt-mcp-disabled',
+      `codex resume ${PROBE} session-1 --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false -c mcp_servers.azt-mcp.enabled=false -c mcp_servers.azt-mcp.command=azt-mcp-disabled`,
     );
   });
 
@@ -84,7 +87,7 @@ describe('CodexSessionStrategy.buildRespawnLaunch (Issue #28 third-party review:
     const strategy = createStrategy();
     const resumed = respawnLine(strategy, 'session-2', 'gpt-5.6-sol', '--verbose');
     expect(resumed).toBe(
-      "codex resume session-2 --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false -c mcp_servers.azt-mcp.enabled=false -c mcp_servers.azt-mcp.command=azt-mcp-disabled --model 'gpt-5.6-sol' '--verbose'",
+      `codex resume ${PROBE} session-2 --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false -c mcp_servers.azt-mcp.enabled=false -c mcp_servers.azt-mcp.command=azt-mcp-disabled --model 'gpt-5.6-sol' '--verbose'`,
     );
   });
 
@@ -92,14 +95,14 @@ describe('CodexSessionStrategy.buildRespawnLaunch (Issue #28 third-party review:
     const strategy = createStrategy();
     const fresh = respawnLine(strategy, null, null, null, false);
     expect(fresh).not.toContain('mcp_servers.azt-mcp.enabled=false');
-    expect(fresh).toBe('codex --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false');
+    expect(fresh).toBe(`codex ${PROBE} --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false`);
   });
 
   it('omits MCP disable flag on resume when blockMcp is false', () => {
     const strategy = createStrategy();
     const resumed = respawnLine(strategy, 'session-3', null, null, false);
     expect(resumed).not.toContain('mcp_servers.azt-mcp.enabled=false');
-    expect(resumed).toBe('codex resume session-3 --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false');
+    expect(resumed).toBe(`codex resume ${PROBE} session-3 --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false`);
   });
 });
 

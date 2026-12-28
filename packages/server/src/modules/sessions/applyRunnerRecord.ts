@@ -1,5 +1,6 @@
-import { readClaudeEvent, requestIdOf, type ClaudeEvent } from '../../shared/sessionRunner/records';
+import { readClaudeEvent, requestIdOf, titleFromControlResponse, type ClaudeEvent } from '../../shared/sessionRunner/records';
 import type { OutputRecord } from '../../shared/sessionRunner/protocol';
+import { titleFromMessage } from './conversationTitle';
 import type { SessionRequests } from './requests/SessionRequests';
 import type { Session } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
@@ -76,6 +77,13 @@ function followConversation({ sessions, turns }: RecordStores, sessionId: number
   return true;
 }
 
+/** A title `claude` made replaces only a name AZITO made from the first message. */
+function applyTitle(sessions: SqliteSessionRepository, sessionId: number, data: Record<string, unknown>): boolean {
+  const raw = titleFromControlResponse(data);
+  const title = raw === null ? null : titleFromMessage(raw);
+  return title !== null && sessions.nameByTitle(sessionId, title);
+}
+
 /** What the runner itself saw: claude ending, and what became of a request. */
 function applyRunnerData({ turns, requests }: RecordStores, sessionId: number, data: Record<string, unknown>): boolean {
   if (data.type === 'request_answered') return requests.delivered(sessionId, String(data.request_id));
@@ -92,6 +100,7 @@ function applyData(stores: RecordStores, sessionId: number, record: OutputRecord
   if (record.source === 'runner') return applyRunnerData(stores, sessionId, data);
   // Claude gave the request up (the turn was stopped).
   if (data.type === 'control_cancel_request') return requests.expire(sessionId, String(data.request_id), 'cancelled');
+  if (data.type === 'control_response') return applyTitle(sessions, sessionId, data);
   if (requestIdOf(data)) {
     const { generation, runnerInstance } = sessions.find(sessionId)!;
     return requests.receive({ sessionId, generation, runnerInstance, turnId: currentTurnId(turns, sessionId) }, data);

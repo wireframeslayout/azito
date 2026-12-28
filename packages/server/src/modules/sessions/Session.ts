@@ -5,6 +5,9 @@ export type SessionOwner = 'chat' | 'cli' | 'none';
 
 export type WindowState = 'cli_opening' | 'cli_window_gone' | null;
 
+/** Where `title` came from: the first line of the first message, a title Claude made, or the user. Null is as `user`. */
+export type TitleSource = 'first_message' | 'generated' | 'user';
+
 export interface Session {
   id: number;
   /** The W-number shared with windows; never changed or reused. */
@@ -41,8 +44,11 @@ export interface Session {
   /** A CLI was in that window: what it did is not known unless it said so. */
   cliOpened: boolean;
   title: string | null;
+  titleSource: TitleSource | null;
   /** Why the conversation was stopped for good; null normally. */
   problem: 'conversation_conflict' | null;
+  /** Whether its Claude Code accepts notices from other conversations. */
+  messagingEnabled: boolean;
   createdAt: string;
   updatedAt: string;
   archivedAt: string | null;
@@ -64,10 +70,14 @@ export type TurnNotice =
   /** The agent was started for this message without the hub's tools (the wiki). */
   | { kind: 'tools_unavailable'; reason: 'hub_address_local' | 'hub_unreachable' | 'agent_outdated' | 'failed' };
 
+export type TurnKind = 'typed' | 'notice';
+
 export interface SessionTurn {
   id: number;
   sessionId: number;
   commandId: string;
+  /** `typed`: a message a person sent. `notice`: a notice delivered from another conversation. */
+  kind: TurnKind;
   state: TurnState;
   reason: string | null;
   /** What the user chose for a broken turn. */
@@ -98,7 +108,7 @@ export interface SessionCommand {
 /** A refusal the API answers with: `code` is what the screen branches on, `details` goes into the body. */
 export class SessionError extends Error {
   constructor(
-    readonly status: 400 | 404 | 409 | 502,
+    readonly status: 400 | 404 | 409 | 501 | 502,
     readonly code: string,
     message: string,
     readonly details: Record<string, unknown> = {},

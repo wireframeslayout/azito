@@ -1,6 +1,7 @@
 import path from 'path';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { conversationFiles } from './conversationExists';
+import { SessionTranscript } from './SessionTranscript';
 import { cliCertainty, type CliCertainty } from './unreportedConversation';
 import type { IWindowRepository } from '../windows/Window';
 import { claudeFolders } from './claudeFolder';
@@ -38,6 +39,7 @@ import { SessionService } from './SessionService';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { SqliteTurnRepository } from './SqliteTurnRepository';
 import { StartLocationPolicy } from './StartLocationPolicy';
+import { RememberedLocations } from './RememberedLocations';
 import { RunnerHosts } from './host/RunnerHosts';
 import { onHubMoved, readHubId } from './host/hubId';
 import { Reconnections } from './Reconnections';
@@ -68,8 +70,8 @@ export interface SessionsDeps {
   cgroup: CgroupProbe | null;
   timing: RunnerTiming;
   reconcileIntervalMs: number;
-  /** How many conversations may have a process at once. */
-  maxRunners: number;
+  /** How many chats may run at once on a server; null = unlimited. */
+  maxChatsOf(serverName: string): number | null;
   /** Where an agent server reaches the hub; null when the hub has no address another machine could use. */
   publicHubEndpoint: HubEndpoint | null;
   /** The lock the routes that remove or change a server take, by the server's name. */
@@ -99,6 +101,7 @@ export interface SessionsDeps {
 
 export interface Sessions {
   service: SessionService;
+  transcript: SessionTranscript;
   /** Between the chat and a terminal. */
   handoff: SessionHandoff;
   events: SessionEvents;
@@ -155,6 +158,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   };
   const readiness = { ...agentHosts, transportFactory: deps.transportFactory, harnessPrefix: deps.harnessPrefix };
   const locations = gate.object(new StartLocationPolicy(deps));
+  const searchLocations = gate.object(new RememberedLocations(new StartLocationPolicy(deps)));
   const requests = new SessionRequests(new SqliteRequestRepository(deps.db));
   const events = new SessionEvents(deps.notify);
   const changed = (id: number): void => {
@@ -171,7 +175,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     claudeFolder,
   }));
   const runners = new SessionRunners({
-    host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, tools: deps.tools, claudeEnv: deps.claudeEnv, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
+    host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, tools: deps.tools, claudeEnv: deps.claudeEnv, maxChatsOf: deps.maxChatsOf, warn: deps.warn, blocked: deps.blocked,
     machineOf,
     underServerLock: gate.call((server, work) => deps.serverLock.withLock(server.name, async () => {
       if (stopped) throw new HubStoppingError();
@@ -206,7 +210,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     if (agentServerOf(agentHosts, id)) reconnections.add(id);
   };
   const service = new SessionService({
-    sessions, turns, requests, runners, delivery, host, locations, tools: deps.tools, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed,
+    sessions, turns, requests, runners, delivery, host, locations, searchLocations, tools: deps.tools, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed,
     isUnreachable: (id) => reconnections.isUnreachable(id),
   });
   // What is being picked up now: waited for before the hub closes its database.
@@ -249,6 +253,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     },
     resume: (id) => void reconcile(id),
     ifFree: (id, work) => delivery.ifFree(id, work),
+    isFree: (id) => delivery.isFree(id),
   });
   const servers = new ServerConversations({
     sessions, turns, requests, ifFree: (id, work) => delivery.ifFree(id, work), hostOf: (server) => agentHostOf(agentHosts, server),
@@ -257,6 +262,9 @@ export function createSessions(deps: SessionsDeps): Sessions {
   let timer: ReturnType<typeof setInterval> | null = null;
   return {
     service,
+    transcript: new SessionTranscript({
+      sessions, turns, transcriptSourceProvider: deps.transcriptSourceProvider, server: (name) => deps.serverRepo.findByName(name) ?? null,
+    }),
     handoff,
     cliCertain,
     events,

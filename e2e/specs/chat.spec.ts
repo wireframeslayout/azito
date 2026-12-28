@@ -1,4 +1,5 @@
 // A chat from the screen, through a real hub and a runner, with a scripted `claude` (fixtures/chatHub.ts).
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
@@ -11,15 +12,15 @@ let hub: ChatHub;
 test.beforeAll(async () => { hub = await startChatHub(); });
 test.afterAll(async () => { await hub.stop(); });
 
-async function open(page: Page): Promise<void> {
+async function open(page: Page, chatId?: number): Promise<void> {
   await page.addInitScript(([token]) => {
     sessionStorage.setItem('azito_ui_token', token);
     localStorage.setItem('azito-language', 'ja');
   }, [hub.harness.uiToken]);
-  await page.goto(`${hub.harness.baseUrl}/workspace/${hub.projectId}`);
+  await page.goto(`${hub.harness.baseUrl}/workspace/${hub.projectId}${chatId === undefined ? '' : `?chat=${chatId}`}`);
 }
 
-const box = (page: Page) => page.getByRole('textbox', { name: 'プロンプトを入力…' });
+const box = (page: Page) => page.getByRole('combobox', { name: 'プロンプトを入力…' });
 async function say(page: Page, text: string): Promise<void> {
   await box(page).fill(text);
   await page.getByRole('button', { name: '送信（Ctrl/Cmd+Enter）' }).click();
@@ -88,6 +89,26 @@ test('starts a chat, answers what it asks, stops it, and goes on across a restar
   await expect(page.getByText('done', { exact: true })).toHaveCount(3);
   // Each message was given to claude once.
   expect(hub.given('戻った')).toBe(1);
+});
+
+test('replaces the first line of the first message with the title Claude makes, in the header and in the list', async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  await open(page);
+  await page.getByRole('button', { name: 'チャット', exact: true }).click();
+  await page.getByRole('button', { name: '新しいチャット' }).click();
+  await page.getByRole('textbox', { name: '最初の発言' }).fill('最初の行です title-newline');
+  await page.getByRole('button', { name: '開始' }).click();
+  const header = page.locator('.chat-title');
+  await expect(header).toContainText('一行目', { timeout: 30_000 });
+  await expect(header).not.toContainText('最初の行です');
+
+  const lister = await browser.newPage();
+  await open(lister);
+  await lister.getByRole('button', { name: 'チャット', exact: true }).click();
+  await expect(lister.locator('.list-row').filter({ hasText: '一行目' })).toBeVisible({ timeout: 30_000 });
+  await expect(lister.locator('.list-row').filter({ hasText: '最初の行です' })).toHaveCount(0);
+  await lister.close();
 });
 
 test('shows what was sent at once, also while Claude Code is slow to start, once, and gives back what was refused', async ({ page }) => {
@@ -193,4 +214,39 @@ test('has one tab send at a time, and another takes over under the same ID when 
   await expect(log.getByText('送信中')).toHaveCount(0, { timeout: 30_000 });
   await expect(log.getByText('引き継ぐ発言', { exact: true })).toHaveCount(1);
   await expect(box(other)).toHaveValue('');
+});
+
+test('shows a message from another conversation as a notice row, not as a bubble of the user', async ({ page }) => {
+  test.setTimeout(90_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  type Chat = { id: number; number: number; harnessSessionId: string };
+  const sender = await hub.harness.api<Chat>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  const receiver = await hub.harness.api<Chat>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  const sendTurn = (id: number, text: string) => hub.harness.api(`/sessions/${id}/turns`, { method: 'POST', body: JSON.stringify({ id: randomUUID(), text }) });
+  await sendTurn(sender.id, '送り主のチャット');
+  await sendTurn(receiver.id, '受け取り手のチャット');
+  await expect.poll(() => hub.given('送り主のチャット')).toBe(1);
+  await expect.poll(() => hub.given('受け取り手のチャット')).toBe(1);
+  await hub.enableMessaging(sender.number);
+  await hub.enableMessaging(receiver.number);
+  const sent = await hub.mcpTool(sender.harnessSessionId, 'message_send', { to: `W-${receiver.number}`, text: '連絡の本文です' });
+  expect(sent.isError).toBeUndefined();
+  await expect.poll(async () => {
+    const detail = await hub.harness.api<{ turns: Array<{ kind: string }> }>(`/sessions/${receiver.id}`);
+    return detail.turns.some((turn) => turn.kind === 'notice');
+  }, { timeout: 30_000 }).toBe(true);
+  // Let the notice turn end so that the record has it.
+  await expect.poll(async () => {
+    const detail = await hub.harness.api<{ session: { activity: string }; turns: Array<{ kind: string; state: string }> }>(`/sessions/${receiver.id}`);
+    const notice = detail.turns.find((turn) => turn.kind === 'notice');
+    return notice !== undefined && notice.state === 'completed' && detail.session.activity === 'idle';
+  }, { timeout: 30_000 }).toBe(true);
+
+  await open(page, receiver.id);
+  const log = page.getByRole('region', { name: '会話ログ' });
+  const notice = log.locator('.inserted-row').filter({ hasText: '別のセッションからの連絡' });
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toHaveAttribute('open', '');
+  await expect(notice).toContainText('利用者の発言ではありません');
+  await expect(log.locator('.thread-bubble').filter({ hasText: '利用者の発言ではありません' })).toHaveCount(0);
 });

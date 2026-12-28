@@ -1,5 +1,6 @@
 import type { FastifyPluginCallback } from 'fastify';
 import type { IFileOps } from '../shared/fs/fileOps';
+import { answerUnlessGone } from '../shared/http/answerUnlessGone';
 import { AGENT_FILE_OPS_PATH, FILE_OPS_BODY_LIMIT, executeFileOp, fileOpRequestSchema } from '../shared/fs/fileOpsWire';
 
 export interface FileOpsRoutesOptions {
@@ -16,7 +17,7 @@ const fileOpsRoutes: FastifyPluginCallback<FileOpsRoutesOptions> = (fastify, opt
   fastify.post(AGENT_FILE_OPS_PATH, { bodyLimit: FILE_OPS_BODY_LIMIT }, async (request, reply) => {
     const parsed = fileOpRequestSchema.safeParse(request.body);
     if (!parsed.success) return reply.status(400).send({ error: 'invalid_file_op', message: parsed.error.message });
-    return executeFileOp(opts.ops, parsed.data);
+    return answerUnlessGone(reply, (signal) => executeFileOp(opts.ops, parsed.data, signal));
   });
   done();
 };

@@ -413,31 +413,83 @@ function resolveProjectsDir(baseDir?: string): string {
   return baseDir ?? path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), 'projects');
 }
 
-/** projects 直下の各プロジェクトディレクトリ直下（maxdepth 1）の *.jsonl のみを列挙する。subagents/ 等の子ディレクトリは含めない。 */
-function listSessionFiles(projectsDir: string): { file: string; projectDir: string }[] {
-  let projectEntries: fs.Dirent[];
+/*
+ * How a conversation's file is found, for the list, for whether it is there and for reading it: `<projects>/<folder>/<id>.jsonl`
+ * (no deeper: subagents/ is not one), links followed as `claude --resume` does.
+ */
+
+/** Whether there is a conversation's file at `file`: false when there is nothing, rejects when that cannot be told. */
+function isSessionFile(file: string): boolean {
+  let stat: fs.Stats;
   try {
-    projectEntries = fs.readdirSync(projectsDir, { withFileTypes: true });
+    stat = fs.statSync(file);
+  } catch (err) {
+    // Only a missing entry (ENOENT: no such file, or a dangling link) is "not there". ENOTDIR here means projects/<entry> is
+    // something that is not a folder (e.g. a link to a file): the storage is not as expected, so it cannot be told.
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw err;
+  }
+  if (!stat.isFile()) throw new Error(`${file} is not a regular file`);
+  return true;
+}
+
+/** The entries of `projects` that may be a project's folder: a folder, or a link to one. */
+const projectFolders = (projects: fs.Dirent[]): fs.Dirent[] => projects.filter((entry) => !entry.isFile());
+
+/**
+ * Every conversation's file, one per ID: of copies, the one `lookForSessionFile` takes (the first folder that has it). A
+ * folder is read once however many names lead to it; what cannot be looked at is left out, as is a name that is no ID.
+ */
+function listSessionFiles(projectsDir: string): { file: string; projectDir: string }[] {
+  let projects: fs.Dirent[];
+  try {
+    projects = fs.readdirSync(projectsDir, { withFileTypes: true });
   } catch {
     return [];
   }
 
+  const listed = new Set<string>();
+  const ids = new Set<string>();
   const results: { file: string; projectDir: string }[] = [];
-  for (const projectEntry of projectEntries) {
-    if (!projectEntry.isDirectory()) continue;
-    const projectPath = path.join(projectsDir, projectEntry.name);
-    let fileEntries: fs.Dirent[];
+  for (const project of projectFolders(projects)) {
+    const projectPath = path.join(projectsDir, project.name);
+    let names: string[];
     try {
-      fileEntries = fs.readdirSync(projectPath, { withFileTypes: true });
+      const real = fs.realpathSync(projectPath);
+      if (listed.has(real)) continue;
+      names = fs.readdirSync(real);
+      listed.add(real);
     } catch {
       continue;
     }
-    for (const fileEntry of fileEntries) {
-      if (!fileEntry.isFile() || !fileEntry.name.endsWith('.jsonl')) continue;
-      results.push({ file: path.join(projectPath, fileEntry.name), projectDir: projectEntry.name });
+    for (const name of names) {
+      const id = name.slice(0, -'.jsonl'.length);
+      if (!name.endsWith('.jsonl') || !SESSION_ID_PATTERN.test(id) || ids.has(id)) continue;
+      const file = path.join(projectPath, name);
+      try {
+        if (!isSessionFile(file)) continue;
+        ids.add(id);
+        results.push({ file, projectDir: project.name });
+      } catch {
+        continue;
+      }
     }
   }
   return results;
+}
+
+/** The file of one conversation. `failure`: the first thing that kept a folder from being looked into; it matters only when no folder has the file. */
+function lookForSessionFile(projectsDir: string, projects: fs.Dirent[], sessionId: string): { file: string | null; failure: unknown } {
+  let failure: unknown = null;
+  for (const project of projectFolders(projects)) {
+    const file = path.join(projectsDir, project.name, `${sessionId}.jsonl`);
+    try {
+      if (isSessionFile(file)) return { file, failure: null };
+    } catch (err) {
+      failure ??= err;
+    }
+  }
+  return { file: null, failure };
 }
 
 function extractPreviewText(content: unknown): string | null {
@@ -542,6 +594,22 @@ function readFirstLineTimestampMs(file: string): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
+/** ファイルの作成時刻。ファイルシステムが持たないときは 1 行目の timestamp。どちらも無ければ null。 */
+function createdMsOf(file: string, stat: fs.Stats): number | null {
+  return stat.birthtimeMs > 0 ? stat.birthtimeMs : readFirstLineTimestampMs(file);
+}
+
+function subagentStartedAtMs(file: string): number | null {
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+  return stat.isFile() ? createdMsOf(file, stat) : null;
+}
+
 /** tool_result の content（文字列 or ブロック配列）を表示用テキストに変換する。 */
 function stringifyToolResultContent(content: unknown): string {
   if (typeof content === 'string') return content;
@@ -573,6 +641,9 @@ function normalizeEntryType(rawType: unknown, blocks: TranscriptBlock[]): Transc
   return 'other';
 }
 
+/** サブエージェントを起動するツール（`Task` は 2.1 より前の名前）。 */
+const SUBAGENT_TOOL_NAMES: ReadonlySet<string> = new Set(['Agent', 'Task']);
+
 /** message.content の各ブロックを TranscriptBlock に変換する。未知の type はスキップする。 */
 function normalizeBlocks(content: unknown): TranscriptBlock[] {
   if (typeof content === 'string') {
@@ -596,7 +667,8 @@ function normalizeBlocks(content: unknown): TranscriptBlock[] {
         if (typeof raw.name === 'string') {
           const serialized = JSON.stringify(raw.input ?? {});
           const { text, truncated } = truncateText(serialized, TOOL_USE_INPUT_LIMIT);
-          blocks.push({ kind: 'tool_use', name: raw.name, input: text, truncated });
+          const toolUseId = SUBAGENT_TOOL_NAMES.has(raw.name) && typeof raw.id === 'string' ? raw.id : undefined;
+          blocks.push({ kind: 'tool_use', name: raw.name, input: text, truncated, ...(toolUseId === undefined ? {} : { toolUseId }) });
         }
         break;
       }
@@ -836,9 +908,9 @@ export class ClaudeTranscriptSource implements TranscriptReader {
   /**
    * sessionId → ファイルパスのキャッシュ（インスタンス寿命内で保持）。CodexTranscriptSource と同じ
    * パターン: getActivityStatus 等が getSessionMtimeMs → getSessionTailState のように findSessionFile を
-   * 連続呼び出しするケースで、全プロジェクト配下の再帰走査を毎回繰り返さないようにする。キャッシュ
+   * 連続呼び出しするケースで、全プロジェクト配下の走査を毎回繰り返さないようにする。キャッシュ
    * ヒット時は fs.existsSync でファイルの生存だけ確認して使い回し、消えていた場合と新規セッション
-   * （キャッシュミス）の場合のみ listSessionFiles() で再走査する。
+   * （キャッシュミス）の場合のみ lookForSessionFile() で探し直す。
    */
   private readonly sessionFileCache = new Map<string, string>();
 
@@ -875,7 +947,8 @@ export class ClaudeTranscriptSource implements TranscriptReader {
       if (!this.sessionExists(sessionId)) return null;
       throw new Error('Unable to locate session');
     }
-    const parentDir = path.join(path.dirname(parent), sessionId);
+    // Beside the record itself: the file found may be a link into another folder.
+    const parentDir = path.join(path.dirname(fs.realpathSync(parent)), sessionId);
     const subagentsDir = path.join(parentDir, 'subagents');
     for (const dir of [parentDir, subagentsDir]) {
       try {
@@ -918,8 +991,10 @@ export class ClaudeTranscriptSource implements TranscriptReader {
       if (value.name !== undefined && typeof value.name !== 'string') continue;
       if (value.model !== undefined && typeof value.model !== 'string') continue;
       if (value.finished !== undefined && typeof value.finished !== 'boolean') continue;
+      if (value.toolUseId !== undefined && typeof value.toolUseId !== 'string') continue;
       result.push({ id: match[1], name: typeof value.name === 'string' ? value.name : value.description, description: value.description, agentType: value.agentType,
-        model: typeof value.model === 'string' ? value.model : null, status: value.finished === true ? 'finished' : 'unknown' });
+        model: typeof value.model === 'string' ? value.model : null, status: value.finished === true ? 'finished' : 'unknown',
+        toolUseId: typeof value.toolUseId === 'string' ? value.toolUseId : null, startedAtMs: subagentStartedAtMs(path.join(dir, `agent-${match[1]}.jsonl`)) });
     }
     return result;
   }
@@ -991,10 +1066,16 @@ export class ClaudeTranscriptSource implements TranscriptReader {
       this.sessionFileCache.delete(sessionId);
     }
 
-    const files = listSessionFiles(this.projectsDir());
-    this.warmSessionFileCache(files);
-    const match = files.find(({ file }) => path.basename(file, '.jsonl') === sessionId);
-    return match ? match.file : null;
+    const projectsDir = this.projectsDir();
+    let projects: fs.Dirent[];
+    try {
+      projects = fs.readdirSync(projectsDir, { withFileTypes: true });
+    } catch {
+      return null;
+    }
+    const { file } = lookForSessionFile(projectsDir, projects, sessionId);
+    if (file) this.sessionFileCache.set(sessionId, file);
+    return file;
   }
 
   /**
@@ -1011,15 +1092,21 @@ export class ClaudeTranscriptSource implements TranscriptReader {
 
   /**
    * `projects/<どのフォルダーでも>/<id>.jsonl` があるか（`claude --resume <id>` が探す範囲と同じ。窓の cwd には頼らない）。
-   * findSessionFile と違い、読めないもの・壊れているものを「無い」にしない:
+   * findSessionFile と探し方は同じ（`lookForSessionFile`）で、違うのは読めないもの・壊れているものを「無い」にしないこと:
    * - 「無い」は、設定フォルダー（projects の親）があり、そこに projects が無い（ENOENT）か、どの projects/<folder>/ にも <id>.jsonl が無い場合だけ。
    * - 設定フォルダー自体が無いのは確かめられない（Claude が使う CLAUDE_CONFIG_DIR は、このプロセスの環境と違う場所かもしれない）ので投げる。
-   * - projects が一覧できない（ENOTDIR・権限・I/O）、<id>.jsonl が通常のファイルでない、stat できない場合も投げる。
+   * - projects が一覧できない（ENOTDIR・権限・I/O）場合は投げる。<id>.jsonl が通常のファイルでない、stat できないフォルダーは、ほかの
+   *   フォルダーにファイルが無いときだけ投げる。
    *
    * 残る制限: 利用者のシェルの rc だけで CLAUDE_CONFIG_DIR を変えていて、しかもこのプロセスの設定フォルダー（既定の ~/.claude）にも
    * projects がある場合は、会話が別の場所にあっても「無い」と答えてしまう。プロセスから pane のシェルの環境は見えない。
    */
   sessionExists(sessionId: string): boolean {
+    return this.locateSession(sessionId) !== null;
+  }
+
+  /** The file `sessionExists` answers about; null when there certainly is none. */
+  locateSession(sessionId: string): string | null {
     if (!SESSION_ID_PATTERN.test(sessionId)) throw new Error(`Invalid session id: ${sessionId}`);
     const projectsDir = this.projectsDir();
     let projects: fs.Dirent[];
@@ -1036,24 +1123,11 @@ export class ClaudeTranscriptSource implements TranscriptReader {
         }
         throw configErr;
       }
-      return false;
+      return null;
     }
-    for (const project of projects) {
-      if (project.isFile()) continue;
-      const file = path.join(projectsDir, project.name, `${sessionId}.jsonl`);
-      let stat: fs.Stats;
-      try {
-        stat = fs.statSync(file);
-      } catch (err) {
-        // Only a missing entry (ENOENT: no such file, or a dangling link) is "not there". ENOTDIR here means projects/<entry> is
-        // something that is not a folder (e.g. a link to a file): the storage is not as expected, so it cannot be told.
-        if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;
-        throw err;
-      }
-      if (!stat.isFile()) throw new Error(`${file} is not a regular file`);
-      return true;
-    }
-    return false;
+    const { file, failure } = lookForSessionFile(projectsDir, projects, sessionId);
+    if (!file && failure) throw failure;
+    return file;
   }
 
   getSessionMtimeMs(sessionId: string): number | null {
@@ -1080,8 +1154,7 @@ export class ClaudeTranscriptSource implements TranscriptReader {
     } catch {
       return null;
     }
-    if (stat.birthtimeMs > 0) return stat.birthtimeMs;
-    return readFirstLineTimestampMs(file);
+    return createdMsOf(file, stat);
   }
 
   readSession(sessionId: string, offset?: number): ReadSessionResult | null {

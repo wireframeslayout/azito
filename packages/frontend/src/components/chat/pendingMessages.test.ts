@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Outgoing } from '../../lib/chatOutbox';
 import type { TranscriptEntry } from '../transcript/transcriptTypes';
-import { heldOf, isRecorded, pendingMessages } from './pendingMessages';
+import { headTurn, heldOf, isRecorded, pendingMessages } from './pendingMessages';
 import type { SessionDetail } from './sessionTypes';
 
 type Turn = SessionDetail['turns'][number];
 
-const turn = (id: number, text: string, state: Turn['state'] = 'running') => ({ id, commandId: `c${id}`, text, state, createdAt: '2026-01-01 10:00:00' }) as Turn & { text: string };
+const turn = (id: number, text: string, state: Turn['state'] = 'running', kind: Turn['kind'] = 'typed') => ({ id, commandId: `c${id}`, text, state, kind, createdAt: '2026-01-01 10:00:00' }) as Turn & { text: string };
 const user = (uuid: string, text: string, timestamp = '2026-01-01T10:00:01Z'): TranscriptEntry => ({ uuid, type: 'user', timestamp, blocks: [{ kind: 'text', text }] });
 const NOW = Date.parse('2026-01-01T10:00:03Z');
 const out = (id: string, text: string, patch: Partial<Outgoing> = {}): Outgoing =>
@@ -32,6 +32,14 @@ describe('a message the record does not have yet', () => {
     expect(shown(pending.entries)).toEqual(['hello']);
     expect(pending.queued).toEqual([]);
     expect(pending.sending).toBe(true);
+    expect(pending.sendingEntryId).toBe('o1');
+  });
+
+  it('is no longer marked as sending once the hub has accepted it, until the record has it', () => {
+    const pending = pendingMessages([], [], [], [out('o1', 'hello', { accepted: true })], NOW);
+    expect(shown(pending.entries)).toEqual(['hello']);
+    expect(pending.sending).toBe(false);
+    expect(pending.sendingEntryId).toBeNull();
   });
 
   it('waits behind the one being answered, in the order written', () => {
@@ -57,6 +65,16 @@ describe('a message the record does not have yet', () => {
       { key: 'b', text: 'two', state: 'waiting' },
     ]);
     expect(pending.sending).toBe(false);
+  });
+
+  it('skips a notice from another conversation: it is not a message of the person', () => {
+    const notice = turn(1, 'a message from another chat', 'running', 'notice');
+    expect(headTurn([notice])).toBeNull();
+    expect(headTurn([notice, turn(2, 'typed behind it')])?.text).toBe('typed behind it');
+    const turns = [notice, turn(2, 'first typed'), turn(3, 'second typed', 'accepted')];
+    const pending = pendingMessages([], [heldOf(turns[1])], turns, [], NOW);
+    expect(shown(pending.entries)).toEqual(['first typed']);
+    expect(pending.queued.map((message) => message.text)).toEqual(['second typed']);
   });
 
   it('is not said to be on its way for ever when nothing here is sending it', () => {

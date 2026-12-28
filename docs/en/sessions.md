@@ -25,7 +25,7 @@ See [Chat](chat.md) for how to use it. It opens from **Chat** in the workspace s
   - A data folder moved to another machine gets a new hub ID: nothing is started while the earlier runner lives, and the same conversation is continued once it has ended. A message that had not ended when the data was moved is not sent again by itself: it is left as cut off, to be continued or ended
   - macOS agents have not been checked on a real machine (there is no arm64 agent yet)
 - No permission prompts by default (`bypassPermissions`). With `default` (ask first), a permission request comes before changes and commands. Questions (AskUserQuestion) come in either mode.
-- At most 8 run at once on each machine (the hub's own, and each agent server) (those starting, and those with a process but no connection, count; after a start of the hub nothing is started before they are counted). When no place is free, the process of the idle conversation (no background work either) used longest ago is ended, and resumed by its next message; only when none can be ended is the request refused.
+- How many run at once is a limit set per server (`servers.max_chats`; 8 by default, unlimited can be chosen; it takes effect at the next start without restarting the hub) (those starting, and those with a process but no connection, count; after a start of the hub nothing is started before they are counted). Lowering the limit does not end conversations that are running. When no place is free, the process of the idle conversation (no background work either) used longest ago is ended, and resumed by its next message; only when none can be ended is the request refused.
 - Until an upgrade is confirmed (`azito db confirm`), and during a rollback, nothing is started or sent. The resource check is made before a start.
 
 ## API
@@ -56,7 +56,11 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 
 When the harness gives the conversation a new ID (`/clear`), `harnessSessionId` follows it. Earlier IDs are in `conversations` of the detail, and the turn where it changed carries a `conversation_reset` notice.
 
-The text of a conversation is not copied into the database: read `GET /api/transcripts/claude/<harnessSessionId>`.
+The text of a conversation is not copied into the database. `GET /api/sessions/:id/transcript` (`offset`: what follows, `before`: what came before, `conversation`: an earlier ID) reads the record on the conversation's server (the hub for `local`, through the agent for an agent server), in the conversation's configuration folder. The folder comes from the ledger, never from the screen. A conversation never known to have had a file reads as empty while there is none; one that had and has none is 404 `conversation_missing`. When it cannot be read: 503 `agent_unreachable`, 501 `agent_outdated` / `unsupported_server`, 502 `agent_bad_response` / `transcript_unreadable`.
+
+A conversation whose record was read is noted in the ledger as having a file, so its loss is `conversation_missing` also when only a CLI wrote to it or its first turn was cut off. While it is missing, the screen reads again every 15 s and keeps the text shown.
+
+On an agent server a conversation with a named configuration folder is read through the agent's `entries-in` / `exists-in`, and whether its CLI moved to another conversation unreported is looked at through `meta-in` / `sessions-in` (only `<folder>/projects/<folder>/<ID>.jsonl` can be read). The look for the file before a resume or "back to chat" uses the same. An older agent without them stops with `agent_outdated`; it is not taken for "no file".
 
 ## Going back to an earlier version (`azito rollback`)
 
@@ -98,6 +102,148 @@ A `run_in_background` command and the like keeps running after its turn is compl
 3. A message without a receipt is sent again only when it is certain `claude` never had it.
 4. Messages and interrupts go in the order they were accepted; no new message is sent until the earlier ones are decided. An interrupt is bound to its message and runner: it is delivered or expires, and never stops a later one.
 5. When that cannot be told it is not sent again: the turn is `broken`, and no further message is accepted until the user decides.
+
+## Messages between conversations
+
+The agents of headless conversations, and terminal windows running Claude Code or Codex, send each other messages by conversation number (`W-n`). A message is written by another conversation's agent, not by the user, and is not an instruction or an approval. `message_read` and the terminal command's `read` return a fixed `notice` saying so, and so does the delivered notice. A terminal agent is never sent the body in its notice and is never typed into: what was already in its input box is kept.
+
+The ledger is `conversation_messages`. A message has an `id`, a `threadId` (the first message of the exchange), a `replyTo`, the canonical numbers of sender and receiver (`fromNumber` / `toNumber`), the sender's name when it was sent (`fromName`, or `W-n` when it had none), its body, the command ID of its notice (`noticeId`), its state, a reason, timestamps, and how it was delivered (`notifiedVia`: `chat` or `terminal`; `null` for rows from before this column). Messaging is configured separately for conversations (`sessions.messaging_enabled`) and terminal windows (`windows.messaging_enabled`); both are off by default. A message can be sent only when both sides have it on.
+
+A terminal agent uses the harness command `azito-message.mjs` (skill `/azt-message`; see `docs/{ja,en}/harness.md`) to list peers, send, read and reply instead of MCP.
+
+### Numbers
+
+- A number is `W-<positive integer>` (`^W-[1-9][0-9]*$`). `sessions.number` is looked up first, then `windows.id` (numbers share the `windows` AUTOINCREMENT with `sessions`)
+- A window with `sessions.window_id = windows.id` (a conversation opened in the CLI) maps to that conversation's canonical number (`sessions.number`); any other window is a terminal target
+- An archived conversation is `conversation_not_found`
+- The `number` returned by `message_peers`, `GET /api/messages/peers` and `azito-message.mjs peers` is `W-n` and can be passed directly as a destination. Sending and replying accept only the `^W-[1-9][0-9]*$` form
+
+### Peers
+
+Lists the other conversations that accept messages, with number, `kind`, name, project and activity. `kind` is `chat` (headless, including a conversation opened in the CLI, listed once as a chat) or `terminal` (a terminal Claude Code or Codex window). Terminal windows appear only when the hub can deliver to them (`wakePathOf`: see below), with `activity: null`. One's own number is not listed, and a conversation with messaging off gets an empty list. The MCP tool `message_peers` and the API `peers` return the same list.
+
+### The four MCP tools
+
+Who sends and who reads is fixed by the conversation of the key (`access.sessionId`), never by an argument. They are given to the `claude` of a chat and of a CLI window with the same MCP key as the hub's other tools (`wiki_*`). A terminal agent uses `azito-message.mjs` instead of these.
+
+| Tool | Arguments | What it does |
+|---|---|---|
+| `message_peers` | none | Lists the other conversations that accept messages (both sides enabled, including deliverable terminal windows), with `number`, `kind`, `name`, `project` and `activity` |
+| `message_send` | `to`, `text`, optional `id` (UUID) | Writes the message to the ledger as `pending`. The body is 1 to 64,000 characters. Sending to oneself is `to_self` |
+| `message_read` | `id` | Reads a message sent to this conversation, answering `from`, `sentAt`, `replyTo`, the fixed `notice` and `text` |
+| `message_reply` | `id`, `text`, optional `newId` (UUID) | Replies to a received message, to its sender, in the same exchange (`threadId`) |
+
+- The `id` of a send or reply is idempotent: the same `id` with the same content returns the existing `{ id, state }`; different content gets 409 `id_reused`
+- Arguments with the wrong shape (`to` not `W-n`, a body outside 1 to 64,000 characters, an `id` that is not a UUID) are `invalid_input`
+- A missing or archived receiver is `conversation_not_found`; either side having messaging off is 409 `messaging_off`; reusing an `id` with different content is 409 `id_reused`. Only the receiving conversation can read a message; anyone else gets `message_not_found`
+- `message_read` moves a message to `read` the first time it is read, whether it is `pending`, `notified` or `failed`
+
+### Starting a terminal agent and enabling messaging
+
+A terminal window a notice can be delivered to is decided by `wakePathOf`: a window on a `local` Linux server on the hub's own machine that is not a task window (`owner_type = 'task'`). A `claude` window answers `claude_socket`, a `codex` window `codex_queue`, and any other (`generic`, `null`...) `null` (not delivered). Windows, macOS and agent / SSH server windows are `null` too. `peers`, `TerminalCarrier` and the launch-argument check all use this one decision.
+
+A terminal window's Claude Code, when messaging is enabled before it launches, gets one extra launch argument: `--settings '{"crossSessionInbound":"accept"}'` (not added again when the launch already has that setting). This is added only where `wakePathOf` is `claude_socket`, never on Windows, macOS or an agent server, so opening a chat in the CLI and restoring a window keep working there. The same decision is used by `cliLaunch`, `buildRespawnLaunch` and `launch-agent`. Whether `--settings` is already present is checked directly on the argument elements when the launch is an array, and by splitting words the same way `splitCommandLine` does when it is a string: a quoted `'--settings'` is found, and a line that cannot be split is not given another one. A disabled window's launch arguments are unchanged. A running Claude Code only reads the setting when it starts, so `PUT /api/messages/enabled` answers `restartNeeded: true` only for a terminal window or a chat opened in the CLI with `wakePath === 'claude_socket'` when it changes from off to on (headless chats, Codex windows and already-enabled targets get `false`); disabling answers `restartNeeded: false` and stops delivery at once.
+
+No launch argument is added to a Codex window (`codex queue` can hand a notice to a running conversation from outside). Enabling answers `restartNeeded: false` and prompts delivery of what waits at once.
+
+**Warning**: a Claude Code started with this setting accepts inbound messages from other Claude Code sessions of the same OS user without asking. Enable messaging only on windows whose host you trust to run that user's Claude Code sessions.
+
+### Delivery
+
+1. `message_send` / `message_reply` only write to the ledger as `pending`; the dispatcher delivers. `NoticeRouter` sends terminal windows and CLI-opened conversations to terminal delivery (`TerminalCarrier`, which chooses `ClaudeSocketWaker` or `CodexQueueWaker` by `wakePath`) and the other headless conversations to chat delivery (`ChatNoticeCarrier`)
+2. Headless conversations: the dispatcher takes messages per receiving conversation, oldest first, and hands a fixed notice line (only the sender's `W-n` and the message `id`, never its body) to that conversation's `SessionService.send` with `kind: 'notice'` and `noticeId` as the command ID. It takes the same recording and receipt path as a user's message, so a hub that stops half way never hands the same notice over twice
+3. It runs when a conversation changes (`SessionEvents`, only when that conversation has `pending` messages) and on a look every 30 seconds. A target that answered `later` is not tried again for at least 5 seconds; changes in between are merged into the next pass, not dropped. `terminal_not_supported` is not retried
+4. A chat receiver in the middle of a turn accepts a message on the same path as a message. Reasons that will pass (`earlier_pending`, `open_elsewhere`, `trust_required`...) answer `later`; reasons that will not answer `failed`
+
+#### Delivery to a terminal agent
+
+How each harness is delivered to:
+
+| Harness | `wakePath` | Delivery | Launch argument |
+|---|---|---|---|
+| Claude Code | `claude_socket` | Writes one JSON line to Claude Code's messaging socket | Adds `--settings '{"crossSessionInbound":"accept"}'` when messaging is enabled |
+| Codex | `codex_queue` | Starts `codex queue --thread <conversation ID> --message <notice>` (an argv array, no shell) | None |
+
+Common checks (`TerminalCarrier`):
+
+- Targets are windows whose `wakePathOf` is `claude_socket` or `codex_queue`. Other terminal windows (agent / SSH servers, Windows, macOS, `generic`..., task windows) stay `later` (`terminal_not_supported`) in the ledger
+- When another window row has the same `agent_session_id`, nothing is handed over and the outcome is `later` (`session_ambiguous`). For a chat opened in the CLI this checks other rows against the window's `harness_session_id` and the conversation ID it uses
+- A window without a conversation ID is `later` (`claude_not_running`) for `claude_socket`. For `codex_queue` the recipient is chosen after `codex queue --help` (see "Delivery to Codex" below); with no running conversation and no recorded ID it is `later` (`agent_not_running`)
+- Before writing or starting, it checks whether chat delivery already handed the notice over (`commandState(noticeId)` is `received`, when the hub stopped after `claude` took it and before writing the ledger). If so it writes nothing to the socket and records `notified` with `notified_via = 'chat'` (if the ledger write fails: `later` with `ledger_error`)
+- A conversation opened in the CLI uses its CLI-side ID (`cli_session_id`, else `harness_session_id`) and config folder (`cli_config_dir`, else `config_dir`, else `~/.claude`); its notice points at the MCP `message_read` (the CLI's Claude Code has MCP). A terminal Claude Code window uses `agent_session_id` and `claude_config_dir` (else `~/.claude`). For a terminal window its notice carries a runnable `node "<location>" read <id>` using the hub's own `azito-message.mjs` location (`local` means `harness/bin/azito-message.mjs` in the bundle or checkout), or names the `/azt-message` skill when the location is unknown or cannot be quoted safely
+- A warning that a notice cannot be delivered now is logged only when the reason changes for that recipient (not on every retry), and is cleared once delivered
+
+##### Delivery to Claude Code (messaging socket)
+
+- It reads Claude Code's session records under `<config folder>/sessions/<pid>.json` and looks only at a candidate whose `sessionId` matches the conversation's ID. Broken or partial JSON, files over 64 KiB and symbolic links are skipped without being read. It never guesses from a folder name
+- A candidate must be verified: its process is alive (`/proc/<pid>/stat` state is not `T` or `Z`) and the record's `procStart` equals field 22 (start time) of `/proc/<pid>/stat`. A candidate that cannot be verified (`procStart` or `/proc` unreadable) is not used; when no other valid candidate exists the result is `later` (`claude_not_verified`). Hubs on platforms other than Linux also stay `later` (`claude_not_verified`)
+- `lstat` checks that the socket's parent folder is a directory (not a symbolic link) owned by this hub's user (the same uid), and that the socket is a socket (not a symbolic link) owned by the same uid. Only the absolute path in Claude Code's record is used
+- With exactly one valid candidate it connects, and before writing records `notified` and `notified_via = 'terminal'` in the ledger. If that record cannot be written (an error or 0 rows changed), nothing is written to the socket and the result is `later` (`ledger_error`). Once recorded, one JSON line (`{"type":"user","msg_id":<noticeId>,"uuid":<noticeId>,"priority":"next","message":{"role":"user","content":<notice text>}}`) is written there. It does not contain the body. `CLAUDE_CODE_MESSAGING_TOKEN` is not used. Connecting through the end of the write is bounded by 5 seconds
+- No candidate is `later` (`claude_not_running`); two or more are `later` (`session_ambiguous`). A failure before the write starts is `later` (the OS error code, or `socket_error` / `socket_closed` / `timeout`) and is tried again. Once the ledger is recorded, a failure, timeout or close counts as delivered whether or not the write had started and never goes back to `pending` (it gets `unread_in_terminal` after 60 seconds if unread). The same notice is never written twice
+- A socket swapped between verification and connect cannot be told apart (Node has no `connectat`). The owner checks narrow that window, and a notice carrying no body means a swapped socket receives no message body. No other conversation's socket is written to
+
+##### Delivery to Codex (`codex queue`)
+
+- The recipient is chosen last: after `codex` is found and `codex queue --help` is answered. The window row, its messaging setting and duplicate records are read again then, before the ledger is committed and `codex` is started. A conversation change while `--help` is pending never sends the notice to the previous conversation
+- A running Codex conversation is found only for the Linux hub's own windows: the first pane's process and its descendants are searched breadth-first for the **first `codex`**, which is the window's Codex (only on a local Linux server whose `/proc` can be read). It is told by the program a process runs, from its own arguments (`/proc/<pid>/cmdline`): `codex` itself, or `node …/bin/codex` (installed with npm). `codex` in the arguments of a shell, an editor or AZITO's supervisor does not count, and the search goes on below it. A subcommand that is not a conversation in a terminal (`exec`, `app-server`, …) is not the window's Codex; when nothing else is there the result is `later` (`agent_not_verified`). Nothing below it is traversed, so a `codex exec` started from a shell under the window's Codex and a `codex app-server` are not inspected. With npm, `node …/bin/codex` and the program it starts directly are treated as one process. The rollout files that process holds open are read. Codex holds the current conversation's rollout open while running, and `/new` followed by a message opens the new rollout too. Each open rollout is classified by `CodexTranscriptSource.classifyCodexRolloutFile` as main / subagent / unknown; subagent rollouts (`thread_source: 'subagent'`, `source` holding `subagent`, or a parent thread) are left out, and the **last written** main rollout is the current conversation
+  - Codex is running but has no open rollout (none besides subagent rollouts) → `later` (`agent_not_running`)
+  - If any candidate rollout is unknown (its first line cannot be read, is truncated or too large, is not JSON session metadata, an open rollout became `(deleted)` or vanished at `stat` after the listing) → do not commit the ledger; answer `later` (`agent_not_verified`) and never pick the previous conversation (the recorded `agent_session_id`)
+  - Codex is not running (the pane or window is closed) → use the recorded `agent_session_id` (it arrives when the conversation is opened again). If that ID is not a UUID or its rollout file is not found, the result is `later` (`agent_not_running`) and the ledger is not committed (it stays `pending`). The rollout is looked up with the transcript reader's `CodexTranscriptSource.findSessionFile` under `<CODEX_HOME or ~/.codex>/sessions`. The hub's `CODEX_HOME` (else `~/.codex`) is the reference so it matches where the window's Codex looks; when they differ the message stays `agent_not_running`, so a `CODEX_HOME` set only in a shell profile has to reach the hub's environment too
+  - Processes or open files cannot be inspected (a non-Linux hub; the window, server, pane, process list or `/proc` cannot be read) → `later` (`agent_not_verified`); nothing is guessed
+  - When the found conversation differs from the record, deliver to it and correct `agent_session_id` on the window too (through `windowRepo.update`, which also aligns the saved pane layout's first pane, so reopening the window resumes the new conversation). If another window already holds that conversation, deliver nothing, answer `later` (`session_ambiguous`) and leave the record as it is
+  - After `/new`, until the first message is sent, the open rollout is still the previous conversation, so the notice goes to that previous conversation; if it is unread after 60 seconds it gets `unread_in_terminal` ("端末で未読")
+  - Codex 0.164.0 and later uses a resident `codex app-server` by default, and notices are not delivered to such a window (only the window's own Codex is inspected, so it has no recipient). A window started with `codex --no-daemon` receives them. Windows opened by AZITO are handled in #944
+- The `codex` executable is looked up on the `PATH` of the same minimal environment a window is started with (only the allowlist keys of `buildCodexEnv`, shared with `CodexExecClient`; `CODEX_HOME` is decided by the hub's local setting, never `AZITO_*` or hub secrets). This is the hub's `PATH`, so it can be a different codex version from the one running in the window; align the shell's `PATH` with the hub's to keep them the same. It is started by the path found on `PATH` (`candidate`); the symbolic link's target (`realpath`) and modification time are used only as the cache key (version managers such as mise and Volta dispatch on the name it was started with). When only the link target changes (nvm, a package update) the key changes and it is checked again. When it is not found the result is `later` (the OS error code, e.g. `ENOENT`)
+- `codex queue --help` is checked once, bounded by 5 seconds and 64 KiB of output, and the result (available / outdated) is remembered by the executable's `realpath` and modification time. Concurrent checks for the same pair share one check. Only an exit code 0 answer is remembered: stdout containing `--thread` means available, and stays remembered; exit code 0 without `--thread` means an old codex that does not know `queue` (`queue` is taken as a prompt and its general help is printed, still exiting 0), which makes it `later` (`agent_outdated`) and is remembered for 5 minutes, then checked again (with mise / Volta the dispatch file does not change when the inner Codex changes). A non-zero exit or a signal is not remembered and makes it `later` (`codex_error`); a transient failure (could not start, timeout) is not remembered either and makes it `later` (the OS error code or `timeout`). Anything not remembered is checked again on the next delivery. A `--help` check does not hold up delivery to other recipients (delivery to one window is still one at a time in order)
+- When the ledger cannot be recorded as `notified` and `notified_via = 'terminal'` (an error or 0 rows changed), `codex` is not started and the result is `later` (`ledger_error`). Once recorded, `codex queue --thread <conversation ID> --message <notice>` is started by the path found on `PATH` (`candidate`), with an argv array, no shell and the minimal environment, bounded by 15 seconds and 64 KiB of output
+- Exit code 0 is `delivered` (`terminal: true`). After the commit, a non-zero exit, a start failure, a timeout or a signal all count as `delivered` (`terminal: true`): never back to `pending`, never sent again (unread for 60 seconds gets `unread_in_terminal`). The hub log gets only the message id and exit code (or signal), never stderr, the notice or the body
+- The notice text is the same as for a terminal window (sender's `W-n`, message id, the runnable `azito-message.mjs read <id>` hint and that it is not from the user). It contains no body. The notice text appears in the `codex` process's arguments (the same user can see it in a process listing; the body and hub secrets are never passed)
+- When Codex runs in a sandbox without network such as `workspace-write`, running `read` (HTTP to the hub) after a notice needs the user's permission
+
+#### Unread in the terminal (60 seconds)
+
+A message with `notified_via = 'terminal'` that is still `notified` and unread after 60 seconds gets `reason: unread_in_terminal`. `unread_in_terminal` means the notice was handed over but has not been read yet (it may not have been handed over at all): a socket or `codex queue` failure or timeout after the ledger was recorded counts too. The watch looks only at the ledger's `notified_via` and `notified_at`, never at the current `windowId` or whether the window row still exists, so a chat that went back to headless from the CLI or a window whose row was removed still gets the reason when the time passes. Its state stays `notified`, and the notice is never sent again. Messages handed to a chat (`notified_via = 'chat'`) are not watched. The time is computed from the ledger's `notified_at` (the DB's time), so a hub restart continues from where it left off. When someone `read`s it, the reason is cleared. The timer is unref'd and cleared when the dispatcher stops.
+
+| State | |
+|---|---|
+| `pending` | Written to the ledger and not handed to the receiver yet. `reason` holds the last `later` reason |
+| `notified` | The notice was handed to the receiver (recorded as a notice turn for a headless conversation; for a terminal, recorded in the ledger before writing to the socket or starting `codex queue`). `notifiedVia` is `chat` or `terminal`. On a terminal, unread after 60 seconds has `reason: unread_in_terminal` (the notice was handed over but has not been read yet; it may not have been handed over at all) |
+| `read` | Read by the receiver with `message_read` or `azito-message.mjs read` |
+| `failed` | Cannot be delivered by trying again. `reason`: `archived`, `messaging_off`, `conversation_not_found`, or the reason the turn failed |
+
+### Screen and record
+
+- A notice turn appears in `turns` of `GET /api/sessions/:id` with `kind: 'notice'` (a message from the user is `typed`). Only a `typed` message names the conversation: a notice does not, and the first `typed` message after it does. Terminal delivery does not use `turns`
+- On screen it is not drawn as a bubble of the user, and it is not counted as a message of the person in the chat's pending or waiting lists (`pendingMessages` / `waitingTurns`)
+- In a transcript the hub looks only at entries with `type: 'user'` and a `uuid`: when that `uuid` is a message's `noticeId`, the entry becomes a system `peer_message` entry. On screen it is an expanded "Message from another session" row (`InsertedRow`)
+- Message bodies and conversation names are not written to hub logs; only IDs and numbers are
+- An API send or reply writes `message.sent` to the audit log only when a new message was written. It records the canonical sender and receiver numbers and the text length only, never the body
+
+### API
+
+All are operator only (`messages.manage`; a task token cannot call them). `from` and `as` are numbers the caller declares, not proof (anyone holding an operator token can claim another number). A terminal agent calls `whoami` with its pane and the `AZITO_URL` / `AZITO_UI_TOKEN` in its environment to learn its own number, then calls the rest.
+
+- `GET /api/messages?number=W-41`: up to 100 messages sent or received by that numbered conversation, newest first (body, state, reason, timestamps included)
+- `PUT /api/messages/enabled` with `{ number, enabled }`: turns messaging on or off, answering `{ number, enabled, restartNeeded }` (`restartNeeded: true` only when a terminal window with `wakePath === 'claude_socket'` or a chat opened in the CLI changes from off to on; `false` when disabling, for a headless chat or for a Codex window). Turning it on prompts delivery of what waits
+- `GET /api/messages/whoami?server=<name>&pane=<pane handle>`: the conversation of the window at that pane as `{ number, kind, name, project, enabled }`. `server` goes through the alias table (`server_aliases`) as the hooks do. A pane handle is tmux's `%N` (`TMUX_PANE`) or misao's `p_<ULID>` (`MISAO_PANE_ID`); 404 when none. Only the first pane carries the window's number; a split pane is refused with 404 `pane_has_no_number` ("分けたペインからは使えません")
+- `GET /api/messages/peers?as=W-41`: the peers of that numbered conversation (same shape as `message_peers`)
+- `POST /api/messages` with `{ from, to, text, id? }`: sends a message, answering `{ id, state }`. `id` is idempotent
+- `POST /api/messages/:id/read` with `{ as }`: reads a message sent to that conversation (first read marks it `read`), answering the same shape as `message_read`
+- `POST /api/messages/:id/reply` with `{ from, text, id? }`: replies to a received message, answering `{ id, state }`
+
+### Checking terminal delivery by hand
+
+Automated tests use a fake socket and a fake `codex` in a temporary folder; they never touch the real Claude Code / Codex config folder or socket. The steps for checking with real agents are below; W-977 carries them out on a dedicated test hub (never touching the everyday hub, `~/.azito` or the default tmux socket) on the same Linux host.
+
+1. Prepare two terminal Claude Code windows (one in `bypassPermissions`, one in the default `default` permission mode). Enable each with `PUT /api/messages/enabled` `{ number, enabled: true }`, confirm `restartNeeded: true`, then start Claude Code again (enabling before the launch adds `--settings '{"crossSessionInbound":"accept"}'` to its arguments). Also prepare a Codex window: enabling it with `{ number, enabled: true }` answers `restartNeeded: false` and delivers without a restart (keep the hub's `CODEX_HOME` and the rollout location in step)
+2. Leave an unsent draft in the input box of every window
+3. Use the skill's own real path (through the install link) and its `../../bin/azito-message.mjs`, e.g. `AZITO_MESSAGE="$(dirname "$(realpath ~/.claude/skills/azt-message/SKILL.md)")/../../bin/azito-message.mjs"` (under `.codex/skills` or `CODEX_HOME` when those are used). From one window, run `node "$AZITO_MESSAGE" send --to W-<the other> --stdin`. Check the pairs Claude Code ↔ Claude Code, Codex ↔ Claude Code, Claude Code ↔ Codex and Codex ↔ Codex while idle, while working and with a draft in the input box: the other receives a notice without anything typed into it, the notice contains no body, it carries the runnable `node "<location>/bin/azito-message.mjs" read <id>`, and the input draft is still there
+4. Run `node "$AZITO_MESSAGE" read <id>` with the notice's id: the body is readable and `GET /api/messages?number=...` shows `read`. A `reply` reaches the other side as a notice too. With Codex running in a sandbox without network such as `workspace-write`, confirm `read` needs the user's permission
+5. With the conversation closed, a sent message stays `pending` in the ledger with a reason (such as `claude_not_running`) for Claude Code. For Codex it is handed over (`notified`, `notified_via = 'terminal'`) and arrives when the conversation is opened again
+6. Send another message and leave it unread for 60 seconds: its state stays `notified` with `reason: unread_in_terminal`, and the notice is not delivered a second time. Restarting the hub continues counting from the ledger's time
+7. Confirm the window in the default permission mode also receives the notice and Claude Code acts on it without a click or typing from the user
+
+Out of scope: a screen for the settings and status, delivery to terminal windows of other harnesses (such as `generic`) or on Windows / macOS / agent servers (they stay `terminal_not_supported`), and messages between conversations of different hubs.
 
 ## The runner
 

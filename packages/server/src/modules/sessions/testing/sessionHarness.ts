@@ -74,6 +74,8 @@ export interface HarnessOptions {
   /** Start runners that end themselves at the point named in the fixture's `crash-runner` file. */
   crashableRunner?: boolean;
   maxRunners?: number;
+  /** How many chats may run at once per server; read on every check (null = unlimited). Takes precedence over `maxRunners`. */
+  maxChatsOf?: (serverName: string) => number | null;
   /** False: the hub has started and has not picked anything up yet. */
   recover?: boolean;
   /** Told of each request that starts waiting for the user. */
@@ -93,6 +95,8 @@ export interface HarnessOptions {
   /** Where an agent server reaches the hub. */
   publicHubEndpoint?: { url: string; host: string } | null;
   warn?: (message: string) => void;
+  /** Told of each look for a conversation's file, before it is answered; it may refuse. */
+  lookingIn?: (configDir: string | null) => void;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
 }
@@ -147,7 +151,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     terminal: (gate) => options.terminal?.(db, gate) ?? NO_TERMINAL,
     timing: { idleMs: 60_000, hublessMs: 60_000, maxOutputBytes: 1024 * 1024, ...options.timing },
     reconcileIntervalMs: 200,
-    maxRunners: options.maxRunners ?? 8,
+    maxChatsOf: options.maxChatsOf ?? (() => options.maxRunners ?? 8),
     harnessPrefix: '',
     publicHubEndpoint: options.publicHubEndpoint ?? null,
     serverLock: options.serverLock ?? new KeyedMutex(),
@@ -160,6 +164,16 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     resourceGuard: { check: async () => { options.duringStartCheck?.(); return { ok: true, skipped: null }; } } as unknown as ResourceGuard,
     transcriptSourceProvider: {
       forServer: () => [fakeTranscripts(fixture)],
+      forConversation: (_server: unknown, configDir: string | null) => {
+        const files = fakeTranscripts(fixture);
+        return {
+          ...files,
+          sessionExists: async (id: string) => {
+            options.lookingIn?.(configDir);
+            return files.sessionExists(id);
+          },
+        };
+      },
     } as unknown as TranscriptSourceProvider,
     windows: new SqliteWindowRepository(db),
     cliStarts: options.cliStarts?.(db) ?? { settle: async () => true },

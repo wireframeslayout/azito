@@ -1,13 +1,13 @@
 // The hub's part, in a process of its own: sends one message, or answers one request, and is killed (SIGKILL) at the
 // named step.
-// usage: hubRole.ts <fixture json> <session id> <message id> <text> <step>
+// usage: hubRole.ts <fixture json> <session id> <message id> <text> <step> [typed|notice]
 //        hubRole.ts <fixture json> <session id> <request id> <answer json> beforeRespond|afterRespond
 import { createSessions } from '../createSessions';
 import { RunnerLink } from '../host/RunnerLink';
 import { SqliteTurnRepository } from '../SqliteTurnRepository';
 import { openDb, sessionsDeps, type Fixture } from './sessionHarness';
 
-const [fixtureJson, sessionId, id, text, step] = process.argv.slice(2);
+const [fixtureJson, sessionId, id, text, step, kind = 'typed'] = process.argv.slice(2);
 const die = (): never => {
   process.kill(process.pid, 'SIGKILL');
   throw new Error('unreachable');
@@ -52,7 +52,7 @@ async function main(): Promise<void> {
     await sessions.service.answer(Number(sessionId), Number(id), JSON.parse(text));
     await new Promise((resolve) => setTimeout(resolve, 5000));
   } else {
-    await sessions.service.send(Number(sessionId), { id, text });
+    await sessions.service.send(Number(sessionId), { id, text, kind: kind === 'notice' ? 'notice' : 'typed' });
   }
   if (step === 'working') die();
   process.exit(0);

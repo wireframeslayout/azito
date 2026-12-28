@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import transcriptsRoutes from './routes';
-import type { TranscriptReader, TranscriptSource } from './sources/TranscriptSource';
+import type { TranscriptEntry, TranscriptReader, TranscriptSource } from './sources/TranscriptSource';
 import { HostTranscriptSourceProvider, type TranscriptSourceProvider } from './sources/TranscriptSourceProvider';
 import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
 import { TranscriptAgentBadResponseError, TranscriptAgentOutdatedError } from './sources/AgentTranscriptSource';
@@ -70,6 +70,7 @@ function buildApp(
     windowInputService?: Partial<WindowInputService>;
     interactionMonitor?: Partial<InteractionMonitor>;
   } = {},
+  isNotice: (commandId: string) => boolean = () => false,
 ) {
   const transcriptPaneService = {
     listPaneCandidates: async () => ({ cwd: null, panes: [] }),
@@ -117,7 +118,7 @@ function buildApp(
   } as unknown as IServerRepository;
 
   const app = Fastify();
-  app.register(transcriptsRoutes, { sources, sourceProvider: new HostTranscriptSourceProvider(sources, noAgentTransports), serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor });
+  app.register(transcriptsRoutes, { sources, sourceProvider: new HostTranscriptSourceProvider(sources, noAgentTransports), serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor, isNotice });
   return app;
 }
 
@@ -253,6 +254,35 @@ describe('GET /api/transcripts/:agent/:id', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ entries: [], prevOffset: 10, hasOlder: true });
     expect(received).toEqual({ sessionId: SID, before: 42 });
+    await app.close();
+  });
+
+  it('shows a notice from another conversation as a system peer_message row, looking up only user entries with a uuid', async () => {
+    const entries: TranscriptEntry[] = [
+      { uuid: 'notice', type: 'user', timestamp: null, blocks: [{ kind: 'text', text: 'from another chat' }] },
+      { uuid: 'typed', type: 'user', timestamp: null, blocks: [{ kind: 'text', text: 'typed' }] },
+      { uuid: 'assistant', type: 'assistant', timestamp: null, blocks: [{ kind: 'text', text: 'a' }] },
+      { uuid: '', type: 'user', timestamp: null, blocks: [] },
+    ];
+    const seen: string[] = [];
+    const claude = buildClaudeSource({
+      readSession: () => ({ entries: entries.map((entry) => ({ ...entry, blocks: [...entry.blocks] })), nextOffset: 4, truncated: false, startOffset: 0, hasOlder: false }),
+      readSessionBefore: () => ({ entries: entries.map((entry) => ({ ...entry, blocks: [...entry.blocks] })), prevOffset: 0, hasOlder: false }),
+    });
+    const app = buildApp([claude], {}, {}, (id) => { seen.push(id); return id === 'notice'; });
+    const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}` });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().entries.map((entry: { uuid: string; type: string; systemKind?: string }) => ({ uuid: entry.uuid, type: entry.type, systemKind: entry.systemKind }))).toEqual([
+      { uuid: 'notice', type: 'system', systemKind: 'peer_message' },
+      { uuid: 'typed', type: 'user', systemKind: undefined },
+      { uuid: 'assistant', type: 'assistant', systemKind: undefined },
+      { uuid: '', type: 'user', systemKind: undefined },
+    ]);
+    expect(seen).toEqual(['notice', 'typed']);
+    const before = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?before=5` });
+    expect(before.statusCode).toBe(200);
+    expect(before.json().entries[0]).toMatchObject({ uuid: 'notice', type: 'system', systemKind: 'peer_message' });
+    expect(seen).toEqual(['notice', 'typed', 'notice', 'typed']);
     await app.close();
   });
 
@@ -437,6 +467,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
       workingDirectory: null,
       paneLayout: null,
     sleeping: false,
+    messagingEnabled: false,
       createdAt: '2026-01-01T00:00:00Z',
     };
     const app = buildApp(
@@ -1151,6 +1182,7 @@ describe('GET /api/transcripts/resolve-window', () => {
     workingDirectory: null,
     paneLayout: null,
     sleeping: false,
+    messagingEnabled: false,
     createdAt: '2026-01-01T00:00:00Z',
   };
 
@@ -1819,6 +1851,7 @@ describe('GET /api/transcripts/:agent/:id for a window on another server', () =>
       windowInputService: {} as unknown as WindowInputService,
       windowRepo: { findById: (id: number) => windows[id] } as unknown as IWindowRepository,
       interactionMonitor: { getPendingSnapshot: () => undefined, clear: () => {} } as unknown as InteractionMonitor,
+      isNotice: () => false,
     });
     return app;
   }
@@ -1833,6 +1866,7 @@ describe('GET /api/transcripts/:agent/:id for a window on another server', () =>
 
   const providerFor = (sources: TranscriptSource[] | null): TranscriptSourceProvider => ({
     forServer: (server) => (server.name === 'agent1' ? sources : null),
+    forConversation: () => null,
   });
 
   it('reads from the window\'s server (the agent), not from the hub', async () => {
@@ -1850,7 +1884,7 @@ describe('GET /api/transcripts/:agent/:id for a window on another server', () =>
   });
 
   it('answers 501 unsupported_server when the window\'s server has no readable conversation logs', async () => {
-    const app = appFor({ forServer: () => null });
+    const app = appFor({ forServer: () => null, forConversation: () => null });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=11` });
     expect(res.statusCode).toBe(501);
     expect(res.json()).toEqual({ error: 'unsupported_server' });
@@ -1889,6 +1923,7 @@ describe('GET /api/transcripts/:agent/:id for a window on another server', () =>
       windowInputService: {} as unknown as WindowInputService,
       windowRepo: { findById: () => windowOnGoneServer } as unknown as IWindowRepository,
       interactionMonitor: {} as unknown as InteractionMonitor,
+      isNotice: () => false,
     });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=12` });
     expect(res.statusCode).toBe(501);
@@ -1922,7 +1957,7 @@ describe('window subagent API', () => {
   it('reads only the resolved parent and rejects stale parent selections', async () => {
     const readSubagent = vi.fn(() => ({ entries: [], nextOffset: 0, truncated: false, startOffset: 0, hasOlder: false }));
     const source = buildClaudeSource({
-      listSubagents: () => [{ id: 'a123', name: 'worker', description: 'test', agentType: 'Explore', model: null, status: 'unknown' }],
+      listSubagents: () => [{ id: 'a123', name: 'worker', description: 'test', agentType: 'Explore', model: null, status: 'unknown', toolUseId: null, startedAtMs: null }],
       readSubagent,
     });
     const app = buildApp([source], {}, { windowSessionResolver: { resolve: async () => ({ resolved: true, agentType: 'claude', sessionId: SID, paneId: PANE_ID, agentDetected: true }) } });

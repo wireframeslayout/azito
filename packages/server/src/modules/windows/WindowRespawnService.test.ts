@@ -13,6 +13,8 @@ import { DuplicateAgentSessionError } from './DuplicateAgentSessionError';
 import type { ConversationProbe } from './ConversationProbe';
 import { ConversationCheckError } from '../agents/ConversationCheckError';
 import { ClaudeSessionStrategy } from '../agents/claude/SessionStrategy';
+import { noDaemonShellWord } from '../agents/codex/noDaemon';
+import { WINDOWS_CODEX_PATH, windowsCodexHost } from '../agents/codex/testing/windowsCodexHost';
 import { CodexSessionStrategy } from '../agents/codex/SessionStrategy';
 import { TranscriptConversationProbe } from '../transcripts/TranscriptConversationProbe';
 import { ClaudeTranscriptSource } from '../transcripts/sources/ClaudeTranscriptSource';
@@ -64,6 +66,7 @@ function makeWindow(overrides: Partial<Window> = {}): Window {
     workingDirectory: null,
     paneLayout: null,
     sleeping: false,
+    messagingEnabled: false,
     createdAt: '2026-01-01T00:00:00Z',
     ...overrides,
   };
@@ -81,7 +84,7 @@ function makeServer(overrides: Partial<ServerConfig> = {}): ServerConfig {
     hostProfile: null, sshHostFingerprint: null,
     isolationIntent: false,
     isolationVerifiedAt: null,
-    isolationReport: null, isolationCleanupReport: null,
+    isolationReport: null, isolationCleanupReport: null, maxChats: 8,
   defaultMux: 'tmux' as const, muxRuntime: 'system',
     createdAt: '2026-01-01T00:00:00Z',
     ...overrides,
@@ -573,6 +576,20 @@ describe('WindowRespawnService.respawn — supervisor wrap', () => {
 
     expect(sentCommands).toHaveLength(0);
     expect(clearExitMarker).not.toHaveBeenCalled();
+  });
+
+  it('passes the window messaging setting and its host and owner to the respawn launch', async () => {
+    const linuxFactory = { getTransport: vi.fn(() => ({})), getFileOps: vi.fn(() => hostFiles), hostProfileFor: vi.fn(() => ({ platform: 'linux', arch: 'x64' })) } as unknown as Pick<TransportFactory, 'getTransport' | 'getFileOps' | 'hostProfileFor'>;
+    const on = buildService({ window: makeWindow({ messagingEnabled: true }), transportFactory: linuxFactory });
+    await on.service.respawn(1, makeServer());
+    const onBuild = on.sessionStrategyFactory.create.mock.results[0].value.buildRespawnLaunch as ReturnType<typeof vi.fn>;
+    expect(onBuild.mock.calls[0][4]).toBe(true);
+    expect(onBuild.mock.calls[0][7]).toEqual({ platform: 'linux', serverType: 'local', ownerType: 'task' });
+
+    const off = buildService({ window: makeWindow({ messagingEnabled: false }), transportFactory: linuxFactory });
+    await off.service.respawn(1, makeServer());
+    const offBuild = off.sessionStrategyFactory.create.mock.results[0].value.buildRespawnLaunch as ReturnType<typeof vi.fn>;
+    expect(offBuild.mock.calls[0][4]).toBe(false);
   });
 
   it('wraps agent windows without taskId (manually-created)', async () => {
@@ -2702,6 +2719,21 @@ describe('WindowRespawnService.respawn — a host that starts a worker as a prog
     expect(tmux.resolvePane).not.toHaveBeenCalled();
   });
 
+  it('asks the host about --no-daemon before a Codex worker is recreated', async () => {
+    const codex = new CodexSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null });
+    const { service, tmux } = buildService({
+      window: makeWindow({ id: 7, workerType: 'codex', agentSessionId: 's-1', muxRef: { kind: 'misao', workspace: 'azito', window: 'w_01' } }),
+      transportFactory: { ...win32Factory(), getTransport: vi.fn(() => ({ run: windowsCodexHost })) } as unknown as ReturnType<typeof win32Factory>,
+      strategyFactory: { create: () => codex },
+    });
+    Object.assign(tmux, { windowExists: vi.fn(async () => false) });
+
+    await service.respawn(7, makeServer());
+
+    const created = tmux.openWindow.mock.calls[0] as unknown as [unknown, string, string, { program: { argv: string[] } }];
+    expect(created[3].program.argv.slice(0, 4)).toEqual([WINDOWS_CODEX_PATH, 'resume', '--no-daemon', 's-1']);
+  });
+
   it.each([
     ['with a working directory', 'C:\\work'],
     ['without one', null],
@@ -2803,7 +2835,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
 
   /** The production probe over the hub's own conversation logs (a Claude reader on `projects`), or over whatever source is given. */
   function probeOver(source: TranscriptSource = new LocalTranscriptSource(new ClaudeTranscriptSource(projects))): ConversationProbe {
-    return new TranscriptConversationProbe({ forServer: () => [source] });
+    return new TranscriptConversationProbe({ forServer: () => [source], forConversation: () => null });
   }
 
   async function respawnWith(window: Window, probe: ConversationProbe, transportFactory?: Pick<TransportFactory, 'getTransport' | 'getFileOps' | 'hostProfileFor'>) {
@@ -3006,7 +3038,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
   });
 
   it('stops when the server kind has no readable conversation logs (ssh)', async () => {
-    const built = await respawnWith(makeWindow({ agentSessionId: SESSION }), new TranscriptConversationProbe({ forServer: () => null }));
+    const built = await respawnWith(makeWindow({ agentSessionId: SESSION }), new TranscriptConversationProbe({ forServer: () => null, forConversation: () => null }));
     expect(built.outcome).toBeInstanceOf(ConversationCheckError);
     untouched(built);
   });
@@ -3071,7 +3103,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
     const exists = vi.fn(async () => false);
     const { service, sentCommands } = buildService({ window: makeWindow({ workerType: 'codex', agentSessionId: SESSION, workingDirectory: '/work/app' }), strategyFactory: { create: () => codex }, conversationProbe: { exists } });
     await service.respawn(1, makeServer());
-    expect(sentCommands.join('\n')).toContain(`codex resume ${SESSION}`);
+    expect(sentCommands.join('\n')).toContain(`codex resume ${noDaemonShellWord('codex')} ${SESSION} `);
     expect(exists).not.toHaveBeenCalled();
   });
 });

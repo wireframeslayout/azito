@@ -17,6 +17,7 @@ import { cliToolsFiles, type CliToolsFor } from './terminal/cliTools';
 import type { ConversationTools } from './ConversationTools';
 import { ConversationGate } from './ConversationGate';
 import type { SessionError } from './Session';
+import { TranscriptAgentOutdatedError } from '../transcripts/sources/AgentTranscriptSource';
 import { seenToken } from './SessionHandoff';
 import { RunnerLink } from './host/RunnerLink';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
@@ -50,7 +51,7 @@ const service = () => hub.sessions.service;
 const handoff = () => hub.sessions.handoff;
 const view = () => service().detail(session).session;
 const turns = () => service().detail(session).turns;
-const send = (text: string, id: string = randomUUID()) => service().send(session, { id, text });
+const send = (text: string, id: string = randomUUID()) => service().send(session, { id, text, kind: 'typed' });
 const finished = () => until(() => !['accepted', 'running'].includes(turns().at(-1)!.state), 'the turn');
 const run = async (text: string) => {
   await send(text);
@@ -74,7 +75,7 @@ const toChat = async (end = false, conversation: 'terminal' | 'chat' | null = nu
 };
 const repo = () => new SqliteSessionRepository(hub.db);
 const gate = (mutex = new KeyedMutex()) => new ConversationGate({
-    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, certain: async () => true, windowRemade: () => {}, isRunning: async () => terminal.live().length > 0, claudeFolder: async () => ({ folder: path.join(fixture.root, '.claude'), named: null, inherited: null, asProgram: false }), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
+    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, certain: async () => true, windowRemade: () => {}, isRunning: async () => terminal.live().length > 0, terminalTarget: () => ({ platform: 'linux', serverType: 'local', ownerType: 'project' }), claudeFolder: async () => ({ folder: path.join(fixture.root, '.claude'), named: null, inherited: null, asProgram: false }), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
   });
 /** What the hooks record for a window: the conversation its CLI is in. */
 const hook = (windowId: number, conversation: string, configDir = path.join(fixture.root, '.claude')) => (
@@ -441,6 +442,31 @@ describe('going back to the chat', () => {
     await expect(send('next')).rejects.toMatchObject({ code: 'conversation_missing' });
   });
 
+  it('looks for the CLI\'s conversation in its own folder, and takes nothing over when that cannot be done', async () => {
+    let tooOld = false;
+    const folder = path.join(fixture.root, 'another-claude');
+    fs.mkdirSync(folder);
+    const looked: (string | null)[] = [];
+    hub.close();
+    hub = await startHarness(fixture, {
+      terminal: (db, gate) => terminal.build(db, gate),
+      lookingIn: (configDir) => {
+        looked.push(configDir);
+        if (tooOld && configDir === folder) throw new TranscriptAgentOutdatedError('local');
+      },
+    });
+    const windowId = await open();
+    const before = view().harnessSessionId;
+    windows().updateClaudeSessionByPane('local', windows().findById(windowId)!.tmuxTarget, null, randomUUID(), folder, true);
+    tooOld = true;
+    await expect(toChat(true, 'terminal')).rejects.toMatchObject({ code: 'agent_outdated' });
+    expect(looked).toContain(folder);
+    expect(view()).toMatchObject({ owner: 'cli', harnessSessionId: before, configDir: null });
+    tooOld = false;
+    await toChat(true, 'terminal');
+    expect(view()).toMatchObject({ owner: 'chat', configDir: folder });
+  });
+
   it('takes the configuration folder along with a conversation from another one', async () => {
     const windowId = await open();
     const after = randomUUID();
@@ -605,6 +631,7 @@ describe('what the CLI is in, when the hub could not take it all in', () => {
     // Nor is its window started again with what may be the conversation before.
     const again = new ConversationGate({
       sessions: repo(), mutex: new KeyedMutex(), claudeCommand: ['claude'], cliTools: terminal.cliTools, isRunning: async () => false,
+      terminalTarget: () => ({ platform: 'linux', serverType: 'local', ownerType: 'project' }),
       claudeFolder: async () => ({ folder: configDir(), named: null, inherited: null, asProgram: false }), conversationExists: async () => true,
       windowRemade: (windowId) => hooks.starts.remade(windowId),
       certain: (current) => hub.sessions.cliCertain(hub.serverRepo.findByName('local')!, current),

@@ -2,6 +2,7 @@ import ReadScopeGate from '../ReadScopeGate';
 import ChatList from './ChatList';
 import ChatSessionView from './ChatSessionView';
 import './chat.css';
+import '../transcript/transcript.css';
 
 interface ChatTabProps {
   projectId: number;

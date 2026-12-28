@@ -1,11 +1,12 @@
 import { createHash } from 'crypto';
 import type { SqliteDatabase } from '../../shared/db/Database';
-import type { SessionCommand, SessionTurn, TurnNotice, TurnState } from './Session';
+import type { SessionCommand, SessionTurn, TurnKind, TurnNotice, TurnState } from './Session';
 
 interface TurnRow {
   id: number;
   session_id: number;
   command_id: string;
+  turn_kind: TurnKind;
   state: TurnState;
   reason: string | null;
   resolution: SessionTurn['resolution'];
@@ -32,7 +33,7 @@ const UNFINISHED = "state IN ('accepted', 'running')";
 
 function toTurn(row: TurnRow): SessionTurn {
   return {
-    id: row.id, sessionId: row.session_id, commandId: row.command_id, state: row.state, reason: row.reason, resolution: row.resolution,
+    id: row.id, sessionId: row.session_id, commandId: row.command_id, kind: row.turn_kind, state: row.state, reason: row.reason, resolution: row.resolution,
     usage: row.usage ? (JSON.parse(row.usage) as Record<string, unknown>) : null,
     notices: row.notices ? (JSON.parse(row.notices) as TurnNotice[]) : [],
     createdAt: row.created_at, startedAt: row.started_at, endedAt: row.ended_at,
@@ -61,7 +62,7 @@ export class SqliteTurnRepository {
   /** Writes a command down, with its turn for a message. This is what "accepted" means: before anything is sent. */
   record(command: {
     id: string; sessionId: number; generation: number; kind: SessionCommand['kind']; body: string | null;
-    targetCommandId?: string | null; runnerInstance?: number | null;
+    turnKind?: TurnKind; targetCommandId?: string | null; runnerInstance?: number | null;
   }): void {
     this.transaction(() => {
       this.db.prepare(`
@@ -71,7 +72,8 @@ export class SqliteTurnRepository {
         targetCommandId: null, runnerInstance: null, ...command, bodyHash: command.body === null ? null : hashBody(command.body),
       });
       if (command.kind === 'user') {
-        this.db.prepare("INSERT INTO session_turns (session_id, command_id, state) VALUES (?, ?, 'accepted')").run(command.sessionId, command.id);
+        this.db.prepare("INSERT INTO session_turns (session_id, command_id, turn_kind, state) VALUES (?, ?, ?, 'accepted')")
+          .run(command.sessionId, command.id, command.turnKind ?? 'typed');
       }
     });
   }
@@ -111,6 +113,22 @@ export class SqliteTurnRepository {
   turnOfCommand(commandId: string): SessionTurn | null {
     const row = this.db.prepare('SELECT * FROM session_turns WHERE command_id = ?').get(commandId) as TurnRow | undefined;
     return row ? toTurn(row) : null;
+  }
+
+  /** Whether a command ID is the notice of a message from another conversation. */
+  isNoticeTurn(commandId: string): boolean {
+    return this.db.prepare("SELECT 1 FROM session_turns WHERE command_id = ? AND turn_kind = 'notice'").get(commandId) !== undefined;
+  }
+
+  /** Whether the conversation already has a message a person typed. */
+  hasTypedTurn(sessionId: number): boolean {
+    return this.db.prepare("SELECT 1 FROM session_turns WHERE session_id = ? AND turn_kind = 'typed' LIMIT 1").get(sessionId) !== undefined;
+  }
+
+  /** How many messages a person typed in the conversation. */
+  countTypedTurns(sessionId: number): number {
+    const row = this.db.prepare("SELECT COUNT(*) AS count FROM session_turns WHERE session_id = ? AND turn_kind = 'typed'").get(sessionId) as { count: number };
+    return row.count;
   }
 
   /** The latest `limit` turns, oldest first. */

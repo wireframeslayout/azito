@@ -4,8 +4,9 @@ import { buildSeededDb, insertProject, insertTask } from './windowTestDb';
 
 import { SqliteWindowRepository } from './SqliteWindowRepository';
 import type { Window } from './Window';
+import { openDatabase } from '../../shared/db/Database';
 
-function baseWindow(overrides: Partial<Omit<Window, 'id' | 'createdAt'>> = {}): Omit<Window, 'id' | 'createdAt'> {
+function baseWindow(overrides: Partial<Omit<Window, 'id' | 'createdAt' | 'messagingEnabled'>> = {}): Omit<Window, 'id' | 'createdAt' | 'messagingEnabled'> {
   return {
     ownerType: 'project',
     projectId: null,
@@ -318,5 +319,16 @@ describe('window rename persistence', () => {
       { number: 1, tmux_window: 'win1', engine: 'legacy' },
       { number: 2, tmux_window: 'win1', engine: 'steps' },
     ]);
+  });
+});
+describe('messaging_enabled', () => {
+  it('is read as messagingEnabled', () => {
+    const db = openDatabase(':memory:');
+    const repo = new SqliteWindowRepository(db);
+    db.prepare("INSERT INTO projects (id, name) VALUES (1, 'p')").run();
+    const id = repo.add(baseWindow({ projectId: 1, tmuxTarget: 'proj:win2' }));
+    expect(repo.findById(id)?.messagingEnabled).toBe(false);
+    db.prepare('UPDATE windows SET messaging_enabled = 1 WHERE id = ?').run(id);
+    expect(repo.findById(id)?.messagingEnabled).toBe(true);
   });
 });

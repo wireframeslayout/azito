@@ -23,7 +23,7 @@ describe('a hub whose data moved to another machine', () => {
     const timing = { hublessMs: 25_000 };
     hub = await startHarness(fixture, { timing });
     const session = await newConversation(hub.sessions, fixture);
-    const send = (text: string) => hub.sessions.service.send(session, { id: randomUUID(), text });
+    const send = (text: string) => hub.sessions.service.send(session, { id: randomUUID(), text, kind: 'typed' });
     const lastState = () => hub.sessions.service.detail(session).turns.at(-1)!.state;
     await send('one');
     await until(() => lastState() === 'completed', 'the first turn');

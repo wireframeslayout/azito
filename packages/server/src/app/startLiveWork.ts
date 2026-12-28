@@ -17,6 +17,7 @@ export function startLiveWork(app: FastifyInstance, wiring: Wiring): void {
   recoverConversations(app, wiring);
   updateAgents(app, wiring);
   updateHarnesses(app, wiring);
+  wiring.messages.dispatcher.start();
 }
 
 /** The headless conversations whose runners outlived the hub. */

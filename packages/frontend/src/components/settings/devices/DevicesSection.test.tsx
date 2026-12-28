@@ -13,6 +13,9 @@ vi.mock('../../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn(
 
 const phone = { id: 3, name: 'Phone', kind: 'mobile', scope: 'read', createdAt: '2026-01-01 00:00:00', lastUsedAt: null, revokedAt: null };
 
+const DEVICE_TOKEN = 'azt.client.3.x';
+const UI_TOKEN = 'a'.repeat(64);
+
 function hub(answers: Record<string, unknown>) {
   const fetch = vi.fn(async (url: string, _options?: RequestInit) => new Response(JSON.stringify(answers[url] ?? {}), { status: url in answers ? 200 : 500 }));
   vi.stubGlobal('fetch', fetch);
@@ -28,6 +31,22 @@ it('tells a registered device where devices are managed, without asking for the 
   expect(await screen.findByText('devices.restricted')).toBeInTheDocument();
   expect(screen.getByText('devices.thisDevice')).toBeInTheDocument();
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/auth/me']);
+});
+
+// What the switch does is in SignInExpiry.test.tsx.
+it('offers a sub-client its own expiry choice, without asking the hub for more', async () => {
+  setUiToken(DEVICE_TOKEN);
+  const fetch = hub({ '/api/auth/me': { kind: 'client', client: phone } });
+  render(<HotkeyProvider><DevicesSection /></HotkeyProvider>);
+  expect(await screen.findByRole('checkbox', { name: 'devices.expiry.label' })).not.toBeChecked();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/auth/me']);
+});
+
+it('offers no expiry choice to the management client', async () => {
+  hub({ '/api/auth/me': { kind: 'operator' }, '/api/clients': [] });
+  render(<HotkeyProvider><DevicesSection /></HotkeyProvider>);
+  expect(await screen.findByText('devices.empty')).toBeInTheDocument();
+  expect(screen.queryByRole('checkbox', { name: 'devices.expiry.label' })).toBeNull();
 });
 
 it('lists devices and revokes one after confirmation', async () => {
@@ -60,8 +79,6 @@ it('names the rename input and ties the error to it', async () => {
   expect(input).toHaveAccessibleDescription('devices.nameRequired');
 });
 
-const DEVICE_TOKEN = 'azt.client.3.x';
-const UI_TOKEN = 'a'.repeat(64);
 
 /** The sub-client's screen with the UI token entered; `answer` is what the hub says about it. */
 async function enterUiToken(answer: () => Promise<Response>) {

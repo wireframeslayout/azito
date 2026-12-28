@@ -2,12 +2,15 @@ import { z } from 'zod';
 import { apiErrorSchema, invalidRequestSchema } from '../common';
 import { EFFORTS, PERMISSION_MODES, modelSchema } from '../executionSettings';
 import type { RouteDefinition } from '../route';
+import { olderSchema, readSchema, subagentSchema } from './transcripts';
 
 // Headless conversations (chat with an agent that has no terminal). All operator only. The text of a conversation is not
-// here: it is read from the harness's own transcript (`GET /api/transcripts/claude/:harnessSessionId`).
+// in the hub's data: `GET /api/sessions/:id/transcript` reads it from the harness's own transcript on the conversation's server.
 
 const numberText = z.string().regex(/^[1-9][0-9]*$/);
 const uuid = z.uuid();
+/** A byte position in a conversation's file. */
+const position = z.string().regex(/^(0|[1-9][0-9]{0,15})$/);
 const serverName = z.string().min(1).max(200);
 const model = modelSchema;
 const effort = z.enum(EFFORTS);
@@ -57,6 +60,8 @@ const turnSchema = z.object({
   sessionId: z.number(),
   /** The ID the sender gave the message. */
   commandId: z.string(),
+  /** `typed`: a message a person sent. `notice`: a notice delivered from another conversation. */
+  kind: z.enum(['typed', 'notice']),
   state: z.enum(['accepted', 'running', 'completed', 'interrupted', 'broken', 'failed']),
   reason: z.string().nullable(),
   resolution: z.enum(['continued', 'ended']).nullable(),
@@ -117,12 +122,13 @@ const sentSchema = z.object({
 /** One start of the agent process. */
 const launchSchema = z.object({ generation: z.number().int().nonnegative(), instance: z.number().int().nonnegative() });
 
-/** `code` says why; `path` is the folder to trust (`trust_required`), `launches` what to confirm, `reason` why a request expired. */
+/** `code` says why; `path` is the folder to trust (`trust_required`), `launches` what to confirm, `reason` why a request expired; `limit` / `serverName` are the limit that refused a start (`too_many_conversations`) and the server it belongs to. */
 const refusalSchema = apiErrorSchema.extend({ path: z.string().optional(), launches: z.array(launchSchema).optional(), reason: z.string().nullable().optional(),
   windowId: z.number().optional(), harnessSessionId: z.string().optional(), tasks: z.array(z.string()).optional(),
   processes: z.array(z.string()).optional(),
   /** `conversation_changed` / `conversation_unknown`: what to give back with the choice. */
   seen: z.string().nullable().optional(),
+  limit: z.number().int().optional(), serverName: z.string().optional(),
 });
 const resourcesSchema = z.object({ error: z.literal('insufficient_resources'), resources: z.record(z.string(), z.unknown()) });
 
@@ -134,6 +140,7 @@ const errors = {
 };
 
 const params = z.object({ id: numberText });
+const byteOffset = z.string().regex(/^(0|[1-9][0-9]{0,14})$/);
 
 export const agentSessionRouteContract = {
   'GET /api/sessions': {
@@ -166,6 +173,21 @@ export const agentSessionRouteContract = {
     errors,
     validateInput: true,
   },
+  'GET /api/sessions/:id/subagents': {
+    summary: "The subagents of the conversation's current conversation (`sessionId`, from the hub's own record).",
+    params,
+    response: z.object({ sessionId: z.string(), subagents: z.array(subagentSchema) }),
+    errors: { ...errors, 501: apiErrorSchema, 502: apiErrorSchema, 503: apiErrorSchema },
+    validateInput: true,
+  },
+  'GET /api/sessions/:id/subagents/:agentId/entries': {
+    summary: "A subagent's conversation.",
+    params: z.object({ id: numberText, agentId: z.string().regex(/^[a-zA-Z0-9_-]+$/) }),
+    query: z.object({ offset: byteOffset.optional(), before: byteOffset.optional() }),
+    response: z.union([readSchema, olderSchema]),
+    errors: { ...errors, 501: apiErrorSchema, 502: apiErrorSchema, 503: apiErrorSchema },
+    validateInput: true,
+  },
   'GET /api/sessions/:id': {
     summary: 'One conversation with its latest turns.',
     params,
@@ -178,6 +200,15 @@ export const agentSessionRouteContract = {
       conversations: z.array(z.object({ harnessSessionId: z.string(), endedAt: z.string() })),
     }),
     errors,
+    validateInput: true,
+  },
+  'GET /api/sessions/:id/transcript': {
+    summary: "The text of a conversation, read in pieces from the files on its server. Without `conversation`: the one it is in now.",
+    params,
+    query: z.object({ conversation: uuid.optional(), offset: position.optional(), before: position.optional() }),
+    response: z.union([readSchema, olderSchema]),
+    /** 404 `conversation_not_found` / `conversation_missing`; 501, 502, 503: the server's files cannot be read. */
+    errors: { ...errors, 501: apiErrorSchema, 502: apiErrorSchema, 503: apiErrorSchema },
     validateInput: true,
   },
   'PATCH /api/sessions/:id': {

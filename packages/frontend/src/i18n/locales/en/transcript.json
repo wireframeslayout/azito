@@ -72,10 +72,23 @@
       "chooseAllToSend": "Choose an option for every question, then press Send to answer",
       "failedIncomplete": "The terminal was not as expected partway through, so the answers were not submitted. Press Send to fill them in again from the first question, or continue in the terminal."
     },
-    "toolRun_one": "{{count}} tool call",
-    "toolRun_other": "{{count}} tool calls",
+    "toolRun_one": "{{count}} operation",
+    "toolRun_other": "{{count}} operations",
     "toolRunErrors_one": "{{count}} failed",
-    "toolRunErrors_other": "{{count}} failed"
+    "toolRunErrors_other": "{{count}} failed",
+    "sending": "Sending",
+    "toolRunGap": " · ",
+    "toolRunSeparator": ", ",
+    "toolKinds": {
+      "read": "Read",
+      "search": "Search",
+      "edit": "Edit",
+      "run": "Run",
+      "other": "Other"
+    }
+  },
+  "speaker": {
+    "you": "You"
   },
   "liveStatus": {
     "stop": "Stop",
@@ -85,18 +98,6 @@
     "sendEscapeHint": "Interrupts generation only — the agent process keeps running",
     "sendCtrlC": "Send Ctrl+C",
     "sendCtrlCHint": "May terminate the agent process"
-  },
-  "styleSwitcher": {
-    "ariaLabel": "Transcript display style",
-    "option": {
-      "bubble": "Bubble",
-      "flow": "Flow",
-      "rail": "Log",
-      "tui": "TUI"
-    },
-    "flow": {
-      "userLabel": "You"
-    }
   },
   "promptBar": {
     "threadPlaceholderShort": "Write an instruction",
@@ -119,15 +120,26 @@
       "input_not_empty": "The input may contain a suggestion or a draft. Check it in the terminal and clear or submit it before trying again."
     },
     "sendError": "Failed to send",
+    "outcomeUnknown": "Could not confirm whether it arrived. Check the terminal.",
     "retry": "Retry",
     "history": "Prompt history",
     "historyEmpty": "No prompts yet",
     "draftRestored": "Draft restored",
     "agentNotDetectedWarning": "This window may not have an agent running yet. What you type will be sent to the shell as-is.",
     "slashCommandHint": "Slash command results won't show up in this chat. We recommend running it in Terminal mode instead.",
-    "commandPalette": {
-      "ariaLabel": "Command palette",
-      "empty": "No matching commands"
+    "inputSuggest": {
+      "ariaLabel": "Input suggestions",
+      "listLabel": "Suggestions",
+      "optionsLabel": "Choices for {{name}}",
+      "loading": "Loading suggestions…",
+      "unavailable": "Could not get suggestions from the harness",
+      "retry": "Try again",
+      "kinds": {
+        "command": "Commands",
+        "skill": "Skills",
+        "agent": "Agents",
+        "file": "Files"
+      }
     },
     "attach": {
       "label": "Attach file",
@@ -153,7 +165,6 @@
         "unsafe_folder_cannot_create": "The attachment folder (~/.azito/attachments) could not be created. Check the write permission of the home folder and the free disk space"
       }
     },
-    "filePalette": "Files",
     "fileSearchFailed": "Could not search the files."
   },
   "windowChat": {
@@ -180,14 +191,20 @@
   },
   "subagents": {
     "title": "Subagents",
+    "button": "Subagents {{count}}",
+    "buttonWithError": "{{label}} (the list cannot be read)",
+    "filter": "Filter by name, type or task",
+    "noMatch": "No subagent matches.",
+    "groups": {
+      "unknown": "Not seen to have ended",
+      "finished": "Finished"
+    },
     "parent": "Parent conversation",
-    "loading": "Loading subagents…",
-    "empty": "No subagents found.",
+    "previous": "Previous subagent",
+    "next": "Next subagent",
+    "waiting": "The parent conversation is waiting for your answer",
+    "openFromCall": "Open this subagent",
     "error": "Could not load subagents.",
-    "readOnly": "This conversation is read-only. Return to the parent conversation to send a message.",
-    "status": {
-      "finished": "Finished",
-      "unknown": "Unknown"
-    }
+    "readOnly": "View only. Return to the parent conversation to send a message."
   }
 }

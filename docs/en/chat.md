@@ -11,7 +11,7 @@ For how it works and the API, see [Headless conversations](sessions.md).
 - Install Claude Code (`claude`) on the machine the chat runs on and sign in.
 - Register the working folder of your server in the project.
 - Chat is not available on an isolated server.
-- Up to 8 chats run at the same time on each machine. At the limit, the process of an idle chat is ended to make room (its next message resumes it).
+- How many chats may run at once is set per server (8 by default; unlimited can be chosen, under “Chats running at once” in the server's overview). At the limit, the process of an idle chat is ended to make room (its next message resumes it). Lowering the limit does not end chats already running.
 
 Chat also works on agent servers (Linux, macOS and Windows; macOS agents have not been checked on a real machine), from the same screen. Choose the server when you start. That server needs:
 
@@ -32,7 +32,7 @@ While the server cannot be reached, its chats show **Unreachable**. Work goes on
 
 Every chat has a W-number, in the same running sequence as windows (`W-1025`). A titled chat shows its number as a chip beside the title; a chat with no title yet is shown as **Chat W-1025**. The number never changes and is not reused after a chat is archived or removed. Global Search and the objects list's filter find a chat by `W-1025`, `w1025` or `1025` (full-width forms work too).
 
-A chat you have not named is titled by the first line of its first message. Rename it, or change the model and permissions, under **Chat actions → Settings** (model, effort and permissions apply from the next start).
+A chat you have not named is titled by the first line of its first message. When Claude Code makes a title from that message and returns it, the title replaces that name, on the list and in the header even while the chat is open. If no title comes back or the request fails, the first line stays. A name you gave is never replaced. Rename it, or change the model and permissions, under **Chat actions → Settings** (model, effort and permissions apply from the next start).
 
 ### Operating the hub from a chat
 
@@ -42,14 +42,38 @@ So a chat can do what you can do on the screens. With **No prompts**, that inclu
 
 After the UI token is changed, a running conversation keeps the old one until its next start.
 
+## What it looks like
+
+- The Chat view of a terminal window and a headless chat draw the conversation with the same components.
+- Your messages are right-aligned bubbles. The agent's answers are plain text without a frame (about 70 characters a line), and the conversation column is centered.
+- Consecutive tool operations are folded into one line such as "9 operations · Read 6, Search 2, Run 1". The kinds are Read, Search, Edit, Run and Other; kinds with 0 are left out (writes are Edit, not Read). When there are failures it also says "N failed". Click the line to expand it.
+- Time and model name appear once at the end of each group — a message, an answer or a run of tool operations.
+- There is no display-style switch: every chat uses bubbles. A terminal window keeps the Terminal / Chat switch; a headless chat keeps Open in CLI.
+- Loading, no conversation yet, and unreadable states look the same in both entry points.
+- The text of a headless chat is Claude Code's record on the conversation's server, in the conversation's configuration folder. When it cannot be read, the reason is shown. If the server cannot be reached or its agent is too old, it is read again by itself and appears once the server is back (the agent is updated); text already on screen stays, with the reason below it. A record that was there and is not found is said as "The conversation's record was not found".
+- On an agent server, reading a conversation kept in a configuration folder other than the default needs an up-to-date agent.
+
 ## Send, wait, stop
 
 - Send with Ctrl+Enter (⌘+Enter on a Mac) or the send button.
-- Attach files with the attach button or by dropping them. Type `@` to pick a file of the working folder.
+- Attach files with the attach button or by dropping them. Type `@` to pick a file of the working folder too (see [Input suggestions](#input-suggestions)).
 - A message sent while Claude is working is **Queued** and handled after the current work. A single queued message cannot be cancelled.
 - **Stop** ends the current work. Background work may stop with it.
 - What you send appears in the conversation at once (marked **Sending** until it is accepted), and the input is free for the next one. A message the hub refused comes back into the input with the reason. When it cannot be told whether one arrived (a dropped connection, for example) it stays as **Not known whether it was sent**: choose **Send again** or **Remove**. Sending again never makes it run twice, and what you write afterwards waits for it. A message cut off by a reload is sent again by itself (one older than 10 minutes waits for your choice).
 - What you are writing stays when the page is reloaded.
+- In the Chat view of a terminal window, sent text stays in the input until the hub accepts it, and you can see it is being sent. Once accepted, the input clears and the same text appears at the end of the conversation as a provisional message marked **Sending**. When a message appears in the record, it replaces the provisional message without a duplicate (sending the same text twice replaces them one at a time, and an earlier message with the same text is not mistaken for it). A message the agent does not record, such as a slash command in Codex, loses the **Sending** mark after 30 seconds, and the provisional message disappears when the next message is recorded. If the pane refuses it (4xx), the text stays in the input and the reason is shown. When it cannot be told whether it arrived (a dropped connection, for example), the text stays in the input with **Could not confirm whether it arrived. Check the terminal.**, and nothing is sent again (nor is a provisional message shown). There is no action to put a provisional message back into the input. A window with no conversation yet shows no provisional message.
+
+### Input suggestions
+
+Type `/`, `$` or `@` in the input to see suggestions from the harness. They are loaded once when a conversation opens, and again only with **Try again**.
+
+- `/` at the start of the text lists the harness's commands, skills and plugin commands. A skill is inserted as `$name `. `$` at the start of a word lists the same skills.
+- `@` at the start of a word lists agents. Typing on also searches the files of the working folder (from 1 character, up to 30). In the Chat view of a terminal window, these are the files of the working folder recorded for the window (the project folder of that server when none is recorded); a `cd` in the pane is not followed. Typing the next character, closing the suggestions or leaving the screen gives the previous search up. A checked folder is remembered for 5 seconds (a folder that was swapped or removed is still noticed at every search). In a window whose folder cannot be checked to be inside the project folder or one of its worktrees, no files are listed and `@` is a plain character.
+- Choose with ↑↓ and confirm with Enter or Tab; Esc closes the list. With no rows, Enter, Tab and ↑↓ do what they normally do (newline, prompt history and so on). Keys for an IME while composing are left alone. Choosing replaces only the word being typed with the text to send; the words around it stay.
+- A command with choices (`/model`, for example) opens a second stage. Choosing a choice sends only its text (`/model opus`, for example) at once; anything else you wrote stays in the input. Esc goes back one stage.
+- While loading, **Loading suggestions…** is shown. When the harness could not be read, **Could not get suggestions from the harness** and **Try again** are shown, together with any candidates from the definition file (`chat-commands.json`). For an `@` with nothing to offer, this notice is not shown either. When there is nothing to offer, no suggestions box is shown.
+- Definitions in `chat-commands.json` are laid over the harness's candidates. A definition you added yourself is offered even when the harness does not list it. An option's `output` is sent with `${value}` replaced by its value. An option whose text to send is longer than 4,000 characters is left out whole, not shortened.
+- Switching conversations closes the list. It is not shown while sending or while the conversation is read only.
 
 ## Questions and permissions
 
@@ -80,6 +104,18 @@ Work that goes on after the answer, such as a development server, is listed unde
 - `/clear` starts a new conversation. Earlier ones can be read from the list at the top (read only).
 - Put away a finished chat with **Chat actions → Archive**. An archived chat takes no more messages. A chat in use in the CLI cannot be archived.
 
+## Subagents
+
+When a conversation uses subagents, its heading (for a window's chat, the toolbar above it) shows a "Subagents 12" button. The list opens under the button, or as a sheet from the bottom on a phone. With none, there is no button.
+
+- The list shows those not seen to have ended first, then the finished ones, each newest first. From 8 on, it can be narrowed by name, type or task
+- Press a row, or "Open this subagent" under the call that started it, to read that conversation (view only). The button under a call appears where Claude Code records which call started the subagent
+- The row at the top goes back to the parent conversation or to the previous or next subagent. The parent is where you left it
+- In a headless chat, if the parent starts waiting for an answer or a permission while you read a subagent, "The parent conversation is waiting for your answer" appears; press it to go back
+- In a window's chat the parent is not read while you read a subagent: its question appears when you go back
+- A headless chat that shows an earlier conversation has no list
+- If the list cannot be read, the button is marked, and the list says why and offers "Retry"
+
 ## Open in CLI, and back to chat
 
 You can continue the same conversation in Claude Code in a terminal. Only one of the chat and the CLI can write to it at a time.
@@ -106,7 +142,7 @@ Follow the reason on screen. Common ones:
 | This project has no folder registered on a server chat can use | Register one in the project's settings |
 | Claude Code could not be started | Check that `claude` runs and is signed in on that server |
 | Not enough free resources on the server | End windows or chats you are not using |
-| The limit of chats running at once is reached | Wait for another chat to finish, or stop it |
+| The limit of chats running at once (N) is reached | Wait for another chat to finish, or stop it. You can also change the limit under “Chats running at once” in the server's overview |
 | It could not be checked that no process of an earlier start is left | Check on that machine that no `claude` of this chat is running, then confirm. Nothing is stopped |
 
 On Linux, if you set the hub up yourself as a system service that does not run as root, chats may be refused because a restart of the hub would end them. Follow the fix shown.

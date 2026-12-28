@@ -27,7 +27,7 @@ const LOCAL_SERVER: ServerConfig = {
   hostProfile: null, sshHostFingerprint: null,
   isolationIntent: false,
   isolationVerifiedAt: null,
-  isolationReport: null, isolationCleanupReport: null,
+  isolationReport: null, isolationCleanupReport: null, maxChats: 8,
   createdAt: '2026-01-01T00:00:00Z',
 };
 
@@ -50,6 +50,7 @@ function buildWindow(overrides: Partial<Window> = {}): Window {
     workingDirectory: null,
     paneLayout: null,
     sleeping: false,
+    messagingEnabled: false,
     createdAt: '2026-01-01T00:00:00Z',
     ...overrides,
   };

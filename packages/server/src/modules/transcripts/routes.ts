@@ -3,15 +3,12 @@ import { asPaneHandle, isPaneHandle, isPaneHandleLike } from '@azito/shared';
 import type { TranscriptSource } from './sources/TranscriptSource';
 import type { TranscriptSourceProvider } from './sources/TranscriptSourceProvider';
 import type { IServerRepository } from '../servers/Server';
-import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
-import { TranscriptAgentBadResponseError, TranscriptAgentOutdatedError } from './sources/AgentTranscriptSource';
 import type { TranscriptPaneService } from './TranscriptPaneService';
 import type { WindowSessionResolver } from './WindowSessionResolver';
 import type { AnswerKey, WindowInputService } from './WindowInputService';
 import type { IWindowRepository, Window } from '../windows/Window';
 import type { InteractionMonitor } from '../notifications/InteractionMonitor';
 import { answerSetSchema, toolUseIdSchema, type InteractionContentIssue } from '../notifications/interactionContent';
-import type { ReadSessionBeforeResult, ReadSessionResult } from './sources/TranscriptSource';
 import { getAgentTranscriptProfile, type InterruptKey } from './sources/profiles';
 import { sessionIdSchema, subagentIdSchema } from './sources/agentTranscriptProtocol';
 import { ParentSessionCache } from './ParentSessionCache';
@@ -21,6 +18,7 @@ import { answerQuestion } from './answerQuestion';
 import { answerQuestionSet } from './answerQuestionSet';
 import { pendingQuestionView, type PendingQuestionView } from './pendingQuestionView';
 import { registerRoute } from '../../shared/http/registerRoute';
+import { replyHostReadError, toReadBeforeResponse, toReadResponse, withNotices } from './readResponse';
 
 export interface TranscriptsRouteOptions {
   /** ハブ自身のマシン（local）の会話ログ。windowId の無い読み取り・一覧・旧ルートの対象。 */
@@ -33,17 +31,8 @@ export interface TranscriptsRouteOptions {
   windowInputService: WindowInputService;
   windowRepo: IWindowRepository;
   interactionMonitor: InteractionMonitor;
-}
-
-/**
- * 会話ログの読み取り先（エージェントサーバー）に届かない／古いエージェントのときの応答。それ以外の例外は
- * そのまま投げる。503 / 501 の error 文字列は resolve-window の reason と同じで、フロントが区別して表示する。
- */
-function replyHostReadError(err: unknown, reply: FastifyReply): FastifyReply {
-  if (err instanceof AgentUnreachableError) return reply.status(503).send({ error: 'agent_unreachable' });
-  if (err instanceof TranscriptAgentOutdatedError) return reply.status(501).send({ error: 'agent_outdated' });
-  if (err instanceof TranscriptAgentBadResponseError) return reply.status(502).send({ error: 'agent_bad_response' });
-  throw err;
+  /** Whether a transcript entry's uuid is the notice of a message from another conversation (its text is then shown as `peer_message`). */
+  isNotice(commandId: string): boolean;
 }
 
 const INPUT_TEXT_MIN_LENGTH = 1;
@@ -90,25 +79,6 @@ function parsePositiveInt(raw: string | undefined): number | undefined | 'invali
 }
 
 /**
- * 読み取り結果から、クライアントへ返すフィールドを明示的に組み立てる。source（特にエージェント経由）の
- * 戻り値をそのまま展開すると、ハブが InteractionMonitor から付ける pendingInteraction / pendingQuestion
- * のようなハブ固有のフィールドを、source 側が偽装して素通りさせられる。
- */
-function toReadResponse(result: ReadSessionResult): ReadSessionResult {
-  return {
-    entries: result.entries,
-    nextOffset: result.nextOffset,
-    truncated: result.truncated,
-    startOffset: result.startOffset,
-    hasOlder: result.hasOlder,
-  };
-}
-
-function toReadBeforeResponse(result: ReadSessionBeforeResult): ReadSessionBeforeResult {
-  return { entries: result.entries, prevOffset: result.prevOffset, hasOlder: result.hasOlder };
-}
-
-/**
  * 単一セッション読み取りの GET ハンドラ本体。offset（差分読み・初回読み）と before（後方ページング）
  * は排他: 同時指定は 400。
  *
@@ -140,6 +110,7 @@ interface ReadSessionDeps extends QuestionSyncDeps {
   recoveryThrottle: RecoveryThrottle;
   /** 持っている質問の画面を確かめる間隔（窓ごと）。復元の試行と同じ間隔。 */
   screenWatchThrottle: RecoveryThrottle;
+  isNotice(commandId: string): boolean;
 }
 
 async function handleReadSession(
@@ -163,7 +134,7 @@ async function handleReadSession(
     if (before === 'invalid' || before === undefined) return reply.status(400).send({ error: 'Invalid before' });
     const result = await source.readSessionBefore(sessionId, before);
     if (!result) return reply.status(404).send({ error: 'Session not found' });
-    return toReadBeforeResponse(result);
+    return toReadBeforeResponse(withNotices(result, deps.isNotice));
   }
 
   const offset = parseNonNegativeInt(offsetRaw);
@@ -171,7 +142,7 @@ async function handleReadSession(
 
   const read = await source.readSession(sessionId, offset);
   if (!read) return reply.status(404).send({ error: 'Session not found' });
-  const result = toReadResponse(read);
+  const result = toReadResponse(withNotices(read, deps.isNotice));
 
   if (windowId === undefined) return result;
 
@@ -218,7 +189,7 @@ function paneHandleMatchesWindow(windowRepo: IWindowRepository, windowId: number
 }
 
 const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fastify, opts, done) => {
-  const { sources, sourceProvider, serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor } = opts;
+  const { sources, sourceProvider, serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor, isNotice } = opts;
   const parentSessions = new ParentSessionCache(PARENT_SESSION_TTLS);
   const questionSessions = new ParentSessionCache(PARENT_SESSION_TTLS);
   /** Windows whose conversation could not be resolved, and until when that is not asked again (the resolution is heavy and the question poll runs every 2 s). */
@@ -241,7 +212,7 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
     }
     return current === sessionId;
   }
-  const readDeps: ReadSessionDeps = { interactionMonitor, windowInputService, windowRepo, recoveryThrottle: new RecoveryThrottle(), screenWatchThrottle: createScreenWatchThrottle(), now: Date.now, warn: (context, message) => fastify.log.warn(context, message), isWindowSession };
+  const readDeps: ReadSessionDeps = { interactionMonitor, windowInputService, windowRepo, recoveryThrottle: new RecoveryThrottle(), screenWatchThrottle: createScreenWatchThrottle(), now: Date.now, warn: (context, message) => fastify.log.warn(context, message), isWindowSession, isNotice };
 
   /**
    * 読み取りの対象にする会話ログ。windowId が指すウィンドウのサーバーのもの（リモートはエージェント上）。

@@ -25,9 +25,9 @@ exports[`server routes > answer as recorded 1`] = `
   "POST /api/servers {"name":"x","defaultMux":"zz"} -> 400 application/json; charset=utf-8
 {"error":"defaultMux must be \\"tmux\\" or \\"misao\\""}",
   "GET /api/servers  -> 200 application/json; charset=utf-8
-[{"name":"local","type":"local","host":null,"hostProfile":{"platform":"linux","arch":"x64"},"agentPort":null,"agentVersion":null,"sshHost":null,"muxRuntime":"system","defaultMux":"tmux","sshHostFingerprint":null,"isolationIntent":false,"isolationVerifiedAt":null,"createdAt":"<time>","hasAgentToken":false,"hubVersion":"v1","aliases":[]},{"name":"box","type":"agent","host":"h","hostProfile":{"platform":"linux","arch":"x64"},"agentPort":4000,"agentVersion":null,"sshHost":null,"muxRuntime":"system","defaultMux":"tmux","sshHostFingerprint":null,"isolationIntent":false,"isolationVerifiedAt":null,"createdAt":"<time>","hasAgentToken":true,"hubVersion":"v1","aliases":["old"]},{"name":"auto","type":"agent","host":"h","hostProfile":{"platform":"linux","arch":"x64"},"agentPort":4000,"agentVersion":"v1","sshHost":"u@h","muxRuntime":"system","defaultMux":"tmux","sshHostFingerprint":null,"isolationIntent":false,"isolationVerifiedAt":null,"createdAt":"<time>","hasAgentToken":true,"hubVersion":"v1","aliases":[]}]",
+[{"name":"local","type":"local","host":null,"hostProfile":{"platform":"linux","arch":"x64"},"agentPort":null,"agentVersion":null,"sshHost":null,"muxRuntime":"system","defaultMux":"tmux","sshHostFingerprint":null,"isolationIntent":false,"isolationVerifiedAt":null,"maxChats":8,"createdAt":"<time>","hasAgentToken":false,"hubVersion":"v1","aliases":[]},{"name":"box","type":"agent","host":"h","hostProfile":{"platform":"linux","arch":"x64"},"agentPort":4000,"agentVersion":null,"sshHost":null,"muxRuntime":"system","defaultMux":"tmux","sshHostFingerprint":null,"isolationIntent":false,"isolationVerifiedAt":null,"maxChats":8,"createdAt":"<time>","hasAgentToken":true,"hubVersion":"v1","aliases":["old"]},{"name":"auto","type":"agent","host":"h","hostProfile":{"platform":"linux","arch":"x64"},"agentPort":4000,"agentVersion":"v1","sshHost":"u@h","muxRuntime":"system","defaultMux":"tmux","sshHostFingerprint":null,"isolationIntent":false,"isolationVerifiedAt":null,"maxChats":8,"createdAt":"<time>","hasAgentToken":true,"hubVersion":"v1","aliases":[]}]",
   "GET /api/servers/box  -> 200 application/json; charset=utf-8
-{"name":"box","type":"agent","host":"h","hostProfile":{"platform":"linux","arch":"x64"},"agentPort":4000,"agentVersion":null,"sshHost":null,"muxRuntime":"system","defaultMux":"tmux","sshHostFingerprint":null,"isolationIntent":false,"isolationVerifiedAt":null,"isolationReport":null,"isolationCleanupReport":null,"createdAt":"<time>","hasAgentToken":true,"hubVersion":"v1","mux":{"runtime":"system","kind":"tmux","driverAvailable":true,"caps":{"changeEvents":true,"agentState":false,"independentClients":true,"copyMode":true},"kinds":[{"kind":"tmux","driverAvailable":true,"caps":{"changeEvents":true,"agentState":false,"independentClients":true,"copyMode":true}},{"kind":"misao","driverAvailable":true,"caps":{"changeEvents":true,"agentState":false,"independentClients":true,"copyMode":true}}]}}",
+{"name":"box","type":"agent","host":"h","hostProfile":{"platform":"linux","arch":"x64"},"agentPort":4000,"agentVersion":null,"sshHost":null,"muxRuntime":"system","defaultMux":"tmux","sshHostFingerprint":null,"isolationIntent":false,"isolationVerifiedAt":null,"isolationReport":null,"isolationCleanupReport":null,"maxChats":8,"createdAt":"<time>","hasAgentToken":true,"hubVersion":"v1","mux":{"runtime":"system","kind":"tmux","driverAvailable":true,"caps":{"changeEvents":true,"agentState":false,"independentClients":true,"copyMode":true},"kinds":[{"kind":"tmux","driverAvailable":true,"caps":{"changeEvents":true,"agentState":false,"independentClients":true,"copyMode":true}},{"kind":"misao","driverAvailable":true,"caps":{"changeEvents":true,"agentState":false,"independentClients":true,"copyMode":true}}]}}",
   "GET /api/servers/none  -> 404 application/json; charset=utf-8
 {"error":"Server not found"}",
   "PUT /api/servers/box {"sshHost":"u@h","muxRuntime":"managed"} -> 200 application/json; charset=utf-8
@@ -41,6 +41,14 @@ exports[`server routes > answer as recorded 1`] = `
   "PUT /api/servers/box {"defaultMux":"zz"} -> 400 application/json; charset=utf-8
 {"error":"defaultMux must be \\"tmux\\" or \\"misao\\""}",
   "PUT /api/servers/none {} -> 404 application/json; charset=utf-8
+{"error":"Server not found"}",
+  "PUT /api/servers/box/max-chats {"maxChats":3} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/servers/box/max-chats {"maxChats":null} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/servers/box/max-chats {"maxChats":65} -> 400 application/json; charset=utf-8
+{"error":"Invalid request","code":"invalid_request","issues":[{"path":"body.maxChats","code":"too_big"}]}",
+  "PUT /api/servers/none/max-chats {"maxChats":3} -> 404 application/json; charset=utf-8
 {"error":"Server not found"}",
   "POST /api/servers/box/agent/install  -> 200 application/json; charset=utf-8
 {"ok":true,"steps":[{"step":"ssh","status":"ok","message":"m"}],"startMethod":"systemd"}",

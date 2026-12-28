@@ -38,7 +38,7 @@ const service = () => hub.sessions.service;
 const detail = (id = session) => service().detail(id);
 const turns = () => detail().turns;
 const activity = () => detail().session.activity;
-const send = async (text: string, id = session) => (await service().send(id, { id: randomUUID(), text })).turn;
+const send = async (text: string, id = session) => (await service().send(id, { id: randomUUID(), text, kind: 'typed' })).turn;
 const finished = () => until(() => !['accepted', 'running'].includes(turns().at(-1)!.state), `the turn (${turns().at(-1)?.state})`);
 const starts = () => fakeLog(fixture).filter((entry) => entry.start);
 const file = (name: string) => path.join(fixture.root, name);
@@ -237,6 +237,30 @@ describe('how many run at once', () => {
     // `send` returns once the message is in the pipe, which can be before claude has written that it started.
     await until(() => starts().length === 1, 'claude to start');
     expect(liveClaudes(fixture)).toHaveLength(1);
+    touch('release');
+  });
+
+  it('counts an ended conversation again when it is resumed after the limit goes from unlimited to a number', async () => {
+    let max: number | null = null;
+    await restartWith({ timing: { idleMs: 1500 }, maxChatsOf: () => max });
+    const second = await newConversation(hub.sessions, fixture);
+    const third = await newConversation(hub.sessions, fixture);
+    const fourth = await newConversation(hub.sessions, fixture);
+    // Three chats run while unlimited and finish; their runners end by themselves.
+    await Promise.all([send('one'), send('two', second), send('three', third)]);
+    await until(() => detail().turns.at(-1)?.state === 'completed', 'one');
+    await until(() => detail(second).turns.at(-1)?.state === 'completed', 'two');
+    await until(() => detail(third).turns.at(-1)?.state === 'completed', 'three');
+    await until(() => !isAlive(runnerRecord(fixture, session).pid), 'the first runner to end', 20_000);
+    await until(() => !isAlive(runnerRecord(fixture, second).pid), 'the second runner to end', 20_000);
+    await until(() => !isAlive(runnerRecord(fixture, third).pid), 'the third runner to end', 20_000);
+    // A fourth one keeps the single place the limit now allows.
+    await send(`hold:${file('release')}`, fourth);
+    await until(() => detail(fourth).turns[0].state === 'running', 'the fourth work');
+    max = 1;
+    // Resuming the ended first conversation does not pass as still holding a place: the fourth already fills the limit.
+    await expect(send('again')).rejects.toMatchObject({ code: 'too_many_conversations', details: { limit: 1, serverName: 'local' } });
+    expect(starts()).toHaveLength(4);
     touch('release');
   });
 });

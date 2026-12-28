@@ -1,6 +1,7 @@
 import type { ConversationTools } from '../sessions/ConversationTools';
 import type { HubAddress } from './hubAddress';
 import { CLI_KEY_INSTANCE, type SessionKeyService } from './SessionKeyService';
+import { MESSAGE_TOOL_NAMES } from './messageTools';
 import { MCP_SERVER_NAME, WIKI_TOOL_NAMES } from './wikiTools';
 
 export const SESSION_KEY_ENV = 'AZITO_SESSION_TOKEN';
@@ -10,7 +11,7 @@ export function createConversationTools(keys: SessionKeyService, hubAddress: () 
   const mcpConfig = (url: string, key: string = `\${${SESSION_KEY_ENV}}`): string => JSON.stringify({
     mcpServers: { [MCP_SERVER_NAME]: { type: 'http', url: `${url}/api/mcp`, headers: { Authorization: `Bearer ${key}` } } },
   });
-  const allowed = (): string[] => WIKI_TOOL_NAMES.map((name) => `mcp__${MCP_SERVER_NAME}__${name}`);
+  const allowed = (): string[] => [...WIKI_TOOL_NAMES, ...MESSAGE_TOOL_NAMES].map((name) => `mcp__${MCP_SERVER_NAME}__${name}`);
   return {
     grant: (session, runnerInstance, at) => {
       const { url, host } = at ?? hubAddress();

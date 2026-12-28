@@ -256,7 +256,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('an agent server\'s misao, through th
         id: windows.length + 1, ownerType: 'project', projectId: 1, taskId: null, serverName: server.name, tmuxTarget: opened.ref.window,
         label: name, isPrimary: false, windowType: 'agent', workerType: 'claude', workerModel: null, agentSessionId: null,
         labelSource: 'auto',
-        launchCommand: null, workingDirectory: null, paneLayout: null, sleeping: false, createdAt: '2026-01-01T00:00:00Z', muxRef: opened.ref,
+        launchCommand: null, workingDirectory: null, paneLayout: null, sleeping: false, messagingEnabled: false, createdAt: '2026-01-01T00:00:00Z', muxRef: opened.ref,
       });
       // The command ends at once: the daemon reports `exited`, which the hub reads as done, for the row of THIS server.
       await vi.waitFor(() => expect(recorded.some((r) => r.serverName === 'agent1' && r.target === opened.ref.window && r.status === 'done')).toBe(true), { timeout: 25000, interval: 200 });
@@ -276,8 +276,8 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('an agent server\'s misao, through th
     });
 
     it('is the same rule the pane env composer states, for an isolated server of either type', () => {
-      const env = composePaneEnv(HUB_ENV, { type: 'agent', isolationIntent: true }, undefined);
-      expect(env).toMatchObject({ AZITO_AGENT_TOKEN: '', AZITO_UI_TOKEN: '', AZITO_WEBHOOK_TOKEN: '', AZITO_URL: HUB_ENV.publicUrl });
+      const env = composePaneEnv(HUB_ENV, { name: 'agent1', type: 'agent', isolationIntent: true }, undefined);
+      expect(env).toMatchObject({ AZITO_PANE_SERVER_NAME: 'agent1', AZITO_AGENT_TOKEN: '', AZITO_UI_TOKEN: '', AZITO_WEBHOOK_TOKEN: '', AZITO_URL: HUB_ENV.publicUrl });
     });
 
     it('control: a non-isolated server\'s pane does get the webhook token (and shows the daemon\'s own env through)', async () => {

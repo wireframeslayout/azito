@@ -628,7 +628,7 @@ export class TaskRestoreService {
           // the check never runs.
           const launch = unit ? planResumeWorkerLaunch(unit, task.agentSessionId, this.deps.sessionStrategyFactory) : null;
           if (launch) {
-            program = await programFor(launch, effectiveDir, () => transportFactory.getFileOps(freshServer));
+            program = await programFor(launch, effectiveDir, () => transportFactory.getFileOps(freshServer), (spec) => transportFactory.getTransport(freshServer).run(spec));
             programSessionId = task.agentSessionId;
             // The worker is the window's first process: the host's Claude Code settings are prepared before the window exists.
             if (unit?.workerType === 'claude') {
