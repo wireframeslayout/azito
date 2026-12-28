@@ -15,7 +15,7 @@ import { isValidModelId } from '@azito/shared';
 import { HostProfileError } from '../../shared/os/hostProfile';
 import { ResourceExhaustedError } from '../servers/resources/ResourceGuard';
 import { replyToExecutionGateError } from '../tasks/execution/ExecutionGate';
-import { assertLegacyContinuation, replyToRunEngineError } from '../runs/runEngine';
+import { assertLegacyContinuation, assertLegacyStart, replyToRunEngineError } from '../runs/runEngine';
 import { resolveTaskServerName } from '../tasks/execution/TaskExecutionEnv';
 import { failAsyncTaskOperation } from '../tasks/execution/AppendLog';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
@@ -267,6 +267,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       try {
         const task = taskRepo.findById(taskId);
         if (task) {
+          assertLegacyStart(task);
           const sn = resolveTaskServerName(task, projectServerRepo);
           if (sn) {
             const srv = serverRepo.findByName(sn);
@@ -304,6 +305,8 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       const { taskId, comment, phaseNames } = request.body as { taskId?: number; comment?: string; phaseNames?: string[] };
       if (!taskId) return reply.status(400).send({ error: 'taskId required' });
       if (!comment || !comment.trim()) return reply.status(400).send({ error: 'comment required' });
+      const task = taskRepo.findById(taskId);
+      if (task) assertLegacyContinuation(task);
 
       // Build the final message: resolved Sidekick bodies for the selected phases + user comment.
       // `phaseNames` is the primary parameter (array of phase name strings).
