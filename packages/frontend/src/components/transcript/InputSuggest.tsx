@@ -10,6 +10,10 @@ export function inputSuggestPopoverId(idPrefix: string): string {
   return `${idPrefix}-popover`;
 }
 
+export function inputSuggestListId(idPrefix: string): string {
+  return `${idPrefix}-list`;
+}
+
 export function inputSuggestOptionId(idPrefix: string, index: number): string {
   return `${idPrefix}-option-${index}`;
 }
@@ -67,7 +71,7 @@ function InputSuggestPopover({ idPrefix, view }: { idPrefix: string; view: Input
       )}
       {view.rows.length > 0 && (
         <OptionList
-          id={`${idPrefix}-list`}
+          id={inputSuggestListId(idPrefix)}
           ariaLabel={listLabel}
           options={items}
           selectedValues={NO_SELECTED}

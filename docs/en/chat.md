@@ -68,9 +68,9 @@ Type `/`, `$` or `@` in the input to see suggestions from the harness. They are 
 - `/` at the start of the text lists the harness's commands, skills and plugin commands. A skill is inserted as `$name `. `$` at the start of a word lists the same skills.
 - `@` at the start of a word lists agents. In a headless chat, typing on also searches the files of the working folder (from 1 character, up to 30). The Chat view of a terminal window has no file suggestions.
 - Choose with ↑↓ and confirm with Enter or Tab; Esc closes the list. With no rows, Enter, Tab and ↑↓ do what they normally do (newline, prompt history and so on). Keys for an IME while composing are left alone. Choosing replaces only the word being typed with the text to send; the words around it stay.
-- A command with choices (`/model`, for example) opens a second stage. Choosing a choice sends its text (`/model opus`, for example) at once. Esc goes back one stage.
+- A command with choices (`/model`, for example) opens a second stage. Choosing a choice sends only its text (`/model opus`, for example) at once; anything else you wrote stays in the input. Esc goes back one stage.
 - While loading, **Loading suggestions…** is shown. When the harness could not be read, **Could not get suggestions from the harness** and **Try again** are shown, together with any candidates from the definition file (`chat-commands.json`). When there is nothing to offer, no suggestions box is shown.
-- Definitions in `chat-commands.json` override or add to the harness's candidates. An option's `output` is sent with `${value}` replaced by its value. An option whose text to send is longer than 4,000 characters is left out whole, not shortened.
+- Definitions in `chat-commands.json` are laid over the harness's candidates. A definition you added yourself is offered even when the harness does not list it. An option's `output` is sent with `${value}` replaced by its value. An option whose text to send is longer than 4,000 characters is left out whole, not shortened.
 - Switching conversations closes the list. It is not shown while sending or while the conversation is read only.
 
 ## Questions and permissions

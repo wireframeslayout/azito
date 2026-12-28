@@ -31,7 +31,7 @@ describe('expandCommandOutput', () => {
 
 describe('overlaysFromChatCommands', () => {
   it('carries the expanded insert of each option', () => {
-    expect(overlaysFromChatCommands([MODEL])).toEqual([
+    expect(overlaysFromChatCommands([MODEL], new Set())).toEqual([
       {
         name: 'model',
         description: 'switch model',
@@ -44,9 +44,10 @@ describe('overlaysFromChatCommands', () => {
   });
 
   it('gives no options for a command without any, and uses the default output when omitted', () => {
-    expect(overlaysFromChatCommands([{ name: 'compact', description: 'compact', agentTypes: ['claude'], type: 'text' }])).toEqual([
+    expect(overlaysFromChatCommands([{ name: 'compact', description: 'compact', agentTypes: ['claude'], type: 'text' }], new Set())).toEqual([
       { name: 'compact', description: 'compact' },
     ]);
-    expect(overlaysFromChatCommands([{ ...MODEL, output: undefined }])[0].options?.[0].insert).toBe('/model sonnet');
+    expect(overlaysFromChatCommands([{ ...MODEL, output: undefined }], new Set())[0].options?.[0].insert).toBe('/model sonnet');
+    expect(overlaysFromChatCommands([MODEL], new Set(['model']))[0].userDefined).toBe(true);
   });
 });

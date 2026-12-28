@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ChatComposer, { type ChatComposerProps } from './ChatComposer';
 import PromptInputBar from './PromptInputBar';
-import { saveDraft } from './transcriptDrafts';
+import { loadDraft, saveDraft } from './transcriptDrafts';
 import type { InputCandidate } from './inputSuggest';
 
 const { apiWithStatus } = vi.hoisted(() => ({ apiWithStatus: vi.fn() }));
@@ -69,7 +69,8 @@ function renderComposer(props: Partial<ChatComposerProps> = {}) {
 }
 
 const box = () => screen.getByRole('combobox') as HTMLTextAreaElement;
-const type = (value: string) => fireEvent.change(box(), { target: { value } });
+const type = (value: string, caret = value.length) =>
+  fireEvent.change(box(), { target: { value, selectionStart: caret, selectionEnd: caret } });
 const flush = async () => { await act(async () => { await Promise.resolve(); }); };
 const labels = () => screen.getAllByRole('option').map((option) => {
   const title = option.querySelector('.option-title');
@@ -186,6 +187,65 @@ describe('InputSuggest: candidates, states and keyboard', () => {
     fireEvent.keyDown(box(), { key: 'Enter' });
     await act(async () => { fireEvent.keyDown(box(), { key: 'Enter' }); });
     expect(send).toHaveBeenCalledWith('/model opus\n--effort high');
+  });
+
+  it.each([
+    ['/model ここまで書いた文', 6],
+    ['/model\n二行目の文', 6],
+    ['/moここまで書いた文', 3],
+  ])('sends only the option and keeps the rest of %j, in the input and in the draft', async (value, at) => {
+    const rest = value.slice(at).trim();
+    const model = command('model', { options: [{ value: 'opus', label: 'Opus', insert: '/model opus' }] });
+    apiWithStatus.mockResolvedValue(ready([model]));
+    const send = vi.fn(async () => null);
+    renderComposer({ send });
+    await flush();
+    type(value, at);
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    await act(async () => { fireEvent.keyDown(box(), { key: 'Enter' }); });
+    expect(send.mock.calls).toEqual([['/model opus']]);
+    expect(box().value).toBe(rest);
+    expect(loadDraft('draft')).toBe(rest);
+  });
+
+  it('keeps everything written when the option is refused', async () => {
+    const model = command('model', { options: [{ value: 'opus', label: 'Opus', insert: '/model opus' }] });
+    apiWithStatus.mockResolvedValue(ready([model]));
+    renderComposer({ send: vi.fn(async () => 'refused') });
+    await flush();
+    type('/model 書いた文', 6);
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    await act(async () => { fireEvent.keyDown(box(), { key: 'Enter' }); });
+    expect(box().value).toBe('/model 書いた文');
+  });
+
+  it('keeps a sentence that follows the word with no space', async () => {
+    apiWithStatus.mockResolvedValue(ready([command('compact')]));
+    renderComposer();
+    await flush();
+    type('/compここまでの要点を残して', 5);
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(box().value).toBe('/compact ここまでの要点を残して');
+  });
+
+  it('goes on through the history with the up key past a command', async () => {
+    apiWithStatus.mockResolvedValue(ready([command('compact')]));
+    renderComposer({ contextHistory: ['older', '/compact'] });
+    await flush();
+    fireEvent.keyDown(box(), { key: 'ArrowUp' });
+    const first = box().value;
+    fireEvent.keyDown(box(), { key: 'ArrowUp' });
+    expect([first, box().value].sort()).toEqual(['/compact', 'older']);
+    expect(screen.queryByRole('region')).toBeNull();
+  });
+
+  it('leaves Shift+Tab to the browser, to reach the retry button', async () => {
+    apiWithStatus.mockResolvedValue({ status: 200, body: { state: 'unavailable', reason: 'x', candidates: [command('compact')] } });
+    renderComposer();
+    await flush();
+    type('/comp');
+    expect(fireEvent.keyDown(box(), { key: 'Tab', shiftKey: true })).toBe(true);
+    expect(box().value).toBe('/comp');
   });
 
   it('replaces only the current word with insert, keeping the text around it', async () => {
@@ -365,7 +425,7 @@ describe('InputSuggest: @, files, focus and switching', () => {
     const combobox = screen.getByRole('combobox');
     expect(combobox).toHaveAttribute('aria-autocomplete', 'list');
     expect(combobox).toHaveAttribute('aria-expanded', 'true');
-    expect(combobox).toHaveAttribute('aria-controls', popover.id);
+    expect(combobox).toHaveAttribute('aria-controls', screen.getByRole('listbox').id);
     const listbox = screen.getByRole('listbox');
     expect(listbox).toHaveAccessibleName('promptBar.inputSuggest.listLabel');
     const options = screen.getAllByRole('option');

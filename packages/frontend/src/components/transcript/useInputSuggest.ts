@@ -47,7 +47,8 @@ export interface UseInputSuggestOptions {
   status: 'loading' | 'ready' | 'unavailable';
   searchFiles?: (query: string) => Promise<string[]>;
   onReplaceText: (next: TextReplacement) => void;
-  onSendOption: (text: string) => void;
+  /** Sends `text` by itself; `rest` is what else was written, which stays in the input. */
+  onSendOption: (text: string, rest: string) => void;
   reload: () => void;
 }
 
@@ -63,6 +64,8 @@ export interface InputSuggestView {
   onSelect: (value: string) => void;
   onRetry: () => void;
   onDismiss: () => void;
+  /** Keeps closed for `next`, a text put in from the history: ↑ goes on through the history. Typing opens it again. */
+  stayClosedFor: (next: string) => void;
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
 }
 
@@ -216,7 +219,7 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
     if (row.action.kind === 'option') {
       setActiveCandidate(null);
       setHighlight(0);
-      onSendOption(row.action.option.insert);
+      onSendOption(row.action.option.insert, (text.slice(0, enabledTrigger.start) + text.slice(enabledTrigger.end)).trim());
       return;
     }
     if (row.action.kind === 'candidate' && row.action.candidate.options && row.action.candidate.options.length > 0) {
@@ -236,6 +239,10 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
     setActiveCandidate(null);
     setHighlight(0);
     if (trigger) setDismissed({ targetKey, start: trigger.start, text });
+  };
+
+  const stayClosedFor = (next: string): void => {
+    setDismissed({ targetKey, start: suggestTriggerAt(next, next.length)?.start ?? -1, text: next });
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
@@ -264,7 +271,7 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
       setHighlight(Math.max(activeIndex - 1, 0));
       return true;
     }
-    if (event.key === 'Enter' || event.key === 'Tab') {
+    if (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey)) {
       event.preventDefault();
       selectRow(rows[activeIndex].value);
       return true;
@@ -284,6 +291,7 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
     onSelect: selectRow,
     onRetry: reload,
     onDismiss: dismiss,
+    stayClosedFor,
     onKeyDown,
   };
 }

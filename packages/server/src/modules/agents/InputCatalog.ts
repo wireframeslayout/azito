@@ -65,6 +65,8 @@ export interface InputCatalogOverlay {
   name: string;
   description?: string;
   options?: InputCandidateOption[];
+  /** Offered even when the harness does not list it: a command the user defined. */
+  userDefined?: boolean;
 }
 
 /** A reason the catalog cannot be read (`state: 'unavailable'`). No response body ever goes into the message. */
@@ -195,8 +197,8 @@ export function parseCatalogEntries<T>(entries: readonly unknown[], schema: z.Zo
 
 /**
  * Overlays the definition-file commands onto the harness candidates. A matching `/` candidate gets the definition's
- * description and options; a definition with no match is added as a `/` command only when the harness has no `/` list of
- * its own (`appendCommands`, Codex). Claude keeps its own `/` list and only takes the overrides.
+ * description and options; a definition with no match is added as a `/` command when the user defined it, or when the
+ * harness has no `/` list of its own (`appendCommands`, Codex). Claude's own list only takes the overrides of the shipped ones.
  */
 export function applyInputCatalogOverlay(
   candidates: readonly InputCandidate[],
@@ -216,7 +218,7 @@ export function applyInputCatalogOverlay(
         ...(description ? { description } : {}),
         ...(options.length > 0 ? { options } : {}),
       };
-    } else if (appendCommands) {
+    } else if (appendCommands || overlay.userDefined) {
       result.push({
         trigger: '/',
         kind: 'command',

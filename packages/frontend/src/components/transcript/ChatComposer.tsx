@@ -6,11 +6,11 @@ import { FilePickButton } from '../ui/FilePickButton';
 import { Spinner } from '../ui/Spinner';
 import { TerminalChatToggle } from '../ui/TerminalChatToggle';
 import type { WindowViewMode } from '../../lib/windowViewMode';
-import { appendToDraft, clearDraft, createDebouncedDraftSaver, loadDraft, changeDraft, subscribeToDraftChanges, subscribeToDraftAppends } from './transcriptDrafts';
+import { appendToDraft, clearDraft, createDebouncedDraftSaver, loadDraft, saveDraft, changeDraft, subscribeToDraftChanges, subscribeToDraftAppends } from './transcriptDrafts';
 import { TEXT_SEPARATOR, type Submitted } from '../../lib/chatOutbox';
 import { loadHistory, pushHistory } from './inputHistory';
 import { HistoryPopover } from './HistoryPopover';
-import InputSuggest, { inputSuggestOptionId, inputSuggestPopoverId } from './InputSuggest';
+import InputSuggest, { inputSuggestListId, inputSuggestOptionId } from './InputSuggest';
 import { useInputCandidates, type InputCandidatesTarget } from './useInputCandidates';
 import { useInputSuggest } from './useInputSuggest';
 import type { TextReplacement } from './inputSuggest';
@@ -228,7 +228,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
 
   // 送信中に届いたパスを、送信の結果が出たところで入力欄へ渡す。成功なら送った文は消えているので空の入力欄へ、失敗なら残っている文の末尾へ。
   // 送信中に会話が切り替わっていた分は、始めた会話の下書きへ入れる。
-  const releaseQueuedPaths = useCallback((sent: boolean) => {
+  const releaseQueuedPaths = useCallback((sent: boolean, rest = '') => {
     const queued = queuedPathsRef.current.splice(0);
     if (queued.length === 0) return;
     const here = queued.filter((q) => q.draftKey === currentDraftKeyRef.current).map((q) => q.path);
@@ -239,22 +239,22 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       if (here.length > 0) appendToDraft(currentDraftKeyRef.current, here);
       return;
     }
-    const next = appendPaths(sent ? '' : textRef.current, here);
+    const next = appendPaths(sent ? rest : textRef.current, here);
     textRef.current = next;
     setText(next);
     setCaret(next.length);
     setHistoryIndex(-1);
   }, []);
 
-  /** `submit` の送信: 入力欄はすぐ空く。送れなかった文は、その後に書いた文の前へ戻す。 */
-  const detached = async (value: string, take: (text: string) => Promise<Submitted>) => {
-    textRef.current = '';
-    setText('');
-    setCaret(0);
+  /** `submit` の送信: 入力欄はすぐ空く（`rest` は送らずに残す分）。送れなかった文は、その後に書いた文の前へ戻す。 */
+  const detached = async (value: string, rest: string, take: (text: string) => Promise<Submitted>) => {
+    textRef.current = rest;
+    setText(rest);
+    setCaret(rest.length);
     setHistoryIndex(-1);
     setSendError(null);
     // At once, not when the input is drawn again: a reload right now must not bring the sent text back as a draft.
-    draftSaverRef.current.schedule(draftKey, '');
+    draftSaverRef.current.schedule(draftKey, rest);
     draftSaverRef.current.flush();
     const taking = take(value);
     onSent();
@@ -274,11 +274,11 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
 
   // value を明示指定できる送信本体（候補の選択肢を選んだときは textarea の内容ではなく
   // 展開済みの送る文を直接送るため、text state 経由にしない）。
-  const sendText = useCallback(async (value: string) => {
+  const sendText = useCallback(async (value: string, rest = '') => {
     const trimmed = value.trim();
     if (!trimmed || sending || readOnlyReason) return;
     if (submit) {
-      void detached(trimmed, submit);
+      void detached(trimmed, rest, submit);
       return;
     }
 
@@ -292,11 +292,12 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
         setSendError(refusal);
         return;
       }
-      textRef.current = '';
-      setText('');
-      setCaret(0);
+      textRef.current = rest;
+      setText(rest);
+      setCaret(rest.length);
       setHistoryIndex(-1);
-      clearDraft(draftKey);
+      if (rest) saveDraft(draftKey, rest);
+      else clearDraft(draftKey);
       pushHistory(trimmed);
       sent = true;
       onSent();
@@ -305,7 +306,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     } finally {
       sendingRef.current = false;
       setSending(false);
-      releaseQueuedPaths(sent);
+      releaseQueuedPaths(sent, rest);
     }
   }, [sending, readOnlyReason, send, submit, draftKey, onSent, releaseQueuedPaths, t]);
 
@@ -335,7 +336,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     status: inputCandidates.status,
     searchFiles,
     onReplaceText: replaceSuggestText,
-    onSendOption: (value) => { void sendText(value); },
+    onSendOption: (value, rest) => { void sendText(value, rest); },
     reload: () => { inputCandidates.reload(); textareaRef.current?.focus(); },
   });
 
@@ -347,14 +348,15 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     [contextHistory],
   );
 
-  const insertFromHistory = useCallback((value: string) => {
+  const insertFromHistory = (value: string) => {
+    suggestions.stayClosedFor(value);
     textRef.current = value;
     setText(value);
     setCaret(value.length);
     setHistoryIndex(-1);
     setHistoryOpen(false);
     textareaRef.current?.focus();
-  }, []);
+  };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     // IME変換中のキー（確定、矢印での候補選択）は変換の操作: 送信・履歴・パレットの対象外とする。
@@ -376,6 +378,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       e.preventDefault();
       setHistoryIndex(nextIndex);
       const next = history[nextIndex];
+      suggestions.stayClosedFor(next);
       textRef.current = next;
       setText(next);
       setCaret(next.length);
@@ -394,6 +397,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       const history = activeHistory();
       setHistoryIndex(nextIndex);
       const next = history[nextIndex] ?? '';
+      suggestions.stayClosedFor(next);
       textRef.current = next;
       setText(next);
       setCaret(next.length);
@@ -544,7 +548,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={suggestions.open}
-          aria-controls={suggestions.open ? inputSuggestPopoverId(suggestId) : undefined}
+          aria-controls={suggestions.open && suggestions.rows.length > 0 ? inputSuggestListId(suggestId) : undefined}
           aria-activedescendant={suggestions.open && suggestions.rows.length > 0 ? inputSuggestOptionId(suggestId, suggestions.highlight) : undefined}
           className="thread-textarea"
         />

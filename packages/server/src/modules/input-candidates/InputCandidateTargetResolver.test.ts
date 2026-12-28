@@ -36,6 +36,7 @@ function resolver(options: {
   trusted?: boolean;
   resolve?: ReturnType<typeof vi.fn>;
   win?: Window | undefined;
+  detected?: string;
   taskProjectId?: number | null;
   projectFolder?: string | null;
 } = {}) {
@@ -66,6 +67,7 @@ function resolver(options: {
     projectServerRepo: projectServerRepo as never,
     sessions: sessions as never,
     locations: locations as never,
+    detectWindowHarness: async () => options.detected ?? null,
   });
   return { instance, locations, sessions, projectServerRepo, taskRepo };
 }
@@ -195,7 +197,12 @@ describe('InputCandidateTargetResolver.resolveWindow', () => {
     expect(locations.resolve).not.toHaveBeenCalled();
   });
 
-  it('returns unsupported_harness for a window with no worker type', async () => {
+  it('asks the agent seen in a window with no recorded worker type', async () => {
+    const { instance } = resolver({ win: window({ workerType: null }), detected: 'claude' });
+    expect(await instance.resolveWindow(3)).toMatchObject({ available: true, harness: 'claude' });
+  });
+
+  it('returns unsupported_harness for a window with no worker type and no agent seen', async () => {
     const { instance, locations } = resolver({ win: window({ workerType: null }) });
     expect(await instance.resolveWindow(3)).toEqual({ available: false, harness: null, reason: 'unsupported_harness' });
     expect(locations.resolve).not.toHaveBeenCalled();

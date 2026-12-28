@@ -7,10 +7,11 @@ export function expandCommandOutput(command: ChatCommand, value: string): string
   return template.split('${value}').join(value);
 }
 
-export function overlaysFromChatCommands(commands: readonly ChatCommand[]): InputCatalogOverlay[] {
+export function overlaysFromChatCommands(commands: readonly ChatCommand[], userDefinedNames: ReadonlySet<string>): InputCatalogOverlay[] {
   return commands.map((command) => ({
     name: command.name,
     description: command.description,
+    ...(userDefinedNames.has(command.name) ? { userDefined: true } : {}),
     ...(command.options
       ? {
           options: command.options.map((option) => ({

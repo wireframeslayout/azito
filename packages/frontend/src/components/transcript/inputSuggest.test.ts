@@ -5,7 +5,7 @@ describe('suggestTriggerAt', () => {
   it('finds a slash command only in the first word of the text', () => {
     expect(suggestTriggerAt('/mo', 3)).toEqual({ trigger: '/', start: 0, end: 3, query: 'mo' });
     expect(suggestTriggerAt('/mo now', 3)).toEqual({ trigger: '/', start: 0, end: 3, query: 'mo' });
-    expect(suggestTriggerAt('/mo', 2)).toEqual({ trigger: '/', start: 0, end: 3, query: 'm' });
+    expect(suggestTriggerAt('/mo', 2)).toEqual({ trigger: '/', start: 0, end: 2, query: 'm' });
     expect(suggestTriggerAt('/compact ', 9)).toBeNull();
     expect(suggestTriggerAt('hi /mo', 6)).toBeNull();
   });
@@ -23,6 +23,12 @@ describe('suggestTriggerAt', () => {
     expect(suggestTriggerAt('see @sr now', 7)).toEqual({ trigger: '@', start: 4, end: 7, query: 'sr' });
     expect(suggestTriggerAt('a@example', 9)).toBeNull();
     expect(suggestTriggerAt('@a done', 7)).toBeNull();
+  });
+
+  it('ends the word at the caret: a sentence with no space after it is not part of it', () => {
+    expect(suggestTriggerAt('/compここまでの要点', 5)).toEqual({ trigger: '/', start: 0, end: 5, query: 'comp' });
+    expect(suggestTriggerAt('この @srcを直して', 7)).toEqual({ trigger: '@', start: 3, end: 7, query: 'src' });
+    expect(suggestTriggerAt('$reを使って', 3)).toEqual({ trigger: '$', start: 0, end: 3, query: 're' });
   });
 
   it('keeps looking after a slash word when the caret is in a later word', () => {
