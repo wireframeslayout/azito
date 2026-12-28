@@ -409,6 +409,18 @@ describe('InputSuggest: @, files, focus and switching', () => {
     expect(labels()).toEqual(['/xray']);
   });
 
+  it('starts closed on the switched-to draft even when its text differs from the previous draft', async () => {
+    apiWithStatus.mockResolvedValue(ready([command('build')]));
+    saveDraft('second', '/b');
+    const view = renderComposer({ draftKey: 'first', inputTarget: { sessionId: 1 } });
+    await flush();
+    type('hello');
+    view.rerender(composerElement({ draftKey: 'second', inputTarget: { sessionId: 2 } }));
+    await flush();
+    expect(box().value).toBe('/b');
+    expect(screen.queryByRole('region')).toBeNull();
+  });
+
   it('is hidden while sending and when read-only', async () => {
     let finish!: (value: string | null) => void;
     const send = vi.fn(() => new Promise<string | null>((resolve) => { finish = resolve; }));

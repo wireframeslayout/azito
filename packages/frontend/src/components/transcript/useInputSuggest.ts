@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
   rankCandidates,
   replaceSuggestWord,
@@ -115,6 +115,13 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
   const [highlight, setHighlight] = useState(0);
   const [dismissed, setDismissed] = useState<Dismissed | null>(null);
   const [seen, setSeen] = useState<SeenInput>({ targetKey, text, triggerKey });
+  // The text of a new target can arrive in a render after the target itself (the draft loads during render). Until
+  // that render commits, every text seen under the new target is its initial text and stays dismissed.
+  const committedTarget = useRef(targetKey);
+  useLayoutEffect(() => {
+    committedTarget.current = targetKey;
+  }, [targetKey]);
+  const inTargetSwitch = committedTarget.current !== targetKey;
 
   if (seen.targetKey !== targetKey) {
     setSeen({ targetKey, text, triggerKey });
@@ -125,7 +132,11 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
     setSeen({ targetKey, text, triggerKey });
     setHighlight(0);
     if (activeCandidate) setActiveCandidate(null);
-    if (dismissed && (dismissed.text !== text || dismissed.start !== (trigger?.start ?? -1))) setDismissed(null);
+    if (inTargetSwitch) {
+      setDismissed(trigger ? { targetKey, start: trigger.start, text } : null);
+    } else if (dismissed && (dismissed.text !== text || dismissed.start !== (trigger?.start ?? -1))) {
+      setDismissed(null);
+    }
   }
   if (!enabled && activeCandidate) setActiveCandidate(null);
 
