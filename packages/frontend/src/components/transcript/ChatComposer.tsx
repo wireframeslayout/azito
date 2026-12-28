@@ -200,7 +200,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draft, s
     searchFiles,
     onReplaceText: replaceSuggestText,
     onSendOption: (value, rest) => {
-      // Nothing can be sent yet: the word stays as it is, with its options.
+      // Nothing can be sent while a send has no answer: what is written stays as it is.
       if (busy) return;
       suggestions.stayClosedFor(rest);
       void sendText(value, rest);

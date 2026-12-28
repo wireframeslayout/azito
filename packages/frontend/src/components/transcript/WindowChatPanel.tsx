@@ -114,7 +114,7 @@ function Panel({ windowId, viewMode, onChangeViewMode, onOpenTerminal }: WindowC
   }, [windowId]);
 
   useEffect(() => resolve(), [resolve, retryTick]);
-  // A panel that is gone takes no answer, and starts no further poll.
+  // A panel that is gone drops the answers it is still waiting for.
   useEffect(() => () => {
     generationRef.current += 1;
     stopPolling();

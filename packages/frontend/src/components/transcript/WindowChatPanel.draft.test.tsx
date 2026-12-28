@@ -205,12 +205,37 @@ describe('the text being written in a window chat', () => {
       expect(loadDraft('window-5')).toBe('and the rest\nadded');
     });
 
+    it('sends no chosen option while the earlier send has no answer', async () => {
+      const { panel, answer } = await sendAndReturn();
+      fireEvent.change(panel.box(), { target: { value: '/model and the rest', selectionStart: 6, selectionEnd: 6 } });
+      await panel.enter();
+      await panel.enter();
+      expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('window-input'))).toHaveLength(1);
+      expect(panel.box().value).toBe('/model and the rest');
+      await answer.settle(ok);
+    });
+
     it('keeps the text when the outcome is unknown', async () => {
       const { panel, answer } = await sendAndReturn();
       await answer.settle({ status: 500, body: { error: 'boom' } });
       expect(panel.box().value).toBe('send me');
       expect(within(document.body).getByRole('alert').textContent).toBe(i18n.t('transcript:promptBar.outcomeUnknown'));
     });
+  });
+
+  it('takes a sent text out of the panel that replaced the one it was sent from', async () => {
+    const answer = deferred<Answer>();
+    inputAnswer = () => answer.promise;
+    const first = await open();
+    first.type('send me');
+    await first.send();
+    await first.close();
+    const second = await open();
+    expect(second.box().value).toBe('send me');
+    await answer.settle(ok);
+    expect(second.box().value).toBe('');
+    await pass(400);
+    expect(loadDraft('window-5')).toBe('');
   });
 
   it('is restored by a reload', async () => {
