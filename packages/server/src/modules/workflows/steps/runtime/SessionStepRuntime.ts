@@ -8,6 +8,7 @@ import type { ConversationSettings, StepConversations } from './StepConversation
 import type { StepEndWatcher } from './StepEndWatcher';
 import { answerMessage, stepPrompt, unknownVariables } from './stepPrompt';
 import type { StepSender } from './StepSender';
+import { stopWithin } from './stopWithin';
 import type { PreparedWorkspace, StepWorkspace } from './StepWorkspace';
 import type { SqliteStepSessionRepository } from './SqliteStepSessionRepository';
 
@@ -55,6 +56,7 @@ export class SessionStepRuntime implements StepRuntime {
     const code = randomBytes(4).toString('hex');
     if (!this.deps.rows.assign(run, step.stepRowId, sessionId, commandId, code)) return;
     this.sessions.set(step.stepRowId, sessionId);
+    this.deps.watcher.expect(step.stepRowId, sessionId);
     await this.deps.sender.send({ run, rowId: step.stepRowId, sessionId, commandId, text: stepPrompt(step, workspace, code) });
     this.deps.watcher.watch(step.stepRowId, sessionId);
   }
@@ -79,19 +81,7 @@ export class SessionStepRuntime implements StepRuntime {
     // A conversation another row has gone on with is that row's now.
     const other = this.deps.rows.running(sessionId);
     if (other && other.id !== stepRowId) return;
-    await this.stopWithin(sessionId);
-  }
-
-  private async stopWithin(sessionId: number): Promise<void> {
-    let timer: NodeJS.Timeout | undefined;
-    const timedOut = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('stop_timeout: the conversation did not stop in time')), this.deps.stopMs);
-    });
-    try {
-      await Promise.race([this.deps.conversations.stop(sessionId), timedOut]);
-    } finally {
-      clearTimeout(timer);
-    }
+    await stopWithin(this.deps.conversations, sessionId, this.deps.stopMs);
   }
 
   private async conversationFor(step: StepStart, run: RunRef, workspace: PreparedWorkspace): Promise<number> {

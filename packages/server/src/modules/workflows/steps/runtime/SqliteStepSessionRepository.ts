@@ -23,6 +23,8 @@ export interface StepSessionRow {
   report: StepReport | null;
   /** The message the report was made for. */
   reportTurn: string | null;
+  /** The question of a report the run was told of. */
+  toldQuestionId: string | null;
   askedAgain: boolean;
 }
 
@@ -38,11 +40,12 @@ interface Row {
   reportCode: string | null;
   report: string | null;
   reportTurn: string | null;
+  toldQuestionId: string | null;
   askedAgain: number;
 }
 
 const SELECT = `SELECT s.id, s.run_id AS runId, r.task_id AS taskId, s.state, s.reason, s.session_id AS sessionId,
-  s.command_id AS commandId, t.state AS turnState, s.report_code AS reportCode, s.report, s.report_turn AS reportTurn, s.asked_again AS askedAgain
+  s.command_id AS commandId, t.state AS turnState, s.report_code AS reportCode, s.report, s.report_turn AS reportTurn, s.told_question_id AS toldQuestionId, s.asked_again AS askedAgain
   FROM run_steps s JOIN runs r ON r.id = s.run_id LEFT JOIN session_turns t ON t.command_id = s.command_id`;
 
 function toRow({ runId, taskId, report, askedAgain, ...row }: Row): StepSessionRow {
@@ -82,6 +85,10 @@ export class SqliteStepSessionRepository {
 
   setReport(run: RunRef, id: number, report: StepReport, commandId: string): void {
     this.write(run, 'report = ?, report_turn = ?', [JSON.stringify(report), commandId], id);
+  }
+
+  setToldQuestion(run: RunRef, id: number, questionId: string): void {
+    this.write(run, 'told_question_id = ?', [questionId], id);
   }
 
   setNote(run: RunRef, id: number, note: string): void {

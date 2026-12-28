@@ -239,6 +239,11 @@ export class SessionRunners {
     return true;
   }
 
+  /** Closes the connection to a runner that does not answer: what waits on it is told so. */
+  drop(sessionId: number): void {
+    this.live.get(sessionId)?.link.close();
+  }
+
   listen(events: RunnerEvents): void {
     this.events = events;
   }

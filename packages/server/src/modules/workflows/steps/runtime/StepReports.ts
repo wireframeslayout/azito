@@ -57,7 +57,8 @@ export class StepReports {
     if (!row || row.reportCode !== code || row.turnState === null || row.turnState === 'accepted') {
       throw new StepReportError('step_not_running', 'No step waits for this report: nothing was recorded. Use the code of the latest step message you were given');
     }
-    if (row.turnState === 'completed' && row.report?.outcome === 'question' && row.reportTurn === row.commandId) {
+    // Until the run is told, the question may still be put another way, in the same turn or one of the agent's own.
+    if (row.report !== null && row.report.questionId === row.toldQuestionId) {
       throw new StepReportError('awaiting_answer', 'The step waits for the user to answer your question: nothing was recorded. End your reply; the answer arrives as a message');
     }
     return row;

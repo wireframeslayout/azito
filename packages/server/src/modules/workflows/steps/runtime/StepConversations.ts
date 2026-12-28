@@ -43,6 +43,8 @@ export interface StepConversations {
   /** A message ID is accepted once. Rejects with `NoPlaceError` when it has to be tried later. */
   send(sessionId: number, message: { id: string; text: string }): Promise<void>;
   look(sessionId: number, commandId: string): StepTurn;
+  /** Whether background work of the agent runs now. */
+  hasBackground(sessionId: number): boolean;
   /** Stops the turn, the background work and what is scheduled. Resolves when none of it is left; rejects when some is. */
   stop(sessionId: number): Promise<void>;
   onChanged(listener: (sessionId: number) => void): () => void;

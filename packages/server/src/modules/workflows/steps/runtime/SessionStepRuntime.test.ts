@@ -367,4 +367,56 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     await execution.runner.begin(run);
     expect(rowOf('a')).toMatchObject({ state: 'confirm', reason: 'start_failed: unknown_variables: task.issue', sessionId: null });
   });
+
+  /** The turn the fake claude began by itself after the task of \`later:<name>\` ended. */
+  const ownTurnBegan = (name: string): boolean => fakeLog(fixture).some((entry) => entry.ownTurn === flag(name));
+
+  it('stops the turn claude is about to start when a run is stopped just after background work ends', async () => {
+    await start();
+    const run = makeRun([step('a')], { a: `later:${flag('task')}` });
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    await until(() => harness.sessions.service.progress(a.sessionId!, a.commandId!).turn?.state === 'completed', 'the turn to end');
+    // Stopped from inside the change that says the work is over: before the turn that follows it.
+    const stopped = new Promise<void>((resolve, reject) => {
+      const off = harness.sessions.events.subscribe((id) => {
+        if (id !== a.sessionId || harness.sessions.service.hasBackground(id)) return;
+        off();
+        execution.runner.stop(run).then(resolve, reject);
+      });
+    });
+    release('task');
+    await stopped;
+    await until(() => ownTurnBegan('task'), 'the turn of its own');
+    expect(harness.sessions.service.progress(a.sessionId!, a.commandId!).working).toBe(false);
+  });
+
+  it('does not go on while the turn that follows background work ended before the reply was', async () => {
+    await start();
+    const run = makeRun([step('a')], { a: `later:${flag('task')} hold:${flag('a')}` });
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    report(a);
+    release('task');
+    await until(() => !harness.sessions.service.hasBackground(a.sessionId!), 'the background work to end');
+    release('a');
+    await stateIs('a', 'done');
+    expect(ownTurnBegan('task')).toBe(true);
+    expect(harness.sessions.service.progress(a.sessionId!, a.commandId!).working).toBe(false);
+  });
+
+  it('takes a question put again in a turn of the agent\'s own, before the run is told of it', async () => {
+    await start();
+    const run = makeRun([step('a')], { a: `bg:${flag('task')}` });
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    release('task');
+    await until(() => harness.sessions.service.progress(a.sessionId!, a.commandId!).working, 'the turn of its own');
+    report(a, { outcome: 'question', question: 'first' });
+    report(a, { outcome: 'question', question: 'second' });
+    release('task.done');
+    await until(() => runStatus(run) === 'waiting_input', 'the question');
+    expect((harness.db.prepare('SELECT pending_questions AS q FROM runs WHERE id = ?').get(run.runId) as { q: string }).q).toContain('second');
+    expect(() => report(a)).toThrow('waits for the user');
+  });
 });

@@ -45,6 +45,7 @@ export function createStepExecution(deps: StepExecutionDeps): { runner: StepRunn
     warn,
     quietMs: timing.quietMs,
     scheduleMs: timing.scheduleMs,
+    stopMs: timing.stopMs,
     // The runner is made below, from the runtime that needs this watcher.
     steps: {
       onEnd: (rowId: number, end: StepEnd): Promise<void> => runner.onEnd(rowId, end),

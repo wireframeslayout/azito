@@ -58,10 +58,11 @@ describe('StepReports', () => {
     expect(rows.get(1)!.report).toBeNull();
   });
 
-  it('keeps a question once its turn is over, until the answer is sent', () => {
+  it('lets a question be put again until the run is told of it, and keeps it from then on', () => {
     reports.report(own, { code: 'k1', outcome: 'question', summary: 's', question: 'first' });
-    reports.report(own, { code: 'k1', outcome: 'question', summary: 's', question: 'Which?' });
     db.prepare("UPDATE session_turns SET state = 'completed' WHERE command_id = 'c1'").run();
+    reports.report(own, { code: 'k1', outcome: 'question', summary: 's', question: 'Which?' });
+    rows.setToldQuestion({ taskId: 1, runId: 1 }, 1, rows.get(1)!.report!.questionId);
     expect(refusal(() => reports.report(own, { code: 'k1', outcome: 'done', summary: 's' }))).toBe('awaiting_answer');
     expect(rows.get(1)!.report).toMatchObject({ outcome: 'question', question: 'Which?' });
   });

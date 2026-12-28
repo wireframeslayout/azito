@@ -8,6 +8,8 @@
 //   danger       a permission request with no suggestion
 //   bg:<file>    start a background task and end the turn; when <file> exists the task ends and a turn of its own
 //                starts (no message ID), which works until <file>.done exists
+//   later:<file> the same, as the real one times it: the task ends when <file> exists, also in a turn, and the turn of its
+//                own begins 50 ms after that (once no turn is under way) and works until <file>.done exists
 //   /clear       start a new conversation under another ID
 //   orphan       exit while a child of its own still holds its output pipes
 //   deaf         from here on, interrupt and stop_task are heard and not acted on (`bg:` with `hold:` leaves a task behind)
@@ -98,6 +100,25 @@ function startBackground(release) {
   tasksChanged();
 }
 
+function startLater(release) {
+  const id = `bg${background.size + 1}`;
+  background.set(id, setInterval(() => {
+    if (!fs.existsSync(release)) return;
+    stopTask(id);
+    const waiting = setInterval(() => {
+      if (current) return;
+      clearInterval(waiting);
+      setTimeout(() => {
+        current = { uuids: [] };
+        log({ ownTurn: release });
+        init();
+        current.timer = holdUntil(`${release}.done`, 'went on by itself');
+      }, 50);
+    }, 5);
+  }, 10));
+  tasksChanged();
+}
+
 function stopTask(id) {
   if (!background.has(id)) return;
   clearInterval(background.get(id));
@@ -132,6 +153,8 @@ function begin(uuid, message) {
     process.exit(1);
   }
   if (bg) startBackground(bg[1]);
+  const later = /later:(\S+)/.exec(text);
+  if (later) startLater(later[1]);
   if (/\bdeaf\b/.test(text)) deaf = true;
   if (hold) { current.timer = holdUntil(hold[1], 'held'); return; }
   if (/\bask\b/.test(text)) return request('AskUserQuestion', { questions: QUESTIONS });

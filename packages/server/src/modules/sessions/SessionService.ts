@@ -3,6 +3,7 @@ import type { ResourceUnavailable } from '../servers/resources/ResourceGuard';
 import type { ServerConfig } from '../servers/Server';
 import type { Answer, RequestView } from './requests/PendingRequest';
 import type { SessionRequests } from './requests/SessionRequests';
+import { RunnerUnreachableError } from './host/RunnerLink';
 import { RUNNER_FEATURE_TITLE, type RunnerWork } from '../../shared/sessionRunner/protocol';
 import { launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
@@ -22,6 +23,8 @@ const TURNS_SHOWN = 100;
 const TITLE_ASKS_UP_TO = 3;
 const HALT_LOOK_MS = 100;
 const HALT_ASK_AGAIN_MS = 1000;
+/** `claude` begins a turn of its own some 50 ms after background work ends: stopped is what stays quiet for longer. */
+const HALT_SETTLE_MS = 500;
 
 /** `waiting`: a question or permission request is for the user. `background`: only background tasks of the agent run. */
 /** `unreachable`: a runner may be working on a server the hub cannot reach just now. */
@@ -99,6 +102,22 @@ export interface SessionServiceDeps {
 /** A runner that knows of schedules (#939) lists them; one that does not has none the hub can know of. */
 const isScheduled = (work: RunnerWork): boolean => ((work as RunnerWork & { schedules?: unknown[] }).schedules?.length ?? 0) > 0;
 
+/** Errors of a request whose runner is not there to take it. */
+const isRunnerGone = (err: unknown): boolean => (
+  err instanceof RunnerUnreachableError || (err instanceof SessionError && (err.code === 'runner_unreachable' || err.code === 'unconfirmed_processes'))
+);
+
+/** Whether `work` settled before `deadline`; rejects as it does when it settled in time. */
+async function answeredBy(deadline: number, work: Promise<unknown>): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), Math.max(0, deadline - Date.now())); });
+  try {
+    return await Promise.race([work.then(() => true), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const continuation = (text: string): string => (
   'The work on my previous message was cut off. Check the conversation and the working tree for what was already done, '
   + `do not repeat it, and carry on. My previous message was:\n\n${text}`
@@ -134,33 +153,71 @@ export class SessionService {
   }
 
   /**
-   * Stops all a conversation is doing and resolves once none of it is left: its turns (its own too) and its background work
-   * are stopped, and its process is ended when that does not do it within `graceMs`, or something is scheduled in it.
-   * Rejects when it cannot be ended. One the chat no longer has (archived, or open in a terminal) is left alone.
+   * Stops all a conversation is doing and resolves once none of it has been there for `HALT_SETTLE_MS`: its turns (its own
+   * too) and its background work are stopped, and its process is ended when that does not do it within `graceMs`, when
+   * the runner does not answer in that time, or when something is scheduled in it. Rejects when it cannot be ended, or
+   * with what a request to stop failed with. One the chat no longer has (archived, or open in a terminal) is left alone.
    */
   async halt(id: number, graceMs: number): Promise<void> {
     const session = this.deps.sessions.find(id);
     if (!session || session.archivedAt || session.owner !== 'chat') return;
-    // A message on its way has no turn to be seen yet: what is at this conversation now is let finish first.
-    await this.deps.delivery.exclusive(id, async () => {});
     const deadline = Date.now() + graceMs;
     // What a lost runner was doing may still be going on: only stopping it finds out.
     const atWork = (): boolean => this.isBusy(id) || this.deps.runners.hasLostWork(id);
+    // A message on its way has no turn to be seen yet: what is at this conversation now is let finish first.
+    let unanswered = !(await answeredBy(deadline, this.deps.delivery.exclusive(id, async () => {})));
+    let failure: unknown = null;
+    let quietSince: number | null = null;
     let askedAt = 0;
-    while (atWork() && Date.now() < deadline) {
-      // A turn of its own may begin after the one that was stopped: asked again, not at every look.
-      if (Date.now() - askedAt >= HALT_ASK_AGAIN_MS) {
-        askedAt = Date.now();
-        await this.interrupt(id);
-        for (const task of this.deps.runners.work(id).background) await this.stopBackground(id, task.id);
+    while (!unanswered) {
+      if (atWork()) {
+        quietSince = null;
+        if (Date.now() >= deadline) break;
+        if (Date.now() - askedAt >= HALT_ASK_AGAIN_MS) {
+          askedAt = Date.now();
+          try {
+            unanswered = !(await answeredBy(deadline, this.askToStop(id)));
+          } catch (err) {
+            // A runner that went away meanwhile: what it left is looked at again.
+            if (!isRunnerGone(err)) failure ??= err;
+          }
+        }
+      } else {
+        if (isScheduled(this.deps.runners.work(id))) break;
+        quietSince ??= Date.now();
+        if (Date.now() - quietSince >= HALT_SETTLE_MS) break;
+        // A turn that begins now is stopped at once.
+        askedAt = 0;
       }
       await new Promise((resolve) => setTimeout(resolve, HALT_LOOK_MS));
     }
-    if (!atWork() && !isScheduled(this.deps.runners.work(id))) return;
-    await this.deps.delivery.exclusive(id, async () => {
-      await this.deps.runners.retire(id);
+    if (unanswered || atWork() || isScheduled(this.deps.runners.work(id))) await this.endProcess(id, unanswered);
+    if (failure !== null) throw failure;
+  }
+
+  private async askToStop(id: number): Promise<void> {
+    await this.interrupt(id);
+    for (const task of this.deps.runners.work(id).background) await this.stopBackground(id, task.id);
+  }
+
+  /** `unanswered`: something that holds the conversation got no answer, so it is not waited for. */
+  private async endProcess(id: number, unanswered: boolean): Promise<void> {
+    const end = async (): Promise<void> => {
+      try {
+        await this.deps.runners.retire(id);
+      } catch (err) {
+        // Its connection goes all the same, so that what waits on it for an answer lets the conversation go.
+        this.deps.runners.drop(id);
+        throw err;
+      }
+      await this.endOrphan(this.require(id));
       await this.deps.runners.assertNoOtherProcess(id);
-    });
+    };
+    await (unanswered ? end() : this.deps.delivery.exclusive(id, end));
+  }
+
+  hasBackground(id: number): boolean {
+    return this.deps.runners.work(id).background.length > 0;
   }
 
   detail(id: number): SessionDetail {

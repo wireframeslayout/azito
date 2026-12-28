@@ -21,6 +21,7 @@ export function stepConversations(service: SessionService, events: SessionEvents
       }
     },
     look: (sessionId, commandId) => service.progress(sessionId, commandId),
+    hasBackground: (sessionId) => service.hasBackground(sessionId),
     stop: (sessionId) => service.halt(sessionId, haltMs),
     onChanged: (listener) => events.subscribe(listener),
   };

@@ -5,6 +5,7 @@ import { decideStepEnd, type StepEndDecision } from './decideStepEnd';
 import type { StepConversations, StepTurn } from './StepConversations';
 import { askAgainMessage } from './stepPrompt';
 import type { StepSender } from './StepSender';
+import { stopWithin } from './stopWithin';
 import type { SqliteStepSessionRepository, StepSessionRow } from './SqliteStepSessionRepository';
 
 export interface StepOutcomes {
@@ -21,11 +22,17 @@ export interface StepEndWatcherDeps {
   quietMs: number;
   /** How long what an agent scheduled is waited for. */
   scheduleMs: number;
+  /** How long a stop is waited for before what follows goes on without it. */
+  stopMs: number;
   warn(message: string): void;
 }
 
 interface Watched {
   sessionId: number;
+  /** The row's message was handed over: its end is looked for. */
+  handedOver: boolean;
+  /** Background work was seen while the row ran: a turn of the agent's own may follow it. */
+  hadBackground: boolean;
   /** The message whose end has been told (a question waits for its answer). */
   told: string | null;
   /** The permission request the run was told of. */
@@ -47,16 +54,30 @@ export class StepEndWatcher {
   constructor(private deps: StepEndWatcherDeps) {
     this.unsubscribe = deps.conversations.onChanged((sessionId) => {
       for (const [rowId, watched] of this.watched) {
-        if (watched.sessionId === sessionId) this.look(rowId);
+        if (watched.sessionId !== sessionId) continue;
+        // Looked at as the change is told: a look later may find the work over already.
+        watched.hadBackground ||= deps.conversations.hasBackground(sessionId);
+        this.look(rowId);
       }
     });
   }
 
+  /** The row's message goes to this conversation: what runs there from now on is the row's. */
+  expect(rowId: number, sessionId: number): Watched {
+    let watched = this.watched.get(rowId);
+    if (!watched) {
+      watched = {
+        sessionId, handedOver: false, hadBackground: false, told: null, requestId: null,
+        quiet: false, quietTimer: null, scheduleExpired: false, scheduleTimer: null,
+      };
+      this.watched.set(rowId, watched);
+    }
+    return watched;
+  }
+
   /** The row's message was handed over to this conversation. */
   watch(rowId: number, sessionId: number): void {
-    if (!this.watched.has(rowId)) {
-      this.watched.set(rowId, { sessionId, told: null, requestId: null, quiet: false, quietTimer: null, scheduleExpired: false, scheduleTimer: null });
-    }
+    this.expect(rowId, sessionId).handedOver = true;
     this.look(rowId);
   }
 
@@ -82,7 +103,7 @@ export class StepEndWatcher {
 
   private async evaluate(rowId: number): Promise<void> {
     const watched = this.watched.get(rowId);
-    if (!watched) return;
+    if (!watched?.handedOver) return;
     const row = this.deps.rows.get(rowId);
     if (!row || row.state !== 'running') return this.forget(rowId);
     if (row.commandId === null || row.commandId === watched.told) return;
@@ -156,9 +177,12 @@ export class StepEndWatcher {
 
   private async end(row: StepSessionRow, watched: Watched, look: StepTurn, end: StepEnd): Promise<void> {
     watched.told = row.commandId;
-    if (end.outcome !== 'question') this.forget(row.id);
-    // What is left running is ended before the run goes on, or waits for the user: the conversation is given more.
-    const failure = look.background || look.scheduled ? await this.stopLeftovers(watched.sessionId) : null;
+    // Before anything is waited for: the question that is told is not replaced by a later report.
+    if (end.outcome === 'question') this.deps.rows.setToldQuestion(row.run, row.id, end.questionId);
+    else this.forget(row.id);
+    // What is left running is ended before the run goes on, or waits for the user: the conversation is given more. A row
+    // that had background work may still get a turn of the agent's own, though nothing is listed now.
+    const failure = look.background || look.scheduled || watched.hadBackground ? await this.stopLeftovers(watched.sessionId) : null;
     if (failure === null) return this.tell(row.id, end);
     // Not gone on as if it were over: something may still be at work in the worktree.
     this.forget(row.id);
@@ -169,7 +193,7 @@ export class StepEndWatcher {
   /** The message of what could not be stopped, or null. */
   private async stopLeftovers(sessionId: number): Promise<string | null> {
     try {
-      await this.deps.conversations.stop(sessionId);
+      await stopWithin(this.deps.conversations, sessionId, this.deps.stopMs);
       return null;
     } catch (err) {
       this.deps.warn(`[steps] what conversation ${sessionId} left running could not be stopped: ${messageOf(err)}`);

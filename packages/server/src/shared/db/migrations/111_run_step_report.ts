@@ -8,6 +8,7 @@ export function up(db: Database.Database): void {
     ALTER TABLE run_steps ADD COLUMN report TEXT;
     ALTER TABLE run_steps ADD COLUMN report_code TEXT;
     ALTER TABLE run_steps ADD COLUMN report_turn TEXT;
+    ALTER TABLE run_steps ADD COLUMN told_question_id TEXT;
     ALTER TABLE run_steps ADD COLUMN asked_again INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE run_steps ADD COLUMN note TEXT;
     ALTER TABLE sessions ADD COLUMN for_step INTEGER NOT NULL DEFAULT 0;

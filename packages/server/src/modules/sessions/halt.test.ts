@@ -43,4 +43,30 @@ describe('halt', { timeout: 60_000 }, () => {
     expect(isAlive(claudePid)).toBe(false);
     expect(fs.existsSync(flag('never'))).toBe(false);
   });
+
+  it('goes on to end claude when the runner is lost while it is being stopped', async () => {
+    const id = await newConversation(harness.sessions, fixture);
+    await send(id, `bg:${flag('task')} deaf hold:${flag('never')}`);
+    await until(() => harness.sessions.service.hasBackground(id), 'the background work');
+    const { pid, claudePid } = runnerRecord(fixture, id);
+    const halting = harness.sessions.service.halt(id, 15_000);
+    await until(() => harness.db.prepare("SELECT 1 FROM session_commands WHERE session_id = ? AND kind = 'interrupt' AND state = 'received'").get(id) !== undefined,
+      'the interrupt to arrive');
+    process.kill(pid, 'SIGKILL');
+    await halting;
+    expect(isAlive(claudePid)).toBe(false);
+  });
+
+  it('gives up in bounded time on a runner that does not answer', async () => {
+    const id = await newConversation(harness.sessions, fixture);
+    const { turn } = await send(id, `hold:${flag('never')}`);
+    await until(() => harness.sessions.service.progress(id, turn.commandId).turn?.state === 'running', 'the turn to begin');
+    const { pid } = runnerRecord(fixture, id);
+    process.kill(pid, 'SIGSTOP');
+    try {
+      await expect(harness.sessions.service.halt(id, 1000)).rejects.toMatchObject({ code: 'runner_still_running' });
+    } finally {
+      process.kill(pid, 'SIGCONT');
+    }
+  });
 });
