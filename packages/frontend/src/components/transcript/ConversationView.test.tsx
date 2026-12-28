@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import '../../i18n';
 import ConversationView from './ConversationView';
 
+vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 
@@ -43,7 +44,7 @@ afterEach(() => {
 
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const show = async () => {
-  const view = render(<ConversationView windowId={5} sessionId="s1" agentType="claude" paneId="%1" agentDetected />);
+  const view = render(<ConversationView windowId={5} serverName="srv" sessionId="s1" agentType="claude" paneId="%1" agentDetected />);
   await pass(50);
   return view;
 };

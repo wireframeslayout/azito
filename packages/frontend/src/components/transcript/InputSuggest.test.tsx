@@ -9,6 +9,7 @@ import { loadDraft, saveDraft } from './transcriptDrafts';
 import type { InputCandidate } from './suggestWords';
 
 const { apiWithStatus } = vi.hoisted(() => ({ apiWithStatus: vi.fn() }));
+vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
 vi.mock('../../api/client', () => ({ api: vi.fn(), apiWithStatus }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-i18next')>(),
@@ -139,6 +140,25 @@ describe('InputSuggest: candidates, states and keyboard', () => {
     retry.focus();
     expect(retry).toHaveFocus();
     expect(apiWithStatus.mock.calls.some(([url]) => url.includes('refresh=true'))).toBe(false);
+  });
+
+  it('does not report missing candidates for an @ with nothing to offer, and still does for /', async () => {
+    apiWithStatus.mockResolvedValue(unavailable([]));
+    renderComposer();
+    await flush();
+    type('@a');
+    expect(screen.queryByRole('region')).toBeNull();
+    type('/');
+    expect(popoverNotice()).toHaveTextContent('promptBar.inputSuggest.unavailable');
+  });
+
+  it('reports missing candidates above the @ rows there are', async () => {
+    apiWithStatus.mockResolvedValue(unavailable([agent('agent')]));
+    renderComposer();
+    await flush();
+    type('@');
+    expect(labels()).toEqual(['@agent']);
+    expect(popoverNotice()).toHaveTextContent('promptBar.inputSuggest.unavailable');
   });
 
   it('retries from the button and returns focus to the input', async () => {
@@ -422,7 +442,7 @@ describe('InputSuggest: @, files, focus and switching', () => {
     expect(labels()).toEqual(['@agent']);
   });
 
-  it('offers only agents for @ where there is no file search (window chat)', async () => {
+  it('offers only agents for @ where there is no file search', async () => {
     apiWithStatus.mockResolvedValue(ready([agent('agent'), command('amazing')]));
     renderComposer({ inputTarget: { windowId: 5 }, searchFiles: undefined });
     await flush();
@@ -526,7 +546,7 @@ describe('InputSuggest: @, files, focus and switching', () => {
     apiWithStatus.mockResolvedValue(ready([]));
     const bar = (extra: Partial<React.ComponentProps<typeof PromptInputBar>> = {}) => (
       <StrictMode>
-        <PromptInputBar windowId={5} paneId="%1" draftKey="w" agentDetected contextHistory={[]} onSent={() => {}} {...extra} />
+        <PromptInputBar windowId={5} serverName="srv" paneId="%1" draftKey="w" agentDetected contextHistory={[]} onSent={() => {}} {...extra} />
       </StrictMode>
     );
     const view = render(bar());

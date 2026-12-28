@@ -56,7 +56,7 @@ After the UI token is changed, a running conversation keeps the old one until it
 ## Send, wait, stop
 
 - Send with Ctrl+Enter (⌘+Enter on a Mac) or the send button.
-- Attach files with the attach button or by dropping them. In a headless chat, type `@` to pick a file of the working folder too (see [Input suggestions](#input-suggestions)).
+- Attach files with the attach button or by dropping them. Type `@` to pick a file of the working folder too (see [Input suggestions](#input-suggestions)).
 - A message sent while Claude is working is **Queued** and handled after the current work. A single queued message cannot be cancelled.
 - **Stop** ends the current work. Background work may stop with it.
 - What you send appears in the conversation at once (marked **Sending** until it is accepted), and the input is free for the next one. A message the hub refused comes back into the input with the reason. When it cannot be told whether one arrived (a dropped connection, for example) it stays as **Not known whether it was sent**: choose **Send again** or **Remove**. Sending again never makes it run twice, and what you write afterwards waits for it. A message cut off by a reload is sent again by itself (one older than 10 minutes waits for your choice).
@@ -68,10 +68,10 @@ After the UI token is changed, a running conversation keeps the old one until it
 Type `/`, `$` or `@` in the input to see suggestions from the harness. They are loaded once when a conversation opens, and again only with **Try again**.
 
 - `/` at the start of the text lists the harness's commands, skills and plugin commands. A skill is inserted as `$name `. `$` at the start of a word lists the same skills.
-- `@` at the start of a word lists agents. In a headless chat, typing on also searches the files of the working folder (from 1 character, up to 30). The Chat view of a terminal window has no file suggestions.
+- `@` at the start of a word lists agents. Typing on also searches the files of the working folder (from 1 character, up to 30). In the Chat view of a terminal window, these are the files of the working folder recorded for the window (the project folder of that server when none is recorded); a `cd` in the pane is not followed. In a window whose folder cannot be checked to be inside the project folder or one of its worktrees, no files are listed and `@` is a plain character.
 - Choose with ↑↓ and confirm with Enter or Tab; Esc closes the list. With no rows, Enter, Tab and ↑↓ do what they normally do (newline, prompt history and so on). Keys for an IME while composing are left alone. Choosing replaces only the word being typed with the text to send; the words around it stay.
 - A command with choices (`/model`, for example) opens a second stage. Choosing a choice sends only its text (`/model opus`, for example) at once; anything else you wrote stays in the input. Esc goes back one stage.
-- While loading, **Loading suggestions…** is shown. When the harness could not be read, **Could not get suggestions from the harness** and **Try again** are shown, together with any candidates from the definition file (`chat-commands.json`). When there is nothing to offer, no suggestions box is shown.
+- While loading, **Loading suggestions…** is shown. When the harness could not be read, **Could not get suggestions from the harness** and **Try again** are shown, together with any candidates from the definition file (`chat-commands.json`). For an `@` with nothing to offer, this notice is not shown either. When there is nothing to offer, no suggestions box is shown.
 - Definitions in `chat-commands.json` are laid over the harness's candidates. A definition you added yourself is offered even when the harness does not list it. An option's `output` is sent with `${value}` replaced by its value. An option whose text to send is longer than 4,000 characters is left out whole, not shortened.
 - Switching conversations closes the list. It is not shown while sending or while the conversation is read only.
 
