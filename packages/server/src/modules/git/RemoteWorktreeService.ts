@@ -39,7 +39,7 @@ export class RemoteWorktreeService implements IWorktreeService {
     const dir = await this.realDirectory(workingDir);
     const branch = branchName || `task/${taskResourceName(taskId)}-${taskSlug}`;
     const api = hostPathFor(platform);
-    const worktreesDir = api.join(dir, '.worktrees');
+    const worktreesDir = this.worktreesDir(dir);
     // The task's existing worktree is made again where it is (whatever its name); anything new carries this version's name.
     const own = await this.ownWorktree(worktreesDir, taskId, recorded.path);
     const worktreePath = own ?? api.join(worktreesDir, taskResourceName(taskId));
@@ -102,6 +102,15 @@ export class RemoteWorktreeService implements IWorktreeService {
     }
 
     return { path: worktreePath, branch, ...(keptAside !== undefined ? { keptAside } : {}) };
+  }
+
+  async plannedPath(workingDir: string, taskId: number): Promise<string> {
+    const api = hostPathFor(this.transport.files().platform);
+    return api.join(this.worktreesDir(await this.realDirectory(workingDir)), taskResourceName(taskId));
+  }
+
+  private worktreesDir(realWorkingDir: string): string {
+    return hostPathFor(this.transport.files().platform).join(realWorkingDir, '.worktrees');
   }
 
   /** The recorded worktree, when it is still there under `worktreesDir` with a name of this task; else null. */

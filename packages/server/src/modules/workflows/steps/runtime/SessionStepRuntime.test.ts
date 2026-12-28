@@ -706,5 +706,41 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       await stateIs('a', 'confirm');
       expect(rowOf('a')!.reason).toBe('conversation_archived');
     });
+
+    const plannedWorktree = (run: RunRef): string => path.join(fixture.project, '.worktrees', `g2-${run.taskId}`);
+    const recordedPath = (run: RunRef): string | null =>
+      (harness.db.prepare('SELECT worktree_path AS p FROM runs WHERE id = ?').get(run.runId) as { p: string | null }).p;
+
+    it('makes the worktree again where a stop of the hub left it half made', async () => {
+      await start();
+      const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+      // What is there once git has made it and the hub has written down only where.
+      git('worktree', 'add', '-b', 'task/steps', plannedWorktree(run), 'main');
+      harness.db.prepare('UPDATE runs SET worktree_path = ? WHERE id = ?').run(plannedWorktree(run), run.runId);
+      await execution.runner.begin(run);
+      await handedOver('a');
+      expect(recordedPath(run)).toBe(plannedWorktree(run));
+    });
+
+    it('does not take a folder that was there before anything was written down', async () => {
+      await start();
+      const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+      git('worktree', 'add', '-b', 'someone-else', plannedWorktree(run), 'main');
+      await execution.runner.begin(run);
+      expect(rowOf('a')!.state).toBe('confirm');
+      expect(rowOf('a')!.reason).toContain('is not recorded as the worktree');
+      expect(recordedPath(run)).toBeNull();
+      expect(fs.existsSync(plannedWorktree(run))).toBe(true);
+    });
+
+    it('lets go of the place when nothing could be made there', async () => {
+      await start();
+      const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+      // The branch the run is to work from is gone.
+      git('branch', '-m', 'main', 'renamed');
+      await execution.runner.begin(run);
+      expect(rowOf('a')!.state).toBe('confirm');
+      expect(recordedPath(run)).toBeNull();
+    });
   });
 });

@@ -61,10 +61,12 @@ export class StepWorkspace {
     const workingDir = target.task.workingDirectory || target.server.workingDirectory;
     if (!workingDir) throw new Error('no_working_directory: the run has no folder to work in');
     if (!target.branches.base) throw new Error('no_base_branch: the run has no branch to work from');
+    const files = this.deps.transportFactory.getTransport(server).files();
+    const planned = task.worktreePath ?? await this.claim(run, server, workingDir, task.id);
     const made = await createTaskWorktree(this.worktreeDeps(), {
       run,
       server,
-      task: { id: task.id, title: target.task.title, branch: target.branches.work || null, worktreePath: null, worktreeBranch: null },
+      task: { id: task.id, title: target.task.title, branch: target.branches.work || null, worktreePath: planned, worktreeBranch: null },
       unitId: null,
       workerType: 'claude',
       workingDir,
@@ -72,8 +74,28 @@ export class StepWorkspace {
       baseBranch: target.branches.base,
       distStatus: null,
       slug: null,
-    }, async () => {});
+    }, async () => {
+      // Nothing left there: the place is let go of. What a cut-off creation left stays this run's, to be made again.
+      if (planned !== null && await files.stat(planned) === null) this.recordPath(run, null);
+    });
     return { path: made.path, branch: made.branch };
+  }
+
+  /**
+   * Writes down where the worktree is about to be made, so that one a stop of the hub leaves half made is known to be this
+   * run's. Only a place that is free is taken: what is there already may be someone else's. Null when it is not free.
+   */
+  private async claim(run: RunRef, server: ServerConfig, workingDir: string, taskId: number): Promise<string | null> {
+    const transport = this.deps.transportFactory.getTransport(server);
+    const path = await this.deps.worktreeServiceFactory.create(transport).plannedPath(workingDir, taskId);
+    if (await transport.files().stat(path) !== null) return null;
+    this.recordPath(run, path);
+    return path;
+  }
+
+  private recordPath(run: RunRef, worktreePath: string | null): void {
+    writeStepsRun(this.deps.db, run, () => this.deps.db.prepare('UPDATE runs SET worktree_path = ? WHERE id = ?')
+      .run(worktreePath, run.runId));
   }
 
   /** The worktree step writes on a run of the new execution system, which only its own door takes. */
