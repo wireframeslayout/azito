@@ -201,7 +201,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   // Before anything is picked up: a message a copy of the data may have delivered already is not sent again by itself.
   onHubMoved(deps.dataDir, () => turns.breakUnfinished('hub_moved'));
   const readFork = gate.call(forkRecords(deps.transcriptSourceProvider));
-  const forkPoints = new ForkPoints({ sessions, turns, serverRepo: deps.serverRepo, read: readFork });
+  const forkPoints = new ForkPoints({ sessions, turns, serverRepo: deps.serverRepo, read: readFork, warn: deps.warn });
   const delivery = new SessionDelivery({ host, runners, sessions, turns, requests, mutex: deps.mutex, forkPoints, changed, warn: deps.warn });
   // Only an agent server's connection can be lost while its runner stays out of reach.
   const reconnections = new Reconnections({

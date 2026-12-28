@@ -8,7 +8,7 @@ const WORDED_CODES: ReadonlySet<string> = new Set([
   'conversation_unknown', 'conversation_missing', 'config_dir_differs',
   'waiting_input',
   'reference_not_found', 'too_many_references',
-  'reply_not_found', 'not_a_finished_reply', 'fork_not_started', 'fork_source_missing', 'fork_point_missing', 'fork_incomplete',
+  'reply_not_found', 'not_a_finished_reply', 'fork_not_started', 'fork_unchecked', 'fork_source_missing', 'fork_point_missing', 'fork_incomplete',
 ]);
 
 export interface SessionRefusal {
