@@ -83,7 +83,7 @@ const hook = (windowId: number, conversation: string, configDir = path.join(fixt
 );
 
 async function open({ reports = true } = {}): Promise<number> {
-  const { windowId } = await handoff().toTerminal(session);
+  const { windowId } = await handoff().toTerminal(session, false);
   await until(() => terminal.live().length > 0, 'the CLI');
   if (reports) hook(windowId, view().harnessSessionId);
   return windowId;
@@ -106,9 +106,9 @@ describe('handing a conversation to a terminal', () => {
       ]);
       expect(terminal.starts().at(-1)!.cwd).toBe(fixture.project);
       await expect(send('not from the chat')).rejects.toMatchObject({ code: 'owned_by_terminal' });
-      await expect(service().archive(session)).rejects.toMatchObject({ code: 'owned_by_terminal' });
+      await expect(service().archive(session, false)).rejects.toMatchObject({ code: 'owned_by_terminal' });
       // Asked again: the window it has, and no second CLI.
-      await expect(handoff().toTerminal(session)).resolves.toEqual({ windowId });
+      await expect(handoff().toTerminal(session, false)).resolves.toEqual({ windowId });
       expect(terminal.live()).toHaveLength(1);
 
       await expect(toChat()).rejects.toMatchObject({ code: 'terminal_running' });
@@ -140,7 +140,7 @@ describe('handing a conversation to a terminal', () => {
   });
 
   it('two devices asking at once get one window and one CLI', async () => {
-    const [a, b] = await Promise.all([handoff().toTerminal(session), handoff().toTerminal(session)]);
+    const [a, b] = await Promise.all([handoff().toTerminal(session, false), handoff().toTerminal(session, false)]);
     expect(a).toEqual(b);
     await until(() => terminal.live().length === 1, 'the CLI');
     expect(terminal.starts()).toHaveLength(1);
@@ -155,7 +155,7 @@ describe('handing a conversation to a terminal', () => {
     }, 'waiting_input'],
   ])('is refused while %s, and nothing of it is dropped', async (_name, arrange, code) => {
     await arrange();
-    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ code });
+    await expect(handoff().toTerminal(session, false)).rejects.toMatchObject({ code });
     expect(view().owner).toBe('chat');
     expect(terminal.starts()).toEqual([]);
     expect(isAlive(runnerRecord(fixture, session).claudePid)).toBe(true);
@@ -172,7 +172,7 @@ describe('handing a conversation to a terminal', () => {
   it('stays with the chat when the terminal cannot be opened', async () => {
     await run('one');
     terminal.failTyping = true;
-    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ code: 'terminal_failed' });
+    await expect(handoff().toTerminal(session, false)).rejects.toMatchObject({ code: 'terminal_failed' });
     expect(view()).toMatchObject({ owner: 'chat', windowId: null });
     expect(windows().findAll()).toEqual([]);
     await run('two');
@@ -191,7 +191,7 @@ describe('handing a conversation to a terminal', () => {
     await run('one');
     terminal.failTyping = true;
     terminal.failClosing = true;
-    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ code: 'terminal_failed', details: { windowId: expect.any(Number) } });
+    await expect(handoff().toTerminal(session, false)).rejects.toMatchObject({ code: 'terminal_failed', details: { windowId: expect.any(Number) } });
     expect(view()).toMatchObject({ owner: 'cli', windowId: expect.any(Number) });
     terminal.failClosing = false;
     await toChat(false, 'chat');
@@ -230,7 +230,7 @@ describe('handing a conversation to a terminal', () => {
   it('ends the chat process only as long as it is doing nothing', async () => {
     await run('one');
     const shutdown = vi.spyOn(RunnerLink.prototype, 'shutdown').mockImplementationOnce(() => {});
-    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ code: 'busy' });
+    await expect(handoff().toTerminal(session, false)).rejects.toMatchObject({ code: 'busy' });
     // Schedules do not keep the chat process from the CLI: only work does.
     expect(shutdown.mock.calls).toEqual([[true, false]]);
     expect(view().owner).toBe('chat');
@@ -353,6 +353,25 @@ describe('going back to the chat', () => {
     await toChat(true, choice);
     expect(view().harnessSessionId).toBe(choice === 'terminal' ? after : before);
     expect(service().detail(session).conversations.map((c) => c.harnessSessionId)).toEqual(choice === 'terminal' ? [before] : []);
+  });
+
+  it('reads the conversation taken over from its start, also when the hub ended before it looked at the schedules', async () => {
+    await run('one');
+    const windowId = await open();
+    const after = randomUUID();
+    // Longer than the record that was handed over, with the schedule before where that one ended.
+    const line = (name: string) => `${JSON.stringify({
+      type: 'assistant', uuid: randomUUID(), message: { role: 'assistant', content: [{ type: 'tool_use', id: randomUUID(), name, input: {} }] },
+    })}\n`;
+    fs.writeFileSync(path.join(fixture.fakeStore, `${after}.jsonl`), `${line('CronCreate')}${line('Read').repeat(50)}`);
+    hook(windowId, after);
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_changed' });
+    const looking = vi.spyOn(handoff() as unknown as { noteSchedulesOfCli(): Promise<void> }, 'noteSchedulesOfCli')
+      .mockRejectedValueOnce(new Error('the hub ended'));
+    await expect(toChat(true, 'terminal')).rejects.toThrow('the hub ended');
+    looking.mockRestore();
+    await toChat(true, 'terminal');
+    expect(view()).toMatchObject({ owner: 'chat', harnessSessionId: after, schedulesUnknown: true });
   });
 
   it('asks again when the CLI moved on while it was being ended, or after the choice was shown', async () => {
@@ -502,7 +521,7 @@ describe('a CLI started with its window, when the answer of the making is lost',
   it('stays the CLI\'s, is found again by name, and goes back to the chat', async () => {
     await run('one');
     terminal.loseAnswer = true;
-    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ code: 'terminal_failed' });
+    await expect(handoff().toTerminal(session, false)).rejects.toMatchObject({ code: 'terminal_failed' });
     expect(view().owner).toBe('cli');
     await until(() => terminal.live().length === 1, 'the CLI to be running');
     await until(() => view().windowId !== null, 'the window to be found by its name');
@@ -516,7 +535,7 @@ describe('a CLI started with its window, when the answer of the making is lost',
   it.each(['paneEndsWithCli', 'startedByLingers'] as const)('closes the window once nothing runs in it (%s)', async (how) => {
     terminal[how] = true;
     await run('one');
-    await handoff().toTerminal(session);
+    await handoff().toTerminal(session, false);
     await until(() => terminal.live().length === 1, 'the CLI to be running');
     await toChat(true, 'chat');
     expect(view()).toMatchObject({ owner: 'chat', windowId: null });
@@ -526,7 +545,7 @@ describe('a CLI started with its window, when the answer of the making is lost',
   it('asks nothing about a window whose CLI was left by the user, and closes it', async () => {
     terminal.paneEndsWithCli = true;
     await run('one');
-    await handoff().toTerminal(session);
+    await handoff().toTerminal(session, false);
     await until(() => terminal.live().length === 1, 'the CLI to be running');
     process.kill(terminal.live()[0], 'SIGTERM');
     await until(() => terminal.live().length === 0, 'the CLI to end');
@@ -606,7 +625,7 @@ describe('what the CLI is in, when the hub could not take it all in', () => {
 
   it('does not ask about a conversation opened in the CLI before anything was said', async () => {
     const fresh = await newConversation(hub.sessions, fixture);
-    const { windowId } = await handoff().toTerminal(fresh);
+    const { windowId } = await handoff().toTerminal(fresh, false);
     await until(() => terminal.live().length > 0, 'the CLI');
     const window = windows().findById(windowId)!;
     const [sessionName, windowName] = window.tmuxTarget.split(':');
@@ -651,7 +670,7 @@ describe('a conversation whose file is gone', () => {
     await run('one');
     await service().update(session, { model: 'sonnet' });
     forget();
-    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ code: 'conversation_missing' });
+    await expect(handoff().toTerminal(session, false)).rejects.toMatchObject({ code: 'conversation_missing' });
     expect(view().owner).toBe('chat');
     await expect(send('two')).rejects.toMatchObject({ code: 'conversation_missing' });
     expect(terminal.starts()).toEqual([]);
@@ -866,5 +885,81 @@ describe('who may open a conversation', () => {
     other.kill('SIGKILL');
     await until(() => terminal.live().length === 0, 'it to end');
     await run('two');
+  });
+});
+
+describe('the schedules of a conversation that goes to the CLI', () => {
+  /** A line of the record as a CLI writes it when it schedules something. */
+  const scheduledInRecord = () => fs.appendFileSync(path.join(fixture.fakeStore, `${view().harnessSessionId}.jsonl`), `${JSON.stringify({
+    type: 'assistant', uuid: randomUUID(), message: { role: 'assistant', content: [{ type: 'tool_use', id: randomUUID(), name: 'CronCreate', input: {} }] },
+  })}\n`);
+  const openCli = async () => {
+    await handoff().toTerminal(session, false);
+    await until(() => terminal.live().length === 1, 'the CLI to be running');
+  };
+
+  it('asks before it is handed over', async () => {
+    await run('cron:3600000');
+    await expect(handoff().toTerminal(session, false)).rejects.toMatchObject({ code: 'schedules_active', details: { schedules: ['job 3600000'] } });
+    expect(view().owner).toBe('chat');
+    await handoff().toTerminal(session, true);
+    expect(view().owner).toBe('cli');
+    // Before any message: the list is not gone just because no runner is there.
+    await until(() => terminal.live().length === 1, 'the CLI to be running');
+    await toChat(true, 'chat');
+    expect(view()).toMatchObject({ owner: 'chat', schedulesUnknown: true });
+  });
+
+  it('are said to have stopped when the CLI could not be opened after the chat\'s process was ended', async () => {
+    await run('cron:3600000');
+    terminal.failTyping = true;
+    await expect(handoff().toTerminal(session, true)).rejects.toMatchObject({ code: 'terminal_failed' });
+    expect(view()).toMatchObject({ owner: 'chat', schedulesUnknown: true });
+    expect(turns().at(-1)!.notices).toContainEqual({ kind: 'schedules_stopped' });
+  });
+
+  it('are looked for in the record when the window cannot be made a second time', async () => {
+    await run('one');
+    await openCli();
+    scheduledInRecord();
+    for (const pid of terminal.live()) process.kill(pid, 'SIGKILL');
+    await until(() => terminal.live().length === 0, 'the CLI to end');
+    terminal.hidden = true;
+    terminal.failTyping = true;
+    await expect(handoff().toTerminal(session, false)).rejects.toMatchObject({ code: 'terminal_failed' });
+    expect(view().schedulesUnknown).toBe(true);
+  });
+
+  it('are not known after a CronCreate in the CLI, until the agent lists what it has', async () => {
+    await run('one');
+    await openCli();
+    scheduledInRecord();
+    await toChat(true, 'chat');
+    expect(view()).toMatchObject({ owner: 'chat', schedules: [], schedulesUnknown: true });
+    await expect(handoff().toTerminal(session, false)).rejects.toMatchObject({ code: 'schedules_active', details: { schedules: [] } });
+    await expect(service().archive(session, false)).rejects.toMatchObject({ code: 'schedules_active' });
+
+    await run('two');
+    // The runner has it now; the hub's own note is done with.
+    expect(repo().find(session)!.schedulesUnknown).toBe(false);
+    expect(view().schedulesUnknown).toBe(true);
+    await run('cron-list');
+    expect(view().schedulesUnknown).toBe(false);
+  });
+
+  it('are none when only what was there before the handover made one', async () => {
+    await run('one');
+    scheduledInRecord();
+    await openCli();
+    await toChat(true, 'chat');
+    expect(view()).toMatchObject({ owner: 'chat', schedulesUnknown: false });
+  });
+
+  it('are not known when where the CLI began is not known', async () => {
+    await run('one');
+    await openCli();
+    repo().setCliRecordOffset(session, null);
+    await toChat(true, 'chat');
+    expect(view().schedulesUnknown).toBe(true);
   });
 });

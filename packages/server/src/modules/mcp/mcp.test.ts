@@ -258,7 +258,7 @@ describe('when a key stops working', () => {
     const next = starts().at(-1)!.key;
     expect(next).not.toBe(key);
     expect([await statusOf(key), await statusOf(next)]).toEqual([401, 200]);
-    await sessions.service.archive(id);
+    await sessions.service.archive(id, false);
     expect(await statusOf(next)).toBe(401);
   });
 

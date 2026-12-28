@@ -30,6 +30,8 @@ export const runnerRequests = {
     env: z.record(z.string().regex(/^AZITO_[A-Z_]+$/), z.string().max(4_000)),
     launchSignature: z.string(),
     outputFrom: z.number().int().nonnegative(),
+    /** Not sent by a hub from before it. */
+    schedulesUnknown: z.boolean().default(false),
     /** The key is in `config`: nothing of the hub's tools is put into the environment of an agent's conversation. */
     mcp: z.object({ config: z.string().max(10_000), env: z.object({}).strict(), directHost: z.string() }).nullable(),
     timing: z.object({ idleMs: z.number().positive(), hublessMs: z.number().positive(), hublessWorkMs: z.number().positive().optional(), maxOutputBytes: z.number().int().positive() }),

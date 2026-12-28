@@ -20,6 +20,8 @@ export interface SessionRefusal {
   /** What runs in the CLI window (`terminal_running`, `terminal_occupied`). */
   processes?: string[];
   tasks?: string[];
+  /** What each scheduled thing does (`schedules_active`). */
+  schedules?: string[];
   /** What `terminal_running` was about: given back to end it. */
   running?: string;
   /** The conversation the CLI said it is in (`conversation_changed`, `conversation_unknown`). */

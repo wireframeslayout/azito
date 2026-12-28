@@ -6,7 +6,7 @@ import i18n from '../../i18n';
 import ChatSessionView from './ChatSessionView';
 
 const seen = vi.hoisted(() => ({
-  session: { id: 1, number: 7, projectId: 2, serverName: 's', harnessSessionId: 'h', owner: 'chat', activity: 'waiting', title: null, forkedFrom: null },
+  session: { id: 1, number: 7, projectId: 2, serverName: 's', harnessSessionId: 'h', owner: 'chat', activity: 'waiting', title: null, forkedFrom: null, schedules: [], schedulesUnknown: false },
   watched: null as Element | null,
 }));
 vi.mock('../../lib/watchedChats', () => ({ watchChat: (_id: number, element: Element) => { seen.watched = element; return () => {}; } }));
@@ -17,7 +17,7 @@ vi.mock('./useSessionStream', () => ({ useSessionStream: () => ({}) }));
 vi.mock('./useSessionComposer', () => ({ useSessionComposer: () => ({}) }));
 vi.mock('./useSessionControls', () => ({ useSessionControls: () => ({}) }));
 vi.mock('../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openTerminal: vi.fn() }) }));
-vi.mock('./usePendingMessages', () => ({ usePendingMessages: () => ({ entries: [], sending: false }) }));
+vi.mock('./usePendingMessages', () => ({ usePendingMessages: () => ({ entries: [], queued: [], sending: false }) }));
 vi.mock('./SessionActivity', () => ({ default: () => null }));
 vi.mock('./SessionStatusLine', () => ({ default: () => null }));
 vi.mock('./ConversationChoice', () => ({ ConversationChoice: () => null }));

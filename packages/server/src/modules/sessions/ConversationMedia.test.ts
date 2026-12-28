@@ -89,7 +89,7 @@ describe('AttachmentFolders', () => {
     sessions.setWindow(source.id, 7);
     sessions.setOwner(source.id, 'chat', null);
     const fork = sessions.createFork(newSession(), {
-      forkedFromSessionId: source.id, requestId: 'r', title: null,
+      forkedFromSessionId: source.id, requestId: 'r', title: null, schedulesUnknown: false,
       source: { harnessSessionId: source.harnessSessionId, configDir: null, entryUuid: 'e', title: null, number: source.number },
     });
 
