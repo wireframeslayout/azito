@@ -40,6 +40,34 @@ export interface StepStart {
   retry: RetryCause[];
 }
 
+/** What is written down about a row beyond the row itself, and where its conversation stands. */
+export interface StepRecoveryFacts {
+  sessionId: number | null;
+  /** The message being waited on. */
+  commandId: string | null;
+  /** The message is kept, to be sent. */
+  hasText: boolean;
+  /** The conversation has written the message down. */
+  recorded: boolean;
+  toldQuestionId: string | null;
+  reportQuestionId: string | null;
+  /** The answer being handed over. */
+  answer: string | null;
+  /** Why the conversation cannot be gone on with at all, or null. */
+  absence: 'gone' | 'archived' | 'in_terminal' | null;
+  /** A step's message is the latest of the conversation, and something of it may still be at work. */
+  busy: boolean;
+}
+
+/** What the watch of a row knew before the hub stopped. */
+export interface RestoredStep {
+  /** The message whose question the run holds already. */
+  told: string | null;
+  /** The permission request the run was told of. */
+  requestId: number | null;
+  answer: { questionId: string; text: string } | null;
+}
+
 /** Who carries the steps out. */
 export interface StepRuntime {
   /**
@@ -55,6 +83,12 @@ export interface StepRuntime {
    * which would send the run back. A rejection's message may be recorded, under the same rule as `start`.
    */
   cancel(stepRowId: number): Promise<void>;
+  inspect(stepRowId: number): StepRecoveryFacts;
+  /**
+   * Takes a row up after a restart of the hub: hands over its answer, or sends its message if the conversation does not
+   * have it, and watches it. A rejection's message is recorded, under the same rule as `start`.
+   */
+  resume(stepRowId: number, restored: RestoredStep): Promise<void>;
 }
 
 /** Starts the `questionId` of a permission request: it is answered in its conversation, never through the run. */
