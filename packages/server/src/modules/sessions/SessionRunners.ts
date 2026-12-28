@@ -86,6 +86,8 @@ export interface LiveRunner {
   work: RunnerWork;
   /** The permission mode the runner was asked to change to and did not: not asked again. */
   refusedMode: Session['permissionMode'] | null;
+  /** How many changes of the permission mode the runner has not answered yet. */
+  unansweredModes: number;
   /** The last record there was when this connection was made: up to it, what is read is the past. */
   replayUntil: number;
   lastUsedAt: number;
@@ -304,14 +306,21 @@ export class SessionRunners {
     const runner = this.live.get(session.id);
     const mode = session.permissionMode;
     if (!runner || !runner.features.includes(RUNNER_FEATURE_PERMISSION_MODE) || runner.refusedMode === mode) return;
-    if (appliedSettings(runner.launchSignature).permissionMode === mode) return;
+    // With a change on its way, what is applied is not what will be: the mode is sent after it, whatever it is now.
+    if (appliedSettings(runner.launchSignature).permissionMode === mode && runner.unansweredModes === 0) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const receipt = await Promise.race([
-      // A connection that ends first tells nothing: the next one says what the runner is set to.
-      runner.link.setPermissionMode(randomUUID(), mode, withPermissionMode(runner.launchSignature, mode)).catch((err: unknown) => {
+    runner.unansweredModes += 1;
+    // A connection that ends first tells nothing: the next one says what the runner is set to.
+    const answer = runner.link.setPermissionMode(randomUUID(), mode, withPermissionMode(runner.launchSignature, mode))
+      .then((receipt) => {
+        runner.unansweredModes -= 1;
+        return receipt;
+      }, (err: unknown) => {
         if (err instanceof RunnerUnreachableError) return null;
         throw err;
-      }),
+      });
+    const receipt = await Promise.race([
+      answer,
       new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), PERMISSION_MODE_TIMEOUT_MS); }),
     ]);
     clearTimeout(timer);
@@ -673,7 +682,7 @@ export class SessionRunners {
     const lastUsedAt = Date.parse(`${session.updatedAt.replace(' ', 'T')}Z`);
     runner = {
       link, closed, instance, lastUsedAt, features: featuresOf(welcome.features), work: workOf(earlyWork ?? welcome.work), launchSignature: earlySignature ?? welcome.launchSignature,
-      refusedMode: null, replayUntil: welcome.lastSeq, claudeExit: null,
+      refusedMode: null, unansweredModes: 0, replayUntil: welcome.lastSeq, claudeExit: null,
     };
     this.live.set(session.id, runner);
     this.slots.occupy(session.id);

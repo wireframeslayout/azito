@@ -16,7 +16,7 @@ let dir: string;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azito-runner-')); });
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
-const noSchedules = (): ScheduleTracker => new ScheduleTracker({ conversationId: 'c', schedules: [], unknown: false });
+const noSchedules = (): ScheduleTracker => new ScheduleTracker({ conversationId: 'c', schedules: [], unknown: false, unconfirmed: [] });
 
 describe('CommandLedger', () => {
   it('reads back what was recorded, past a line cut short by a crash', () => {
@@ -239,5 +239,28 @@ describe('a title request', () => {
     conversation.attach({ takesInput: false, write } as unknown as ClaudeProcess);
     conversation.title('abc', 'hi');
     expect(write).not.toHaveBeenCalled();
+  });
+});
+
+describe('what a conversation counts as going on', () => {
+  let dir: string;
+  beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azito-conversation-')); });
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const conversationWith = (tracker: ScheduleTracker) => new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0), tracker, () => {});
+
+  it('keeps it for what a CLI may have deleted only as long as for an unknown list', () => {
+    const job = { id: 'a', description: '', humanSchedule: '', recurring: true, nextFireAt: null, expiresAt: Date.now() + 1e9, survivesRestart: true };
+    const conversation = conversationWith(new ScheduleTracker({ conversationId: 'c', schedules: [job], unknown: true, unconfirmed: ['a'] }));
+    expect(conversation.hasWork(conversation.lastActivity + 999, 1000)).toBe(true);
+    expect(conversation.hasWork(conversation.lastActivity + 1000, 1000)).toBe(false);
+    expect(conversation.work.schedules).toHaveLength(1);
+  });
+
+  it.each(['completed', 'cancelled'])('ends the turn of a schedule when it is %s without a result', (state) => {
+    const conversation = conversationWith(noSchedules());
+    conversation.onLine({ type: 'command_lifecycle', command_uuid: 'x', state: 'started', wakeup_source: 'schedule_wakeup' });
+    expect(conversation.working).toBe(true);
+    conversation.onLine({ type: 'command_lifecycle', command_uuid: 'x', state });
+    expect(conversation.working).toBe(false);
   });
 });

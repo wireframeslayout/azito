@@ -48,6 +48,11 @@ export interface ScheduleState {
   schedules: RunnerSchedule[];
   /** The list could not be read: it is not known to be empty until `claude` lists it. */
   unknown: boolean;
+  /**
+   * The IDs of those a CLI may have deleted since they were written down: shown, but they keep the runner only as an unknown
+   * list does, until `claude` lists them.
+   */
+  unconfirmed: string[];
 }
 
 const described = (value: unknown): string => (typeof value === 'string' ? value.slice(0, DESCRIPTION_LIMIT) : '');
@@ -67,6 +72,8 @@ export class ScheduleTracker {
   private current: ScheduleState;
   /** This `claude` has said what a turn of a schedule is: nothing is guessed from a turn that begins any more. */
   private announces = false;
+  /** The time of a recurring one passed since the last turn of a job was told (its time is forgotten as it passes). */
+  private recurringDue = false;
 
   constructor(initial: ScheduleState) {
     this.current = initial;
@@ -99,27 +106,46 @@ export class ScheduleTracker {
   /** Drops what no longer counts; a recurring one's next time that has passed is not known any more. */
   expire(now: number): void {
     this.keep((schedule) => now < schedule.expiresAt);
+    this.forgetPassedTimes(now);
+  }
+
+  /** The time of a recurring one that has passed is not known any more; that it passed is kept for the line that tells its turn. */
+  private forgetPassedTimes(now: number): void {
+    const passed = (schedule: RunnerSchedule): boolean => schedule.recurring && schedule.nextFireAt !== null && schedule.nextFireAt <= now;
+    this.recurringDue ||= this.current.schedules.some(passed);
     this.current = {
       ...this.current,
-      schedules: this.current.schedules.map((schedule) => (
-        schedule.recurring && schedule.nextFireAt !== null && schedule.nextFireAt <= now ? { ...schedule, nextFireAt: null } : schedule
-      )),
+      schedules: this.current.schedules.map((schedule) => (passed(schedule) ? { ...schedule, nextFireAt: null } : schedule)),
     };
   }
 
   /** `claude` has ended: nothing of this list is running. */
   clear(): void {
-    this.current = { ...this.current, schedules: [], unknown: false };
+    this.current = { ...this.current, schedules: [], unknown: false, unconfirmed: [] };
   }
 
   private fired(source: string, now: number): void {
     this.announces = true;
     if (source === 'loop_wakeup') this.keep((schedule) => schedule.id !== WAKEUP_ID);
     if (source !== 'schedule_wakeup') return;
-    // Which job it is is not said: a one-shot that is due (or all but) is taken to be it.
-    this.keep((schedule) => (
-      schedule.id === WAKEUP_ID || schedule.recurring || schedule.nextFireAt === null || now < schedule.nextFireAt - EARLY_FIRE_MS
-    ));
+    this.takeFired(now);
+  }
+
+  /**
+   * Which job it is is not said, and one line is one job: the one-shot with the earliest time that is due (or all but) is
+   * taken to be it. While a recurring one is due, only a one-shot whose time has come can be.
+   */
+  private takeFired(now: number): void {
+    this.forgetPassedTimes(now);
+    const latest = this.recurringDue ? now : now + EARLY_FIRE_MS;
+    this.recurringDue = false;
+    let fired: { id: string; at: number } | null = null;
+    for (const { id, recurring, nextFireAt } of this.current.schedules) {
+      if (id === WAKEUP_ID || recurring || nextFireAt === null || nextFireAt > latest) continue;
+      if (fired === null || nextFireAt < fired.at) fired = { id, at: nextFireAt };
+    }
+    const gone = fired?.id;
+    if (gone !== undefined) this.keep((schedule) => schedule.id !== gone);
   }
 
   /**
@@ -194,7 +220,7 @@ export class ScheduleTracker {
     });
     // A wakeup is not in the listing.
     const wakeup = this.current.schedules.filter((schedule) => schedule.id === WAKEUP_ID);
-    this.current = { ...this.current, schedules: [...jobs, ...wakeup], unknown: false };
+    this.current = { ...this.current, schedules: [...jobs, ...wakeup], unknown: false, unconfirmed: [] };
   }
 
   private deleted(result: unknown): void {
@@ -215,7 +241,9 @@ export class ScheduleTracker {
 
   private put(schedule: RunnerSchedule): void {
     this.keep((each) => each.id !== schedule.id);
-    this.current = { ...this.current, schedules: [...this.current.schedules, schedule] };
+    this.current = {
+      ...this.current, schedules: [...this.current.schedules, schedule], unconfirmed: this.current.unconfirmed.filter((id) => id !== schedule.id),
+    };
   }
 
   private keep(test: (schedule: RunnerSchedule) => boolean): void {

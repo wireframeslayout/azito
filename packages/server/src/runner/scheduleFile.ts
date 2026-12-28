@@ -1,4 +1,5 @@
 import fs from 'fs';
+import path from 'path';
 import { z } from 'zod';
 import { ScheduleTracker, scheduleSchema, type ScheduleState } from '../shared/sessionRunner/scheduleTracker';
 
@@ -7,6 +8,7 @@ const fileSchema = z.object({
   /** The turn of ownership it was written in: it goes up when the conversation goes to a CLI window or comes back. */
   generation: z.number(),
   unknown: z.boolean(),
+  unconfirmed: z.array(z.string()),
   schedules: z.array(scheduleSchema),
 });
 
@@ -16,6 +18,15 @@ export interface OpenedSchedules {
   lost: string[];
   /** Why the file could not be read; null when it was, or when there is none. */
   unreadable: string | null;
+  /** A fork: `claude` gives it what the source conversation had scheduled, or may have. */
+  copied: boolean;
+}
+
+export interface ConversationStart {
+  conversationId: string;
+  resumed: boolean;
+  /** The conversation a fork reads; null for any other start. */
+  forkedFrom: string | null;
 }
 
 /** A conversation's `schedules.json`: what one runner leaves for the next. */
@@ -30,11 +41,15 @@ export class ScheduleFile {
    * What an earlier runner wrote down. Taken only for a resume of the conversation it was written for. Writes nothing:
    * the caller saves the tracker's state.
    */
-  open(start: { conversationId: string; resumed: boolean }, now: number): OpenedSchedules {
-    const empty: ScheduleState = { conversationId: start.conversationId, schedules: [], unknown: false };
-    const opened = (state: ScheduleState, lost: string[] = [], unreadable: string | null = null): OpenedSchedules => (
-      { tracker: new ScheduleTracker(state), lost, unreadable }
+  open(start: ConversationStart, now: number): OpenedSchedules {
+    const empty: ScheduleState = { conversationId: start.conversationId, schedules: [], unknown: false, unconfirmed: [] };
+    const opened = (state: ScheduleState, lost: string[] = [], unreadable: string | null = null, copied = false): OpenedSchedules => (
+      { tracker: new ScheduleTracker(state), lost, unreadable, copied }
     );
+    if (start.forkedFrom !== null) {
+      const copied = this.mayHaveSchedules(start.forkedFrom, now);
+      return opened({ ...empty, unknown: copied }, [], null, copied);
+    }
     if (!start.resumed) return opened(empty);
     let saved: z.infer<typeof fileSchema>;
     try {
@@ -50,9 +65,11 @@ export class ScheduleFile {
       schedule.survivesRestart && now < schedule.expiresAt && (schedule.recurring || schedule.nextFireAt === null || now < schedule.nextFireAt)
     );
     // A CLI had the conversation in between: what it made or deleted of a list that was not empty is not known.
-    const unknown = saved.unknown || (saved.generation !== this.generation && saved.schedules.length > 0);
+    const passed = saved.generation !== this.generation;
+    const unknown = saved.unknown || (passed && saved.schedules.length > 0);
+    const unconfirmed = passed ? saved.schedules.map((schedule) => schedule.id) : saved.unconfirmed;
     const state = opened(
-      { ...empty, unknown, schedules: saved.schedules.filter(runs) },
+      { ...empty, unknown, unconfirmed, schedules: saved.schedules.filter(runs) },
       saved.schedules.filter((schedule) => !runs(schedule)).map((schedule) => schedule.description || schedule.id),
     );
     state.tracker.expire(now);
@@ -67,9 +84,9 @@ export class ScheduleFile {
   /** Written beside and renamed. A failure does not stop the conversation. */
   retry(): void {
     if (!this.pending) return;
-    const { conversationId, unknown, schedules } = this.pending;
+    const { conversationId, unknown, unconfirmed, schedules } = this.pending;
     try {
-      fs.writeFileSync(`${this.file}.tmp`, JSON.stringify({ conversationId, generation: this.generation, unknown, schedules }), { mode: 0o600 });
+      fs.writeFileSync(`${this.file}.tmp`, JSON.stringify({ conversationId, generation: this.generation, unknown, unconfirmed, schedules }), { mode: 0o600 });
       fs.renameSync(`${this.file}.tmp`, this.file);
       this.pending = null;
     } catch (err) {
@@ -81,6 +98,25 @@ export class ScheduleFile {
         this.report(removal);
       }
     }
+  }
+
+  /**
+   * Whether a conversation of this machine has, or may have, something a resume of it brings back. Looked for in the files
+   * of the other conversations (`<root>/<conversation>/schedules.json`); not to be found is not to be known.
+   */
+  private mayHaveSchedules(conversationId: string, now: number): boolean {
+    const root = path.dirname(path.dirname(this.file));
+    const found = fs.readdirSync(root).flatMap((entry) => {
+      try {
+        const saved = fileSchema.parse(JSON.parse(fs.readFileSync(path.join(root, entry, path.basename(this.file)), 'utf8')));
+        return saved.conversationId === conversationId ? [saved] : [];
+      } catch {
+        return []; // no list there, or one that cannot be read: it does not say there is none
+      }
+    });
+    return found.length === 0 || found.some((saved) => (
+      saved.unknown || saved.schedules.some((schedule) => schedule.survivesRestart && now < schedule.expiresAt)
+    ));
   }
 
   private report(err: unknown): void {

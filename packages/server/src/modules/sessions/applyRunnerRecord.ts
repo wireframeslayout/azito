@@ -52,7 +52,7 @@ function noteMaybeLeft(turns: SqliteTurnRepository, sessionId: number, data: Rec
   return latest !== null;
 }
 
-const SCHEDULE_RECORDS = ['schedules_lost', 'schedules_unreadable', 'schedules_unsaved'] as const;
+const SCHEDULE_RECORDS = ['schedules_lost', 'schedules_unreadable', 'schedules_unsaved', 'schedules_copied'] as const;
 
 function noteSchedules(turns: SqliteTurnRepository, sessionId: number, kind: (typeof SCHEDULE_RECORDS)[number], data: Record<string, unknown>): boolean {
   const latest = turns.latest(sessionId);

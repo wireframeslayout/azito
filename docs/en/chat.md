@@ -116,6 +116,8 @@ A chat in which Claude has scheduled work for a time or an interval (a periodic 
 - Nothing scheduled runs while the process is ended. **Open in CLI** and archiving lose some schedules.
 - After a chat with schedules was opened in the CLI and taken back, they may have changed, so it is kept for 24 hours from the next start (the list is exact again once Claude lists it). In a chat that had none, what was scheduled in the CLI is not counted.
 - After a subagent made or deleted a schedule, the list is taken to be incomplete until Claude lists it.
+- A forked conversation is given what the original had scheduled, and it runs in both (the fork's first turn says so). If you do not need it, ask for it to be cancelled in one of them.
+- When a change of permission is refused and there is not enough memory to start again, the chat goes on with the earlier permission and is started again once there is.
 - Schedules made before this version are not counted (they are once Claude lists them).
 - A recurring one with no known end stops counting after 30 days, a one-off with no known time after 24 hours.
 - A question or permission request refused while the hub was away is shown in the chat once it is back.

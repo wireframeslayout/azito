@@ -4,7 +4,7 @@ import { ONE_SHOT_GRACE_MS, ScheduleTracker, UNDATED_ONE_SHOT_MS, UNDATED_RECURR
 const NOW = 1_800_000_000_000;
 const HOUR = 3_600_000;
 
-const tracker = () => new ScheduleTracker({ conversationId: 'c1', schedules: [], unknown: false });
+const tracker = () => new ScheduleTracker({ conversationId: 'c1', schedules: [], unknown: false, unconfirmed: [] });
 let calls = 0;
 
 function run(of: ScheduleTracker, name: string, result: unknown, input: Record<string, unknown> = {}, isError = false): void {
@@ -75,7 +75,7 @@ describe('the list of what claude has scheduled', () => {
     expect(ids(list)).toEqual(['b']);
   });
 
-  it('drops the one-shots that are due when claude says a job runs, and keeps the wakeup and the later ones', () => {
+  it('drops the one-shot that is due when claude says a job runs, and keeps the wakeup and the later ones', () => {
     const list = tracker();
     once(list, 'due', NOW + HOUR);
     once(list, 'later', NOW + 2 * HOUR);
@@ -83,6 +83,27 @@ describe('the list of what claude has scheduled', () => {
     run(list, 'ScheduleWakeup', { scheduledFor: NOW + HOUR }, { reason: 'x' });
     announce(list, 'schedule_wakeup', NOW + HOUR - 60_000);
     expect(ids(list)).toEqual(['later', 'a', WAKEUP_ID]);
+  });
+
+  it('drops one one-shot for each line, the earliest first', () => {
+    const list = tracker();
+    once(list, 'second', NOW + HOUR + 60_000);
+    once(list, 'first', NOW + HOUR);
+    announce(list, 'schedule_wakeup', NOW + HOUR);
+    expect(ids(list)).toEqual(['second']);
+    announce(list, 'schedule_wakeup', NOW + HOUR + 60_000);
+    expect(ids(list)).toEqual([]);
+  });
+
+  it.each([['its time still said', false], ['its time forgotten by a tick', true]])('keeps a one-shot that is not due yet while a recurring one is (%s)', (_name, ticked) => {
+    const list = tracker();
+    recurring(list, 'r', NOW + HOUR);
+    once(list, 'soon', NOW + HOUR + 60_000);
+    if (ticked) list.expire(NOW + HOUR + 500);
+    announce(list, 'schedule_wakeup', NOW + HOUR + 1000);
+    expect(ids(list)).toEqual(['r', 'soon']);
+    announce(list, 'schedule_wakeup', NOW + HOUR + 60_000);
+    expect(ids(list)).toEqual(['r']);
   });
 
   it('guesses nothing from a turn that begins once claude has said what runs', () => {
@@ -146,7 +167,7 @@ describe('the list of what claude has scheduled', () => {
   });
 
   it('knows the list again once claude lists it', () => {
-    const list = new ScheduleTracker({ conversationId: 'c1', schedules: [], unknown: true });
+    const list = new ScheduleTracker({ conversationId: 'c1', schedules: [], unknown: true, unconfirmed: [] });
     run(list, 'CronList', { jobs: [] });
     expect(list.state).toMatchObject({ unknown: false, schedules: [] });
   });

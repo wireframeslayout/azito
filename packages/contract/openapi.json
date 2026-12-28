@@ -28826,6 +28826,18 @@
                                   "properties": {
                                     "kind": {
                                       "type": "string",
+                                      "const": "schedules_copied"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
                                       "const": "schedules_unsaved"
                                     }
                                   },
@@ -65861,6 +65873,18 @@
                                 "properties": {
                                   "kind": {
                                     "type": "string",
+                                    "const": "schedules_copied"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
                                     "const": "schedules_unsaved"
                                   }
                                 },
@@ -66840,6 +66864,18 @@
                                       "kind": {
                                         "type": "string",
                                         "const": "schedules_unreadable"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "schedules_copied"
                                       }
                                     },
                                     "required": [

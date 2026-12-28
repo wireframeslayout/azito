@@ -18,7 +18,7 @@
 // set_permission_mode is answered as the real one does (any turn state). `bypassPermissions` is refused unless it was
 // started with it, and while $FAKE_CLAUDE_STORE/mode-error is there every change is.
 // As the real one: a resume brings the CronCreate jobs of that conversation ID back (not after /clear, under the new ID),
-// never a wakeup. A fired schedule is a turn of its own: `command_lifecycle` `started` with `wakeup_source` under an ID
+// never a wakeup. A fork (`--resume … --fork-session`) is given the source's jobs under the same IDs. A fired schedule is a turn of its own: `command_lifecycle` `started` with `wakeup_source` under an ID
 // of its own, then `init`. While $FAKE_CLAUDE_STORE/no-wakeup-source is there the first line is left out (an older one).
 //   orphan       exit while a child of its own still holds its output pipes
 //   title-return:<text> / title-long / title-newline / title-error / title-silent / title-wait:<file>
@@ -78,6 +78,7 @@ let inputEnded = false;
 const schedules = new Map();
 const cronFile = (id) => path.join(store, `${id}.cron.json`);
 const saved = (id) => (fs.existsSync(cronFile(id)) ? JSON.parse(fs.readFileSync(cronFile(id), 'utf8')) : []);
+if (forking && saved(resume).length > 0) fs.writeFileSync(cronFile(sessionId), JSON.stringify(saved(resume)));
 if (resume) for (const job of saved(sessionId)) schedules.set(job.id, job);
 
 function tool(name, input, result) {

@@ -20,8 +20,8 @@ const schedule = (id: string, over: Partial<RunnerSchedule> = {}): RunnerSchedul
 });
 const failures: string[] = [];
 const scheduleFile = (generation = 1) => new ScheduleFile(file, generation, (reason) => failures.push(reason));
-const save = (schedules: RunnerSchedule[], unknown = false) => scheduleFile().save({ conversationId: 'c1', schedules, unknown });
-const resume = (conversationId = 'c1', generation = 1) => scheduleFile(generation).open({ conversationId, resumed: true }, NOW);
+const save = (schedules: RunnerSchedule[], unknown = false) => scheduleFile().save({ conversationId: 'c1', schedules, unknown, unconfirmed: [] });
+const resume = (conversationId = 'c1', generation = 1) => scheduleFile(generation).open({ conversationId, resumed: true, forkedFrom: null }, NOW);
 
 describe('the schedules an earlier runner wrote down', () => {
   it('are none when there is no file', () => {
@@ -41,7 +41,7 @@ describe('the schedules an earlier runner wrote down', () => {
     expect(opened.lost).toEqual(['job passed', 'job old', 'job wakeup']);
   });
 
-  it.each([['a new conversation', { conversationId: 'c1', resumed: false }], ['another conversation', { conversationId: 'c2', resumed: true }]])('are not taken for %s', (_name, start) => {
+  it.each([['a new conversation', { conversationId: 'c1', resumed: false, forkedFrom: null }], ['another conversation', { conversationId: 'c2', resumed: true, forkedFrom: null }]])('are not taken for %s', (_name, start) => {
     save([schedule('a')]);
     expect(scheduleFile().open(start, NOW).tracker.state.schedules).toEqual([]);
   });
@@ -57,7 +57,7 @@ describe('the schedules an earlier runner wrote down', () => {
 
   it('are not known after a turn of ownership in between, unless there were none', () => {
     save([schedule('a')]);
-    expect(resume('c1', 3).tracker.state).toMatchObject({ unknown: true, schedules: [{ id: 'a' }] });
+    expect(resume('c1', 3).tracker.state).toMatchObject({ unknown: true, unconfirmed: ['a'], schedules: [{ id: 'a' }] });
     save([]);
     expect(resume('c1', 3).tracker.state.unknown).toBe(false);
   });
@@ -66,12 +66,41 @@ describe('the schedules an earlier runner wrote down', () => {
     save([schedule('old')]);
     fs.mkdirSync(`${file}.tmp`);
     const writing = scheduleFile();
-    writing.save({ conversationId: 'c1', schedules: [schedule('new')], unknown: false });
+    writing.save({ conversationId: 'c1', schedules: [schedule('new')], unknown: false, unconfirmed: [] });
     writing.retry();
     expect(failures).toHaveLength(1);
     expect(fs.existsSync(file)).toBe(false);
     fs.rmdirSync(`${file}.tmp`);
     writing.retry();
     expect(resume().tracker.state.schedules.map((each) => each.id)).toEqual(['new']);
+  });
+});
+
+describe('the schedules a fork is given', () => {
+  const root = () => path.join(dir, 'root');
+  const fileOf = (session: string) => path.join(root(), session, 'schedules.json');
+  const of = (session: string) => new ScheduleFile(fileOf(session), 1, () => {});
+  const forkOf = (from: string) => of('fork').open({ conversationId: 'new', resumed: false, forkedFrom: from }, NOW);
+  const source = (schedules: RunnerSchedule[], unknown = false) => of('source').save({ conversationId: 'c1', schedules, unknown, unconfirmed: [] });
+
+  beforeEach(() => {
+    for (const session of ['source', 'fork']) fs.mkdirSync(path.join(root(), session), { recursive: true });
+  });
+
+  it.each([
+    ['has one', [schedule('a')], false, true],
+    ['has a list that is not known', [], true, true],
+    ['has none', [], false, false],
+    ['has only what a resume does not bring back', [schedule('w', { survivesRestart: false })], false, false],
+  ])('when the source %s', (_name, schedules, unknown, copied) => {
+    source(schedules, unknown);
+    const opened = forkOf('c1');
+    expect(opened.copied).toBe(copied);
+    expect(opened.tracker.state).toMatchObject({ unknown: copied, schedules: [] });
+  });
+
+  it('may be there when the source has no list to be found', () => {
+    source([]);
+    expect(forkOf('c0').copied).toBe(true);
   });
 });

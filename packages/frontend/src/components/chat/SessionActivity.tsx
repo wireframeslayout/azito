@@ -128,6 +128,8 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
             return <Notice key={index} tone="warning">{t('notices.schedulesLost', { tasks: notice.descriptions.join(', ') })}</Notice>;
           case 'schedules_unreadable':
             return <Notice key={index} tone="warning">{t('notices.schedulesUnreadable')}</Notice>;
+          case 'schedules_copied':
+            return <Notice key={index} tone="warning">{t('notices.schedulesCopied')}</Notice>;
           case 'schedules_unsaved':
             return <Notice key={index} tone="warning">{t('notices.schedulesUnsaved')}</Notice>;
           case 'schedules_stopped':

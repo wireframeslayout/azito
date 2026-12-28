@@ -31,6 +31,7 @@ it.each([
   [{ kind: 'schedules_unreadable' }, 'notices.schedulesUnreadable'],
   [{ kind: 'request_refused', reason: 'no_hub' }, 'notices.requestRefused'],
   [{ kind: 'schedules_unsaved' }, 'notices.schedulesUnsaved'],
+  [{ kind: 'schedules_copied' }, 'notices.schedulesCopied'],
   [{ kind: 'schedules_stopped' }, 'notices.schedulesStopped'],
 ])('says what became of schedules and requests (%o)', (notice, key) => {
   show(detail(notice));

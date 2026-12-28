@@ -106,7 +106,8 @@
     "permissionPending": "Still running with the earlier permission ({{mode}}).",
     "schedulesUnsaved": "The list of scheduled tasks could not be saved. After a new start some may not be counted.",
     "schedulesStopped": "Scheduled tasks are stopped: the chat could not be started again, and nothing scheduled runs until it is.",
-    "permissionNextStart": "Still running with the earlier permission ({{mode}}). The new one takes effect from the next start."
+    "permissionNextStart": "Still running with the earlier permission ({{mode}}). The new one takes effect from the next start.",
+    "schedulesCopied": "What was scheduled in the original conversation is carried over too, and runs in both. If you do not need it, ask for it to be cancelled in one of them."
   },
   "problem": {
     "conversation_conflict": "Stopped: this conversation collided with another one. Start a new chat.",

@@ -12,7 +12,7 @@ import { Conversation, type CommandSteps } from './Conversation';
 import { holdConversationLock } from './conversationLock';
 import { HubConnections } from './HubConnection';
 import { OutputLog } from './OutputLog';
-import { ScheduleFile } from './scheduleFile';
+import { ScheduleFile, type ConversationStart } from './scheduleFile';
 
 export interface RunnerSteps extends CommandSteps {
   beforeReceipt?(): void;
@@ -44,12 +44,15 @@ function listen(server: net.Server, endpoint: string): Promise<void> {
 }
 
 /** Which conversation this start is of, as the hub asked `claude` for it. */
-function conversationOf(args: string[]): { conversationId: string; resumed: boolean } {
-  // `--session-id` first: a fork names both, and it is a new conversation that only reads the one it resumes.
-  for (const [flag, resumed] of [['--session-id', false], ['--resume', true]] as const) {
+function conversationOf(args: string[]): ConversationStart {
+  const valueOf = (flag: string): string | null => {
     const at = args.indexOf(flag);
-    if (at >= 0 && args[at + 1] !== undefined) return { conversationId: args[at + 1], resumed };
-  }
+    return at >= 0 ? args[at + 1] ?? null : null;
+  };
+  // A fork names both: it is a new conversation (`--session-id`) that only reads the one it resumes.
+  const [created, resumed] = [valueOf('--session-id'), valueOf('--resume')];
+  if (created !== null) return { conversationId: created, resumed: false, forkedFrom: args.includes('--fork-session') ? resumed : null };
+  if (resumed !== null) return { conversationId: resumed, resumed: true, forkedFrom: null };
   throw new Error('The spec names no conversation');
 }
 
@@ -91,12 +94,13 @@ export async function runSession(specFile: string, steps: RunnerSteps = {}): Pro
     process.stderr.write(`The list of schedules could not be written (${schedulePath}): ${reason}\n`);
     conversation.note({ type: 'schedules_unsaved' });
   });
-  const { tracker, lost, unreadable } = scheduleFile.open(conversationOf(spec.args), Date.now());
+  const { tracker, lost, unreadable, copied } = scheduleFile.open(conversationOf(spec.args), Date.now());
   const conversation: Conversation = new Conversation(
     new CommandLedger(path.join(dir, RUNNER_FILES.ledger)), output, tracker, (state) => scheduleFile.save(state), steps,
   );
   scheduleFile.save(tracker.state);
   if (lost.length > 0) conversation.note({ type: 'schedules_lost', descriptions: lost });
+  if (copied) conversation.note({ type: 'schedules_copied' });
   if (unreadable !== null) {
     process.stderr.write(`The list of schedules could not be read (${schedulePath}): ${unreadable}\n`);
     conversation.note({ type: 'schedules_unreadable' });

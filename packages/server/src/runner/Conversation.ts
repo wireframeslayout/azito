@@ -33,6 +33,8 @@ export class Conversation {
   /** The messages the turn being worked on has taken. None during a turn of its own. */
   private readonly started = new Set<string>();
   private selfTurn: string | null = null;
+  /** The ID `claude` announced the turn of a schedule under: its end ends that turn, also without a `result`. */
+  private scheduledTurn: string | null = null;
   private background: RunnerWork['background'] = [];
   private readonly openRequests = new Map<string, Record<string, unknown>>();
   /** Changes of the permission mode `claude` has not answered yet: request ID to what is told why not (null: done). */
@@ -87,8 +89,9 @@ export class Conversation {
    * `unknownMs` after the last thing that happened. `now`: by `performance.now()`.
    */
   hasWork(now: number, unknownMs: number): boolean {
-    const { schedules, unknown } = this.schedules.state;
-    return this.background.length > 0 || schedules.length > 0 || (unknown && now - this.lastActivity < unknownMs);
+    const { schedules, unknown, unconfirmed } = this.schedules.state;
+    return this.background.length > 0 || schedules.some((schedule) => !unconfirmed.includes(schedule.id))
+      || (unknown && now - this.lastActivity < unknownMs);
   }
 
   /** Time has passed. `now`: epoch ms. */
@@ -250,12 +253,14 @@ export class Conversation {
     for (const id of event.commandIds) {
       if (event.started && !scheduled) this.started.add(id);
       if (!event.end) continue;
+      if (id === this.scheduledTurn) this.selfTurn = this.scheduledTurn = null;
       this.openCommands.delete(id);
       if (data.type === 'command_lifecycle') this.started.delete(id);
     }
     // A turn that begins with no message of ours is one the agent started by itself.
     if ((scheduled || (data.type === 'system' && data.subtype === 'init')) && this.started.size === 0) {
       this.selfTurn ??= `self-${randomUUID()}`;
+      if (scheduled) this.scheduledTurn = event.commandIds[0] ?? null;
       this.changeSchedules(() => this.schedules.selfTurnStarted(Date.now()));
     }
     if (data.type === 'result') this.selfTurn = null;

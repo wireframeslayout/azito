@@ -93,6 +93,8 @@ export type TurnNotice =
   | { kind: 'schedules_lost'; descriptions: string[] }
   /** The list of schedules could not be read; there may be some. */
   | { kind: 'schedules_unreadable' }
+  /** A fork was given what its source had scheduled: it runs in both. */
+  | { kind: 'schedules_copied' }
   /** The list could not be written down: a later process may not know what is scheduled. */
   | { kind: 'schedules_unsaved' }
   /** The process was ended for a new start that failed: nothing scheduled runs until one succeeds. */

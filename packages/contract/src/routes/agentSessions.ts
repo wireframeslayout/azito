@@ -99,6 +99,8 @@ const turnSchema = z.object({
     /** Schedules that ended with the process that held them. */
     z.object({ kind: z.literal('schedules_lost'), descriptions: z.array(z.string()) }),
     z.object({ kind: z.literal('schedules_unreadable') }),
+    /** A fork was given what its source had scheduled. */
+    z.object({ kind: z.literal('schedules_copied') }),
     z.object({ kind: z.literal('schedules_unsaved') }),
     /** The process was ended for a new start that failed. */
     z.object({ kind: z.literal('schedules_stopped') }),

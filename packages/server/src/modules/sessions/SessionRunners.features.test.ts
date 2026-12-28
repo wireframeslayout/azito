@@ -50,6 +50,24 @@ describe('SessionRunners work', () => {
 
 describe('a permission mode', () => {
   const session = { id: 1, permissionMode: 'default' } as never;
+
+  it('is sent again, also when it equals what runs, while a change has no answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const sent: string[] = [];
+      const attached = attachWith({ features: ['permission_mode'], launchSignature: JSON.stringify([null, null, 'bypassPermissions', '/w', null]), work: { selfTurn: null, background: [] } });
+      const runner = await attached;
+      Object.assign(runner.link, { setPermissionMode: (_id: string, mode: string) => { sent.push(mode); return new Promise(() => {}); } });
+      for (const mode of ['default', 'bypassPermissions']) {
+        const synced = runner.runners.syncPermissionMode({ id: 1, permissionMode: mode } as never);
+        await vi.advanceTimersByTimeAsync(10_000);
+        await synced;
+      }
+      expect(sent).toEqual(['default', 'bypassPermissions']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   const running = async (features: string[]) => {
     const welcome = { features, launchSignature: JSON.stringify([null, null, 'bypassPermissions', '/w', null]), work: { selfTurn: null, background: [] } };
     return attachWith(welcome);
