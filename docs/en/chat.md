@@ -19,7 +19,7 @@ Chat also works on agent servers (Linux, macOS and Windows; macOS agents have no
 - An up-to-date AZITO agent and harness (the screen says so when they are too old)
 - On Linux, when the agent runs in the user's systemd, lingering enabled (`loginctl enable-linger`)
 
-While the server cannot be reached, its chats show **Unreachable**. Work goes on there and appears once the connection is back (after 10 minutes without it, a chat stops once its current message is done). Windows agent servers work too (only while the user is signed in there). For a chat on an agent server to use the wiki tools (MCP), that server has to reach the hub (the hub's `AZITO_PUBLIC_URL`). When it cannot, the chat starts without the wiki and says why.
+While the server cannot be reached, its chats show **Unreachable**. Work goes on there and appears once the connection is back (after 10 minutes without it, new questions and permission requests are refused, and a chat with no background or scheduled work stops once its current message is done). Windows agent servers work too (only while the user is signed in there). For a chat on an agent server to use the wiki tools (MCP), that server has to reach the hub (the hub's `AZITO_PUBLIC_URL`). When it cannot, the chat starts without the wiki and says why.
 
 ## Start
 
@@ -96,6 +96,24 @@ Work that goes on after the answer, such as a development server, is listed unde
 - Stop what you no longer need with **Stop**. It is not ended automatically.
 - A chat with background work cannot be archived.
 
+## Scheduled tasks, and when a chat keeps running
+
+A chat in which Claude has scheduled work for a time or an interval (a periodic check, say) does not end for being idle. Whether its screen is open makes no difference.
+
+| State | Hub connected | Hub away |
+|---|---|---|
+| Responding, or waiting for an answer | Keeps running | Runs until the current message is done (after 10 minutes, questions and permission requests are refused) |
+| Background work | Keeps running | Ends 24 hours after the hub went away |
+| Something scheduled | Keeps running | Ends 24 hours after the hub went away |
+| None of these | Ends after 5 minutes (the next message resumes it) | Ends after 10 minutes |
+
+- Settings such as the model can be changed while something is scheduled. The next message starts the process again, and the schedule stays.
+- While there is a schedule a new start would lose (a one-off time Claude set to go on later, or one made before `/clear`), the process is not started again. The message goes with the current settings, and the chat says **The settings take effect after the scheduled task has run.**
+- A chat with something scheduled is not ended to make room under the limit of chats running at once.
+- Nothing scheduled runs while the process is ended. **Open in CLI** and archiving lose some schedules.
+- A question or permission request refused while the hub was away is shown in the chat once it is back.
+- When the list of scheduled tasks cannot be read, the chat is not taken to have none: it is kept for 24 hours from its last activity.
+
 ## Cut off messages, and new conversations
 
 - When you see **The previous message was cut off.**, choose **Continue** or **End**. No new message is sent until you do.
@@ -116,7 +134,7 @@ A chat on an agent server opens in a window on that server. The wiki tools work 
 ## Restarting or updating the hub
 
 - A chat's process runs apart from the hub, so work goes on through a restart or an update. Reload the page to read on.
-- If the hub is away for more than 10 minutes, a chat finishes its current message and ends. Waiting questions expire and background work ends.
+- If the hub is away for more than 10 minutes, waiting questions expire. Background and scheduled work goes on for up to 24 hours after it went away ([when a chat keeps running](#scheduled-tasks-and-when-a-chat-keeps-running)).
 - After an update, no message can be sent while **Update not confirmed** is shown. See [Updating to v0.14.0](upgrade-0.14.md).
 
 ## When something is refused
