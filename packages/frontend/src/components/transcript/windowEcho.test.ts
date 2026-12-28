@@ -155,3 +155,21 @@ describe('the echo of a message sent over text in the input', () => {
     expect(reconcileEchoes(echoes, [entry('user', 'half a draft hello')], 0, 1_000)).toBe(echoes);
   });
 });
+
+describe('echoes matched by their end and by the whole message', () => {
+  const over = (localId: string, text: string): AcceptedEcho => ({ ...echo(localId, text), addedToInput: true });
+
+  it('gives a later message to its own ordinary echo, not to the earlier one that ends the same', () => {
+    const echoes = [over('e1', 'hello'), echo('e2', 'say hello')];
+    const once = reconcileEchoes(echoes, [entry('user', 'say hello')], 0, 1_000);
+    expect(once.map((e) => e.localId)).toEqual(['e1']);
+    // The record the other one took is still not this one's on the next call.
+    expect(reconcileEchoes(once, [entry('user', 'say hello')], 0, 1_000)).toBe(once);
+    expect(reconcileEchoes(once, [entry('user', 'say hello'), entry('user', 'draft hello')], 0, 1_000)).toEqual([]);
+  });
+
+  it('takes both when each has its record', () => {
+    const echoes = [over('e1', 'hello'), echo('e2', 'say hello')];
+    expect(reconcileEchoes(echoes, [entry('user', 'draft hello'), entry('user', 'say hello')], 0, 1_000)).toEqual([]);
+  });
+});

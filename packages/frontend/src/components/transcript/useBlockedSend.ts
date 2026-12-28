@@ -6,8 +6,9 @@ import type { VisibleInput } from './transcriptTypes';
 export interface BlockedSend {
   value: string;
   option?: ChosenOption;
-  /** What the input held then. The offer to send anyway stands only while it still does. */
+  /** What the input held then, and the draft's `revision`. The offer to send anyway stands only while both are the same. */
   draft: string;
+  revision: number;
   target: string | undefined;
   draftKey: string;
   input: VisibleInput;
@@ -17,6 +18,7 @@ export interface BlockedSend {
 
 interface Current {
   draft: string;
+  revision: number;
   target: string | undefined;
   draftKey: string;
   readOnly: boolean;
@@ -25,7 +27,7 @@ interface Current {
 }
 
 /** The last refused send of one chat input, and whether it is still to be shown. */
-export function useBlockedSend({ draft, target, draftKey, readOnly, busy, inputRef }: Current) {
+export function useBlockedSend({ draft, revision, target, draftKey, readOnly, busy, inputRef }: Current) {
   const [blocked, setBlocked] = useState<BlockedSend | null>(null);
   const focusAfterSendRef = useRef(false);
 
@@ -36,10 +38,12 @@ export function useBlockedSend({ draft, target, draftKey, readOnly, busy, inputR
     inputRef.current?.focus();
   }, [busy, inputRef]);
 
-  // Compared at every drawing: an attached path or another input changes the text without telling this one.
-  const shown = !readOnly && blocked !== null && blocked.draft === draft && blocked.target === target && blocked.draftKey === draftKey
-    ? blocked
-    : null;
+  // Compared at every drawing: an attached path or another input changes the draft without telling this one.
+  const isCurrent = blocked !== null && blocked.revision === revision && blocked.draft === draft
+    && blocked.target === target && blocked.draftKey === draftKey;
+  // Dropped for good while drawing: coming back to how it was does not bring the offer back.
+  if (blocked !== null && !isCurrent) setBlocked(null);
+  const shown = isCurrent && !readOnly ? blocked : null;
 
   return { shown, setBlocked, focusAfterSend: () => { focusAfterSendRef.current = true; } };
 }

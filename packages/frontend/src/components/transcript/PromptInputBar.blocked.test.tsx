@@ -190,6 +190,59 @@ describe('PromptInputBar over text in the agent input', () => {
     expect(onAccepted.mock.calls).toEqual([['hello', 3, true], ['next', 3, false]]);
   });
 
+  it.each([
+    ['was lost on the way', () => apiWithStatus.mockRejectedValueOnce(new Error('offline')), 'promptBar.outcomeUnknown'],
+    ['got through', () => apiWithStatus.mockResolvedValueOnce(OK), null],
+  ])('drops the offer of one place once the same message, sent from another, %s', async (_name, answer, reason) => {
+    render(<>{element()}{element()}</>);
+    const [first, second] = screen.getAllByRole('combobox') as HTMLTextAreaElement[];
+    apiWithStatus.mockResolvedValueOnce(refused(SEEN));
+    fireEvent.change(first, { target: { value: 'hello' } });
+    await act(async () => { fireEvent.keyDown(first, { key: 'Enter', ctrlKey: true }); });
+    expect(anyway()).not.toBeNull();
+
+    answer();
+    await act(async () => { fireEvent.keyDown(second, { key: 'Enter', ctrlKey: true }); });
+    expect(anyway()).toBeNull();
+    if (reason !== null) {
+      for (const alert of screen.getAllByRole('alert')) expect(alert.textContent).toBe(reason);
+      expect(screen.getAllByRole('alert')).toHaveLength(2);
+      return;
+    }
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.change(first, { target: { value: 'hello' } });
+    expect(anyway()).toBeNull();
+  });
+
+  it.each([
+    ['the message', (view: ReturnType<typeof renderBar>) => fireEvent.change(view.textarea, { target: { value: 'hello!' } }),
+      (view: ReturnType<typeof renderBar>) => fireEvent.change(view.textarea, { target: { value: 'hello' } })],
+    ['the pane', (view: ReturnType<typeof renderBar>) => view.rerender(element({ paneId: 'other' })),
+      (view: ReturnType<typeof renderBar>) => view.rerender(element())],
+    ['the conversation', (view: ReturnType<typeof renderBar>) => view.rerender(element({ draftKey: 'other' })),
+      (view: ReturnType<typeof renderBar>) => view.rerender(element())],
+  ])('does not bring the button back when %s returns to what it was', async (_name, change, restore) => {
+    const view = renderBar();
+    await sendRefused(view.textarea);
+    act(() => { change(view); });
+    act(() => { restore(view); });
+    expect(view.textarea.value).toBe('hello');
+    expect(anyway()).toBeNull();
+  });
+
+  it('leaves the offer of the conversation shown now alone when an answer for another arrives', async () => {
+    const view = renderBar();
+    let resolve!: (value: unknown) => void;
+    apiWithStatus.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+    fireEvent.change(view.textarea, { target: { value: 'first' } });
+    send();
+    view.rerender(element({ draftKey: 'other' }));
+    await sendRefused(view.textarea, 'second');
+    await act(async () => { resolve(refused(CHANGED)); });
+    expect(anyway()).not.toBeNull();
+    expect(screen.getByTestId('blocked-input-text').textContent).toBe(SEEN.text);
+  });
+
   it('types nothing when a change that waited would alter the refused message', async () => {
     const { textarea } = renderBar();
     await sendRefused(textarea);

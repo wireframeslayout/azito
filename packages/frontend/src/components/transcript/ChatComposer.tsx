@@ -274,9 +274,14 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
       blocked.setBlocked(null);
       return;
     }
-    if (resend) blocked.focusAfterSend();
-    else blocked.setBlocked(null);
     const written = getDraft(draftKey).text;
+    // The notice stays, with its button busy, over the send it started itself.
+    if (resend) {
+      blocked.focusAfterSend();
+      blocked.setBlocked({ ...resend, revision: getDraft(draftKey).revision });
+    } else {
+      blocked.setBlocked(null);
+    }
     setSendingKey(draftKey);
     let refusal: SendRefusal | null;
     try {
@@ -286,10 +291,14 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
     }
     setSendingKey(null);
     started.settle(refusal === null ? null : refusal.message);
-    // Not offered when the text changed during the send: only the reason is shown.
-    blocked.setBlocked(refusal?.input && getDraft(draftKey).text === written
-      ? { value: started.text, option, draft: written, target: sendTarget, draftKey, input: refusal.input, changed: resend !== undefined }
-      : null);
+    // An answer that arrives under another conversation leaves that one's notice alone.
+    if (keyRef.current === draftKey) {
+      const after = getDraft(draftKey);
+      // Not offered when the text changed during the send: only the reason is shown.
+      blocked.setBlocked(refusal?.input && after.text === written
+        ? { value: started.text, option, draft: written, revision: after.revision, target: sendTarget, draftKey, input: refusal.input, changed: resend !== undefined }
+        : null);
+    }
     if (refusal !== null) return;
     setHistoryIndex(-1);
     pushHistory(started.text);
@@ -299,7 +308,7 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
   const handleSend = () => sendText();
 
   const busy = sending || draft.sending;
-  const blocked = useBlockedSend({ draft: text, target: sendTarget, draftKey, readOnly: !!readOnlyReason, busy, inputRef });
+  const blocked = useBlockedSend({ draft: text, revision: draft.revision, target: sendTarget, draftKey, readOnly: !!readOnlyReason, busy, inputRef });
   const shownBlocked = blocked.shown;
   // The notice says why, so the line is not shown with it.
   const errorText = shownBlocked ? null : draft.sendError ?? refusal;
