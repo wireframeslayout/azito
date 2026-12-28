@@ -13,7 +13,7 @@ describe('withNoDaemonOnWindows', () => {
     const [[find], [help]] = run.mock.calls;
     expect(find.file).toBe('powershell.exe');
     expect(Buffer.from(find.args[find.args.length - 1], 'base64').toString('utf16le')).toContain("Get-Command -Name 'codex' -CommandType Application");
-    expect([help.file, ...help.args]).toEqual(['cmd.exe', '/d', '/c', CODEX, '--help']);
+    expect([help.file, ...help.args]).toEqual(['cmd.exe', '/d', '/c', CODEX, '--no-daemon', '--help']);
   });
 
   it('puts the flag after resume', async () => {
@@ -34,10 +34,9 @@ describe('withNoDaemonOnWindows', () => {
 
   const result = (exitCode: number, stdout: string) => async () => ({ exitCode, signal: null, stdout, stderr: '' });
   it.each<[string, RunOnHost]>([
-    ['whose help does not list the flag', (spec) => windowsCodexHost(spec, '  --model\r\n')],
+    ['that does not take the flag, or has it already from a wrapper', (spec) => windowsCodexHost(spec, 2)],
     ['that is not found', result(1, '')],
     ['that cmd.exe would read again', result(0, 'C:\\Program Files (x86)\\codex.cmd\r\n')],
-    ['whose help fails', async (spec) => (spec.file === 'powershell.exe' ? windowsCodexHost(spec) : result(2, '--no-daemon')())],
     ['on a host that cannot run it', async () => { throw new CommandSpawnError('ENOENT', 'no powershell.exe'); }],
   ])('leaves the arguments as they were for a codex %s', async (_name, run) => {
     expect(await withNoDaemonOnWindows(['codex', '--x'], run)).toEqual(['codex', '--x']);

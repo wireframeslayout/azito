@@ -96,9 +96,9 @@ A Claude worker is started with `claude --dangerously-skip-permissions`. The fir
 
 ### Starting Codex without its shared background server
 
-From Codex 0.164.0, `codex` starts one background server per `CODEX_HOME`, and every window's conversation runs in it with the environment of the window that started it. AZITO adds `--no-daemon` to the Codex it starts or resumes (adding and respawning windows; executing, following up and restoring tasks) when that codex's `--help` lists the flag. For an older codex, or when it cannot be told, the arguments stay as they were. The background server is not stopped and no configuration file is changed.
+From Codex 0.164.0, `codex` starts one background server per `CODEX_HOME`, and every window's conversation runs in it with the environment of the window that started it. AZITO adds `--no-daemon` to the Codex it starts or resumes (adding and respawning windows; executing, following up and restoring tasks) only when `codex --no-daemon --help` succeeds (it takes the flag), so an alias or wrapper that adds it already gets no second one. For an older codex, or when it cannot be told, the arguments stay as they were. The background server is not stopped and no configuration file is changed.
 
-- Linux / macOS: the `$(codex --help …)` in the line typed into the pane asks that shell right before the launch, so the shell has to understand POSIX `$(…)` (sh, bash, zsh, fish 3.4 or later). `codex --help` has no time limit.
+- Linux / macOS: the `$(codex --no-daemon --help …)` in the line typed into the pane asks that shell right before the launch, so the shell has to understand POSIX `$(…)` (sh, bash, zsh, fish 3.4 or later). This check has no time limit.
 - Windows: the hub or agent asks the `codex` on its `PATH` and, when it supports the flag, starts it by its full path. A path containing `% ^ & | < > " ! ( )` is not asked and the launch is unchanged.
 - Only a launch whose first word is `codex` gets it: not a line with an assignment before it (`CODEX_HOME=x codex`), nor a `codex` you type yourself.
 

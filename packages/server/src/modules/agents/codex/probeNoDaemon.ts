@@ -1,7 +1,7 @@
 import { buildCommandSpec, type CommandResult, type CommandSpec } from '../../../shared/exec/commandSpec';
 import { powershellDialect, powershellEncodedArgs } from '../../../shared/os/shellDialect';
 import { isSafeForCmd } from '../WorkerLaunch';
-import { CODEX_NO_DAEMON_FLAG, hasNoDaemonFlag, noDaemonWordIndex } from './noDaemon';
+import { CODEX_NO_DAEMON_FLAG, noDaemonWordIndex } from './noDaemon';
 
 /** Runs a program on the host that will start the worker. */
 export type RunOnHost = (spec: CommandSpec) => Promise<CommandResult>;
@@ -35,9 +35,9 @@ export async function withNoDaemonOnWindows(argv: string[], run: RunOnHost): Pro
     const file = /[\\/]/.test(program) ? program : await findOnPath(program, run);
     if (file === null) return unchanged(`${program} was not found on the host's PATH`);
     if (!isSafeForCmd(file)) return unchanged(`cmd.exe would read ${JSON.stringify(file)} again`);
-    const help = await run(buildCommandSpec('cmd.exe', ['/d', '/c', file, '--help'], { timeoutMs: PROBE_TIMEOUT_MS }));
-    if (help.exitCode !== 0) return unchanged(`${file} --help ended with exit code ${help.exitCode}`);
-    if (!hasNoDaemonFlag(help.stdout)) return argv;
+    // The same question as the POSIX line: a codex that does not know the flag, or has it already from a wrapper, exits with 2.
+    const probe = await run(buildCommandSpec('cmd.exe', ['/d', '/c', file, CODEX_NO_DAEMON_FLAG, '--help'], { timeoutMs: PROBE_TIMEOUT_MS }));
+    if (probe.exitCode !== 0) return unchanged(`${file} ${CODEX_NO_DAEMON_FLAG} --help ended with exit code ${probe.exitCode}`);
     const at = noDaemonWordIndex(argv);
     return [file, ...argv.slice(1, at), CODEX_NO_DAEMON_FLAG, ...argv.slice(at)];
   } catch (err) {

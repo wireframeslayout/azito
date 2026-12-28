@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -23,7 +23,7 @@ describe('noDaemonLineSlot', () => {
 
 describe('the launch line of codex', () => {
   it('asks the shell after the program for a new conversation, and after resume for a resumed one', () => {
-    expect(renderLaunchLine(buildWorkerLaunch('codex', null, null)!, posixDialect)).toMatch(/^codex \$\(codex --help /);
+    expect(renderLaunchLine(buildWorkerLaunch('codex', null, null)!, posixDialect)).toContain(`codex ${PROBE} --dangerously`);
     expect(renderLaunchLine(buildCodexRespawnLaunch('s-1', {}), posixDialect)).toContain(`codex resume ${PROBE} s-1 `);
     expect(renderLaunchLine(withFlags(buildWorkerLaunch('codex', null, null)!, ['resume', 's-1']), posixDialect)).toContain(` resume ${PROBE} s-1`);
   });
@@ -41,25 +41,49 @@ describe.skipIf(process.platform === 'win32')('the launch line in a real shell',
   let dir = '';
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  /** The arguments a fake codex gets when `launch`'s line runs, under `pipefail`. */
-  function argvOf(launch: WorkerLaunch, help: string): string[] {
+  /** A codex that, like the real one, exits with 2 for `--no-daemon` given twice. `parse` runs before anything else. */
+  function fakeCodex(parse: string): string {
     dir = mkdtempSync(path.join(tmpdir(), 'azito-nodaemon-'));
-    writeFileSync(path.join(dir, 'codex'), `#!/bin/sh\nif [ "$1" = --help ]; then ${help}; exit; fi\nfor a in "$@"; do echo "$a"; done\n`);
+    writeFileSync(path.join(dir, 'codex'), `#!/bin/sh\n${parse}\nn=0; for a in "$@"; do [ "$a" = --no-daemon ] && n=$((n+1)); done; [ $n -gt 1 ] && exit 2\nfor a in "$@"; do [ "$a" = --help ] && exit 0; done\nfor a in "$@"; do echo "$a"; done\n`);
     chmodSync(path.join(dir, 'codex'), 0o755);
-    const out = execFileSync('bash', ['-o', 'pipefail', '-c', renderLaunchLine(launch, posixDialect)], { env: { PATH: `${dir}:${process.env.PATH}` }, encoding: 'utf8' });
-    return out.trim().split('\n');
+    return `${dir}:${process.env.PATH}`;
   }
 
-  const supported = `echo '      --no-daemon'; i=0; while [ $i -lt 3000 ]; do echo "more help $i ........................"; i=$((i+1)); done`;
+  const argvOf = (line: string): string[] => line.trim().split('\n');
 
-  it('adds the flag for a codex that lists it', () => {
-    expect(argvOf(commandLineLaunch("codex --model 'a b'"), supported)).toEqual(['--no-daemon', '--model', 'a b']);
-    expect(argvOf(commandLineLaunch('codex resume s-1'), supported)).toEqual(['resume', '--no-daemon', 's-1']);
+  function run(launch: WorkerLaunch, parse = ':'): string[] {
+    const PATH = fakeCodex(parse);
+    return argvOf(execFileSync('bash', ['-o', 'pipefail', '-c', renderLaunchLine(launch, posixDialect)], { env: { PATH }, encoding: 'utf8' }));
+  }
+
+  it('adds the flag for a codex that takes it', () => {
+    expect(run(commandLineLaunch("codex --model 'a b'"))).toEqual(['--no-daemon', '--model', 'a b']);
+    expect(run(commandLineLaunch('codex resume s-1'))).toEqual(['resume', '--no-daemon', 's-1']);
   });
 
-  it.each([['does not list it', 'echo "  --model"'], ['has a failing help', 'exit 2'], ['reads its input', 'cat >/dev/null']])(
-    'starts with the arguments as before for a codex that %s', (_name, help) => {
-      expect(argvOf(commandLineLaunch('codex --x'), help)).toEqual(['--x']);
-    },
-  );
+  it.each([
+    ['does not know the flag', 'for a in "$@"; do [ "$a" = --no-daemon ] && exit 2; done'],
+    ['reads its input', 'cat >/dev/null'],
+  ])('starts with the arguments as before, or with one flag, for a codex that %s', (_name, parse) => {
+    const args = run(commandLineLaunch('codex --x'), parse);
+    expect(args).toEqual(parse.startsWith('cat') ? ['--no-daemon', '--x'] : ['--x']);
+  });
+
+  it.each([
+    ['an alias', () => "alias codex='codex --no-daemon'"],
+    ['a function', () => 'codex() { command codex --no-daemon "$@"; }'],
+    ['a wrapper script', () => {
+      mkdirSync(path.join(dir, 'wrap'));
+      writeFileSync(path.join(dir, 'wrap', 'codex'), `#!/bin/sh\nexec ${dir}/codex --no-daemon "$@"\n`, { mode: 0o755 });
+      return `PATH=${dir}/wrap:$PATH`;
+    }],
+  ])('does not give the flag twice when the user adds it with %s, in an interactive bash', (_name, define) => {
+    const PATH = fakeCodex(':');
+    writeFileSync(path.join(dir, 'rc'), `${define()}\n`);
+    writeFileSync(path.join(dir, '.hushlogin'), ''); // Ubuntu's bash.bashrc otherwise prints its sudo hint on stdout.
+    const out = execFileSync('bash', ['--noprofile', '--rcfile', path.join(dir, 'rc'), '-i'], {
+      input: `${renderLaunchLine(commandLineLaunch('codex --x'), posixDialect)}\nexit\n`, env: { PATH, HOME: dir }, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    expect(argvOf(out)).toEqual(['--no-daemon', '--x']);
+  });
 });
