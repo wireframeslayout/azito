@@ -134,6 +134,57 @@ describe('SqliteThreadRepository.rename', () => {
   });
 });
 
+describe('SqliteThreadRepository archive fields', () => {
+  it('reads archivedAt and archivedWithParent and defaults them for a new thread', () => {
+    const thread = repo.create({ title: 'Thread', projectId: 1 });
+    expect(thread).toMatchObject({ archivedAt: null, archivedWithParent: false });
+    expect(repo.find(thread.id)).toMatchObject({ archivedAt: null, archivedWithParent: false });
+  });
+
+  it('marks archived, keeps the existing archived_at, and marks unarchived', () => {
+    const thread = repo.create({ title: 'Thread', projectId: 1 });
+    repo.markArchived(thread.id, false);
+    const first = repo.find(thread.id)!;
+    expect(first.archivedAt).toEqual(expect.any(String));
+    expect(first.archivedWithParent).toBe(false);
+
+    db.prepare("UPDATE tasks SET archived_at = '2025-01-01 00:00:00' WHERE id = ?").run(thread.id);
+    repo.markArchived(thread.id, true);
+    expect(repo.find(thread.id)).toMatchObject({ archivedAt: '2025-01-01 00:00:00', archivedWithParent: true });
+
+    repo.markUnarchived(thread.id);
+    expect(repo.find(thread.id)).toMatchObject({ archivedAt: null, archivedWithParent: false });
+  });
+
+  it('sets and clears only archivedWithParent', () => {
+    const thread = repo.create({ title: 'Thread', projectId: 1 });
+    repo.markArchived(thread.id, false);
+    const archivedAt = repo.find(thread.id)!.archivedAt;
+    repo.setArchivedWithParent(thread.id, true);
+    expect(repo.find(thread.id)).toMatchObject({ archivedAt, archivedWithParent: true });
+    repo.setArchivedWithParent(thread.id, false);
+    expect(repo.find(thread.id)).toMatchObject({ archivedAt, archivedWithParent: false });
+  });
+
+  it('rejects a missing thread for each archive write with thread_not_found', () => {
+    expectThreadError(() => repo.markArchived(999, true), 'thread_not_found');
+    expectThreadError(() => repo.markUnarchived(999), 'thread_not_found');
+    expectThreadError(() => repo.setArchivedWithParent(999, true), 'thread_not_found');
+  });
+
+  it('filters list by archived with undefined (all), true (archived), and false (active)', () => {
+    const active = repo.create({ title: 'Active', projectId: 1 });
+    const archived = repo.create({ title: 'Archived', projectId: 1 });
+    repo.markArchived(archived.id, false);
+    const ids = (archivedFilter: boolean | undefined): number[] => repo.list({ archived: archivedFilter }).map((t) => t.id);
+
+    expect(ids(undefined)).toEqual(expect.arrayContaining([active.id, archived.id]));
+    expect(ids(undefined)).toHaveLength(2);
+    expect(ids(true)).toEqual([archived.id]);
+    expect(ids(false)).toEqual([active.id]);
+  });
+});
+
 describe('SqliteThreadRepository.find and list', () => {
   it('returns null for a missing thread', () => {
     expect(repo.find(999)).toBeNull();

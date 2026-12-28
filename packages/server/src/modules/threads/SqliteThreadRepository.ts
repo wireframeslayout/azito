@@ -7,11 +7,13 @@ interface ThreadRow {
   project_id: number | null;
   parent_id: number | null;
   main_session_id: number | null;
+  archived_at: string | null;
+  archived_with_parent: number;
   created_at: string;
   updated_at: string;
 }
 
-const THREAD_COLUMNS = 'id, title, project_id, parent_id, main_session_id, created_at, updated_at';
+const THREAD_COLUMNS = 'id, title, project_id, parent_id, main_session_id, archived_at, archived_with_parent, created_at, updated_at';
 
 function toThread(row: ThreadRow): Thread {
   return {
@@ -20,6 +22,8 @@ function toThread(row: ThreadRow): Thread {
     projectId: row.project_id,
     parentId: row.parent_id,
     mainSessionId: row.main_session_id,
+    archivedAt: row.archived_at,
+    archivedWithParent: row.archived_with_parent === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -71,11 +75,35 @@ export class SqliteThreadRepository {
       conditions.push(filter.parentId === null ? 'parent_id IS NULL' : 'parent_id = ?');
       if (filter.parentId !== null) params.push(filter.parentId);
     }
+    if (filter.archived !== undefined) {
+      conditions.push(filter.archived ? 'archived_at IS NOT NULL' : 'archived_at IS NULL');
+    }
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const rows = this.db
       .prepare(`SELECT ${THREAD_COLUMNS} FROM tasks ${where} ORDER BY updated_at DESC, id DESC`)
       .all(...params) as ThreadRow[];
     return rows.map(toThread);
+  }
+
+  markArchived(id: number, withParent: boolean): void {
+    const result = this.db
+      .prepare(
+        "UPDATE tasks SET archived_at = COALESCE(archived_at, datetime('now')), archived_with_parent = ?, updated_at = datetime('now') WHERE id = ?",
+      )
+      .run(withParent ? 1 : 0, id);
+    if (result.changes === 0) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
+  }
+
+  markUnarchived(id: number): void {
+    const result = this.db
+      .prepare("UPDATE tasks SET archived_at = NULL, archived_with_parent = 0, updated_at = datetime('now') WHERE id = ?")
+      .run(id);
+    if (result.changes === 0) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
+  }
+
+  setArchivedWithParent(id: number, withParent: boolean): void {
+    const result = this.db.prepare('UPDATE tasks SET archived_with_parent = ? WHERE id = ?').run(withParent ? 1 : 0, id);
+    if (result.changes === 0) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
   }
 
   rename(id: number, title: string): void {
