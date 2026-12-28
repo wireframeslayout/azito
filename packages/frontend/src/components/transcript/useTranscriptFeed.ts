@@ -11,6 +11,10 @@ import type {
 } from './transcriptTypes';
 
 const POLL_INTERVAL_MS = 2000;
+const RETRY_MAX_MS = 15_000;
+
+/** How long to wait after the `failures`th failure in a row. */
+const retryDelay = (failures: number) => Math.min(POLL_INTERVAL_MS * 2 ** (failures - 1), RETRY_MAX_MS);
 
 /** Where a conversation's entries are read from. Must keep its identity while it names the same conversation. */
 export interface TranscriptSource {
@@ -18,6 +22,11 @@ export interface TranscriptSource {
   read: <T>(query: string) => Promise<{ status: number; body: T }>;
   /** A 409: what was asked for is no longer part of this conversation. Not set: it is an ordinary error. */
   onConflict?: () => void;
+  /**
+   * Whether this failure is expected to pass by itself (the conversation's server is away): the first read is then made
+   * again on its own, and reads that keep failing that way are spaced out. Not set: a failed first read stays failed.
+   */
+  isTransient?: (error: string) => boolean;
 }
 
 /** What the view does to keep its place as entries arrive (see TranscriptLog). */
@@ -149,20 +158,37 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     emptyOlderStreakRef.current = 0;
     view.current?.reset();
 
-    source.read<ReadSessionResult | TranscriptErrorResponse>('')
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Nothing is reset for another try: what is on screen (why it failed) stays until a read succeeds.
+    const tryLater = () => {
+      failures += 1;
+      const wait = () => {
+        timer = setTimeout(() => {
+          if (document.visibilityState === 'visible') load();
+          else wait();
+        }, retryDelay(failures));
+      };
+      wait();
+    };
+    const load = () => source.read<ReadSessionResult | TranscriptErrorResponse>('')
       .then(({ status, body }) => {
         if (generationRef.current !== myGeneration) return;
         if (status === 409 && source.onConflict) { source.onConflict(); return; }
         if (status === 404) {
+          setError(null);
           setNotFound(true);
           setLoading(false);
           return;
         }
         if (status !== 200 || isErrorResponse(body)) {
-          setError(isErrorResponse(body) ? body.error : `HTTP ${status}`);
+          const message = isErrorResponse(body) ? body.error : `HTTP ${status}`;
+          setError(message);
           setLoading(false);
+          if (source.isTransient?.(message)) tryLater();
           return;
         }
+        setError(null);
         setEntries(body.entries);
         nextOffsetRef.current = body.nextOffset;
         startOffsetRef.current = body.startOffset;
@@ -177,11 +203,15 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
         if (generationRef.current !== myGeneration) return;
         setError(err instanceof Error ? err.message : String(err));
         setLoading(false);
+        // The hub itself may be away for a moment while the server is waited for.
+        if (failures > 0) tryLater();
       });
+    void load();
 
     return () => {
       // アンマウント/次セッションへの切替直前にも世代を進め、直後にまだ飛行中の応答を確実に破棄する。
       generationRef.current += 1;
+      clearTimeout(timer);
     };
   }, [source, view, retryTick, onReset]);
 
@@ -196,6 +226,9 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     // conversation from the new one's place, and what it answered would count as the new one's.
     const conversation = generationRef.current;
     let stopped = false;
+    // Only for a source that says which failures pass: the clock waits longer the longer they go on.
+    let failures = 0;
+    let notBefore = 0;
 
     const read = async (): Promise<boolean> => {
       if (stopped || generationRef.current !== conversation || nextOffsetRef.current === null) return false;
@@ -210,8 +243,11 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
         }
         if (status !== 200 || isErrorResponse(body)) {
           // 一時的なサーバーエラー: 次回tickでリトライする（UIには出さない、ポーリングは継続）
+          if (isErrorResponse(body) && source.isTransient?.(body.error)) notBefore = Date.now() + retryDelay(++failures);
           return false;
         }
+        failures = 0;
+        notBefore = 0;
         nextOffsetRef.current = body.nextOffset;
         setPendingInteraction(body.pendingInteraction ?? false);
         setPendingQuestion(body.pendingQuestion ?? null);
@@ -232,7 +268,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
 
     const tick = async () => {
       // A slow read is not joined by more of them from the clock.
-      if (inFlight || document.visibilityState !== 'visible') return;
+      if (inFlight || document.visibilityState !== 'visible' || Date.now() < notBefore) return;
       inFlight = true;
       await readNow();
       inFlight = false;

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConfirm } from '../../hooks/useConfirm';
-import { Button } from '../ui';
+import { Button, Notice } from '../ui';
 import ChatComposer from '../transcript/ChatComposer';
 import ChatSurface from '../transcript/ChatSurface';
 import { headlessCapabilities } from '../transcript/chatCapabilities';
@@ -27,6 +27,11 @@ import { useSessionTranscript } from './useSessionTranscript';
 import { usePendingMessages } from './usePendingMessages';
 import { watchChat } from '../../lib/watchedChats';
 import { waitingTurns, withoutWaiting } from './waitingTurns';
+
+/** Why a conversation's text cannot be read (`conversation_missing` has its own screen). */
+const WORDED_FAILURES: ReadonlySet<string> = new Set([
+  'agent_unreachable', 'agent_outdated', 'agent_bad_response', 'transcript_unreadable', 'unsupported_server',
+]);
 
 interface ChatSessionViewProps {
   sessionId: number;
@@ -80,7 +85,7 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
   const [earlier, setEarlier] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const shown = earlier ?? session.harnessSessionId;
-  const { logRef, feed } = useSessionTranscript(shown);
+  const { logRef, feed, failure } = useSessionTranscript(session.id, shown);
   // A turn that waits for an answer is still going on.
   const running = session.activity === 'running' || session.activity === 'waiting';
   const stream = useSessionStream(session.id, running, refresh);
@@ -103,6 +108,9 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
       quiet: entry.uuid !== pending.sendingEntryId,
     }))
     : [];
+  // Worded here; any other refusal is shown in the hub's own sentence.
+  const failureText = failure !== null && WORDED_FAILURES.has(failure) ? t(`transcriptFailure.${failure}`, { server: session.serverName }) : null;
+  const missing = failure === 'conversation_missing';
   const activity = earlier === null
     ? <SessionActivity detail={detail} entries={feed.entries} pending={pending} stream={stream} controls={controls} onSettled={refresh} capabilities={capabilities} />
     : undefined;
@@ -136,14 +144,24 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
           capabilities={capabilities}
         />
       )}
-      notice={<HandoffRefusal handoff={handoff} />}
+      notice={(
+        <>
+          <HandoffRefusal handoff={handoff} />
+          {/* What is on screen stays; only what follows it cannot be read. */}
+          {failureText && !missing && !feed.loading && !feed.error && !feed.notFound && (
+            <div className="chat-refusal"><Notice tone="warning">{failureText}</Notice></div>
+          )}
+        </>
+      )}
       log={{
         ref: logRef,
         entries,
         loading: feed.loading && entries.length === 0 && provisional.length === 0,
         notFound: feed.notFound,
+        notFoundTitle: missing ? t('transcriptMissing.title') : undefined,
+        notFoundDescription: missing ? t('transcriptMissing.description') : undefined,
         error: feed.error,
-        errorDescription: null,
+        errorDescription: failureText,
         onRetry: feed.retry,
         older: feed.older,
         agentLabel: 'CLAUDE',
