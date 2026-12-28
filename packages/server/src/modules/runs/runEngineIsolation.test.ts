@@ -172,12 +172,17 @@ function snapshot(db: Database.Database) {
     runs: db.prepare('SELECT * FROM runs ORDER BY id').all(),
     executionLog: db.prepare('SELECT * FROM execution_log ORDER BY id').all(),
     agentTurns: db.prepare('SELECT * FROM agent_turns ORDER BY id').all(),
+    windows: db.prepare('SELECT * FROM windows ORDER BY id').all(),
     tasks: db.prepare('SELECT * FROM tasks ORDER BY id').all(),
   };
 }
 
 function createTask(ctx: Ctx): number {
-  return ctx.taskRepo.create({ ...makeTask(), projectId: PROJECT_ID, unitId: UNIT_ID, serverName: SERVER_NAME });
+  const taskId = ctx.taskRepo.create({ ...makeTask(), projectId: PROJECT_ID, unitId: UNIT_ID, serverName: SERVER_NAME });
+  ctx.db.prepare(
+    "INSERT INTO windows (owner_type, task_id, server_name, tmux_target, label, is_primary, window_type) VALUES ('task', ?, ?, ?, 'task', 1, 'agent')",
+  ).run(taskId, SERVER_NAME, `azito:task-${taskId}`);
+  return taskId;
 }
 
 function place() {
