@@ -69,4 +69,25 @@ describe('halt', { timeout: 60_000 }, () => {
       process.kill(pid, 'SIGCONT');
     }
   });
+
+  it('does not call a conversation stopped while a message waits for its claude to start, and stops it after', async () => {
+    let letStart = (): void => {};
+    const gate = new Promise<void>((resolve) => { letStart = resolve; });
+    let waiting = false;
+    harness.close();
+    harness = await startHarness(fixture, {
+      // The first check is made before the message is written down, the second by the start itself.
+      duringStartCheck: () => {
+        waiting = true;
+        return gate;
+      },
+    });
+    const id = await newConversation(harness.sessions, fixture);
+    const sending = send(id, `hold:${flag('never')}`);
+    await until(() => waiting, 'the start to be under way');
+    await expect(harness.sessions.service.halt(id, 500)).rejects.toMatchObject({ code: 'stop_pending' });
+    letStart();
+    await sending;
+    await until(() => harness.sessions.service.detail(id).turns[0]?.state === 'interrupted', 'the turn to be stopped');
+  });
 });

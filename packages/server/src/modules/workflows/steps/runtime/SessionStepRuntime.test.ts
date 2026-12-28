@@ -9,7 +9,7 @@ import type { IContentExtractor } from '../../../llm/ContentExtractor';
 import type { RunRef } from '../../../runs/Run';
 import { SqliteRunRepository } from '../../../runs/SqliteRunRepository';
 import {
-  createFixture, deliveries, destroyFixture, fakeLog, runnerRecord, startHarness, isAlive, until, type Fixture, type Harness, type HarnessOptions,
+  createFixture, deliveries, destroyFixture, fakeLog, runnerRecord, startHarness, isAlive, liveClaudes, until, type Fixture, type Harness, type HarnessOptions,
 } from '../../../sessions/testing/sessionHarness';
 import { SqliteTaskRepository } from '../../../tasks/SqliteTaskRepository';
 import { hashRunSnapshot } from '../../snapshot/fingerprint';
@@ -42,7 +42,7 @@ afterEach(async () => {
   await destroyFixture(fixture);
 });
 
-async function start(options: HarnessOptions = {}): Promise<void> {
+async function start(options: HarnessOptions = {}, timing: { quietMs?: number } = {}): Promise<void> {
   // Every task of these tests is in project 1.
   harness = await startHarness(fixture, { ...options, taskBelongsTo: () => true });
   await harness.sessions.service.trust(1, 'local', fixture.project);
@@ -58,7 +58,7 @@ async function start(options: HarnessOptions = {}): Promise<void> {
     contentExtractor: { generateSlug: async () => 'slug' } as unknown as IContentExtractor,
     dataDir: fixture.dataDir,
     warn: (message) => warnings.push(message),
-    timing: { quietMs: 300, scheduleMs: 60_000, retryMs: 200, haltMs: 2000, stopMs: 40_000 },
+    timing: { quietMs: 300, scheduleMs: 60_000, retryMs: 200, haltMs: 2000, stopMs: 40_000, ...timing },
   });
   reports = new StepReports(new SqliteStepSessionRepository(harness.db));
 }
@@ -231,8 +231,12 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     expect(question.text).toBe('Which color?');
     expect(() => report(a)).toThrow('waits for the user');
     const answered = execution.runner.answer(a.id, question.questionId, `hold:${flag('second')}`);
-    await until(() => rowOf('a')!.commandId !== a.commandId && deliveries(fixture, rowOf('a')!.commandId!) === 1, 'the answer to arrive');
     await answered;
+    await until(() => {
+      const { sessionId, commandId } = rowOf('a')!;
+      const state = harness.sessions.service.progress(sessionId!, commandId!).turn?.state;
+      return commandId !== a.commandId && (state === 'running' || state === 'completed');
+    }, 'claude to begin on the answer');
     expect(rowOf('a')!.sessionId).toBe(a.sessionId);
     report(rowOf('a')!);
     release('second');
@@ -333,17 +337,23 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     expect(second).toBeDefined();
   });
 
+  /** Lets the task of `bg:task` end once the message's own turn is over, and waits for the turn that follows. */
+  async function beginOwnTurn(row: Row): Promise<void> {
+    await until(() => harness.sessions.service.progress(row.sessionId!, row.commandId!).turn?.state === 'completed', 'the turn to end');
+    release('task');
+    await until(() => harness.sessions.service.progress(row.sessionId!, row.commandId!).working, 'the turn of its own');
+  }
+
   it('does not take a report for a step whose runner was lost in work of its own', async () => {
     await start();
     const run = makeRun([step('a')], { a: `bg:${flag('task')}` });
     await execution.runner.begin(run);
     const a = await handedOver('a');
-    release('task');
-    await until(() => harness.sessions.service.progress(a.sessionId!, a.commandId!).working, 'the turn of its own');
+    await beginOwnTurn(a);
     report(a);
     const { pid, claudePid } = runnerRecord(fixture, a.sessionId!);
-    process.kill(claudePid, 'SIGKILL');
     process.kill(pid, 'SIGKILL');
+    process.kill(claudePid, 'SIGKILL');
     await stateIs('a', 'confirm');
     expect(rowOf('a')!.reason).toBe('error: broken: runner_lost');
   });
@@ -355,8 +365,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     const a = await handedOver('a');
     await until(() => harness.sessions.service.progress(a.sessionId!, a.commandId!).turn?.state === 'completed', 'the turn to end');
     const { pid, claudePid } = runnerRecord(fixture, a.sessionId!);
-    process.kill(claudePid, 'SIGKILL');
     process.kill(pid, 'SIGKILL');
+    process.kill(claudePid, 'SIGKILL');
     await stateIs('a', 'confirm');
     expect(rowOf('a')).toMatchObject({ reason: 'error: broken: runner_lost', askedAgain: 0 });
   });
@@ -410,13 +420,43 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     const run = makeRun([step('a')], { a: `bg:${flag('task')}` });
     await execution.runner.begin(run);
     const a = await handedOver('a');
-    release('task');
-    await until(() => harness.sessions.service.progress(a.sessionId!, a.commandId!).working, 'the turn of its own');
+    await beginOwnTurn(a);
     report(a, { outcome: 'question', question: 'first' });
     report(a, { outcome: 'question', question: 'second' });
     release('task.done');
     await until(() => runStatus(run) === 'waiting_input', 'the question');
     expect((harness.db.prepare('SELECT pending_questions AS q FROM runs WHERE id = ?').get(run.runId) as { q: string }).q).toContain('second');
     expect(() => report(a)).toThrow('waits for the user');
+  });
+
+  it('leaves no turn behind when a run is stopped while asking again waits for claude to start', async () => {
+    let held = false;
+    let waiting = false;
+    let letStart = (): void => {};
+    const gate = new Promise<void>((resolve) => { letStart = resolve; });
+    // The idle runner ends before the step is asked again, so that asking starts claude anew.
+    await start({
+      timing: { idleMs: 300 },
+      duringStartCheck: () => {
+        if (!held) return undefined;
+        waiting = true;
+        return gate;
+      },
+    }, { quietMs: 3000 });
+    const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    release('a');
+    await until(() => liveClaudes(fixture).length === 0, 'the idle runner to end');
+    held = true;
+    // What is sent next is worked on until this file is gone.
+    fs.writeFileSync(path.join(fixture.fakeStore, 'hold-all'), '');
+    await until(() => waiting, 'the start that asking again needs');
+    // Stopping cannot say that nothing is left while the message is still on its way.
+    await execution.runner.stop(run);
+    letStart();
+    await until(() => harness.sessions.service.detail(a.sessionId!).turns.at(-1)!.state === 'interrupted', 'the turn to be stopped');
+    await until(() => !harness.sessions.service.progress(a.sessionId!, rowOf('a')!.commandId!).working, 'nothing to be left');
+    expect(rowOf('a')!.state).toBe('cancelled');
   });
 });

@@ -97,6 +97,7 @@ export interface SessionServiceDeps {
   taskBelongsTo(taskId: number, projectId: number): boolean;
   isUnreachable(sessionId: number): boolean;
   changed(sessionId: number): void;
+  warn(message: string): void;
 }
 
 /** A runner that knows of schedules (#939) lists them; one that does not has none the hub can know of. */
@@ -156,7 +157,8 @@ export class SessionService {
    * Stops all a conversation is doing and resolves once none of it has been there for `HALT_SETTLE_MS`: its turns (its own
    * too) and its background work are stopped, and its process is ended when that does not do it within `graceMs`, when
    * the runner does not answer in that time, or when something is scheduled in it. Rejects when it cannot be ended, or
-   * with what a request to stop failed with. One the chat no longer has (archived, or open in a terminal) is left alone.
+   * with what a request to stop failed with. With `stop_pending` when a message is still on its way after `graceMs`: it is
+   * stopped again once that is through. One the chat no longer has (archived, or open in a terminal) is left alone.
    */
   async halt(id: number, graceMs: number): Promise<void> {
     const session = this.deps.sessions.find(id);
@@ -165,7 +167,9 @@ export class SessionService {
     // What a lost runner was doing may still be going on: only stopping it finds out.
     const atWork = (): boolean => this.isBusy(id) || this.deps.runners.hasLostWork(id);
     // A message on its way has no turn to be seen yet: what is at this conversation now is let finish first.
-    let unanswered = !(await answeredBy(deadline, this.deps.delivery.exclusive(id, async () => {})));
+    const through = this.deps.delivery.exclusive(id, async () => {});
+    if (!(await answeredBy(deadline, through))) return this.stopOncePassed(id, graceMs, through);
+    let unanswered = false;
     let failure: unknown = null;
     let quietSince: number | null = null;
     let askedAt = 0;
@@ -195,6 +199,29 @@ export class SessionService {
     if (failure !== null) throw failure;
   }
 
+  /**
+   * A message is still on its way (its runner being started, say): no process yet does not mean stopped. It is stopped
+   * again when that is through, and the caller is told that it cannot be said to be stopped now.
+   */
+  private async stopOncePassed(id: number, graceMs: number, through: Promise<void>): Promise<never> {
+    void through.then(() => this.halt(id, graceMs)).catch((err: unknown) => {
+      this.deps.warn(`[sessions] conversation ${id} could not be stopped: ${err instanceof Error ? err.message : String(err)}`);
+    });
+    // A runner that holds the message without answering is let go of.
+    await this.retireOrDrop(id);
+    throw new SessionError(409, 'stop_pending', 'A message is still on its way: the conversation cannot be said to be stopped yet');
+  }
+
+  private async retireOrDrop(id: number): Promise<void> {
+    try {
+      await this.deps.runners.retire(id);
+    } catch (err) {
+      // Its connection goes all the same, so that what waits on it for an answer lets the conversation go.
+      this.deps.runners.drop(id);
+      throw err;
+    }
+  }
+
   private async askToStop(id: number): Promise<void> {
     await this.interrupt(id);
     for (const task of this.deps.runners.work(id).background) await this.stopBackground(id, task.id);
@@ -203,13 +230,7 @@ export class SessionService {
   /** `unanswered`: something that holds the conversation got no answer, so it is not waited for. */
   private async endProcess(id: number, unanswered: boolean): Promise<void> {
     const end = async (): Promise<void> => {
-      try {
-        await this.deps.runners.retire(id);
-      } catch (err) {
-        // Its connection goes all the same, so that what waits on it for an answer lets the conversation go.
-        this.deps.runners.drop(id);
-        throw err;
-      }
+      await this.retireOrDrop(id);
       await this.endOrphan(this.require(id));
       await this.deps.runners.assertNoOtherProcess(id);
     };

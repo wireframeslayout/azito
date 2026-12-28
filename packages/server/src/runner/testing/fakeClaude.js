@@ -15,6 +15,7 @@
 //   deaf         from here on, interrupt and stop_task are heard and not acted on (`bg:` with `hold:` leaves a task behind)
 //   title-return:<text> / title-long / title-newline / title-error / title-silent / title-wait:<file>
 //                how generate_session_title is answered (by default `{ title: null }`)
+// While `$FAKE_CLAUDE_STORE/hold-all` is there, every message is worked on until that file is gone.
 // A message that arrives while it works joins that work: one result for both, the later one completed first.
 // Every message it is handed is appended to $FAKE_CLAUDE_LOG (the proof of "given once"); the conversation is a file
 // under $FAKE_CLAUDE_STORE, so --session-id / --resume behave like the real ones.
@@ -157,6 +158,11 @@ function begin(uuid, message) {
   if (later) startLater(later[1]);
   if (/\bdeaf\b/.test(text)) deaf = true;
   if (hold) { current.timer = holdUntil(hold[1], 'held'); return; }
+  const all = path.join(store, 'hold-all');
+  if (fs.existsSync(all)) {
+    current.timer = setInterval(() => { if (!fs.existsSync(all)) succeed('held'); }, 20);
+    return;
+  }
   if (/\bask\b/.test(text)) return request('AskUserQuestion', { questions: QUESTIONS });
   const permit = /permit:(\S+)/.exec(text);
   if (permit) {

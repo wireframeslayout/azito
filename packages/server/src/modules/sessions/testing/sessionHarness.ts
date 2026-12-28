@@ -83,7 +83,7 @@ export interface HarnessOptions {
   /** The hub as a systemd service; not set: not in one (the tests never depend on where they run). */
   cgroup?: CgroupProbe;
   /** Runs while a start is checking the machine's resources. */
-  duringStartCheck?: () => void;
+  duringStartCheck?: () => void | Promise<void>;
   /** The lock a server is removed or changed under; the test takes it to stand in for those routes. */
   serverLock?: KeyedMutex;
   mutex?: KeyedMutex;
@@ -162,7 +162,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     projectServerRepo: new SqliteProjectServerRepository(db),
     transportFactory: new TransportFactory('http://localhost:0', hostEnv, TaskTempFiles.fromHostEnv(hostEnv), null as never),
     worktreeServiceFactory: new WorktreeServiceFactory(),
-    resourceGuard: { check: async () => { options.duringStartCheck?.(); return { ok: true, skipped: null }; } } as unknown as ResourceGuard,
+    resourceGuard: { check: async () => { await options.duringStartCheck?.(); return { ok: true, skipped: null }; } } as unknown as ResourceGuard,
     transcriptSourceProvider: {
       forServer: () => [fakeTranscripts(fixture)],
       forConversation: (_server: unknown, configDir: string | null) => {

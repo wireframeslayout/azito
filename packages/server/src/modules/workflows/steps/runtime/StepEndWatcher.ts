@@ -63,6 +63,7 @@ export class StepEndWatcher {
   }
 
   /** The row's message goes to this conversation: what runs there from now on is the row's. */
+  // `hadBackground` is kept in memory only: a row taken up again after a restart of the hub has to start with `true`.
   expect(rowId: number, sessionId: number): Watched {
     let watched = this.watched.get(rowId);
     if (!watched) {
@@ -172,7 +173,13 @@ export class StepEndWatcher {
       if (!this.watched.has(row.id)) return;
       this.forget(row.id);
       this.tell(row.id, { outcome: 'error', reason: `ask_again_failed: ${messageOf(err)}` });
+      return;
     }
+    // Called off or ended while it was being sent: a stop that came then found nothing of it to stop.
+    if (this.watched.get(row.id) === watched) return;
+    const other = this.deps.rows.running(watched.sessionId);
+    // A conversation another row has gone on with is that row's now.
+    if (!other || other.id === row.id) await this.stopLeftovers(watched.sessionId);
   }
 
   private async end(row: StepSessionRow, watched: Watched, look: StepTurn, end: StepEnd): Promise<void> {
