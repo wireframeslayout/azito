@@ -1,0 +1,73 @@
+import Database from 'better-sqlite3';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { applyMigrations } from '../../../../shared/db/Database';
+import { SqliteStepSessionRepository } from './SqliteStepSessionRepository';
+import { StepReports } from './StepReports';
+
+let db: Database.Database;
+let rows: SqliteStepSessionRepository;
+let reports: StepReports;
+let own: number;
+
+function session(number: number, projectId: number): number {
+  return Number(db.prepare(`INSERT INTO sessions (number, project_id, server_name, harness, harness_session_id, cwd, permission_mode, for_step)
+    VALUES (?, ?, 'local', 'claude', ?, '/w', 'bypassPermissions', 1)`).run(number, projectId, `h${number}`).lastInsertRowid);
+}
+
+beforeEach(() => {
+  db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  applyMigrations(db, {});
+  db.prepare("INSERT INTO projects (name) VALUES ('p'), ('q')").run();
+  db.prepare("INSERT INTO tasks (project_id, title) VALUES (1, 't')").run();
+  db.prepare("INSERT INTO runs (task_id, number, status, engine) VALUES (1, 1, 'running', 'steps')").run();
+  own = session(1, 1);
+  db.prepare("INSERT INTO run_steps (run_id, step_id, attempt, lane, state, session_id, command_id) VALUES (1, 'a', 1, 0, 'running', ?, 'c1')").run(own);
+  rows = new SqliteStepSessionRepository(db);
+  reports = new StepReports(rows);
+});
+
+afterEach(() => db.close());
+
+const refusal = (work: () => unknown): string => {
+  try {
+    work();
+  } catch (err) {
+    return (err as { code: string }).code;
+  }
+  return 'taken';
+};
+
+describe('StepReports', () => {
+  it('records the report for the message being waited on; a second one takes its place', () => {
+    expect(reports.hasRunningStep(own)).toBe(true);
+    reports.report(own, { outcome: 'done', summary: 'first' });
+    reports.report(own, { outcome: 'failed', summary: 'second', reason: 'broke' });
+    expect(rows.get(1)).toMatchObject({ reportTurn: 'c1', report: { outcome: 'failed', summary: 'second', reason: 'broke', question: null } });
+  });
+
+  it('refuses the conversation of no step, another project\'s too', () => {
+    const other = session(2, 2);
+    expect(reports.hasRunningStep(other)).toBe(false);
+    expect(refusal(() => reports.report(other, { outcome: 'done', summary: 's' }))).toBe('step_not_running');
+    expect(rows.get(1)!.report).toBeNull();
+  });
+
+  it('refuses a report after the step ended, and one before its message was sent', () => {
+    rows.setWaitingForPlace({ taskId: 1, runId: 1 }, 1, true);
+    expect(refusal(() => reports.report(own, { outcome: 'done', summary: 's' }))).toBe('step_not_running');
+    rows.setWaitingForPlace({ taskId: 1, runId: 1 }, 1, false);
+    db.prepare("UPDATE run_steps SET state = 'cancelled' WHERE id = 1").run();
+    expect(refusal(() => reports.report(own, { outcome: 'done', summary: 's' }))).toBe('step_not_running');
+  });
+
+  it('takes 4,000 characters and says how long a longer summary is', () => {
+    expect(refusal(() => reports.report(own, { outcome: 'done', summary: 'あ'.repeat(4000) }))).toBe('taken');
+    expect(() => reports.report(own, { outcome: 'done', summary: 'x'.repeat(4001) })).toThrow('summary is 4001 characters');
+  });
+
+  it('needs the reason of a failure and the question of a question', () => {
+    expect(refusal(() => reports.report(own, { outcome: 'failed', summary: 's' }))).toBe('missing_field');
+    expect(refusal(() => reports.report(own, { outcome: 'question', summary: 's', question: ' ' }))).toBe('missing_field');
+  });
+});

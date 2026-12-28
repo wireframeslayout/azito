@@ -276,6 +276,17 @@ module.exports = {
       },
     },
 
+    // --- ワークフローは会話の中身を知らない (#909) ---
+    {
+      name: 'workflows-no-sessions',
+      severity: 'error',
+      comment:
+        'modules/workflows はステップを会話で動かすが、modules/sessions を直接呼ばず、要る操作だけの口' +
+        '（steps/runtime/StepConversations.ts）を受け取る。組み立ては app/。',
+      from: { path: '^packages/server/src/modules/workflows' },
+      to: { path: '^packages/server/src/modules/sessions' },
+    },
+
     // --- agent の配布物に入る部分: ハブの DB・サービスを持ち込まない (#785) ---
     {
       name: 'agent-side-no-hub-db-or-services',

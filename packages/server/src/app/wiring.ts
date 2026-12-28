@@ -13,6 +13,8 @@ import { hkdfSync } from 'node:crypto';
 import { getDistributionInfo } from '../shared/distributionInfo';
 import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
+import { StepReports } from '../modules/workflows/steps/runtime/StepReports';
+import { SqliteStepSessionRepository } from '../modules/workflows/steps/runtime/SqliteStepSessionRepository';
 import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
 import { chatNoticeOutcome } from '../modules/messages/chatNoticeOutcome';
 import { ClaudeSocketWaker } from '../modules/messages/ClaudeSocketWaker';
@@ -1042,6 +1044,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     db,
     wiki,
     messages: messageService,
+    steps: new StepReports(new SqliteStepSessionRepository(db)),
     serverRepo: repos.serverRepo,
     // Not `localUrl` (the hooks' 127.0.0.1): a hub bound to a Tailscale address is not listening there.
     hubAddress: () => ownHubUrl(listeningAddress(), Object.values(os.networkInterfaces()).flatMap((list) => list ?? []).map((i) => i.address)),

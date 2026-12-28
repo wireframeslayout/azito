@@ -57,6 +57,9 @@ export interface StepRuntime {
   cancel(stepRowId: number): Promise<void>;
 }
 
+/** Starts the `questionId` of a permission request: it is answered in its conversation, never through the run. */
+export const REQUEST_QUESTION_PREFIX = 'request:';
+
 export type StepEnd =
   | { outcome: 'done' | 'failed'; summary: string | null; reason: string | null }
   /** `questionId` tells one question of a row from the next; hearing of the same one again keeps it. */

@@ -23,7 +23,7 @@ export interface TaskWorktreeDeps {
   hubGitIdentity: GitIdentity | null;
   /** Where the hub's own machine keeps codex's config (`CODEX_HOME`); resolved once at the composition root. */
   localHomes: LocalAgentHomes;
-  appendLog(run: RunRef, unitId: number, type: LogType, content: unknown): void;
+  appendLog(run: RunRef, unitId: number | null, type: LogType, content: unknown): void;
 }
 
 export interface TaskWorktreeRequest {
@@ -31,7 +31,8 @@ export interface TaskWorktreeRequest {
   run: RunRef;
   server: ServerConfig;
   task: Pick<Task, 'id' | 'title' | 'branch' | 'worktreePath' | 'worktreeBranch'>;
-  unitId: number;
+  /** Null for a workflow step, which no Unit runs. */
+  unitId: number | null;
   workerType: string | null;
   /** The directory the worktree is made from (the task's working directory). */
   workingDir: string;
@@ -123,7 +124,7 @@ export async function createTaskWorktree(
   return wt;
 }
 
-async function applyGitIdentity(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number, worktreePath: string): Promise<void> {
+async function applyGitIdentity(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number | null, worktreePath: string): Promise<void> {
   try {
     const identityResult = await ensureGitIdentity(deps.transportFactory.getTransport(server), worktreePath, deps.hubGitIdentity);
     if (identityResult.action === 'applied') {
@@ -136,13 +137,13 @@ async function applyGitIdentity(deps: TaskWorktreeDeps, server: ServerConfig, ru
   }
 }
 
-async function registerClaudeTrust(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number, workingDir: string, worktreePath: string): Promise<void> {
+async function registerClaudeTrust(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number | null, workingDir: string, worktreePath: string): Promise<void> {
   // (A POSIX host keeps registering the project's directory only.)
   const directories = deps.transportFactory.getFileOps(server).platform === 'win32' ? [workingDir, worktreePath] : [workingDir];
   for (const directory of directories) await registerClaudeTrustFor(deps, server, run, unitId, directory);
 }
 
-async function registerClaudeTrustFor(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number, directory: string): Promise<void> {
+async function registerClaudeTrustFor(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number | null, directory: string): Promise<void> {
   try {
     const transport = deps.transportFactory.getTransport(server);
     const resolvedWorkingDir = await transport.files().realpath(directory);
@@ -159,7 +160,7 @@ async function registerClaudeTrustFor(deps: TaskWorktreeDeps, server: ServerConf
   }
 }
 
-async function registerCodexTrust(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number, worktreePath: string): Promise<void> {
+async function registerCodexTrust(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number | null, worktreePath: string): Promise<void> {
   try {
     const transport = deps.transportFactory.getTransport(server);
     const resolved = await transport.files().realpath(worktreePath);

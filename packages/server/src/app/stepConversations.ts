@@ -1,0 +1,27 @@
+import { SessionError } from '../modules/sessions/Session';
+import type { SessionEvents } from '../modules/sessions/SessionEvents';
+import type { SessionService } from '../modules/sessions/SessionService';
+import { NoPlaceError, type StepConversations } from '../modules/workflows/steps/runtime/StepConversations';
+
+/** The conversations of the hub as the workflow steps see them. */
+export function stepConversations(service: SessionService, events: SessionEvents): StepConversations {
+  return {
+    create: async ({ taskId, projectId, serverName, cwd, title, model, effort, permissionMode }) => {
+      const session = await service.create({ taskId, projectId, serverName, cwd, model, effort, permissionMode, step: { title } });
+      return { sessionId: session.id };
+    },
+    usable: (sessionId) => service.usable(sessionId),
+    adjust: async (sessionId, settings) => { await service.update(sessionId, settings); },
+    send: async (sessionId, { id, text }) => {
+      try {
+        await service.send(sessionId, { id, text, kind: 'step' });
+      } catch (err) {
+        if (err instanceof SessionError && err.code === 'too_many_conversations') throw new NoPlaceError(err.message);
+        throw err;
+      }
+    },
+    look: (sessionId, commandId) => service.progress(sessionId, commandId),
+    stop: (sessionId) => service.halt(sessionId),
+    onChanged: (listener) => events.subscribe(listener),
+  };
+}
