@@ -134,6 +134,14 @@ export interface FollowUpOptions extends StartCallbacks {
   answersQuestion?: boolean;
 }
 
+/** An answer on its way to the worker: until sendPrompt succeeds, a failure puts the waiting question back. */
+interface AnswerAttempt {
+  run: RunRef | null;
+  pendingQuestions: string | null;
+  delivered: boolean;
+  restored: boolean;
+}
+
 // ─── Use Case ───
 //
 // "Operation" (see modules/operations/routes.ts) means one execution run of
@@ -162,6 +170,30 @@ export class ExecuteTaskUseCase {
       throw new OutdatedStartError(expected.run.taskId, 'the plan changed');
     }
     return task;
+  }
+
+  /**
+   * An answer that failed before it reached the worker left the question unanswered:
+   * put it and waiting_input back so the same answer can be sent again. Returns the run it restored.
+   */
+  private restoreUnsentAnswer(attempt: AnswerAttempt | null, unitId: number, err: unknown): RunRef | null {
+    if (!attempt?.run || attempt.delivered || attempt.restored) return null;
+    if (
+      err instanceof ExecutionGatePendingApprovalError ||
+      err instanceof OutdatedStartError ||
+      err instanceof RunReplacedError ||
+      err instanceof TaskNotFoundError
+    ) return null;
+    if (this.taskRepo.isReplaced(attempt.run)) return null;
+    attempt.restored = true;
+    this.taskRepo.updateRun(attempt.run, { pendingQuestions: attempt.pendingQuestions });
+    this.taskRepo.updateStatus(attempt.run, 'waiting_input');
+    this.appendLog(attempt.run, unitId, 'status_change', {
+      status: 'waiting_input',
+      operation: 'answer_not_sent',
+      message: err instanceof Error ? err.message : String(err),
+    });
+    return attempt.run;
   }
 
   private readonly gitInfoCollector: GitInfoCollector;
@@ -845,38 +877,38 @@ export class ExecuteTaskUseCase {
    * run registry point at another. A mismatch fails fast instead of silently
    * preferring either side.
    */
-  private resolveExecutionEnv(task: Task, requestedUnitId: number, runOf: () => RunRef): { serverName: string; muxWorkspace: string; unit: Unit } {
+  private resolveExecutionEnv(
+    task: Task,
+    requestedUnitId: number,
+    runOf: () => RunRef,
+    options?: { preserveStatusOnFailure?: boolean },
+  ): { serverName: string; muxWorkspace: string; unit: Unit } {
+    const failEnv = (message: string, markFailed: boolean = true): never => {
+      this.appendLog(runOf(), requestedUnitId, 'command', { type: 'env_resolution_failed', message });
+      if (markFailed && !options?.preserveStatusOnFailure) this.taskRepo.updateStatus(runOf(), 'failed');
+      throw new Error(message);
+    };
+
     const serverName = resolveTaskServerName(task, this.projectServerRepo);
     if (!serverName) {
-      const message = 'Cannot resolve execution server: task has no serverName and its project does not have exactly one project_servers entry';
-      this.appendLog(runOf(), requestedUnitId, 'command', { type: 'env_resolution_failed', message });
-      this.taskRepo.updateStatus(runOf(), 'failed');
-      throw new Error(message);
+      return failEnv('Cannot resolve execution server: task has no serverName and its project does not have exactly one project_servers entry');
     }
 
     const project = this.projectRepo.findById(task.projectId);
     const resolvedUnitId = resolveUnitId(task, project);
     if (!resolvedUnitId) {
-      const message = 'Cannot resolve Unit: task has no unitId and its project has no defaultUnitId';
-      this.appendLog(runOf(), requestedUnitId, 'command', { type: 'env_resolution_failed', message });
-      this.taskRepo.updateStatus(runOf(), 'failed');
-      throw new Error(message);
+      return failEnv('Cannot resolve Unit: task has no unitId and its project has no defaultUnitId');
     }
 
     if (resolvedUnitId !== requestedUnitId) {
       // Request/task disagreement, not a broken task — leave the task status
       // untouched so the caller can simply re-issue against the right Unit.
-      const message = `Unit mismatch: request addressed unit ${requestedUnitId}, but task ${task.id} resolves to unit ${resolvedUnitId} (task.unitId ?? project.defaultUnitId). Re-issue the request against unit ${resolvedUnitId}.`;
-      this.appendLog(runOf(), requestedUnitId, 'command', { type: 'env_resolution_failed', message });
-      throw new Error(message);
+      return failEnv(`Unit mismatch: request addressed unit ${requestedUnitId}, but task ${task.id} resolves to unit ${resolvedUnitId} (task.unitId ?? project.defaultUnitId). Re-issue the request against unit ${resolvedUnitId}.`, false);
     }
 
     const unit = this.unitRepo.findById(resolvedUnitId);
     if (!unit) {
-      const message = `Unit ${resolvedUnitId} not found`;
-      this.appendLog(runOf(), requestedUnitId, 'command', { type: 'env_resolution_failed', message });
-      this.taskRepo.updateStatus(runOf(), 'failed');
-      throw new Error(message);
+      return failEnv(`Unit ${resolvedUnitId} not found`);
     }
 
     const muxWorkspace = resolveMuxWorkspace(task.projectId, serverName, this.projectServerRepo);
@@ -1727,7 +1759,27 @@ export class ExecuteTaskUseCase {
     return this.threadGate.withActive(taskId, () => this.followUpLocked(unitId, taskId, comment, opts));
   }
 
-  private async followUpLocked(unitId: number, taskId: number, comment: string, opts?: FollowUpOptions): Promise<void> {
+  private followUpLocked(unitId: number, taskId: number, comment: string, opts?: FollowUpOptions): Promise<void> {
+    // An approved answer (no onStarted) must not lose the waiting question if it cannot start; a caller that was told it
+    // started (the /answer route's onStarted) keeps the existing failure contract for what happens after that.
+    const attempt: AnswerAttempt | null = opts?.answersQuestion && !opts.onStarted
+      ? { run: null, pendingQuestions: null, delivered: false, restored: false }
+      : null;
+    const result = this.followUpLockedAttempt(unitId, taskId, comment, opts, attempt);
+    result.catch((err: unknown) => {
+      const restoredRun = this.restoreUnsentAnswer(attempt, unitId, err);
+      if (restoredRun) failedInRun(err, restoredRun, { recorded: true });
+    });
+    return result;
+  }
+
+  private async followUpLockedAttempt(
+    unitId: number,
+    taskId: number,
+    comment: string,
+    opts: FollowUpOptions | undefined,
+    attempt: AnswerAttempt | null,
+  ): Promise<void> {
     const unitForRun = this.unitRepo.findById(unitId);
     if (!unitForRun) throw new Error('Unit not found');
 
@@ -1745,8 +1797,14 @@ export class ExecuteTaskUseCase {
     if (!opts?.expected && task.status === 'pending_approval' && this.taskRepo.currentRun(taskId).runId !== run.runId) {
       throw new Error('実行の承認を待っています。承認するか却下してから、続きを指示してください');
     }
+    if (attempt) {
+      attempt.run = run;
+      attempt.pendingQuestions = task.pendingQuestions;
+    }
 
-    const { serverName, muxWorkspace, unit } = this.resolveExecutionEnv(task, unitId, () => run);
+    const { serverName, muxWorkspace, unit } = this.resolveExecutionEnv(task, unitId, () => run, {
+      preserveStatusOnFailure: Boolean(opts?.expected),
+    });
 
     const serverAtStart = this.serverRepo.findByName(serverName);
     if (!serverAtStart) throw new Error('Server not found');
@@ -1781,6 +1839,8 @@ export class ExecuteTaskUseCase {
     // and body is re-saved automatically.
     this.enforceExecutionGate(task, unitId, { operation: 'follow_up', run }, fuBaseBranch, comment, opts?.phaseNames);
 
+    // The answer text is kept before transition clears the question; if this cannot start, the question comes back.
+    if (opts?.answersQuestion) this.appendLog(run, unitId, 'user_comment', { text: comment });
     opts?.transition?.(task, run);
     this.taskRepo.updateStatus(run, 'in_progress');
     // What a person asks for next is reviewed anew; an answer to the agent's question goes on with what was used up.
@@ -2064,7 +2124,8 @@ export class ExecuteTaskUseCase {
     // between the outer gate and the lock; if reverifyGateInLock blocked
     // (re-saving the body for approval), user_comment was logged once here
     // and a second time on the post-approval re-execution (Issue #276 nit).
-    this.appendLog(run, unitId, 'user_comment', { text: comment });
+    // An answer is logged before its transition clears the question instead.
+    if (!opts?.answersQuestion) this.appendLog(run, unitId, 'user_comment', { text: comment });
 
     const fuMainDriver = this.resolveDriver(server);
     const ref: MuxRef = { kind: windowKind, workspace: muxWorkspace, window: windowName };
@@ -2261,15 +2322,18 @@ export class ExecuteTaskUseCase {
       if (streamFailure) {
         followUpStream.stop();
         followUpSignalStream.stop();
+        if (this.restoreUnsentAnswer(attempt, unitId, new Error(streamFailure.message))) return;
         this.appendLog(run, unitId, 'status_change', { status: 'error', message: streamFailure.message });
         this.taskRepo.updateStatus(run, 'failed');
         return;
       }
       try {
         await runtime.sendPrompt({ server, handle, driver: fuMainDriver, supervisorTarget: windowTarget, run, unitId, agentKind: tuiAgentKindOfWorkerType(unit.workerType) }, commentWithMarkers);
+        if (attempt) attempt.delivered = true;
       } catch (err: unknown) {
         followUpStream.stop();
         followUpSignalStream.stop();
+        if (this.restoreUnsentAnswer(attempt, unitId, err)) return;
         const notReady = workerNotReadyReason(err);
         this.appendLog(run, unitId, 'status_change', {
           status: notReady ? 'worker_not_ready' : 'send_error',
@@ -2387,6 +2451,7 @@ export class ExecuteTaskUseCase {
 
     runFollowUp()
       .catch((err: Error) => {
+        if (this.restoreUnsentAnswer(attempt, unitId, err)) return;
         this.appendLog(run, unitId, 'status_change', { status: 'error', message: err.message });
         this.taskRepo.updateStatus(run, 'failed');
       })
@@ -2417,31 +2482,31 @@ export class ExecuteTaskUseCase {
     const { taskId } = run;
     // Looked at under the lock: another start may have taken the task while this one waited.
     if (opts?.expected) {
-      const taskAtStart = this.assertExpectedStart(opts.expected, this.taskRepo.findByRun(run));
+      this.assertExpectedStart(opts.expected, this.taskRepo.findByRun(run));
       if (this.hasRunningExecution(taskId)) {
         throw new OutdatedStartError(taskId, 'the task is already running');
       }
-      opts.transition?.(taskAtStart, run);
-      opts.onStarted?.(taskAtStart, run);
     } else if (this.cannotResume(run)) return;
     const unitForRun = this.unitRepo.findById(unitId);
     if (!unitForRun) throw new Error('Unit not found');
 
-    const task = this.taskRepo.findByRun(run);
-    if (!task) throw new TaskNotFoundError();
+    const taskAtStart = this.taskRepo.findByRun(run);
+    if (!taskAtStart) throw new TaskNotFoundError();
 
-    const { serverName, muxWorkspace, unit } = this.resolveExecutionEnv(task, unitId, () => run);
+    const { serverName, muxWorkspace, unit } = this.resolveExecutionEnv(taskAtStart, unitId, () => run, {
+      preserveStatusOnFailure: Boolean(opts?.expected),
+    });
 
     const server = this.serverRepo.findByName(serverName);
     if (!server) throw new Error('Server not found');
 
     // Issue #63: same baseBranch detection safety net as followUp().
-    const rsmProjectServer = this.projectServerRepo.find(task.projectId, serverName);
-    const rsmProject = this.projectRepo.findById(task.projectId);
+    const rsmProjectServer = this.projectServerRepo.find(taskAtStart.projectId, serverName);
+    const rsmProject = this.projectRepo.findById(taskAtStart.projectId);
     let rsmBaseBranch: string | null | undefined;
-    if (!resolveBaseBranch(task, rsmProjectServer, rsmProject)) {
+    if (!resolveBaseBranch(taskAtStart, rsmProjectServer, rsmProject)) {
       rsmBaseBranch = await resolveAndDetectBaseBranch(
-        task, rsmProjectServer, rsmProject,
+        taskAtStart, rsmProjectServer, rsmProject,
         this.transportFactory.getTransport(server), rsmProjectServer?.workingDirectory || null,
       );
       if (rsmBaseBranch) {
@@ -2454,7 +2519,16 @@ export class ExecuteTaskUseCase {
     // recovery (RecoverStuckTasksUseCase) — both resume a worker that may
     // have gone stale for an untrusted task (description edited since the
     // approval this run started under).
-    this.enforceExecutionGate(task, unitId, { operation: 'resume', run }, rsmBaseBranch);
+    this.enforceExecutionGate(taskAtStart, unitId, { operation: opts?.expected ? 'resume_await_plan_review' : 'resume', run }, rsmBaseBranch);
+
+    if (opts?.expected) {
+      opts.transition?.(taskAtStart, run);
+      opts.onStarted?.(taskAtStart, run);
+    }
+
+    // Read after the transition: it may have changed the status, currentPhase or plan.
+    const task = this.taskRepo.findByRun(run);
+    if (!task) throw new TaskNotFoundError();
 
     // Validate currentPhase against unitType phases
     if (task.currentPhase) {

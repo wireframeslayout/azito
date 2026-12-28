@@ -637,8 +637,9 @@ export async function decideExecutionApproval(
       // every remaining phase — JSON.parse throws inside the promise chain,
       // so it fails the approved operation like any other follow-up error.
       const savedPhases = task.pendingFollowUpPhases;
-      // An answer the gate held kept its question and status: this follow-up answers it, as /answer would.
-      const answersQuestion = priorStatus === 'waiting_input';
+      // /follow-up always saves a phase list (even []), while /answer saves none (null): only a held
+      // answer is a reply to the waiting question; a plain comment from the log is an ordinary follow-up.
+      const answersQuestion = priorStatus === 'waiting_input' && task.pendingFollowUpPhases === null;
       Promise.resolve()
         .then(() => {
           const phases = savedPhases ? JSON.parse(savedPhases) as string[] : undefined;

@@ -20,7 +20,7 @@ import { TaskThreadRunCloser } from '../TaskThreadRunCloser';
 import { TaskRestoreService, type TaskRestoreDeps } from '../TaskRestoreService';
 import type { RunRef } from '../../runs/Run';
 import type { IExecutionLogRepository } from '../ExecutionLog';
-import { ExecuteTaskUseCase } from './ExecuteTaskUseCase';
+import { ExecuteTaskUseCase, type FollowUpOptions } from './ExecuteTaskUseCase';
 import { OutdatedStartError } from './OutdatedStartError';
 import { ExecutionGatePendingApprovalError } from './ExecutionGate';
 import { RunReplacedError } from '../../../shared/runReplaced';
@@ -52,6 +52,9 @@ interface World {
   closeCalls: Array<{ released: boolean }>;
   stopByTaskId: ReturnType<typeof vi.fn>;
   server: Record<string, unknown>;
+  openWindow: ReturnType<typeof vi.fn>;
+  setServerMissing: (name: string | null) => void;
+  setDefaultUnitId: (unitId: number | null) => void;
   setClosePause: (pause: ClosePause) => void;
   createTask: (title: string, parentId?: number | null) => number;
   seedActive: (id: number, tmuxWindow: string, agentSessionId?: string) => RunRef;
@@ -120,7 +123,7 @@ function buildWorld(): World {
   };
   const project = {
     id: 1, name: 'P', slug: 'p', description: null, repositoryUrl: null, defaultBranch: null,
-    sidekickPrompt: null, icon: null, color: null, defaultUnitId: 10, servers: [], repositories: [], windows: [],
+    sidekickPrompt: null, icon: null, color: null, defaultUnitId: 10 as number | null, servers: [], repositories: [], windows: [],
     createdAt: '', updatedAt: '',
   };
   const unit = { id: 10, name: 'u', unitType: 'devops' };
@@ -152,8 +155,12 @@ function buildWorld(): World {
     })),
     supportedKinds: vi.fn(() => ['tmux']),
   };
+  let missingServerName: string | null = null;
   const serverRepo = {
-    findByName: vi.fn((name?: string) => (name === 'srv2' ? server2 : server)),
+    findByName: vi.fn((name?: string) => {
+      if (missingServerName !== null && name === missingServerName) return undefined;
+      return name === 'srv2' ? server2 : server;
+    }),
     findAll: vi.fn(() => [server, server2]),
     findMetaByNames: vi.fn(() => []),
   };
@@ -373,7 +380,10 @@ function buildWorld(): World {
       unitTypeLoader,
       muxDriverRegistry,
     }) as unknown as UnitsRouteOptions,
-    transport, closeCalls, stopByTaskId, server, setClosePause: (pause) => { closePause = pause; },
+    transport, closeCalls, stopByTaskId, server, openWindow,
+    setServerMissing: (name) => { missingServerName = name; },
+    setDefaultUnitId: (unitId) => { project.defaultUnitId = unitId; },
+    setClosePause: (pause) => { closePause = pause; },
     createTask, seedActive, addPrimaryWindow, taskArchivedAt,
   };
 }
@@ -1020,5 +1030,277 @@ it('accepts only one of two plan approvals that waited together, with the real u
   expect(rejected.json()).toMatchObject({ code: 'plan_outdated' });
   expect(logsContaining(id, 'plan_approved')).toBe(1);
   await new Promise((resolve) => setImmediate(resolve));
+  await app.close();
+});
+
+async function waitFor(check: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(check()).toBe(true);
+}
+
+function spyFollowUp() {
+  const options: Array<FollowUpOptions | undefined> = [];
+  const afterTransition: Array<{ status: string; pendingQuestions: string | null; selfReviewCount: number }> = [];
+  const pending: Promise<unknown>[] = [];
+  const original = world.executeUseCase.followUp.bind(world.executeUseCase);
+  vi.spyOn(world.executeUseCase, 'followUp').mockImplementation((unitId, taskId, comment, opts) => {
+    let passedOpts = opts;
+    if (opts?.transition) {
+      const originalTransition = opts.transition;
+      const wrappedTransition = (task: Parameters<NonNullable<FollowUpOptions['transition']>>[0], run: Parameters<NonNullable<FollowUpOptions['transition']>>[1]): void => {
+        originalTransition(task, run);
+        const current = world.taskRepo.findById(run.taskId)!;
+        afterTransition.push({ status: current.status, pendingQuestions: current.pendingQuestions, selfReviewCount: current.selfReviewCount });
+      };
+      passedOpts = { ...opts, transition: wrappedTransition };
+    }
+    options.push(passedOpts);
+    const result = original(unitId, taskId, comment, passedOpts);
+    pending.push(result.catch(() => undefined));
+    return result;
+  });
+  return {
+    options,
+    afterTransition,
+    settle: async () => {
+      await Promise.all(pending);
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+  };
+}
+
+it('a plain comment approved while waiting for answers is an ordinary follow-up: it leaves the questions and their review count alone', async () => {
+  const id = world.createTask('t');
+  const run = questionRun(id);
+  world.taskRepo.updateRun(run, { selfReviewCount: 2 });
+  world.taskRepo.update(id, { inputTrust: 'untrusted', source: 'github' });
+  const app = Fastify();
+  await app.register(tasksRoutes, world.routeOptions());
+  await app.register(unitsRoutes, world.unitsRouteOptions());
+  await app.ready();
+  const followUp = spyFollowUp();
+
+  const first = await app.inject({
+    method: 'POST', url: '/api/units/10/follow-up', payload: { taskId: id, comment: 'just a comment', phaseNames: [] },
+  });
+  expect(first.statusCode).toBe(409);
+  expect(first.json()).toMatchObject({ error: 'execution_pending_approval' });
+  const pending = world.taskRepo.findById(id)!;
+  expect(pending.pendingOperation).toBe('follow_up');
+  expect(pending.pendingOperationPriorStatus).toBe('waiting_input');
+  expect(pending.pendingFollowUpPhases).toBe('[]');
+
+  const approval = await app.inject({ method: 'GET', url: `/api/tasks/${id}/execution-approval` });
+  const fingerprint = approval.json().fingerprint as string;
+  const approved = await app.inject({ method: 'POST', url: `/api/tasks/${id}/approve-execution`, payload: { approved: true, fingerprint } });
+  expect(approved.statusCode).toBe(200);
+  await waitFor(() => followUp.options.length === 2);
+  await followUp.settle();
+  await waitFor(() => logsContaining(id, 'approved_operation_failed') >= 1);
+
+  const passed = followUp.options.at(-1);
+  expect(passed?.phaseNames).toEqual([]);
+  expect(passed?.answersQuestion).toBeUndefined();
+  expect(passed?.transition).toBeUndefined();
+  const task = world.taskRepo.findById(id)!;
+  expect(task.pendingQuestions).toBe(JSON.stringify([{ text: 'Which?', type: 'text' }]));
+  expect(task.selfReviewCount).toBe(0);
+  expect(answersSubmitted(id)).toBe(0);
+  await app.close();
+});
+
+it('an answer approved while waiting for answers still clears the questions, as /answer does', async () => {
+  const id = world.createTask('t');
+  questionRun(id);
+  const app = Fastify();
+  await app.register(tasksRoutes, world.routeOptions());
+  await app.ready();
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+
+  const answering = app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload: { answers: [{ index: 0, value: 'Option A' }] } });
+  await waitForDegradedLogs(id, 1);
+  world.taskRepo.update(id, { inputTrust: 'untrusted', source: 'github' });
+  release();
+  await holding;
+  const blocked = await answering;
+  expect(blocked.statusCode).toBe(409);
+  expect(blocked.json()).toMatchObject({ error: 'execution_pending_approval' });
+  const pending = world.taskRepo.findById(id)!;
+  expect(pending.pendingOperation).toBe('follow_up');
+  expect(pending.pendingOperationPriorStatus).toBe('waiting_input');
+  expect(pending.pendingFollowUpPhases).toBeNull();
+  expect(pending.pendingQuestions).toBe(JSON.stringify([{ text: 'Which?', type: 'text' }]));
+
+  const followUp = spyFollowUp();
+  const approval = await app.inject({ method: 'GET', url: `/api/tasks/${id}/execution-approval` });
+  const fingerprint = approval.json().fingerprint as string;
+  const approved = await app.inject({ method: 'POST', url: `/api/tasks/${id}/approve-execution`, payload: { approved: true, fingerprint } });
+  expect(approved.statusCode).toBe(200);
+  await waitFor(() => answersSubmitted(id) === 1);
+
+  const passed = followUp.options.at(-1);
+  expect(passed?.answersQuestion).toBe(true);
+  expect(typeof passed?.transition).toBe('function');
+  await waitFor(() => followUp.afterTransition.length === 1);
+  expect(followUp.afterTransition[0]).toMatchObject({ pendingQuestions: null });
+  await followUp.settle();
+  await app.close();
+});
+
+it('after an approved answer fails to create its window, the questions and answer text remain and the same answer can be sent again', async () => {
+  const id = world.createTask('t');
+  questionRun(id);
+  const questions = JSON.stringify([{ text: 'Which?', type: 'text' }]);
+  const app = Fastify();
+  await app.register(tasksRoutes, world.routeOptions());
+  await app.ready();
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+
+  const answering = app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload: { answers: [{ index: 0, value: 'Option A' }] } });
+  await waitForDegradedLogs(id, 1);
+  world.taskRepo.update(id, { inputTrust: 'untrusted', source: 'github' });
+  release();
+  await holding;
+  const blocked = await answering;
+  expect(blocked.statusCode).toBe(409);
+  expect(world.taskRepo.findById(id)).toMatchObject({ pendingOperation: 'follow_up', pendingFollowUpPhases: null });
+
+  const followUp = spyFollowUp();
+  world.openWindow.mockRejectedValueOnce(new Error('window boom'));
+  const approval = await app.inject({ method: 'GET', url: `/api/tasks/${id}/execution-approval` });
+  const fingerprint = approval.json().fingerprint as string;
+  const approved = await app.inject({ method: 'POST', url: `/api/tasks/${id}/approve-execution`, payload: { approved: true, fingerprint } });
+  expect(approved.statusCode).toBe(200);
+  await waitFor(() => logsContaining(id, 'approved_operation_failed') >= 1);
+
+  let task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('waiting_input');
+  expect(task.pendingQuestions).toBe(questions);
+  expect(task.pendingOperation).toBeNull();
+  expect(logsContaining(id, 'answer_not_sent')).toBeGreaterThanOrEqual(1);
+  expect(world.logRepo.findByTask(id).some((entry) => entry.type === 'user_comment' && entry.content.includes('Option A'))).toBe(true);
+
+  const again = await app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload: { answers: [{ index: 0, value: 'Option A' }] } });
+  expect(again.statusCode).toBe(200);
+  task = world.taskRepo.findById(id)!;
+  expect(task.pendingQuestions).toBeNull();
+  await waitFor(() => followUp.afterTransition.length >= 1);
+  expect(followUp.afterTransition.at(-1)).toMatchObject({ pendingQuestions: null });
+  await followUp.settle();
+  await app.close();
+});
+
+it('when the server disappears while plan approval waits, the request errors and the plan stays in phase_review', async () => {
+  const id = world.createTask('t');
+  planReviewRun(id, 'plan A');
+  const app = Fastify();
+  await app.register(unitsRoutes, world.unitsRouteOptions());
+  await app.ready();
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+
+  const approving = app.inject({ method: 'POST', url: '/api/units/10/approve-plan', payload: { taskId: id, approved: true } });
+  await waitForDegradedLogs(id, 1);
+  world.setServerMissing('srv');
+  release();
+  await holding;
+  const res = await approving;
+
+  expect(res.statusCode).toBe(500);
+  const task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('phase_review');
+  expect(task.planMarkdown).toBe('plan A');
+  expect(task.pendingOperation).toBeNull();
+  expect(logsContaining(id, 'plan_approved')).toBe(0);
+  await app.close();
+});
+
+it('a plan approval stopped by the gate is recorded as resume_await_plan_review, and after approval the same decision goes on as plan approval', async () => {
+  const id = world.createTask('t');
+  planReviewRun(id, 'plan A');
+  const app = Fastify();
+  await app.register(tasksRoutes, world.routeOptions());
+  await app.register(unitsRoutes, world.unitsRouteOptions());
+  await app.ready();
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+
+  const approving = app.inject({ method: 'POST', url: '/api/units/10/approve-plan', payload: { taskId: id, approved: true } });
+  await waitForDegradedLogs(id, 1);
+  world.taskRepo.update(id, { inputTrust: 'untrusted', source: 'github' });
+  release();
+  await holding;
+  const blocked = await approving;
+
+  expect(blocked.statusCode).toBe(409);
+  expect(blocked.json()).toMatchObject({ error: 'execution_pending_approval' });
+  let task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('pending_approval');
+  expect(task.pendingOperation).toBe('resume_await_plan_review');
+  expect(task.pendingOperationPriorStatus).toBe('phase_review');
+  expect(logsContaining(id, 'plan_approved')).toBe(0);
+
+  const approval = await app.inject({ method: 'GET', url: `/api/tasks/${id}/execution-approval` });
+  const fingerprint = approval.json().fingerprint as string;
+  const approved = await app.inject({ method: 'POST', url: `/api/tasks/${id}/approve-execution`, payload: { approved: true, fingerprint } });
+  expect(approved.statusCode).toBe(200);
+  await new Promise((resolve) => setImmediate(resolve));
+  task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('phase_review');
+  expect(task.pendingOperation).toBeNull();
+  expect(logsContaining(id, 'plan_approved')).toBe(0);
+
+  const resubmitted = await app.inject({ method: 'POST', url: '/api/units/10/approve-plan', payload: { taskId: id, approved: true } });
+  expect(resubmitted.statusCode).toBe(200);
+  expect(logsContaining(id, 'plan_approved')).toBe(1);
+  await new Promise((resolve) => setImmediate(resolve));
+  task = world.taskRepo.findById(id)!;
+  expect(task.pendingOperation).toBeNull();
+  expect(task.status).not.toBe('pending_approval');
+  await app.close();
+});
+
+it('when the Unit assignment disappears while an answer waits, the task stays waiting_input and the same answer works once it is restored', async () => {
+  const id = world.createTask('t');
+  questionRun(id);
+  const questions = JSON.stringify([{ text: 'Which?', type: 'text' }]);
+  const app = Fastify();
+  await app.register(tasksRoutes, world.routeOptions());
+  await app.ready();
+  const followUp = spyFollowUp();
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+
+  const answering = app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload: { answers: [{ index: 0, value: 'Option A' }] } });
+  await waitForDegradedLogs(id, 1);
+  world.setDefaultUnitId(null);
+  release();
+  await holding;
+  const failed = await answering;
+
+  expect(failed.statusCode).toBe(500);
+  let task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('waiting_input');
+  expect(task.pendingQuestions).toBe(questions);
+  expect(task.pendingOperation).toBeNull();
+  expect(logsContaining(id, 'env_resolution_failed')).toBeGreaterThanOrEqual(1);
+  expect(answersSubmitted(id)).toBe(0);
+
+  world.setDefaultUnitId(10);
+  const retried = await app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload: { answers: [{ index: 0, value: 'Option A' }] } });
+  expect(retried.statusCode).toBe(200);
+  task = world.taskRepo.findById(id)!;
+  expect(task.pendingQuestions).toBeNull();
+  expect(answersSubmitted(id)).toBe(1);
+  await waitFor(() => followUp.afterTransition.length >= 1);
+  expect(followUp.afterTransition.at(-1)).toMatchObject({ pendingQuestions: null });
+  await followUp.settle();
   await app.close();
 });

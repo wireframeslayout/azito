@@ -142,7 +142,9 @@ export interface Task {
    * - 'resume_await_plan_review' — ExecuteTaskUseCase.enforceExecutionGate,
    *                passed explicitly by POST /api/units/:id/approve-plan's
    *                pre-check (modules/units/routes.ts), both its
-   *                approved-with-feedback and rejected-with-feedback branches
+   *                approved-with-feedback and rejected-with-feedback branches,
+   *                and by resumeStateMachine() when it was given an expected
+   *                start (the approval's own resume)
    * - 'restore'  — TaskRestoreService.restore
    * - 'respawn'  — WindowRespawnService.enforceExecutionGate (respawn()
    *                entry); pendingOperationWindowId is set alongside this
