@@ -121,6 +121,14 @@ export function readSkillFiles(dir: string, limits: ReadSkillFilesLimits): ReadS
       problems.push({ code: 'skill_unreadable', path: rel, message: `not a regular file: ${rel}` });
       continue;
     }
+    if (totalBytes + stat.size > limits.maxBytes) {
+      problems.push({
+        code: 'too_large',
+        path: rel,
+        message: `skill content is over the ${limits.maxBytes} byte limit`,
+      });
+      break;
+    }
     let buffer: Buffer;
     try {
       buffer = fs.readFileSync(abs);

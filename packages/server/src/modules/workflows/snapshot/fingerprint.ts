@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import { z } from 'zod';
 import { EFFORTS, EXECUTION_HARNESSES, PERMISSION_MODES } from '@azito/contract';
-import { WORKFLOW_CONVERSATIONS, WORKFLOW_VERIFY_KINDS } from '../Workflow';
+import { WORKFLOW_CONVERSATIONS, WORKFLOW_VERIFY_KINDS, type WorkflowLayer } from '../Workflow';
 import { RUN_SNAPSHOT_FORMAT, type SnapshotStep, type WorkflowRunSnapshot } from './RunSnapshotContent';
 
 function canonicalize(value: unknown): string {
@@ -77,7 +77,7 @@ export function hashRunSnapshot(snapshot: WorkflowRunSnapshot): string {
   return createHash('sha256').update(canonicalJson(content)).digest('hex');
 }
 
-const workflowLayerSchema = z.enum(['builtin', 'global', 'project']);
+const workflowLayerSchema = z.enum(['builtin', 'global', 'project'] satisfies readonly WorkflowLayer[]);
 
 const workflowSchema = z.object({
   name: z.string().min(1),

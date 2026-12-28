@@ -242,7 +242,8 @@ describe('buildRunSnapshot', () => {
     const pushing = snapshot.skills['pushing-default'];
     expect(pushing.files.map((f) => f.path)).toEqual(['scripts/push.mjs', 'scripts/push.sh']);
     const pushSh = pushing.files.find((f) => f.path === 'scripts/push.sh')!;
-    expect(pushSh.executable).toBe(true);
+    // Windows has no POSIX execute bits; stat reports none there.
+    if (process.platform !== 'win32') expect(pushSh.executable).toBe(true);
     expect(pushSh.sha256).toBe(crypto.createHash('sha256').update(pushSh.content).digest('hex'));
 
     const parsed = parseRunSnapshot(JSON.stringify(snapshot));
@@ -606,10 +607,11 @@ describe('buildRunSnapshot', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const files: SnapshotSkillFile[] = result.snapshot.skills.nested.files;
+    // Windows has no POSIX execute bits; stat reports none there.
     expect(files.map((f) => [f.path, f.executable])).toEqual([
       ['references/guide.md', false],
       ['scripts/sub/a.sh', false],
-      ['scripts/z.sh', true],
+      ['scripts/z.sh', process.platform !== 'win32'],
     ]);
     expect(files.every((f) => f.sha256 === crypto.createHash('sha256').update(f.content).digest('hex'))).toBe(true);
   });

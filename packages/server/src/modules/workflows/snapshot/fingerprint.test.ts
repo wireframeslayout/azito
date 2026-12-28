@@ -282,6 +282,15 @@ describe('parseRunSnapshot', () => {
     }
     expect(message).not.toBe('');
     expect(message).not.toContain('sk-SENTINEL-PARSE-VALUE');
+
+    const badArgs = makeSnapshot();
+    badArgs.profiles.default.extraArgs = [{ '--api-key': 'sk-SENTINEL-PARSE-VALUE' } as never];
+    expect(() => parseRunSnapshot(JSON.stringify(badArgs))).toThrow(/extraArgs\.0/);
+    try {
+      parseRunSnapshot(JSON.stringify(badArgs));
+    } catch (err) {
+      expect((err as Error).message).not.toContain('sk-SENTINEL-PARSE-VALUE');
+    }
     expect(hashRunSnapshot(makeSnapshot())).not.toContain('sk-SENTINEL-PARSE-VALUE');
   });
 });
