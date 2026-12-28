@@ -21,7 +21,14 @@ beforeEach(() => {
   vi.useFakeTimers();
   localStorage.clear();
   answer = () => page([]);
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(url.includes('chat-commands') ? { commands: [] } : answer(url)))));
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const result = url.includes('chat-commands') ? { commands: [] } : answer(url);
+    if (typeof result === 'object' && result !== null && 'status' in result && 'body' in result) {
+      const wrapped = result as { status: number; body: unknown };
+      return new Response(JSON.stringify(wrapped.body), { status: wrapped.status });
+    }
+    return new Response(JSON.stringify(result));
+  }));
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
@@ -86,6 +93,22 @@ it('P0663: 会話がまだ無くても入力欄を出し、送ったら自動で
   await pass(3000);
   await pass(50);
   expect(screen.getByText('the first answer')).toBeInTheDocument();
+});
+
+it('P0689: 断られたときは文を入力欄に残し、理由を出す（端末のウィンドウの画面で）', async () => {
+  answer = (url) => {
+    if (url.includes('resolve-window')) return { resolved: true, sessionId: 's1', agentType: 'codex', paneId: '%1', agentDetected: true };
+    if (url.includes('window-input')) return { status: 409, body: { error: 'the pane is a shell' } };
+    return page([entry('a', 'user', 'first')]);
+  };
+  await show(panel());
+  await pass(50);
+  const input = screen.getByRole('textbox') as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: 'hello' } });
+  await act(async () => { fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true }); });
+  await pass(10);
+  expect(screen.getByRole('alert')).toHaveTextContent('the pane is a shell');
+  expect(input.value).toBe('hello');
 });
 
 it('P0664: 会話を見つけられないときは理由を出し、場所が分からなければ「再試行」「端末で開く」を出す', async () => {

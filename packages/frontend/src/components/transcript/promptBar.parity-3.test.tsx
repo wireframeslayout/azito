@@ -69,11 +69,11 @@ describe('chat input', () => {
     expect(document.body.textContent + box().placeholder).toContain('subagents.readOnly');
   });
 
-  it('P0698: 入力欄の端末／チャット切り替えと表示スタイルを押せる', () => {
+  it('P0698: 入力欄の端末／チャット切り替えを押せる（表示スタイル切替は無い）', () => {
     const change = vi.fn();
     bar({ viewMode: 'chat', onChangeViewMode: change });
     fireEvent.click(screen.getByRole('tab', { name: 'terminal.viewMode.terminal' }));
     expect(change).toHaveBeenCalledWith('terminal');
-    expect(document.querySelector('[aria-label="styleSwitcher.ariaLabel"]')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /style|スタイル/i })).toBeNull();
   });
 });

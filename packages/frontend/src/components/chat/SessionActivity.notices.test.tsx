@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import SessionActivity from './SessionActivity';
+import { headlessCapabilities } from '../transcript/chatCapabilities';
 
 vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string) => key }),
@@ -19,6 +20,6 @@ const detail = (notice: unknown) => ({
 }) as never;
 
 it.each(['hub_address_local', 'hub_unreachable', 'agent_outdated', 'failed'])('says that the chat was started without the wiki, and why (%s)', (reason) => {
-  render(<SessionActivity detail={detail({ kind: 'tools_unavailable', reason })} entries={[]} pending={{ entries: [], queued: [], sending: false }} stream={STREAM as never} controls={{} as never} onSettled={() => {}} />);
+  render(<SessionActivity detail={detail({ kind: 'tools_unavailable', reason })} entries={[]} pending={{ entries: [], sendingEntryId: null, queued: [], sending: false }} stream={STREAM as never} controls={{} as never} onSettled={() => {}} capabilities={headlessCapabilities('chat')} />);
   expect(screen.getByText(`notices.toolsUnavailable.${reason}`)).toBeInTheDocument();
 });

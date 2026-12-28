@@ -5,8 +5,9 @@ import ChatSessionView from './ChatSessionView';
 
 const seen = vi.hoisted(() => ({
   type: 'local',
+  owner: 'chat',
   onOpenCli: undefined as unknown,
-  session: { id: 1, number: 7, projectId: 2, serverName: 's', owner: 'chat', activity: 'idle', title: null as string | null },
+  session: { id: 1, number: 7, projectId: 2, serverName: 's', activity: 'idle', title: null as string | null },
 }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-i18next')>(),
@@ -15,7 +16,7 @@ vi.mock('react-i18next', async (importOriginal) => ({
 vi.mock('../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [{ name: 's', type: seen.type }] }) }));
 vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => vi.fn() }));
 vi.mock('./useSessions', () => ({
-  useSessionDetail: () => ({ data: { session: seen.session, turns: [], conversations: [] }, refresh: vi.fn() }),
+  useSessionDetail: () => ({ data: { session: { ...seen.session, owner: seen.owner }, turns: [], conversations: [] }, refresh: vi.fn() }),
 }));
 vi.mock('./useSessionTranscript', () => ({ useSessionTranscript: () => ({ logRef: { current: null }, feed: { entries: [] } }) }));
 vi.mock('./useSessionStream', () => ({ useSessionStream: () => ({}) }));
@@ -33,6 +34,19 @@ afterEach(cleanup);
 
 it.each(['local', 'agent'])('offers the CLI for a conversation on a %s server', (type) => {
   seen.type = type;
+  seen.owner = 'chat';
+  render(<ChatSessionView sessionId={1} onTitle={() => {}} />);
+  expect(seen.onOpenCli).toBeDefined();
+});
+
+it('does not offer the CLI when the conversation is already shown in the terminal', () => {
+  seen.owner = 'cli';
+  render(<ChatSessionView sessionId={1} onTitle={() => {}} />);
+  expect(seen.onOpenCli).toBeUndefined();
+});
+
+it('still offers the CLI when the chat process does not own the conversation', () => {
+  seen.owner = 'none';
   render(<ChatSessionView sessionId={1} onTitle={() => {}} />);
   expect(seen.onOpenCli).toBeDefined();
 });

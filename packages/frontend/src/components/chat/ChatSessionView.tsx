@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConfirm } from '../../hooks/useConfirm';
-import { Button, LoadingState, Notice } from '../ui';
+import { Button } from '../ui';
 import ChatComposer from '../transcript/ChatComposer';
+import ChatSurface from '../transcript/ChatSurface';
+import { headlessCapabilities } from '../transcript/chatCapabilities';
 import { deriveContextHistory } from '../transcript/inputHistory';
-import TranscriptLog from '../transcript/TranscriptLog';
+import { NO_OLDER_ENTRIES } from '../transcript/TranscriptLog';
+import type { ProvisionalMessage } from '../transcript/SendingBubble';
+import type { TranscriptEntry } from '../transcript/transcriptTypes';
 import { useChatCommands } from '../transcript/useChatCommands';
-import { useTranscriptStyle } from '../transcript/transcriptStyle';
 import { ConversationChoice } from './ConversationChoice';
 import HandoffRefusal from './HandoffRefusal';
 import SessionActivity from './SessionActivity';
@@ -40,21 +43,40 @@ export default function ChatSessionView({ sessionId, onTitle }: ChatSessionViewP
     // The callback is made anew at every render; the name is what changes.
   }, [tabTitle]);
   if (detail.data) return <Conversation detail={detail.data} refresh={detail.refresh} />;
-  if (detail.loading) return <LoadingState />;
+  if (detail.loading) {
+    return (
+      <ChatSurface
+        log={{ entries: [], loading: true, notFound: false, error: null, older: NO_OLDER_ENTRIES, agentLabel: '' }}
+      />
+    );
+  }
   return (
-    <div className="chat-unavailable">
-      <Notice tone="danger" role="alert" action={<Button size="sm" onClick={detail.refresh}>{t('retry')}</Button>}>
-        {detail.error ? sessionErrorText(t, detail.error) : t('loadFailed')}
-      </Notice>
-    </div>
+    <ChatSurface
+      log={{
+        entries: [],
+        loading: false,
+        notFound: false,
+        error: detail.error ? sessionErrorText(t, detail.error) : t('loadFailed'),
+        errorAction: <Button size="sm" onClick={detail.refresh}>{t('retry')}</Button>,
+        older: NO_OLDER_ENTRIES,
+        agentLabel: '',
+      }}
+    />
   );
+}
+
+function pendingText(entry: TranscriptEntry): string {
+  return entry.blocks
+    .filter((block): block is Extract<TranscriptEntry['blocks'][number], { kind: 'text' }> => block.kind === 'text')
+    .map((block) => block.text)
+    .join('\n');
 }
 
 function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () => void }) {
   const { t } = useTranslation('chat');
   const { session } = detail;
   const confirm = useConfirm();
-  const [style] = useTranscriptStyle('bubble');
+  const capabilities = headlessCapabilities(session.owner);
   const [earlier, setEarlier] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const shown = earlier ?? session.harnessSessionId;
@@ -69,14 +91,19 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
   });
   const controls = useSessionControls(session.id, refresh);
   const handoff = useHandoff(session, refresh);
-  const inCli = session.owner === 'cli';
+  const inCli = capabilities.handoff === 'to_chat';
   const commands = useChatCommands('claude');
   const contextHistory = useMemo(() => deriveContextHistory(feed.entries), [feed.entries]);
   const pending = usePendingMessages(session.id, detail.turns, feed.entries, feed.readNow);
-  const recorded = withoutWaiting(feed.entries, earlier === null ? waitingTurns(detail.turns) : []);
-  const entries = earlier === null && pending.entries.length > 0 ? [...recorded, ...pending.entries] : recorded;
+  const entries = withoutWaiting(feed.entries, earlier === null ? waitingTurns(detail.turns) : []);
+  const provisional: readonly ProvisionalMessage[] = earlier === null
+    ? pending.entries.map((entry) => {
+      const sending = entry.uuid === pending.sendingEntryId;
+      return { key: entry.uuid, text: pendingText(entry), state: sending ? 'sending' : 'sent', quiet: !sending };
+    })
+    : [];
   const activity = earlier === null
-    ? <SessionActivity detail={detail} entries={feed.entries} pending={pending} stream={stream} controls={controls} onSettled={refresh} />
+    ? <SessionActivity detail={detail} entries={feed.entries} pending={pending} stream={stream} controls={controls} onSettled={refresh} capabilities={capabilities} />
     : undefined;
 
   const archive = async () => {
@@ -85,7 +112,7 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
 
   const readOnlyReason = session.archivedAt ? t('readOnly.archived')
     : earlier !== null ? t('readOnly.earlier')
-      : session.owner === 'cli' ? t('readOnly.cli')
+      : inCli ? t('readOnly.cli')
         : session.problem ? t(`problem.${session.problem}`)
           : session.activity === 'needs_resolution' ? t('readOnly.needsResolution')
             : session.activity === 'unreachable' ? t('readOnly.unreachable') : undefined;
@@ -95,54 +122,59 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
   useEffect(() => watchChat(session.id, rootRef.current!), [session.id]);
 
   return (
-    <div className="chat-session" ref={rootRef}>
-      <SessionHeader
-        detail={detail}
-        shown={shown}
-        onShow={(id) => setEarlier(id === session.harnessSessionId ? null : id)}
-        onSettings={() => setSettingsOpen(true)}
-        onArchive={() => void archive()}
-        onOpenCli={inCli || session.problem ? undefined : () => void handoff.openCli()}
-      />
-      <HandoffRefusal handoff={handoff} />
-      <TranscriptLog
-        ref={logRef}
-        entries={entries}
-        loading={feed.loading && entries.length === 0}
-        notFound={feed.notFound}
-        error={feed.error}
-        errorDescription={null}
-        onRetry={feed.retry}
-        older={feed.older}
-        style={style}
-        agentLabel="CLAUDE"
-        thread
-        followFooter={[running, session.activity === 'waiting', pending.sending]}
-        footer={activity}
-        emptyState={activity}
-      />
-      <ConversationChoice handoff={handoff} />
-      <ChatComposer
-        readOnlyReason={readOnlyReason}
-        readOnlyActions={inCli && !session.archivedAt && earlier === null ? (
-          <>
-            <Button size="sm" onClick={() => void handoff.openCli()} disabled={handoff.busy}>{t('cli.show')}</Button>
-            <Button size="sm" variant="primary" onClick={() => void handoff.backToChat()} loading={handoff.busy}>{t('cli.back')}</Button>
-          </>
-        ) : undefined}
-        draftKey={`session-${session.id}`}
-        submit={composer.submit}
-        refusal={composer.refusal}
-        upload={composer.upload}
-        searchFiles={composer.searchFiles}
-        commands={commands}
-        contextHistory={contextHistory}
-        // After the message is drawn.
-        onSent={() => requestAnimationFrame(() => logRef.current?.scrollToBottom('smooth'))}
-        thread
-        footer={<SessionStatusLine session={session} onOpenSettings={session.archivedAt ? undefined : () => setSettingsOpen(true)} />}
-      />
+    <ChatSurface
+      rootRef={rootRef}
+      header={(
+        <SessionHeader
+          detail={detail}
+          shown={shown}
+          onShow={(id) => setEarlier(id === session.harnessSessionId ? null : id)}
+          onSettings={() => setSettingsOpen(true)}
+          onArchive={() => void archive()}
+          onOpenCli={inCli || session.problem ? undefined : () => void handoff.openCli()}
+          capabilities={capabilities}
+        />
+      )}
+      notice={<HandoffRefusal handoff={handoff} />}
+      log={{
+        ref: logRef,
+        entries,
+        loading: feed.loading && entries.length === 0 && provisional.length === 0,
+        notFound: feed.notFound,
+        error: feed.error,
+        errorDescription: null,
+        onRetry: feed.retry,
+        older: feed.older,
+        agentLabel: 'CLAUDE',
+        provisional,
+        followFooter: [running, session.activity === 'waiting', pending.sending],
+        footer: activity,
+        emptyState: activity,
+      }}
+      afterLog={<ConversationChoice handoff={handoff} />}
+      composer={(
+        <ChatComposer
+          readOnlyReason={readOnlyReason}
+          readOnlyActions={inCli && !session.archivedAt && earlier === null ? (
+            <>
+              <Button size="sm" onClick={() => void handoff.openCli()} disabled={handoff.busy}>{t('cli.show')}</Button>
+              <Button size="sm" variant="primary" onClick={() => void handoff.backToChat()} loading={handoff.busy}>{t('cli.back')}</Button>
+            </>
+          ) : undefined}
+          draftKey={`session-${session.id}`}
+          submit={composer.submit}
+          refusal={composer.refusal}
+          upload={composer.upload}
+          searchFiles={composer.searchFiles}
+          commands={commands}
+          contextHistory={contextHistory}
+          // After the message is drawn.
+          onSent={() => requestAnimationFrame(() => logRef.current?.scrollToBottom('smooth'))}
+          footer={<SessionStatusLine session={session} onOpenSettings={session.archivedAt ? undefined : () => setSettingsOpen(true)} />}
+        />
+      )}
+    >
       {settingsOpen && <SessionSettingsDialog session={session} onClose={() => setSettingsOpen(false)} onSaved={() => { setSettingsOpen(false); refresh(); }} />}
-    </div>
+    </ChatSurface>
   );
 }

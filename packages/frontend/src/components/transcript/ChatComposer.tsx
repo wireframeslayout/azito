@@ -10,8 +10,6 @@ import { appendToDraft, clearDraft, createDebouncedDraftSaver, loadDraft, change
 import { TEXT_SEPARATOR, type Submitted } from '../../lib/chatOutbox';
 import { loadHistory, pushHistory } from './inputHistory';
 import { HistoryPopover } from './HistoryPopover';
-import { StyleSwitcher } from './StyleSwitcher';
-import { useTranscriptStyle } from './transcriptStyle';
 import { CommandPalette, type CommandPaletteStage } from './CommandPalette';
 import FileMentionPalette from './FileMentionPalette';
 import { useFileMention } from './useFileMention';
@@ -24,7 +22,6 @@ import { appendPaths, insertAtSelection } from '../../lib/windowAttachment';
 import { extractCommandQuery, filterChatCommands, expandCommandOutput, textCommandInsertion, type ChatCommand } from './chatCommands';
 import { isImeKey } from '../../lib/ime';
 
-const TEXTAREA_MIN_HEIGHT = 38;
 const THREAD_BUTTON_SIZE = 32;
 const TEXTAREA_MAX_HEIGHT = 120;
 const DRAFT_SAVE_DEBOUNCE_MS = 300;
@@ -50,8 +47,6 @@ export interface ChatComposerProps {
   commands: ChatCommand[];
   /** Finds files of the conversation's folder for `@…`. Not set: `@` is ordinary text. */
   searchFiles?: (query: string) => Promise<string[]>;
-  /** The chat conversation's form of the input: one box with attach, text and send in it. */
-  thread?: boolean;
   /** With `submit`: why a message that nobody waited for was given back to this input. */
   refusal?: string | null;
   /** Under the input: where this conversation runs and how. */
@@ -80,9 +75,8 @@ export interface ChatComposerProps {
  * 送信内容自体は会話の記録の読み取りで反映される。記録に現れる前の表示は、`submit` を渡す画面の側が持つ。
  * textarea＋履歴🕘＋送信↑ の1行構成（SP実機の高さ節約のため）。
  */
-export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, send, submit, refusal, upload, commands: availableCommands, searchFiles, thread, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
+export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, send, submit, refusal, upload, commands: availableCommands, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
   const { t } = useTranslation('transcript');
-  const [style, setStyle] = useTranscriptStyle();
   const [historyOpen, setHistoryOpen] = useState(false);
   // The draft from the start: a value that is not yet the draft must never be saved over it (StrictMode saves at once).
   const [text, setText] = useState(() => loadDraft(draftKey));
@@ -445,18 +439,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
   const showSlashCommandHint = slashCommandsUnseen === true && text.trimStart().startsWith('/') && paletteStage === 'closed';
 
   return (
-    <div
-      className={thread ? 'thread-composer' : undefined}
-      style={thread ? undefined : {
-        position: 'relative',
-        flexShrink: 0,
-        borderTop: '1px solid var(--border)',
-        background: 'var(--bg-card)',
-        // safe-area は下段の MobileStatusBar が一括確保する（Issue #338 T13）
-        padding: '8px 16px',
-      }}
-      {...dropTarget.handlers}
-    >
+    <div className="thread-composer" {...dropTarget.handlers}>
       {dropTarget.isDragging && (
         <div
           className="raised-surface"
@@ -589,14 +572,14 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           {readOnlyActions && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>{readOnlyActions}</div>}
         </div>
       )}
-      <div className={thread ? 'thread-input' : undefined} style={thread ? undefined : { display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+      <div className="thread-input">
         <FilePickButton
           label={t('promptBar.attach.label')}
           onFiles={(files) => { void attachments.attach(files); }}
           disabledReason={readOnlyReason}
           busy={attachments.progress.total > 0}
-          icon={thread ? 'plus' : undefined}
-          size={thread ? THREAD_BUTTON_SIZE : TEXTAREA_MIN_HEIGHT}
+          icon="plus"
+          size={THREAD_BUTTON_SIZE}
         />
         <textarea
           ref={textareaRef}
@@ -616,39 +599,14 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           onPaste={handlePaste}
           rows={1}
           disabled={sending || !!readOnlyReason}
-          placeholder={t(thread ? (isMobile ? 'promptBar.threadPlaceholderShort' : 'promptBar.threadPlaceholder') : 'promptBar.placeholder')}
+          placeholder={t(isMobile ? 'promptBar.threadPlaceholderShort' : 'promptBar.threadPlaceholder')}
           aria-label={t('promptBar.placeholder')}
-          className={thread ? 'thread-textarea' : undefined}
-          style={thread ? undefined : {
-            flex: 1,
-            minWidth: 0,
-            background: 'var(--bg)',
-            border: '1px solid var(--border)',
-            borderRadius: 'var(--radius-md)',
-            padding: '8px 12px',
-            color: 'var(--text)',
-            fontSize: 'var(--font-base)',
-            fontFamily: 'inherit',
-            outline: 'none',
-            resize: 'none',
-            minHeight: TEXTAREA_MIN_HEIGHT,
-            maxHeight: TEXTAREA_MAX_HEIGHT,
-          }}
+          className="thread-textarea"
         />
-
-        {/* 🎨 表示スタイル切替（Issue #69 S8）: SP コンテンツヘッダーから撤去し、🕘 履歴の隣へ
-            移設。viewMode が渡されている＝チャット表示中（TerminalContainer 経由）のときのみ
-            描画する — デスクトップの ConversationView 単体埋め込み等、viewMode 制御がない
-            経路では従来どおり TerminalContainer 側のツールバーが担う。 */}
-        {viewMode !== undefined && onChangeViewMode && (
-          <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-            <StyleSwitcher value={style} onChange={setStyle} compact />
-          </div>
-        )}
 
         <div style={{ position: 'relative', flexShrink: 0 }}>
           <button
-            className={thread ? 'thread-tool' : historyOpen ? 'raised-surface' : undefined}
+            className="thread-tool"
             type="button"
             onClick={() => setHistoryOpen((o) => !o)}
             disabled={!!readOnlyReason}
@@ -656,18 +614,6 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
             aria-expanded={historyOpen}
             aria-label={t('promptBar.history')}
             title={t('promptBar.history')}
-            style={thread ? undefined : {
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: 38,
-              height: TEXTAREA_MIN_HEIGHT,
-              background: historyOpen ? 'var(--bg-hover)' : 'var(--bg)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--radius-md)',
-              color: 'var(--text-dim)',
-              cursor: 'pointer',
-            }}
           >
             <Icon name="history" size={16} />
           </button>
@@ -682,23 +628,9 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           disabled={!canSend}
           aria-label={t('promptBar.sendWithShortcut')}
           title={t('promptBar.sendWithShortcut')}
-          className={thread ? 'thread-send' : undefined}
-          style={thread ? undefined : {
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: 38,
-            height: TEXTAREA_MIN_HEIGHT,
-            flexShrink: 0,
-            background: canSend ? 'var(--accent)' : 'var(--bg)',
-            border: `1px solid ${canSend ? 'var(--accent)' : 'var(--border)'}`,
-            borderRadius: 'var(--radius-md)',
-            color: canSend ? 'var(--bg-solid)' : 'var(--text-dim)',
-            cursor: canSend ? 'pointer' : 'not-allowed',
-            opacity: canSend ? 1 : 0.6,
-          }}
+          className="thread-send"
         >
-          {sending ? <Spinner size={14} color={canSend && !thread ? 'var(--bg-solid)' : undefined} /> : <Icon name="arrow-up" size={16} />}
+          {sending ? <Spinner size={14} /> : <Icon name="arrow-up" size={16} />}
         </button>
       </div>
 
