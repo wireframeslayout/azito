@@ -183,7 +183,10 @@ export class LocalFileOps implements IFileOps {
     const excluded = options.excludeNames.map((glob) => compileGlob(glob, true));
     const deadline = Date.now() + options.timeBudgetMs;
     const entries: WalkEntry[] = [];
-    const expired = (): boolean => Date.now() > deadline;
+    const expired = (): boolean => {
+      options.signal?.throwIfAborted();
+      return Date.now() > deadline;
+    };
     let level = [{ absolute: base, relative: '' }];
     while (level.length > 0) {
       const next: typeof level = [];

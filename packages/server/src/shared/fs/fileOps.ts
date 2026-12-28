@@ -124,6 +124,8 @@ export interface WalkOptions {
   maxEntries: number;
   /** The walk stops after this long, by the host's clock. */
   timeBudgetMs: number;
+  /** The caller no longer wants the result: the walk ends with the signal's reason. A host reached by an older agent or by shell commands walks on to its own bounds. */
+  signal?: AbortSignal;
 }
 
 export interface WalkEntry {

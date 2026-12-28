@@ -39,6 +39,7 @@ import { SessionService } from './SessionService';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { SqliteTurnRepository } from './SqliteTurnRepository';
 import { StartLocationPolicy } from './StartLocationPolicy';
+import { RememberedLocations } from './RememberedLocations';
 import { RunnerHosts } from './host/RunnerHosts';
 import { onHubMoved, readHubId } from './host/hubId';
 import { Reconnections } from './Reconnections';
@@ -157,6 +158,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   };
   const readiness = { ...agentHosts, transportFactory: deps.transportFactory, harnessPrefix: deps.harnessPrefix };
   const locations = gate.object(new StartLocationPolicy(deps));
+  const searchLocations = gate.object(new RememberedLocations(new StartLocationPolicy(deps)));
   const requests = new SessionRequests(new SqliteRequestRepository(deps.db));
   const events = new SessionEvents(deps.notify);
   const changed = (id: number): void => {
@@ -208,7 +210,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     if (agentServerOf(agentHosts, id)) reconnections.add(id);
   };
   const service = new SessionService({
-    sessions, turns, requests, runners, delivery, host, locations, tools: deps.tools, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed,
+    sessions, turns, requests, runners, delivery, host, locations, searchLocations, tools: deps.tools, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed,
     isUnreachable: (id) => reconnections.isUnreachable(id),
   });
   // What is being picked up now: waited for before the hub closes its database.

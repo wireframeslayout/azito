@@ -1,5 +1,6 @@
 import type { FastifyPluginCallback } from 'fastify';
 import { requireOperator } from '../../shared/auth/requireOperator';
+import { answerUnlessGone } from '../../shared/http/answerUnlessGone';
 import { registerRoute } from '../../shared/http/registerRoute';
 import type { FileSearchService } from '../files/FileSearchService';
 import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
@@ -33,7 +34,7 @@ const windowFileRoutes: FastifyPluginCallback<WindowFileRouteOptions> = (fastify
       request.log.warn({ err }, 'window folder check failed');
       return reply.status(409).send({ error: 'The folder of the window could not be checked', code: 'folder_check_failed' });
     }
-    return { files: await opts.searchService.searchNames(location.server, request.query.q, location.cwd) };
+    return answerUnlessGone(reply, async (signal) => ({ files: await opts.searchService.searchNames(location.server, request.query.q, location.cwd, signal) }));
   }, options);
 
   done();

@@ -283,6 +283,15 @@ describe('numbers, windows and the operator view', () => {
     expect(service.setEnabled(`W-${headless.number}`, true)).toEqual({ number: formatNumber(headless.number), enabled: true, restartNeeded: false });
   });
 
+  it('needs no restart for a Codex window: codex queue takes a notice while it runs', () => {
+    const chat = makeSession(1, 'Alpha');
+    enable(chat.id);
+    makeWindow(97, { workerType: 'codex' });
+    db.prepare('UPDATE windows SET messaging_enabled = 0 WHERE id = 97').run();
+    expect(service.setEnabled('W-97', true)).toEqual({ number: 'W-97', enabled: true, restartNeeded: false });
+    expect(conversations.resolveWindow(97)).toMatchObject({ wakePath: 'codex_queue' });
+  });
+
   it('lists newest first and updates the setting, nudging only when it is turned on', () => {
     const a = makeSession(1, 'Alpha');
     const b = makeSession(2, 'Beta');
@@ -325,11 +334,12 @@ function insertServer(name: string, type: 'local' | 'agent'): void {
 }
 
 describe('terminal windows as peers and senders', () => {
-  it('lists deliverable terminal windows with kind terminal and activity null, excluding non-claude, non-local and closed ones', () => {
+  it('lists deliverable terminal windows with kind terminal and activity null, excluding other harnesses, non-local and closed ones', () => {
     const a = makeSession(1, 'Alpha');
     enable(a.id);
     makeWindow(60, { label: 'Term' });
     makeWindow(61, { workerType: 'codex' });
+    makeWindow(66, { workerType: 'generic' });
     makeWindow(62, { enabled: false });
     insertServer('remote', 'agent');
     makeWindow(63, { serverName: 'remote' });
@@ -340,10 +350,11 @@ describe('terminal windows as peers and senders', () => {
     });
     expect(service.peers(a.id)).toEqual([
       { number: 'W-60', kind: 'terminal', name: 'Term', project: 'p', activity: null },
+      { number: 'W-61', kind: 'terminal', name: 'W-61', project: 'p', activity: null },
       { number: 'W-64', kind: 'terminal', name: 'W-64', project: 'q', activity: null },
     ]);
     expect(windowsService.peers(a.id)).toEqual([]);
-    // macOS has no /proc for the start-time check, so no terminal window is deliverable either.
+    // macOS has no /proc for the start-time check and no `codex queue` target, so no terminal window is deliverable either.
     const macService = new MessageService({
       repo, conversations: new Conversations(db, 'darwin'), nudge: () => {}, listSessions: () => [view(a.id)],
     });
