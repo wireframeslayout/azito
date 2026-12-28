@@ -59,7 +59,7 @@ export function parseArgs(argv) {
     } else if (arg.startsWith('--to=')) {
       options.to = arg.slice('--to='.length);
     } else if (arg.startsWith('-')) {
-      throw usageError(`unknown option: ${arg}`);
+      throw usageError('unknown option');
     } else {
       positional.push(arg);
     }

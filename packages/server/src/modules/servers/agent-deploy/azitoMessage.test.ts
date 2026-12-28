@@ -211,6 +211,9 @@ describe('azito-message.mjs', () => {
     expect((await run(['send', '--to', 'W-41'])).code).toBe(2);
     expect((await run(['read'])).code).toBe(2);
     expect((await run(['reply', 'm-1'])).code).toBe(2);
+    const optionLike = await run(['send', '--to', 'W-41', '--a-body-that-looks-like-an-option']);
+    expect(optionLike.code).toBe(2);
+    expect(optionLike.stderr).not.toContain('a-body-that-looks-like-an-option');
     expect(received).toEqual([]);
   });
 });

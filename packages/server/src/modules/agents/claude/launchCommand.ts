@@ -31,10 +31,19 @@ export function hasClaudeSettingsOption(text: string | null | undefined): boolea
   return /(?:^|\s)--settings(?:=|\s|$)/.test(text?.trim() ?? '');
 }
 
-/** Adds the messaging option to a Claude command line, the same way {@link buildClaudeLaunch} adds it to a program launch. */
+/** The messaging arguments for a launch that already carries `existingArgs`, or none when off or when it has `--settings`. */
+export function claudeMessagingArgsFor(messagingEnabled: boolean, existingArgs: string | null | undefined): LaunchArg[] {
+  return messagingEnabled && !hasClaudeSettingsOption(existingArgs) ? claudeMessagingArgs() : [];
+}
+
+/**
+ * Adds the messaging option to a Claude command line (launch-agent receives the command as one line). The option is
+ * the one {@link buildClaudeLaunch} adds to a program launch, through the same {@link claudeMessagingArgsFor}.
+ */
 export function withClaudeMessagingSettings(command: string, messagingEnabled: boolean): string {
-  if (!messagingEnabled || hasClaudeSettingsOption(command)) return command;
-  const option = claudeMessagingArgs().map((arg) => (arg.kind === 'value' ? shellQuote(arg.text) : arg.text)).join(' ');
+  const args = claudeMessagingArgsFor(messagingEnabled, command);
+  if (args.length === 0) return command;
+  const option = args.map((arg) => (arg.kind === 'value' ? shellQuote(arg.text) : arg.text)).join(' ');
   return `${command} ${option}`;
 }
 
@@ -53,7 +62,7 @@ export function buildClaudeLaunch({ model, extraArgs, blockMcp = true, messaging
       flag('--dangerously-skip-permissions'),
       ...(blockMcp ? [flag(STRICT_MCP_CONFIG_FLAG)] : []),
       ...(model ? [flag('--model'), value(model)] : []),
-      ...(messagingEnabled && !hasClaudeSettingsOption(extraArgs) ? claudeMessagingArgs() : []),
+      ...claudeMessagingArgsFor(messagingEnabled, extraArgs),
       ...(agentSessionId ? resumeExtraArgs(extraArgs) : extraArgValues(extraArgs)),
     ],
   };
