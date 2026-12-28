@@ -18,6 +18,8 @@ const IMAGE_NAMES: Record<string, string> = {
 };
 const ACTIVE_NAMES: ReadonlySet<string> = new Set(['html', 'htm', 'xhtml']);
 const STORED_PREFIX = /^\d+_[0-9a-f]{8}_/;
+/** What filesystems take for one name. A stored attachment's is far shorter. */
+const MAX_FILE_NAME_BYTES = 255;
 
 export const displayNameOf = (storedName: string): string => storedName.replace(STORED_PREFIX, '');
 
@@ -39,6 +41,8 @@ interface Located {
  * something else than a file, or a folder that leads elsewhere). Throws when it cannot be told.
  */
 function locate(root: string, folder: string, name: string): Located | 'missing' | null {
+  // Only something written in a message. Said here: asked for such a name, Linux says it is too long and Windows that it is not there.
+  if (Buffer.byteLength(name, 'utf8') > MAX_FILE_NAME_BYTES) return null;
   const file = path.join(root, folder, name);
   let stat: fs.BigIntStats;
   try {
@@ -46,8 +50,7 @@ function locate(root: string, folder: string, name: string): Located | 'missing'
   } catch (err) {
     const { code } = err as NodeJS.ErrnoException;
     if (code === 'ENOENT') return 'missing';
-    // A name no file can have is only something written in a message.
-    if (code === 'ENOTDIR' || code === 'ENAMETOOLONG') return null;
+    if (code === 'ENOTDIR') return null;
     throw err;
   }
   if (!stat.isFile() || fs.realpathSync(file) !== path.join(fs.realpathSync(root), folder, name)) return null;
