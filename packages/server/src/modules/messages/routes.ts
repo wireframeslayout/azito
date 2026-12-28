@@ -45,7 +45,13 @@ function auditSent(auditLogService: Pick<AuditLogService, 'record'>, principal: 
 const messagesRoutes: FastifyPluginCallback<MessageRouteOptions> = (fastify, { messages, paneHandleResolver, auditLogService, resolveServerName }, done) => {
   const options = { preHandler: requireOperator('messages.manage') };
 
-  registerRoute(fastify, 'GET /api/messages', async (request, reply) => answer(reply, () => messages.list(request.query.number)), options);
+  registerRoute(fastify, 'GET /api/messages', async (request, reply) => answer(reply, () => messages.list(request.query.number, {
+    ...(request.query.with !== undefined && { with: request.query.with }),
+    ...(request.query.ids !== undefined && { ids: request.query.ids.split(',') }),
+  })), options);
+  registerRoute(fastify, 'GET /api/messages/overview', async (request, reply) => (
+    answer(reply, () => messages.overview(request.query.number, new Date(request.query.since)))
+  ), options);
   registerRoute(fastify, 'PUT /api/messages/enabled', async (request, reply) => (
     answer(reply, () => messages.setEnabled(request.body.number, request.body.enabled))
   ), options);

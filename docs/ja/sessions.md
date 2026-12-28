@@ -260,7 +260,9 @@ Codex のウィンドウには起動引数を足さない（`codex queue` で動
 
 すべて operator だけ（`messages.manage`。task token では呼べない）。`from` と `as` は呼び出し元が名乗る番号で、証明ではない（operator のトークンを持つ者が別の番号を名乗れる）。端末のエージェントは、ペインの環境にある `AZITO_URL` と `AZITO_UI_TOKEN` で自分のペインから `whoami` を引いて自分の番号を知り、残りを呼ぶ。
 
-- `GET /api/messages?number=W-41`: その番号の会話が送った・受け取った連絡を新しい順に最大 100 件（本文・状態・理由・時刻を含む）
+- `GET /api/messages?number=W-41[&with=W-52][&ids=<UUID>,<UUID>]`: その番号の会話が送った・受け取った連絡を新しい順に最大 100 件。`with` は 1 つの相手（CLI で開いたウィンドウの番号はチャットの番号に読み替える）、`ids` は指定した連絡（100 個まで。この会話が送っても受け取ってもいない ID は返さない）に絞る。1 件は `{ id, threadId, replyTo, from: { number, name }, to: { number, name }, direction, text, state, reason, createdAt, notifiedAt, readAt }`。`from.name` は送ったときの名前、`to.name` はいまの名前、`direction` は `in` / `out`。時刻は UTC の `YYYY-MM-DD HH:MM:SS`
+- `GET /api/messages/overview?number=W-41&since=<ISO 8601>`: 連絡の一覧。`since`（必須。時差つきも可）は見ている人の今日の始まり。`{ number, available, enabled, wakes, harness, asksPermission, countSince, peers }` を返す。`available` はオンにできるか、`asksPermission` は端末のウィンドウでは `null`、`countSince` は `since` 以降（ちょうどを含む）に送った数と届いた数の合計。`peers` は最後の連絡が新しい順で、`{ number, name, harness, exists, count, last: { id, direction, excerpt, state, reason, createdAt } }`。`excerpt` は本文の先頭 120 文字（改行は空白）。相手の会話が無くなっても件数と最後の 1 件は残り、`exists: false`（しまった会話も `false`）
+- `list` と `overview` はアーカイブした会話でも読める。どちらも連絡を読んだことにしない
 - `PUT /api/messages/enabled` に `{ number, enabled }`: 連絡の設定を変える。`{ number, enabled, restartNeeded }` を返す（`restartNeeded: true` は、`wakePath === 'claude_socket'` の端末のウィンドウまたは CLI で開いているチャットで、無効から有効に変わったときだけ。無効にしたときやヘッドレスの会話・Codex のウィンドウでは `false`）。有効にすると届け待ちの配達を促す
 - `GET /api/messages/whoami?server=<名前>&pane=<ペインの番号>`: そのペインのウィンドウの会話を `{ number, kind, name, project, enabled }` で返す。`server` はフックと同じく別名（`server_aliases`）を通してから引く。ペインは tmux の `%N`（`TMUX_PANE`）か misao の `p_<ULID>`（`MISAO_PANE_ID`）。無ければ 404。番号を持つのは 1 番目のペインだけなので、分けたペインは 404 `pane_has_no_number`（「分けたペインからは使えません」）にする
 - `GET /api/messages/peers?as=W-41`: その番号から連絡できる相手の一覧（`message_peers` と同じ形。`harness`・`wakes` を含む）

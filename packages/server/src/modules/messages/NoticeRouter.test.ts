@@ -19,7 +19,7 @@ function routerFor(target: ConversationTarget | null): { router: NoticeRouter; c
 }
 
 const session = (windowId: number | null): ConversationTarget => ({
-  kind: 'session', id: 2, number: 2, title: null, archivedAt: null, projectId: 1, project: 'p', serverName: 'local', owner: 'chat',
+  kind: 'session', asksPermission: false, id: 2, number: 2, title: null, archivedAt: null, projectId: 1, project: 'p', serverName: 'local', owner: 'chat',
   harnessSessionId: 'h', cliSessionId: null, configDir: null, cliConfigDir: null, windowId, enabled: true, wakePath: 'claude_socket',
 });
 
