@@ -68,6 +68,8 @@ export interface SessionServiceDeps {
   delivery: SessionDelivery;
   host: IRunnerHost;
   locations: StartLocationPolicy;
+  /** The same check, remembered for a few seconds: for the file search only. */
+  searchLocations: Pick<StartLocationPolicy, 'resolve'>;
   tools: ConversationTools;
   /** The harness's configuration folder on the hub's machine; null: its default. */
   configDir: string | null;
@@ -290,8 +292,8 @@ export class SessionService {
   }
 
   /** The machine and folder of a conversation, checked as a start would check them. */
-  async location(id: number): Promise<{ server: ServerConfig; cwd: string }> {
-    return this.deps.runners.locate(this.requireOpen(id));
+  async searchLocation(id: number): Promise<{ server: ServerConfig; cwd: string }> {
+    return this.deps.runners.locate(this.requireOpen(id), this.deps.searchLocations);
   }
 
   /**

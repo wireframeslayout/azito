@@ -31,7 +31,7 @@ const sessionBrowseRoutes: FastifyPluginCallback<SessionBrowseRouteOptions> = (f
   registerRoute(fastify, 'GET /api/sessions/:id/files', async (request, reply) => {
     let location;
     try {
-      location = await opts.sessionService.location(Number(request.params.id));
+      location = await opts.sessionService.searchLocation(Number(request.params.id));
     } catch (err) {
       if (!(err instanceof SessionError)) throw err;
       return reply.status(err.status).send({ error: err.message, code: err.code });
