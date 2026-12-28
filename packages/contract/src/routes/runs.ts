@@ -11,6 +11,8 @@ const runSchema = z.object({
   /** 1, 2, ... within the task. */
   number: z.number(),
   status: z.string(),
+  /** Which execution system carries the run out. */
+  engine: z.enum(['legacy', 'steps']),
   currentPhase: z.string().nullable(),
   unitId: z.number().nullable(),
   serverName: z.string().nullable(),

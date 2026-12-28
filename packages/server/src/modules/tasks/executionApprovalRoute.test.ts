@@ -31,6 +31,8 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     title: 'Imported issue task',
     description: 'Attacker-controlled body from GitHub issue #42',
     status: 'pending_approval',
+    runEngine: overrides.runEngine ?? 'legacy',
+    runStarted: overrides.runStarted ?? !['open', 'pending_approval'].includes(overrides.status ?? 'pending_approval'),
     currentPhase: null,
     selfReviewCount: 0,
     priority: 0,

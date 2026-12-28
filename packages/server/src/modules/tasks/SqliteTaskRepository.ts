@@ -1,7 +1,7 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { currentRunSql } from '../../shared/db/currentRun';
 import type { Task, ITaskRepository, TaskRequestUpdate, TaskRunUpdate } from './Task';
-import type { RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
+import type { RunEngine, RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
 import { SqliteRunRepository } from '../runs/SqliteRunRepository';
 import type { TaskStatus } from './TaskStatus';
 import type { SubagentConfig } from '../units/Unit';
@@ -66,6 +66,8 @@ interface TaskRow {
   title: string;
   description: string | null;
   status: string;
+  run_engine: string;
+  run_started: number;
   current_phase: string | null;
   self_review_count: number;
   priority: number;
@@ -114,7 +116,8 @@ const TASK_COLUMNS = `
   t.require_plan_approval, t.source, t.source_ref, t.input_trust, t.base_branch, t.target_branch, t.skip_pr,
   t.working_directory, t.branch, t.review_subagent, t.implement_subagent, t.sleep_after_push, t.created_by_kind,
   t.created_by_id, t.created_via_generation, t.created_at, t.updated_at,
-  COALESCE(r.status, 'open') AS status, r.current_phase, COALESCE(r.self_review_count, 0) AS self_review_count, r.tmux_window,
+  COALESCE(r.status, 'open') AS status, COALESCE(r.engine, 'legacy') AS run_engine, r.started_at IS NOT NULL AS run_started,
+  r.current_phase, COALESCE(r.self_review_count, 0) AS self_review_count, r.tmux_window,
   r.execution_approved_fingerprint_hash, r.pending_operation, r.pending_operation_window_id, r.pending_operation_prior_status,
   r.pending_follow_up_body, r.pending_follow_up_phases, r.worktree_path, r.worktree_branch, r.plan_markdown,
   r.pending_questions, r.changed_files, r.summary_json, r.pr_url, r.agent_session_id, r.distribution_repository_id`;
@@ -344,7 +347,7 @@ export class SqliteTaskRepository implements ITaskRepository {
     this.runs.approveSnapshot(run, snapshotId);
   }
 
-  create(data: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>): number {
+  create(data: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'runEngine' | 'runStarted'>): number {
     return this.db.transaction((): number => {
       const taskId = this.insertRequest(data);
       // A status is not taken at creation: a new task is open. Nor a count of reviews: it has run nothing.
@@ -357,7 +360,7 @@ export class SqliteTaskRepository implements ITaskRepository {
     })();
   }
 
-  private insertRequest(data: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>): number {
+  private insertRequest(data: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'runEngine' | 'runStarted'>): number {
     const result = this.createStmt.run(
       data.projectId,
       data.unitId,
@@ -577,6 +580,8 @@ export class SqliteTaskRepository implements ITaskRepository {
       title: row.title,
       description: row.description,
       status: row.status as TaskStatus,
+      runEngine: row.run_engine as RunEngine,
+      runStarted: row.run_started === 1,
       currentPhase: row.current_phase ?? null,
       selfReviewCount: row.self_review_count ?? 0,
       priority: row.priority,

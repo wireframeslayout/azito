@@ -209,8 +209,17 @@ const MAX_CHILDREN_PER_PARENT_OPERATOR = 100;
  */
 const LIST_OMITTED_FIELDS = ['planMarkdown', 'description', 'summaryJson', 'changedFiles'] as const;
 
+/** The fields of `Task` that belong to the hub's own checks and are in no answer about a task. */
+const INTERNAL_TASK_FIELDS = ['runEngine', 'runStarted'] as const;
+
+function toTaskResponse(task: Task): Omit<Task, (typeof INTERNAL_TASK_FIELDS)[number]> {
+  const response: Partial<Task> = { ...task };
+  for (const field of INTERNAL_TASK_FIELDS) delete response[field];
+  return response as Omit<Task, (typeof INTERNAL_TASK_FIELDS)[number]>;
+}
+
 function toListItem(task: Task, windows: Window[]): RouteResponse<'GET /api/tasks'>[number] {
-  const item: Record<string, unknown> = { ...task, windows };
+  const item: Record<string, unknown> = { ...toTaskResponse(task), windows };
   for (const field of LIST_OMITTED_FIELDS) delete item[field];
   return item as RouteResponse<'GET /api/tasks'>[number];
 }
@@ -378,7 +387,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         }
       }
 
-      return { ...t, paneAlive, windows, unitType: unitTypeInfo };
+      return { ...toTaskResponse(t), paneAlive, windows, unitType: unitTypeInfo };
     },
     { condition: ownTask },
   );

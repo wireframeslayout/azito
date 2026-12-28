@@ -28,7 +28,7 @@ export class SqliteRunRepository {
   /** The task's runs that have begun, oldest first. */
   list(taskId: number): RunSummary[] {
     const rows = this.db.prepare(`
-      SELECT id, task_id AS taskId, number, status, current_phase AS currentPhase, unit_id AS unitId, server_name AS serverName,
+      SELECT id, task_id AS taskId, number, status, engine, current_phase AS currentPhase, unit_id AS unitId, server_name AS serverName,
         base_branch AS baseBranch, worktree_path AS worktreePath, worktree_branch AS worktreeBranch,
         agent_session_id AS agentSessionId, pr_url AS prUrl, pending_questions AS pendingQuestions, migrated,
         started_at AS startedAt, ended_at AS endedAt, end_reason AS endReason, created_at AS createdAt
