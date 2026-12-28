@@ -1,6 +1,6 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { currentRunSql } from '../../shared/db/currentRun';
-import type { Task, ITaskRepository, TaskRequestUpdate, TaskRunUpdate } from './Task';
+import type { Task, ITaskRepository, TaskRequestUpdate, TaskRunUpdate, ThreadTask } from './Task';
 import type { RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
 import { SqliteRunRepository } from '../runs/SqliteRunRepository';
 import type { TaskStatus } from './TaskStatus';
@@ -159,6 +159,7 @@ export class SqliteTaskRepository implements ITaskRepository {
   private listByUnitStmt;
   private listByStatusStmt;
   private getStmt;
+  private getThreadStmt;
   private getByRunStmt;
   private createStmt;
   private updateStmt;
@@ -184,6 +185,7 @@ export class SqliteTaskRepository implements ITaskRepository {
     this.listByUnitStmt = db.prepare(`${SELECT_TASKS} AND t.unit_id = ? ${BY_PRIORITY}`);
     this.listByStatusStmt = db.prepare(`${SELECT_TASKS} AND COALESCE(r.status, 'open') = ? ${BY_PRIORITY}`);
     this.getStmt = db.prepare(`${SELECT_TASKS} AND t.id = ?`);
+    this.getThreadStmt = db.prepare(`SELECT ${TASK_COLUMNS} FROM tasks t LEFT JOIN runs r ON r.id = ${CURRENT_RUN} WHERE t.id = ?`);
     this.getByRunStmt = db.prepare(`SELECT ${TASK_COLUMNS} FROM tasks t JOIN runs r ON r.task_id = t.id WHERE r.id = ? AND t.id = ? AND t.project_id IS NOT NULL`);
     this.createStmt = db.prepare(
       'INSERT INTO tasks (project_id, unit_id, server_name, title, description, priority, self_review_max_attempts, require_plan_approval, source, source_ref, base_branch, target_branch, skip_pr, working_directory, branch, review_subagent, implement_subagent, sleep_after_push, input_trust, created_by_kind, created_by_id, created_via_generation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -308,6 +310,11 @@ export class SqliteTaskRepository implements ITaskRepository {
   findById(id: number): Task | null {
     const row = this.getStmt.get(id) as TaskRow | undefined;
     return row ? this.toEntity(row) : null;
+  }
+
+  findThreadTask(id: number): ThreadTask | null {
+    const row = this.getThreadStmt.get(id) as TaskRow | undefined;
+    return row ? { ...this.toEntity(row), projectId: row.project_id } : null;
   }
 
   findByRun(run: RunRef): Task | null {
