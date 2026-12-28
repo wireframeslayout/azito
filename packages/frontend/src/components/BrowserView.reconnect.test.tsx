@@ -369,6 +369,43 @@ describe('共有ブラウザのつなぎ直し', () => {
     expect(Array.from(input.files ?? [])).toEqual([]);
   });
 
+  it.each(['切断', '別のタブ'])('ファイルを読んでいる間に%sになったら、あとの接続へ送らない', async (how) => {
+    const readers: Array<{ result: string; onload: (() => void) | null }> = [];
+    vi.stubGlobal('FileReader', class {
+      result = '';
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      readAsDataURL() { readers.push(this); }
+    });
+    const socket = openFirst();
+    receive(socket, { type: 'tabs', tabs: [tab('t1'), tab('t2')] });
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    vi.spyOn(input, 'click').mockImplementation(() => {});
+    const selection = installFilePicker(input);
+    receive(socket, { type: 'filechooser', multiple: false });
+    selection.select(new File(['secret'], 'a.txt', { type: 'text/plain' }));
+    fireEvent.change(input);
+    expect(readers).toHaveLength(1);
+
+    if (how === '切断') {
+      drop(socket);
+      advance(1000);
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: /t2\.test\/p/ }));
+    }
+    const next = deliver();
+    onOpen(next);
+    readers[0].result = `data:text/plain;base64,${btoa('secret')}`;
+    await act(async () => {
+      readers[0].onload?.();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(next.sent.filter((m) => m.type === 'filechooser-response')).toEqual([]);
+    expect(socket.sent.filter((m) => m.type === 'filechooser-response')).toEqual([]);
+  });
+
   it('隠れているタブでは試さず、見えたらすぐ試す（visibilitychange と MutationObserver が両方来ても 1 回）', async () => {
     const socket = openFirst();
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });

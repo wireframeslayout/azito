@@ -768,7 +768,12 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
     input.multiple = multiple;
     input.value = '';
 
+    // Reading the files takes a while. Until they are sent this request can be given up (another tab, a lost connection,
+    // another request): the files must not go to whatever the socket is connected to by then.
+    let active = true;
     const sendFiles = (files: Array<{ name: string; mimeType: string; base64: string }>) => {
+      if (!active) return;
+      cancel();
       sendMessage({ type: 'filechooser-response', files });
     };
 
@@ -798,26 +803,28 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
           reader.readAsDataURL(file);
         }))
       ).then(sendFiles).catch(() => {
+        if (!active) return;
         showToast(t('fileReadFailed'), { error: true });
         sendFiles([]);
       });
     };
 
-    // Detach the listeners without clearing input.value: clearing it also empties
-    // input.files, which onChange still has to read.
-    const cancel = () => {
+    // The value is not cleared here: that also empties input.files, which onChange still has to read.
+    const detach = () => {
       input.removeEventListener('change', onChange);
       input.removeEventListener('cancel', onCancel);
+    };
+
+    const cancel = () => {
+      active = false;
+      detach();
       if (cancelFileChooserRef.current === cancel) cancelFileChooserRef.current = null;
     };
 
-    const onCancel = () => {
-      cancel();
-      sendFiles([]);
-    };
+    const onCancel = () => sendFiles([]);
 
     const onChange = () => {
-      cancel();
+      detach();
       onFiles();
     };
 
