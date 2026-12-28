@@ -467,6 +467,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
       workingDirectory: null,
       paneLayout: null,
     sleeping: false,
+    messagingEnabled: false,
       createdAt: '2026-01-01T00:00:00Z',
     };
     const app = buildApp(
@@ -1181,6 +1182,7 @@ describe('GET /api/transcripts/resolve-window', () => {
     workingDirectory: null,
     paneLayout: null,
     sleeping: false,
+    messagingEnabled: false,
     createdAt: '2026-01-01T00:00:00Z',
   };
 

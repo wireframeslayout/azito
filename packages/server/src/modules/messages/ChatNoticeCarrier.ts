@@ -1,5 +1,6 @@
 import { SessionError } from '../sessions/Session';
 import type { SessionService } from '../sessions/SessionService';
+import { chatNoticeOutcome } from './chatNoticeOutcome';
 import { noticeText, type ConversationMessage } from './ConversationMessage';
 import type { Conversations } from './Conversations';
 import type { CarryOutcome, NoticeCarrier } from './MessageDispatcher';
@@ -27,19 +28,7 @@ export class ChatNoticeCarrier implements NoticeCarrier {
     try {
       const result = await this.deps.sessions().send(target.id, { id: message.noticeId, text, kind: 'notice' });
       const turn = this.deps.sessions().turnOfCommand(message.noticeId) ?? result.turn;
-      if (turn.state === 'failed') return { outcome: 'failed', reason: turn.reason ?? 'failed' };
-      // A broken turn whose outcome is unknown, or one that never started, is not one claude was seen to take.
-      if (turn.state === 'broken') {
-        if ((turn.reason ?? '').startsWith('delivery_unknown')) {
-          return { outcome: 'failed', reason: turn.reason ?? 'delivery_unknown' };
-        }
-        if (turn.startedAt === null) return { outcome: 'failed', reason: turn.reason ?? 'broken' };
-        return { outcome: 'delivered' };
-      }
-      // The turn alone does not tell a message queued behind a turn from one claude has: the command does.
-      const commandState = this.deps.sessions().commandState(message.noticeId);
-      if (commandState === 'received' || turn.state !== 'accepted') return { outcome: 'delivered' };
-      return { outcome: 'later', reason: 'not_delivered_yet' };
+      return chatNoticeOutcome(turn, this.deps.sessions().commandState(message.noticeId));
     } catch (err) {
       if (!(err instanceof SessionError)) {
         const reason = typeof (err as { code?: unknown }).code === 'string' ? (err as { code: string }).code : 'error';

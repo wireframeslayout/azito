@@ -1,6 +1,7 @@
-import type { ISessionStrategy, RespawnConversation } from '../SessionStrategy';
+import type { ISessionStrategy, RespawnConversation, RespawnLaunchTarget } from '../SessionStrategy';
 import type { ServerConfig } from '../../servers/Server';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
+import { isTerminalDeliverable } from '../../../shared/terminalMessaging';
 import { findFilesByMtime, SESSION_SCAN_BUDGET_MS } from '../sessionScanUtils';
 import { pathApiFor } from '../../../shared/os/hostPath';
 import type { WorkerLaunch } from '../WorkerLaunch';
@@ -32,12 +33,15 @@ export class ClaudeSessionStrategy implements ISessionStrategy {
     return ['--resume', sessionId];
   }
 
-  buildRespawnLaunch(agentSessionId: string | null, model: string | null, extraArgs: string | null, blockMcp = true, conversation: RespawnConversation = 'resume', attachId: string | null = null): WorkerLaunch {
+  buildRespawnLaunch(agentSessionId: string | null, model: string | null, extraArgs: string | null, blockMcp: boolean, messagingEnabled: boolean, conversation: RespawnConversation = 'resume', attachId: string | null = null, target: RespawnLaunchTarget | null = null): WorkerLaunch {
     // `attach`: the daemon holds the conversation, so the launch is its client — no flags of a new claude process.
     if (conversation === 'attach' && (attachId || agentSessionId)) {
       return buildClaudeAttachLaunch(attachId || agentSessionId!.slice(0, 8));
     }
-    return buildClaudeLaunch({ model, extraArgs, blockMcp }, agentSessionId, conversation === 'new');
+    const deliverable = target !== null && isTerminalDeliverable({
+      platform: target.platform, serverType: target.serverType, workerType: 'claude', ownerType: target.ownerType,
+    });
+    return buildClaudeLaunch({ model, extraArgs, blockMcp, messagingEnabled: messagingEnabled && deliverable }, agentSessionId, conversation === 'new');
   }
 
   async scanSessionId(server: ServerConfig, workingDirectory: string | null, afterTimestamp?: Date): Promise<string | null> {

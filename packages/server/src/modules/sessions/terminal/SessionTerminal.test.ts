@@ -68,6 +68,22 @@ describe('opening a conversation in a terminal', () => {
     expect(driver.sendKeysToHandle).not.toHaveBeenCalled();
   });
 
+  it('opens the CLI on Windows even when messaging is on, without the terminal messaging setting', async () => {
+    const { terminal, driver } = build('win32');
+    await terminal.open({ ...session, cwd: 'C:\\work', permissionMode: 'bypassPermissions', messagingEnabled: true }, server, false, 'g2-chat-7-2', () => {});
+    const program = driver.openWorkspace.mock.calls[0][2].program as { argv: string[] };
+    expect(program.argv).not.toContain('--settings');
+    expect(program.argv.join(' ')).not.toContain('crossSessionInbound');
+    expect(driver.sendKeysToHandle).not.toHaveBeenCalled();
+  });
+
+  it('adds the messaging setting to a CLI opened on the hub\'s Linux machine when messaging is on', async () => {
+    const { terminal, driver } = build('linux');
+    await terminal.open({ ...session, messagingEnabled: true }, server, true, 'g2-chat-7-2', () => {});
+    const [line] = driver.sendKeysToHandle.mock.calls[0][2];
+    expect(line).toContain("--settings '{\"crossSessionInbound\":\"accept\"}'");
+  });
+
   it('names the window after the conversation, as a name that the pane\'s title does not replace', async () => {
     const { terminal, windowRepo } = build('linux');
     await terminal.open({ ...session, title: 'Fix the importer' }, server, true, 'g2-chat-7-2', () => {});

@@ -2,7 +2,8 @@ import { randomUUID } from 'crypto';
 import type { SessionView } from '../sessions/SessionService';
 import {
   MESSAGE_BODY_MAX, MESSAGE_NOTICE_TEXT, MessageError,
-  formatNumber, parseNumber, type MessageListItem, type MessagePeer, type MessageReadView, type MessageSent,
+  formatNumber, parseNumber,
+  type ConversationIdentity, type MessageListItem, type MessagePeer, type MessageReadView, type MessageSent, type MessageSentDetails,
 } from './ConversationMessage';
 import { Conversations, type ConversationTarget } from './Conversations';
 import type { SqliteMessageRepository } from './SqliteMessageRepository';
@@ -24,24 +25,109 @@ const LIST_LIMIT = 100;
 export class MessageService {
   constructor(private readonly deps: MessageServiceDeps) {}
 
-  /** The other chats that accept messages, with the number to send to. */
+  /** The other conversations that accept messages, with the number to send to (MCP: the key names the sender). */
   peers(sessionId: number): MessagePeer[] {
     const from = this.requireSession(sessionId);
+    return this.peersForTarget(from);
+  }
+
+  /** The other conversations that accept messages from a numbered conversation (including a terminal window). */
+  peersByNumber(asText: string): MessagePeer[] {
+    return this.peersForTarget(this.requireNumberTarget(asText));
+  }
+
+  /** Writes a message to another conversation (MCP: the key names the sender). */
+  send(fromSessionId: number, input: { id?: string; to: string; text: string }): MessageSent {
+    return this.sentOnly(this.sendForTarget(this.sessionOf(fromSessionId), input));
+  }
+
+  /** Writes a message from a numbered conversation; returns the canonical numbers and length for the audit record. */
+  sendByNumber(fromText: string, input: { id?: string; to: string; text: string }): MessageSentDetails {
+    return this.sendForTarget(this.targetFromText(fromText), input);
+  }
+
+  /** Replies to a message sent to this conversation (MCP: the key names the sender). */
+  reply(fromSessionId: number, messageId: string, input: { id?: string; text: string }): MessageSent {
+    return this.sentOnly(this.replyForTarget(this.sessionOf(fromSessionId), messageId, input));
+  }
+
+  /** Replies from a numbered conversation; returns the canonical numbers and length for the audit record. */
+  replyByNumber(fromText: string, messageId: string, input: { id?: string; text: string }): MessageSentDetails {
+    return this.replyForTarget(this.targetFromText(fromText), messageId, input);
+  }
+
+  /** Reads a message sent to this conversation. The first read marks it read. */
+  read(readerSessionId: number, messageId: string): MessageReadView {
+    return this.readForTarget(this.requireSession(readerSessionId), messageId);
+  }
+
+  /** Reads a message sent to a numbered conversation (including a terminal window). */
+  readByNumber(asText: string, messageId: string): MessageReadView {
+    return this.readForTarget(this.requireNumberTarget(asText), messageId);
+  }
+
+  /** The latest messages sent to or by a numbered conversation, newest first (operator API). */
+  list(numberText: string): MessageListItem[] {
+    const target = this.requireNumberTarget(numberText);
+    return this.deps.repo.listForNumber(target.number, LIST_LIMIT).map((row) => ({
+      id: row.id,
+      threadId: row.threadId,
+      replyTo: row.replyTo,
+      from: { number: formatNumber(row.fromNumber), name: row.fromName },
+      to: { number: formatNumber(row.toNumber) },
+      text: row.body,
+      state: row.state,
+      reason: row.reason,
+      createdAt: row.createdAt,
+      notifiedAt: row.notifiedAt,
+      readAt: row.readAt,
+    }));
+  }
+
+  /** Turns messaging on or off for a numbered chat or terminal window. */
+  setEnabled(numberText: string, enabled: boolean): { number: string; enabled: boolean; restartNeeded: boolean } {
+    const target = this.requireNumberTarget(numberText);
+    const wasEnabled = this.deps.conversations.isEnabled(target);
+    this.deps.conversations.setEnabled(target, enabled);
+    if (enabled) this.deps.nudge();
+    // Only a terminal window or a chat opened in the CLI needs its running `claude` started again to read the setting.
+    const isTerminalConversation = target.kind === 'window' || target.windowId !== null;
+    return { number: formatNumber(target.number), enabled, restartNeeded: enabled && !wasEnabled && isTerminalConversation && target.deliverable };
+  }
+
+  /** The conversation at a window (a pane's window), as `whoami` names it. A CLI window maps to its chat. */
+  whoami(windowId: number): ConversationIdentity {
+    const target = this.deps.conversations.resolveNumber(windowId);
+    if (!target || this.isArchived(target)) throw new MessageError(404, 'conversation_not_found', 'No conversation at this pane');
+    const number = formatNumber(target.number);
+    return {
+      number,
+      kind: target.kind === 'session' ? 'chat' : 'terminal',
+      name: this.nameOf(target) ?? number,
+      project: target.project,
+      enabled: this.deps.conversations.isEnabled(target),
+    };
+  }
+
+  private peersForTarget(from: ConversationTarget): MessagePeer[] {
     if (!this.deps.conversations.isEnabled(from)) return [];
     const activity = new Map(this.deps.listSessions().map((view) => [view.id, view.activity]));
     const peers: MessagePeer[] = [];
-    for (const row of this.deps.conversations.enabledPeers(from.id)) {
-      const seen = activity.get(row.sessionId);
-      if (seen === undefined) continue;
+    for (const row of this.deps.conversations.enabledPeers(from)) {
       const number = formatNumber(row.number);
-      peers.push({ number, name: row.title ?? number, project: row.project, activity: seen });
+      const name = row.title ?? number;
+      if (row.kind === 'terminal') {
+        peers.push({ number, kind: 'terminal', name, project: row.project, activity: null });
+        continue;
+      }
+      const seen = row.sessionId === null ? undefined : activity.get(row.sessionId);
+      if (seen === undefined) continue;
+      peers.push({ number, kind: 'chat', name, project: row.project, activity: seen });
     }
     return peers;
   }
 
-  /** Writes a message to another conversation. The same `id` is accepted once, with the same content. */
-  send(fromSessionId: number, input: { id?: string; to: string; text: string }): MessageSent {
-    const from = this.sessionOf(fromSessionId);
+  private sendForTarget(from: ConversationTarget, input: { id?: string; to: string; text: string }): MessageSentDetails {
     const toNumber = parseNumber(input.to);
     if (toNumber === null) throw new MessageError(400, 'invalid_number', 'A conversation number is written like W-41');
     // Before any refusal, even resolving the target: a message that was written down is answered as that, whatever
@@ -49,22 +135,25 @@ export class MessageService {
     const known = this.knownDuplicate(input.id, {
       fromNumber: from.number, requestedToNumber: toNumber, body: input.text, replyTo: null,
     });
-    if (known) return known;
+    if (known) {
+      return {
+        id: known.id, state: known.state, fromNumber: from.number, toNumber: known.toNumber,
+        textLength: input.text.length, created: false,
+      };
+    }
     const to = this.deps.conversations.resolveNumber(toNumber);
-    if (!to || (to.kind === 'session' && to.archivedAt !== null) || from.archivedAt !== null) {
+    if (!to || this.isArchived(to) || this.isArchived(from)) {
       throw new MessageError(404, 'conversation_not_found', 'No such conversation');
     }
     this.assertBody(input.text);
-    if (to.kind === 'session' && to.id === from.id) throw new MessageError(400, 'to_self', 'A conversation cannot send a message to itself');
+    if (to.number === from.number) throw new MessageError(400, 'to_self', 'A conversation cannot send a message to itself');
     if (!this.deps.conversations.isEnabled(from) || !this.deps.conversations.isEnabled(to)) {
       throw new MessageError(409, 'messaging_off', 'Messaging is off for this conversation');
     }
     return this.write(from, to, { id: input.id, text: input.text, replyTo: null, threadId: null, requestedToNumber: toNumber });
   }
 
-  /** Replies to a message sent to this conversation: it goes to the sender, in the same exchange. */
-  reply(fromSessionId: number, messageId: string, input: { id?: string; text: string }): MessageSent {
-    const from = this.sessionOf(fromSessionId);
+  private replyForTarget(from: ConversationTarget, messageId: string, input: { id?: string; text: string }): MessageSentDetails {
     const original = this.deps.repo.findById(messageId);
     if (!original || original.toNumber !== from.number) {
       throw new MessageError(404, 'message_not_found', 'No such message for this conversation');
@@ -72,22 +161,25 @@ export class MessageService {
     const known = this.knownDuplicate(input.id, {
       fromNumber: from.number, requestedToNumber: original.fromNumber, body: input.text, replyTo: original.id,
     });
-    if (known) return known;
+    if (known) {
+      return {
+        id: known.id, state: known.state, fromNumber: from.number, toNumber: known.toNumber,
+        textLength: input.text.length, created: false,
+      };
+    }
     const to = this.deps.conversations.resolveNumber(original.fromNumber);
-    if (!to || (to.kind === 'session' && to.archivedAt !== null) || from.archivedAt !== null) {
+    if (!to || this.isArchived(to) || this.isArchived(from)) {
       throw new MessageError(404, 'conversation_not_found', 'The sender\'s conversation is gone');
     }
     this.assertBody(input.text);
-    if (to.kind === 'session' && to.id === from.id) throw new MessageError(400, 'to_self', 'A conversation cannot send a message to itself');
+    if (to.number === from.number) throw new MessageError(400, 'to_self', 'A conversation cannot send a message to itself');
     if (!this.deps.conversations.isEnabled(from) || !this.deps.conversations.isEnabled(to)) {
       throw new MessageError(409, 'messaging_off', 'Messaging is off for this conversation');
     }
     return this.write(from, to, { id: input.id, text: input.text, replyTo: original.id, threadId: original.threadId, requestedToNumber: original.fromNumber });
   }
 
-  /** Reads a message sent to this conversation. The first read marks it read. */
-  read(readerSessionId: number, messageId: string): MessageReadView {
-    const reader = this.requireSession(readerSessionId);
+  private readForTarget(reader: ConversationTarget, messageId: string): MessageReadView {
     let row = this.deps.repo.findById(messageId);
     if (!row || row.toNumber !== reader.number) {
       throw new MessageError(404, 'message_not_found', 'No such message for this conversation');
@@ -106,42 +198,16 @@ export class MessageService {
     };
   }
 
-  /** The latest messages sent to or by a numbered conversation, newest first (operator API). */
-  list(numberText: string): MessageListItem[] {
-    const target = this.resolveNumber(numberText);
-    return this.deps.repo.listForNumber(target.number, LIST_LIMIT).map((row) => ({
-      id: row.id,
-      threadId: row.threadId,
-      replyTo: row.replyTo,
-      from: { number: formatNumber(row.fromNumber), name: row.fromName },
-      to: { number: formatNumber(row.toNumber) },
-      text: row.body,
-      state: row.state,
-      reason: row.reason,
-      createdAt: row.createdAt,
-      notifiedAt: row.notifiedAt,
-      readAt: row.readAt,
-    }));
-  }
-
-  /** Turns messaging on or off for a numbered chat or terminal window. */
-  setEnabled(numberText: string, enabled: boolean): { number: string; enabled: boolean } {
-    const target = this.resolveNumber(numberText);
-    this.deps.conversations.setEnabled(target, enabled);
-    if (enabled) this.deps.nudge();
-    return { number: formatNumber(target.number), enabled };
-  }
-
   private knownDuplicate(
     id: string | undefined,
     expected: { fromNumber: number; requestedToNumber: number; body: string; replyTo: string | null },
-  ): MessageSent | null {
+  ): { id: string; state: MessageSent['state']; toNumber: number } | null {
     if (id === undefined) return null;
     const known = this.deps.repo.findById(id);
     if (!known) return null;
     if (known.fromNumber === expected.fromNumber && known.requestedToNumber === expected.requestedToNumber
       && known.body === expected.body && known.replyTo === expected.replyTo) {
-      return { id: known.id, state: known.state };
+      return { id: known.id, state: known.state, toNumber: known.toNumber };
     }
     throw new MessageError(409, 'id_reused', 'This message ID was used for another message');
   }
@@ -153,10 +219,10 @@ export class MessageService {
   }
 
   private write(
-    from: SessionTarget,
+    from: ConversationTarget,
     to: ConversationTarget,
     input: { id?: string; text: string; replyTo: string | null; threadId: string | null; requestedToNumber: number },
-  ): MessageSent {
+  ): MessageSentDetails {
     const id = input.id ?? randomUUID();
     this.deps.repo.insert({
       id,
@@ -165,14 +231,26 @@ export class MessageService {
       fromNumber: from.number,
       toNumber: to.number,
       requestedToNumber: input.requestedToNumber,
-      fromName: from.title ?? formatNumber(from.number),
+      fromName: this.nameOf(from) ?? formatNumber(from.number),
       body: input.text,
       noticeId: randomUUID(),
       state: 'pending',
       reason: null,
     });
     this.deps.nudge();
-    return { id, state: 'pending' };
+    return { id, state: 'pending', fromNumber: from.number, toNumber: to.number, textLength: input.text.length, created: true };
+  }
+
+  private sentOnly(details: MessageSentDetails): MessageSent {
+    return { id: details.id, state: details.state };
+  }
+
+  private isArchived(target: ConversationTarget): boolean {
+    return target.kind === 'session' && target.archivedAt !== null;
+  }
+
+  private nameOf(target: ConversationTarget): string | null {
+    return target.kind === 'session' ? target.title : target.label;
   }
 
   private sessionOf(sessionId: number): SessionTarget {
@@ -187,14 +265,17 @@ export class MessageService {
     return target;
   }
 
-  private resolveNumber(numberText: string): ConversationTarget {
-    const number = parseNumber(numberText);
+  private targetFromText(text: string): ConversationTarget {
+    const number = parseNumber(text);
     if (number === null) throw new MessageError(400, 'invalid_number', 'A conversation number is written like W-41');
     const target = this.deps.conversations.resolveNumber(number);
-    if (!target || (target.kind === 'session' && target.archivedAt !== null)) {
-      throw new MessageError(404, 'conversation_not_found', 'No such conversation');
-    }
+    if (!target) throw new MessageError(404, 'conversation_not_found', 'No such conversation');
+    return target;
+  }
+
+  private requireNumberTarget(numberText: string): ConversationTarget {
+    const target = this.targetFromText(numberText);
+    if (this.isArchived(target)) throw new MessageError(404, 'conversation_not_found', 'No such conversation');
     return target;
   }
 }
-
