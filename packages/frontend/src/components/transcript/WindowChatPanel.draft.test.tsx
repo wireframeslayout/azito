@@ -13,6 +13,14 @@ vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('../../hooks/useNotificationChannel', () => ({ useNotificationChannel: () => {} }));
+// jsdom sends nothing with progress: the upload goes through the same stubbed `fetch` as the rest.
+vi.mock('../../api/client', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../api/client')>(),
+  postFormWithProgress: async (path: string, form: FormData) => {
+    const response = await fetch(`/api${path}`, { method: 'POST', body: form });
+    return { status: response.status, body: await response.json() };
+  },
+}));
 
 type Answer = { status: number; body: unknown };
 
@@ -24,11 +32,14 @@ let resolveGate: Promise<void>;
 
 const json = ({ status, body }: Answer) => new Response(JSON.stringify(body), { status });
 const ok = { status: 200, body: { ok: true } };
-const stored = { status: 200, body: { path: '/p/shot.png', name: 'shot.png', size: 1 } };
+const PATH = '/h/.azito/attachments/g2-w5/1700000000000_0123abcd_shot.png';
+const stored = { status: 200, body: { path: PATH, name: 'shot.png', size: 1 } };
 
 beforeAll(async () => { await i18n.changeLanguage('ja'); });
 
 beforeEach(() => {
+  URL.createObjectURL = vi.fn(() => 'blob:shot');
+  URL.revokeObjectURL = vi.fn();
   vi.useFakeTimers();
   localStorage.clear();
   conversation = null;
@@ -82,8 +93,11 @@ async function open(windowId = 5) {
   await pass();
   const inside = within(view.container);
   const box = () => view.container.querySelector('textarea') as HTMLTextAreaElement;
+  /** The names of the files shown under the input. */
+  const attached = () => within(view.container).queryAllByRole('img', { name: 'shot.png' }).length;
   return {
     box,
+    attached,
     type: (value: string) => fireEvent.change(box(), { target: { value } }),
     /** The send button, pressed as a touch device does it: right at the end of a conversion, before any timer. */
     finishAndSend: async (how: 'button' | 'keys') => {
@@ -158,7 +172,8 @@ describe('the text being written in a window chat', () => {
     await panel.paste();
     await becomes('a');
     await upload.settle(stored);
-    expect(panel.box().value).toBe('look /p/shot.png');
+    expect(panel.box().value).toBe('look');
+    expect(panel.attached()).toBe(1);
   });
 
   describe('a send answered after a subagent view and back', () => {
@@ -414,7 +429,7 @@ describe('two places showing one window', () => {
     expect((await open()).box().value).toBe('');
   });
 
-  it('puts the path of a closed input\'s upload into the text the other one shows', async () => {
+  it('shows a closed input\'s upload in the other one, and in one opened later', async () => {
     const upload = deferred<Answer>();
     uploadAnswer = () => upload.promise;
     const other = await open();
@@ -423,21 +438,25 @@ describe('two places showing one window', () => {
     await uploading.paste();
     await uploading.close();
     await upload.settle(stored);
-    expect(other.box().value).toBe('look /p/shot.png');
+    expect(other.box().value).toBe('look');
+    expect(other.attached()).toBe(1);
     await other.close();
-    expect((await open()).box().value).toBe('look /p/shot.png');
+    expect((await open()).attached()).toBe(1);
   });
 
-  it('takes a sent text, with the path attached to it before, out of everything', async () => {
+  it('takes a sent text, with what was attached to it before, out of everything', async () => {
     const first = await open();
     const second = await open();
     first.type('see');
     await first.paste();
     await second.send();
     expect(first.box().value).toBe('');
+    expect(first.attached()).toBe(0);
     await first.close();
     await second.close();
-    expect((await open()).box().value).toBe('');
+    const again = await open();
+    expect(again.box().value).toBe('');
+    expect(again.attached()).toBe(0);
   });
 
   it('removes the sent text from the backup even where the later text could not be written', async () => {
@@ -507,24 +526,32 @@ describe('the one text of a key', () => {
     expect(loadDraft('window-5')).toBe('not written');
   });
 
-  it.each(['a path', 'the answer of a send'])('is not changed by %s while an input is converting text', async (change) => {
-    const upload = deferred<Answer>();
-    uploadAnswer = () => upload.promise;
+  it('is not changed by the answer of a send while an input is converting text', async () => {
     const answer = deferred<Answer>();
     inputAnswer = () => answer.promise;
     const converting = await open();
     const other = await open();
     other.type('send me');
-    if (change === 'a path') await other.paste();
-    else await other.send();
+    await other.send();
     fireEvent.compositionStart(converting.box());
     converting.type('send me にほ');
-    if (change === 'a path') await upload.settle(stored);
-    else await answer.settle(ok);
+    await answer.settle(ok);
     expect(converting.box().value).toBe('send me にほ');
     fireEvent.compositionEnd(converting.box());
     await pass();
-    expect(converting.box().value).toBe(change === 'a path' ? 'send me にほ /p/shot.png' : 'にほ');
+    expect(converting.box().value).toBe('にほ');
+  });
+
+  it('shows an upload that ends while an input is converting text, without touching the text', async () => {
+    const upload = deferred<Answer>();
+    uploadAnswer = () => upload.promise;
+    const converting = await open();
+    await converting.paste();
+    fireEvent.compositionStart(converting.box());
+    converting.type('にほ');
+    await upload.settle(stored);
+    expect(converting.box().value).toBe('にほ');
+    expect(converting.attached()).toBe(1);
   });
 
   it('is let go of once nothing shows it or waits for it, so that the next input reads the backup', async () => {
@@ -555,7 +582,7 @@ describe('sending right as a conversion ends', () => {
     .filter(([url]) => String(url).includes('window-input'))
     .map(([, options]) => JSON.parse(String(options?.body)).text as string);
 
-  it.each(['button', 'keys'] as const)('sends the path that waited for it (%s)', async (how) => {
+  it.each(['button', 'keys'] as const)('sends what was uploaded during the conversion (%s)', async (how) => {
     const upload = deferred<Answer>();
     uploadAnswer = () => upload.promise;
     const panel = await open();
@@ -564,8 +591,9 @@ describe('sending right as a conversion ends', () => {
     fireEvent.compositionStart(panel.box());
     await upload.settle(stored);
     await panel.finishAndSend(how);
-    expect(sentTexts()).toEqual(['look /p/shot.png']);
+    expect(sentTexts()).toEqual([`look ${PATH}`]);
     expect(panel.box().value).toBe('');
+    expect(panel.attached()).toBe(0);
   });
 
   it.each(['button', 'keys'] as const)('does not send again what was taken meanwhile (%s)', async (how) => {
@@ -584,7 +612,7 @@ describe('sending right as a conversion ends', () => {
     expect(other.box().value).toBe('');
   });
 
-  it('keeps the path beside a chosen option', async () => {
+  it('keeps what is attached beside a chosen option', async () => {
     conversation = 'a';
     const upload = deferred<Answer>();
     uploadAnswer = () => upload.promise;
@@ -600,7 +628,8 @@ describe('sending right as a conversion ends', () => {
     });
     await pass();
     expect(sentTexts()).toEqual(['/model opus']);
-    expect(panel.box().value).toBe('and the rest /p/shot.png');
+    expect(panel.box().value).toBe('and the rest');
+    expect(panel.attached()).toBe(1);
   });
 });
 

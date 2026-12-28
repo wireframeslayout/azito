@@ -6,6 +6,7 @@
 // （pane-only モード等）でトランスクリプトを取得できない場合のフォールバックとしてのみ使う。
 // pushHistory は送信の都度そのフォールバック用に貯め続ける（優先度の詳細は PromptInputBar 側）。
 
+import { composeMessage } from '../../lib/messageAttachments';
 import type { TranscriptEntry } from './transcriptTypes';
 
 const HISTORY_KEY = 'azito.transcript.inputHistory';
@@ -67,7 +68,7 @@ function isSyntheticMessage(text: string): boolean {
 
 /**
  * トランスクリプトの user 発話から入力履歴を導出する（Issue #69 仕様調整4）。
- * 各 user エントリの text ブロックを結合したものを新しい順で返す。以下は除外する。
+ * 各 user エントリの text ブロックを結合し、添付のパスを後ろに足したもの（送ったときの形）を新しい順で返す。以下は除外する。
  * - 結合後が空文字のエントリ
  * - 既知の合成封筒タグで始まるメッセージ（task-notification/system-reminder/command-message 等。
  *   `<div>` 等の正当な XML/JSX プロンプトは除外しない）
@@ -81,11 +82,13 @@ export function deriveContextHistory(entries: TranscriptEntry[]): string[] {
   for (let i = entries.length - 1; i >= 0; i--) {
     const entry = entries[i];
     if (entry.type !== 'user') continue;
-    const text = entry.blocks
+    const written = entry.blocks
       .filter((block) => block.kind === 'text')
       .map((block) => block.text)
       .join('\n')
       .trim();
+    const paths = entry.blocks.flatMap((block) => (block.kind === 'media' && block.path !== undefined ? [block.path] : []));
+    const text = composeMessage(written, paths);
     if (text.length === 0) continue;
     if (isSyntheticMessage(text)) continue;
     if (seen.has(text)) continue;

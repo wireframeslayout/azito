@@ -167,7 +167,7 @@ describe('a reload while sending', () => {
     let answers: Promise<Submitted[]>;
     await act(async () => { answers = Promise.all([view.result.current.submit('A'), view.result.current.submit('B')]); });
     await act(async () => { next = 'refused'; release(202); });
-    expect(await answers!).toMatchObject([null, { restore: 'B' }]);
+    expect(await answers!).toMatchObject([null, { restore: ['B'] }]);
     expect(texts()).toEqual(['A', 'B']);
     expect(kept()).toEqual([['A', true]]);
   });
@@ -205,7 +205,7 @@ describe('a refusal', () => {
     let answers: Promise<Submitted[]>;
     await act(async () => { answers = Promise.all([view.result.current.submit('first'), view.result.current.submit('second')]); });
     await act(async () => release(409));
-    expect(await answers!).toMatchObject([{ restore: 'first\n\nsecond' }, 'returned']);
+    expect(await answers!).toMatchObject([{ restore: ['first', 'second'] }, 'returned']);
     expect(texts()).toEqual(['first']);
     expect(kept()).toEqual([]);
   });

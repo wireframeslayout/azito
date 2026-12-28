@@ -1,6 +1,8 @@
 // 会話ビューの入力バー下書きを localStorage に永続化するユーティリティ（F2）。
 // 入力欄の文そのものは composerDraftStore が持ち、ここはその写しの読み書きだけを行う。
 
+import { findAttachmentSpans } from '@azito/shared';
+
 const DRAFT_KEY_PREFIX = 'azito.transcript.draft.';
 
 function draftKey(sessionId: string): string {
@@ -33,4 +35,41 @@ export function saveDraft(sessionId: string, text: string): boolean {
 /** 送信成功時などに下書きを明示的に破棄する。 */
 export function clearDraft(sessionId: string): boolean {
   return saveDraft(sessionId, '');
+}
+
+const ATTACHMENTS_KEY_PREFIX = 'azito.transcript.attachments.';
+
+/** An uploaded file as the backup keeps it. `size` is null for one taken out of a sent message. */
+export interface DraftAttachment {
+  path: string;
+  name: string;
+  size: number | null;
+  mediaType: string;
+}
+
+function isDraftAttachment(value: unknown): value is DraftAttachment {
+  const item = value as Partial<DraftAttachment> | null;
+  return typeof item?.path === 'string' && findAttachmentSpans(item.path).length === 1 && typeof item.name === 'string' && typeof item.mediaType === 'string'
+    && (item.size === null || typeof item.size === 'number');
+}
+
+/** Kept under a key of its own: the text's copy stays plain text, as earlier versions wrote and read it. */
+export function loadAttachments(sessionId: string): DraftAttachment[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(`${ATTACHMENTS_KEY_PREFIX}${sessionId}`) ?? '[]');
+    return Array.isArray(parsed) ? parsed.filter(isDraftAttachment) : [];
+  } catch {
+    // 下書きの文と同じく補助機能: 読めない控えは無いものとして扱う。
+    return [];
+  }
+}
+
+export function saveAttachments(sessionId: string, attachments: DraftAttachment[]): boolean {
+  try {
+    if (attachments.length === 0) localStorage.removeItem(`${ATTACHMENTS_KEY_PREFIX}${sessionId}`);
+    else localStorage.setItem(`${ATTACHMENTS_KEY_PREFIX}${sessionId}`, JSON.stringify(attachments));
+    return true;
+  } catch {
+    return false;
+  }
 }

@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ChatComposer from './ChatComposer';
 import { forgetDrafts, giveBack } from './composerDraftStore';
-import { loadDraft, saveDraft } from './transcriptDrafts';
+import { loadDraft, saveAttachments, saveDraft } from './transcriptDrafts';
 
 vi.mock('react-i18next', async (importOriginal) => {
   const t = (key: string) => key;
@@ -59,7 +59,58 @@ describe('the draft of a conversation', () => {
   it('takes a change made from outside into the input that is there', () => {
     render(composer('a'));
     type('mine');
-    act(() => giveBack('a', 'returned'));
+    act(() => giveBack('a', ['returned']));
     expect(box().value).toBe('returned\n\nmine');
+  });
+});
+
+describe('the attachments of a draft', () => {
+  const path = '/h/.azito/attachments/g2-s1/1700000000000_0123abcd_a.txt';
+  const kept = { path, name: 'a.txt', size: 3, mediaType: 'application/octet-stream' };
+  const recalled = '/h/.azito/attachments/g2-s1/1700000000000_0123abcd_old.txt';
+  const withHistory = <ChatComposer draftKey="a" send={async () => null} upload={vi.fn()} contextHistory={[`before ${recalled}`]} onSent={() => {}} />;
+  const names = () => screen.queryAllByRole('listitem').map((item) => item.querySelector('.reference-name')?.textContent);
+
+  it('come back after a reload, and those of another conversation do not', () => {
+    saveAttachments('a', [kept]);
+    const view = render(composer('a'));
+    expect(names()).toEqual(['a.txt']);
+    view.rerender(composer('b'));
+    expect(names()).toEqual([]);
+    view.rerender(composer('a'));
+    expect(names()).toEqual(['a.txt']);
+  });
+
+  it('reads a text backed up before there were attachments as the text', () => {
+    localStorage.setItem('azito.transcript.draft.a', '["not", "a list of files"]');
+    render(composer('a'));
+    expect(box().value).toBe('["not", "a list of files"]');
+    expect(names()).toEqual([]);
+  });
+
+  it('come back with a message given back, in front of what was attached since', () => {
+    saveAttachments('a', [kept]);
+    render(composer('a'));
+    act(() => giveBack('a', [`one ${recalled}`, 'two']));
+    expect(box().value).toBe('one\n\ntwo');
+    expect(names()).toEqual(['old.txt', 'a.txt']);
+  });
+
+  it('are recalled from the history as attachments, and leave with it', () => {
+    render(withHistory);
+    fireEvent.keyDown(box(), { key: 'ArrowUp' });
+    expect(box().value).toBe('before');
+    expect(names()).toEqual(['old.txt']);
+    fireEvent.keyDown(box(), { key: 'ArrowDown' });
+    expect(box().value).toBe('');
+    expect(names()).toEqual([]);
+  });
+
+  it('are not replaced by the history when only files are attached', () => {
+    saveAttachments('a', [kept]);
+    render(withHistory);
+    fireEvent.keyDown(box(), { key: 'ArrowUp' });
+    expect(box().value).toBe('');
+    expect(names()).toEqual(['a.txt']);
   });
 });

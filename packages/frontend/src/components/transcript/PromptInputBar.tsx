@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useServerPath } from '../../hooks/useServerPath';
@@ -6,6 +7,7 @@ import { uploadWindowAttachment } from '../../lib/windowAttachment';
 import { outcomeOf } from '../../lib/requestOutcome';
 import type { WindowViewMode } from '../../lib/windowViewMode';
 import ChatComposer, { type SendRefusal } from './ChatComposer';
+import { MediaScopeContext } from './mediaScope';
 import { isErrorResponse } from './transcriptFormat';
 import type { TranscriptErrorResponse } from './transcriptTypes';
 
@@ -83,17 +85,22 @@ export default function PromptInputBar({ windowId, serverName, paneId, agentDete
     };
   };
 
+  const mediaScope = useMemo(() => ({ scope: 'window' as const, id: windowId }), [windowId]);
+
   return (
-    <ChatComposer
-      {...composer}
-      self={{ windowId }}
-      send={send}
-      sendTarget={paneId}
-      upload={(file) => uploadWindowAttachment(windowId, file)}
-      inputTarget={agentType ? { windowId } : undefined}
-      searchFiles={agentType ? searchFiles : undefined}
-      warning={agentDetected ? undefined : t('promptBar.agentNotDetectedWarning')}
-      slashCommandsUnseen={slashCommandsVisibleInLog === false}
-    />
+    // The pictures attached here are read back from the window, also before it has a conversation to show.
+    <MediaScopeContext value={mediaScope}>
+      <ChatComposer
+        {...composer}
+        self={{ windowId }}
+        send={send}
+        sendTarget={paneId}
+        upload={(file, options) => uploadWindowAttachment(windowId, file, options)}
+        inputTarget={agentType ? { windowId } : undefined}
+        searchFiles={agentType ? searchFiles : undefined}
+        warning={agentDetected ? undefined : t('promptBar.agentNotDetectedWarning')}
+        slashCommandsUnseen={slashCommandsVisibleInLog === false}
+      />
+    </MediaScopeContext>
   );
 }
