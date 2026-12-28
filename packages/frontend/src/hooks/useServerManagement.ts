@@ -30,6 +30,8 @@ export interface Server {
   isolationIntent?: boolean;
   /** ISO timestamp of the isolation doctor's last check, or null/undefined if never run. */
   isolationVerifiedAt?: string | null;
+  /** How many chats may run at once on this server; null means unlimited. */
+  maxChats: number | null;
 }
 
 export type { Pane };

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // A message accepted by a terminal window's pane, shown until the record has it (and never twice).
-import { StrictMode } from 'react';
+import { StrictMode, type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '../../i18n';
@@ -146,7 +146,7 @@ it('never renders an echo the record already has when the acceptance proper arri
   const seen: number[] = [];
   const { result, rerender } = renderHook(
     ({ entries }: { entries: TranscriptEntry[] }) => {
-      const echoes = useWindowEchoes({ entries, prepended: 0, conversationKey: 'w5:claude:s1:parent', enabled: true, readNow });
+      const echoes = useWindowEchoes({ entries, prepended: 0, conversationKey: 'w5:claude:s1:parent', readNow });
       seen.push(echoes.provisional.length);
       return echoes;
     },
@@ -165,7 +165,7 @@ it('shows no echo in any render when the record and the acceptance land together
   const seen: number[] = [];
   const { result, rerender } = renderHook(
     ({ entries }: { entries: TranscriptEntry[] }) => {
-      const echoes = useWindowEchoes({ entries, prepended: 0, conversationKey: 'w5:claude:s1:parent', enabled: true, readNow });
+      const echoes = useWindowEchoes({ entries, prepended: 0, conversationKey: 'w5:claude:s1:parent', readNow });
       seen.push(echoes.provisional.length);
       return echoes;
     },
@@ -182,7 +182,7 @@ it('shows no echo in any render when the record and the acceptance land together
 it('drops an acceptance whose send started before a reset or before leaving and re-entering the conversation', () => {
   const readNow = vi.fn(async () => true);
   const { result, rerender } = renderHook(
-    ({ conversationKey }: { conversationKey: string }) => useWindowEchoes({ entries: [], prepended: 0, conversationKey, enabled: true, readNow }),
+    ({ conversationKey }: { conversationKey: string }) => useWindowEchoes({ entries: [], prepended: 0, conversationKey, readNow }),
     { initialProps: { conversationKey: 'a' }, wrapper: StrictMode },
   );
   const beforeReset = result.current;
@@ -310,22 +310,28 @@ it('drops only the provisional bubble when the conversation changes, leaving eac
   expect(loadDraft('s1')).toBe('s1の下書き');
 });
 
-it('drops only the provisional bubble when moving to a subagent view, leaving the input text as it was', async () => {
+it('keeps the provisional bubble and the input text under a subagent view, and takes the record once it is back', async () => {
   const view = await show();
   await send('親の文');
   expect(screen.getByText('送信中')).toBeInTheDocument();
   fireEvent.change(box(), { target: { value: '親の下書き' } });
+  const chat = (cover?: ReactNode) => (
+    <StrictMode>
+      <ConversationView windowId={5} sessionId="s1" agentType="claude" paneId="%1" agentDetected cover={cover} />
+    </StrictMode>
+  );
 
-  await act(async () => {
-    view.rerender(
-      <StrictMode>
-        <ConversationView windowId={5} serverName="srv" sessionId="s1" agentType="claude" paneId="%1" agentDetected subagentId="agent-1" />
-      </StrictMode>,
-    );
-  });
+  await act(async () => { view.rerender(chat(<p>a subagent</p>)); });
+  record = [...record, entry('user', '親の文', 'u1')];
+  await pass(2000);
+  // Not read while it is covered: the bubble stays as it was.
+  expect(screen.getByText('送信中')).toBeInTheDocument();
+  expect(box().value).toBe('親の下書き');
+
+  await act(async () => { view.rerender(chat()); });
   await pass(50);
   expect(screen.queryByText('送信中')).toBeNull();
-  expect(userBubbles('親の文')).toBe(0);
+  expect(userBubbles('親の文')).toBe(1);
   expect(box().value).toBe('親の下書き');
 });
 

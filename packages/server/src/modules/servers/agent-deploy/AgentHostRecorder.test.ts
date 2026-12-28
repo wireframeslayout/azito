@@ -7,7 +7,7 @@ function agent(overrides: Partial<ServerConfig> = {}): ServerConfig {
   return {
     name: 'a1', type: 'agent', host: '100.64.0.2', hostProfile: null, agentPort: 3002, agentToken: 'tok', agentVersion: 'v', sshHost: null,
     sshHostFingerprint: null, defaultMux: 'tmux', muxRuntime: 'system', isolationIntent: false, isolationVerifiedAt: null,
-    isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01',
+    isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01',
     ...overrides,
   };
 }

@@ -12,6 +12,8 @@ import type { ResolveWindowResult, TranscriptErrorResponse, UnresolvedReason } f
 import type { WindowViewMode } from '../../lib/windowViewMode';
 
 interface WindowChatPanelProps {
+  /** The place in the window's toolbar for the subagents' button. */
+  subagentSlot: HTMLElement | null;
   windowId: number;
   serverName: string;
   onOpenTerminal: () => void;
@@ -56,7 +58,7 @@ const POST_SEND_POLL_MAX_ATTEMPTS = 10;
 const askWindow = (windowId: number) => callApiWithStatus('GET /api/transcripts/resolve-window', { query: { windowId: String(windowId) } })
   .then(({ status, body }) => ({ status, body: body as ResolveWindowResult | TranscriptErrorResponse }));
 
-export default function WindowChatPanel({ windowId, serverName, viewMode, onChangeViewMode, onOpenTerminal }: WindowChatPanelProps) {
+export default function WindowChatPanel({ windowId, serverName, viewMode, onChangeViewMode, onOpenTerminal, subagentSlot }: WindowChatPanelProps) {
   const { t } = useTranslation('transcript');
   const [state, setState] = useState<ResolveState>({ kind: 'loading' });
   const [retryTick, setRetryTick] = useState(0);
@@ -226,20 +228,19 @@ export default function WindowChatPanel({ windowId, serverName, viewMode, onChan
     );
   }
 
-  const Chat = state.agentType === 'claude' ? SubagentChat : ConversationView;
-  return (
-    <Chat
-      key={`${windowId}:${state.sessionId}`}
-      onParentChanged={resolve}
-      windowId={windowId}
-      serverName={serverName}
-      sessionId={state.sessionId}
-      agentType={state.agentType}
-      paneId={state.paneId}
-      agentDetected={state.agentDetected}
-      slashCommandsVisibleInLog={state.slashCommandsVisibleInLog}
-      viewMode={viewMode}
-      onChangeViewMode={onChangeViewMode}
-    />
-  );
+  const conversation = {
+    windowId,
+    serverName,
+    sessionId: state.sessionId,
+    agentType: state.agentType,
+    paneId: state.paneId,
+    agentDetected: state.agentDetected,
+    slashCommandsVisibleInLog: state.slashCommandsVisibleInLog,
+    viewMode,
+    onChangeViewMode,
+  };
+  const key = `${windowId}:${state.sessionId}`;
+  return state.agentType === 'claude'
+    ? <SubagentChat key={key} {...conversation} onParentChanged={resolve} headerSlot={subagentSlot} />
+    : <ConversationView key={key} {...conversation} />;
 }

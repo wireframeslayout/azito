@@ -20,7 +20,7 @@ describe('SqliteServerRepository.findMetaByNames', () => {
         name TEXT PRIMARY KEY, type TEXT NOT NULL, host TEXT, agent_port INTEGER, agent_token TEXT,
         agent_version TEXT, ssh_host TEXT, mux_runtime TEXT DEFAULT 'system', default_mux TEXT NOT NULL DEFAULT 'tmux', ssh_host_fingerprint TEXT, host_platform TEXT, host_arch TEXT,
         isolation_intent INTEGER DEFAULT 0, isolation_verified_at TEXT, isolation_report TEXT,
-        isolation_cleanup_report TEXT, created_at TEXT DEFAULT (datetime('now'))
+        isolation_cleanup_report TEXT, max_chats INTEGER DEFAULT 8, created_at TEXT DEFAULT (datetime('now'))
       )
     `);
     repo = new SqliteServerRepository(db as unknown as SqliteDatabase);

@@ -40,6 +40,7 @@ const EXCEPTIONS: Record<string, string> = {
   'styles/global.css .storage-drop-hint': 'StorageBrowser puts .floating-surface on it',
   'styles/global.css .input-suggest': 'InputSuggest puts .floating-surface on it',
   'styles/global.css .browser-reconnect-overlay': 'a translucent scrim behind .browser-reconnect-pill, no text of its own',
+  'components/transcript/transcript.css .subagent-panel': 'SubagentMenu puts .floating-surface on it',
   'styles/global.css .input-suggest .option-match': 'sets color: var(--text), a mark with no dim text',
   'styles/global.css .drag-ghost': 'a name in var(--text), no dim text',
   'styles/global.css .tree-drop-hint': 'sets color: var(--text), no dim text',

@@ -11,6 +11,8 @@ GET /api/phase-prompts/:phase classes=task operation=phase-prompts.render condit
 GET /api/sessions preHandler=1
 GET /api/sessions/:id preHandler=1
 GET /api/sessions/:id/files preHandler=1
+GET /api/sessions/:id/subagents preHandler=1
+GET /api/sessions/:id/subagents/:agentId/entries preHandler=1
 GET /api/sessions/start-folders preHandler=1
 GET /api/sidekicks classes=task operation=sidekicks.list
 GET /api/sidekicks/:name classes=task operation=sidekicks.render condition
@@ -75,4 +77,5 @@ PUT /api/messages/enabled preHandler=1
 PUT /api/projects/:id/storage/object bodyLimit=29360128
 PUT /api/servers/:name/files/binary bodyLimit=29360128
 PUT /api/servers/:name/files/content bodyLimit=1048576
+PUT /api/servers/:name/max-chats preHandler=1
 PUT /api/wiki/settings preHandler=1
