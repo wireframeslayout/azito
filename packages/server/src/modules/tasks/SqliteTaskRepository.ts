@@ -1,8 +1,9 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { currentRunSql } from '../../shared/db/currentRun';
 import type { Task, ITaskRepository, TaskRequestUpdate, TaskRunUpdate } from './Task';
-import type { RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
+import type { RunEngine, RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
 import { SqliteRunRepository } from '../runs/SqliteRunRepository';
+import { writeRun } from '../runs/runWrite';
 import type { TaskStatus } from './TaskStatus';
 import type { SubagentConfig } from '../units/Unit';
 import type { ITaskTokenRepository } from './tokens/TaskToken';
@@ -66,6 +67,8 @@ interface TaskRow {
   title: string;
   description: string | null;
   status: string;
+  run_engine: string;
+  run_started: number;
   current_phase: string | null;
   self_review_count: number;
   priority: number;
@@ -114,7 +117,8 @@ const TASK_COLUMNS = `
   t.require_plan_approval, t.source, t.source_ref, t.input_trust, t.base_branch, t.target_branch, t.skip_pr,
   t.working_directory, t.branch, t.review_subagent, t.implement_subagent, t.sleep_after_push, t.created_by_kind,
   t.created_by_id, t.created_via_generation, t.created_at, t.updated_at,
-  COALESCE(r.status, 'open') AS status, r.current_phase, COALESCE(r.self_review_count, 0) AS self_review_count, r.tmux_window,
+  COALESCE(r.status, 'open') AS status, COALESCE(r.engine, 'legacy') AS run_engine, r.started_at IS NOT NULL AS run_started,
+  r.current_phase, COALESCE(r.self_review_count, 0) AS self_review_count, r.tmux_window,
   r.execution_approved_fingerprint_hash, r.pending_operation, r.pending_operation_window_id, r.pending_operation_prior_status,
   r.pending_follow_up_body, r.pending_follow_up_phases, r.worktree_path, r.worktree_branch, r.plan_markdown,
   r.pending_questions, r.changed_files, r.summary_json, r.pr_url, r.agent_session_id, r.distribution_repository_id`;
@@ -162,19 +166,11 @@ export class SqliteTaskRepository implements ITaskRepository {
   private getByRunStmt;
   private createStmt;
   private updateStmt;
-  private consumePendingApprovalStmt;
-  private recordExecutionGateBlockStmt;
-  private preApproveExecutionStmt;
-  private updateStatusStmt;
-  private updateCurrentPhaseStmt;
   private touchStmt;
   private deleteStmt;
   private findAgentSessionIdsByServerStmt;
   private countChildrenStmt;
   private countChildrenInGenerationStmt;
-  private clearTmuxWindowIfMatchesStmt;
-  private updateStatusIfWindowMatchesStmt;
-  private updateStatusIfWindowMatchesWithWorktreeStmt;
   constructor(private db: SqliteDatabase, private taskTokenRepo: ITaskTokenRepository) {
     this.runs = new SqliteRunRepository(db);
     this.listStmt = db.prepare(`${SELECT_TASKS} ${BY_PRIORITY}`);
@@ -189,45 +185,6 @@ export class SqliteTaskRepository implements ITaskRepository {
     this.updateStmt = db.prepare(
       "UPDATE tasks SET title = ?, description = ?, unit_id = ?, server_name = ?, priority = ?, self_review_max_attempts = ?, require_plan_approval = ?, source = ?, source_ref = ?, base_branch = ?, target_branch = ?, skip_pr = ?, working_directory = ?, branch = ?, review_subagent = ?, implement_subagent = ?, sleep_after_push = ?, input_trust = ?, updated_at = datetime('now') WHERE id = ?",
     );
-    // Guarded compare-and-clear for consumePendingApproval() (Issue #328
-    // ninth-round review finding 4) — see that method's doc comment on
-    // ITaskRepository. COALESCE(?, column) means a NULL param leaves the
-    // column unchanged, so one statement serves both the approve branch
-    // (passes executionApprovedFingerprintHash, leaves status alone) and the
-    // deny branch (passes status, leaves the fingerprint alone) of
-    // tasks/execution/ExecutionApprovalDecision.ts's approve-execution handler.
-    this.consumePendingApprovalStmt = db.prepare(
-      "UPDATE runs SET status = COALESCE(?, status), execution_approved_fingerprint_hash = COALESCE(?, execution_approved_fingerprint_hash), pending_operation = NULL, pending_operation_window_id = NULL, pending_operation_prior_status = NULL, pending_follow_up_body = NULL, pending_follow_up_phases = NULL WHERE id = ? AND status = 'pending_approval' AND pending_operation IS NOT NULL",
-    );
-    // Guarded compare-and-swap for recordExecutionGateBlock() (Issue #328
-    // review round) — mirrors consumePendingApprovalStmt's guard style. Only
-    // succeeds while no block is already outstanding (pending_operation IS
-    // NULL) AND the approved fingerprint still differs from the manifest
-    // hash the caller used to decide it needed to block (the second half of
-    // the WHERE clause) — a concurrent approval that already matches this
-    // exact manifest must not be rewound back to pending_approval. AND the
-    // current status still matches the caller's stale-read snapshot
-    // (fields.priorStatus) — without this, a concurrent status change (e.g.
-    // archive) between the caller's read and this write would be silently
-    // overwritten back to 'pending_approval', letting an already-archived
-    // task be revived via later approval. See recordExecutionGateBlock's own
-    // doc comment on ITaskRepository for the race this closes.
-    this.recordExecutionGateBlockStmt = db.prepare(
-      "UPDATE runs SET status = 'pending_approval', pending_operation = ?, pending_operation_window_id = ?, pending_operation_prior_status = ?, pending_follow_up_body = ?, pending_follow_up_phases = ? WHERE id = ? AND status = ? AND pending_operation IS NULL AND (execution_approved_fingerprint_hash IS NULL OR execution_approved_fingerprint_hash != ?) "
-      // Nor while another run of the task is working or waiting: that one is what is outstanding.
-      + "AND NOT EXISTS (SELECT 1 FROM runs other WHERE other.task_id = runs.task_id AND other.id != runs.id AND other.status IN ('running', 'in_progress', 'waiting_input', 'phase_review', 'pending_approval'))",
-    );
-    // Guarded compare-and-swap for preApproveExecution() (creation-time
-    // pre-approval) — see that method's doc comment on ITaskRepository.
-    // Deliberately narrower than consumePendingApprovalStmt above: it only
-    // ever writes execution_approved_fingerprint_hash, never status/
-    // pending_operation*, and only while the task is still in the untouched
-    // 'open, never gate-blocked, untrusted' state this shortcut is for.
-    this.preApproveExecutionStmt = db.prepare(
-      "UPDATE runs SET execution_approved_fingerprint_hash = ? WHERE id = ? AND status = 'open' AND pending_operation IS NULL AND (SELECT input_trust FROM tasks WHERE tasks.id = runs.task_id) = 'untrusted'",
-    );
-    this.updateStatusStmt = db.prepare('UPDATE runs SET status = ? WHERE id = ?');
-    this.updateCurrentPhaseStmt = db.prepare('UPDATE runs SET current_phase = ? WHERE id = ?');
     this.touchStmt = db.prepare("UPDATE tasks SET updated_at = datetime('now') WHERE id = ?");
     this.deleteStmt = db.prepare('DELETE FROM tasks WHERE id = ?');
     // Past runs too: a conversation a run had stays that task's.
@@ -239,43 +196,6 @@ export class SqliteTaskRepository implements ITaskRepository {
     );
     this.countChildrenInGenerationStmt = db.prepare(
       "SELECT COUNT(*) AS n FROM tasks WHERE created_by_kind = 'task' AND created_by_id = ? AND created_via_generation = ?",
-    );
-    // Guarded compare-and-clear for clearTmuxWindowIfMatches() — see that
-    // method's doc comment on ITaskRepository (Issue #28 third-party review,
-    // Fix 3). Only clears when the run's current tmux_window still equals
-    // the caller's own generation's window name; a concurrent rotation that
-    // already replaced it with a newer window leaves this a no-op.
-    this.clearTmuxWindowIfMatchesStmt = db.prepare('UPDATE runs SET tmux_window = NULL WHERE id = ? AND tmux_window = ?');
-    // Guarded compare-and-swap for updateStatusIfWindowMatches() — see that
-    // method's doc comment on ITaskRepository (Issue #87 third-party review,
-    // Important 1; fourth pass). `tmux_window = ? OR tmux_window IS NULL`
-    // covers the two shapes the row can be in when the caller's generation
-    // is still the latest: its own window name still on the row, or no
-    // window recorded yet (before this generation's own window was
-    // created). Both arms are ALSO gated by the same "no newer generation"
-    // NOT EXISTS check — the third review pass only applied that gate to
-    // the NULL arm, which left a gap: if a newer execution has already
-    // issued its own token (and thus its own, different, tmux_window) but
-    // has not yet actually created that window, the row still carries the
-    // OLD `tmux_window` value, so the `tmux_window = ?` arm alone would
-    // match a stale caller and let it roll the task back mid-handoff. The
-    // gate correlates against `task_tokens`, matching only when no OTHER
-    // row for this task_id has a `window_generation` strictly greater than
-    // the caller's own token's (`?` = tokenId). That is a single UPDATE
-    // with a correlated NOT EXISTS subquery (no read-then-write) so the
-    // check and the write stay atomic under WAL/SQLite's single-writer
-    // model.
-    this.updateStatusIfWindowMatchesStmt = db.prepare(
-      `UPDATE runs SET status = ? WHERE id = ? AND (tmux_window = ? OR tmux_window IS NULL) AND ${NO_NEWER_GENERATION}`,
-    );
-    // Same guard as updateStatusIfWindowMatchesStmt above, extended to also
-    // clear worktree_path/worktree_branch in the SAME statement (Issue #87
-    // third-party review, seventh pass, Important finding 2) — a stale
-    // rollback that fails the guard must not clear these fields either, and
-    // a second unconditional `updateRun()` call after the guarded status write
-    // could not express that.
-    this.updateStatusIfWindowMatchesWithWorktreeStmt = db.prepare(
-      `UPDATE runs SET status = ?, worktree_path = ?, worktree_branch = ? WHERE id = ? AND (tmux_window = ? OR tmux_window IS NULL) AND ${NO_NEWER_GENERATION}`,
     );
   }
 
@@ -344,7 +264,7 @@ export class SqliteTaskRepository implements ITaskRepository {
     this.runs.approveSnapshot(run, snapshotId);
   }
 
-  create(data: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>): number {
+  create(data: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'runEngine' | 'runStarted'>): number {
     return this.db.transaction((): number => {
       const taskId = this.insertRequest(data);
       // A status is not taken at creation: a new task is open. Nor a count of reviews: it has run nothing.
@@ -357,7 +277,7 @@ export class SqliteTaskRepository implements ITaskRepository {
     })();
   }
 
-  private insertRequest(data: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>): number {
+  private insertRequest(data: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'runEngine' | 'runStarted'>): number {
     const result = this.createStmt.run(
       data.projectId,
       data.unitId,
@@ -413,7 +333,11 @@ export class SqliteTaskRepository implements ITaskRepository {
   }
 
   updateRun(run: RunRef, data: TaskRunUpdate): void {
-    this.db.transaction(() => {
+    // The only archive-status exception: just setting this run's status to 'archived'. Any other field alongside it is
+    // not an archive write and must not touch a steps run through this door.
+    const archivedStatusWrite = data.status === 'archived'
+      && Object.entries(data).every(([field, value]) => value === undefined || field === 'status');
+    writeRun(this.db, run, () => {
       const isCurrent = !this.runs.isReplaced(run);
       const columns: string[] = [];
       const values: unknown[] = [];
@@ -432,24 +356,23 @@ export class SqliteTaskRepository implements ITaskRepository {
       if (!isCurrent) return;
       this.touchStmt.run(run.taskId);
       if (data.status) this.revokeIfTokenRevokingStatus(run.taskId, data.status);
-    })();
+    }, { archivedStatusWrite });
   }
 
   /**
-   * A write that changes what the task shows as its state. A run a later one has taken the place of may not make it: the write
-   * is recorded and dropped. Returns whether a row changed.
+   * The body of a write that changes what the task shows as its state, run inside {@link writeRun}'s transaction after
+   * the engine was judged. A run a later one has taken the place of may not make it: the write is recorded and dropped.
+   * Returns whether a row changed.
    */
-  private writeState(run: RunRef, write: string, apply: () => number, status?: TaskStatus): boolean {
-    return this.db.transaction((): boolean => {
-      if (this.runs.isReplaced(run)) {
-        this.runs.recordDiscarded(run, write);
-        return false;
-      }
-      if (apply() === 0) return false;
-      this.touchStmt.run(run.taskId);
-      if (status) this.revokeIfTokenRevokingStatus(run.taskId, status);
-      return true;
-    })();
+  private applyStateWrite(run: RunRef, write: string, apply: () => number, status?: TaskStatus): boolean {
+    if (this.runs.isReplaced(run)) {
+      this.runs.recordDiscarded(run, write);
+      return false;
+    }
+    if (apply() === 0) return false;
+    this.touchStmt.run(run.taskId);
+    if (status) this.revokeIfTokenRevokingStatus(run.taskId, status);
+    return true;
   }
 
   consumePendingApproval(run: RunRef, fields: { status?: TaskStatus; executionApprovedFingerprintHash?: string }): boolean {
@@ -460,9 +383,15 @@ export class SqliteTaskRepository implements ITaskRepository {
     // (see the doc comment on TOKEN_REVOKING_STATUSES above), but every
     // status-writing path must go through this chokepoint so none of them
     // has to know which statuses revoke.
-    return this.writeState(run, 'consumePendingApproval', () => this.consumePendingApprovalStmt.run(
-      fields.status ?? null, fields.executionApprovedFingerprintHash ?? null, run.runId,
-    ).changes, fields.status);
+    return writeRun(this.db, run, () => this.applyStateWrite(run, 'consumePendingApproval', () => {
+      // Guarded compare-and-clear for consumePendingApproval() (Issue #328
+      // ninth-round review finding 4). COALESCE(?, column) means a NULL param leaves the column unchanged, so one
+      // statement serves both the approve branch (fingerprint, status left alone) and the deny branch (status,
+      // fingerprint left alone) of ExecutionApprovalDecision.ts's approve-execution handler.
+      return this.db.prepare(
+        "UPDATE runs SET status = COALESCE(?, status), execution_approved_fingerprint_hash = COALESCE(?, execution_approved_fingerprint_hash), pending_operation = NULL, pending_operation_window_id = NULL, pending_operation_prior_status = NULL, pending_follow_up_body = NULL, pending_follow_up_phases = NULL WHERE id = ? AND status = 'pending_approval' AND pending_operation IS NOT NULL",
+      ).run(fields.status ?? null, fields.executionApprovedFingerprintHash ?? null, run.runId).changes;
+    }, fields.status), { archivedStatusWrite: fields.status === 'archived' && fields.executionApprovedFingerprintHash === undefined });
   }
 
   recordExecutionGateBlock(
@@ -484,24 +413,44 @@ export class SqliteTaskRepository implements ITaskRepository {
     // concurrent approval, which the fingerprint condition alone would not
     // catch.
     if (fields.priorStatus === ('pending_approval' as TaskStatus)) return false;
-    return this.writeState(run, 'recordExecutionGateBlock', () => this.recordExecutionGateBlockStmt.run(
-      fields.pendingOperation,
-      fields.pendingOperationWindowId ?? null,
-      fields.priorStatus,
-      fields.pendingFollowUpBody ?? null,
-      fields.pendingFollowUpPhases ?? null,
-      run.runId,
-      fields.priorStatus,
-      fields.manifestHash,
-    ).changes);
+    return writeRun(this.db, run, () => this.applyStateWrite(run, 'recordExecutionGateBlock', () => {
+      // Guarded compare-and-swap for recordExecutionGateBlock() (Issue #328
+      // review round). Only succeeds while no block is already outstanding (pending_operation IS NULL) AND the approved
+      // fingerprint still differs from the manifest hash the caller used to decide it needed to block — a concurrent
+      // approval that already matches this exact manifest must not be rewound back to pending_approval — AND the current
+      // status still matches the caller's stale-read snapshot (fields.priorStatus), so an archived task cannot be revived
+      // via a later approval. It also requires no other run of the task to be working or waiting: that one is outstanding.
+      return this.db.prepare(
+        "UPDATE runs SET status = 'pending_approval', pending_operation = ?, pending_operation_window_id = ?, pending_operation_prior_status = ?, pending_follow_up_body = ?, pending_follow_up_phases = ? WHERE id = ? AND status = ? AND pending_operation IS NULL AND (execution_approved_fingerprint_hash IS NULL OR execution_approved_fingerprint_hash != ?) "
+        + "AND NOT EXISTS (SELECT 1 FROM runs other WHERE other.task_id = runs.task_id AND other.id != runs.id AND other.status IN ('running', 'in_progress', 'waiting_input', 'phase_review', 'pending_approval'))",
+      ).run(
+        fields.pendingOperation,
+        fields.pendingOperationWindowId ?? null,
+        fields.priorStatus,
+        fields.pendingFollowUpBody ?? null,
+        fields.pendingFollowUpPhases ?? null,
+        run.runId,
+        fields.priorStatus,
+        fields.manifestHash,
+      ).changes;
+    }));
   }
 
   preApproveExecution(run: RunRef, fingerprintHash: string): boolean {
-    return this.writeState(run, 'preApproveExecution', () => this.preApproveExecutionStmt.run(fingerprintHash, run.runId).changes);
+    return writeRun(this.db, run, () => this.applyStateWrite(run, 'preApproveExecution', () => {
+      // Guarded compare-and-swap for creation-time pre-approval: it only ever writes execution_approved_fingerprint_hash,
+      // never status/pending_operation*, and only while the task is still in the untouched 'open, never gate-blocked,
+      // untrusted' state this shortcut is for.
+      return this.db.prepare(
+        "UPDATE runs SET execution_approved_fingerprint_hash = ? WHERE id = ? AND status = 'open' AND pending_operation IS NULL AND (SELECT input_trust FROM tasks WHERE tasks.id = runs.task_id) = 'untrusted'",
+      ).run(fingerprintHash, run.runId).changes;
+    }));
   }
 
   updateStatus(run: RunRef, status: TaskStatus): void {
-    this.writeState(run, `status ${status}`, () => this.updateStatusStmt.run(status, run.runId).changes, status);
+    writeRun(this.db, run, () => this.applyStateWrite(run, `status ${status}`, () =>
+      this.db.prepare('UPDATE runs SET status = ? WHERE id = ?').run(status, run.runId).changes, status,
+    ), { archivedStatusWrite: status === 'archived' });
   }
 
   /**
@@ -518,12 +467,16 @@ export class SqliteTaskRepository implements ITaskRepository {
   }
 
   updateCurrentPhase(run: RunRef, phase: string | null): void {
-    this.writeState(run, 'currentPhase', () => this.updateCurrentPhaseStmt.run(phase, run.runId).changes);
+    writeRun(this.db, run, () => this.applyStateWrite(run, 'currentPhase', () =>
+      this.db.prepare('UPDATE runs SET current_phase = ? WHERE id = ?').run(phase, run.runId).changes,
+    ));
   }
 
   touch(run: RunRef): void {
     // A closed run's watcher must not keep the task looking alive: that would hide a current run that is stuck.
-    if (!this.runs.isReplaced(run)) this.touchStmt.run(run.taskId);
+    writeRun(this.db, run, () => {
+      if (!this.runs.isReplaced(run)) this.touchStmt.run(run.taskId);
+    });
   }
 
   delete(id: number): void {
@@ -548,11 +501,12 @@ export class SqliteTaskRepository implements ITaskRepository {
 
   clearTmuxWindowIfMatches(run: RunRef, expectedWindowName: string): boolean {
     // Not a change of state: a closed run may forget its own window.
-    return this.db.transaction((): boolean => {
-      const cleared = this.clearTmuxWindowIfMatchesStmt.run(run.runId, expectedWindowName).changes > 0;
+    return writeRun(this.db, run, () => {
+      const cleared = this.db.prepare('UPDATE runs SET tmux_window = NULL WHERE id = ? AND tmux_window = ?')
+        .run(run.runId, expectedWindowName).changes > 0;
       if (cleared && !this.runs.isReplaced(run)) this.touchStmt.run(run.taskId);
       return cleared;
-    })();
+    });
   }
 
   updateStatusIfWindowMatches(
@@ -562,10 +516,19 @@ export class SqliteTaskRepository implements ITaskRepository {
     tokenId: number,
     extraFields?: { worktreePath: string | null; worktreeBranch: string | null },
   ): boolean {
-    return this.writeState(run, `status ${status}`, () => (extraFields
-      ? this.updateStatusIfWindowMatchesWithWorktreeStmt.run(status, extraFields.worktreePath, extraFields.worktreeBranch, run.runId, expectedWindowName, tokenId)
-      : this.updateStatusIfWindowMatchesStmt.run(status, run.runId, expectedWindowName, tokenId)
-    ).changes, status);
+    return writeRun(this.db, run, () => this.applyStateWrite(run, `status ${status}`, () => {
+      // Guarded compare-and-swap for updateStatusIfWindowMatches() (Issue #87 third-party review, Important 1; fourth
+      // pass). `tmux_window = ? OR tmux_window IS NULL` covers a run whose own window name is still on the row or no
+      // window was recorded yet; NO_NEWER_GENERATION additionally checks no other run of the task has a greater
+      // window_generation than tokenId. The same guard also clears worktree_path/worktree_branch atomically (seventh
+      // pass, Important finding 2) so a stale rollback fails both or neither.
+      return (extraFields
+        ? this.db.prepare(`UPDATE runs SET status = ?, worktree_path = ?, worktree_branch = ? WHERE id = ? AND (tmux_window = ? OR tmux_window IS NULL) AND ${NO_NEWER_GENERATION}`)
+          .run(status, extraFields.worktreePath, extraFields.worktreeBranch, run.runId, expectedWindowName, tokenId)
+        : this.db.prepare(`UPDATE runs SET status = ? WHERE id = ? AND (tmux_window = ? OR tmux_window IS NULL) AND ${NO_NEWER_GENERATION}`)
+          .run(status, run.runId, expectedWindowName, tokenId)
+      ).changes;
+    }, status), { archivedStatusWrite: status === 'archived' && extraFields === undefined });
   }
 
   private toEntity(row: TaskRow): Task {
@@ -577,6 +540,8 @@ export class SqliteTaskRepository implements ITaskRepository {
       title: row.title,
       description: row.description,
       status: row.status as TaskStatus,
+      runEngine: row.run_engine as RunEngine,
+      runStarted: row.run_started === 1,
       currentPhase: row.current_phase ?? null,
       selfReviewCount: row.self_review_count ?? 0,
       priority: row.priority,

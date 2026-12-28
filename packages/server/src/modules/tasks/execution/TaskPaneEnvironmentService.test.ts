@@ -14,6 +14,8 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     title: 'Test task',
     description: null,
     status: 'open',
+    runEngine: overrides.runEngine ?? 'legacy',
+    runStarted: overrides.runStarted ?? !['open', 'pending_approval'].includes(overrides.status ?? 'open'),
     currentPhase: null,
     selfReviewCount: 0,
     priority: 0,
@@ -72,9 +74,10 @@ function makeServer(overrides: Partial<ServerConfig> = {}): ServerConfig {
 }
 
 function makeDeps(scopedAuthEnabled: boolean) {
-  const taskTokenRepo: Pick<ITaskTokenRepository, 'issueNextGeneration' | 'revokeAllForTask' | 'revoke'> = {
+  const taskTokenRepo: Pick<ITaskTokenRepository, 'issueNextGeneration' | 'revokeAllForTask' | 'revokeLegacyForTask' | 'revoke'> = {
     issueNextGeneration: vi.fn(() => ({ id: 1, token: 'azt.task.1.' + 'a'.repeat(64) })),
     revokeAllForTask: vi.fn(() => 1),
+    revokeLegacyForTask: vi.fn(() => 1),
     revoke: vi.fn(() => 1),
   };
   const projectSecretRepo = {
@@ -281,9 +284,10 @@ describe('TaskPaneEnvironmentService.buildEnvForNewWindow', () => {
   });
 
   it('does not throw when auditLogService is not provided', () => {
-    const taskTokenRepo: Pick<ITaskTokenRepository, 'issueNextGeneration' | 'revokeAllForTask' | 'revoke'> = {
+    const taskTokenRepo: Pick<ITaskTokenRepository, 'issueNextGeneration' | 'revokeAllForTask' | 'revokeLegacyForTask' | 'revoke'> = {
       issueNextGeneration: vi.fn(() => ({ id: 1, token: 'azt.task.1.' + 'a'.repeat(64) })),
       revokeAllForTask: vi.fn(() => 1),
+      revokeLegacyForTask: vi.fn(() => 1),
       revoke: vi.fn(() => 1),
     };
     const projectSecretRepo = { findByProjectWithValues: vi.fn(() => []) };
@@ -341,10 +345,11 @@ describe('TaskPaneEnvironmentService.buildEnvForSecondaryWindow', () => {
 // generation this class just issued when the window it belongs to is
 // confirmed destroyed and won't be resumed onto.
 describe('TaskPaneEnvironmentService.revokeForDestroyedWindow', () => {
-  it('delegates straight to taskTokenRepo.revokeAllForTask with the given reason', () => {
+  it('delegates straight to taskTokenRepo.revokeLegacyForTask with the given reason', () => {
     const { service, taskTokenRepo } = makeDeps(true);
     service.revokeForDestroyedWindow(5, 'worktree_creation_failed_rollback');
-    expect(taskTokenRepo.revokeAllForTask).toHaveBeenCalledWith(5, 'worktree_creation_failed_rollback');
+    expect(taskTokenRepo.revokeLegacyForTask).toHaveBeenCalledWith(5, 'worktree_creation_failed_rollback');
+    expect(taskTokenRepo.revokeAllForTask).not.toHaveBeenCalled();
   });
 
   // Issue #28 third-party review Important finding: the audit UI's own
@@ -352,7 +357,7 @@ describe('TaskPaneEnvironmentService.revokeForDestroyedWindow', () => {
   // nothing ever recorded it.
   it('records a task_token.revoked audit event when at least one generation was actually revoked', () => {
     const { service, taskTokenRepo, auditLogService } = makeDeps(true);
-    (taskTokenRepo.revokeAllForTask as ReturnType<typeof vi.fn>).mockReturnValue(2);
+    (taskTokenRepo.revokeLegacyForTask as ReturnType<typeof vi.fn>).mockReturnValue(2);
 
     service.revokeForDestroyedWindow(5, 'worktree_creation_failed_rollback');
 
@@ -366,7 +371,7 @@ describe('TaskPaneEnvironmentService.revokeForDestroyedWindow', () => {
 
   it('does not record an audit event for a no-op revoke (nothing was active to revoke)', () => {
     const { service, taskTokenRepo, auditLogService } = makeDeps(true);
-    (taskTokenRepo.revokeAllForTask as ReturnType<typeof vi.fn>).mockReturnValue(0);
+    (taskTokenRepo.revokeLegacyForTask as ReturnType<typeof vi.fn>).mockReturnValue(0);
 
     service.revokeForDestroyedWindow(5, 'task_deleted');
 

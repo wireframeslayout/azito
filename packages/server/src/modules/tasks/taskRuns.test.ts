@@ -35,7 +35,11 @@ describe('the task a generation shows', () => {
     const fromTaskRows = repo as unknown as { toEntity(row: unknown): Task };
     const before = db.prepare('SELECT * FROM tasks ORDER BY id').all().map((row) => fromTaskRows.toEntity(row));
     const after = repo.findAll().sort((a, b) => a.id - b.id);
-    expect(after).toEqual(before);
+    // A task with a run that has started shows it; a task with no run has not started one. Every run made before this version is legacy.
+    const started = new Set(
+      (db.prepare('SELECT task_id FROM runs WHERE started_at IS NOT NULL').all() as Array<{ task_id: number }>).map((row) => row.task_id),
+    );
+    expect(after).toEqual(before.map((task) => ({ ...task, runEngine: 'legacy', runStarted: started.has(task.id) })));
   });
 });
 

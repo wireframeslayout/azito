@@ -4,6 +4,7 @@ import { changeDirectoryLine } from '../../../shared/os/changeDirectoryLine';
 import { randomBytes } from 'crypto';
 import type { ITaskRepository, Task, TaskRunUpdate } from '../Task';
 import type { RunRef } from '../../runs/Run';
+import { assertLegacyContinuation, assertLegacyStart, RunEngineUnsupportedError } from '../../runs/runEngine';
 import { NON_TERMINAL_TASK_STATUSES, type TaskStatus } from '../TaskStatus';
 import { failedInRun } from '../../runs/failedInRun';
 import type { IUnitRepository, Unit } from '../../units/Unit';
@@ -402,8 +403,9 @@ export class ExecuteTaskUseCase {
     followUpPhases?: string[],
   ) {
     const { operation } = request;
-    // What is refused or warned about is written on the run the operation is for; an execution has none yet.
-    const gateRun = (): RunRef => (request.operation === 'execute' ? this.taskRepo.currentRun(task.id) : request.run);
+    // What is refused or warned about is written on the run the operation is for; for an execution, on the run its caller
+    // picked for a refusal before a start.
+    const gateRun = (): RunRef => (request.operation === 'execute' ? request.run() : request.run);
     // resolveExecutionManifest() re-resolves the same (task.unitId ??
     // project.defaultUnitId) / serverName the caller already resolved via
     // resolveExecutionEnv() — it's what turns the fingerprint into a
@@ -870,9 +872,17 @@ export class ExecuteTaskUseCase {
 
     const task = this.taskRepo.findById(taskId);
     if (!task) throw new Error('Task not found');
-    // An execution refused before it starts makes no run: what it records goes on the run the task shows. (A block that waits
-    // for an approval is the one exception, see the gate.)
+    assertLegacyStart(task);
+    // An execution refused before it starts makes no run of its own for a legacy task: what it records goes on the run the
+    // task shows. A finished steps run is not written to: the refusal goes on the new legacy run this execution would have
+    // started (a block that waits for an approval also waits on that run, see the gate).
     const beforeStart = (): RunRef => {
+      const current = this.taskRepo.findById(taskId);
+      if (current?.runEngine === 'steps') {
+        assertLegacyStart(current);
+        attempt.pending = this.taskRepo.prepareRun(taskId);
+        return attempt.pending;
+      }
       attempt.pending = this.taskRepo.currentRun(taskId);
       return attempt.pending;
     };
@@ -921,7 +931,7 @@ export class ExecuteTaskUseCase {
     // resource guard, before any tmux window, before any worktree, before
     // any secret is injected. Resolves project/projectServer once for reuse
     // below.
-    const { project, projectServer } = this.enforceExecutionGate(task, unitId, { operation: 'execute' }, detectedBaseBranch);
+    const { project, projectServer } = this.enforceExecutionGate(task, unitId, { operation: 'execute', run: beforeStart }, detectedBaseBranch);
 
     // リソースひっ迫時はウィンドウ作成前に中断する（タスクは開始前なので status は変更しない）。
     // force 指定（フロントの「それでも実行」）でスキップできる。
@@ -1081,6 +1091,9 @@ export class ExecuteTaskUseCase {
         // actually persisted.
         const currentTask = this.taskRepo.findById(taskId);
         if (!currentTask) throw new Error(`Task ${taskId} not found`);
+        // Another run may have become the current one between the entry check and this lock; a steps run is never
+        // replaced by a legacy start, and its window must not be closed before refusing.
+        assertLegacyStart(currentTask);
 
         // Issue #29 review, 14th pass, Important finding 1: the per-server
         // isolation lock is now acquired — and `server`'s snapshot verified
@@ -1114,6 +1127,10 @@ export class ExecuteTaskUseCase {
             const oldWin = oldKind === 'misao'
               ? findMisaoOldWindow()
               : preWorkspaces.find((ws) => ws.name === muxWorkspace && (ws.kind ?? oldKind) === oldKind)?.windows.find((w) => w.name === currentTask.tmuxWindow);
+            // The server lock and the listing were waited for: another run may be the current one by now, and its task's window stays.
+            const beforeClosing = this.taskRepo.findById(taskId);
+            if (!beforeClosing) throw new Error(`Task ${taskId} not found`);
+            assertLegacyStart(beforeClosing);
             await confirmOldWindowGone(
               killDriver,
               freshServer,
@@ -1157,14 +1174,14 @@ export class ExecuteTaskUseCase {
             },
               (fs) => {
                 assertLaunchValuesHold(this.projectServerRepo, launch);
-                this.reverifyGateInLock(currentTask, unitId, { operation: 'execute' }, fs, detectedBaseBranch);
+                this.reverifyGateInLock(currentTask, unitId, { operation: 'execute', run: beforeStart }, fs, detectedBaseBranch);
                 // Only now, past every check, does the execution start: a refused one leaves no run of its own behind.
                 // What is about to be launched passes the same gate with the values read before the lock (`launch`), so that an
                 // approval given to newer content does not start older content; it is what the run keeps as its snapshot, and
                 // what everything from here on is made from.
                 const { status, pendingOperation, executionApprovedFingerprintHash, inputTrust } = currentTask;
                 const launchTask = { ...launch.task, status, pendingOperation, executionApprovedFingerprintHash, inputTrust };
-                const launched = this.reverifyGateInLock(launchTask, unitId, { operation: 'execute' }, fs, detectedBaseBranch, undefined, undefined, launch);
+                const launched = this.reverifyGateInLock(launchTask, unitId, { operation: 'execute', run: beforeStart }, fs, detectedBaseBranch, undefined, undefined, launch);
                 lockedProject = launched.project;
                 lockedProjectServer = launched.projectServer;
                 prepared.run = this.taskRepo.startRun(taskId, { unitId: unit.id, serverName });
@@ -1210,6 +1227,7 @@ export class ExecuteTaskUseCase {
       // (routes.ts) to translate correctly, not be swallowed into the
       // generic "Failed to create tmux window" wrap below.
       if (err instanceof ExecutionGateDeniedError || err instanceof ExecutionGatePendingApprovalError) throw err;
+      if (err instanceof RunEngineUnsupportedError) throw err;
       if (err instanceof LaunchValuesGoneError) {
         this.appendLog(beforeStart(), unitId, 'command', { type: 'launch_aborted', message: err.message });
         throw err;
@@ -1676,6 +1694,7 @@ export class ExecuteTaskUseCase {
 
     const task = this.taskRepo.findById(taskId);
     if (!task) throw new Error('Task not found');
+    assertLegacyContinuation(task);
     // A follow-up continues the run whose worker is there; everything below is written there, whatever starts meanwhile.
     const run = this.taskRepo.continueRun(taskId);
     // A successor waiting for an approval is what the task shows; the earlier worker is not put to work beside it.
@@ -2352,6 +2371,7 @@ export class ExecuteTaskUseCase {
 
     const task = this.taskRepo.findByRun(run);
     if (!task) throw new Error('Task not found');
+    assertLegacyContinuation(task);
 
     const { serverName, muxWorkspace, unit } = this.resolveExecutionEnv(task, unitId, () => run);
 

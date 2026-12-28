@@ -36,6 +36,8 @@ function makeTask(id: number, overrides: Partial<Task> = {}): Task {
     title: 'Parent task',
     description: null,
     status: 'open',
+    runEngine: overrides.runEngine ?? 'legacy',
+    runStarted: overrides.runStarted ?? !['open', 'pending_approval'].includes(overrides.status ?? 'open'),
     currentPhase: null,
     selfReviewCount: 0,
     priority: 0,

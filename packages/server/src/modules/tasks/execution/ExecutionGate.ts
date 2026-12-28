@@ -117,7 +117,7 @@ export function checkExecutionGate(
 
 /** What a gate is asked about: a new execution, or going on with a run the caller has fixed. */
 export type GateRequest =
-  | { operation: 'execute' }
+  | { operation: 'execute'; run: () => RunRef }
   | { operation: Exclude<NonNullable<Task['pendingOperation']>, 'execute'>; run: RunRef };
 
 /**
@@ -155,7 +155,7 @@ export type GateRequest =
  * needed in the first place.
  */
 export function reverifyExecutionGateInLock(
-  deps: { taskRepo: Pick<ITaskRepository, 'recordExecutionGateBlock' | 'prepareRun' | 'currentRun'>; logRepo: IExecutionLogRepository; events: EventEmitter },
+  deps: { taskRepo: Pick<ITaskRepository, 'recordExecutionGateBlock' | 'prepareRun'>; logRepo: IExecutionLogRepository; events: EventEmitter },
   task: Pick<Task, 'id' | 'status' | 'inputTrust' | 'executionApprovedFingerprintHash' | 'pendingOperation'>,
   unitId: number | null,
   request: GateRequest,
@@ -171,8 +171,8 @@ export function reverifyExecutionGateInLock(
 
   const effective = resolveEffectiveInputPolicy(projectServer, freshServer, scopedAuthEnabled);
   const { operation } = request;
-  // What is noted goes on the run the operation is for; an execution has none yet, so on the one the task shows.
-  const current = (): RunRef => (request.operation === 'execute' ? deps.taskRepo.currentRun(task.id) : request.run);
+  // What is noted goes on the run the operation is for; for an execution, on the run its caller picked for a refusal before a start.
+  const current = (): RunRef => (request.operation === 'execute' ? request.run() : request.run);
   if (unitId !== null && effective.allowDegradedReason) {
     appendLogAndEmit(deps.logRepo, deps.events, current(), unitId, 'command', {
       type: 'execution_policy_degraded',

@@ -33269,6 +33269,13 @@
                       "status": {
                         "type": "string"
                       },
+                      "engine": {
+                        "type": "string",
+                        "enum": [
+                          "legacy",
+                          "steps"
+                        ]
+                      },
                       "currentPhase": {
                         "type": [
                           "string",
@@ -33358,6 +33365,7 @@
                       "taskId",
                       "number",
                       "status",
+                      "engine",
                       "currentPhase",
                       "unitId",
                       "serverName",
@@ -64561,6 +64569,9 @@
                   "type": "object",
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
                       "type": "string"
                     },
                     "message": {

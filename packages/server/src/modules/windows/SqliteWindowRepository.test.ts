@@ -226,6 +226,24 @@ describe('SqliteWindowRepository.adoptForTask', () => {
     expect(repo.findByTask(taskA).map((x) => x.id)).toEqual([id]);
     expect(repo.findByServerAndTarget('local-server', 'azito:win--qvp6')?.id).toBe(id);
   });
+
+  it('records the current legacy run on add and adopt, but leaves run_id empty while the current run is steps', () => {
+    const taskId = insertTask(db, projectId, 'Task Steps');
+    const legacyRunId = Number(db.prepare('INSERT INTO runs (task_id, number) VALUES (?, 1)').run(taskId).lastInsertRowid);
+    const added = repo.add(baseWindow({ ownerType: 'task', projectId: null, taskId, tmuxTarget: 'azito:legacy' }));
+    expect(db.prepare('SELECT run_id FROM windows WHERE id = ?').get(added)).toEqual({ run_id: legacyRunId });
+
+    const projectWindow = repo.add(baseWindow({ projectId, tmuxTarget: 'azito:adopted-legacy' }));
+    repo.adoptForTask(projectWindow, taskId);
+    expect(db.prepare('SELECT run_id FROM windows WHERE id = ?').get(projectWindow)).toEqual({ run_id: legacyRunId });
+
+    db.prepare("INSERT INTO runs (task_id, number, engine) VALUES (?, 2, 'steps')").run(taskId);
+    const addedForSteps = repo.add(baseWindow({ ownerType: 'task', projectId: null, taskId, tmuxTarget: 'azito:steps' }));
+    expect(db.prepare('SELECT run_id FROM windows WHERE id = ?').get(addedForSteps)).toEqual({ run_id: null });
+    const projectForSteps = repo.add(baseWindow({ projectId, tmuxTarget: 'azito:adopted-steps' }));
+    repo.adoptForTask(projectForSteps, taskId);
+    expect(db.prepare('SELECT run_id FROM windows WHERE id = ?').get(projectForSteps)).toEqual({ run_id: null });
+  });
 });
 
 
@@ -282,5 +300,23 @@ describe('window rename persistence', () => {
     repo.update(id, { tmuxTarget: 'proj:renamed', label: 'renamed', labelSource: 'user' });
     expect(repo.findById(id)).toMatchObject({ tmuxTarget: 'proj:renamed', muxRef: { kind: 'tmux', workspace: 'proj', window: 'renamed' } });
     expect(db.prepare('SELECT tmux_window FROM runs WHERE task_id = ?').get(taskId)).toEqual({ tmux_window: 'renamed' });
+  });
+
+  it('updates the windows row but leaves every run row alone while the current run is steps', () => {
+    const db = buildSeededDb();
+    const projectId = insertProject(db, 'Rename Steps');
+    const taskId = insertTask(db, projectId, 'Task');
+    db.prepare('INSERT INTO runs (task_id, number, tmux_window) VALUES (?, 1, ?)').run(taskId, 'win1');
+    db.prepare("INSERT INTO runs (task_id, number, tmux_window, engine) VALUES (?, 2, ?, 'steps')").run(taskId, 'win1');
+    const repo = new SqliteWindowRepository(db);
+    const id = repo.add(baseWindow({ ownerType: 'task', projectId: null, taskId, isPrimary: true }));
+
+    repo.update(id, { tmuxTarget: 'proj:renamed', label: 'renamed', labelSource: 'user' });
+
+    expect(repo.findById(id)).toMatchObject({ tmuxTarget: 'proj:renamed', muxRef: { kind: 'tmux', workspace: 'proj', window: 'renamed' }, label: 'renamed' });
+    expect(db.prepare('SELECT number, tmux_window, engine FROM runs WHERE task_id = ? ORDER BY number').all(taskId)).toEqual([
+      { number: 1, tmux_window: 'win1', engine: 'legacy' },
+      { number: 2, tmux_window: 'win1', engine: 'steps' },
+    ]);
   });
 });

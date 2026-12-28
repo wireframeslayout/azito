@@ -25,6 +25,8 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     title: 'Test task',
     description: null,
     status: 'waiting_input',
+    runEngine: overrides.runEngine ?? 'legacy',
+    runStarted: overrides.runStarted ?? !['open', 'pending_approval'].includes(overrides.status ?? 'waiting_input'),
     currentPhase: 'implementing',
     selfReviewCount: 0,
     priority: 0,

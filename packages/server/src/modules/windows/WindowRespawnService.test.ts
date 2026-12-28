@@ -8,6 +8,7 @@ import { chmodSync, mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, w
 import { tmpdir } from 'os';
 import * as path from 'path';
 import { WindowRespawnService, buildRespawnManifestInput } from './WindowRespawnService';
+import { RunEngineUnsupportedError } from '../runs/runEngine';
 import { DuplicateAgentSessionError } from './DuplicateAgentSessionError';
 import type { ConversationProbe } from './ConversationProbe';
 import { ConversationCheckError } from '../agents/ConversationCheckError';
@@ -96,6 +97,8 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     title: 'Test task',
     description: null,
     status: 'open',
+    runEngine: overrides.runEngine ?? 'legacy',
+    runStarted: overrides.runStarted ?? !['open', 'pending_approval'].includes(overrides.status ?? 'open'),
     currentPhase: null,
     selfReviewCount: 0,
     priority: 0,
@@ -457,6 +460,67 @@ describe('WindowRespawnService — prepares the host for a Claude worker (Bypass
 
     expect(prepareClaudeLaunch).toHaveBeenCalledTimes(1);
     expect(vi.mocked(prepareClaudeLaunch).mock.invocationCallOrder[0]).toBeLessThan(tmux.openWindow.mock.invocationCallOrder[0]);
+  });
+});
+
+describe('WindowRespawnService — a steps run is left alone', () => {
+  function win32Factory() {
+    return {
+      getTransport: vi.fn(() => ({})),
+      getFileOps: vi.fn(() => hostFiles),
+      hostProfileFor: vi.fn(() => ({ platform: 'win32' as const, arch: 'x64' as const })),
+    } as never;
+  }
+
+  it('resumeLegacySession refuses a steps task before continuing its run or touching the mux', async () => {
+    const task = makeTask({
+      id: 7, unitId: 10, agentSessionId: 'sess-abc', inputTrust: 'trusted',
+      runEngine: 'steps', runStarted: true, status: 'running',
+    });
+    const { service, tmux, taskRepo, muxDriverRegistry } = buildService({
+      window: makeWindow({ taskId: 7 }), task, unit: makeUnit({ id: 10 }),
+    });
+
+    await expect(service.resumeLegacySession(7, makeServer())).rejects.toBeInstanceOf(RunEngineUnsupportedError);
+
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+    expect(tmux.resolvePane).not.toHaveBeenCalled();
+    expect(taskRepo.update).not.toHaveBeenCalled();
+    expect(muxDriverRegistry.resolve).not.toHaveBeenCalled();
+  });
+
+  it('resumeLegacySession refuses a steps task on Windows instead of reporting the host unsupported', async () => {
+    const task = makeTask({
+      id: 7, unitId: 10, agentSessionId: 'sess-abc', inputTrust: 'trusted',
+      runEngine: 'steps', runStarted: true, status: 'running',
+    });
+    const { service, tmux, muxDriverRegistry } = buildService({
+      window: makeWindow({ taskId: 7 }), task, unit: makeUnit({ id: 10 }), transportFactory: win32Factory(),
+    });
+
+    await expect(service.resumeLegacySession(7, makeServer())).rejects.toBeInstanceOf(RunEngineUnsupportedError);
+
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+    expect(muxDriverRegistry.resolve).not.toHaveBeenCalled();
+  });
+
+  it('respawn refuses a steps task before the host or window checks, so a Windows-only refusal cannot come first', async () => {
+    const task = makeTask({ id: 7, unitId: 10, runEngine: 'steps', runStarted: true, status: 'running' });
+    const paneLayout = { layout: '', panes: [{ index: 0, command: null, workingDirectory: null, title: null }] };
+    const { service, tmux, windowRepo, taskRepo, muxDriverRegistry } = buildService({
+      window: makeWindow({ taskId: 7, paneLayout: paneLayout as never }),
+      task,
+      unit: makeUnit({ id: 10 }),
+      transportFactory: win32Factory(),
+    });
+
+    await expect(service.respawn(1, makeServer())).rejects.toBeInstanceOf(RunEngineUnsupportedError);
+
+    expect(tmux.closeWindow).not.toHaveBeenCalled();
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+    expect(windowRepo.update).not.toHaveBeenCalled();
+    expect(taskRepo.update).not.toHaveBeenCalled();
+    expect(muxDriverRegistry.resolve).not.toHaveBeenCalled();
   });
 });
 

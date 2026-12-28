@@ -21,6 +21,8 @@ function makeTask(id: number): Task {
     title: `Task ${id}`,
     description: 'a'.repeat(500),
     status: 'open',
+    runEngine: 'legacy',
+    runStarted: false,
     currentPhase: null,
     selfReviewCount: 0,
     priority: 0,

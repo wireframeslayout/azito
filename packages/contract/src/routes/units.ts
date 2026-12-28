@@ -79,8 +79,8 @@ export const unitRouteContract = {
       400: apiErrorSchema,
       403: z.object({ error: z.string(), message: z.string().optional(), operation: z.string().optional() }),
       404: apiErrorSchema,
-      /** `insufficient_resources` carries the measurement; `execution_pending_approval` a message. */
-      409: z.object({ error: z.string(), message: z.string().optional(), resources: z.unknown().optional() }),
+      /** `insufficient_resources` carries the measurement; `execution_pending_approval` a message; a steps run is refused with `code: run_engine_unsupported`. */
+      409: z.object({ error: z.string(), code: z.string().optional(), message: z.string().optional(), resources: z.unknown().optional() }),
       501: apiErrorSchema,
       503: z.object({ error: z.literal('mux_driver_unavailable'), kind: z.string() }),
     },

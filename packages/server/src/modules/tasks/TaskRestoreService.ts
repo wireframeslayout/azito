@@ -1,4 +1,5 @@
 import { RunReplacedError } from '../../shared/runReplaced';
+import { assertLegacyContinuation } from '../runs/runEngine';
 import type { ITaskRepository, Task } from './Task';
 import { taskResourceName } from '../../shared/resourceNames';
 import type { TaskStatus } from './TaskStatus';
@@ -132,6 +133,7 @@ export class TaskRestoreService {
 
   async restore(task: Task, log: { warn: (msg: string) => void }): Promise<{ tmuxTarget: string; worktreePath: string | null }> {
     const { taskRepo, serverRepo, projectRepo, projectServerRepo, unitRepo, windowRepo, worktreeServiceFactory, transportFactory, contentExtractor, logRepo, unitTypeLoader, sidekickLoader, projectSecretRepo, events, paneEnvService, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, hubGitIdentity } = this.deps;
+    assertLegacyContinuation(task);
     // A restore continues the run the task was archived with.
     const run = taskRepo.continueRun(task.id);
 

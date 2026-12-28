@@ -31,6 +31,8 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     title: 'Test task',
     description: null,
     status: 'open',
+    runEngine: overrides.runEngine ?? 'legacy',
+    runStarted: overrides.runStarted ?? !['open', 'pending_approval'].includes(overrides.status ?? 'open'),
     currentPhase: null,
     selfReviewCount: 0,
     priority: 0,
@@ -119,6 +121,10 @@ class FakeTaskTokenRepo implements ITaskTokenRepository {
       }
     }
     return n;
+  }
+
+  revokeLegacyForTask(taskId: number, reason: string): number {
+    return this.revokeAllForTask(taskId, reason);
   }
 
   revoke(tokenId: number, _reason: string): number {

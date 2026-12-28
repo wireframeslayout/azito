@@ -18,6 +18,7 @@ import { muxRefFromTmuxTarget, type MuxDriverKind, type MuxRef, type PaneHandle 
 import type { ISessionStrategyFactory } from '../agents/SessionStrategy';
 import type { ITaskRepository, Task } from '../tasks/Task';
 import type { RunRef } from '../runs/Run';
+import { assertLegacyContinuation } from '../runs/runEngine';
 import type { ExecResult } from '../servers/transport/ServerTransport';
 import type { IUnitRepository } from '../units/Unit';
 import type { IProjectRepository } from '../projects/Project';
@@ -243,6 +244,12 @@ export class WindowRespawnService {
   private async respawnHeld(windowId: number, server: ServerConfig, held: HeldConversation | null, opts?: { skipAgentLaunch?: boolean; gateAlreadyEnforced?: boolean; inLockGate?: (freshServer: ServerConfig) => void }): Promise<RespawnResult> {
     const win = this.windowRepo.findById(windowId);
     if (!win) throw new Error('Window not found');
+    // A run of the new execution system is left alone before the host or the window is looked at.
+    let task: Task | null = null;
+    if (win.taskId !== null) {
+      task = this.taskRepo.findById(win.taskId);
+      if (task) assertLegacyContinuation(task);
+    }
     // Before the window is destroyed or any row changes: what a host that starts a worker as a program (Windows, #371) cannot restore keeps the window as it is.
     this.assertRespawnable(win, server);
 
@@ -253,7 +260,7 @@ export class WindowRespawnService {
     // call sits queued behind another rotation for the same task).
     if (!win.tmuxTarget.split(':')[1]?.split('.')[0]) throw new Error(`Invalid tmuxTarget: ${win.tmuxTarget}`);
 
-    // Resolve the owning task up front and run the untrusted-input execution
+    // The owning task is resolved above; run the untrusted-input execution
     // gate (Issue #328) before touching tmux or the DB at all — respawn()
     // relaunches a worker exactly like ExecuteTaskUseCase.execute()/
     // TaskRestoreService.restore() do, so an untrusted task that was denied
@@ -267,12 +274,8 @@ export class WindowRespawnService {
     // to be resolved separately here from task.unitId alone, which silently
     // skipped the project.defaultUnitId fallback every other entry point
     // applies (Issue #328 fifth-round review).
-    let task: Task | null = null;
     let unitId: number | null = null;
     let respawnBaseBranch: string | null | undefined;
-    if (win.taskId !== null) {
-      task = this.taskRepo.findById(win.taskId);
-    }
     // A respawn continues the run the task is on now; a session that starts later does not move it.
     const taskRun = task ? this.taskRepo.continueRun(task.id) : null;
     if (task && !opts?.gateAlreadyEnforced) {
@@ -1024,11 +1027,12 @@ export class WindowRespawnService {
    * caller for the bug this pattern avoids.
    */
   async resumeLegacySession(taskId: number, server: ServerConfig): Promise<{ windowName: string }> {
+    const task = this.taskRepo.findById(taskId);
+    if (task) assertLegacyContinuation(task);
     // A task without a window record predates Windows support: there is no such task to recover on a host that starts a worker as a program.
     if (this.startsWorkerAsProgram(server)) {
       throw new HostProfileError('unsupported_os', 'Resuming a session of a task that has no window record is not available on Windows hosts: such tasks predate Windows support.');
     }
-    const task = this.taskRepo.findById(taskId);
     if (!task) throw new Error(`Task ${taskId} not found`);
     const taskRun = this.taskRepo.continueRun(taskId);
     const legacySessionId = task.agentSessionId;
