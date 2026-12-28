@@ -273,6 +273,7 @@ function makeCommonSpies() {
     getOrThrow: vi.fn(() => ({ name: 'devops', label: 'DevOps', description: '', phases: [] })),
   };
   const sidekickLoader = { get: vi.fn(() => undefined), list: vi.fn(() => []), findByName: vi.fn(() => null) };
+  const resourceGuardCheck = vi.fn(async () => ({ ok: true as const, skipped: null }));
   return {
     muxSendKeys,
     muxResolve,
@@ -290,6 +291,7 @@ function makeCommonSpies() {
     windowRepo,
     unitTypeLoader,
     sidekickLoader,
+    resourceGuardCheck,
   };
 }
 
@@ -405,6 +407,7 @@ async function buildWindowsApp(task: Task): Promise<Harness> {
     muxDriverRegistry: common.muxDriverRegistry,
     serverRepo: { findByName: () => server },
     transportFactory: { hostProfileFor: () => null },
+    resourceGuard: { check: common.resourceGuardCheck },
     respawnService,
     sleepService: { canSleep: vi.fn(() => false), sleep: vi.fn() },
     sessionStrategyFactory: { conversations: NO_CONVERSATIONS, create: vi.fn() },
@@ -607,6 +610,7 @@ const cases: EntryCase[] = [
         app: h.app,
         request: { method: 'POST', url: '/api/windows/1/respawn', payload: { force: true } },
         untouched: [
+          ['resourceGuard.check', h.common.resourceGuardCheck],
           ['taskRepo.continueRun', h.taskRepo.continueRun],
           ['windowRepo.update', h.common.windowRepo.update],
           ['muxDriverRegistry.resolve', h.common.muxResolve],

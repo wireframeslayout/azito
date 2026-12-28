@@ -28,6 +28,7 @@ import type { SupervisorRegistry } from '../supervisors/SupervisorRegistry';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import { shouldSupervise, wrapWithSupervisor } from '../supervisors/SupervisorLaunch';
 import { replyToExecutionGateError } from '../tasks/execution/ExecutionGate';
+import { assertLegacyContinuation } from '../runs/runEngine';
 import { shouldBlockMcp, ensureMcpBlockByCommand } from '../agents/shouldBlockMcp';
 import { CLAUDE_LAUNCH_ENV, isClaudeCommand } from '../agents/claude/suggestionEnv';
 import { DuplicateAgentSessionError } from './DuplicateAgentSessionError';
@@ -552,6 +553,8 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
 
       const parsedBody = parseStrictBody(forceBody, request.body);
       if (!parsedBody.ok) return reply.status(400).send(parsedBody.body);
+      const task = win.taskId !== null ? taskRepo.findById(win.taskId) : null;
+      if (task) assertLegacyContinuation(task);
       const force = parsedBody.data.force === true;
       let resourceSkipped: ResourceUnavailable | null = null;
       if (opts.resourceGuard && !force) {
