@@ -178,6 +178,21 @@ describe('StepRunner', () => {
     await expect(runner.confirm(run, { stepId: 'a', attempt: 1 }, { type: 'approve' })).rejects.toBeInstanceOf(StepRequestOutdatedError);
   });
 
+  it('asks a person again when a step sent back after its last retry fails once more', async () => {
+    const run = makeRun([step('a'), step('b', ['a'], { onFail: 'a', maxRetries: 1 })]);
+    await runner.begin(run);
+    await runner.onEnd(idOf('a'), done);
+    await runner.onEnd(idOf('b'), failed);
+    await runner.onEnd(idOf('a'), done);
+    await runner.onEnd(idOf('b'), failed);
+    expect(runRow(run).status).toBe('phase_review');
+
+    await runner.confirm(run, { stepId: 'b', attempt: 2 }, { type: 'reject', comment: 'once more' });
+    await runner.onEnd(idOf('b'), failed);
+    expect(rows().at(-1)).toMatchObject({ at: 'b#3.0', state: 'confirm', reason: 'max_retries: broke' });
+    expect(runtime.asked()).toEqual(['a#1.0', 'b#1.0', 'a#2.0', 'b#2.0', 'b#3.0']);
+  });
+
   it('keeps a confirmation while a parallel step fails, and goes back once both are settled', async () => {
     const run = makeRun([
       step('a'), step('b', ['a'], { confirm: true }), step('c', ['a'], { onFail: 'a', maxRetries: 1 }),
@@ -228,6 +243,8 @@ describe('StepRunner', () => {
     runtime.failAnswer = new Error('closed');
     await runner.answer(idOf('a'), 'x');
     expect(rows()[0]).toMatchObject({ state: 'confirm', reason: 'answer_failed: closed' });
+    // The partner may still be waiting: it must not go on beside a later attempt.
+    expect(runtime.cancels).toEqual([idOf('a')]);
     expect(runRow(run).status).toBe('phase_review');
   });
 

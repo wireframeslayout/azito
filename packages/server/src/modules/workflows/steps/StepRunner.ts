@@ -182,14 +182,17 @@ export class StepRunner {
     if (this.rows.get(start.stepRowId)?.state === 'cancelled') await this.cancel(start.stepRowId);
   }
 
-  /** A request or an answer could not be handed over: a person decides. */
+  /** A request or an answer could not be handed over: a person decides, and whatever the partner began is cancelled. */
   private async giveUp(run: RunRef, stepRowId: number, reason: string): Promise<void> {
+    let givenUp = false;
     await this.turn(run, () => {
       if (this.rows.get(stepRowId)?.state !== 'running') return [];
       this.dropQuestion(run, stepRowId);
       this.rows.update(stepRowId, { state: 'confirm', reason, ended: true });
+      givenUp = true;
       return this.advance(run);
     });
+    if (givenUp) await this.cancel(stepRowId);
   }
 
   private async cancel(stepRowId: number): Promise<void> {
