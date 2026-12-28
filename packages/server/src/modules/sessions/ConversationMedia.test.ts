@@ -7,6 +7,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import transcriptRoutes from '../../agent/transcriptRoutes';
 import { openDatabase } from '../../shared/db/Database';
+import { pathRulesOf } from '../../shared/os/hostEnv';
 import type { ServerConfig } from '../servers/Server';
 import type { AgentTransport } from '../servers/transport/AgentTransport';
 import { registerMediaRoutes } from '../files/mediaRoutes';
@@ -46,7 +47,9 @@ function attach(folder: string, content: Buffer | string = PNG): string {
 
 beforeEach(async () => {
   home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'conversation-media-')));
+  // What `os.homedir()` answers, on POSIX and on Windows.
   vi.stubEnv('HOME', home);
+  vi.stubEnv('USERPROFILE', home);
   db = openDatabase(':memory:');
   db.prepare("INSERT INTO projects (id, name) VALUES (1, 'p')").run();
   sessions = new SqliteSessionRepository(db);
@@ -55,7 +58,7 @@ beforeEach(async () => {
   reach = 'up';
   const reader = new ClaudeTranscriptSource(path.join(home, '.claude', 'projects'));
   agent = Fastify();
-  await agent.register(transcriptRoutes, { readers: [reader], platform: 'linux', claudeReaderIn: claudeReadersByFolder(), homeDir: home });
+  await agent.register(transcriptRoutes, { readers: [reader], platform: pathRulesOf(process.platform), claudeReaderIn: claudeReadersByFolder(), homeDir: home });
   const transport = {
     getBytes: async (url: string) => {
       if (reach === 'old') return { status: 404, bytes: Buffer.from('{"error":"Not Found"}') };
