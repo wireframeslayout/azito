@@ -105,6 +105,8 @@ describe('saying which run is the newest', () => {
  */
 const WRITES_RUNS = new RegExp('\\b(?:UPDATE(?:\\s+OR\\s+\\w+)?|INSERT(?:\\s+OR\\s+\\w+)?\\s+INTO|REPLACE\\s+INTO|DE' + `LETE\\s+FROM)\\s+${RUN_TABLE}`, 'i');
 const WRITES_RUNS_ALL = new RegExp(WRITES_RUNS.source, 'gi');
+/** An insert that can change a row that is already there. */
+const REPLACES_A_ROW = /\bREPLACE\b|\bON\s+CONFLICT\b[\s\S]*\bDO\s+UPDATE\b/i;
 const INSERT_INTO_RUNS = new RegExp('\\bINSERT(?:\\s+OR\\s+\\w+)?\\s+INTO\\s+' + RUNS_ONLY, 'i');
 
 function skipString(code: string, start: number): number {
@@ -179,7 +181,7 @@ function writesRunsItself(code: string): boolean {
     if (writeSpans.some(([start, end]) => at >= start && at <= end)) continue;
     if (createSpans.some(([start, end]) => at >= start && at <= end)) {
       const writes = [...literal.matchAll(WRITES_RUNS_ALL)].map((found) => found[0]);
-      if (writes.every((write) => INSERT_INTO_RUNS.test(write) && !/run_snapshots/i.test(write))) continue;
+      if (writes.every((write) => INSERT_INTO_RUNS.test(write) && !/run_snapshots/i.test(write)) && !REPLACES_A_ROW.test(literal)) continue;
     }
     return true;
   }
@@ -220,6 +222,8 @@ describe('writing to runs', () => {
     expect(writesRunsItself("createRun(db, () => db.prepare('INSERT INTO runs (task_id) VALUES (?)').run(1))")).toBe(false);
     expect(writesRunsItself("createRun(db, () => db.prepare('INSERT INTO \"runs\" (task_id) VALUES (?)').run(1))")).toBe(false);
     expect(writesRunsItself("createRun(db, () => db.prepare('UPDATE runs SET x = 1 WHERE id = ?').run(1))")).toBe(true);
+    expect(writesRunsItself("createRun(db, () => db.prepare('INSERT OR REPLACE INTO runs (id) VALUES (?)').run(1))")).toBe(true);
+    expect(writesRunsItself("createRun(db, () => db.prepare('INSERT INTO runs (id) VALUES (1) ON CONFLICT(id) DO UPDATE SET status = 1').run())")).toBe(true);
     expect(writesRunsItself("createRun(db, () => db.prepare('INSERT INTO run_snapshots (run_id) VALUES (?)').run(1))")).toBe(true);
   });
 
@@ -239,6 +243,11 @@ describe('writing to runs', () => {
   });
 
   it('uses archivedStatusWrite only at the four pinned writeRun sites', () => {
+    // The name anywhere else would be an option made outside the call, which the sites below do not show.
+    const named = sourceFiles(SRC_ROOT)
+      .filter((file) => /\barchivedStatusWrite\b/.test(codeOf(file)))
+      .map((file) => path.relative(SRC_ROOT, file).split(path.sep).join('/')).sort();
+    expect(named).toEqual(['modules/runs/runWrite.ts', 'modules/tasks/SqliteTaskRepository.ts']);
     const sites = Object.fromEntries(sourceFiles(SRC_ROOT)
       .map((file) => [path.relative(SRC_ROOT, file).split(path.sep).join('/'), archivedStatusWriteSites(codeOf(file))] as const)
       .filter(([, found]) => found.length > 0)

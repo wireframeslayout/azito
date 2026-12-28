@@ -177,9 +177,9 @@ export class RecoverStuckTasksUseCase {
       const selectedRun = this.taskRepo.currentRun(task.id);
       return async () => {
         // A task that waited its turn may have been taken over by another run while queued: re-read before pinning
-        // and send nothing to a terminal unless it is still the same legacy run selected when the recovery began.
+        // and send nothing to a terminal unless it is still the same legacy run selected when the recovery began, and still stuck.
         const fresh = this.taskRepo.findById(task.id);
-        if (!fresh || fresh.runEngine !== 'legacy') return;
+        if (!fresh || fresh.runEngine !== 'legacy' || !RECOVERABLE_STATUSES.includes(fresh.status)) return;
         const pinned = this.pinRun(fresh);
         if (pinned.run.runId !== selectedRun.runId) return;
         await this.recoverTask(pinned);

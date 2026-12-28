@@ -305,8 +305,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
   registerRoute(fastify, 'POST /api/tasks/:id/windows',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
-      const task = taskRepo.findById(id);
-      if (!task)
+      if (!taskRepo.findById(id))
         return reply.status(404).send({ error: 'Task not found' });
       const parsedBody = parseStrictBody(taskWindowBody, request.body);
       if (!parsedBody.ok) return reply.status(400).send(parsedBody.body);
@@ -358,10 +357,6 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
           const windowType = body.window_type === 'agent' ? 'agent' as const : undefined;
           if (label || windowType) windowRepo.update(existing.id, { ...(label ? { label } : {}), ...(windowType ? { windowType } : {}) });
           return { ok: true as const, id: existing.id, adopted: true as const, tmuxTarget: existing.tmuxTarget };
-        }
-        if (task.runEngine === 'steps') {
-          // A window the user attaches is not the steps run's record; leave its run reference empty without refusing.
-          windowRepo.adoptForTask(existing.id, id);
         }
         return { ok: true as const, id: existing.id, tmuxTarget: existing.tmuxTarget };
       }

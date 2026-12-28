@@ -1127,6 +1127,10 @@ export class ExecuteTaskUseCase {
             const oldWin = oldKind === 'misao'
               ? findMisaoOldWindow()
               : preWorkspaces.find((ws) => ws.name === muxWorkspace && (ws.kind ?? oldKind) === oldKind)?.windows.find((w) => w.name === currentTask.tmuxWindow);
+            // The server lock and the listing were waited for: another run may be the current one by now, and its task's window stays.
+            const beforeClosing = this.taskRepo.findById(taskId);
+            if (!beforeClosing) throw new Error(`Task ${taskId} not found`);
+            assertLegacyStart(beforeClosing);
             await confirmOldWindowGone(
               killDriver,
               freshServer,

@@ -158,19 +158,20 @@ describe('registration without a ref on a tmux server', () => {
     expect(repo.findByServerAndTarget('local-misao', 'sess:other')).toBeDefined();
   });
 
-  it('leaves windows.run_id empty when the task current run is steps, without refusing the request', async () => {
+  it('gives a window attached during a steps run no run, and keeps the run of one attached before', async () => {
     const { taskId, db, post } = await setup('tmux');
     db.prepare('INSERT INTO runs (task_id, number) VALUES (?, 1)').run(taskId);
     const legacy = await post(`/api/tasks/${taskId}/windows`, { tmux_target: 'sess:user-window' });
     expect(legacy.statusCode).toBe(200);
     const legacyWindowId = legacy.json().id as number;
-    expect(db.prepare('SELECT run_id FROM windows WHERE id = ?').get(legacyWindowId)).toMatchObject({ run_id: expect.any(Number) });
+    const legacyRun = db.prepare('SELECT run_id FROM windows WHERE id = ?').get(legacyWindowId);
+    expect(legacyRun).toMatchObject({ run_id: expect.any(Number) });
 
     db.prepare("INSERT INTO runs (task_id, number, engine) VALUES (?, 2, 'steps')").run(taskId);
     const existing = await post(`/api/tasks/${taskId}/windows`, { tmux_target: 'sess:user-window' });
     expect(existing.statusCode).toBe(200);
     expect(existing.json()).toMatchObject({ ok: true, id: legacyWindowId });
-    expect(db.prepare('SELECT run_id FROM windows WHERE id = ?').get(legacyWindowId)).toEqual({ run_id: null });
+    expect(db.prepare('SELECT run_id FROM windows WHERE id = ?').get(legacyWindowId)).toEqual(legacyRun);
 
     const fresh = await post(`/api/tasks/${taskId}/windows`, { tmux_target: 'sess:another-window' });
     expect(fresh.statusCode).toBe(200);
