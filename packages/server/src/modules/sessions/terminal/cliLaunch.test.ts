@@ -40,4 +40,10 @@ describe('the configuration folder of a CLI', () => {
       { text: '{"crossSessionInbound":"accept"}', kind: 'value' },
     ]);
   });
+
+  it.each(['--settings /tmp/s.json', '--settings=/tmp/s.json'])('does not add another --settings when the command already has one (%s)', (command) => {
+    const on = buildCliLaunch({ ...session, messagingEnabled: true }, true, ['claude', ...command.split(' ')], null, { named: null, inherited: null, asProgram: false });
+    expect(on.args.filter((arg) => arg.text === '--settings' || arg.text.startsWith('--settings='))).toHaveLength(1);
+    expect(on.args.some((arg) => arg.text.includes('crossSessionInbound'))).toBe(false);
+  });
 });

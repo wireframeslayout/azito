@@ -1,4 +1,4 @@
-import { claudeMessagingArgs } from '../../agents/claude/launchCommand';
+import { claudeMessagingArgs, hasClaudeSettingsOption } from '../../agents/claude/launchCommand';
 import { CLAUDE_LAUNCH_ENV } from '../../agents/claude/suggestionEnv';
 import { flag, value, type ProgramLaunch } from '../../agents/WorkerLaunch';
 import type { ClaudeFolder } from '../claudeFolder';
@@ -36,7 +36,7 @@ export function buildCliLaunch(
         : [flag('--permission-mode'), flag(session.permissionMode)]),
       ...(session.model ? [flag('--model'), value(session.model)] : []),
       ...(session.effort ? [flag('--effort'), flag(session.effort)] : []),
-      ...(session.messagingEnabled ? claudeMessagingArgs() : []),
+      ...(session.messagingEnabled && !hasClaudeSettingsOption(leading.join(' ')) ? claudeMessagingArgs() : []),
       // Added to the user's own servers. Both options take a list: each is followed by a flag or nothing.
       ...(tools ? [flag('--mcp-config'), value(tools.configFile), flag('--allowedTools'), value(tools.allowedTools.join(','))] : []),
     ],
