@@ -86,6 +86,33 @@ describe('useSessionTranscript', () => {
     expect([ids(hook), hook.result.current.failure]).toEqual([['one', 'two'], null]);
   });
 
+  it('spaces the reads that follow out while they keep failing, from 2 s up to 15 s', async () => {
+    answers.read = () => page(['one'], 10);
+    open();
+    await wait(0);
+    answers.read = () => unreachable;
+    await wait(2000);
+    for (const delay of [2000, 4000, 8000, 14_000]) {
+      const before = answers.paths.length;
+      await wait(delay - 1);
+      expect(answers.paths).toHaveLength(before);
+      await wait(1);
+      expect(answers.paths).toHaveLength(before + 1);
+    }
+  });
+
+  it('keeps why the conversation on screen cannot be read when the one before it answers late', async () => {
+    let answer: (value: unknown) => void = () => {};
+    answers.read = (path) => (path.includes('conversation=a')
+      ? new Promise((resolve) => { answer = resolve; })
+      : { status: 404, body: { error: 'gone', code: 'conversation_missing' } });
+    const hook = open('a');
+    hook.rerender('b');
+    await wait(0);
+    await act(async () => { answer(page(['a-one'], 10)); });
+    expect(hook.result.current.failure).toBe('conversation_missing');
+  });
+
   it('reads from the start again when the file is shorter than what was read', async () => {
     answers.read = () => page(['old'], 100);
     const hook = open();

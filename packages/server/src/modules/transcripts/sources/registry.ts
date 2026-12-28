@@ -14,8 +14,8 @@ export const codexTranscriptReader = new CodexTranscriptSource();
 export const TRANSCRIPT_READERS: TranscriptReader[] = [claudeTranscriptReader, codexTranscriptReader];
 
 /** Readers of Claude Code conversations in named configuration folders, one per folder. */
-export function claudeReadersByFolder(): (configDir: string) => TranscriptReader {
-  const readers = new Map<string, TranscriptReader>();
+export function claudeReadersByFolder(): (configDir: string) => ClaudeTranscriptSource {
+  const readers = new Map<string, ClaudeTranscriptSource>();
   return (configDir) => {
     let reader = readers.get(configDir);
     if (!reader) {

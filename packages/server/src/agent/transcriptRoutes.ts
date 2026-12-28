@@ -21,7 +21,7 @@ export interface AgentTranscriptRoutesOptions {
   /** This host's OS: what makes a configuration folder the hub names an absolute path. */
   platform: HostPlatform;
   /** The Claude Code reader of a configuration folder the hub names (`entries-in`, `exists-in`). */
-  claudeReaderIn(configDir: string): TranscriptReader;
+  claudeReaderIn(configDir: string): FolderReader;
 }
 
 /**
@@ -39,6 +39,8 @@ function parseNonNegativeInt(raw: string | undefined): number | undefined | 'inv
   if (!Number.isSafeInteger(value) || value < 0) return 'invalid';
   return value;
 }
+
+type FolderReader = TranscriptReader & Required<Pick<TranscriptReader, 'sessionExists'>>;
 
 type PagingQuery = { offset?: string; before?: string };
 
@@ -128,16 +130,16 @@ const transcriptRoutes: FastifyPluginCallback<AgentTranscriptRoutesOptions> = (f
   });
 
   /** The reader of the named folder when the conversation has a file there; otherwise the refusal is sent. */
-  function readerInFolder(sessionId: string, configDir: string | undefined, reply: FastifyReply): TranscriptReader | null {
+  function readerInFolder(sessionId: string, configDir: unknown, reply: FastifyReply): FolderReader | null {
     if (!sessionIdSchema.safeParse(sessionId).success) { reply.status(400).send({ error: 'invalid_session_id' }); return null; }
-    if (configDir === undefined || invalidWorkingDirectoryReason(opts.platform, configDir) || isHomeRelativePath(opts.platform, configDir)) {
+    if (typeof configDir !== 'string' || invalidWorkingDirectoryReason(opts.platform, configDir) || isHomeRelativePath(opts.platform, configDir)) {
       reply.status(400).send({ error: 'invalid_config_dir' });
       return null;
     }
     const reader = opts.claudeReaderIn(configDir);
     try {
       fs.statSync(configDir);
-      if (reader.sessionExists!(sessionId)) return reader;
+      if (reader.sessionExists(sessionId)) return reader;
       notFound(reply);
     } catch (err) {
       const { code } = err as NodeJS.ErrnoException;

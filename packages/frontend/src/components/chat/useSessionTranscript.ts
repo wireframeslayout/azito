@@ -14,6 +14,7 @@ export function useSessionTranscript(sessionId: number, harnessSessionId: string
   const reloadRef = useRef(noop);
   // Kept with the conversation it is about: what an earlier one answers late is not said of this one.
   const [failed, setFailed] = useState<{ source: TranscriptSource; code: string } | null>(null);
+  const currentRef = useRef<TranscriptSource | null>(null);
   // Memoized because its identity is the identity of the conversation: a new one reloads it.
   const source = useMemo((): TranscriptSource => {
     const self: TranscriptSource = {
@@ -22,7 +23,7 @@ export function useSessionTranscript(sessionId: number, harnessSessionId: string
         const result = await readSessionTranscript<T>(`/sessions/${sessionId}/transcript?${conversation}${query && `&${query}`}`);
         const body = result.body as { error?: string; code?: string; nextOffset?: number };
         const code = result.status === 200 ? null : body.code ?? body.error ?? null;
-        setFailed(code === null ? null : { source: self, code });
+        if (currentRef.current === self) setFailed(code === null ? null : { source: self, code });
         // The file is shorter than what has been read of it: it is another file now, read again from the start.
         const asked = /^offset=(\d+)$/.exec(query);
         return asked && body.nextOffset !== undefined && body.nextOffset < Number(asked[1]) ? { status: 409, body: result.body } : result;
@@ -32,6 +33,7 @@ export function useSessionTranscript(sessionId: number, harnessSessionId: string
     };
     return self;
   }, [sessionId, harnessSessionId]);
+  currentRef.current = source;
   const feed = useTranscriptFeed(source, logRef, noop);
   reloadRef.current = feed.retry;
   return { logRef, feed, failure: failed?.source === source ? failed.code : null };

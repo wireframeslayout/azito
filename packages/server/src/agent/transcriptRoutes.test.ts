@@ -95,6 +95,7 @@ describe('agent transcript routes', () => {
 
     it('refuses a folder that is not an absolute path, an id that is not one, and a caller without the token', async () => {
       for (const dir of ['relative/dir', '~/claude', '']) expect((await get(url('entries-in', dir))).statusCode).toBe(400);
+      expect((await get(url('entries-in', other(), SID, '&configDir=%2Ftwice'))).statusCode).toBe(400);
       expect((await get(url('entries-in', other(), 'not-an-id'))).statusCode).toBe(400);
       expect((await get(url('entries-in'), {})).statusCode).toBe(401);
     });

@@ -163,8 +163,14 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     transcriptSourceProvider: {
       forServer: () => [fakeTranscripts(fixture)],
       forConversation: (_server: unknown, configDir: string | null) => {
-        options.lookingIn?.(configDir);
-        return fakeTranscripts(fixture);
+        const files = fakeTranscripts(fixture);
+        return {
+          ...files,
+          sessionExists: async (id: string) => {
+            options.lookingIn?.(configDir);
+            return files.sessionExists(id);
+          },
+        };
       },
     } as unknown as TranscriptSourceProvider,
     windows: new SqliteWindowRepository(db),

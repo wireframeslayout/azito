@@ -243,7 +243,8 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
         }
         if (status !== 200 || isErrorResponse(body)) {
           // 一時的なサーバーエラー: 次回tickでリトライする（UIには出さない、ポーリングは継続）
-          if (isErrorResponse(body) && source.isTransient?.(body.error)) notBefore = Date.now() + retryDelay(++failures);
+          // Half a turn early, so that the clock's own drift does not put the read off by a whole turn.
+          if (isErrorResponse(body) && source.isTransient?.(body.error)) notBefore = Date.now() + retryDelay(++failures) - POLL_INTERVAL_MS / 2;
           return false;
         }
         failures = 0;
