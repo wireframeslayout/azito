@@ -4,6 +4,7 @@ import { changeDirectoryLine } from '../../../shared/os/changeDirectoryLine';
 import { randomBytes } from 'crypto';
 import type { ITaskRepository, Task, TaskRunUpdate } from '../Task';
 import type { RunRef } from '../../runs/Run';
+import { assertLegacyContinuation, assertLegacyStart } from '../../runs/runEngine';
 import { NON_TERMINAL_TASK_STATUSES, type TaskStatus } from '../TaskStatus';
 import { failedInRun } from '../../runs/failedInRun';
 import type { IUnitRepository, Unit } from '../../units/Unit';
@@ -870,6 +871,7 @@ export class ExecuteTaskUseCase {
 
     const task = this.taskRepo.findById(taskId);
     if (!task) throw new Error('Task not found');
+    assertLegacyStart(task);
     // An execution refused before it starts makes no run: what it records goes on the run the task shows. (A block that waits
     // for an approval is the one exception, see the gate.)
     const beforeStart = (): RunRef => {
@@ -1676,6 +1678,7 @@ export class ExecuteTaskUseCase {
 
     const task = this.taskRepo.findById(taskId);
     if (!task) throw new Error('Task not found');
+    assertLegacyContinuation(task);
     // A follow-up continues the run whose worker is there; everything below is written there, whatever starts meanwhile.
     const run = this.taskRepo.continueRun(taskId);
     // A successor waiting for an approval is what the task shows; the earlier worker is not put to work beside it.
@@ -2352,6 +2355,7 @@ export class ExecuteTaskUseCase {
 
     const task = this.taskRepo.findByRun(run);
     if (!task) throw new Error('Task not found');
+    assertLegacyContinuation(task);
 
     const { serverName, muxWorkspace, unit } = this.resolveExecutionEnv(task, unitId, () => run);
 

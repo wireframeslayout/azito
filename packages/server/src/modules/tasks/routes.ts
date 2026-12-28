@@ -27,6 +27,7 @@ import type { KillOutcome } from '../tmux/killOutcome';
 import { muxWindowTarget } from '../tmux/muxWindowTarget';
 import type { ExecResult } from '../servers/transport/ServerTransport';
 import { replyToExecutionGateError } from './execution/ExecutionGate';
+import { assertLegacyContinuation, replyToRunEngineError } from '../runs/runEngine';
 import { DuplicateAgentSessionError } from '../windows/DuplicateAgentSessionError';
 import { hashExecutionManifest } from './execution/ExecutionManifest';
 import { failAsyncTaskOperation } from './execution/AppendLog';
@@ -600,6 +601,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         }
         origin = body.origin;
       }
+      assertLegacyContinuation(task);
 
       const project = projectRepo.findById(task.projectId);
       const unitId = resolveUnitId(task, project);
@@ -1006,6 +1008,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       const id = parseInt(request.params.id, 10);
       const task = taskRepo.findById(id);
       if (!task) return reply.status(404).send({ error: 'Task not found' });
+      assertLegacyContinuation(task);
 
       if (task.status !== 'review' && task.status !== 'waiting_input') {
         return reply.status(400).send({ error: 'Task is not waiting for answers' });
@@ -1110,6 +1113,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       const id = parseInt(request.params.id, 10);
       const task = taskRepo.findById(id);
       if (!task) return reply.status(404).send({ error: 'Task not found' });
+      assertLegacyContinuation(task);
 
       const windows = windowRepo.findByTask(id);
       const primaryWindow = windows.find((w) => w.isPrimary);
@@ -1239,6 +1243,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         // 500 — same conversion every other execution entry point applies
         // (see replyToExecutionGateError's doc comment for the full list).
         if (replyToExecutionGateError(err, reply)) return reply;
+        if (replyToRunEngineError(err, reply)) return reply;
         // Same answer as mapAppError gives (the reason in `error`, `unsupported_os` in `code`).
         if (err instanceof HostProfileError)
           return reply.status(501).send({ error: err.message, code: err.code });

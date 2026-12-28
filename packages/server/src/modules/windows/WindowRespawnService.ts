@@ -18,6 +18,7 @@ import { muxRefFromTmuxTarget, type MuxDriverKind, type MuxRef, type PaneHandle 
 import type { ISessionStrategyFactory } from '../agents/SessionStrategy';
 import type { ITaskRepository, Task } from '../tasks/Task';
 import type { RunRef } from '../runs/Run';
+import { assertLegacyContinuation } from '../runs/runEngine';
 import type { ExecResult } from '../servers/transport/ServerTransport';
 import type { IUnitRepository } from '../units/Unit';
 import type { IProjectRepository } from '../projects/Project';
@@ -272,6 +273,7 @@ export class WindowRespawnService {
     let respawnBaseBranch: string | null | undefined;
     if (win.taskId !== null) {
       task = this.taskRepo.findById(win.taskId);
+      if (task) assertLegacyContinuation(task);
     }
     // A respawn continues the run the task is on now; a session that starts later does not move it.
     const taskRun = task ? this.taskRepo.continueRun(task.id) : null;
@@ -1030,6 +1032,7 @@ export class WindowRespawnService {
     }
     const task = this.taskRepo.findById(taskId);
     if (!task) throw new Error(`Task ${taskId} not found`);
+    assertLegacyContinuation(task);
     const taskRun = this.taskRepo.continueRun(taskId);
     const legacySessionId = task.agentSessionId;
     if (legacySessionId) this.sessionStrategyFactory.conversations.assert({ ids: [legacySessionId], windowId: null });
