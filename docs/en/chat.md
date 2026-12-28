@@ -126,8 +126,8 @@ A chat in which Claude has scheduled work for a time or an interval (a periodic 
 - Settings such as the model can be changed while something is scheduled. The next message starts the process again, and the schedule stays. When it cannot be started again (not enough memory, say), the running process is not ended.
 - While there is a schedule a new start would lose (a one-off time Claude set to go on later, or one made before `/clear`), the process is not started again. The message goes with the current settings, and the chat says **The settings take effect after the scheduled task has run.**
 - A chat with something scheduled is not ended to make room under the limit of chats running at once.
-- Nothing scheduled runs while the process is ended. **Open in CLI** and archiving lose some schedules.
-- After a chat with schedules was opened in the CLI and taken back, they may have changed, so it is kept for 24 hours from the next start (the list is exact again once Claude lists it). In a chat that had none, what was scheduled in the CLI is not counted.
+- Nothing scheduled runs while the process is ended.
+- After a chat with schedules was opened in the CLI and taken back, they may have changed, so it is kept for 24 hours from the next start (the list is exact again once Claude lists it). When something may have been scheduled in the CLI (also when the conversation's record cannot be read), the chat says **The state of scheduled tasks cannot be checked** and is kept until Claude lists them. They run again once the next message has started the process.
 - After a subagent made or deleted a schedule, the list is taken to be incomplete until Claude lists it.
 - A forked conversation is given what the original had scheduled, and it runs in both (the fork's first turn says so). If you do not need it, ask for it to be cancelled in one of them.
 - When a change of permission is refused and there is not enough memory to start again, the chat goes on with the earlier permission and is started again once there is.
@@ -135,6 +135,15 @@ A chat in which Claude has scheduled work for a time or an interval (a periodic 
 - A recurring one with no known end stops counting after 30 days, a one-off with no known time after 24 hours.
 - A question or permission request refused while the hub was away is shown in the chat once it is back.
 - When the list of scheduled tasks cannot be read, the chat is not taken to have none: it is kept for 24 hours from its last activity.
+
+## See and stop what is scheduled
+
+A chat with something scheduled lists it under its header (**Scheduled**: what it does, the next time, the interval), and the list of chats marks it **Scheduled**.
+
+- **Stop all**, once confirmed, sends a message to the chat asking to cancel everything scheduled. It stays in the conversation like any message, and waits its turn while Claude is responding. What is cancelled leaves the list; what is left stays.
+- **Stop all** works too when the chat says **The state of scheduled tasks cannot be checked** (the state is known once Claude lists them).
+- Archiving a chat with something scheduled asks first: what is scheduled no longer runs.
+- **Open in CLI** asks first too: what is scheduled runs on the CLI side, except a wakeup (one Claude set to go on later), which is not carried over.
 
 ## Cut off messages, and new conversations
 

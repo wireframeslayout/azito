@@ -84,7 +84,7 @@ const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { se
   )), options);
 
   registerRoute(fastify, 'POST /api/sessions/:id/terminal', async (request, reply) => answer(reply, () => (
-    handoff.toTerminal(Number(request.params.id))
+    handoff.toTerminal(Number(request.params.id), request.body?.endSchedules ?? false)
   )), options);
 
   registerRoute(fastify, 'POST /api/sessions/:id/chat', async (request, reply) => answer(reply, async () => {
@@ -127,7 +127,7 @@ const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { se
   )), options);
 
   registerRoute(fastify, 'POST /api/sessions/:id/archive', async (request, reply) => answer(reply, async () => {
-    await sessionService.archive(Number(request.params.id));
+    await sessionService.archive(Number(request.params.id), request.body?.endSchedules ?? false);
     return { archived: true as const };
   }), options);
 

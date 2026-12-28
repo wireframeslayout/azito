@@ -73,6 +73,8 @@ const sessionSchema = z.object({
     expiresAt: z.number(),
     survivesRestart: z.boolean(),
   })),
+  /** There may be schedules that are not in `schedules`: not known until the agent lists what it has. */
+  schedulesUnknown: z.boolean(),
   /** What the running agent process was started with; null when none is known to run. */
   applied: z.object({ model: z.string().nullable(), effort: effort.nullable(), permissionMode }).nullable(),
   lastTurn: z.enum(['accepted', 'running', 'completed', 'interrupted', 'broken', 'failed']).nullable(),
@@ -162,6 +164,8 @@ const launchSchema = z.object({ generation: z.number().int().nonnegative(), inst
 const refusalSchema = apiErrorSchema.extend({ path: z.string().optional(), launches: z.array(launchSchema).optional(), reason: z.string().nullable().optional(),
   windowId: z.number().optional(), harnessSessionId: z.string().optional(), tasks: z.array(z.string()).optional(),
   processes: z.array(z.string()).optional(),
+  /** `schedules_active`: what each scheduled thing does; empty when it is only not known whether something is scheduled. */
+  schedules: z.array(z.string()).optional(),
   /** `conversation_changed` / `conversation_unknown`: what to give back with the choice. */
   seen: z.string().nullable().optional(),
   limit: z.number().int().optional(), serverName: z.string().optional(),
@@ -182,6 +186,8 @@ const errors = {
 };
 
 const params = z.object({ id: numberText });
+/** `endSchedules`: the person agreed to what happens to the schedules; without it, one with schedules is refused (`schedules_active`). */
+const endSchedulesBody = z.object({ endSchedules: z.boolean().optional() }).optional();
 const byteOffset = z.string().regex(/^(0|[1-9][0-9]{0,14})$/);
 
 export const agentSessionRouteContract = {
@@ -291,8 +297,10 @@ export const agentSessionRouteContract = {
   },
   'POST /api/sessions/:id/terminal': {
     summary: 'Open the conversation in a CLI window (`claude --resume`). The chat cannot write to it until it is taken back. '
-      + 'Refused while something of the chat is running or waiting (`busy`, `waiting_input`, `background_running`, `earlier_pending`).',
+      + 'Refused while something of the chat is running or waiting (`busy`, `waiting_input`, `background_running`, `earlier_pending`), '
+      + 'and without `endSchedules` while something is scheduled (`schedules_active`).',
     params,
+    body: endSchedulesBody,
     response: z.object({ windowId: z.number() }),
     errors,
     validateInput: true,
@@ -386,8 +394,9 @@ export const agentSessionRouteContract = {
     validateInput: true,
   },
   'POST /api/sessions/:id/archive': {
-    summary: 'Archive an idle conversation and end its process.',
+    summary: 'Archive an idle conversation and end its process. Refused without `endSchedules` while something is scheduled (`schedules_active`).',
     params,
+    body: endSchedulesBody,
     response: z.object({ archived: z.literal(true) }),
     errors,
     validateInput: true,

@@ -516,11 +516,11 @@ describe('a conversation', () => {
     const release = path.join(fixture.root, 'release');
     await service().send(session, { id, text: `hold:${release}`, kind: 'typed' });
     await expect(service().send(session, { id, text: 'other', kind: 'typed' })).rejects.toMatchObject({ code: 'id_reused' });
-    await expect(service().archive(session)).rejects.toMatchObject({ code: 'busy' });
+    await expect(service().archive(session, false)).rejects.toMatchObject({ code: 'busy' });
     fs.writeFileSync(release, '');
     await finished(session);
     const pid = runnerPid(session);
-    await service().archive(session);
+    await service().archive(session, false);
     expect(fs.existsSync(path.join(fixture.dataDir, 'sessions', `g2-${session}`))).toBe(false);
     await until(() => !alive(pid), 'the runner to end');
     expect(deliveries(fixture, id)).toBe(1);

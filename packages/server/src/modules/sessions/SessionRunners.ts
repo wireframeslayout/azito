@@ -196,6 +196,12 @@ export class SessionRunners {
     return this.live.get(sessionId)?.work ?? NO_WORK;
   }
 
+  /** What is scheduled in a conversation: what its runner says, and what a CLI may have made that no runner has heard of. */
+  schedulesOf(session: Session): Pick<RunnerWork, 'schedules' | 'schedulesUnknown'> {
+    const { schedules, schedulesUnknown } = this.work(session.id);
+    return { schedules, schedulesUnknown: schedulesUnknown || session.schedulesUnknown };
+  }
+
   /** Waits for a process that is ending; false when it is still there after `ms`. */
   async waitUntilGone(sessionId: number, ms: number = ENDING_WAIT_MS): Promise<boolean> {
     const deadline = Date.now() + ms;
@@ -582,6 +588,7 @@ export class SessionRunners {
         env: this.deps.claudeEnv(server),
         launchSignature: launchSignature(current),
         outputFrom: this.deps.turns.cursor(current.id, current.generation),
+        schedulesUnknown: current.schedulesUnknown,
         mcp: grant && { config: grant.mcpConfig, env: grant.env, directHost: grant.directHost },
         toolsUnavailable: without,
       });
@@ -688,6 +695,8 @@ export class SessionRunners {
     this.slots.occupy(session.id);
     this.deps.tools.runnerAlive(session.id, session.generation, instance);
     for (const record of early) this.receive(session, runner, record);
+    // The runner has taken the doubt over: it is its to clear, once `claude` lists what it has.
+    if (runner.work.schedulesUnknown) this.deps.sessions.setSchedulesUnknown(session.id, false);
     this.takeOpenRequests(session, link, instance, welcome);
     return runner;
   }

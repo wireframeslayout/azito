@@ -65,6 +65,10 @@ export interface Session {
   windowState: WindowState;
   /** A CLI was in that window: what it did is not known unless it said so. */
   cliOpened: boolean;
+  /** Where the conversation's record ended when the CLI window was given it (bytes); null when not known. */
+  cliRecordOffset: number | null;
+  /** A CLI may have scheduled something no runner has been told of yet. */
+  schedulesUnknown: boolean;
   title: string | null;
   titleSource: TitleSource | null;
   /** Why the conversation was stopped for good; null normally. */

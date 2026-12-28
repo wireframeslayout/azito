@@ -41,12 +41,12 @@ export class ScheduleFile {
 
   /**
    * What an earlier runner wrote down. Taken only for a resume of the conversation it was written for. Writes nothing:
-   * the caller saves the tracker's state.
+   * the caller saves the tracker's state. `doubted`: something may be scheduled that no file says.
    */
-  open(start: ConversationStart, now: number): OpenedSchedules {
+  open(start: ConversationStart, now: number, doubted: boolean): OpenedSchedules {
     const empty: ScheduleState = { conversationId: start.conversationId, schedules: [], unknown: false, unconfirmed: [] };
     const opened = (state: ScheduleState, lost: string[] = [], unreadable: string | null = null, copied = false): OpenedSchedules => (
-      { tracker: new ScheduleTracker(state), lost, unreadable, copied }
+      { tracker: new ScheduleTracker(doubted ? { ...state, unknown: true } : state), lost, unreadable, copied }
     );
     if (start.forkedFrom !== null) {
       const copied = this.hasSchedules(start.forkedFrom, now);

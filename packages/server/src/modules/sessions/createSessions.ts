@@ -31,6 +31,7 @@ import { SessionError } from './Session';
 import { SessionRequests } from './requests/SessionRequests';
 import { SqliteRequestRepository } from './requests/SqliteRequestRepository';
 import { ForkPoints, forkRecords } from './forkPoint';
+import { handoffRecords } from './handoffRecords';
 import { SessionDelivery } from './SessionDelivery';
 import { SessionForks } from './SessionForks';
 import { SessionHandoff } from './SessionHandoff';
@@ -245,7 +246,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const handoff = new SessionHandoff({
     cliCertain: gate.call(cliCertain),
     sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn, tools: deps.tools,
-    claudeFolder: gate.call(claudeFolder),
+    claudeFolder: gate.call(claudeFolder), records: gate.object(handoffRecords(deps.transcriptSourceProvider, deps.warn)),
     terminal, server: (name) => deps.serverRepo.findByName(name) ?? null,
   });
   const adoption = new AdoptWindow({

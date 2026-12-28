@@ -113,6 +113,22 @@ describe('moving a terminal window\'s conversation into a chat', () => {
     expect(hub.sessions.service.detail(id).session.owner).toBe('chat');
   });
 
+  it('notes a schedule the terminal made, for the chat\'s next start', async () => {
+    writeRecord(conversation, [{ type: 'assistant', uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'assistant', stop_reason: 'end_turn', content: [
+      { type: 'tool_use', id: 't1', name: 'CronCreate', input: { cron: '* * * * *', prompt: 'look' } }, { type: 'text', text: 'scheduled' },
+    ] } }]);
+
+    const id = await move(await userWindow(null));
+
+    expect(hub.sessions.service.detail(id).session).toMatchObject({ schedulesUnknown: true });
+  });
+
+  it('notes none where the record made none', async () => {
+    await move(await userWindow(null));
+
+    expect(rows()[0].schedulesUnknown).toBe(false);
+  });
+
   it('tells what is typed and not sent', async () => {
     const windowId = await userWindow(`--resume ${conversation}`);
     terminal.screen = IDLE_SCREEN.replace('> ', '> half a sentence');
