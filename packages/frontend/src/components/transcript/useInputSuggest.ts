@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
+  candidateMatchRank,
   rankCandidates,
   replaceSuggestWord,
   suggestTriggerAt,
@@ -200,8 +201,9 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
       action: { kind: 'option', option } as const,
     }));
   } else if (enabledTrigger !== null) {
-    // AZITO's own are there whether or not the agent's have been read; one of the same name replaces the agent's.
-    const azitoRows: SuggestRow[] = enabledTrigger.trigger !== '/' ? [] : rankCandidates(actions, enabledTrigger.query).map((composerAction) => {
+    // AZITO's own are there whether or not the agent's have been read; one of the same name replaces the agent's. They stand
+    // first, so only a name that begins as written counts: a part of it must not take Enter from the agent's command.
+    const azitoRows: SuggestRow[] = enabledTrigger.trigger !== '/' ? [] : actions.filter((action) => candidateMatchRank(action, enabledTrigger.query) === 0).map((composerAction) => {
       const match = matchIn(composerAction.name, enabledTrigger.query, 1);
       return {
         value: `azito:${composerAction.name}`,

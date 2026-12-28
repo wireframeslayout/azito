@@ -99,6 +99,17 @@ describe('forking a conversation', () => {
     await expect(hub.sessions.handoff.toTerminal(unstarted.id)).rejects.toMatchObject({ code: 'fork_not_started' });
   });
 
+  it('is not opened in a CLI before it was seen to go on from the reply', async () => {
+    const source = await spoken('one');
+    const { id } = await fork(source, replies(source)[0]);
+    const release = path.join(fixture.root, 'release');
+    await service().send(id, { id: randomUUID(), text: `hold:${release}`, kind: 'typed' });
+    await until(() => fs.existsSync(fileOf(id)), 'the file of the fork');
+    await expect(hub.sessions.handoff.toTerminal(id)).rejects.toMatchObject({ code: expect.stringMatching(/^(busy|fork_not_started)$/) });
+    fs.writeFileSync(release, '');
+    await verified(id);
+  });
+
   it('forks while the source is working, from the reply before', async () => {
     const source = await spoken('one');
     const [first] = replies(source);

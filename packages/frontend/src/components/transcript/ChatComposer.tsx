@@ -332,7 +332,7 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
       setSending(false);
       releaseQueuedPaths(sent, rest);
     }
-  }, [sending, readOnlyReason, send, submit, draftKey, onSent, releaseQueuedPaths, t]);
+  }, [sending, readOnlyReason, send, submit, actions, draftKey, onSent, releaseQueuedPaths, t]);
 
   const handleSend = useCallback(() => sendText(text), [sendText, text]);
 

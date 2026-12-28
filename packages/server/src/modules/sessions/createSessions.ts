@@ -28,7 +28,7 @@ import type { ConversationTools } from './ConversationTools';
 import { SessionError } from './Session';
 import { SessionRequests } from './requests/SessionRequests';
 import { SqliteRequestRepository } from './requests/SqliteRequestRepository';
-import { ForkPoints } from './forkPoint';
+import { ForkPoints, forkRecords } from './forkPoint';
 import { SessionDelivery } from './SessionDelivery';
 import { SessionForks } from './SessionForks';
 import { SessionHandoff } from './SessionHandoff';
@@ -192,7 +192,8 @@ export function createSessions(deps: SessionsDeps): Sessions {
   });
   // Before anything is picked up: a message a copy of the data may have delivered already is not sent again by itself.
   onHubMoved(deps.dataDir, () => turns.breakUnfinished('hub_moved'));
-  const forkPoints = gate.object(new ForkPoints({ sessions, turns, serverRepo: deps.serverRepo, transcriptSourceProvider: deps.transcriptSourceProvider }));
+  const readFork = gate.call(forkRecords(deps.transcriptSourceProvider));
+  const forkPoints = new ForkPoints({ sessions, turns, serverRepo: deps.serverRepo, read: readFork });
   const delivery = new SessionDelivery({ host, runners, sessions, turns, requests, mutex: deps.mutex, forkPoints, changed, warn: deps.warn });
   // Only an agent server's connection can be lost while its runner stays out of reach.
   const reconnections = new Reconnections({
@@ -245,7 +246,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     void settled.then(() => underWay.delete(settled));
   };
   const forks = new SessionForks({
-    sessions, delivery, locations, forkPoints, transportFactory: deps.transportFactory, changed, warn: deps.warn,
+    sessions, delivery, locations, records: readFork, transportFactory: deps.transportFactory, changed, warn: deps.warn,
   });
   runners.listen({
     changed: (id) => {

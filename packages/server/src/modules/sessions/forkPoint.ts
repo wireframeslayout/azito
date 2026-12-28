@@ -10,7 +10,18 @@ export interface ForkPointsDeps {
   sessions: SqliteSessionRepository;
   turns: SqliteTurnRepository;
   serverRepo: IServerRepository;
-  transcriptSourceProvider: TranscriptSourceProvider;
+  read: ReadFork;
+}
+
+/** Null: the conversation has no file. Rejects when the records cannot be read. */
+export type ReadFork = (server: ServerConfig, session: Session, uuid: string) => Promise<ReadBack | null>;
+
+export function forkRecords(transcriptSourceProvider: TranscriptSourceProvider): ReadFork {
+  return async (server, session, uuid) => {
+    const source = transcriptSourceProvider.forServer(server, session.configDir)?.find((s) => s.agentType === 'claude');
+    if (!source) throw new Error(`The conversation files of ${server.name} cannot be read`);
+    return readBack(source, session.harnessSessionId, uuid);
+  };
 }
 
 /** The end of a conversation, read back as far as the record `uuid`; `at` is -1 when it is not there. */
@@ -33,16 +44,9 @@ async function readBack(source: TranscriptSource, harnessSessionId: string, uuid
   return { entries, at: entries.findIndex((entry) => entry.uuid === uuid) };
 }
 
-/** The records of conversations, as far as forking needs them: where a fork is made, and whether it was made there. */
+/** Whether a fork was made where it was asked for. */
 export class ForkPoints {
   constructor(private readonly deps: ForkPointsDeps) {}
-
-  /** Null: the conversation has no file. Rejects when the records cannot be read. */
-  find(server: ServerConfig, session: Session, uuid: string): Promise<ReadBack | null> {
-    const source = this.deps.transcriptSourceProvider.forServer(server, session.configDir)?.find((s) => s.agentType === 'claude');
-    if (!source) throw new Error(`The conversation files of ${server.name} cannot be read`);
-    return readBack(source, session.harnessSessionId, uuid);
-  }
 
   /** Whether a fork has a turn that is over and has not been checked. Not before: the file is still being copied. */
   isDue(sessionId: number): boolean {
@@ -63,7 +67,7 @@ export class ForkPoints {
     const session = this.deps.sessions.find(sessionId)!;
     const server = this.deps.serverRepo.findByName(session.serverName);
     if (!server) return false;
-    const read = await this.find(server, session, session.forkSource!.entryUuid);
+    const read = await this.deps.read(server, session, session.forkSource!.entryUuid);
     if (!read) return false;
     if (read.at >= 0) {
       const next = read.entries.slice(read.at + 1).find((entry) => entry.type === 'user');

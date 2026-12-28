@@ -106,7 +106,7 @@ export class SessionHandoff {
       } else {
         await this.deps.delivery.catchUp(session);
         this.assertNothingLeft(this.require(sessionId));
-        await this.assertForkStarted(server, this.require(sessionId));
+        this.assertForkChecked(this.require(sessionId));
       }
       await this.deps.runners.assertMayRun(this.require(sessionId));
       await this.endChatProcess(sessionId);
@@ -195,9 +195,12 @@ export class SessionHandoff {
     await this.deps.runners.assertNoOtherProcess(sessionId);
   }
 
-  /** The CLI would start a fork that has no file yet as a new, empty conversation. */
-  private async assertForkStarted(server: ServerConfig, session: Session): Promise<void> {
-    if (!forkOf(session) || resumesConversation(session, await this.deps.conversationExists(server, session))) return;
+  /**
+   * Not before a fork was seen to go on from its reply: the CLI would start one that has no file as a new, empty
+   * conversation, and what is typed there would be taken for the source's next message by that check.
+   */
+  private assertForkChecked(session: Session): void {
+    if (forkOf(session)?.verified !== false) return;
     throw new SessionError(409, 'fork_not_started', 'Send a message first: this fork has not taken over the conversation yet');
   }
 

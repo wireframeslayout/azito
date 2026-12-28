@@ -134,6 +134,24 @@ describe('`/fork` in the input', () => {
     expect(box.value).toBe('/fork ');
   });
 
+  it('runs the operation as it is now, not as it was when the input was first drawn', async () => {
+    const later = vi.fn(() => null);
+    const element = (action: () => string | null) => <ChatComposer draftKey="d" send={send} upload={vi.fn()} contextHistory={[]} onSent={() => {}} actions={[{ name: 'fork', description: 'x', run: action }]} />;
+    const view = render(element(run));
+    view.rerender(element(later));
+    const box = screen.getByRole('combobox', { name: 'promptBar.placeholder' }) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: '/fork ' } });
+    await submit(box);
+    expect(later).toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('is not offered for a part of its name, which would take Enter from a command of the agent', () => {
+    const box = composer();
+    fireEvent.change(box, { target: { value: '/or', selectionStart: 3 } });
+    expect(screen.queryByText('/fork')).toBeNull();
+  });
+
   it('is offered among the candidates under AZITO\'s heading', async () => {
     run.mockReturnValue(null);
     const box = composer();

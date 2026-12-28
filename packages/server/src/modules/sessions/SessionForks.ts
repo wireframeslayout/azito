@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { runGit } from '../git/runGit';
 import type { ServerConfig } from '../servers/Server';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
-import type { ForkPoints } from './forkPoint';
+import type { ReadFork } from './forkPoint';
 import { SessionError, type Session } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertChatHasIt, assertNoProblem } from './SessionRunners';
@@ -14,7 +14,7 @@ export interface SessionForksDeps {
   sessions: SqliteSessionRepository;
   delivery: SessionDelivery;
   locations: StartLocationPolicy;
-  forkPoints: ForkPoints;
+  records: ReadFork;
   transportFactory: TransportFactory;
   changed(sessionId: number): void;
   warn(message: string): void;
@@ -93,7 +93,7 @@ export class SessionForks {
   }
 
   private async assertFinishedReply(server: ServerConfig, source: Session, entryUuid: string): Promise<void> {
-    const read = await this.deps.forkPoints.find(server, source, entryUuid);
+    const read = await this.deps.records(server, source, entryUuid);
     if (!read && forkOf(source)) throw new SessionError(409, 'fork_not_started', 'Send a message in this fork before forking it again');
     if (!read || read.at < 0) throw new SessionError(404, 'reply_not_found', 'That reply is not part of the conversation');
     if (read.entries[read.at].turnEnd) return;
