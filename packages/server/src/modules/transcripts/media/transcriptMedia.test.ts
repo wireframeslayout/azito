@@ -165,6 +165,9 @@ describe('images of records', () => {
     const mediaId = (media(entry.blocks)[0] as { mediaId: string }).mediaId;
     expect(mediaId).toContain(':a1:');
     expect(reader.readImage(mediaId)).toEqual(PNG);
+    // Not as a subagent of another conversation.
+    write([record('another')], OTHER);
+    expect(reader.readImage(mediaId.replace(SESSION, OTHER))).toBeNull();
   });
 
   it('of Codex are told and read back too', () => {

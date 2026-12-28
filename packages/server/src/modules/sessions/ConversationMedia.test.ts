@@ -17,8 +17,7 @@ import { claudeReadersByFolder } from '../transcripts/sources/registry';
 import { HostTranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
 import { AttachmentFolders } from './attachmentFolders';
 import { ConversationMedia } from './ConversationMedia';
-import { SqliteSessionRepository } from './SqliteSessionRepository';
-import type { NewSession } from './Session';
+import { SqliteSessionRepository, type NewSession } from './SqliteSessionRepository';
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(8, 1)]);
 const NAME = '1700000000000_0123abcd_a.png';
@@ -122,6 +121,19 @@ describe.each(['local', 'agent'] as const)('ConversationMedia on a %s server', (
     const mediaId = `img:${mine.harnessSessionId}:-:0:u1:0`;
     await expect(media.read({ scope: 'session', id: mine.id, mediaId })).resolves.toMatchObject({ ok: true, data: PNG });
     await expect(media.read({ scope: 'session', id: other.id, mediaId })).resolves.toMatchObject({ ok: false, status: 404 });
+  });
+});
+
+describe('ConversationMedia of a conversation kept in a named folder of an agent', () => {
+  it('reads its images from that folder', async () => {
+    serverType = 'agent';
+    const configDir = path.join(home, 'named');
+    const session = sessions.create({ ...newSession(), configDir });
+    const dir = path.join(configDir, 'projects', 'p');
+    fs.mkdirSync(dir, { recursive: true });
+    const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG.toString('base64') } };
+    fs.writeFileSync(path.join(dir, `${session.harnessSessionId}.jsonl`), `${JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: [image] } })}\n`);
+    await expect(media.read({ scope: 'session', id: session.id, mediaId: `img:${session.harnessSessionId}:-:0:u1:0` })).resolves.toMatchObject({ ok: true, data: PNG });
   });
 });
 
