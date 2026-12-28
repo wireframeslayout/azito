@@ -160,6 +160,7 @@ export class SqliteRunRepository {
 
   /** 0 (no run) for a task that is gone: what is still written about it goes nowhere, as a write to its row did. */
   private insert(taskId: number): number {
+    // Does not look at the project: callers find the task through SqliteTaskRepository first, which has no thread without one.
     const made = this.db.prepare(`INSERT INTO runs (task_id, number) SELECT id, ${nextRunNumberSql('tasks.id')} FROM tasks WHERE id = ?`).run(taskId);
     return made.changes > 0 ? Number(made.lastInsertRowid) : 0;
   }

@@ -172,8 +172,19 @@ describe.skipIf(process.platform !== 'win32')('tidying the old versions on a rea
 
     child.kill();
     await new Promise<void>((resolve) => child.once('exit', () => resolve()));
-    expect((await prune(() => findHubVersionsInUse(run, host!.systemRoot!, [hub]))).removed).toHaveLength(1);
-  });
+    // Windows can hold the image for a moment after the process has ended: that round leaves the folder, a later one removes it.
+    const kept: string[] = [];
+    const deadline = Date.now() + 30_000;
+    let removed: string[] = [];
+    while (removed.length === 0 && Date.now() < deadline) {
+      const round = await prune(() => findHubVersionsInUse(run, host!.systemRoot!, [hub]));
+      removed = round.removed;
+      kept.push(...round.failed.map((f) => f.reason));
+      if (removed.length === 0) await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    expect(removed, `still kept: ${kept.join(' | ')}`).toHaveLength(1);
+    expect(fs.readdirSync(hub)).toEqual([]);
+  }, 90_000);
 
   it('removes nothing of a version whose node.exe runs although no one told the tidying (the image stays mapped after its handle is closed)', async () => {
     const dir = folder('v0.1.0');

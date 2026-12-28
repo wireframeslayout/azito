@@ -119,7 +119,7 @@ const TASK_COLUMNS = `
   r.pending_follow_up_body, r.pending_follow_up_phases, r.worktree_path, r.worktree_branch, r.plan_markdown,
   r.pending_questions, r.changed_files, r.summary_json, r.pr_url, r.agent_session_id, r.distribution_repository_id`;
 
-const SELECT_TASKS = `SELECT ${TASK_COLUMNS} FROM tasks t LEFT JOIN runs r ON r.id = ${CURRENT_RUN}`;
+const SELECT_TASKS = `SELECT ${TASK_COLUMNS} FROM tasks t LEFT JOIN runs r ON r.id = ${CURRENT_RUN} WHERE t.project_id IS NOT NULL`;
 const BY_PRIORITY = 'ORDER BY t.priority DESC, t.created_at DESC';
 
 /** `updateRun` writes these; a null leaves `status` and `tmux_window` as they are (`clearTmuxWindowIfMatches` clears the window). */
@@ -178,11 +178,11 @@ export class SqliteTaskRepository implements ITaskRepository {
   constructor(private db: SqliteDatabase, private taskTokenRepo: ITaskTokenRepository) {
     this.runs = new SqliteRunRepository(db);
     this.listStmt = db.prepare(`${SELECT_TASKS} ${BY_PRIORITY}`);
-    this.listByProjectStmt = db.prepare(`${SELECT_TASKS} WHERE t.project_id = ? ${BY_PRIORITY}`);
-    this.listByUnitStmt = db.prepare(`${SELECT_TASKS} WHERE t.unit_id = ? ${BY_PRIORITY}`);
-    this.listByStatusStmt = db.prepare(`${SELECT_TASKS} WHERE COALESCE(r.status, 'open') = ? ${BY_PRIORITY}`);
-    this.getStmt = db.prepare(`${SELECT_TASKS} WHERE t.id = ?`);
-    this.getByRunStmt = db.prepare(`SELECT ${TASK_COLUMNS} FROM tasks t JOIN runs r ON r.task_id = t.id WHERE r.id = ? AND t.id = ?`);
+    this.listByProjectStmt = db.prepare(`${SELECT_TASKS} AND t.project_id = ? ${BY_PRIORITY}`);
+    this.listByUnitStmt = db.prepare(`${SELECT_TASKS} AND t.unit_id = ? ${BY_PRIORITY}`);
+    this.listByStatusStmt = db.prepare(`${SELECT_TASKS} AND COALESCE(r.status, 'open') = ? ${BY_PRIORITY}`);
+    this.getStmt = db.prepare(`${SELECT_TASKS} AND t.id = ?`);
+    this.getByRunStmt = db.prepare(`SELECT ${TASK_COLUMNS} FROM tasks t JOIN runs r ON r.task_id = t.id WHERE r.id = ? AND t.id = ? AND t.project_id IS NOT NULL`);
     this.createStmt = db.prepare(
       'INSERT INTO tasks (project_id, unit_id, server_name, title, description, priority, self_review_max_attempts, require_plan_approval, source, source_ref, base_branch, target_branch, skip_pr, working_directory, branch, review_subagent, implement_subagent, sleep_after_push, input_trust, created_by_kind, created_by_id, created_via_generation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     );
@@ -223,6 +223,7 @@ export class SqliteTaskRepository implements ITaskRepository {
     // ever writes execution_approved_fingerprint_hash, never status/
     // pending_operation*, and only while the task is still in the untouched
     // 'open, never gate-blocked, untrusted' state this shortcut is for.
+    // The subselect is scoped to the run's own task (not a listing), so a project-less thread never mixes in.
     this.preApproveExecutionStmt = db.prepare(
       "UPDATE runs SET execution_approved_fingerprint_hash = ? WHERE id = ? AND status = 'open' AND pending_operation IS NULL AND (SELECT input_trust FROM tasks WHERE tasks.id = runs.task_id) = 'untrusted'",
     );
@@ -232,13 +233,13 @@ export class SqliteTaskRepository implements ITaskRepository {
     this.deleteStmt = db.prepare('DELETE FROM tasks WHERE id = ?');
     // Past runs too: a conversation a run had stays that task's.
     this.findAgentSessionIdsByServerStmt = db.prepare(
-      'SELECT DISTINCT r.agent_session_id FROM runs r JOIN tasks t ON t.id = r.task_id WHERE t.server_name = ? AND r.agent_session_id IS NOT NULL',
+      'SELECT DISTINCT r.agent_session_id FROM runs r JOIN tasks t ON t.id = r.task_id WHERE t.server_name = ? AND t.project_id IS NOT NULL AND r.agent_session_id IS NOT NULL',
     );
     this.countChildrenStmt = db.prepare(
-      "SELECT COUNT(*) AS n FROM tasks WHERE created_by_kind = 'task' AND created_by_id = ?",
+      "SELECT COUNT(*) AS n FROM tasks WHERE project_id IS NOT NULL AND created_by_kind = 'task' AND created_by_id = ?",
     );
     this.countChildrenInGenerationStmt = db.prepare(
-      "SELECT COUNT(*) AS n FROM tasks WHERE created_by_kind = 'task' AND created_by_id = ? AND created_via_generation = ?",
+      "SELECT COUNT(*) AS n FROM tasks WHERE project_id IS NOT NULL AND created_by_kind = 'task' AND created_by_id = ? AND created_via_generation = ?",
     );
     // Guarded compare-and-clear for clearTmuxWindowIfMatches() — see that
     // method's doc comment on ITaskRepository (Issue #28 third-party review,
