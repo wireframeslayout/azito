@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentTransport } from './AgentTransport';
 import { buildCommandSpec, CommandOutputLimitError, CommandSpawnError, CommandTimeoutError } from '../../../shared/exec/commandSpec';
 import { AgentUnreachableError } from './AgentUnreachableError';
+import { AgentRunOutdatedError } from './agentHostProtocol';
 
 const spec = buildCommandSpec('git', ['-C', "it's here", 'status'], { cwd: '/repo', timeoutMs: 2000 });
 
@@ -127,5 +128,84 @@ describe('AgentTransport.run: the route is chosen by whether the agent host is r
       expect(err).toBeInstanceOf(CommandOutputLimitError);
       expect((err as CommandOutputLimitError).stdout).toBe('x'.repeat(10));
     });
+  });
+});
+
+describe('AgentTransport.run: closeStdinWhen is only sent to an agent that reports it', () => {
+  const withMarker = { ...spec, stdin: 'hello', closeStdinWhen: { stdoutIncludes: 'ready' } };
+  const hostInfo = (runFeatures?: string[]) => ({ platform: 'linux', arch: 'x64', shell: null, ...(runFeatures ? { runFeatures } : {}) });
+  const runOk = { outcome: 'result', exitCode: 0, signal: null, stdout: 'ok', stderr: '' };
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => { fetchSpy = vi.spyOn(globalThis, 'fetch'); });
+  afterEach(() => { fetchSpy.mockRestore(); });
+
+  const make = (hostProfile: { platform: 'linux'; arch: 'x64' } | null = { platform: 'linux', arch: 'x64' }) =>
+    new AgentTransport('10.0.0.1', 4021, 'tok', 'system', 'srv', hostProfile);
+
+  it('checks GET /api/host once and sends the field when the feature is reported', async () => {
+    let hostCalls = 0;
+    fetchSpy.mockImplementation(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === 'http://10.0.0.1:4021/api/host') {
+        hostCalls++;
+        return json(hostInfo(['closeStdinWhen']));
+      }
+      if (url === 'http://10.0.0.1:4021/api/run') return json(runOk);
+      throw new Error(`unexpected ${url}`);
+    });
+    const transport = make();
+    expect((await transport.run(withMarker)).stdout).toBe('ok');
+    expect((await transport.run(withMarker)).stdout).toBe('ok');
+    expect(hostCalls).toBe(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    const runCall = fetchSpy.mock.calls.find((call: unknown[]) => String(call[0]).endsWith('/api/run'));
+    expect(JSON.parse(runCall![1]!.body as string)).toMatchObject({ closeStdinWhen: { stdoutIncludes: 'ready' }, stdin: 'hello' });
+  });
+
+  it('refuses with AgentRunOutdatedError when the agent does not list the feature', async () => {
+    fetchSpy.mockResolvedValue(json(hostInfo()));
+    const err = await make().run(withMarker).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AgentRunOutdatedError);
+    expect((err as AgentRunOutdatedError).feature).toBe('closeStdinWhen');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(String(fetchSpy.mock.calls[0][0])).toBe('http://10.0.0.1:4021/api/host');
+  });
+
+  it('refuses with AgentRunOutdatedError when the agent has no GET /api/host (404)', async () => {
+    fetchSpy.mockResolvedValue(json({ error: 'not found' }, 404));
+    await expect(make().run(withMarker)).rejects.toBeInstanceOf(AgentRunOutdatedError);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses with AgentRunOutdatedError for an unrecorded host without asking it', async () => {
+    await expect(make(null).run(withMarker)).rejects.toBeInstanceOf(AgentRunOutdatedError);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('does not remember a failed host look, and lets a later run ask again', async () => {
+    let hostCalls = 0;
+    fetchSpy.mockImplementation(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === 'http://10.0.0.1:4021/api/host') {
+        hostCalls++;
+        return hostCalls === 1 ? json({ error: 'down' }, 500) : json(hostInfo(['closeStdinWhen']));
+      }
+      if (url === 'http://10.0.0.1:4021/api/run') return json(runOk);
+      throw new Error(`unexpected ${url}`);
+    });
+    const transport = make();
+    const first = await transport.run(withMarker).catch((e: unknown) => e);
+    expect(first).toBeInstanceOf(Error);
+    expect(first).not.toBeInstanceOf(AgentRunOutdatedError);
+    expect((await transport.run(withMarker)).stdout).toBe('ok');
+    expect(hostCalls).toBe(2);
+  });
+
+  it('does not call /api/host at all for a spec without closeStdinWhen', async () => {
+    fetchSpy.mockResolvedValue(json(runOk));
+    await make().run(spec);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(String(fetchSpy.mock.calls[0][0])).toBe('http://10.0.0.1:4021/api/run');
   });
 });

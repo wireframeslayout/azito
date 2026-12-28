@@ -3,6 +3,9 @@ import { z } from 'zod';
 /** Agent endpoint (behind the agent token) where an agent reports the host it runs on. Not part of `/health`, which needs no token. */
 export const AGENT_HOST_PATH = '/api/host';
 
+/** A feature of `POST /api/run` added after the route (an agent reports it in `runFeatures`). */
+export const AGENT_RUN_FEATURE_CLOSE_STDIN_WHEN = 'closeStdinWhen';
+
 /**
  * What an agent says about its own host. `platform` / `arch` are Node's values as they are (the hub narrows them with
  * `toHostProfile`, so an OS the hub does not know is `unsupported_host` there). `shell` is the agent process's `$SHELL`
@@ -18,6 +21,8 @@ const agentHostInfoSchema = z.object({
   tmpDir: z.string().min(1).optional(),
   /** The agent process's own node executable (`process.execPath`): what a worker on the host can run a Node script with without `node` being on its PATH. */
   execPath: z.string().min(1).optional(),
+  /** Features of `POST /api/run` beyond the original spec (e.g. `closeStdinWhen`). Absent on an agent from before them. */
+  runFeatures: z.array(z.string().min(1)).optional(),
 });
 export type AgentHostInfo = z.infer<typeof agentHostInfoSchema>;
 
@@ -31,5 +36,13 @@ export class AgentHostOutdatedError extends Error {
   constructor(readonly serverName: string) {
     super(`agent_outdated: agent server "${serverName}" cannot report its host (update the agent)`);
     this.name = 'AgentHostOutdatedError';
+  }
+}
+
+/** The agent's `POST /api/run` does not know a feature this hub sent (an older agent, or an unrecorded host that predates it). */
+export class AgentRunOutdatedError extends Error {
+  constructor(readonly serverName: string, readonly feature: string) {
+    super(`agent_outdated: agent server "${serverName}" does not support the run feature "${feature}" (update the agent)`);
+    this.name = 'AgentRunOutdatedError';
   }
 }

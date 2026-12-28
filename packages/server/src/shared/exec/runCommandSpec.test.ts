@@ -246,3 +246,78 @@ describe('parseCommandSpec', () => {
     expect(() => parseCommandSpec(input)).toThrow();
   });
 });
+
+describe('runCommandSpec: closeStdinWhen', () => {
+  it('keeps stdin open until the marker appears in stdout, then closes it', async () => {
+    const script = `
+      let ended = false;
+      process.stdin.on('data', () => {});
+      process.stdin.on('end', () => { ended = true; process.stdout.write('END'); process.exit(0); });
+      setTimeout(() => {
+        process.stdout.write(ended ? 'EARLY' : 'OPEN');
+        process.stdout.write('MARKER');
+      }, 80);
+      setInterval(() => {}, 1000);
+    `;
+    const result = await within(8000, run(node(script, [], { stdin: 'payload', closeStdinWhen: { stdoutIncludes: 'MARKER' }, timeoutMs: 5000 })));
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe('OPENMARKEREND');
+  });
+
+  it('finds a marker split across stdout chunks', async () => {
+    const script = `
+      process.stdin.on('data', () => {});
+      process.stdin.on('end', () => { process.stdout.write('CLOSED'); });
+      process.stdout.write('AB');
+      setTimeout(() => process.stdout.write('CD'), 30);
+      setTimeout(() => process.stdout.write('Y'), 140);
+    `;
+    const result = await within(8000, run(node(script, [], { stdin: 'x', closeStdinWhen: { stdoutIncludes: 'ABCD' }, timeoutMs: 5000 })));
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe('ABCDCLOSEDY');
+  });
+
+  it('still times out and stops the command when the marker never appears', async () => {
+    const err = await within(8000, run(node('process.stdin.on("data", () => {}); process.on("SIGTERM", () => {}); process.stdout.write("up"); setInterval(() => {}, 1000)', [], { stdin: 'x', closeStdinWhen: { stdoutIncludes: 'NEVER' }, timeoutMs: 300 })).catch((e: unknown) => e));
+    expect(err).toBeInstanceOf(CommandTimeoutError);
+    expect((err as CommandTimeoutError).stdout).toBe('up');
+  });
+
+  it('still stops a command that ignores SIGTERM when it writes past the output limit', async () => {
+    const err = await within(8000, run(node('process.on("SIGTERM", () => {}); process.stdout.write("x".repeat(5000)); setInterval(()=>{}, 1000)', [], { closeStdinWhen: { stdoutIncludes: 'NEVER' }, maxOutputBytes: 100, timeoutMs: 10_000 })).catch((e: unknown) => e));
+    expect(err).toBeInstanceOf(CommandOutputLimitError);
+  });
+
+  it.skipIf(isWindows)('still kills a grandchild left behind when the marker never appears and the deadline stops the command', async () => {
+    const script = `
+      const { spawn } = require("child_process");
+      const grandchild = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(()=>{}, 1000)"], { stdio: "ignore" });
+      process.stdout.write(String(grandchild.pid) + "\\n");
+      process.on("SIGTERM", () => process.exit(0));
+      setInterval(()=>{}, 1000);
+    `;
+    const err = await within(8000, run(node(script, [], { stdin: 'x', closeStdinWhen: { stdoutIncludes: 'NEVER' }, timeoutMs: 500 })).catch((e: unknown) => e));
+    expect(err).toBeInstanceOf(CommandTimeoutError);
+    const pid = Number((err as CommandTimeoutError).stdout.trim());
+    expect(pid).toBeGreaterThan(0);
+    const alive = (): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    const deadline = Date.now() + 4000;
+    while (alive() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
+    const stillAlive = alive();
+    if (stillAlive) process.kill(pid, 'SIGKILL');
+    expect(stillAlive).toBe(false);
+  });
+
+  it('keeps the old behaviour when not given: stdin is closed right after writing it', async () => {
+    const result = await run(node('process.stdin.on("data",()=>{}).on("end",()=>process.stdout.write("eof"))', [], { timeoutMs: 10_000 }));
+    expect(result.stdout).toBe('eof');
+  });
+
+  it('is validated by parseCommandSpec', () => {
+    const base = { file: 'git', args: [], timeoutMs: 1000, maxOutputBytes: 1000 };
+    expect(parseCommandSpec({ ...base, closeStdinWhen: { stdoutIncludes: 'done' } })).toEqual({ ...base, closeStdinWhen: { stdoutIncludes: 'done' } });
+    expect(() => parseCommandSpec({ ...base, closeStdinWhen: { stdoutIncludes: '' } })).toThrow();
+    expect(() => parseCommandSpec({ ...base, closeStdinWhen: { stdoutIncludes: 'a\0b' } })).toThrow();
+    expect(() => parseCommandSpec({ ...base, closeStdinWhen: 'done' })).toThrow();
+  });
+});

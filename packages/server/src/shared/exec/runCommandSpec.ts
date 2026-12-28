@@ -194,11 +194,18 @@ function spawnSpec(spec: CommandSpec, options: RunCommandOptions): Promise<Comma
     const timers: NodeJS.Timeout[] = [];
     let stopReason: 'timeout' | 'output_limit' | null = null;
     let settled = false;
+    let stdinClosed = false;
+    const closeStdin = (): void => {
+      if (stdinClosed) return;
+      stdinClosed = true;
+      child.stdin?.end();
+    };
 
     const settle = (finish: () => void): void => {
       if (settled) return;
       settled = true;
       timers.forEach(clearTimeout);
+      closeStdin();
       finish();
     };
     const failureOrResult = (exitCode: number | null, signal: NodeJS.Signals | null): void => {
@@ -219,6 +226,7 @@ function spawnSpec(spec: CommandSpec, options: RunCommandOptions): Promise<Comma
     const stop = (reason: 'timeout' | 'output_limit'): void => {
       if (stopReason) return;
       stopReason = reason;
+      closeStdin();
       if (options.windows) {
         killWindowsTree(child, options.systemRoot);
       } else {
@@ -235,7 +243,18 @@ function spawnSpec(spec: CommandSpec, options: RunCommandOptions): Promise<Comma
     };
 
     timers.push(setTimeout(() => stop('timeout'), spec.timeoutMs));
-    child.stdout?.on('data', (chunk: Buffer) => { if (stdout.push(chunk)) stop('output_limit'); });
+    const marker = spec.closeStdinWhen ? Buffer.from(spec.closeStdinWhen.stdoutIncludes, 'utf8') : null;
+    let scanTail: Buffer = Buffer.alloc(0);
+    child.stdout?.on('data', (chunk: Buffer) => {
+      if (stdout.push(chunk)) stop('output_limit');
+      if (marker === null || stdinClosed) return;
+      const combined = scanTail.length === 0 ? chunk : Buffer.concat([scanTail, chunk]);
+      if (combined.includes(marker)) {
+        closeStdin();
+      } else if (marker.length > 1) {
+        scanTail = Buffer.from(combined.subarray(Math.max(0, combined.length - (marker.length - 1))));
+      }
+    });
     child.stderr?.on('data', (chunk: Buffer) => { if (stderr.push(chunk)) stop('output_limit'); });
 
     child.on('error', (err: NodeJS.ErrnoException) => {
@@ -247,6 +266,10 @@ function spawnSpec(spec: CommandSpec, options: RunCommandOptions): Promise<Comma
 
     // A program that exits without reading its stdin breaks the pipe: that is the program's choice, not our failure.
     child.stdin?.on('error', () => undefined);
-    child.stdin?.end(spec.stdin ?? '');
+    if (spec.closeStdinWhen) {
+      if (spec.stdin !== undefined && spec.stdin !== '') child.stdin?.write(spec.stdin);
+    } else {
+      child.stdin?.end(spec.stdin ?? '');
+    }
   });
 }

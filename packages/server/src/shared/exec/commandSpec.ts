@@ -18,6 +18,13 @@ export const commandSpecSchema = z.object({
   /** Added to the host process's own environment. */
   env: z.record(z.string().regex(ENV_NAME_PATTERN, 'an env name must be an identifier'), z.string().refine(noNul, 'an env value must not contain a NUL byte')).optional(),
   stdin: z.string().optional(),
+  /**
+   * Keeps stdin open until `stdoutIncludes` appears in stdout, then closes it. Without it stdin is closed right after `stdin`
+   * is written (the original behaviour). A marker split across stdout chunks is still found.
+   */
+  closeStdinWhen: z.object({
+    stdoutIncludes: z.string().min(1).refine(noNul, 'stdoutIncludes must not contain a NUL byte'),
+  }).optional(),
   timeoutMs: z.number().int().positive().max(MAX_COMMAND_TIMEOUT_MS),
   /** stdout and stderr are each capped at this many bytes. */
   maxOutputBytes: z.number().int().positive().max(MAX_COMMAND_OUTPUT_BYTES),
@@ -101,7 +108,7 @@ export class CommandOutputLimitError extends CommandError {
 export const DEFAULT_COMMAND_TIMEOUT_MS = 15_000;
 export const DEFAULT_COMMAND_OUTPUT_BYTES = 16 * 1024 * 1024;
 
-export type CommandSpecOptions = Partial<Pick<CommandSpec, 'cwd' | 'env' | 'stdin' | 'timeoutMs' | 'maxOutputBytes'>>;
+export type CommandSpecOptions = Partial<Pick<CommandSpec, 'cwd' | 'env' | 'stdin' | 'closeStdinWhen' | 'timeoutMs' | 'maxOutputBytes'>>;
 
 /** Builds a spec from a program, its arguments and the options a call cares about. */
 export function buildCommandSpec(file: string, args: string[], options: CommandSpecOptions = {}): CommandSpec {
@@ -111,6 +118,7 @@ export function buildCommandSpec(file: string, args: string[], options: CommandS
     ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
     ...(options.env !== undefined ? { env: options.env } : {}),
     ...(options.stdin !== undefined ? { stdin: options.stdin } : {}),
+    ...(options.closeStdinWhen !== undefined ? { closeStdinWhen: options.closeStdinWhen } : {}),
     timeoutMs: options.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS,
     maxOutputBytes: options.maxOutputBytes ?? DEFAULT_COMMAND_OUTPUT_BYTES,
   };

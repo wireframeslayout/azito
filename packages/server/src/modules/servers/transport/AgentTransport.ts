@@ -15,7 +15,7 @@ import { AgentPaneStream } from './AgentPaneStream';
 import { AGENT_PANE_STREAMS_PATH, AgentOutdatedError } from './agentPaneStreamProtocol';
 import { AgentLocalNetworkPermissionError, AgentUnreachableError, type AgentUnreachableReason } from './AgentUnreachableError';
 import type { MuxRuntime } from '../Server';
-import { AGENT_HOST_PATH, AgentHostOutdatedError, parseAgentHostInfo, type AgentHostInfo } from './agentHostProtocol';
+import { AGENT_HOST_PATH, AGENT_RUN_FEATURE_CLOSE_STDIN_WHEN, AgentHostOutdatedError, AgentRunOutdatedError, parseAgentHostInfo, type AgentHostInfo } from './agentHostProtocol';
 import { assertPosixHost, toHostProfile, type HostProfile } from '../../../shared/os/hostProfile';
 import { TaskTempFiles, assertTmpDirShellSafe, LEGACY_UNIX_TMP_DIR, type AgentTempHost, type TaskTempServer } from '../../../shared/os/taskTempFiles';
 import { CommandOutputLimitError, CommandSpawnError, type CommandResult, type CommandSpec } from '../../../shared/exec/commandSpec';
@@ -138,6 +138,8 @@ function endWhenSilent(ws: WebSocket, everyMs: number): void {
 export class AgentTransport implements IServerTransport, IMuxTransport, IHostBoundTransport {
   private baseUrl: string;
   private wsBaseUrl: string;
+  /** What `GET /api/host` said of the agent's `POST /api/run` features; looked up at most once while it answers. */
+  private runFeatures: Promise<string[] | null> | undefined;
   private authHeader: string;
   private useLegacyMuxRoute = false;
   private fileOps: IFileOps | null = null;
@@ -187,6 +189,7 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
    * is never retried through the shell.
    */
   async run(spec: CommandSpec): Promise<CommandResult> {
+    if (spec.closeStdinWhen !== undefined) await this.assertRunFeature(AGENT_RUN_FEATURE_CLOSE_STDIN_WHEN);
     if (this.hostProfile === null) return this.runThroughShell(spec);
     this.assertCircuitClosed();
     const { status, text } = await this.send(AGENT_RUN_PATH, {
@@ -256,6 +259,34 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
     if (status === 404) throw new AgentFileOpOutdatedError(this.serverName, request.op);
     if (status < 200 || status >= 300) throw new Error(`Agent ${AGENT_FILE_OPS_PATH} failed (${status}): ${text}`);
     return JSON.parse(text);
+  }
+
+  /**
+   * Whether this agent's `POST /api/run` knows `feature`. An unrecorded host predates `/api/run` entirely, and an agent whose
+   * `GET /api/host` does not list the feature is older than the hub: either way the run must not be attempted, since an old
+   * agent ignores a field it does not know.
+   */
+  private async assertRunFeature(feature: string): Promise<void> {
+    if (this.hostProfile === null) throw new AgentRunOutdatedError(this.serverName, feature);
+    let features: string[] | null;
+    try {
+      features = await this.cachedRunFeatures();
+    } catch (err) {
+      if (err instanceof AgentHostOutdatedError) throw new AgentRunOutdatedError(this.serverName, feature);
+      throw err;
+    }
+    if (!features?.includes(feature)) throw new AgentRunOutdatedError(this.serverName, feature);
+  }
+
+  private cachedRunFeatures(): Promise<string[] | null> {
+    if (!this.runFeatures) {
+      this.runFeatures = this.fetchHostInfo().then((info) => info.runFeatures ?? null, (err: unknown) => {
+        // A failed look is not remembered: a later run may reach the agent.
+        this.runFeatures = undefined;
+        throw err;
+      });
+    }
+    return this.runFeatures;
   }
 
   /** The run of an agent without `/api/run`: the quoted command line through `exec`. See `toPosixCommandLine` for what a shell cannot report. */

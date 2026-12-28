@@ -82,4 +82,26 @@ describe('agent POST /api/run', () => {
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ error: 'invalid_command_spec' });
   });
+
+  it('accepts closeStdinWhen and keeps stdin open until the marker appears', async () => {
+    const script = `
+      let ended = false;
+      process.stdin.on('data', () => {});
+      process.stdin.on('end', () => { ended = true; process.stdout.write('END'); process.exit(0); });
+      setTimeout(() => { process.stdout.write(ended ? 'EARLY' : 'OPEN'); process.stdout.write('MARKER'); }, 60);
+      setInterval(() => {}, 1000);
+    `;
+    const res = await post(node(script, { stdin: 'x', closeStdinWhen: { stdoutIncludes: 'MARKER' }, timeoutMs: 5000 }));
+    expect(res.json()).toMatchObject({ outcome: 'result', exitCode: 0, stdout: 'OPENMARKEREND' });
+  });
+
+  it.each([
+    ['an empty marker', { stdoutIncludes: '' }],
+    ['a NUL in the marker', { stdoutIncludes: 'a\u0000b' }],
+    ['a string for closeStdinWhen', 'MARKER'],
+  ])('answers 400 for %s', async (_label, closeStdinWhen) => {
+    const res = await post({ ...node('1'), closeStdinWhen });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ error: 'invalid_command_spec' });
+  });
 });
