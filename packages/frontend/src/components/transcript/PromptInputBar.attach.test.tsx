@@ -278,6 +278,15 @@ describe('PromptInputBar attachments', () => {
     expect(loadAttachments('k')).toEqual([]);
   });
 
+  it('shows a kept path of another form as one failed file, however often the input is opened', async () => {
+    localStorage.setItem('azito.transcript.attachments.k', JSON.stringify([{ path: '/data/a.png', name: 'a.png', size: 1, mediaType: 'image/png' }]));
+    for (let opened = 0; opened < 3; opened += 1) {
+      const view = render(element());
+      expect(screen.getAllByText('a.png')).toHaveLength(1);
+      await act(async () => { view.unmount(); });
+    }
+  });
+
   it('shows the same attachments in both inputs of a draft', async () => {
     postFormWithProgress.mockResolvedValueOnce(answer('a.txt'));
     const view = render(<>{element()}{element()}</>);

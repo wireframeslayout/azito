@@ -53,8 +53,11 @@ function entryOf(key: string): Entry {
   const found = entries.get(key);
   if (found) return found;
   const text = loadDraft(key);
-  const attachments = [...loadAttachments(key).map(recalledAttachment), ...unseenFailures.get(key) ?? []];
+  const recalled = loadAttachments(key).map(recalledAttachment);
+  const attachments = [...recalled, ...unseenFailures.get(key) ?? []];
   unseenFailures.delete(key);
+  // One that cannot be used is a failure from here on: left in the backup too, it would be there twice next time.
+  if (recalled.some((item) => item.status === 'failed')) saveAttachments(key, draftCopyOf(recalled));
   const restored = text !== '' || attachments.length > 0;
   const entry: Entry = {
     draft: { text, attachments, revision: nextRevision(), sending: false, sendError: null, restored },
