@@ -28,7 +28,7 @@ vi.mock('../hooks/useTerminalTheme', () => ({ useTerminalTheme: () => ({ ansiPal
 vi.mock('../hooks/useServerPath', () => ({ useServerPath: () => ({ sep: '/', basename: (p: string) => p.split('/').pop() }) }));
 vi.mock('../hooks/useMuxKindAvailability', () => ({ useMuxKindAvailability: () => ({}) }));
 vi.mock('../lib/muxKindChoice', () => ({ muxKindSelectModel: () => ({ value: 'tmux', options: [] }) }));
-vi.mock('./transcript/useChatCommands', () => ({ useChatCommands: () => [] }));
+vi.mock('./transcript/useInputCandidates', () => ({ useInputCandidates: () => ({ status: 'ready', candidates: [], reload: vi.fn() }) }));
 vi.mock('./servers/MuxKindField', () => ({ default: () => null }));
 
 /** The Enter that fixes a Japanese conversion: `isComposing` in most browsers, only keyCode 229 in Safari. */
@@ -193,7 +193,7 @@ describe.each(IME_ENTERS)('an IME conversion Enter (%s) does not submit', (_name
   it('the chat input history (the arrow keys belong to the conversion too)', () => {
     window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
     render(<PromptInputBar windowId={1} paneId="p" draftKey="ime" agentDetected contextHistory={['earlier']} onSent={vi.fn()} />);
-    const box = screen.getByRole('textbox') as HTMLTextAreaElement;
+    const box = screen.getByRole('combobox') as HTMLTextAreaElement;
     fireEvent.keyDown(box, { ...ime, key: 'ArrowUp' });
     expect(box.value).toBe('');
     fireEvent.keyDown(box, { key: 'ArrowUp' });
@@ -203,7 +203,7 @@ describe.each(IME_ENTERS)('an IME conversion Enter (%s) does not submit', (_name
   it('the chat input does not send on Ctrl/Cmd+Enter while the conversion is going on', () => {
     window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
     render(<PromptInputBar windowId={1} paneId="p" draftKey="ime-send" agentDetected contextHistory={[]} onSent={vi.fn()} />);
-    const box = screen.getByRole('textbox') as HTMLTextAreaElement;
+    const box = screen.getByRole('combobox') as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: 'にほんご' } });
     expect(fireEvent.keyDown(box, { ...ime, ctrlKey: true })).toBe(true);
     expect(box.value).toBe('にほんご');

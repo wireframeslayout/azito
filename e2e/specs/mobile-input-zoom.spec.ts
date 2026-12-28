@@ -77,7 +77,7 @@ test('no field makes a phone zoom in when it takes the focus', async ({ app, har
   const windowId = await harness.registerAgentWindow(project, agent.target);
   await app.setViewportSize({ width: 390, height: 844 });
   await app.goto(`${workspace}?windowId=${windowId}&server=local`);
-  await expect(app.getByRole('textbox', { name: 'プロンプトを入力…' }).or(app.locator('.xterm-helper-textarea')).first()).toBeAttached();
+  await expect(app.getByRole('combobox', { name: 'プロンプトを入力…' }).or(app.locator('.xterm-helper-textarea')).first()).toBeAttached();
   await fieldsShown('a window');
 
   expect(await app.locator('meta[name="viewport"]').getAttribute('content')).not.toMatch(/maximum-scale|user-scalable/);
