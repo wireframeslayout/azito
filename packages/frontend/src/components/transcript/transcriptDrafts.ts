@@ -1,5 +1,5 @@
 // 会話ビューの入力バー下書きを localStorage に永続化するユーティリティ（F2）。
-// セッション毎にキーを分け、300msデバウンス保存は呼び出し側（PromptInputBar）の責務とする。
+// 鍵の分け方と、300msデバウンス保存は呼び出し側（useComposerDraft）の責務とする。
 
 import { appendPaths } from '../../lib/windowAttachment';
 
@@ -105,11 +105,11 @@ export interface DebouncedDraftSaver {
 }
 
 /**
- * デバウンス保存を行うヘルパー。呼び出し側（PromptInputBar）はコンポーネントの生存期間中
- * 1つのインスタンスを ref に保持し、アンマウント時・依存キー変更時のクリーンアップで
+ * デバウンス保存を行うヘルパー。呼び出し側（useComposerDraft）はコンポーネントの生存期間中
+ * 1つのインスタンスを保持し、アンマウント時・依存キー変更時のクリーンアップで
  * `cancel` ではなく `flush` を呼ぶことで、デバウンス猶予内の離脱による下書き消失を防ぐ。
  */
-export function createDebouncedDraftSaver(delayMs: number): DebouncedDraftSaver {
+export function createDebouncedDraftSaver(delayMs: number, write: (sessionId: string, text: string) => void): DebouncedDraftSaver {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pending: { sessionId: string; text: string } | null = null;
 
@@ -119,7 +119,7 @@ export function createDebouncedDraftSaver(delayMs: number): DebouncedDraftSaver 
       timer = null;
     }
     if (pending) {
-      saveDraft(pending.sessionId, pending.text);
+      write(pending.sessionId, pending.text);
       pending = null;
     }
   }

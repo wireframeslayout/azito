@@ -1,0 +1,262 @@
+// @vitest-environment jsdom
+// What is being written in a terminal window's chat belongs to the panel: the conversation and the view may change under it.
+import { StrictMode } from 'react';
+import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import i18n from '../../i18n';
+import WindowChatPanel from './WindowChatPanel';
+import { loadDraft } from './transcriptDrafts';
+
+vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
+vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+vi.mock('../../hooks/useNotificationChannel', () => ({ useNotificationChannel: () => {} }));
+
+type Answer = { status: number; body: unknown };
+
+/** The conversation the window runs; null before it has one. */
+let conversation: string | null;
+let inputAnswer: () => Promise<Answer>;
+let uploadAnswer: () => Promise<Answer>;
+let resolveGate: Promise<void>;
+
+const json = ({ status, body }: Answer) => new Response(JSON.stringify(body), { status });
+const ok = { status: 200, body: { ok: true } };
+const stored = { status: 200, body: { path: '/p/shot.png', name: 'shot.png', size: 1 } };
+
+beforeAll(async () => { await i18n.changeLanguage('ja'); });
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  localStorage.clear();
+  conversation = null;
+  inputAnswer = async () => ok;
+  uploadAnswer = async () => stored;
+  resolveGate = Promise.resolve();
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.includes('/api/transcripts/resolve-window')) {
+      await resolveGate;
+      const base = { paneId: '%1', agentType: 'claude', agentDetected: true };
+      return json({ status: 200, body: conversation ? { ...base, resolved: true, sessionId: conversation } : { ...base, resolved: false, reason: 'no_recent_session' } });
+    }
+    if (url.includes('/api/input-candidates')) {
+      const model = { trigger: '/', kind: 'command', name: 'model', insert: '/model ', options: [{ value: 'opus', label: 'Opus', insert: '/model opus' }] };
+      return json({ status: 200, body: { state: 'ready', candidates: [model] } });
+    }
+    if (url.includes('/api/transcripts/window-input')) return json(await inputAnswer());
+    if (url.includes('/attachments')) return json(await uploadAnswer());
+    if (url.includes('/subagents/')) return json({ status: 200, body: { entries: [], nextOffset: 0, truncated: false, startOffset: 0, hasOlder: false } });
+    if (url.includes('/subagents')) {
+      const agent = { id: 'sub', name: 'worker', description: '', agentType: 'general', model: null, status: 'finished' };
+      return json({ status: 200, body: { sessionId: conversation, subagents: [agent] } });
+    }
+    if (url.includes('/api/transcripts/claude/')) return json({ status: 200, body: { entries: [], nextOffset: 0, truncated: false, startOffset: 0, hasOlder: false } });
+    return json({ status: 404, body: { error: `unexpected ${url}` } });
+  }));
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
+  Element.prototype.scrollTo = () => {};
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const pass = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+function deferred<T>() {
+  let settle!: (value: T) => void;
+  const promise = new Promise<T>((resolve) => { settle = resolve; });
+  return { promise, settle: async (value: T) => { await act(async () => settle(value)); await pass(); } };
+}
+
+async function open(windowId = 5) {
+  const element = (id: number) => <StrictMode><WindowChatPanel windowId={id} onOpenTerminal={() => {}} /></StrictMode>;
+  const view = render(element(windowId), { container: document.body.appendChild(document.createElement('div')) });
+  await pass();
+  const inside = within(view.container);
+  const box = () => view.container.querySelector('textarea') as HTMLTextAreaElement;
+  return {
+    box,
+    type: (value: string) => fireEvent.change(box(), { target: { value } }),
+    enter: async () => { fireEvent.keyDown(box(), { key: 'Enter' }); await pass(); },
+    send: async () => { fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true }); await pass(); },
+    paste: async () => { fireEvent.paste(box(), { clipboardData: { files: [new File(['x'], 'shot.png', { type: 'image/png' })] } }); await pass(); },
+    subagent: async () => { fireEvent.click(inside.getByRole('button', { name: /worker/ })); await pass(); },
+    parent: async () => { fireEvent.click(inside.getByRole('button', { name: i18n.t('transcript:subagents.parent') })); await pass(); },
+    goTo: async (id: number) => { view.rerender(element(id)); await pass(); },
+    close: async () => { await act(async () => view.unmount()); view.container.remove(); },
+  };
+}
+
+/** A panel before its conversation, with `text` written after a message that made the panel start looking for one. */
+async function beforeConversation(text: string) {
+  const panel = await open();
+  panel.type('hello');
+  await panel.send();
+  panel.type(text);
+  return panel;
+}
+
+/** The hub now finds the conversation; the panel looks again after a send, and the subagent list notices a change. */
+async function becomes(sessionId: string) {
+  conversation = sessionId;
+  await pass(5000);
+}
+
+describe('the text being written in a window chat', () => {
+  it('stays in the input when the conversation is replaced', async () => {
+    conversation = 'a';
+    const panel = await open();
+    panel.type('half written');
+    await becomes('b');
+    expect(panel.box().value).toBe('half written');
+  });
+
+  it('stays in the input when the conversation starts', async () => {
+    const panel = await beforeConversation('half written');
+    await becomes('a');
+    expect(panel.box().value).toBe('half written');
+  });
+
+  it('keeps the last keystrokes through a subagent view and back', async () => {
+    conversation = 'a';
+    const panel = await open();
+    panel.type('first');
+    await pass(400);
+    panel.type('first and last');
+    await panel.subagent();
+    await panel.parent();
+    expect(panel.box().value).toBe('first and last');
+    await pass(400);
+    expect(loadDraft('window-5')).toBe('first and last');
+  });
+
+  it('gets the path of an upload that ends after the conversation started', async () => {
+    const upload = deferred<Answer>();
+    uploadAnswer = () => upload.promise;
+    const panel = await beforeConversation('look');
+    await panel.paste();
+    await becomes('a');
+    await upload.settle(stored);
+    expect(panel.box().value).toBe('look /p/shot.png');
+  });
+
+  describe('a send answered after a subagent view and back', () => {
+    async function sendAndReturn() {
+      conversation = 'a';
+      const answer = deferred<Answer>();
+      inputAnswer = () => answer.promise;
+      const panel = await open();
+      panel.type('send me');
+      await panel.send();
+      await panel.subagent();
+      await panel.parent();
+      return { panel, answer };
+    }
+
+    it('takes the sent text out of the input and the backup, and cannot be sent twice meanwhile', async () => {
+      const { panel, answer } = await sendAndReturn();
+      await panel.send();
+      expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('window-input'))).toHaveLength(1);
+      await answer.settle(ok);
+      expect(panel.box().value).toBe('');
+      expect(loadDraft('window-5')).toBe('');
+    });
+
+    it('keeps what was added while waiting', async () => {
+      const { panel, answer } = await sendAndReturn();
+      panel.type('send me\nand then this');
+      await answer.settle(ok);
+      expect(panel.box().value).toBe('and then this');
+      expect(loadDraft('window-5')).toBe('and then this');
+    });
+
+    it('leaves what was beside a chosen option, and what was added while waiting', async () => {
+      conversation = 'a';
+      const answer = deferred<Answer>();
+      inputAnswer = () => answer.promise;
+      const panel = await open();
+      fireEvent.change(panel.box(), { target: { value: '/model and the rest', selectionStart: 6, selectionEnd: 6 } });
+      await panel.enter();
+      await panel.enter();
+      const sent = vi.mocked(fetch).mock.calls.find(([url]) => String(url).includes('window-input'));
+      expect(JSON.parse(String(sent?.[1]?.body)).text).toBe('/model opus');
+      await panel.subagent();
+      await panel.parent();
+      panel.type('/model and the rest\nadded');
+      await answer.settle(ok);
+      expect(panel.box().value).toBe('and the rest\nadded');
+      expect(loadDraft('window-5')).toBe('and the rest\nadded');
+    });
+
+    it('keeps the text when the outcome is unknown', async () => {
+      const { panel, answer } = await sendAndReturn();
+      await answer.settle({ status: 500, body: { error: 'boom' } });
+      expect(panel.box().value).toBe('send me');
+      expect(within(document.body).getByRole('alert').textContent).toBe(i18n.t('transcript:promptBar.outcomeUnknown'));
+    });
+  });
+
+  it('is restored by a reload', async () => {
+    const panel = await open();
+    panel.type('kept');
+    await panel.close();
+    expect((await open()).box().value).toBe('kept');
+  });
+
+  it('does not go along to another window', async () => {
+    const panel = await open(5);
+    panel.type('of five');
+    await panel.goTo(6);
+    expect(panel.box().value).toBe('');
+    expect(loadDraft('window-5')).toBe('of five');
+    expect(loadDraft('window-6')).toBe('');
+  });
+});
+
+describe('two inputs of one window before its conversation', () => {
+  it('keeps the backup of one when the empty one is closed', async () => {
+    const empty = await open();
+    const written = await open();
+    written.type('kept');
+    await pass(400);
+    await empty.close();
+    expect(loadDraft('window-5')).toBe('kept');
+  });
+
+  it('does not bring a sent text back when an input that only read it is closed', async () => {
+    const first = await open();
+    first.type('send me');
+    await pass(400);
+    const reader = await open();
+    expect(reader.box().value).toBe('send me');
+    await first.send();
+    await reader.close();
+    expect(loadDraft('window-5')).toBe('');
+  });
+
+  it('keeps the other one\'s text when only one gets the conversation and the page is reloaded', async () => {
+    const one = await beforeConversation('');
+    const other = await open();
+    other.type('of the other');
+    await pass(400);
+    await becomes('a');
+    await one.close();
+    await other.close();
+    expect((await open()).box().value).toBe('of the other');
+  });
+
+  it('does not take what is written in one while the other is still loading', async () => {
+    const written = await open();
+    const gate = deferred<void>();
+    resolveGate = gate.promise;
+    const loading = await open();
+    written.type('of the written one');
+    await pass(400);
+    await gate.settle();
+    expect(loading.box().value).toBe('');
+    expect(written.box().value).toBe('of the written one');
+  });
+});

@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Submitted } from '../../lib/chatOutbox';
-import ChatComposer from './ChatComposer';
+import { HostedComposer as ChatComposer } from './testing/draftHosts';
 
 vi.mock('react-i18next', async (importOriginal) => {
   const t = (key: string) => key;

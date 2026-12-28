@@ -1,7 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import PromptInputBar from './PromptInputBar';
-import ConversationView from './ConversationView';
+import { HostedConversationView as ConversationView, HostedPromptInputBar as PromptInputBar } from './testing/draftHosts';
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), apiWithStatus: vi.fn() }));
 vi.mock('../../api/client', () => ({ api: mocks.api, apiWithStatus: mocks.apiWithStatus, uploadFile: vi.fn() }));

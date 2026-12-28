@@ -3,8 +3,7 @@
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import ChatComposer, { type ChatComposerProps } from './ChatComposer';
-import PromptInputBar from './PromptInputBar';
+import { HostedComposer as ChatComposer, HostedPromptInputBar as PromptInputBar, type HostedComposerProps as ChatComposerProps } from './testing/draftHosts';
 import { loadDraft, saveDraft } from './transcriptDrafts';
 import type { InputCandidate } from './suggestWords';
 

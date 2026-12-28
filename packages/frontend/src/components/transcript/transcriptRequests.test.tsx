@@ -3,9 +3,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import '../../i18n';
-import ConversationView from './ConversationView';
-import PromptInputBar from './PromptInputBar';
-import SubagentChat from './SubagentChat';
+import { HostedConversationView as ConversationView, HostedPromptInputBar as PromptInputBar, HostedSubagentChat as SubagentChat } from './testing/draftHosts';
 import WindowChatPanel from './WindowChatPanel';
 import WindowStopButton from './WindowStopButton';
 

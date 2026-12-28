@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import PromptInputBar from './PromptInputBar';
+import { HostedPromptInputBar as PromptInputBar } from './testing/draftHosts';
 import { loadDraft } from './transcriptDrafts';
 
 const { uploadFile, apiWithStatus } = vi.hoisted(() => ({ uploadFile: vi.fn(), apiWithStatus: vi.fn() }));

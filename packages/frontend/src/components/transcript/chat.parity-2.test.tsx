@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import ConversationView from './ConversationView';
+import { HostedConversationView as ConversationView } from './testing/draftHosts';
 import WindowChatPanel from './WindowChatPanel';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
 import { formatDateSeparator } from './transcriptFormat';

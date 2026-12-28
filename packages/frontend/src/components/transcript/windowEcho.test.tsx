@@ -4,7 +4,7 @@ import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '../../i18n';
-import ConversationView from './ConversationView';
+import { HostedConversationView as ConversationView } from './testing/draftHosts';
 import { loadDraft, saveDraft } from './transcriptDrafts';
 import type { TranscriptEntry } from './transcriptTypes';
 import { useWindowEchoes } from './useWindowEchoes';

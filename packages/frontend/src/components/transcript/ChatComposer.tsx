@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
@@ -6,7 +6,8 @@ import { FilePickButton } from '../ui/FilePickButton';
 import { Spinner } from '../ui/Spinner';
 import { TerminalChatToggle } from '../ui/TerminalChatToggle';
 import type { WindowViewMode } from '../../lib/windowViewMode';
-import { appendToDraft, clearDraft, createDebouncedDraftSaver, loadDraft, saveDraft, changeDraft, subscribeToDraftChanges, subscribeToDraftAppends } from './transcriptDrafts';
+import { changeDraft } from './transcriptDrafts';
+import type { ComposerDraft } from './useComposerDraft';
 import { TEXT_SEPARATOR, type Submitted } from '../../lib/chatOutbox';
 import { loadHistory, pushHistory } from './inputHistory';
 import { HistoryPopover } from './HistoryPopover';
@@ -18,12 +19,10 @@ import { AttachmentStatus } from './AttachmentStatus';
 import { useFileDropTarget } from '../../hooks/useFileDropTarget';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useAttachments } from '../../hooks/useAttachments';
-import { appendPaths, insertAtSelection } from '../../lib/windowAttachment';
 import { isImeKey } from '../../lib/ime';
 
 const THREAD_BUTTON_SIZE = 32;
 const TEXTAREA_MAX_HEIGHT = 120;
-const DRAFT_SAVE_DEBOUNCE_MS = 300;
 const RESTORED_HINT_MS = 1500;
 
 export interface ChatComposerProps {
@@ -31,8 +30,8 @@ export interface ChatComposerProps {
   readOnlyReason?: string;
   /** What can be done about it, on the same line as the reason. */
   readOnlyActions?: ReactNode;
-  /** Which conversation the text being written belongs to (drafts and input history). */
-  draftKey: string;
+  /** The text being written, held by the view around this input (`useComposerDraft`). */
+  draft: ComposerDraft;
   /** Sends one message: null when it was taken, otherwise why not (the text then stays). Not used where `submit` is set. */
   send?: (text: string) => Promise<string | null>;
   /**
@@ -74,86 +73,22 @@ export interface ChatComposerProps {
  * 送信内容自体は会話の記録の読み取りで反映される。記録に現れる前の表示は、`submit` を渡す画面の側が持つ。
  * textarea＋履歴🕘＋送信↑ の1行構成（SP実機の高さ節約のため）。
  */
-export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, send, submit, refusal, upload, inputTarget, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
+export default function ChatComposer({ readOnlyReason, readOnlyActions, draft, send, submit, refusal, upload, inputTarget, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
   const { t } = useTranslation('transcript');
   const [historyOpen, setHistoryOpen] = useState(false);
-  // The draft from the start: a value that is not yet the draft must never be saved over it (StrictMode saves at once).
-  const [text, setText] = useState(() => loadDraft(draftKey));
-  const [textKey, setTextKey] = useState(draftKey);
-  const [caret, setCaret] = useState(0);
-  // Another conversation: its draft takes the input before anything is saved under its key.
-  if (textKey !== draftKey) {
-    setTextKey(draftKey);
-    const draft = loadDraft(draftKey);
-    setText(draft);
-    setCaret(draft.length);
-  }
+  const { key: draftKey, text, caret, setCaret, write } = draft;
   const [historyIndex, setHistoryIndex] = useState(-1); // -1 = 履歴を辿っていない
   const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
-  const [showRestoredHint, setShowRestoredHint] = useState(false);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const textRef = useRef(text);
-  textRef.current = text;
-  const draftSaverRef = useRef(createDebouncedDraftSaver(DRAFT_SAVE_DEBOUNCE_MS));
 
   // ─── ファイル添付: ホストの利用者のホーム（~/.azito/attachments）へ置き、その絶対パスをカーソル位置へ差し込む ───
   const isMobile = useIsMobile();
-  // 送信中に終わったアップロードのパスは、送信の結果が出るまで取っておく（成功で入力欄ごと消されるのを避ける）。
-  const sendingRef = useRef(false);
-  const queuedPathsRef = useRef<{ draftKey: string; path: string }[]>([]);
-  // アップロードを始めた時点の会話（draftKey）と、いまの会話・マウント状態を比べるための最新値。
-  const currentDraftKeyRef = useRef(draftKey);
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    currentDraftKeyRef.current = draftKey;
-  }, [draftKey]);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
-
-  // 入力欄が作り直された（アンマウントして再マウント）あとに、古い入力欄で始めたアップロードが終わると、パスは appendToDraft で
-  // この会話の下書きへ足される。マウント中のこの入力欄へはその通知で届く（送信中なら結果が出るまで取っておく）。
-  useEffect(() => subscribeToDraftAppends(draftKey, (paths) => {
-    if (sendingRef.current) {
-      for (const path of paths) queuedPathsRef.current.push({ draftKey, path });
-      return;
-    }
-    const next = appendPaths(textRef.current, paths);
-    textRef.current = next;
-    setText(next);
-    setCaret(next.length);
-    setHistoryIndex(-1);
-  }), [draftKey]);
-
-  // この関数はアップロードを始めた描画のもの（draftKey はそのときの会話）。終わるまでに状況が変わっても、そのまま呼ばれる。
-  const insertAttachedPath = (path: string) => {
-    if (!mountedRef.current || currentDraftKeyRef.current !== draftKey) {
-      appendToDraft(draftKey, [path]);
-      return;
-    }
-    if (sendingRef.current) {
-      queuedPathsRef.current.push({ draftKey, path });
-      return;
-    }
-    const el = textareaRef.current;
-    if (!el) {
-      appendToDraft(draftKey, [path]);
-      return;
-    }
-    const inserted = insertAtSelection(el.value, el.selectionStart, el.selectionEnd, path);
-    // 同期で反映する: 続けて届く次のファイルのパスが、更新前の入力値へ差し込まれないようにする。
-    flushSync(() => {
-      textRef.current = inserted.text;
-      setText(inserted.text);
-      setCaret(inserted.caret);
+  const attachments = useAttachments({
+    upload,
+    onStored: (path) => {
+      draft.insertPath(path);
       setHistoryIndex(-1);
-    });
-    el.focus();
-    el.setSelectionRange(inserted.caret, inserted.caret);
-  };
-  const attachments = useAttachments({ upload, onStored: insertAttachedPath });
+    },
+  });
   // スマホではドロップを無効にする（ボタンと貼り付けのみ）。FileDropZone 側も mobile では何もしない。
   const dropTarget = useFileDropTarget({ enabled: !isMobile && !readOnlyReason, onFiles: (files) => { void attachments.attach(files); } });
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -166,96 +101,37 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
   // ─── 入力の候補（`/`・`$`・`@`）───
   const inputCandidates = useInputCandidates(inputTarget);
 
-  // セッション切り替え時は前セッションの送信エラー表示を持ち越さない。
-  useEffect(() => {
-    setSendError(null);
-  }, [draftKey]);
-
-  // セッション切り替え時に下書きを復元する（F2）。復元があった場合のみ短時間ヒントを出す。
-  // 直前のセッションでタイマーが残っていてもここで必ず setShowRestoredHint を再設定するため、
-  // 「復元」表示が次のセッションに残留することはない（クリーンアップでタイマーは毎回破棄される）。
-  useEffect(() => {
-    const draft = loadDraft(draftKey);
-    setHistoryIndex(-1);
-    setShowRestoredHint(draft !== '');
-    if (draft !== '') {
-      const timer = setTimeout(() => setShowRestoredHint(false), RESTORED_HINT_MS);
-      return () => clearTimeout(timer);
-    }
-    return undefined;
-  }, [draftKey]);
-
-  // 入力変更を300msデバウンスして下書き保存する（F2）。
-  useEffect(() => {
-    draftSaverRef.current.schedule(draftKey, text);
-  }, [draftKey, text]);
-
-  // アンマウント時・セッション切り替え時は、保留中の保存を cancel せず flush する
-  // （300ms未満での離脱・切り替えによる最新下書きの取りこぼしを防ぐ）。
-  useEffect(() => {
-    const saver = draftSaverRef.current;
-    return () => {
-      saver.flush();
-    };
-  }, [draftKey]);
-
-  // 再読み込み・タブを閉じる前に、保留中の保存を書き出す。スマホでは pagehide が来ないことがあるので、隠れた時点でも。
-  useEffect(() => {
-    const saver = draftSaverRef.current;
-    const onHidden = () => { if (document.visibilityState === 'hidden') saver.flush(); };
-    window.addEventListener('pagehide', saver.flush);
-    document.addEventListener('visibilitychange', onHidden);
-    return () => {
-      window.removeEventListener('pagehide', saver.flush);
-      document.removeEventListener('visibilitychange', onHidden);
-    };
+  useLayoutEffect(() => {
+    // An input drawn with text has its cursor in front of it: an attached path would go there.
+    const el = draft.inputRef.current!;
+    el.setSelectionRange(el.value.length, el.value.length);
+    // A remounted input opens no suggestions for text it did not see being written.
+    setCaret(0);
   }, []);
+  useEffect(() => setHistoryIndex(-1), [draftKey]);
 
-  useEffect(() => subscribeToDraftChanges(draftKey, (change) => {
-    const next = change(textRef.current);
-    textRef.current = next;
-    setText(next);
-    setCaret(next.length);
-  }), [draftKey]);
+  // 下書きから戻した文の「復元」は短時間だけ出す。
+  useEffect(() => {
+    if (!draft.restored) return undefined;
+    const timer = setTimeout(draft.dismissRestored, RESTORED_HINT_MS);
+    return () => clearTimeout(timer);
+  }, [draftKey, draft.restored]);
 
   // テキスト内容に応じて textarea の高さを追従させる（ユーザー入力・履歴挿入・送信後クリアの全経路）。
   useEffect(() => {
-    const el = textareaRef.current;
+    const el = draft.inputRef.current;
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = Math.min(el.scrollHeight, TEXTAREA_MAX_HEIGHT) + 'px';
   }, [text]);
 
-  // 送信中に届いたパスを、送信の結果が出たところで入力欄へ渡す。成功なら送った文は消えているので空の入力欄へ、失敗なら残っている文の末尾へ。
-  // 送信中に会話が切り替わっていた分は、始めた会話の下書きへ入れる。
-  const releaseQueuedPaths = useCallback((sent: boolean, rest = '') => {
-    const queued = queuedPathsRef.current.splice(0);
-    if (queued.length === 0) return;
-    const here = queued.filter((q) => q.draftKey === currentDraftKeyRef.current).map((q) => q.path);
-    for (const key of new Set(queued.filter((q) => q.draftKey !== currentDraftKeyRef.current).map((q) => q.draftKey))) {
-      appendToDraft(key, queued.filter((q) => q.draftKey === key).map((q) => q.path));
-    }
-    if (here.length === 0 || !mountedRef.current) {
-      if (here.length > 0) appendToDraft(currentDraftKeyRef.current, here);
-      return;
-    }
-    const next = appendPaths(sent ? rest : textRef.current, here);
-    textRef.current = next;
-    setText(next);
-    setCaret(next.length);
-    setHistoryIndex(-1);
-  }, []);
-
   /** `submit` の送信: 入力欄はすぐ空く（`rest` は送らずに残す分）。送れなかった文は、その後に書いた文の前へ戻す。 */
   const detached = async (value: string, rest: string, take: (text: string) => Promise<Submitted>) => {
-    textRef.current = rest;
-    setText(rest);
-    setCaret(rest.length);
+    write(rest);
     setHistoryIndex(-1);
-    setSendError(null);
+    draft.setSendError(null);
     // At once, not when the input is drawn again: a reload right now must not bring the sent text back as a draft.
-    draftSaverRef.current.schedule(draftKey, rest);
-    draftSaverRef.current.flush();
+    draft.save();
     const taking = take(value);
     onSent();
     let outcome: Submitted;
@@ -269,62 +145,46 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     const { error, restore } = outcome;
     // 入力欄がもう無くても（タブを離れた、別の会話になった）、その会話の入力欄か下書きへ戻る。
     changeDraft(draftKey, (current) => (current.trim() ? `${restore}${TEXT_SEPARATOR}${current}` : restore));
-    if (mountedRef.current && currentDraftKeyRef.current === draftKey) setSendError(error);
+    draft.setSendError(error);
   };
 
   // value を明示指定できる送信本体（候補の選択肢を選んだときは textarea の内容ではなく
   // 展開済みの送る文を直接送るため、text state 経由にしない）。
-  const sendText = useCallback(async (value: string, rest = '') => {
+  const sendText = async (value: string, rest = '') => {
     const trimmed = value.trim();
-    if (!trimmed || sending || readOnlyReason) return;
+    if (!trimmed || sending || draft.inFlight || readOnlyReason) return;
     if (submit) {
       void detached(trimmed, rest, submit);
       return;
     }
 
     setSending(true);
-    sendingRef.current = true;
-    setSendError(null);
-    let sent = false;
+    const settle = draft.beginSend(rest);
+    let refusal: string | null;
     try {
-      const refusal = await send!(trimmed);
-      if (refusal !== null) {
-        setSendError(refusal);
-        return;
-      }
-      // The input may have moved to another conversation while this was sent: what is written there stays.
-      if (currentDraftKeyRef.current === draftKey) {
-        textRef.current = rest;
-        setText(rest);
-        setCaret(rest.length);
-        setHistoryIndex(-1);
-      }
-      if (rest) saveDraft(draftKey, rest);
-      else clearDraft(draftKey);
-      pushHistory(trimmed);
-      sent = true;
-      onSent();
+      refusal = await send!(trimmed);
     } catch (err) {
-      setSendError(err instanceof Error ? err.message : t('promptBar.sendError'));
-    } finally {
-      sendingRef.current = false;
-      setSending(false);
-      releaseQueuedPaths(sent, rest);
+      refusal = err instanceof Error ? err.message : t('promptBar.sendError');
     }
-  }, [sending, readOnlyReason, send, submit, draftKey, onSent, releaseQueuedPaths, t]);
+    setSending(false);
+    settle(refusal);
+    if (refusal !== null) return;
+    setHistoryIndex(-1);
+    pushHistory(trimmed);
+    onSent();
+  };
 
-  const handleSend = useCallback(() => sendText(text), [sendText, text]);
+  const handleSend = () => sendText(text);
 
+  const busy = sending || draft.inFlight;
   const suggestId = useId();
   const suggestTargetKey = `${inputTarget ? ('sessionId' in inputTarget ? `session:${inputTarget.sessionId}` : `window:${inputTarget.windowId}`) : 'none'}:${draftKey}`;
   const replaceSuggestText = (next: TextReplacement): void => {
     flushSync(() => {
-      textRef.current = next.text;
-      setText(next.text);
-      setCaret(next.caret);
+      write(next.text, next.caret);
       setHistoryIndex(-1);
     });
-    const el = textareaRef.current;
+    const el = draft.inputRef.current;
     if (el) {
       el.focus();
       el.setSelectionRange(next.caret, next.caret);
@@ -340,10 +200,12 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     searchFiles,
     onReplaceText: replaceSuggestText,
     onSendOption: (value, rest) => {
+      // Nothing can be sent yet: the word stays as it is, with its options.
+      if (busy) return;
       suggestions.stayClosedFor(rest);
       void sendText(value, rest);
     },
-    reload: () => { inputCandidates.reload(); textareaRef.current?.focus(); },
+    reload: () => { inputCandidates.reload(); draft.inputRef.current?.focus(); },
   });
 
   // 履歴の優先順位（Issue #69 仕様調整4）: 会話トランスクリプトの user 発話（contextHistory）を
@@ -356,12 +218,10 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
 
   const insertFromHistory = (value: string) => {
     suggestions.stayClosedFor(value);
-    textRef.current = value;
-    setText(value);
-    setCaret(value.length);
+    write(value);
     setHistoryIndex(-1);
     setHistoryOpen(false);
-    textareaRef.current?.focus();
+    draft.inputRef.current?.focus();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -385,9 +245,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       setHistoryIndex(nextIndex);
       const next = history[nextIndex];
       suggestions.stayClosedFor(next);
-      textRef.current = next;
-      setText(next);
-      setCaret(next.length);
+      write(next);
       return;
     }
     if (e.key === 'ArrowDown' && historyIndex !== -1) {
@@ -395,22 +253,18 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       const nextIndex = historyIndex - 1;
       if (nextIndex < 0) {
         setHistoryIndex(-1);
-        textRef.current = '';
-        setText('');
-        setCaret(0);
+        write('');
         return;
       }
       const history = activeHistory();
       setHistoryIndex(nextIndex);
       const next = history[nextIndex] ?? '';
       suggestions.stayClosedFor(next);
-      textRef.current = next;
-      setText(next);
-      setCaret(next.length);
+      write(next);
     }
   };
 
-  const canSend = text.trim().length > 0 && !sending && !readOnlyReason;
+  const canSend = text.trim().length > 0 && !busy && !readOnlyReason;
   // 「/」誘導ヒント（実装C、Issue #338 followup）: 送信はブロックしない非ブロッキング注記。
   // slashCommandsUnseen（例: codex）のときのみ、入力が「/」で始まる間だけ表示する。
   // 候補が表示されている間は候補を優先し、ヒントは出さない。
@@ -445,7 +299,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       <InputSuggest idPrefix={suggestId} view={suggestions} />
 
       {/* 復元注記はレイアウト幅に影響させないよう、バー上に絶対配置の1.5秒オーバーレイとして表示する（F2/SP狭幅対策）。 */}
-      {!readOnlyReason && showRestoredHint && (
+      {!readOnlyReason && draft.restored && (
         <div className="raised-surface"
           role="status"
           style={{
@@ -537,11 +391,10 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           size={THREAD_BUTTON_SIZE}
         />
         <textarea
-          ref={textareaRef}
+          ref={draft.inputRef}
           value={text}
           onChange={(e) => {
-            setText(e.target.value);
-            setCaret(e.target.selectionStart);
+            write(e.target.value, e.target.selectionStart);
             setHistoryIndex(-1);
           }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
@@ -585,14 +438,14 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           title={t('promptBar.sendWithShortcut')}
           className="thread-send"
         >
-          {sending ? <Spinner size={14} /> : <Icon name="arrow-up" size={16} />}
+          {busy ? <Spinner size={14} /> : <Icon name="arrow-up" size={16} />}
         </button>
       </div>
 
       <AttachmentStatus progress={attachments.progress} failures={attachments.failures} onDismissFailures={attachments.dismissFailures} />
 
-      {(sendError ?? refusal) && (
-        <div role="alert" style={{ marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{sendError ?? refusal}</div>
+      {(draft.sendError ?? refusal) && (
+        <div role="alert" style={{ marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{draft.sendError ?? refusal}</div>
       )}
       {footer}
     </div>

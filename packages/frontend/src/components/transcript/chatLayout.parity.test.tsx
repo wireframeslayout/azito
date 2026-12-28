@@ -5,7 +5,7 @@ import '../../i18n';
 import i18n from '../../i18n';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
 import ChatSessionView from '../chat/ChatSessionView';
-import ConversationView from './ConversationView';
+import { HostedConversationView as ConversationView } from './testing/draftHosts';
 import WindowChatPanel from './WindowChatPanel';
 
 const state = vi.hoisted(() => ({

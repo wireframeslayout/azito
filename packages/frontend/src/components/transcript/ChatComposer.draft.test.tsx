@@ -3,7 +3,7 @@
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import ChatComposer from './ChatComposer';
+import { HostedComposer as ChatComposer } from './testing/draftHosts';
 import { changeDraft, loadDraft, saveDraft } from './transcriptDrafts';
 
 vi.mock('react-i18next', async (importOriginal) => {
