@@ -66,7 +66,6 @@ export class SqliteRunRepository {
       const latest = this.latest(taskId);
       const waiting = latest && latest.started_at === null ? latest.id : null;
       const runId = waiting ?? (latest ? this.succeed(taskId, latest) : this.insert(taskId));
-      // Scoped to this run's own task: a project-less thread row is never picked up here.
       this.db.prepare(`
         UPDATE runs SET started_at = datetime('now'), unit_id = ?, server_name = ?,
           base_branch = (SELECT base_branch FROM tasks WHERE tasks.id = runs.task_id),
@@ -161,7 +160,7 @@ export class SqliteRunRepository {
 
   /** 0 (no run) for a task that is gone: what is still written about it goes nowhere, as a write to its row did. */
   private insert(taskId: number): number {
-    // Only the task named by the caller: a run is never started for a project-less thread.
+    // Does not look at the project: callers find the task through SqliteTaskRepository first, which has no thread without one.
     const made = this.db.prepare(`INSERT INTO runs (task_id, number) SELECT id, ${nextRunNumberSql('tasks.id')} FROM tasks WHERE id = ?`).run(taskId);
     return made.changes > 0 ? Number(made.lastInsertRowid) : 0;
   }
