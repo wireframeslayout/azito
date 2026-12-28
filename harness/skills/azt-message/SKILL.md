@@ -1,6 +1,6 @@
 ---
 name: azt-message
-description: AZITO でつながった別の会話（チャットや端末の Claude Code）に連絡を送り、届いた連絡を読んで返事をする。
+description: AZITO でつながった別の会話（チャットや端末のエージェント）に連絡を送り、届いた連絡を読んで返事をする。
 allowed-tools: Bash
 user_invocable: true
 ---
@@ -47,10 +47,13 @@ node "$AZITO_MESSAGE" read <id>
 
 ## 知らせが届いたとき
 
-端末の Claude Code には、連絡の本文を含まない短い知らせが届く。知らせには、そのまま実行できる
+端末のエージェント（Claude Code / Codex）には、連絡の本文を含まない短い知らせが届く。知らせには、そのまま実行できる
 `"<node の場所>" "<ハーネスの場所>/bin/azito-message.mjs" read <id>` が書かれている（場所が分からないときは `/azt-message` の名前になる）。
 知らせに書かれた id を `read` して本文を読み、必要なら `reply` で返事をする。
 知らせを無視しても、再び自動で知らせが届くことはない。
+
+Codex を `workspace-write` などネットワークを使えないサンドボックスの設定で動かしているときは、`read`（ハブへの HTTP）に許可が要る。
+知らせが届いても、`read` を実行してよいか許可を求められたら、利用者に確かめるか、ネットワークを許す設定にしてもらう。
 
 ## エラー
 
