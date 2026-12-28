@@ -7,6 +7,7 @@ export const RUNNER_PROTOCOL = 1;
 
 /** What a runner says it can be asked to do besides commands (`welcome.features`). */
 export const RUNNER_FEATURE_TITLE = 'title';
+export const RUNNER_FEATURE_PERMISSION_MODE = 'permission_mode';
 
 /** Set in the environment of every `claude` a runner starts: the harness hooks send nothing when it is there. */
 export const HEADLESS_SESSION_ENV = 'AZITO_HEADLESS_SESSION';
@@ -83,7 +84,7 @@ export interface RunnerSchedule {
   /** Epoch ms; null when `claude` did not say. */
   nextFireAt: number | null;
   /** Epoch ms after which it no longer counts. */
-  expiresAt: number | null;
+  expiresAt: number;
   /** False: a `claude` started again does not have it. */
   survivesRestart: boolean;
 }
@@ -115,6 +116,11 @@ export type HubMessage =
   | { type: 'ack'; seq: number }
   /** Best effort: asks for a title of the conversation from the start of `text`. Never kept or sent again. */
   | { type: 'title'; requestId: string; text: string }
+  /**
+   * Has the running `claude` follow another permission mode (`welcome.features`), also in a turn. `launchSignature` is
+   * what the runner is once it has. Answered with a `receipt`.
+   */
+  | { type: 'permission_mode'; id: string; mode: string; launchSignature: string }
   /** `ifIdle`: ignored while a turn, a request or a background task is open. `keepSchedules`: also while anything is scheduled. */
   | { type: 'shutdown'; ifIdle?: boolean; keepSchedules?: boolean };
 
@@ -123,6 +129,8 @@ export type RunnerMessage =
   | { type: 'refused'; reason: string }
   | { type: 'welcome'; busy: boolean; lastSeq: number; launchSignature: string; openRequests: Record<string, unknown>[]; work: RunnerWork; features?: string[] }
   | { type: 'work'; work: RunnerWork }
+  /** What the running `claude` is set to changed without a new start. */
+  | { type: 'settings'; launchSignature: string }
   | { type: 'record'; record: OutputRecord }
   | { type: 'partial'; data: Record<string, unknown> }
   | { type: 'receipt'; id: string; outcome: ReceiptOutcome; reason?: string };

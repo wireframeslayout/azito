@@ -250,6 +250,8 @@ export class SessionService {
       };
       this.deps.sessions.update(sessionId, settings);
       const updated = this.require(sessionId);
+      // The permission does not wait for a new start where the running `claude` can take it.
+      await this.deps.runners.syncPermissionMode(updated);
       const runner = this.deps.runners.get(sessionId);
       const stale = runner !== null && runner.launchSignature !== launchSignature(updated);
       if (stale && !this.isBusy(sessionId) && !hasSchedules(this.deps.runners.work(sessionId))) await this.deps.runners.retire(sessionId);
@@ -350,11 +352,12 @@ export class SessionService {
       const other = await this.deps.host.openElsewhere(session.id);
       if (other) throw new SessionError(409, 'open_elsewhere', `This conversation is open somewhere else: ${other.reason}`);
     }
+    if (runner) await this.deps.runners.syncPermissionMode(session);
     if (runner && this.deps.runners.isCurrent(runner, session)) return null;
     if (runner && this.isBusy(session.id)) {
       throw new SessionError(409, 'settings_pending', 'The settings changed: send after the agent has finished (stop background work that does not end)');
     }
-    if (runner) await this.deps.runners.endForRestart(session.id);
+    if (runner) await this.deps.runners.replace(session);
     else await this.deps.runners.assertNoOtherProcess(session.id);
     return (await this.deps.runners.assertMayStart(session)).skipped;
   }

@@ -59,6 +59,12 @@ export class RunnerSlots {
     this.starting.add(sessionId);
   }
 
+  /** The runner is ended for a new start of the same conversation: its place is not given away meanwhile. */
+  keep(sessionId: number): void {
+    this.taken.add(sessionId);
+    this.starting.add(sessionId);
+  }
+
   /** A process that is there: counted whatever the limit. */
   occupy(sessionId: number): void {
     this.taken.add(sessionId);

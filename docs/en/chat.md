@@ -109,10 +109,15 @@ A chat in which Claude has scheduled work for a time or an interval (a periodic 
 | Something scheduled | Keeps running | Ends 24 hours after the hub went away |
 | None of these | Ends after 5 minutes (the next message resumes it) | Ends after 10 minutes |
 
-- Settings such as the model can be changed while something is scheduled. The next message starts the process again, and the schedule stays.
+- A change of the permission mode takes effect at once, without a new start (also while Claude is responding). When it cannot (an older runner, say), the chat says **Still running with the earlier permission**, and a stricter mode starts the process again as soon as it is free.
+- Settings such as the model can be changed while something is scheduled. The next message starts the process again, and the schedule stays. When it cannot be started again (not enough memory, say), the running process is not ended.
 - While there is a schedule a new start would lose (a one-off time Claude set to go on later, or one made before `/clear`), the process is not started again. The message goes with the current settings, and the chat says **The settings take effect after the scheduled task has run.**
 - A chat with something scheduled is not ended to make room under the limit of chats running at once.
 - Nothing scheduled runs while the process is ended. **Open in CLI** and archiving lose some schedules.
+- After a chat with schedules was opened in the CLI and taken back, they may have changed, so it is kept for 24 hours from the next start (the list is exact again once Claude lists it). In a chat that had none, what was scheduled in the CLI is not counted.
+- After a subagent made or deleted a schedule, the list is taken to be incomplete until Claude lists it.
+- Schedules made before this version are not counted (they are once Claude lists them).
+- A recurring one with no known end stops counting after 30 days, a one-off with no known time after 24 hours.
 - A question or permission request refused while the hub was away is shown in the chat once it is back.
 - When the list of scheduled tasks cannot be read, the chat is not taken to have none: it is kept for 24 hours from its last activity.
 

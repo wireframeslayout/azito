@@ -35,6 +35,8 @@ export class Conversation {
   private selfTurn: string | null = null;
   private background: RunnerWork['background'] = [];
   private readonly openRequests = new Map<string, Record<string, unknown>>();
+  /** Changes of the permission mode `claude` has not answered yet: request ID to what is told why not (null: done). */
+  private readonly modeChanges = new Map<string, (refused: string | null) => void>();
   /** Requests whose answer is being written now. */
   private readonly responding = new Set<string>();
   private readonly inFlight = new Map<string, Promise<Receipt>>();
@@ -110,6 +112,7 @@ export class Conversation {
     }
     const before = JSON.stringify(this.work);
     this.changeSchedules(() => this.schedules.read(data, Date.now()));
+    this.takeModeAnswer(data);
     this.track(data, readClaudeEvent(data));
     const requestId = requestIdOf(data);
     if (requestId && !isToolRequest(data)) return void this.claude?.write(controlErrorLine(requestId)).catch(() => undefined);
@@ -124,6 +127,22 @@ export class Conversation {
   title(requestId: string, text: string): void {
     if (!this.claude?.takesInput) return;
     void this.claude.write(titleRequestLine(requestId, text)).catch(() => undefined);
+  }
+
+  /**
+   * Asks `claude` to follow another permission mode; resolves when it has answered, with why not, or null. A late answer
+   * still resolves it: what `claude` did is what counts.
+   */
+  setPermissionMode(id: string, mode: string): Promise<string | null> {
+    const claude = this.claude;
+    if (!claude?.takesInput) return Promise.resolve('claude has ended');
+    const requestId = `mode:${id}`;
+    this.lastActivity = performance.now();
+    return new Promise((resolve) => {
+      this.modeChanges.set(requestId, resolve);
+      claude.write({ type: 'control_request', request_id: requestId, request: { subtype: 'set_permission_mode', mode } })
+        .catch((err: unknown) => this.endModeChange(requestId, String(err)));
+    });
   }
 
   /** Records something the runner saw, for the hub. */
@@ -141,6 +160,7 @@ export class Conversation {
     this.background = [];
     // Not saved: a later runner reads what was scheduled when it ended.
     this.schedules.clear();
+    for (const requestId of [...this.modeChanges.keys()]) this.endModeChange(requestId, 'claude has ended');
     this.emit('runner', { type: 'claude_exit', ...exit, ...(cut.length > 0 ? { background: cut } : {}) });
     this.listener?.work(this.work);
   }
@@ -238,6 +258,18 @@ export class Conversation {
     }
     if (data.type === 'result') this.selfTurn = null;
     this.background = backgroundTasksOf(data) ?? this.background;
+  }
+
+  private takeModeAnswer(data: Record<string, unknown>): void {
+    if (data.type !== 'control_response') return;
+    const answer = data.response as { subtype?: unknown; request_id?: unknown; error?: unknown } | null | undefined;
+    if (typeof answer?.request_id !== 'string') return;
+    this.endModeChange(answer.request_id, answer.subtype === 'success' ? null : String(answer.error ?? 'refused'));
+  }
+
+  private endModeChange(requestId: string, refused: string | null): void {
+    this.modeChanges.get(requestId)?.(refused);
+    this.modeChanges.delete(requestId);
   }
 
   private changeSchedules(change: () => void): void {

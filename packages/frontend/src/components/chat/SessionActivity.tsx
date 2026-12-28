@@ -36,9 +36,10 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
   const { queued } = pending;
   const broken = turns.find((turn) => turn.state === 'broken' && turn.resolution === null);
   const text = streaming.text && !isWritten(streaming, entries) ? streaming.text : '';
+  const applied = inCli ? null : session.applied;
+  const permissionWaits = applied && applied.permissionMode !== session.permissionMode;
   // The running agent is not started again while it holds something a new start would not have.
-  const settingsWait = !inCli && session.applied
-    && (session.applied.model !== session.model || session.applied.effort !== session.effort || session.applied.permissionMode !== session.permissionMode)
+  const settingsWait = applied && (applied.model !== session.model || applied.effort !== session.effort)
     && session.schedules.some((schedule) => !schedule.survivesRestart);
 
   return (
@@ -88,6 +89,7 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
           </ul>
         </section>
       )}
+      {permissionWaits && <Notice tone="warning" role="status">{t('notices.permissionPending', { mode: t(`permission.${applied.permissionMode}`) })}</Notice>}
       {settingsWait && <Notice tone="info" role="status">{t('notices.settingsAfterSchedule')}</Notice>}
       {!inCli && broken && (
         <Notice
@@ -119,6 +121,10 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
             return <Notice key={index} tone="warning">{t('notices.schedulesLost', { tasks: notice.descriptions.join(', ') })}</Notice>;
           case 'schedules_unreadable':
             return <Notice key={index} tone="warning">{t('notices.schedulesUnreadable')}</Notice>;
+          case 'schedules_unsaved':
+            return <Notice key={index} tone="warning">{t('notices.schedulesUnsaved')}</Notice>;
+          case 'schedules_stopped':
+            return <Notice key={index} tone="warning">{t('notices.schedulesStopped')}</Notice>;
           case 'request_refused':
             return <Notice key={index} tone="warning">{t('notices.requestRefused')}</Notice>;
         }

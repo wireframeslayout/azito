@@ -13,6 +13,10 @@
 //                CronCreate: recurring every <ms>, once after <ms>, once after <ms> with a turn that asks
 //   wakeup:<ms> / wakeup-stop   ScheduleWakeup
 //   cron-list / cron-delete     CronList / CronDelete of everything
+//   sub-cron:<ms>               a subagent makes a recurring job: its lines carry `parent_tool_use_id` and no
+//                               `tool_use_result`; the job is the conversation's all the same
+// set_permission_mode is answered as the real one does (any turn state). While $FAKE_CLAUDE_STORE/mode-error is there it
+// is refused.
 // As the real one: a resume brings the CronCreate jobs of that conversation ID back (not after /clear, under the new ID),
 // never a wakeup. A fired schedule is a turn of its own that begins with `init`.
 //   orphan       exit while a child of its own still holds its output pipes
@@ -68,6 +72,14 @@ function tool(name, input, result) {
   out({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] }, tool_use_result: result });
 }
 
+function subagentCron(ms) {
+  const job = { id: randomUUID().slice(0, 8), prompt: `job ${ms}`, recurring: true, everyMs: ms, nextFireAt: Date.now() + ms };
+  schedules.set(job.id, job);
+  const id = `toolu_${randomUUID()}`;
+  out({ type: 'assistant', parent_tool_use_id: 'toolu_task', message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'CronCreate', input: { prompt: job.prompt } }] } });
+  out({ type: 'user', parent_tool_use_id: 'toolu_task', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
+}
+
 function createCron(ms, recurring, ask) {
   const job = { id: randomUUID().slice(0, 8), prompt: `job ${ms}`, recurring, everyMs: ms, nextFireAt: Date.now() + ms, ask };
   schedules.set(job.id, job);
@@ -84,7 +96,9 @@ function wakeUp(ms) {
 }
 
 function scheduling(text) {
-  const cron = /\bcron(-once|-question)?:(\d+)/.exec(text);
+  const sub = /\bsub-cron:(\d+)/.exec(text);
+  if (sub) subagentCron(Number(sub[1]));
+  const cron = /(?<!sub-)\bcron(-once|-question)?:(\d+)/.exec(text);
   if (cron) createCron(Number(cron[2]), cron[1] === undefined, cron[1] === '-question');
   const wake = /\bwakeup:(\d+)/.exec(text);
   if (wake) wakeUp(Number(wake[1]));
@@ -276,6 +290,14 @@ function receive(line) {
     current.uuids.push(m.uuid);
   } else if (m.type === 'control_request' && m.request.subtype === 'generate_session_title') {
     titleRequest(m);
+  } else if (m.type === 'control_request' && m.request.subtype === 'set_permission_mode') {
+    log({ permissionMode: m.request.mode });
+    if (fs.existsSync(path.join(store, 'mode-error'))) {
+      out({ type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'not allowed' } });
+      return;
+    }
+    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { mode: m.request.mode } } });
+    out({ type: 'system', subtype: 'status', permissionMode: m.request.mode });
   } else if (m.type === 'control_request' && m.request.subtype === 'interrupt') {
     log({ interrupt: m.request_id });
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id } });

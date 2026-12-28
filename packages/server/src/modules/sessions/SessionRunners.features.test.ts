@@ -23,12 +23,12 @@ async function attachWith(welcome: Record<string, unknown>) {
   const runners = new SessionRunners(deps);
   const attached = runners.attach(session as never);
   connected();
-  return attached;
+  return Object.assign((await attached)!, { runners });
 }
 
 describe('SessionRunners features', () => {
   it('keeps what a runner says it can do', async () => {
-    expect((await attachWith({ features: ['title', 'other'] }))?.features).toEqual(['title', 'other']);
+    expect((await attachWith({ features: ['title', 'other'] })).features).toEqual(['title', 'other']);
   });
 
   it.each([
@@ -37,13 +37,28 @@ describe('SessionRunners features', () => {
     ['a list with something else in it', { features: ['title', 1] }],
     ['null', { features: null }],
   ])('treats features %s as none', async (_name, welcome) => {
-    expect((await attachWith(welcome))?.features).toEqual([]);
+    expect((await attachWith(welcome)).features).toEqual([]);
   });
 });
 
 describe('SessionRunners work', () => {
   it('takes a runner from before schedules to have none', async () => {
     const work = { selfTurn: null, background: [] };
-    expect((await attachWith({ work }))?.work).toEqual({ ...work, schedules: [], schedulesUnknown: false });
+    expect((await attachWith({ work })).work).toEqual({ ...work, schedules: [], schedulesUnknown: false });
+  });
+});
+
+describe('a permission mode', () => {
+  const session = { id: 1, permissionMode: 'default' } as never;
+  const running = async (features: string[]) => {
+    const welcome = { features, launchSignature: JSON.stringify([null, null, 'bypassPermissions', '/w', null]), work: { selfTurn: null, background: [] } };
+    return attachWith(welcome);
+  };
+
+  it('is not asked of a runner from before it, and stays pending', async () => {
+    // The mock link has no `setPermissionMode`: asking would throw.
+    const { runners } = await running([]);
+    await runners.syncPermissionMode(session);
+    expect(runners.isPermissionPending(session)).toBe(true);
   });
 });

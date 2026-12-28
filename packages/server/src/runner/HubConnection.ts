@@ -1,7 +1,7 @@
 import type net from 'net';
 import { createLineReader } from '../shared/sessionRunner/ndjson';
 import { newNonce, proof, proofMatches } from '../shared/sessionRunner/handshake';
-import { RUNNER_FEATURE_TITLE, type HubMessage, type RunnerMessage, type RunnerSpec } from '../shared/sessionRunner/protocol';
+import { RUNNER_FEATURE_PERMISSION_MODE, RUNNER_FEATURE_TITLE, type HubMessage, type RunnerMessage, type RunnerSpec } from '../shared/sessionRunner/protocol';
 import type { Conversation } from './Conversation';
 import type { OutputLog } from './OutputLog';
 
@@ -24,8 +24,11 @@ export class HubConnections {
   /** When the last hub left (or the runner started): null while one is connected. */
   /** By `performance.now()`: a clock that is corrected (or a computer that slept) does not end the work of a hub just gone. */
   absentSince: number | null = performance.now();
+  /** The spec's, until the permission mode of the running `claude` is changed. */
+  private launchSignature: string;
 
   constructor(private readonly deps: HubServerDeps) {
+    this.launchSignature = deps.spec.launchSignature;
     deps.conversation.listen({
       record: (record) => this.broadcast({ type: 'record', record }),
       partial: (data) => this.broadcast({ type: 'partial', data }),
@@ -72,7 +75,7 @@ export class HubConnections {
     this.authed.add(socket);
     this.absentSince = null;
     conversation.drain(false);
-    send(socket, { type: 'welcome', busy: conversation.busy, lastSeq: output.seq, launchSignature: spec.launchSignature, openRequests: conversation.requests, work: conversation.work, features: [RUNNER_FEATURE_TITLE] });
+    send(socket, { type: 'welcome', busy: conversation.busy, lastSeq: output.seq, launchSignature: this.launchSignature, openRequests: conversation.requests, work: conversation.work, features: [RUNNER_FEATURE_TITLE, RUNNER_FEATURE_PERMISSION_MODE] });
     for (const record of output.after(message.afterSeq)) send(socket, { type: 'record', record });
   }
 
@@ -82,6 +85,7 @@ export class HubConnections {
     else if (message.type === 'shutdown') this.deps.shutdown(message.ifIdle === true, message.keepSchedules === true);
     else if (message.type === 'respond') void conversation.respond(message.requestId, message.response);
     else if (message.type === 'title') conversation.title(message.requestId, message.text);
+    else if (message.type === 'permission_mode') void this.changePermissionMode(socket, message);
     else if (message.type === 'command') {
       const { id } = message.command;
       if (!this.deps.isCurrent()) return send(socket, { type: 'receipt', id, outcome: 'rejected', reason: 'superseded' });
@@ -90,6 +94,15 @@ export class HubConnections {
         send(socket, { type: 'receipt', id, ...receipt });
       });
     }
+  }
+
+  private async changePermissionMode(socket: net.Socket, { id, mode, launchSignature }: Extract<HubMessage, { type: 'permission_mode' }>): Promise<void> {
+    const refused = await this.deps.conversation.setPermissionMode(id, mode);
+    if (refused === null) {
+      this.launchSignature = launchSignature;
+      this.broadcast({ type: 'settings', launchSignature });
+    }
+    send(socket, { type: 'receipt', id, ...(refused === null ? { outcome: 'delivered' } : { outcome: 'rejected', reason: refused }) });
   }
 
   private broadcast(message: RunnerMessage): void {

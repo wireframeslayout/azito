@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ONE_SHOT_GRACE_MS, ScheduleTracker, WAKEUP_ID } from './scheduleTracker';
+import { ONE_SHOT_GRACE_MS, ScheduleTracker, UNDATED_ONE_SHOT_MS, UNDATED_RECURRING_MS, WAKEUP_ID } from './scheduleTracker';
 
 const NOW = 1_800_000_000_000;
 const HOUR = 3_600_000;
@@ -50,7 +50,7 @@ describe('the list of what claude has scheduled', () => {
     run(list, 'CronList', { jobs: [{ id: 'a', humanSchedule: 'every hour', prompt: 'look' }, { id: 'c', humanSchedule: 'once', prompt: 'new' }] });
     expect(ids(list)).toEqual(['a', 'c', WAKEUP_ID]);
     // A one-shot has no `recurring` field in the listing. `c` was never seen with a time.
-    expect(list.state.schedules[1]).toMatchObject({ recurring: false, expiresAt: null });
+    expect(list.state.schedules[1]).toMatchObject({ recurring: false, expiresAt: NOW + UNDATED_ONE_SHOT_MS });
     run(list, 'CronList', { jobs: [{ id: 'c', humanSchedule: 'once', prompt: 'new', nextFireAt: NOW + HOUR }] });
     expect(list.state.schedules[0]).toMatchObject({ id: 'c', expiresAt: NOW + HOUR + ONE_SHOT_GRACE_MS });
   });
@@ -76,6 +76,42 @@ describe('the list of what claude has scheduled', () => {
     recurring(list);
     run(list, 'CronList', { jobs: [{ id: 'a', humanSchedule: 'every hour', prompt: 'look', recurring: true }] });
     expect(list.state.schedules[0].expiresAt).toBe(NOW + 10 * HOUR);
+  });
+
+  it('gives an end to what says none: 30 days for a recurring one, a day for a one-shot without a time', () => {
+    const list = tracker();
+    run(list, 'CronCreate', { id: 'r', humanSchedule: 'h', recurring: true }, { prompt: 'p' });
+    run(list, 'CronCreate', { id: 'o', humanSchedule: 'h', recurring: false }, { prompt: 'p' });
+    expect(list.state.schedules.map((schedule) => schedule.expiresAt)).toEqual([NOW + UNDATED_RECURRING_MS, NOW + UNDATED_ONE_SHOT_MS]);
+    run(list, 'CronList', { jobs: [{ id: 'listed', humanSchedule: 'h', prompt: 'p', recurring: true }] });
+    expect(list.state.schedules[0].expiresAt).toBe(NOW + UNDATED_RECURRING_MS);
+  });
+
+  it.each(['CronCreate', 'CronDelete', 'ScheduleWakeup'])('does not know the whole list after a subagent used %s, and keeps what it has', (name) => {
+    const list = tracker();
+    recurring(list);
+    // As the real one writes it: no `tool_use_result` on a subagent's line.
+    list.read({ type: 'assistant', parent_tool_use_id: 'task', message: { content: [{ type: 'tool_use', id: 'sub', name, input: {} }] } }, NOW);
+    list.read({ type: 'user', parent_tool_use_id: 'task', message: { content: [{ type: 'tool_result', tool_use_id: 'sub' }] } }, NOW);
+    expect(list.state).toMatchObject({ unknown: true, schedules: [{ id: 'a' }] });
+    run(list, 'CronList', { jobs: [] });
+    expect(list.state).toMatchObject({ unknown: false, schedules: [] });
+  });
+
+  it('takes nothing from a listing or a failed call of a subagent', () => {
+    const list = tracker();
+    for (const [id, name, isError] of [['l', 'CronList', false], ['c', 'CronCreate', true]] as const) {
+      list.read({ type: 'assistant', parent_tool_use_id: 'task', message: { content: [{ type: 'tool_use', id, name, input: {} }] } }, NOW);
+      list.read({ type: 'user', parent_tool_use_id: 'task', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: isError }] } }, NOW);
+    }
+    expect(list.state.unknown).toBe(false);
+  });
+
+  it('looks at every result of a line, and does not guess whose the one `tool_use_result` is', () => {
+    const list = tracker();
+    list.read({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'x', name: 'Bash', input: {} }, { type: 'tool_use', id: 'y', name: 'CronCreate', input: {} }] } }, NOW);
+    list.read({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'x' }, { type: 'tool_result', tool_use_id: 'y' }] }, tool_use_result: {} }, NOW);
+    expect(list.state.unknown).toBe(true);
   });
 
   it('knows the list again once claude lists it', () => {

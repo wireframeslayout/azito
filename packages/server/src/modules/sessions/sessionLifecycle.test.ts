@@ -8,6 +8,8 @@ import { pathToFileURL } from 'url';
 import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunnerLink, RunnerUnreachableError } from './host/RunnerLink';
+import { LocalRunnerHost } from './host/LocalRunnerHost';
+import { SessionRunners } from './SessionRunners';
 import { TRANSCRIPT_SOURCES } from '../transcripts/sources/registry';
 import { HostTranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
 import { createSessions } from './createSessions';
@@ -529,19 +531,21 @@ describe('a conversation with something scheduled', () => {
     await pause(1200);
     expect(liveClaudes(fixture)).toHaveLength(1);
     expect(turns().at(-1)!.notices).toContainEqual({ kind: 'schedules_unreadable' });
-    expect(fs.readFileSync(scheduledFile(), 'utf8')).toBe('not json');
+    expect(JSON.parse(fs.readFileSync(scheduledFile(), 'utf8'))).toMatchObject({ unknown: true });
     await say('cron-list');
     expect(schedules()).toHaveLength(1);
   });
 
   it('keeps going with no hub, and says afterwards what was refused then', async () => {
     await restartWith({ timing: { idleMs: 300, hublessMs: 2000, hublessWorkMs: 60_000 } });
+    const announced: unknown[] = [];
     await say('cron-question:3000');
     const runner = runnerRecord(fixture, session).pid;
     hub.close();
     await until(() => fakeLog(fixture).some((entry) => entry.response), 'the refusal');
-    hub = await startHarness(fixture, { timing: { idleMs: 300 } });
+    hub = await startHarness(fixture, { timing: { idleMs: 300 }, waiting: (event) => announced.push(event) });
     await until(() => turns()[0].notices.some((notice) => notice.kind === 'request_refused'), 'the notice');
+    expect(announced).toEqual([]);
     await until(() => !isAlive(runner), 'the runner to end once nothing is scheduled');
   });
 
@@ -564,6 +568,99 @@ describe('a conversation with something scheduled', () => {
       code: 'too_many_conversations', details: { scheduled: [{ id: session, number: detail().session.number }] },
     });
     expect(liveClaudes(fixture)).toHaveLength(1);
+  });
+});
+
+describe('a permission changed while the agent runs', () => {
+  const view = () => detail().session;
+  const say = async (text: string) => {
+    await send(text);
+    await finished();
+  };
+  const modes = () => fakeLog(fixture).filter((entry) => entry.permissionMode).map((entry) => entry.permissionMode);
+  const refuse = () => fs.writeFileSync(path.join(fixture.fakeStore, 'mode-error'), '');
+
+  it('takes effect at once, also in a turn and with a wakeup, without a new start', async () => {
+    await say('wakeup:3600000');
+    await send(`hold:${file('release')}`);
+    await until(() => turns().at(-1)!.state === 'running', 'the work');
+    await service().update(session, { permissionMode: 'default' });
+    expect(modes()).toEqual(['default']);
+    expect(view().applied).toMatchObject({ permissionMode: 'default' });
+    touch('release');
+    await finished();
+    await say('again');
+    expect(starts()).toHaveLength(1);
+    expect(view().schedules).toHaveLength(1);
+    // Also to a hub that connects later.
+    await restartWith({});
+    await until(() => view().applied !== null, 'the runner');
+    expect(view().applied).toMatchObject({ permissionMode: 'default' });
+  });
+
+  it('that cannot be taken and is stricter starts the agent again as soon as it is free, keeping what a resume keeps', async () => {
+    await say('cron:3600000 wakeup:3600000');
+    refuse();
+    await service().update(session, { permissionMode: 'default' });
+    await until(() => starts().length === 2 && view().applied?.permissionMode === 'default', 'the new start');
+    expect(view().schedules).toMatchObject([{ recurring: true }]);
+    // What the new runner wrote is read just after the connection is made.
+    await until(() => turns().at(-1)!.notices.some((notice) => notice.kind === 'schedules_lost'), 'the notice');
+    expect(turns().at(-1)!.notices).toContainEqual({ kind: 'schedules_lost', descriptions: ['wake 3600000'] });
+  });
+
+  it('that cannot be taken and is looser waits as other settings do', async () => {
+    await service().update(session, { permissionMode: 'default' });
+    await say('wakeup:3600000');
+    refuse();
+    await service().update(session, { permissionMode: 'bypassPermissions' });
+    await say('again');
+    await pause(600);
+    expect(starts()).toHaveLength(1);
+    expect(view().applied).toMatchObject({ permissionMode: 'default' });
+  });
+});
+
+describe('what a subagent schedules', () => {
+  it('keeps the conversation until claude lists what it has', async () => {
+    await restartWith({ timing: { idleMs: 300 } });
+    await send('sub-cron:3600000');
+    await finished();
+    await pause(1200);
+    expect(liveClaudes(fixture)).toHaveLength(1);
+    expect(detail().session.schedules).toEqual([]);
+    await send('cron-list');
+    await finished();
+    expect(detail().session.schedules).toHaveLength(1);
+  });
+});
+
+describe('settings that need a new start which cannot be made', () => {
+  it('leaves the running agent and its schedules alone', async () => {
+    await send('cron:3600000');
+    await finished();
+    await service().update(session, { model: 'sonnet' });
+    let refuse = true;
+    const check = vi.spyOn(SessionRunners.prototype, 'assertMayRun').mockImplementation(async () => {
+      if (refuse) { refuse = false; throw new Error('no room'); }
+      throw new Error('unexpected');
+    });
+    await expect(send('again')).rejects.toThrow('no room');
+    check.mockRestore();
+    expect(liveClaudes(fixture)).toHaveLength(1);
+    expect(detail().session.schedules).toHaveLength(1);
+  });
+
+  it('says that the schedules are stopped when the start fails after the end', async () => {
+    await send('cron:3600000');
+    await finished();
+    await service().update(session, { model: 'sonnet' });
+    const start = vi.spyOn(SessionRunners.prototype, 'assertMayStart');
+    const launch = vi.spyOn(LocalRunnerHost.prototype, 'launch').mockRejectedValue(new Error('cannot'));
+    await send('again').catch(() => undefined);
+    await until(() => turns().some((turn) => turn.notices.some((notice) => notice.kind === 'schedules_stopped')), 'the notice');
+    launch.mockRestore();
+    start.mockRestore();
   });
 });
 

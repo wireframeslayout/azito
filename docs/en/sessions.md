@@ -108,7 +108,12 @@ The runner copies what `claude` has scheduled (`CronCreate`, `ScheduleWakeup`) f
 
 - A runner with something scheduled is not ended for being idle or to make a place. `shutdown` with `ifIdle` does not refuse for schedules (a settings change and a rollback can end it).
 - The list is written to `schedules.json` in the conversation's folder and read by a runner that resumes the same conversation ID. What a new start loses is noted as `schedules_lost`. A file that cannot be read is noted as `schedules_unreadable`, is not taken as "nothing", and keeps the runner for 24 hours from its last activity.
-- While there is a schedule that would be lost, changed settings do not start `claude` again: the message goes with the current ones.
+- While there is a schedule that would be lost, changed settings do not start `claude` again: the message goes with the current ones (except for a stricter permission mode).
+- A change of the permission mode is sent to the running `claude` (`set_permission_mode`) through the runner (`permission_mode` in `welcome.features`) and applies at once. When it cannot (an older runner, `error`, no answer in 10 seconds), a change to no prompts waits as above and any other starts `claude` again as soon as it is free.
+- Before a process is ended for a new start, it is checked that a start is possible. A start that then fails puts a `schedules_stopped` notice.
+- A subagent's `CronCreate` / `CronDelete` / `ScheduleWakeup` (its lines carry no `tool_use_result`), and a line with several results, make the list unknown until the main conversation's `CronList`.
+- The first start after the turn of ownership changed (to the CLI and back) takes a list that was not empty as unknown.
+- A `schedules.json` that cannot be written does not stop the conversation: it is tried again, noted once as `schedules_unsaved`, and the old file is removed.
 - From 10 minutes without a hub, questions and permission requests of a scheduled turn are refused, and the next hub puts a `request_refused` notice on the latest turn.
 
 ## Delivery

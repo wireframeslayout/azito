@@ -52,12 +52,12 @@ function noteMaybeLeft(turns: SqliteTurnRepository, sessionId: number, data: Rec
   return latest !== null;
 }
 
-function noteSchedules(turns: SqliteTurnRepository, sessionId: number, data: Record<string, unknown>): boolean {
+const SCHEDULE_RECORDS = ['schedules_lost', 'schedules_unreadable', 'schedules_unsaved'] as const;
+
+function noteSchedules(turns: SqliteTurnRepository, sessionId: number, kind: (typeof SCHEDULE_RECORDS)[number], data: Record<string, unknown>): boolean {
   const latest = turns.latest(sessionId);
   if (!latest) return false;
-  turns.addNotice(latest.id, data.type === 'schedules_lost'
-    ? { kind: 'schedules_lost', descriptions: (data.descriptions as unknown[]).map(String) }
-    : { kind: 'schedules_unreadable' });
+  turns.addNotice(latest.id, kind === 'schedules_lost' ? { kind, descriptions: (data.descriptions as unknown[]).map(String) } : { kind });
   return true;
 }
 
@@ -116,7 +116,8 @@ function applyData(stores: RecordStores, sessionId: number, record: OutputRecord
   const { sessions, turns, requests } = stores;
   const { data } = record;
   if (record.source === 'runner' && data.type === 'processes_maybe_left') return noteMaybeLeft(turns, sessionId, data);
-  if (record.source === 'runner' && (data.type === 'schedules_lost' || data.type === 'schedules_unreadable')) return noteSchedules(turns, sessionId, data);
+  const schedules = record.source === 'runner' ? SCHEDULE_RECORDS.find((kind) => kind === data.type) : undefined;
+  if (schedules) return noteSchedules(turns, sessionId, schedules, data);
   if (record.source === 'runner') return applyRunnerData(stores, sessionId, data);
   // Claude gave the request up (the turn was stopped).
   if (data.type === 'control_cancel_request') return requests.expire(sessionId, String(data.request_id), 'cancelled');

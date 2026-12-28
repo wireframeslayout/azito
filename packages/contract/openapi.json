@@ -26408,10 +26408,7 @@
                               ]
                             },
                             "expiresAt": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
+                              "type": "number"
                             },
                             "survivesRestart": {
                               "type": "boolean"
@@ -27399,10 +27396,7 @@
                             ]
                           },
                           "expiresAt": {
-                            "type": [
-                              "number",
-                              "null"
-                            ]
+                            "type": "number"
                           },
                           "survivesRestart": {
                             "type": "boolean"
@@ -28348,10 +28342,7 @@
                                 ]
                               },
                               "expiresAt": {
-                                "type": [
-                                  "number",
-                                  "null"
-                                ]
+                                "type": "number"
                               },
                               "survivesRestart": {
                                 "type": "boolean"
@@ -28608,6 +28599,30 @@
                                     "kind": {
                                       "type": "string",
                                       "const": "schedules_unreadable"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "schedules_unsaved"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "schedules_stopped"
                                     }
                                   },
                                   "required": [
@@ -29758,10 +29773,7 @@
                             ]
                           },
                           "expiresAt": {
-                            "type": [
-                              "number",
-                              "null"
-                            ]
+                            "type": "number"
                           },
                           "survivesRestart": {
                             "type": "boolean"
@@ -33260,6 +33272,33 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
                             }
                           },
                           "required": [
@@ -33393,6 +33432,33 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
                     }
                   },
                   "required": [
@@ -33508,6 +33574,33 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
                         }
                       },
                       "required": [
@@ -59682,10 +59775,7 @@
                             ]
                           },
                           "expiresAt": {
-                            "type": [
-                              "number",
-                              "null"
-                            ]
+                            "type": "number"
                           },
                           "survivesRestart": {
                             "type": "boolean"
@@ -63493,6 +63583,30 @@
                                 "properties": {
                                   "kind": {
                                     "type": "string",
+                                    "const": "schedules_unsaved"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "schedules_stopped"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
                                     "const": "request_refused"
                                   },
                                   "reason": {
@@ -64436,6 +64550,30 @@
                                       "kind": {
                                         "type": "string",
                                         "const": "schedules_unreadable"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "schedules_unsaved"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "schedules_stopped"
                                       }
                                     },
                                     "required": [

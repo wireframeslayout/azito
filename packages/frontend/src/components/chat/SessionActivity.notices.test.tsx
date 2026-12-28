@@ -30,6 +30,8 @@ it.each([
   [{ kind: 'schedules_lost', descriptions: ['look'] }, 'notices.schedulesLost'],
   [{ kind: 'schedules_unreadable' }, 'notices.schedulesUnreadable'],
   [{ kind: 'request_refused', reason: 'no_hub' }, 'notices.requestRefused'],
+  [{ kind: 'schedules_unsaved' }, 'notices.schedulesUnsaved'],
+  [{ kind: 'schedules_stopped' }, 'notices.schedulesStopped'],
 ])('says what became of schedules and requests (%o)', (notice, key) => {
   show(detail(notice));
   expect(screen.getByText(key)).toBeInTheDocument();
@@ -38,7 +40,15 @@ it.each([
 it.each([[false, 1], [true, 0]])('says that changed settings wait only for a wakeup (survives a restart: %s)', (survivesRestart, count) => {
   const settings = { model: null, effort: null, permissionMode: 'default' };
   const value = detail({ kind: 'schedules_unreadable' }) as unknown as { session: Record<string, unknown> };
-  Object.assign(value.session, settings, { applied: { ...settings, permissionMode: 'bypassPermissions' }, schedules: [{ id: 'wakeup', survivesRestart }] });
+  Object.assign(value.session, settings, { model: 'sonnet', applied: settings, schedules: [{ id: 'wakeup', survivesRestart }] });
   show(value as never);
   expect(screen.queryAllByText('notices.settingsAfterSchedule')).toHaveLength(count);
+});
+
+it('says that the earlier permission is still what runs', () => {
+  const settings = { model: null, effort: null, permissionMode: 'default' };
+  const value = detail({ kind: 'schedules_unreadable' }) as unknown as { session: Record<string, unknown> };
+  Object.assign(value.session, settings, { applied: { ...settings, permissionMode: 'bypassPermissions' }, schedules: [] });
+  show(value as never);
+  expect(screen.getByText('notices.permissionPending')).toBeInTheDocument();
 });

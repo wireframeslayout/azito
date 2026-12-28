@@ -68,6 +68,10 @@ export type TurnNotice =
   | { kind: 'schedules_lost'; descriptions: string[] }
   /** The list of schedules could not be read; there may be some. */
   | { kind: 'schedules_unreadable' }
+  /** The list could not be written down: a later process may not know what is scheduled. */
+  | { kind: 'schedules_unsaved' }
+  /** The process was ended for a new start that failed: nothing scheduled runs until one succeeds. */
+  | { kind: 'schedules_stopped' }
   /** A question or permission request was refused because no hub was connected. */
   | { kind: 'request_refused'; reason: 'no_hub' }
   /** Processes that may have been left running and were not ended, because nothing says they are claude's. */

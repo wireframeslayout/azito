@@ -6,6 +6,9 @@ import type { RunnerSchedule } from './protocol';
 export const WAKEUP_ID = 'wakeup';
 /** A one-shot that no turn was seen to begin for stops counting this long after its time. */
 export const ONE_SHOT_GRACE_MS = 10 * 60_000;
+/** How long one counts when nothing says when it ends: a recurring one, and a one-shot without a time. */
+export const UNDATED_RECURRING_MS = 30 * 24 * 60 * 60_000;
+export const UNDATED_ONE_SHOT_MS = 24 * 60 * 60_000;
 /** `claude` may run a one-shot job (not a wakeup) a little before its time: a turn of its own that begins from here on is taken for it. */
 const EARLY_FIRE_MS = 2 * 60_000;
 const DESCRIPTION_LIMIT = 200;
@@ -16,7 +19,7 @@ export const scheduleSchema = z.object({
   humanSchedule: z.string(),
   recurring: z.boolean(),
   nextFireAt: z.number().nullable(),
-  expiresAt: z.number().nullable(),
+  expiresAt: z.number(),
   survivesRestart: z.boolean(),
 });
 
@@ -47,7 +50,11 @@ export interface ScheduleState {
 }
 
 const described = (value: unknown): string => (typeof value === 'string' ? value.slice(0, DESCRIPTION_LIMIT) : '');
-const oneShotEnd = (nextFireAt: number | null): number | null => (nextFireAt === null ? null : nextFireAt + ONE_SHOT_GRACE_MS);
+/** `known`: what was said of it before, kept over a later line that says less. */
+function endOf(recurring: boolean, nextFireAt: number | null, known: number | undefined, now: number): number {
+  if (recurring) return known ?? now + UNDATED_RECURRING_MS;
+  return nextFireAt === null ? known ?? now + UNDATED_ONE_SHOT_MS : nextFireAt + ONE_SHOT_GRACE_MS;
+}
 
 function blocksOf(data: Record<string, unknown>): Record<string, unknown>[] {
   const content = (data.message as { content?: unknown } | null | undefined)?.content;
@@ -83,7 +90,7 @@ export class ScheduleTracker {
 
   /** Drops what no longer counts; a recurring one's next time that has passed is not known any more. */
   expire(now: number): void {
-    this.keep((schedule) => schedule.expiresAt === null || now < schedule.expiresAt);
+    this.keep((schedule) => now < schedule.expiresAt);
     this.current = {
       ...this.current,
       schedules: this.current.schedules.map((schedule) => (
@@ -113,18 +120,31 @@ export class ScheduleTracker {
     }
   }
 
+  /**
+   * A line has one `tool_use_result`: with several results it is not said whose it is. A subagent's line has none, while
+   * what it schedules is the conversation's: then the list is not known to be whole until `claude` lists it.
+   */
   private takeResult(data: Record<string, unknown>, now: number): void {
-    const block = blocksOf(data).find((each) => each.type === 'tool_result');
-    if (!block || typeof block.tool_use_id !== 'string') return;
-    const call = this.calls.get(block.tool_use_id);
-    if (!call) return;
-    this.calls.delete(block.tool_use_id);
-    if (block.is_error === true) return;
+    const results = blocksOf(data).filter((block) => block.type === 'tool_result');
+    const done = results.flatMap((block) => {
+      const call = typeof block.tool_use_id === 'string' ? this.calls.get(block.tool_use_id) : undefined;
+      if (!call) return [];
+      this.calls.delete(block.tool_use_id as string);
+      return block.is_error === true ? [] : [call];
+    });
+    if (done.length === 0) return;
+    const fromSubagent = typeof data.parent_tool_use_id === 'string';
+    if (fromSubagent || results.length > 1) {
+      // A subagent's listing changes nothing.
+      if (!fromSubagent || done.some((call) => call.name !== 'CronList')) this.current = { ...this.current, unknown: true };
+      return;
+    }
+    const [call] = done;
     const result = data.tool_use_result;
     if (call.name === 'CronCreate') this.created(call, result, now);
-    else if (call.name === 'CronList') this.listed(result);
+    else if (call.name === 'CronList') this.listed(result, now);
     else if (call.name === 'CronDelete') this.deleted(result);
-    else this.woken(call, result);
+    else this.woken(call, result, now);
   }
 
   private created(call: ToolCall, result: unknown, now: number): void {
@@ -132,14 +152,13 @@ export class ScheduleTracker {
     if (!parsed.success) return;
     const { id, humanSchedule, recurring, maxAgeMs } = parsed.data;
     const nextFireAt = parsed.data.nextFireAt ?? null;
-    const recurringEnd = maxAgeMs === undefined ? null : now + maxAgeMs;
     this.put({
       id, humanSchedule, recurring, nextFireAt, description: described(call.input.prompt),
-      expiresAt: recurring ? recurringEnd : oneShotEnd(nextFireAt), survivesRestart: true,
+      expiresAt: endOf(recurring, nextFireAt, maxAgeMs === undefined ? undefined : now + maxAgeMs, now), survivesRestart: true,
     });
   }
 
-  private listed(result: unknown): void {
+  private listed(result: unknown, now: number): void {
     const parsed = listedSchema.safeParse(result);
     if (!parsed.success) return;
     const known = new Map(this.current.schedules.map((schedule) => [schedule.id, schedule]));
@@ -151,7 +170,7 @@ export class ScheduleTracker {
       return {
         id: job.id, humanSchedule: job.humanSchedule, recurring, nextFireAt, description: described(job.prompt),
         // The listing does not say how long a recurring one lasts: what its creation said stays.
-        expiresAt: recurring ? before?.expiresAt ?? null : oneShotEnd(nextFireAt),
+        expiresAt: endOf(recurring, nextFireAt, before?.expiresAt, now),
         survivesRestart: before?.survivesRestart ?? true,
       };
     });
@@ -165,14 +184,14 @@ export class ScheduleTracker {
     if (parsed.success) this.keep((schedule) => schedule.id !== parsed.data.id);
   }
 
-  private woken(call: ToolCall, result: unknown): void {
+  private woken(call: ToolCall, result: unknown, now: number): void {
     const parsed = wakeupSchema.safeParse(result);
     if (!parsed.success) return;
     const { scheduledFor, stopped } = parsed.data;
     if (stopped === true || scheduledFor <= 0) return this.keep((schedule) => schedule.id !== WAKEUP_ID);
     this.put({
       id: WAKEUP_ID, description: described(call.input.reason), humanSchedule: '', recurring: false,
-      nextFireAt: scheduledFor, expiresAt: oneShotEnd(scheduledFor), survivesRestart: false,
+      nextFireAt: scheduledFor, expiresAt: endOf(false, scheduledFor, undefined, now), survivesRestart: false,
     });
   }
 

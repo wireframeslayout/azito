@@ -12,7 +12,7 @@ import { Conversation, type CommandSteps } from './Conversation';
 import { holdConversationLock } from './conversationLock';
 import { HubConnections } from './HubConnection';
 import { OutputLog } from './OutputLog';
-import { openSchedules, saveSchedules } from './scheduleFile';
+import { ScheduleFile } from './scheduleFile';
 
 export interface RunnerSteps extends CommandSteps {
   beforeReceipt?(): void;
@@ -85,14 +85,19 @@ export async function runSession(specFile: string, steps: RunnerSteps = {}): Pro
   const isCurrent = (): boolean => fs.readFileSync(path.join(dir, RUNNER_FILES.instance), 'utf8').trim() === String(spec.instance);
   if (!isCurrent()) return startedNothing(); // a later start replaced this one before it began
   const output = new OutputLog(path.join(dir, RUNNER_FILES.output), spec.maxOutputBytes, spec.outputFrom);
-  const scheduleFile = path.join(dir, '..', RUNNER_FILES.schedules);
-  const { tracker, lost, unreadable } = openSchedules(scheduleFile, conversationOf(spec.args), Date.now());
-  const conversation = new Conversation(
-    new CommandLedger(path.join(dir, RUNNER_FILES.ledger)), output, tracker, (state) => saveSchedules(scheduleFile, state), steps,
+  const schedulePath = path.join(dir, '..', RUNNER_FILES.schedules);
+  const scheduleFile = new ScheduleFile(schedulePath, spec.sessionGeneration, (reason) => {
+    process.stderr.write(`The list of schedules could not be written (${schedulePath}): ${reason}\n`);
+    conversation.note({ type: 'schedules_unsaved' });
+  });
+  const { tracker, lost, unreadable } = scheduleFile.open(conversationOf(spec.args), Date.now());
+  const conversation: Conversation = new Conversation(
+    new CommandLedger(path.join(dir, RUNNER_FILES.ledger)), output, tracker, (state) => scheduleFile.save(state), steps,
   );
+  scheduleFile.save(tracker.state);
   if (lost.length > 0) conversation.note({ type: 'schedules_lost', descriptions: lost });
   if (unreadable !== null) {
-    process.stderr.write(`The list of schedules could not be read (${scheduleFile}): ${unreadable}\n`);
+    process.stderr.write(`The list of schedules could not be read (${schedulePath}): ${unreadable}\n`);
     conversation.note({ type: 'schedules_unreadable' });
   }
   let finished = (): void => {};
@@ -133,7 +138,10 @@ export async function runSession(specFile: string, steps: RunnerSteps = {}): Pro
     }));
     descendants.start();
   }
-  const timer = setInterval(() => tick(spec, conversation, hubs, stop), Math.max(MIN_TICK_MS, Math.min(MAX_TICK_MS, spec.idleMs / 4)));
+  const timer = setInterval(() => {
+    scheduleFile.retry();
+    tick(spec, conversation, hubs, stop);
+  }, Math.max(MIN_TICK_MS, Math.min(MAX_TICK_MS, spec.idleMs / 4)));
   process.on('SIGTERM', stop);
   await done;
   clearInterval(timer);

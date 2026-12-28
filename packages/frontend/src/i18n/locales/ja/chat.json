@@ -102,7 +102,10 @@
     "schedulesLost": "プロセスが終了したため、次の予約は失われました: {{tasks}}",
     "schedulesUnreadable": "予約の一覧を読めませんでした。予約が残っているかもしれないため、このチャットはしばらく終了しません。",
     "requestRefused": "ハブにつながっていなかったため、質問または許可の求めが断られました。",
-    "settingsAfterSchedule": "設定は、予約が動いたあとに効きます。"
+    "settingsAfterSchedule": "設定は、予約が動いたあとに効きます。",
+    "permissionPending": "まだ前の許可（{{mode}}）で動いています。",
+    "schedulesUnsaved": "予約の一覧を保存できませんでした。このあと起動し直すと、予約が数えられないことがあります。",
+    "schedulesStopped": "予約が止まっています。起動し直せなかったため、次に起動できるまで予約は動きません。"
   },
   "problem": {
     "conversation_conflict": "会話が別の会話と重なったため停止しました。新しいチャットを始めてください。"

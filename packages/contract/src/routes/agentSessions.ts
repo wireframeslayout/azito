@@ -55,7 +55,7 @@ const sessionSchema = z.object({
     recurring: z.boolean(),
     /** Epoch ms; null when not known. */
     nextFireAt: z.number().nullable(),
-    expiresAt: z.number().nullable(),
+    expiresAt: z.number(),
     survivesRestart: z.boolean(),
   })),
   /** What the running agent process was started with; null when none is known to run. */
@@ -84,6 +84,9 @@ const turnSchema = z.object({
     /** Schedules that ended with the process that held them. */
     z.object({ kind: z.literal('schedules_lost'), descriptions: z.array(z.string()) }),
     z.object({ kind: z.literal('schedules_unreadable') }),
+    z.object({ kind: z.literal('schedules_unsaved') }),
+    /** The process was ended for a new start that failed. */
+    z.object({ kind: z.literal('schedules_stopped') }),
     /** A question or permission request was refused while no hub was connected. */
     z.object({ kind: z.literal('request_refused'), reason: z.literal('no_hub') }),
     /** Processes that may have been left running; they are not ended, since nothing says they are the agent's. */
