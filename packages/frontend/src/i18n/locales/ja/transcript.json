@@ -215,5 +215,26 @@
     "sheetTitle": "この返事",
     "showInherited": "引き継いだ会話を表示",
     "hideInherited": "引き継いだ会話をたたむ"
+  },
+  "media": {
+    "loading": "読み込み中…",
+    "retry": "もう一度",
+    "open": "{{name}} を拡大",
+    "openMore": "{{name}} を拡大（ほか {{count}} 枚）",
+    "save": "保存",
+    "close": "閉じる",
+    "previous": "前へ",
+    "next": "次へ",
+    "saveOnly": "保存のみ",
+    "openFile": "{{name}} をプレビュー（{{note}}）",
+    "saveFile": "{{name}} を保存（{{note}}）",
+    "agentOutdated": "画像とファイルを表示するには、エージェントの更新が必要です",
+    "failure": {
+      "media_gone": "表示できません（保存期間を過ぎたか、ファイルがありません）",
+      "agent_outdated": "エージェントの更新が必要です",
+      "agent_unreachable": "サーバーに接続できません",
+      "too_large": "大きすぎて表示できません",
+      "failed": "読み込めませんでした"
+    }
   }
 }

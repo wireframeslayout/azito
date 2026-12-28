@@ -9,6 +9,7 @@ import { SystemOtherChip } from './SystemOtherChip';
 import { BlockList } from './BlockList';
 import { buildBlockSegments, type BlockSegment } from '../groupToolBlocks';
 import { ToolRunGroup } from '../ToolRunGroup';
+import MediaBlocks from '../MediaBlocks';
 import type { StyleGroupProps } from './types';
 
 /** グループ内の各エントリを縦に連結して描画する（B1: ロールグルーピング）。gap は小さめ。 */
@@ -18,6 +19,7 @@ function GroupEntries({ entries, prevTimestamp, isUser }: {
   isUser: boolean;
 }) {
   const renderSegment = (segment: BlockSegment) => {
+    if (segment.isMedia) return <MediaBlocks blocks={segment.blocks.flatMap(({ block }) => (block.kind === 'media' ? [block] : []))} />;
     const content = segment.blocks.map((item) => <BlockList key={item.key} blocks={[item.block]} markdownText={item.markdownText} thinkingSeconds={item.thinkingSeconds} />);
     if (segment.isToolRun) return <ToolRunGroup blocks={segment.blocks}>{content}</ToolRunGroup>;
     if (segment.entryType !== 'tool') return <div className={isUser ? 'thread-bubble' : 'thread-answer'}>{content}</div>;

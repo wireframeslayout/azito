@@ -215,5 +215,26 @@
     "sheetTitle": "This reply",
     "showInherited": "Show what was taken over",
     "hideInherited": "Hide what was taken over"
+  },
+  "media": {
+    "loading": "Loading…",
+    "retry": "Try again",
+    "open": "Enlarge {{name}}",
+    "openMore": "Enlarge {{name}} ({{count}} more)",
+    "save": "Save",
+    "close": "Close",
+    "previous": "Previous",
+    "next": "Next",
+    "saveOnly": "save only",
+    "openFile": "Preview {{name}} ({{note}})",
+    "saveFile": "Save {{name}} ({{note}})",
+    "agentOutdated": "Update the agent to see pictures and files",
+    "failure": {
+      "media_gone": "Cannot be shown (past the retention period, or the file is gone)",
+      "agent_outdated": "The agent needs an update",
+      "agent_unreachable": "The server cannot be reached",
+      "too_large": "Too large to show",
+      "failed": "Could not be loaded"
+    }
   }
 }
