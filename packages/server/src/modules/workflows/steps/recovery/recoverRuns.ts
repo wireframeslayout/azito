@@ -4,7 +4,7 @@ const AT_ONCE = 3;
 
 export interface RunRecovery {
   recover(run: RunRef): Promise<void>;
-  abandon(run: RunRef, reason: string): Promise<void>;
+  abandon(run: RunRef, reason: string): void;
 }
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -14,9 +14,11 @@ async function recoverOne(runner: RunRecovery, run: RunRef, warn: (message: stri
     await runner.recover(run);
   } catch (err) {
     warn(`[steps] run ${run.runId} (task ${run.taskId}) could not be taken up: ${messageOf(err)}`);
-    await runner.abandon(run, messageOf(err)).catch((again: unknown) => {
+    try {
+      runner.abandon(run, messageOf(err));
+    } catch (again) {
       warn(`[steps] run ${run.runId}: its rows could not be left to a person: ${messageOf(again)}`);
-    });
+    }
   }
 }
 

@@ -508,6 +508,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     expect(fork.forStep).toBe(false);
     expect(harness.sessions.service.list({ archived: false }).map((session) => session.id)).toEqual([fork.id]);
     await harness.sessions.service.send(fork.id, { id: randomUUID(), text: 'go on', kind: 'typed' });
+    // The message is taken before claude has written that it started.
+    await until(() => startedClaudes().length === 2, 'claude of the fork to start');
     expect(startedClaudes().at(-1)!.start).not.toContain('--disallowed-tools');
   });
 
@@ -639,6 +641,24 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       await recover();
       expect(questions()).toBe(before);
       expect(rowOf('a')).toMatchObject({ state: 'running', commandId: a.commandId });
+    });
+
+    it('keeps a permission request the run was told of, and takes it back once answered', async () => {
+      await start();
+      const run = makeRun([step('a')], { a: 'permit:ls' }, 'default');
+      await execution.runner.begin(run);
+      await until(() => runStatus(run) === 'waiting_input', 'the request to reach the run');
+      const a = rowOf('a')!;
+      const questions = () => (harness.db.prepare('SELECT pending_questions AS q FROM runs WHERE id = ?').get(run.runId) as { q: string }).q;
+      const before = questions();
+      await restartHub();
+      await recover();
+      expect(questions()).toBe(before);
+      const [request] = harness.sessions.service.detail(a.sessionId!).requests;
+      expect(request.state).toBe('open');
+      await harness.sessions.service.answer(a.sessionId!, request.id, { action: 'allow', scope: 'once' });
+      await until(() => runStatus(run) !== 'waiting_input', 'the question to be taken back');
+      expect(deliveries(fixture, a.commandId!)).toBe(1);
     });
 
     it('sends the kept message once when a place is free, to a row that was waiting for one', async () => {

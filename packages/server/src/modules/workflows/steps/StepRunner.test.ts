@@ -655,9 +655,8 @@ describe('StepRunner after a restart of the hub', () => {
     };
     const warnings: string[] = [];
     await recoverAll((message) => warnings.push(message));
-    await settled();
     expect(warnings[0]).toContain('could not be taken up: unreadable');
-    expect(rows()[0]).toMatchObject({ state: 'confirm', reason: 'recovery_failed: unreadable' });
+    await vi.waitFor(() => expect(rows()[0]).toMatchObject({ state: 'confirm', reason: 'recovery_failed: unreadable' }));
     expect(runtime.starts.map((start) => start.runId)).toEqual([other.runId]);
   });
 
@@ -687,6 +686,20 @@ describe('StepRunner after a restart of the hub', () => {
     await recoverAll();
     await settled();
     expect(runtime.cancels).toEqual(rowIds());
+  });
+
+  it('marks an answer as handed over whose message the conversation has', async () => {
+    const run = makeRun([step('a')]);
+    await runner.begin(run);
+    const [id] = rowIds();
+    db.prepare("UPDATE run_steps SET answered_question_id = 'q1', delivering_answer = ? WHERE id = ?").run(JSON.stringify({ answer: 'blue' }), id);
+    restart();
+    runtime.facts.set(id, { sessionId: 1, commandId: 'c', recorded: true, answer: 'blue' });
+    await recoverAll();
+    await vi.waitFor(() => expect(delivering(id)).toBeNull());
+    expect(runtime.resumes).toEqual([[id, { told: null, requestId: null, answer: null }]]);
+    expect(runtime.answers).toEqual([]);
+    expect(runRow(run).status).toBe('running');
   });
 
   it('does not look at a legacy run', () => {

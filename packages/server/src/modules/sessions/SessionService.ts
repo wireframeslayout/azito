@@ -24,6 +24,7 @@ const TURNS_SHOWN = 100;
 const TITLE_ASKS_UP_TO = 3;
 const HALT_LOOK_MS = 100;
 const CATCH_UP_WAIT_MS = 10_000;
+const CATCH_UP_LOOK_MS = 100;
 const HALT_ASK_AGAIN_MS = 1000;
 /** `claude` begins a turn of its own some 50 ms after background work ends: stopped is what stays quiet for longer. */
 const HALT_SETTLE_MS = 500;
@@ -185,7 +186,7 @@ export class SessionService {
   async catchUp(id: number): Promise<void> {
     await this.deps.delivery.reconcile(id);
     const deadline = Date.now() + CATCH_UP_WAIT_MS;
-    while (this.deps.runners.isReplaying(id) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, HALT_LOOK_MS));
+    while (this.deps.runners.isReplaying(id) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, CATCH_UP_LOOK_MS));
   }
 
   /** Whether a message can still go to this conversation, now or after its current work. */

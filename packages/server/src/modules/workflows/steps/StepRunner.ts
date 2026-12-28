@@ -85,10 +85,13 @@ export class StepRunner {
     for (const rowId of plan.stops) this.launch(this.cancel(rowId), rowId);
   }
 
-  /** A run that could not be taken up: its running rows are left to a person. */
-  async abandon(run: RunRef, reason: string): Promise<void> {
+  /**
+   * A run that could not be taken up: its running rows are left to a person. Not waited for, as in `recover`: what follows
+   * from a row given up may wait for a place.
+   */
+  abandon(run: RunRef, reason: string): void {
     for (const row of this.rows.list(run.runId)) {
-      if (row.state === 'running') await this.giveUp(run, row.id, `recovery_failed: ${reason}`);
+      if (row.state === 'running') this.launch(this.giveUp(run, row.id, `recovery_failed: ${reason}`), row.id);
     }
   }
 
