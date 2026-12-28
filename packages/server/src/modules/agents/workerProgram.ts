@@ -4,6 +4,7 @@ import { resolveShellDirectory } from '../../shared/os/changeDirectoryLine';
 import type { PaneProgram } from '../tmux/IMuxClient';
 import { DEFAULT_TERMINAL_COLS, DEFAULT_TERMINAL_ROWS } from '../tmux/terminalSize';
 import { isAgentSessionId } from './agentSessionId';
+import { withNoDaemonOnWindows, type RunOnHost } from './codex/probeNoDaemon';
 import type { ISessionStrategyFactory } from './SessionStrategy';
 import { commandLineLaunch, launchArgv, withFlags, type WorkerLaunch } from './WorkerLaunch';
 
@@ -11,10 +12,11 @@ import { commandLineLaunch, launchArgv, withFlags, type WorkerLaunch } from './W
  * The first pane of a window that a Windows host starts a worker in (#371): the program and its arguments as the argv of misao's
  * `pane.open`, in `cwd` (a `~` form is expanded against the host's home, which the mux does not do) and at the terminal size the UI
  * starts with (a Node TUI does not follow a later ConPTY resize). Nothing is typed into a shell, and no shell pane is made first and
- * replaced: the window is created with the worker as its pane.
+ * replaced: the window is created with the worker as its pane. A codex launch asks the host (`run`) whether it takes `--no-daemon`.
  */
-export async function programFor(launch: WorkerLaunch, cwd: string | null, files: () => IFileOps): Promise<PaneProgram> {
-  const argv = launchArgv(launch);
+export async function programFor(launch: WorkerLaunch, cwd: string | null, files: () => IFileOps, run: RunOnHost): Promise<PaneProgram> {
+  const words = launchArgv(launch);
+  const argv = launch.noDaemonIfSupported ? await withNoDaemonOnWindows(words, run) : words;
   const resolved = cwd === null ? null : await resolveShellDirectory(files, cwd);
   return { argv, ...(launch.env ? { env: { ...launch.env } } : {}), ...(resolved !== null ? { cwd: resolved } : {}), cols: DEFAULT_TERMINAL_COLS, rows: DEFAULT_TERMINAL_ROWS };
 }
@@ -34,6 +36,7 @@ export interface NewWindowProgramRequest {
 export async function planNewWindowProgram(
   strategies: ISessionStrategyFactory,
   files: () => IFileOps,
+  run: RunOnHost,
   request: NewWindowProgramRequest,
 ): Promise<{ program: PaneProgram; agentSessionId: string | null }> {
   const strategy = strategies.create(request.workerType);
@@ -59,5 +62,5 @@ export async function planNewWindowProgram(
       }
     }
   }
-  return { program: await programFor(launch, request.workingDirectory, files), agentSessionId };
+  return { program: await programFor(launch, request.workingDirectory, files, run), agentSessionId };
 }

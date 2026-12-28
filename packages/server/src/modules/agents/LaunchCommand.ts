@@ -1,6 +1,6 @@
 import { defaultRegistry } from './registry';
 import type { ShellDialect } from '../../shared/os/shellDialect';
-import { commandLineLaunch, renderLaunchLine, type WorkerLaunch } from './WorkerLaunch';
+import { commandLineLaunch, renderRecordedLine, type WorkerLaunch } from './WorkerLaunch';
 
 export { shellQuote } from '../../shared/shellQuote';
 
@@ -40,7 +40,7 @@ export function buildWorkerLaunchCommand(
   dialect: ShellDialect,
 ): string | null {
   const launch = buildWorkerLaunch(workerType, workerModel, extraArgs);
-  return launch ? renderLaunchLine({ ...launch, env: undefined }, dialect) : null;
+  return launch ? renderRecordedLine(launch, dialect) : null;
 }
 
 

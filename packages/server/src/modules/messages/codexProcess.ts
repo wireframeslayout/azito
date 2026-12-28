@@ -1,18 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { startedBeforeParent, type ProcessEntry } from '../../shared/os/processList';
-
-/** Subcommands that are not a conversation in a terminal. A window's Codex is started without one, or with `resume` / `fork`. */
-const NOT_A_CONVERSATION: ReadonlySet<string> = new Set([
-  'agents', 'exec', 'e', 'review', 'login', 'logout', 'mcp', 'mcp-server', 'plugin', 'app-server', 'remote-control', 'completion',
-  'update', 'doctor', 'sandbox', 'debug', 'apply', 'a', 'queue', 'archive', 'unarchive', 'delete', 'migrate-rollouts',
-  'migrate-nfs-db', 'cloud', 'exec-server', 'features', 'help',
-]);
-
-/** Options written before a subcommand that take the next argument as their value. */
-const TAKES_VALUE: ReadonlySet<string> = new Set([
-  '-c', '--config', '--enable', '--disable', '--remote', '--remote-auth-token-env', '-i', '--image', '-m', '--model',
-  '--local-provider', '-p', '--profile', '-s', '--sandbox', '-a', '--ask-for-approval', '-C', '--cd', '--add-dir',
-]);
+import { NOT_A_CONVERSATION, readCodexArguments } from '../agents/codex/codexArguments';
 
 /** `window`: Codex with a conversation in its terminal. `other`: another Codex command (`exec`, `app-server`, …). */
 export type CodexRole = 'window' | 'other';
@@ -41,13 +29,8 @@ export function codexRole(argv: readonly string[]): CodexRole | null {
   if (baseName(argv[0]) === 'codex') next = 1;
   else if (isNode(argv) && ['codex', 'codex.js'].includes(baseName(argv[1]))) next = 2;
   else return null;
-  for (; next < argv.length; next++) {
-    const argument = argv[next];
-    if (argument === '--') return 'window';
-    if (!argument.startsWith('-')) return NOT_A_CONVERSATION.has(argument) ? 'other' : 'window';
-    if (TAKES_VALUE.has(argument)) next++;
-  }
-  return 'window';
+  const { command } = readCodexArguments(argv.slice(next));
+  return command !== null && NOT_A_CONVERSATION.has(command.word) ? 'other' : 'window';
 }
 
 /** The arguments of a process as it was given them (`/proc/<pid>/cmdline`): `ps` joins them, and a prompt reads like options there. */
