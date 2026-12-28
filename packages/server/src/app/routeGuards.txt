@@ -1,6 +1,7 @@
 # What each guarded route asks for (see contractRatchet.test.ts). Change a line only when the change of guard is meant.
 GET /api/auth/me classes=client operation=auth.me
 GET /api/clients preHandler=1
+GET /api/input-candidates preHandler=1
 GET /api/mcp classes=session operation=mcp
 GET /api/messages preHandler=1
 GET /api/messages/peers preHandler=1

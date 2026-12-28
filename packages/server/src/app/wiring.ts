@@ -153,6 +153,10 @@ import { SqliteBrowserSnapshotRepository } from '../modules/browser/SqliteBrowse
 import { SqliteBrowserGroupRepository } from '../modules/browser/SqliteBrowserGroupRepository';
 
 import { AgentRegistry, createDefaultRegistry } from '../modules/agents/registry';
+import { InputCandidateService } from '../modules/agents/InputCandidateService';
+import { InputCandidateTargetResolver } from '../modules/input-candidates/InputCandidateTargetResolver';
+import { overlaysFromChatCommands } from '../modules/input-candidates/overlay';
+import { StartLocationPolicy } from '../modules/sessions/StartLocationPolicy';
 
 import { ExecuteTaskUseCase } from '../modules/tasks/execution/ExecuteTaskUseCase';
 import type { IPrimaryWindowWaker } from '../modules/tasks/execution/IPrimaryWindowWaker';
@@ -300,6 +304,10 @@ export interface ApplicationServices {
   wsTickets: WsTicketStore;
   /** Issue #28 Phase A後半: the sole task-pane env builder — see TaskPaneEnvironmentService's own doc comment. */
   taskPaneEnvironmentService: TaskPaneEnvironmentService;
+  /** Input suggestions of a conversation or window: harness catalog with an overlay of the command definitions. */
+  inputCandidateService: InputCandidateService;
+  /** Turns a conversation or a window into the server, folder and harness the input candidates are asked from. */
+  inputCandidateResolver: InputCandidateTargetResolver;
 }
 
 export interface MessagesModule {
@@ -669,10 +677,28 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   const windowActivityStatusService = new WindowActivityStatusService(repos.windowRepo, repos.serverRepo, windowSessionResolver);
   const usageService = new UsageService(infra.agentRegistry);
   const agentSignalService = new AgentSignalService(repos.agentTurnRepo, infra.turnSignalHub, repos.logRepo, repos.auditLogService);
+  const inputCandidateService = new InputCandidateService({
+    registry: infra.agentRegistry,
+    transportFactory: infra.transportFactory,
+    overlaysFor: (harness) => overlaysFromChatCommands(infra.chatCommandLoader.listForAgentType(harness)),
+  });
+  const inputCandidateResolver = new InputCandidateTargetResolver({
+    windowRepo: repos.windowRepo,
+    taskRepo: repos.taskRepo,
+    projectServerRepo: repos.projectServerRepo,
+    sessions: repos.headlessConversations,
+    locations: new StartLocationPolicy({
+      serverRepo: repos.serverRepo,
+      projectServerRepo: repos.projectServerRepo,
+      transportFactory: infra.transportFactory,
+      worktreeServiceFactory: infra.worktreeServiceFactory,
+    }),
+  });
   return {
     sessionStrategyFactory, sessionCaptureService, daemonSessionChecker, transcriptSourceProvider, windowSessionResolver, windowActivityStatusService,
     windowRespawnService, windowSleepService, taskRestoreService, usageService, agentSignalService, taskEvents,
     originationService, taskPaneEnvironmentService, clientService, clientConnections, pairingService, wsTickets,
+    inputCandidateService, inputCandidateResolver,
   };
 }
 
