@@ -2,6 +2,7 @@ import { runKeyed, type TaskKeyedRepo } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import { destroyPrimaryTaskWindow, destroyPrimaryTaskWindowsForSessionKill } from './TaskWindowDestruction';
 import { runExclusiveForTask } from './WindowRotation';
+import { RunEngineUnsupportedError } from '../../runs/runEngine';
 import type { TaskPaneEnvironmentService } from './TaskPaneEnvironmentService';
 
 /** Resolves/rejects a promise only once `release`/`fail` is called — lets tests control interleaving. */
@@ -175,6 +176,50 @@ describe('destroyPrimaryTaskWindow', () => {
     await b;
 
     expect(order).toEqual(['a-start', 'a-cleanup', 'b-start', 'b-cleanup']);
+  });
+
+  it('leaves a steps run untouched: a clear refusal is a mismatch, yet revoke and cleanup still run', async () => {
+    const clearTmuxWindowIfMatches = vi.fn(() => {
+      throw new RunEngineUnsupportedError(1, 'steps');
+    });
+    const repo = runKeyed({ clearTmuxWindowIfMatches } as unknown as TaskKeyedRepo);
+    const paneEnvService = makePaneEnvServiceSpy();
+    const onDestroyed = vi.fn();
+
+    const outcome = await destroyPrimaryTaskWindow(
+      1,
+      'task-1',
+      repo,
+      paneEnvService,
+      'window_killed_via_sessions_route',
+      async () => ({ stdout: '', stderr: '', code: 0 }),
+      onDestroyed,
+    );
+
+    expect(outcome.success).toBe(true);
+    expect(clearTmuxWindowIfMatches).toHaveBeenCalledWith(1, 'task-1');
+    expect(paneEnvService.revokeForDestroyedWindow).toHaveBeenCalledWith(1, 'window_killed_via_sessions_route');
+    expect(onDestroyed).toHaveBeenCalledTimes(1);
+  });
+
+  it('still runs onDestroyed when revoke throws, then reports the failure', async () => {
+    const { repo } = makeTaskRepo('task-1');
+    const paneEnvService = makePaneEnvServiceSpy();
+    (paneEnvService.revokeForDestroyedWindow as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      throw new Error('revoke failed');
+    });
+    const onDestroyed = vi.fn();
+
+    await expect(destroyPrimaryTaskWindow(
+      1,
+      'task-1',
+      repo,
+      paneEnvService,
+      'window_killed_via_sessions_route',
+      async () => ({ stdout: '', stderr: '', code: 0 }),
+      onDestroyed,
+    )).rejects.toThrow('revoke failed');
+    expect(onDestroyed).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -416,5 +461,60 @@ describe('destroyPrimaryTaskWindowsForSessionKill', () => {
     expect(onDestroyed1).toHaveBeenCalledTimes(1);
     expect(onDestroyed2).toHaveBeenCalledTimes(1);
     expect(handledTargets).toEqual(new Set(['session:task-1', 'session:task-2']));
+  });
+
+  it('treats a steps clear refusal as a mismatch for that task and still cleans up every window', async () => {
+    const clearTmuxWindowIfMatches = vi.fn((taskId: number) => {
+      if (taskId === 1) throw new RunEngineUnsupportedError(1, 'steps');
+      return true;
+    });
+    const repo = runKeyed({ clearTmuxWindowIfMatches } as unknown as TaskKeyedRepo);
+    const paneEnvService = makePaneEnvServiceSpy();
+    const onDestroyed1 = vi.fn();
+    const onDestroyed2 = vi.fn();
+
+    const { outcome, handledTargets } = await destroyPrimaryTaskWindowsForSessionKill(
+      () => [
+        { taskId: 1, windowName: 'task-1', target: 'session:task-1', onDestroyed: onDestroyed1 },
+        { taskId: 2, windowName: 'task-2', target: 'session:task-2', onDestroyed: onDestroyed2 },
+      ],
+      repo,
+      paneEnvService,
+      'window_killed_via_session_delete',
+      async () => ({ stdout: '', stderr: '', code: 0 }),
+    );
+
+    expect(outcome.success).toBe(true);
+    expect(paneEnvService.revokeForDestroyedWindow).toHaveBeenCalledWith(1, 'window_killed_via_session_delete');
+    expect(paneEnvService.revokeForDestroyedWindow).toHaveBeenCalledWith(2, 'window_killed_via_session_delete');
+    expect(onDestroyed1).toHaveBeenCalledTimes(1);
+    expect(onDestroyed2).toHaveBeenCalledTimes(1);
+    expect(handledTargets).toEqual(new Set(['session:task-1', 'session:task-2']));
+  });
+
+  it('keeps cleaning up the remaining tasks after a failure and reports all failures at the end', async () => {
+    const repo = runKeyed({ clearTmuxWindowIfMatches: vi.fn(() => true) } as unknown as TaskKeyedRepo);
+    const firstFailure = new Error('revoke failed');
+    const secondFailure = new Error('cleanup failed');
+    const paneEnvService = makePaneEnvServiceSpy();
+    (paneEnvService.revokeForDestroyedWindow as ReturnType<typeof vi.fn>).mockImplementation((taskId: number) => {
+      if (taskId === 1) throw firstFailure;
+    });
+    const onDestroyed1 = vi.fn(() => { throw secondFailure; });
+    const onDestroyed2 = vi.fn();
+
+    await expect(destroyPrimaryTaskWindowsForSessionKill(
+      () => [
+        { taskId: 1, windowName: 'task-1', target: 'session:task-1', onDestroyed: onDestroyed1 },
+        { taskId: 2, windowName: 'task-2', target: 'session:task-2', onDestroyed: onDestroyed2 },
+      ],
+      repo,
+      paneEnvService,
+      'window_killed_via_session_delete',
+      async () => ({ stdout: '', stderr: '', code: 0 }),
+    )).rejects.toMatchObject({ name: 'AggregateError', errors: [firstFailure, secondFailure] });
+    expect(onDestroyed1).toHaveBeenCalledTimes(1);
+    expect(onDestroyed2).toHaveBeenCalledTimes(1);
+    expect(paneEnvService.revokeForDestroyedWindow).toHaveBeenCalledWith(2, 'window_killed_via_session_delete');
   });
 });

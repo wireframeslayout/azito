@@ -173,7 +173,18 @@ export class RecoverStuckTasksUseCase {
 
     this.logger.info(`Startup recovery: found ${candidates.length} stuck task(s)`);
 
-    const tasks = candidates.map((task) => () => this.recoverTask(this.pinRun(task)));
+    const tasks = candidates.map((task) => {
+      const selectedRun = this.taskRepo.currentRun(task.id);
+      return async () => {
+        // A task that waited its turn may have been taken over by another run while queued: re-read before pinning
+        // and send nothing to a terminal unless it is still the same legacy run selected when the recovery began.
+        const fresh = this.taskRepo.findById(task.id);
+        if (!fresh || fresh.runEngine !== 'legacy') return;
+        const pinned = this.pinRun(fresh);
+        if (pinned.run.runId !== selectedRun.runId) return;
+        await this.recoverTask(pinned);
+      };
+    });
     await throttled(tasks, MAX_CONCURRENT);
   }
 

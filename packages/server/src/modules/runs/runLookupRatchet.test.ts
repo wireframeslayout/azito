@@ -29,9 +29,9 @@ const ALLOWED: Record<string, [count: number, why: string]> = {
   'modules/tasks/execution/ExecutionGate.ts': [1, "an execution's gate uses the run its caller picked and blocks a successor; any other is given its run"],
   'modules/tasks/TaskRestoreService.ts': [1, 'a restore goes on with the run the task was archived with'],
   'modules/windows/WindowRespawnService.ts': [2, 'a respawn or legacy recovery fixes the run of the worker once, when it begins'],
-  'modules/tasks/recovery/RecoverStuckTasksUseCase.ts': [1, 'recovery fixes the run when it begins and carries it to the resume'],
+  'modules/tasks/recovery/RecoverStuckTasksUseCase.ts': [2, 'recovery selects the run when queued, re-reads and pins it when its turn comes, and carries it to the resume'],
   // Rows made for what is current while the per-task lock is held and the run was checked, or for a person's action.
-  'modules/windows/SqliteWindowRepository.ts': [3, 'a window made or adopted now; a rename of the window the task shows'],
+  'modules/windows/SqliteWindowRepository.ts': [1, 'a window is looked up for the task current run only when a legacy run is recorded'],
   'modules/tasks/tokens/SqliteTaskTokenRepository.ts': [1, 'a token is minted with its window, under the per-task lock'],
   'modules/tasks/execution/TaskWindowDestruction.ts': [2, 'forgets the window name the task shows, only if it matches, under the per-task lock'],
   'modules/tasks/turns/SupervisorProgressBridge.ts': [1, 'a supervisor started by hand names no run'],
@@ -72,7 +72,9 @@ describe('asking which run a task is on', () => {
  * compares run numbers.
  */
 const LITERAL = /`(?:[^`\\]|\\.)*`|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g;
-const NEWEST_IN_SQL = (literal: string): boolean => /\b(?:FROM|JOIN|UPDATE)\s+runs\b/i.test(literal) && /\bDESC\b|\bMAX\s*\(/i.test(literal);
+const RUNS_ONLY = '(?:(?:main)\\s*\\.\\s*)?(?:"runs"|\\[runs\\]|`runs`|(?:runs))(?![A-Za-z0-9_])';
+const RUN_TABLE = '(?:(?:main)\\s*\\.\\s*)?(?:"(?:runs|run_snapshots)"|\\[(?:runs|run_snapshots)\\]|`(?:runs|run_snapshots)`|(?:runs|run_snapshots))(?![A-Za-z0-9_])';
+const NEWEST_IN_SQL = (literal: string): boolean => new RegExp(`\\b(?:FROM|JOIN|UPDATE)\\s+${RUNS_ONLY}`, 'i').test(literal) && /\bDESC\b|\bMAX\s*\(/i.test(literal);
 const NEWEST_IN_TS = /\.number\b[^\n;]*\s[-<>]=?\s[^\n;]*\.number\b|Math\.max\([^\n;]*\.number\b/;
 
 const picksNewestItself = (code: string): boolean => (code.match(LITERAL) ?? []).some(NEWEST_IN_SQL) || NEWEST_IN_TS.test(code);
@@ -81,6 +83,8 @@ describe('saying which run is the newest', () => {
   it('is noticed in the forms it could take', () => {
     expect(picksNewestItself("db.prepare('UPDATE runs SET x = 1 WHERE id = (SELECT id FROM runs ORDER BY number DESC LIMIT 1)')")).toBe(true);
     expect(picksNewestItself('db.prepare(`SELECT MAX(id)\n FROM runs WHERE task_id = ?`)')).toBe(true);
+    expect(picksNewestItself('db.prepare(`SELECT MAX(id) FROM "runs" WHERE task_id = ?`)')).toBe(true);
+    expect(picksNewestItself("db.prepare('SELECT id FROM main.runs ORDER BY number DESC LIMIT 1')")).toBe(true);
     expect(picksNewestItself('runs.sort((a, b) => b.number - a.number)')).toBe(true);
     expect(picksNewestItself("db.prepare('SELECT id FROM runs WHERE id = ?')")).toBe(false);
   });
@@ -94,12 +98,14 @@ describe('saying which run is the newest', () => {
 });
 
 /**
- * A write to `runs` is made in one place (modules/runs/runWrite.ts), which judges the run's engine inside the same
- * transaction. SQL that updates, inserts or deletes `runs` anywhere else could go around that guard, so every such
- * literal has to sit inside a `writeRun(...)` call. The only exception is a status write to `archived`, which the one
- * function itself lets through; outside that function there is no exception.
+ * A write to `runs` or `run_snapshots` is made in one place (modules/runs/runWrite.ts), which judges the run's engine
+ * inside the same transaction. SQL that updates, inserts or deletes them anywhere else could go around that guard, so
+ * every such literal has to sit inside a `writeRun(...)` call. Making a new run row has its own function `createRun`,
+ * which is allowed to do `INSERT INTO runs` and nothing else.
  */
-const WRITES_RUNS = new RegExp('\\b(?:UPDATE(?:\\s+OR\\s+\\w+)?|INSERT(?:\\s+OR\\s+\\w+)?\\s+INTO|REPLACE\\s+INTO|DE' + 'LETE\\s+FROM)\\s+runs\\b', 'i');
+const WRITES_RUNS = new RegExp('\\b(?:UPDATE(?:\\s+OR\\s+\\w+)?|INSERT(?:\\s+OR\\s+\\w+)?\\s+INTO|REPLACE\\s+INTO|DE' + `LETE\\s+FROM)\\s+${RUN_TABLE}`, 'i');
+const WRITES_RUNS_ALL = new RegExp(WRITES_RUNS.source, 'gi');
+const INSERT_INTO_RUNS = new RegExp('\\bINSERT(?:\\s+OR\\s+\\w+)?\\s+INTO\\s+' + RUNS_ONLY, 'i');
 
 function skipString(code: string, start: number): number {
   const quote = code[start];
@@ -164,28 +170,86 @@ function callSpans(code: string, name: string): Array<[number, number]> {
 }
 
 function writesRunsItself(code: string): boolean {
-  const spans = callSpans(code, 'writeRun');
+  const writeSpans = callSpans(code, 'writeRun');
+  const createSpans = callSpans(code, 'createRun');
   for (const match of code.matchAll(LITERAL)) {
-    if (!WRITES_RUNS.test(match[0])) continue;
+    const literal = match[0];
+    if (!WRITES_RUNS.test(literal)) continue;
     const at = match.index ?? 0;
-    if (!spans.some(([start, end]) => at >= start && at <= end)) return true;
+    if (writeSpans.some(([start, end]) => at >= start && at <= end)) continue;
+    if (createSpans.some(([start, end]) => at >= start && at <= end)) {
+      const writes = [...literal.matchAll(WRITES_RUNS_ALL)].map((found) => found[0]);
+      if (writes.every((write) => INSERT_INTO_RUNS.test(write) && !/run_snapshots/i.test(write))) continue;
+    }
+    return true;
   }
   return false;
 }
 
+const METHOD_DECL = /^ {2}(?:(?:private|public|protected|static|async)\s+)*([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\(/gm;
+
+function enclosingMember(code: string, at: number): string | null {
+  let name: string | null = null;
+  for (const match of code.slice(0, at).matchAll(METHOD_DECL)) name = match[1] ?? null;
+  return name;
+}
+
+function archivedStatusWriteSites(code: string): string[] {
+  const sites: string[] = [];
+  for (const [start, end] of callSpans(code, 'writeRun')) {
+    if (/\barchivedStatusWrite\b/.test(code.slice(start, end + 1))) {
+      sites.push(enclosingMember(code, start) ?? '<unknown>');
+    }
+  }
+  return sites;
+}
+
 describe('writing to runs', () => {
-  it('is noticed in the forms it could take, and only outside writeRun', () => {
+  it('is noticed in the forms it could take, and only inside writeRun or as createRun insert', () => {
     expect(writesRunsItself("db.prepare('UPDATE runs SET x = 1 WHERE id = ?').run(1)")).toBe(true);
     expect(writesRunsItself("db.prepare(`INSERT INTO runs (task_id) VALUES (?)`)")).toBe(true);
     expect(writesRunsItself("db.prepare('" + 'DE' + 'LETE FROM runs WHERE id = ?' + "')")).toBe(true);
+    expect(writesRunsItself("db.prepare('UPDATE \"runs\" SET x = 1 WHERE id = ?').run(1)")).toBe(true);
+    expect(writesRunsItself("db.prepare('UPDATE [runs] SET x = 1 WHERE id = ?').run(1)")).toBe(true);
+    expect(writesRunsItself("db.prepare('UPDATE main.runs SET x = 1 WHERE id = ?').run(1)")).toBe(true);
+    expect(writesRunsItself("db.prepare('INSERT INTO run_snapshots (run_id) VALUES (?)').run(1)")).toBe(true);
+    expect(writesRunsItself("db.prepare('UPDATE main.\"runs\" SET x = 1 WHERE id = ?')")).toBe(true);
     expect(writesRunsItself("writeRun(db, run, () => db.prepare('UPDATE runs SET x = 1 WHERE id = ?').run(1))")).toBe(false);
     expect(writesRunsItself("writeRun(db, run, () => db.prepare(`UPDATE runs SET x = (${list.join(', ')}) WHERE id = ?`))")).toBe(false);
+    expect(writesRunsItself("writeRun(db, run, () => db.prepare('INSERT INTO run_snapshots (run_id) VALUES (?)').run(run.runId))")).toBe(false);
+    expect(writesRunsItself("createRun(db, () => db.prepare('INSERT INTO runs (task_id) VALUES (?)').run(1))")).toBe(false);
+    expect(writesRunsItself("createRun(db, () => db.prepare('INSERT INTO \"runs\" (task_id) VALUES (?)').run(1))")).toBe(false);
+    expect(writesRunsItself("createRun(db, () => db.prepare('UPDATE runs SET x = 1 WHERE id = ?').run(1))")).toBe(true);
+    expect(writesRunsItself("createRun(db, () => db.prepare('INSERT INTO run_snapshots (run_id) VALUES (?)').run(1))")).toBe(true);
   });
 
-  it('happens only inside writeRun', () => {
+  it('happens only inside writeRun, except a new run row made by createRun', () => {
     const found = sourceFiles(SRC_ROOT)
       .filter((file) => !file.includes(`${path.sep}migrations${path.sep}`) && writesRunsItself(codeOf(file)))
       .map((file) => path.relative(SRC_ROOT, file).split(path.sep).join('/'));
     expect(found).toEqual([]);
+  });
+
+  it('passes no null run to writeRun, and uses createRun to make a run', () => {
+    const callers = sourceFiles(SRC_ROOT)
+      .filter((file) => !file.includes(`${path.sep}migrations${path.sep}`))
+      .filter((file) => /\bwriteRun\s*\(\s*[^,]+,\s*null\s*,/.test(codeOf(file)))
+      .map((file) => path.relative(SRC_ROOT, file).split(path.sep).join('/'));
+    expect(callers).toEqual([]);
+  });
+
+  it('uses archivedStatusWrite only at the four pinned writeRun sites', () => {
+    const sites = Object.fromEntries(sourceFiles(SRC_ROOT)
+      .map((file) => [path.relative(SRC_ROOT, file).split(path.sep).join('/'), archivedStatusWriteSites(codeOf(file))] as const)
+      .filter(([, found]) => found.length > 0)
+      .sort(([a], [b]) => a.localeCompare(b)));
+    expect(sites).toEqual({
+      'modules/tasks/SqliteTaskRepository.ts': [
+        'updateRun',
+        'consumePendingApproval',
+        'updateStatus',
+        'updateStatusIfWindowMatches',
+      ],
+    });
   });
 });

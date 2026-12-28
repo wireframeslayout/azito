@@ -12,29 +12,35 @@ export interface RunWriteOptions {
 }
 
 /**
- * The one function through which the current execution system changes a run (`runs` rows and the snapshots kept on one).
- * The engine is read and judged in the same transaction as the write; a `steps` run is refused with
+ * The one function through which the current execution system changes an existing run (`runs` rows and the snapshots
+ * kept on one). The engine is read and judged in the same transaction as the write; a `steps` run is refused with
  * {@link RunEngineUnsupportedError} without writing anything.
  *
  * The only exception is writing the status `archived` (see {@link RunWriteOptions.archivedStatusWrite}): no other write
  * to a `steps` run is allowed.
  *
- * `run` is null only when inserting a new run row that does not exist yet; there is no existing run's engine to judge
- * then, and a new run is `legacy`.
+ * Making a new run row has its own function, {@link createRun}: there is no existing run's engine to judge then, and a
+ * new run is `legacy`.
  */
 export function writeRun<T>(
   db: SqliteDatabase,
-  run: RunRef | null,
+  run: RunRef,
   apply: () => T,
   options?: RunWriteOptions,
 ): T {
   return db.transaction((): T => {
-    if (run !== null) {
-      const row = db.prepare('SELECT engine FROM runs WHERE id = ?').get(run.runId) as { engine: RunEngine } | undefined;
-      if (row?.engine === 'steps' && options?.archivedStatusWrite !== true) {
-        throw new RunEngineUnsupportedError(run.taskId, row.engine);
-      }
+    const row = db.prepare('SELECT engine FROM runs WHERE id = ?').get(run.runId) as { engine: RunEngine } | undefined;
+    if (row?.engine === 'steps' && options?.archivedStatusWrite !== true) {
+      throw new RunEngineUnsupportedError(run.taskId, row.engine);
     }
     return apply();
   })();
+}
+
+/**
+ * Makes a new run row. There is no existing run to judge, so this does not hold the engine guard; it is for inserting the
+ * `runs` row only (a new run is always `legacy`). Any change to an existing run goes through {@link writeRun}.
+ */
+export function createRun<T>(db: SqliteDatabase, apply: () => T): T {
+  return db.transaction((): T => apply())();
 }

@@ -138,6 +138,7 @@ function makePhasePromptLog(taskId: number, phase: string, doneMarker: string): 
 interface Mocks {
   taskRepo: {
     findByStatus: ReturnType<typeof vi.fn>;
+    findById: ReturnType<typeof vi.fn>;
     updateStatus: ReturnType<typeof vi.fn>;
     updateCurrentPhase: ReturnType<typeof vi.fn>;
     [key: string]: unknown;
@@ -248,6 +249,16 @@ function createMocks(): Mocks {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function createUseCase(mocks: Mocks, registry?: any, windowRows: unknown[] = [], taskTempFiles: TaskTempFiles = new TaskTempFiles('/tmp', 'linux')): RecoverStuckTasksUseCase {
+  if (mocks.taskRepo.findById.getMockImplementation() == null) {
+    const listByStatus = mocks.taskRepo.findByStatus as unknown as (status: TaskStatus) => Task[];
+    mocks.taskRepo.findById.mockImplementation((id: number) => {
+      for (const status of ['running', 'in_progress'] as TaskStatus[]) {
+        const found = listByStatus(status).find((task) => task.id === id);
+        if (found) return found;
+      }
+      return undefined;
+    });
+  }
   const mockRegistry = registry ?? { resolve: () => mocks.tmuxClient, availabilityFor: () => ({ available: true }), supportedKinds: () => ['tmux'] } as any;
   return new RecoverStuckTasksUseCase(
     runKeyed(mocks.taskRepo as unknown as TaskKeyedRepo),

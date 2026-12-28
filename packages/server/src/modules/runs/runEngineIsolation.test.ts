@@ -21,6 +21,10 @@ import tasksRoutes, { type TasksRouteOptions } from '../tasks/routes';
 import { mapAppError } from '../../app/mapAppError';
 import { SqliteRunRepository } from './SqliteRunRepository';
 import { RunEngineUnsupportedError } from './runEngine';
+import { SqliteWindowRepository } from '../windows/SqliteWindowRepository';
+import { TaskPaneEnvironmentService } from '../tasks/execution/TaskPaneEnvironmentService';
+import { destroyPrimaryTaskWindow, destroyPrimaryTaskWindowsForSessionKill } from '../tasks/execution/TaskWindowDestruction';
+import { parseTaskTokenHeader } from '../../shared/auth/taskTokenFormat';
 import type { Task } from '../tasks/Task';
 import type { Unit } from '../units/Unit';
 import type { ServerConfig } from '../servers/Server';
@@ -241,12 +245,14 @@ function place() {
   return { unitId: UNIT_ID, serverName: SERVER_NAME };
 }
 
-function buildRecovery(ctx: Ctx, overrides: { muxError?: Error } = {}) {
+function buildRecovery(ctx: Ctx, overrides: { muxError?: Error; driver?: unknown; phases?: unknown[] } = {}) {
+  const phases = overrides.phases ?? [];
   const muxDriverRegistry = {
     resolve: vi.fn(() => {
+      if (overrides.driver) return overrides.driver;
       throw overrides.muxError ?? new Error('mux must not be touched');
     }),
-    availabilityFor: vi.fn(),
+    availabilityFor: vi.fn(() => ({ available: true })),
     supportedKinds: vi.fn(() => ['tmux' as const]),
   };
   const resumeStateMachine = vi.fn(async () => {});
@@ -257,8 +263,8 @@ function buildRecovery(ctx: Ctx, overrides: { muxError?: Error } = {}) {
   };
   const logger = { info: vi.fn(), warn: vi.fn() };
   const unitTypeLoader = {
-    get: vi.fn(() => ({ name: 'devops', label: 'DevOps', description: '', phases: [] })),
-    getOrThrow: vi.fn(() => ({ name: 'devops', label: 'DevOps', description: '', phases: [] })),
+    get: vi.fn(() => ({ name: 'devops', label: 'DevOps', description: '', phases })),
+    getOrThrow: vi.fn(() => ({ name: 'devops', label: 'DevOps', description: '', phases })),
   };
   const useCase = new RecoverStuckTasksUseCase(
     ctx.taskRepo,
@@ -936,6 +942,215 @@ describe('runEngine isolation (real SQLite)', () => {
     expect(muxDriverRegistry.resolve).toHaveBeenCalledTimes(resolveCalls);
     expect(resumeStateMachine).not.toHaveBeenCalled();
     expect(snapshot(ctx.db)).toEqual(before);
+  });
+
+  it('execute の入口確認後に steps の実行と窓ができても、古い窓を閉じない', async () => {
+    const ctx = setup();
+    const taskId = createTask(ctx);
+    const first = ctx.taskRepo.startRun(taskId, place());
+    ctx.taskRepo.updateRun(first, { status: 'review', tmuxWindow: 'task-old' });
+    let stepsRunId: number | null = null;
+    let stepsBefore: Record<string, unknown> | null = null;
+    const { useCase, tmux } = buildExecuteUseCase(ctx, {
+      resourceCheck: async () => {
+        if (stepsRunId === null) {
+          const made = ctx.db.prepare(
+            "INSERT INTO runs (task_id, number, engine, status, tmux_window, started_at) VALUES (?, 2, 'steps', 'in_progress', 'task-steps', datetime('now'))",
+          ).run(taskId);
+          stepsRunId = Number(made.lastInsertRowid);
+          ctx.db.prepare(
+            "INSERT INTO windows (owner_type, task_id, server_name, tmux_target, label, is_primary, window_type, run_id) VALUES ('task', ?, ?, 'azito:task-steps', 'steps', 1, 'agent', ?)",
+          ).run(taskId, SERVER_NAME, stepsRunId);
+          ctx.logRepo.append({ taskId, runId: stepsRunId }, UNIT_ID, 'command', { type: 'steps_after_check' });
+          stepsBefore = recordsOfRun(ctx.db, stepsRunId);
+        }
+        return {
+          ok: true, reasons: [], memAvailablePercent: null, loadPerCore: null,
+          memAvailablePercentMin: 10, loadPerCoreMax: 2, skipped: null,
+        };
+      },
+    });
+
+    const err = await useCase.execute(UNIT_ID, taskId).then(() => null, (e: unknown) => e);
+
+    expect(err).toBeInstanceOf(RunEngineUnsupportedError);
+    expect(stepsRunId).not.toBeNull();
+    expect(tmux.closeWindow).not.toHaveBeenCalled();
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+    expect(recordsOfRun(ctx.db, stepsRunId!)).toEqual(stepsBefore);
+  });
+
+  it('復旧の順番待ちの間に steps に替わったタスクへは、端末に何も送らない（実 SQLite）', async () => {
+    const ctx = setup();
+    const tasks = [1, 2, 3, 4].map(() => {
+      const taskId = createTask(ctx);
+      const run = ctx.taskRepo.startRun(taskId, place());
+      ctx.taskRepo.updateRun(run, { status: 'in_progress', tmuxWindow: `task-${taskId}` });
+      ctx.taskRepo.updateCurrentPhase(run, 'implementing');
+      return { taskId, run };
+    });
+    const gates: Array<() => void> = [];
+    let thirdArrived!: () => void;
+    const threeStarted = new Promise<void>((resolve) => { thirdArrived = resolve; });
+    const driver = {
+      kind: 'tmux',
+      resolvePane: vi.fn((_server: unknown, ref: { window: string }) => new Promise<string>((resolve) => {
+        gates.push(() => resolve(`%${ref.window}`));
+        if (gates.length === 3) thirdArrived();
+      })),
+      probePane: vi.fn(async () => ({ alive: true, verified: true })),
+      sendKeysToHandle: vi.fn(async () => {}),
+    };
+    const { useCase } = buildRecovery(ctx, {
+      driver,
+      phases: [{ name: 'implementing', label: 'Implementing', tags: ['implementing'], questions: true, testFailed: false, planApproval: false, selfReviewRetry: false, pushVerify: false, skillCommand: 'azt-implement' }],
+    });
+
+    const running = useCase.run();
+    await threeStarted;
+    // All three slots are held by blocked resolvePane calls; the fourth task is still waiting its turn.
+    const waiting = tasks[3];
+    ctx.db.prepare("UPDATE runs SET engine = 'steps' WHERE id = ?").run(waiting.run.runId);
+    const waitingBefore = recordsOfRun(ctx.db, waiting.run.runId);
+    for (const release of gates) release();
+    await running;
+
+    expect(driver.resolvePane).toHaveBeenCalledTimes(3);
+    expect(driver.sendKeysToHandle).toHaveBeenCalledTimes(3);
+    expect(driver.resolvePane.mock.calls.map(([, ref]) => (ref as { window: string }).window))
+      .not.toContain(`task-${waiting.taskId}`);
+    expect(recordsOfRun(ctx.db, waiting.run.runId)).toEqual(waitingBefore);
+  });
+
+  function insertWindowRow(ctx: Ctx, taskId: number, target: string, runId: number, isPrimary: boolean): number {
+    return Number(ctx.db.prepare(
+      "INSERT INTO windows (owner_type, task_id, server_name, tmux_target, label, is_primary, window_type, run_id) VALUES ('task', ?, ?, ?, 'window', ?, 'agent', ?)",
+    ).run(taskId, SERVER_NAME, target, isPrimary ? 1 : 0, runId).lastInsertRowid);
+  }
+
+  function createTaskWithoutWindow(ctx: Ctx): number {
+    return ctx.taskRepo.create({ ...makeTask(), projectId: PROJECT_ID, unitId: UNIT_ID, serverName: SERVER_NAME });
+  }
+
+  function secretOf(token: string): string {
+    const parsed = parseTaskTokenHeader(`Bearer ${token}`);
+    if (!parsed) throw new Error(`unexpected token format: ${token}`);
+    return parsed.secret;
+  }
+
+  function setupLegacyWindowAndSteps(ctx: Ctx) {
+    const tokenRepo = new SqliteTaskTokenRepository(ctx.db);
+    const taskId = createTaskWithoutWindow(ctx);
+    const legacy = ctx.taskRepo.startRun(taskId, place());
+    ctx.taskRepo.updateRun(legacy, { status: 'review', tmuxWindow: 'legacy-win' });
+    const legacyToken = tokenRepo.issue(taskId, 1);
+    const legacySecret = secretOf(legacyToken.token);
+    const steps = ctx.taskRepo.prepareRun(taskId);
+    ctx.taskRepo.startRun(taskId, place());
+    ctx.taskRepo.updateRun(steps, { status: 'in_progress', tmuxWindow: 'steps-win' });
+    ctx.db.prepare("UPDATE runs SET engine = 'steps' WHERE id = ?").run(steps.runId);
+    const stepsToken = tokenRepo.issue(taskId, 2);
+    const stepsSecret = secretOf(stepsToken.token);
+    ctx.logRepo.append(steps, UNIT_ID, 'command', { type: 'steps_working' });
+    ctx.turnRepo.create({ run: steps, unitId: UNIT_ID, kind: 'phase', phase: 'implementing', nonce: 'steps' });
+    const legacyWindowId = insertWindowRow(ctx, taskId, 'azito:legacy-win', legacy.runId, true);
+    const stepsWindowId = insertWindowRow(ctx, taskId, 'other:steps-win', steps.runId, false);
+    return { tokenRepo, taskId, legacy, steps, legacySecret, stepsSecret, legacyWindowId, stepsWindowId };
+  }
+
+  function setupLegacyTaskWithWindow(ctx: Ctx) {
+    const tokenRepo = new SqliteTaskTokenRepository(ctx.db);
+    const taskId = createTaskWithoutWindow(ctx);
+    const run = ctx.taskRepo.startRun(taskId, place());
+    ctx.taskRepo.updateRun(run, { status: 'in_progress', tmuxWindow: 'task-b' });
+    const secret = secretOf(tokenRepo.issue(taskId, 1).token);
+    const windowId = insertWindowRow(ctx, taskId, 'azito:task-b', run.runId, true);
+    return { tokenRepo, taskId, run, secret, windowId };
+  }
+
+  it('前の legacy の窓が残る steps のタスクを閉じると、steps はそのままで legacy の窓とトークンだけ片付く（実 SQLite）', async () => {
+    const ctx = setup();
+    const a = setupLegacyWindowAndSteps(ctx);
+    const b = setupLegacyTaskWithWindow(ctx);
+    const windowRepo = new SqliteWindowRepository(ctx.db);
+    const paneEnvService = new TaskPaneEnvironmentService(
+      a.tokenRepo, { findByProjectWithValues: () => [] } as never, '', false, { record: vi.fn() } as never,
+    );
+    const stepsBefore = recordsOfRun(ctx.db, a.steps.runId);
+    const aRunsBefore = runsForTask(ctx.db, a.taskId);
+    const bRunsBefore = runsForTask(ctx.db, b.taskId);
+
+    const outcome = await destroyPrimaryTaskWindow(
+      a.taskId, 'legacy-win', ctx.taskRepo, paneEnvService, 'window_killed_via_sessions_route',
+      async () => ({ stdout: '', stderr: '', code: 0 }),
+      () => windowRepo.remove(a.legacyWindowId),
+    );
+
+    expect(outcome.success).toBe(true);
+    expect(windowRepo.findById(a.legacyWindowId)).toBeUndefined();
+    expect(windowRepo.findById(a.stepsWindowId)).toBeDefined();
+    expect(runsForTask(ctx.db, a.taskId)).toEqual(aRunsBefore);
+    expect(recordsOfRun(ctx.db, a.steps.runId)).toEqual(stepsBefore);
+    expect(a.tokenRepo.verify(a.taskId, a.legacySecret)).toBe(false);
+    expect(a.tokenRepo.verify(a.taskId, a.stepsSecret)).toBe(true);
+    expect(b.tokenRepo.verify(b.taskId, b.secret)).toBe(true);
+    expect(windowRepo.findById(b.windowId)).toBeDefined();
+    expect(runsForTask(ctx.db, b.taskId)).toEqual(bRunsBefore);
+  });
+
+  it('セッションを閉じると、steps のタスク A は steps を残して legacy だけ、タスク B も片付けられる（実 SQLite）', async () => {
+    const ctx = setup();
+    const a = setupLegacyWindowAndSteps(ctx);
+    const b = setupLegacyTaskWithWindow(ctx);
+    const windowRepo = new SqliteWindowRepository(ctx.db);
+    const paneEnvService = new TaskPaneEnvironmentService(
+      a.tokenRepo, { findByProjectWithValues: () => [] } as never, '', false, { record: vi.fn() } as never,
+    );
+    const stepsBefore = recordsOfRun(ctx.db, a.steps.runId);
+    const aRunsBefore = runsForTask(ctx.db, a.taskId);
+
+    const { outcome, handledTargets } = await destroyPrimaryTaskWindowsForSessionKill(
+      () => [
+        { taskId: a.taskId, windowName: 'legacy-win', target: 'azito:legacy-win', onDestroyed: () => windowRepo.remove(a.legacyWindowId) },
+        { taskId: b.taskId, windowName: 'task-b', target: 'azito:task-b', onDestroyed: () => windowRepo.remove(b.windowId) },
+      ],
+      ctx.taskRepo,
+      paneEnvService,
+      'window_killed_via_session_delete',
+      async () => ({ stdout: '', stderr: '', code: 0 }),
+    );
+
+    expect(outcome.success).toBe(true);
+    expect(handledTargets).toEqual(new Set(['azito:legacy-win', 'azito:task-b']));
+    expect(windowRepo.findById(a.legacyWindowId)).toBeUndefined();
+    expect(windowRepo.findById(a.stepsWindowId)).toBeDefined();
+    expect(runsForTask(ctx.db, a.taskId)).toEqual(aRunsBefore);
+    expect(recordsOfRun(ctx.db, a.steps.runId)).toEqual(stepsBefore);
+    expect(a.tokenRepo.verify(a.taskId, a.legacySecret)).toBe(false);
+    expect(a.tokenRepo.verify(a.taskId, a.stepsSecret)).toBe(true);
+    expect(windowRepo.findById(b.windowId)).toBeUndefined();
+    expect(b.tokenRepo.verify(b.taskId, b.secret)).toBe(false);
+    expect(ctx.db.prepare('SELECT tmux_window FROM runs WHERE id = ?').get(b.run.runId)).toEqual({ tmux_window: null });
+  });
+
+  it('steps のタスク A を改名すると windows の行だけが変わり、実行の行と steps の記録は変わらない（実 SQLite）', () => {
+    const ctx = setup();
+    const a = setupLegacyWindowAndSteps(ctx);
+    const windowRepo = new SqliteWindowRepository(ctx.db);
+    const runsBefore = runsForTask(ctx.db, a.taskId);
+    const stepsBefore = recordsOfRun(ctx.db, a.steps.runId);
+
+    windowRepo.update(a.legacyWindowId, { tmuxTarget: 'azito:legacy-renamed', label: 'renamed', labelSource: 'user' });
+
+    expect(windowRepo.findById(a.legacyWindowId)).toMatchObject({
+      tmuxTarget: 'azito:legacy-renamed',
+      muxRef: { kind: 'tmux', workspace: 'azito', window: 'legacy-renamed' },
+      label: 'renamed',
+    });
+    expect(runsForTask(ctx.db, a.taskId)).toEqual(runsBefore);
+    expect(recordsOfRun(ctx.db, a.steps.runId)).toEqual(stepsBefore);
+    expect(a.tokenRepo.verify(a.taskId, a.legacySecret)).toBe(true);
+    expect(a.tokenRepo.verify(a.taskId, a.stepsSecret)).toBe(true);
   });
 
 });

@@ -1091,6 +1091,9 @@ export class ExecuteTaskUseCase {
         // actually persisted.
         const currentTask = this.taskRepo.findById(taskId);
         if (!currentTask) throw new Error(`Task ${taskId} not found`);
+        // Another run may have become the current one between the entry check and this lock; a steps run is never
+        // replaced by a legacy start, and its window must not be closed before refusing.
+        assertLegacyStart(currentTask);
 
         // Issue #29 review, 14th pass, Important finding 1: the per-server
         // isolation lock is now acquired — and `server`'s snapshot verified

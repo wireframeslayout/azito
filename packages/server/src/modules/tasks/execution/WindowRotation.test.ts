@@ -123,6 +123,10 @@ class FakeTaskTokenRepo implements ITaskTokenRepository {
     return n;
   }
 
+  revokeLegacyForTask(taskId: number, reason: string): number {
+    return this.revokeAllForTask(taskId, reason);
+  }
+
   revoke(tokenId: number, _reason: string): number {
     const row = this.rows.get(tokenId);
     if (!row || row.revoked) return 0;

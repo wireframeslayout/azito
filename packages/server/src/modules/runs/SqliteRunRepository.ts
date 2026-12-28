@@ -2,7 +2,7 @@ import type { SqliteDatabase } from '../../shared/db/Database';
 import { currentRunSql, lastStartedRunSql, nextRunNumberSql, runReplacedSql } from '../../shared/db/currentRun';
 import type { RunEndReason, RunEngine, RunPlacement, RunRef, RunSnapshot, RunSummary } from './Run';
 import { RunEngineUnsupportedError } from './runEngine';
-import { writeRun } from './runWrite';
+import { createRun, writeRun } from './runWrite';
 
 interface LatestRun {
   id: number;
@@ -176,7 +176,7 @@ export class SqliteRunRepository {
 
   /** 0 (no run) for a task that is gone: what is still written about it goes nowhere, as a write to its row did. */
   private insert(taskId: number): number {
-    return writeRun(this.db, null, () => {
+    return createRun(this.db, () => {
       const made = this.db.prepare(`INSERT INTO runs (task_id, number) SELECT id, ${nextRunNumberSql('tasks.id')} FROM tasks WHERE id = ?`).run(taskId);
       return made.changes > 0 ? Number(made.lastInsertRowid) : 0;
     });
@@ -199,17 +199,15 @@ export class SqliteRunRepository {
       writeRun(this.db, { taskId, runId }, () => {
         const changed = this.db.prepare(`UPDATE runs SET (${columns}) = (${INHERITED_COLUMNS.map(() => '?').join(', ')}) WHERE id = ?`)
           .run(...INHERITED_COLUMNS.map((column) => inherited[column]), runId).changes;
-        if (changed > 0) this.recordInherited(runId, previous.id, inherited);
+        if (changed > 0) {
+          // Keeps apart what a run was given from what it made: the same plan on two runs was written once.
+          const content = JSON.stringify({ fromRunId: previous.id, values: inherited });
+          this.db.prepare("INSERT INTO run_snapshots (run_id, kind, content) VALUES (?, 'inherited', ?)").run(runId, content);
+        }
         return changed;
       });
     }
     return runId;
-  }
-
-  /** Keeps apart what a run was given from what it made: the same plan on two runs was written once. */
-  private recordInherited(runId: number, fromRunId: number, values: Record<string, unknown>): void {
-    const content = JSON.stringify({ fromRunId, values });
-    this.db.prepare("INSERT INTO run_snapshots (run_id, kind, content) VALUES (?, 'inherited', ?)").run(runId, content);
   }
 
   private close(taskId: number, runId: number, reason: RunEndReason): void {
