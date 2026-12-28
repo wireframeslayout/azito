@@ -86,7 +86,9 @@ export function renderRecordedLine(launch: WorkerLaunch, dialect: ShellDialect):
 function commandOf(launch: WorkerLaunch, dialect: ShellDialect): string {
   const asksShell = launch.noDaemonIfSupported === true && dialect.kind === 'posix';
   if (launch.kind === 'commandLine') {
-    const slot = asksShell ? noDaemonLineSlot(launch.line) : null;
+    // `splitPlainWords` keeps a backslash, as in a Windows path; a POSIX shell takes it away (`\--no-daemon`, `my\ dir`): not read here.
+    const escaped = launch.line.replace(/'[^']*'/g, '').includes('\\');
+    const slot = asksShell && !escaped ? noDaemonLineSlot(launch.line) : null;
     return slot ? `${launch.line.slice(0, slot.at)} ${noDaemonShellWord(slot.program)}${launch.line.slice(slot.at)}` : launch.line;
   }
   const words = [launch.file, ...launch.args.map((arg) => (arg.kind === 'value' ? dialect.quote(arg.text) : arg.text))];

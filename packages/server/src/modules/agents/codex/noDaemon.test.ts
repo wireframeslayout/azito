@@ -41,6 +41,15 @@ describe('the launch line of codex', () => {
     expect(renderLaunchLine(withFlags(launch, ['resume', 's-1']), posixDialect)).not.toContain('$(');
   });
 
+  it.each(['codex \\--no-daemon', 'codex -C my\\ dir agents', "codex 'a b' \\x"])('asks nothing for %s, whose backslash the shell takes away', (line) => {
+    expect(renderLaunchLine(commandLineLaunch(line), posixDialect)).toBe(line);
+  });
+
+  it('asks for a backslash inside single quotes, and marks a line with a Windows path for its host to ask', () => {
+    expect(renderLaunchLine(commandLineLaunch("codex 'a\\b'"), posixDialect)).toBe(`codex ${PROBE} 'a\\b'`);
+    expect(commandLineLaunch('D:\\tools\\codex.exe').noDaemonIfSupported).toBe(true);
+  });
+
   it('asks nothing when the flag is written already, in a PowerShell line, or in a recorded one', () => {
     expect(renderLaunchLine(buildWorkerLaunch('codex', null, '--no-daemon')!, posixDialect)).not.toContain('$(');
     expect(renderLaunchLine(commandLineLaunch('codex --no-daemon'), posixDialect)).toBe('codex --no-daemon');
