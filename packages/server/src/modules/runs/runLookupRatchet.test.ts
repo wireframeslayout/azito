@@ -99,8 +99,8 @@ describe('saying which run is the newest', () => {
 
 /**
  * A write to `runs` or `run_snapshots` is made in one place (modules/runs/runWrite.ts), which judges the run's engine
- * inside the same transaction. SQL that updates, inserts or deletes them anywhere else could go around that guard, so
- * every such literal has to sit inside a `writeRun(...)` call. Making a new run row has its own function `createRun`,
+ * inside the same transaction: `writeRun` for a `legacy` run, `writeStepsRun` for a `steps` run. SQL that updates, inserts or deletes them anywhere else could go around that guard, so
+ * every such literal has to sit inside a `writeRun(...)` or `writeStepsRun(...)` call. Making a new run row has its own function `createRun`,
  * which is allowed to do `INSERT INTO runs` and nothing else.
  */
 const WRITES_RUNS = new RegExp('\\b(?:UPDATE(?:\\s+OR\\s+\\w+)?|INSERT(?:\\s+OR\\s+\\w+)?\\s+INTO|REPLACE\\s+INTO|DE' + `LETE\\s+FROM)\\s+${RUN_TABLE}`, 'i');
@@ -172,7 +172,7 @@ function callSpans(code: string, name: string): Array<[number, number]> {
 }
 
 function writesRunsItself(code: string): boolean {
-  const writeSpans = callSpans(code, 'writeRun');
+  const writeSpans = [...callSpans(code, 'writeRun'), ...callSpans(code, 'writeStepsRun')];
   const createSpans = callSpans(code, 'createRun');
   for (const match of code.matchAll(LITERAL)) {
     const literal = match[0];
@@ -219,6 +219,7 @@ describe('writing to runs', () => {
     expect(writesRunsItself("writeRun(db, run, () => db.prepare('UPDATE runs SET x = 1 WHERE id = ?').run(1))")).toBe(false);
     expect(writesRunsItself("writeRun(db, run, () => db.prepare(`UPDATE runs SET x = (${list.join(', ')}) WHERE id = ?`))")).toBe(false);
     expect(writesRunsItself("writeRun(db, run, () => db.prepare('INSERT INTO run_snapshots (run_id) VALUES (?)').run(run.runId))")).toBe(false);
+    expect(writesRunsItself("writeStepsRun(db, run, () => db.prepare('UPDATE runs SET x = 1 WHERE id = ?').run(1))")).toBe(false);
     expect(writesRunsItself("createRun(db, () => db.prepare('INSERT INTO runs (task_id) VALUES (?)').run(1))")).toBe(false);
     expect(writesRunsItself("createRun(db, () => db.prepare('INSERT INTO \"runs\" (task_id) VALUES (?)').run(1))")).toBe(false);
     expect(writesRunsItself("createRun(db, () => db.prepare('UPDATE runs SET x = 1 WHERE id = ?').run(1))")).toBe(true);
@@ -234,10 +235,10 @@ describe('writing to runs', () => {
     expect(found).toEqual([]);
   });
 
-  it('passes no null run to writeRun, and uses createRun to make a run', () => {
+  it('passes no null run to writeRun or writeStepsRun, and uses createRun to make a run', () => {
     const callers = sourceFiles(SRC_ROOT)
       .filter((file) => !file.includes(`${path.sep}migrations${path.sep}`))
-      .filter((file) => /\bwriteRun\s*\(\s*[^,]+,\s*null\s*,/.test(codeOf(file)))
+      .filter((file) => /\bwrite(?:Steps)?Run\s*\(\s*[^,]+,\s*null\s*,/.test(codeOf(file)))
       .map((file) => path.relative(SRC_ROOT, file).split(path.sep).join('/'));
     expect(callers).toEqual([]);
   });

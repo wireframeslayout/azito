@@ -5,10 +5,12 @@ import type { RunEngine } from './Run';
 /** The code of the 409 answer every legacy entry point gives a run of the new execution system. */
 export const RUN_ENGINE_UNSUPPORTED_CODE = 'run_engine_unsupported';
 
-/** A run of the new execution system was handed to an entry point of the current one. */
+/** A run was handed to an entry point of the other execution system. */
 export class RunEngineUnsupportedError extends Error {
   constructor(readonly taskId: number, readonly engine: RunEngine) {
-    super(`Task ${taskId}: runs of engine "${engine}" belong to the new execution system; the current execution path does not touch them`);
+    super(engine === 'steps'
+      ? `Task ${taskId}: runs of engine "${engine}" belong to the new execution system; the current execution path does not touch them`
+      : `Task ${taskId}: runs of engine "${engine}" belong to the current execution path; the new execution system does not touch them`);
     this.name = 'RunEngineUnsupportedError';
   }
 }

@@ -38,6 +38,19 @@ export function writeRun<T>(
 }
 
 /**
+ * {@link writeRun} of the new execution system: the one function through which it changes a run and the rows of its steps.
+ * Anything but a `steps` run is refused without writing anything.
+ */
+export function writeStepsRun<T>(db: SqliteDatabase, run: RunRef, apply: () => T): T {
+  return db.transaction((): T => {
+    const row = db.prepare('SELECT engine FROM runs WHERE id = ?').get(run.runId) as { engine: RunEngine } | undefined;
+    if (!row) throw new Error(`Run ${run.runId} of task ${run.taskId} is gone`);
+    if (row.engine !== 'steps') throw new RunEngineUnsupportedError(run.taskId, row.engine);
+    return apply();
+  })();
+}
+
+/**
  * Makes a new run row. There is no existing run to judge, so this does not hold the engine guard; it is for inserting the
  * `runs` row only (a new run is always `legacy`). Any change to an existing run goes through {@link writeRun}.
  */
