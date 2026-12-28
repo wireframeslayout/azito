@@ -1,9 +1,11 @@
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { uploadWindowAttachment } from '../../lib/windowAttachment';
+import { outcomeOf } from '../../lib/requestOutcome';
 import type { WindowViewMode } from '../../lib/windowViewMode';
 import ChatComposer from './ChatComposer';
 import { isErrorResponse } from './transcriptFormat';
+import type { TranscriptErrorResponse } from './transcriptTypes';
 import { useChatCommands } from './useChatCommands';
 
 interface PromptInputBarProps {
@@ -33,6 +35,10 @@ interface PromptInputBarProps {
   agentType?: string;
   contextHistory: string[];
   onSent: () => void;
+  /** Where the record ends when the send starts (without entries loaded older at the front). */
+  recordOffset?: () => number;
+  /** The pane accepted the text: `afterOffset` is the record position where it can appear. */
+  onAccepted?: (text: string, afterOffset: number) => void;
   viewMode?: WindowViewMode;
   onChangeViewMode?: (mode: WindowViewMode) => void;
 }
@@ -41,15 +47,20 @@ interface PromptInputBarProps {
  * ウィンドウのチャットの入力バー: 表示は ChatComposer、ここは送り先（resolve-window が固定したペインへの window-input と、
  * ウィンドウのホストへの添付）を持つ（Issue #69 仕様調整3: ペイン選択 UI は無い）。
  */
-export default function PromptInputBar({ windowId, paneId, agentDetected, slashCommandsVisibleInLog, agentType, ...composer }: PromptInputBarProps) {
+export default function PromptInputBar({ windowId, paneId, agentDetected, slashCommandsVisibleInLog, agentType, recordOffset, onAccepted, ...composer }: PromptInputBarProps) {
   const { t } = useTranslation('transcript');
   const commands = useChatCommands(agentType);
 
   const send = async (text: string): Promise<string | null> => {
-    const { status, body } = await callApiWithStatus('POST /api/transcripts/window-input', { body: { windowId, paneId, text } });
-    if (status === 200 && !isErrorResponse(body)) return null;
-    if (!isErrorResponse(body)) return t('promptBar.sendError');
-    return body.code ? t(`promptBar.reject.${body.code}`, { defaultValue: body.error }) : body.error;
+    const afterOffset = recordOffset ? recordOffset() : null;
+    const outcome = await outcomeOf(callApiWithStatus('POST /api/transcripts/window-input', { body: { windowId, paneId, text } }) as Promise<unknown> as Promise<{ status: number; body: { ok: true } | TranscriptErrorResponse }>);
+    if (outcome.kind === 'ok') {
+      if (onAccepted && afterOffset !== null) onAccepted(text, afterOffset);
+      return null;
+    }
+    if (outcome.kind === 'unknown') return t('promptBar.outcomeUnknown');
+    if (!isErrorResponse(outcome.body)) return t('promptBar.sendError');
+    return outcome.body.code ? t(`promptBar.reject.${outcome.body.code}`, { defaultValue: outcome.body.error }) : outcome.body.error;
   };
 
   return (

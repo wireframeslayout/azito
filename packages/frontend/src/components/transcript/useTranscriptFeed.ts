@@ -45,6 +45,8 @@ export interface OlderEntries {
 
 export interface TranscriptFeed {
   entries: TranscriptEntry[];
+  /** The number of entries put in front by loading older entries: an entry's position without them is `index - prepended`. */
+  prepended: number;
   loading: boolean;
   notFound: boolean;
   error: string | null;
@@ -61,6 +63,7 @@ export interface TranscriptFeed {
 /** A conversation's entries: the end of it first, then what follows (every 2 s while visible) and, on demand, what came before. */
 export function useTranscriptFeed(source: TranscriptSource, view: RefObject<TranscriptViewHandle | null>, onReset: () => void): TranscriptFeed {
   const [entries, setEntries] = useState<TranscriptEntry[]>([]);
+  const [prepended, setPrepended] = useState(0);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -101,6 +104,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
       if (body.entries.length > 0) {
         view.current?.keepPlace();
         setEntries((prev) => [...body.entries, ...prev]);
+        setPrepended((n) => n + body.entries.length);
       }
       const previousStart = startOffsetRef.current;
       startOffsetRef.current = body.prevOffset;
@@ -132,6 +136,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     setNotFound(false);
     setError(null);
     setEntries([]);
+    setPrepended(0);
     setPendingInteraction(false);
     setPendingQuestion(null);
     setPendingContentIssue(null);
@@ -252,6 +257,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
 
   return {
     entries,
+    prepended,
     loading,
     notFound,
     error,

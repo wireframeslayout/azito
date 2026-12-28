@@ -120,6 +120,7 @@
       "input_not_empty": "The input may contain a suggestion or a draft. Check it in the terminal and clear or submit it before trying again."
     },
     "sendError": "Failed to send",
+    "outcomeUnknown": "Could not confirm whether it arrived. Check the terminal.",
     "retry": "Retry",
     "history": "Prompt history",
     "historyEmpty": "No prompts yet",

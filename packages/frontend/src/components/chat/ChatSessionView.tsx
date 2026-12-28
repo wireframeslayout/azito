@@ -97,10 +97,11 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
   const pending = usePendingMessages(session.id, detail.turns, feed.entries, feed.readNow);
   const entries = withoutWaiting(feed.entries, earlier === null ? waitingTurns(detail.turns) : []);
   const provisional: readonly ProvisionalMessage[] = earlier === null
-    ? pending.entries.map((entry) => {
-      const sending = entry.uuid === pending.sendingEntryId;
-      return { key: entry.uuid, text: pendingText(entry), state: sending ? 'sending' : 'sent', quiet: !sending };
-    })
+    ? pending.entries.map((entry) => ({
+      key: entry.uuid,
+      text: pendingText(entry),
+      quiet: entry.uuid !== pending.sendingEntryId,
+    }))
     : [];
   const activity = earlier === null
     ? <SessionActivity detail={detail} entries={feed.entries} pending={pending} stream={stream} controls={controls} onSettled={refresh} capabilities={capabilities} />

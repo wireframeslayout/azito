@@ -178,7 +178,7 @@ describe('PromptInputBar attachments', () => {
       await waitFor(() => expect(loadDraft('k')).toBe('/p/late.png'));
     });
 
-    it('keeps its path after the text that stays when the send fails', async () => {
+    it('keeps its path after the text that stays when the send\'s outcome is unknown', async () => {
       const { textarea, picker } = renderBar();
       const upload = startUpload(picker);
       const send = startSend(textarea, 'look');
@@ -187,7 +187,7 @@ describe('PromptInputBar attachments', () => {
       await send.settle({ status: 500, body: { error: 'boom' } });
       await waitFor(() => expect(textarea.value).toBe('look /p/late.png'));
       await waitFor(() => expect(loadDraft('k')).toBe('look /p/late.png'));
-      expect(screen.getByText('boom')).toBeInTheDocument();
+      expect(screen.getByText('promptBar.outcomeUnknown')).toBeInTheDocument();
     });
 
     it('puts the paths of several uploads in order', async () => {
