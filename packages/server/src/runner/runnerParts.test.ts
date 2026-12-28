@@ -252,7 +252,8 @@ describe('what a conversation counts as going on', () => {
     const job = { id: 'a', description: '', humanSchedule: '', recurring: true, nextFireAt: null, expiresAt: Date.now() + 1e9, survivesRestart: true };
     const conversation = conversationWith(new ScheduleTracker({ conversationId: 'c', schedules: [job], unknown: true, unconfirmed: ['a'] }));
     expect(conversation.hasWork(conversation.lastActivity + 999, 1000)).toBe(true);
-    expect(conversation.hasWork(conversation.lastActivity + 1000, 1000)).toBe(false);
+    // Not at the very end: adding to a fraction of a millisecond and taking it off again may round just short.
+    expect(conversation.hasWork(conversation.lastActivity + 1001, 1000)).toBe(false);
     expect(conversation.work.schedules).toHaveLength(1);
   });
 
