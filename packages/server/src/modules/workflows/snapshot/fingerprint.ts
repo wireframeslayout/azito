@@ -231,6 +231,13 @@ function validateReferences(snapshot: ParsedRunSnapshot): void {
       throw new Error(`Invalid run snapshot: step "${step.id}" uses skill "${step.skill}" which is not in the snapshot`);
     }
   }
+  // Steps that continue the run's one conversation cannot change harness (`checkStepRules` limits each to one profile).
+  const runHarnesses = new Set(
+    snapshot.steps.filter((step) => step.conversation === 'run').flatMap((step) => step.profiles).map((name) => snapshot.profiles[name].harness),
+  );
+  if (runHarnesses.size > 1) {
+    throw new Error(`Invalid run snapshot: the steps of the run conversation use different harnesses (${[...runHarnesses].sort().join(', ')})`);
+  }
   for (const [name, skill] of Object.entries(snapshot.skills)) {
     const seenPaths = new Set<string>();
     for (const file of skill.files) {

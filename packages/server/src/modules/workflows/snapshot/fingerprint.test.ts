@@ -404,4 +404,12 @@ describe('parseRunSnapshot', () => {
     expect(parseRunSnapshot(JSON.stringify(usedModule))).toEqual(usedModule);
   });
 
+  it('rejects a run conversation whose steps use different harnesses', () => {
+    const mixed = makeSnapshot();
+    mixed.steps[0].conversation = 'run';
+    mixed.steps[1].conversation = 'run';
+    mixed.profiles.other = makeProfile({ id: 4, harness: 'codex' });
+    mixed.steps[1].profiles = ['other'];
+    expect(() => parseRunSnapshot(JSON.stringify(mixed))).toThrow(/run conversation use different harnesses \(claude, codex\)/);
+  });
 });
