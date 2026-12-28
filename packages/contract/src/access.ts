@@ -198,6 +198,7 @@ export const routeAccess = {
   'DELETE /api/servers/:name': operator,
   'GET /api/servers/:name': readable,
   'PUT /api/servers/:name': operator,
+  'PUT /api/servers/:name/max-chats': operatorAlways,
   'POST /api/servers/:name/agent/install': operator,
   'POST /api/servers/:name/agent/uninstall': operatorAlways,
   'POST /api/servers/:name/apply-tmux-config': operator,

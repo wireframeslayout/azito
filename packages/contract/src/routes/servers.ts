@@ -21,6 +21,7 @@ const serverFields = {
   sshHostFingerprint: z.string().nullable(),
   isolationIntent: z.boolean(),
   isolationVerifiedAt: z.string().nullable(),
+  maxChats: z.number().nullable(),
   createdAt: z.string(),
   hasAgentToken: z.boolean(),
   hubVersion: z.string().nullable(),
@@ -114,6 +115,14 @@ export const serverRouteContract = {
       /** An isolation that cannot be declared yet says how many windows or workspaces are in the way. */
       409: conversationsRefusalSchema.extend({ windowCount: z.number().optional(), sessionCount: z.number().optional() }),
     },
+  },
+  'PUT /api/servers/:name/max-chats': {
+    summary: 'How many chats may run at once on the server (null = unlimited).',
+    params: name,
+    body: z.object({ maxChats: z.number().int().min(1).max(64).nullable() }),
+    response: okSchema,
+    errors: { 400: apiErrorSchema, 404: apiErrorSchema, 500: apiErrorSchema },
+    validateInput: true,
   },
   /** 409: chat conversations there still have work. */
   'DELETE /api/servers/:name': { summary: 'Remove a server.', params: name, response: okSchema, errors: { ...locked, 409: conversationsRefusalSchema } },

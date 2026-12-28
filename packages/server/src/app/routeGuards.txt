@@ -76,4 +76,5 @@ PUT /api/messages/enabled preHandler=1
 PUT /api/projects/:id/storage/object bodyLimit=29360128
 PUT /api/servers/:name/files/binary bodyLimit=29360128
 PUT /api/servers/:name/files/content bodyLimit=1048576
+PUT /api/servers/:name/max-chats preHandler=1
 PUT /api/wiki/settings preHandler=1

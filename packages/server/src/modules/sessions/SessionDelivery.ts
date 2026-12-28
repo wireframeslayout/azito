@@ -44,8 +44,13 @@ export class SessionDelivery {
 
   /** Runs `work` only if nothing is at this conversation now; false otherwise (never waits, so no two can deadlock). */
   ifFree(sessionId: number, work: () => Promise<boolean>): Promise<boolean> {
-    if (this.deps.mutex.isLocked(`session:${sessionId}`)) return Promise.resolve(false);
+    if (!this.isFree(sessionId)) return Promise.resolve(false);
     return this.exclusive(sessionId, work);
+  }
+
+  /** Whether nothing is at this conversation now: what `ifFree` would run on. */
+  isFree(sessionId: number): boolean {
+    return !this.deps.mutex.isLocked(`session:${sessionId}`);
   }
 
   /** Runs `work` alone among what touches this conversation's runner. */

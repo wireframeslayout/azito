@@ -11,7 +11,7 @@ For how it works and the API, see [Headless conversations](sessions.md).
 - Install Claude Code (`claude`) on the machine the chat runs on and sign in.
 - Register the working folder of your server in the project.
 - Chat is not available on an isolated server.
-- Up to 8 chats run at the same time on each machine. At the limit, the process of an idle chat is ended to make room (its next message resumes it).
+- How many chats may run at once is set per server (8 by default; unlimited can be chosen, under “Chats running at once” in the server's overview). At the limit, the process of an idle chat is ended to make room (its next message resumes it). Lowering the limit does not end chats already running.
 
 Chat also works on agent servers (Linux, macOS and Windows; macOS agents have not been checked on a real machine), from the same screen. Choose the server when you start. That server needs:
 
@@ -130,7 +130,7 @@ Follow the reason on screen. Common ones:
 | This project has no folder registered on a server chat can use | Register one in the project's settings |
 | Claude Code could not be started | Check that `claude` runs and is signed in on that server |
 | Not enough free resources on the server | End windows or chats you are not using |
-| The limit of chats running at once is reached | Wait for another chat to finish, or stop it |
+| The limit of chats running at once (N) is reached | Wait for another chat to finish, or stop it. You can also change the limit under “Chats running at once” in the server's overview |
 | It could not be checked that no process of an earlier start is left | Check on that machine that no `claude` of this chat is running, then confirm. Nothing is stopped |
 
 On Linux, if you set the hub up yourself as a system service that does not run as root, chats may be refused because a restart of the hub would end them. Follow the fix shown.

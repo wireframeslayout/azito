@@ -6,7 +6,7 @@ async function attachWith(welcome: Record<string, unknown>) {
   const link = { close: vi.fn(), ack: vi.fn(), respond: vi.fn() };
   const session = { id: 1, generation: 1, runnerInstance: 1, updatedAt: '2026-01-01 00:00:00', problem: null, serverName: 'local' };
   const deps = {
-    maxRunners: 1,
+    maxChatsOf: () => 1,
     host: {
       connect: () => new Promise((resolve) => {
         connected = () => resolve({ link, welcome: { work: {}, launchSignature: '', openRequests: [], ...welcome } });

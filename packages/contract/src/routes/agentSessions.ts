@@ -122,12 +122,13 @@ const sentSchema = z.object({
 /** One start of the agent process. */
 const launchSchema = z.object({ generation: z.number().int().nonnegative(), instance: z.number().int().nonnegative() });
 
-/** `code` says why; `path` is the folder to trust (`trust_required`), `launches` what to confirm, `reason` why a request expired. */
+/** `code` says why; `path` is the folder to trust (`trust_required`), `launches` what to confirm, `reason` why a request expired; `limit` / `serverName` are the limit that refused a start (`too_many_conversations`) and the server it belongs to. */
 const refusalSchema = apiErrorSchema.extend({ path: z.string().optional(), launches: z.array(launchSchema).optional(), reason: z.string().nullable().optional(),
   windowId: z.number().optional(), harnessSessionId: z.string().optional(), tasks: z.array(z.string()).optional(),
   processes: z.array(z.string()).optional(),
   /** `conversation_changed` / `conversation_unknown`: what to give back with the choice. */
   seen: z.string().nullable().optional(),
+  limit: z.number().int().optional(), serverName: z.string().optional(),
 });
 const resourcesSchema = z.object({ error: z.literal('insufficient_resources'), resources: z.record(z.string(), z.unknown()) });
 
