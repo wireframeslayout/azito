@@ -35,6 +35,8 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
   const last = turns.at(-1);
   const { queued } = pending;
   const broken = turns.find((turn) => turn.state === 'broken' && turn.resolution === null);
+  // The messages of a fork that was cut off before it could take them, in the order they were sent: the record has none.
+  const unsent = session.problem === 'fork_incomplete' ? turns.filter((turn) => turn.text) : [];
   const text = streaming.text && !isWritten(streaming, entries) ? streaming.text : '';
   const applied = inCli ? null : session.applied;
   const permissionWaits = applied && applied.permissionMode !== session.permissionMode;
@@ -106,7 +108,7 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
           {t('broken.title')}
         </Notice>
       )}
-      {last?.state === 'failed' && <Notice tone="danger" role="alert" sub={last.reason ?? undefined}>{t('failed')}</Notice>}
+      {last?.state === 'failed' && last.reason !== session.problem && <Notice tone="danger" role="alert" sub={last.reason ?? undefined}>{t('failed')}</Notice>}
       {last?.notices.map((notice, index) => {
         switch (notice.kind) {
           case 'conversation_reset':
@@ -129,7 +131,11 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
             return <Notice key={index} tone="warning">{t('notices.requestRefused')}</Notice>;
         }
       })}
-      {session.problem === 'conversation_conflict' && <Notice tone="danger" role="alert">{t('problem.conversation_conflict')}</Notice>}
+      {session.problem && (
+        <Notice tone="danger" role="alert" sub={unsent.length > 0 && <>{t('fork.unsent')}{unsent.map((turn) => <span key={turn.id} className="fork-unsent">{turn.text}</span>)}</>}>
+          {t(`problem.${session.problem}`)}
+        </Notice>
+      )}
     </div>
   );
 }

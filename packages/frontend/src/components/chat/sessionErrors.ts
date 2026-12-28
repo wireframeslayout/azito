@@ -7,6 +7,7 @@ const WORDED_CODES: ReadonlySet<string> = new Set([
   'settings_pending', 'start_failed', 'trust_required', 'unconfirmed_processes', 'unsupported_server', 'terminal_failed', 'app_control_blocked', 'owned_by_terminal', 'open_elsewhere', 'conversation_taken', 'terminal_occupied', 'terminal_running',
   'conversation_unknown', 'conversation_missing', 'config_dir_differs',
   'waiting_input',
+  'reply_not_found', 'not_a_finished_reply', 'fork_not_started', 'fork_source_missing', 'fork_point_missing', 'fork_incomplete',
 ]);
 
 export interface SessionRefusal {
@@ -26,6 +27,8 @@ export interface SessionRefusal {
   seen?: string | null;
   /** The CLI window that is still there (`terminal_failed`). */
   windowId?: number;
+  /** The conversation a fork request already made (`id_reused`). */
+  sessionId?: number;
   /** The server's limit when it refused because too many chats are running (`too_many_conversations`). */
   limit?: number;
   /** The server the limit belongs to (`too_many_conversations`). */

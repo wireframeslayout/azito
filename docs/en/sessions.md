@@ -62,6 +62,12 @@ A conversation whose record was read is noted in the ledger as having a file, so
 
 On an agent server a conversation with a named configuration folder is read through the agent's `entries-in` / `exists-in`, and whether its CLI moved to another conversation unreported is looked at through `meta-in` / `sessions-in` (only `<folder>/projects/<folder>/<ID>.jsonl` can be read). The look for the file before a resume or "back to chat" uses the same. An older agent without them stops with `agent_outdated`; it is not taken for "no file".
 
+## Forks
+
+`POST /api/sessions/:id/forks { requestId, entryUuid, title?, cwd? }` only makes the conversation's row and starts nothing (201; the same `requestId` makes one). `entryUuid` must be a reply that ended a turn in the record of the current conversation (`turnEnd`: `stop_reason` `end_turn` / `stop_sequence`). `cwd` is a folder of the same server where a conversation may start. `GET /api/sessions/:id/fork-preview` counts the uncommitted changes of the source's folder (`null` when they cannot be counted). `forkedFrom` (on the fork) and `forks` of `GET /api/sessions/:id` (on the source) link the two.
+
+The first start is `--resume <source> --resume-session-at <uuid> --fork-session --session-id <new>`. A file under the new ID is always resumed, so nothing is forked twice. Without the source's file the start is refused (`fork_source_missing`). After the first turn the hub checks that the new file holds `entryUuid` and that no line of the source (`user`, `assistant`, `tool`, `command`) stands between it and this conversation's first message or command (lines up to the reply that are written again do not count); otherwise it stops the conversation (`problem: fork_point_missing`, or `fork_incomplete` when no turn went through and `entryUuid` is not there) and marks its turn failed. A turn of a command only (`/compact`) is checked by the command's record. A fork not checked yet is not opened in a CLI (`fork_not_started`). `--resume-session-at` is not listed by `claude --help` and may be gone in another version.
+
 ## Going back to an earlier version (`azito rollback`)
 
 Refused while a conversation is in a turn or has background work. Idle runners are ended after the hub is stopped and before the version is switched; if one does not end, nothing is changed and the hub is started again.

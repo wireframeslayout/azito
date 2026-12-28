@@ -52,3 +52,13 @@ it('says that the earlier permission is still what runs', () => {
   show(value as never);
   expect(screen.getByText('notices.permissionPending')).toBeInTheDocument();
 });
+
+it('shows every message of a fork that was cut off before it could take them, in the order they were sent', () => {
+  const turn = (id: number, text: string | null) => ({ id, state: 'failed', reason: 'fork_incomplete', resolution: null, notices: [], text });
+  const cut = {
+    session: { id: 1, activity: 'idle', owner: 'chat', problem: 'fork_incomplete', archivedAt: null, background: [] },
+    turns: [turn(1, 'first message'), turn(2, null), turn(3, 'second message')], requests: [], conversations: [],
+  } as never;
+  render(<SessionActivity detail={cut} entries={[]} pending={{ entries: [], sendingEntryId: null, queued: [], sending: false }} stream={STREAM as never} controls={{} as never} onSettled={() => {}} capabilities={headlessCapabilities('chat')} />);
+  expect([...document.querySelectorAll('.fork-unsent')].map((line) => line.textContent)).toEqual(['first message', 'second message']);
+});

@@ -162,6 +162,14 @@ export class SqliteTurnRepository {
   }
 
   /**
+   * Every turn of a fork that was not made as asked has failed, also one that had ended. A text still kept stays, to be shown.
+   */
+  failFork(sessionId: number, reason: string): void {
+    this.db.prepare("UPDATE session_turns SET state = 'failed', reason = ?, ended_at = COALESCE(ended_at, datetime('now')) WHERE session_id = ?")
+      .run(reason, sessionId);
+  }
+
+  /**
    * Every turn that has not ended is cut off, and interrupts not yet taken are dropped: nothing of them is sent again by
    * itself.
    */

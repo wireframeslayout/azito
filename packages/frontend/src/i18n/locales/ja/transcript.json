@@ -138,7 +138,8 @@
         "command": "コマンド",
         "skill": "スキル",
         "agent": "エージェント",
-        "file": "ファイル"
+        "file": "ファイル",
+        "azito": "azito"
       }
     },
     "attach": {
@@ -206,5 +207,13 @@
     "openFromCall": "このサブエージェントを開く",
     "error": "サブエージェントを読み込めませんでした。",
     "readOnly": "閲覧のみ。送信するには親の会話に戻ってください。"
+  },
+  "fork": {
+    "fromHere": "ここからフォーク",
+    "fromThisReply_one": "ここから分かれた会話 {{count}}",
+    "fromThisReply_other": "ここから分かれた会話 {{count}}",
+    "sheetTitle": "この返事",
+    "showInherited": "引き継いだ会話を表示",
+    "hideInherited": "引き継いだ会話をたたむ"
   }
 }

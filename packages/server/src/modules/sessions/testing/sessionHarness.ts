@@ -17,6 +17,8 @@ import { SqliteProjectServerRepository } from '../../projects/SqliteProjectServe
 import { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
 import type { ResourceGuard } from '../../servers/resources/ResourceGuard';
 import type { TranscriptSourceProvider } from '../../transcripts/sources/TranscriptSourceProvider';
+import { ClaudeTranscriptSource } from '../../transcripts/sources/ClaudeTranscriptSource';
+import { LocalTranscriptSource } from '../../transcripts/sources/LocalTranscriptSource';
 import { createSessions, type Sessions, type SessionsDeps } from '../createSessions';
 import { startTestAgent, type TestAgent } from './agentServer';
 import type { ConversationTools } from '../ConversationTools';
@@ -122,8 +124,12 @@ const NO_TERMINAL: ISessionTerminal = { open: unused, locate: unused, exists: un
 function fakeTranscripts(fixture: Fixture) {
   const fileOf = (id: string) => path.join(fixture.fakeStore, `${id}.jsonl`);
   const statOf = (id: string) => (fs.existsSync(fileOf(id)) ? fs.statSync(fileOf(id)) : null);
+  // The fake's store is a folder of the fixture: read as one project's.
+  const records = new LocalTranscriptSource(new ClaudeTranscriptSource(fixture.root));
   return {
     agentType: 'claude',
+    readSession: (id: string, offset?: number) => records.readSession(id, offset),
+    readSessionBefore: (id: string, before: number) => records.readSessionBefore(id, before),
     sessionExists: async (id: string) => fs.existsSync(fileOf(id)),
     getSessionMtimeMs: async (id: string) => statOf(id)?.mtimeMs ?? null,
     getSessionCreatedMs: async (id: string) => statOf(id)?.birthtimeMs ?? null,

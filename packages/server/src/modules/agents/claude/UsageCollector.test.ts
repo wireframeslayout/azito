@@ -114,6 +114,14 @@ describe('collectClaudeUsage', () => {
     expect(collectClaudeUsage(dir)).toBeNull();
   });
 
+  it('counts a reply that a forked conversation took over once', () => {
+    const reply = (id: string) => JSON.stringify({ type: 'assistant', uuid: id, message: { id, model: 'm', usage: { input_tokens: 10, output_tokens: 1 } } });
+    fs.writeFileSync(path.join(dir, 'source.jsonl'), [reply('msg_a'), reply('msg_b')].join('\n'));
+    fs.writeFileSync(path.join(dir, 'fork.jsonl'), [reply('msg_a'), reply('msg_c')].join('\n'));
+
+    expect(collectClaudeUsage(dir)!.inputTokens).toBe(30);
+  });
+
   it('walks subdirectories', () => {
     const subdir = path.join(dir, 'project-a');
     fs.mkdirSync(subdir);

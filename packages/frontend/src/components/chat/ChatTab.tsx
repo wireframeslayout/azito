@@ -18,7 +18,7 @@ export default function ChatTab({ projectId, sessionId, onOpenSession, onTitle }
     <ReadScopeGate>
       {sessionId === undefined
         ? <ChatList projectId={projectId} onOpen={onOpenSession} />
-        : <ChatSessionView key={sessionId} sessionId={sessionId} onTitle={onTitle} />}
+        : <ChatSessionView key={sessionId} sessionId={sessionId} onTitle={onTitle} onOpenSession={onOpenSession} />}
     </ReadScopeGate>
   );
 }

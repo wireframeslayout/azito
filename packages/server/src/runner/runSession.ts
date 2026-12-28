@@ -45,7 +45,8 @@ function listen(server: net.Server, endpoint: string): Promise<void> {
 
 /** Which conversation this start is of, as the hub asked `claude` for it. */
 function conversationOf(args: string[]): { conversationId: string; resumed: boolean } {
-  for (const [flag, resumed] of [['--resume', true], ['--session-id', false]] as const) {
+  // `--session-id` first: a fork names both, and it is a new conversation that only reads the one it resumes.
+  for (const [flag, resumed] of [['--session-id', false], ['--resume', true]] as const) {
     const at = args.indexOf(flag);
     if (at >= 0 && args[at + 1] !== undefined) return { conversationId: args[at + 1], resumed };
   }

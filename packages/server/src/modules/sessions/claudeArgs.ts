@@ -1,7 +1,14 @@
 import type { Session } from './Session';
+import type { StartMode } from './startMode';
 
-/** The arguments of one start of `claude`. `resume`: the conversation's file exists, so it is continued, not created. */
-export function buildClaudeArgs(session: Session, resume: boolean, allowedTools: string[]): string[] {
+function conversationArgs(session: Session, start: StartMode): string[] {
+  if (start.kind === 'create') return ['--session-id', session.harnessSessionId];
+  if (start.kind === 'resume') return ['--resume', session.harnessSessionId];
+  return ['--resume', start.from, '--resume-session-at', start.at, '--fork-session', '--session-id', session.harnessSessionId];
+}
+
+/** The arguments of one start of `claude`. */
+export function buildClaudeArgs(session: Session, start: StartMode, allowedTools: string[]): string[] {
   return [
     '-p',
     '--input-format', 'stream-json',
@@ -10,7 +17,7 @@ export function buildClaudeArgs(session: Session, resume: boolean, allowedTools:
     '--include-partial-messages',
     '--permission-prompt-tool', 'stdio',
     '--permission-mode', session.permissionMode,
-    resume ? '--resume' : '--session-id', session.harnessSessionId,
+    ...conversationArgs(session, start),
     ...(session.model ? ['--model', session.model] : []),
     ...(session.effort ? ['--effort', session.effort] : []),
     ...(allowedTools.length > 0 ? ['--allowedTools', allowedTools.join(',')] : []),
