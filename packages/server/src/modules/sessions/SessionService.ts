@@ -129,6 +129,11 @@ const isRunnerGone = (err: unknown): boolean => (
   err instanceof RunnerUnreachableError || (err instanceof SessionError && (err.code === 'runner_unreachable' || err.code === 'unconfirmed_processes'))
 );
 
+/** Runs what touches the runner alone, or at once for a caller that holds the conversation already. */
+type Alone = <T>(work: () => Promise<T>) => Promise<T>;
+
+const alreadyAlone: Alone = (work) => work();
+
 /** Whether `work` settled before `deadline`; rejects as it does when it settled in time. */
 async function answeredBy(deadline: number, work: Promise<unknown>): Promise<boolean> {
   let timer: NodeJS.Timeout | undefined;
@@ -195,17 +200,29 @@ export class SessionService {
    * too) and its background work are stopped, and its process is ended when that does not do it within `graceMs`, when
    * the runner does not answer in that time, or when something is scheduled in it. Rejects when it cannot be ended, or
    * with what a request to stop failed with. With `stop_pending` when a message is still on its way after `graceMs`: it is
-   * stopped again once that is through. One the chat no longer has (archived, or open in a terminal) is left alone.
+   * stopped once that is through, before anything sent after this call. One the chat no longer has (archived, or open in a
+   * terminal) is left alone.
    */
   async halt(id: number, graceMs: number): Promise<void> {
-    const session = this.deps.sessions.find(id);
-    if (!session || session.archivedAt || session.owner !== 'chat') return;
+    if (!this.hasToHalt(id)) return;
     const deadline = Date.now() + graceMs;
+    // A message on its way has no turn to be seen yet: what is at this conversation now is let finish first. The place taken
+    // here is kept for the stop if that takes too long, so that what is sent from now on stays behind it.
+    const through = this.deps.delivery.exclusive(id, async () => {
+      if (Date.now() >= deadline && this.hasToHalt(id)) await this.stopAll(id, Date.now() + graceMs, alreadyAlone);
+    });
+    if (!(await answeredBy(deadline, through))) return this.stopOncePassed(id, through);
+    await this.stopAll(id, deadline, (work) => this.deps.delivery.exclusive(id, work));
+  }
+
+  private hasToHalt(id: number): boolean {
+    const session = this.deps.sessions.find(id);
+    return session !== null && !session.archivedAt && session.owner === 'chat';
+  }
+
+  private async stopAll(id: number, deadline: number, alone: Alone): Promise<void> {
     // What a lost runner was doing may still be going on: only stopping it finds out.
-    const atWork = (): boolean => this.isBusy(id) || this.deps.runners.hasLostWork(id);
-    // A message on its way has no turn to be seen yet: what is at this conversation now is let finish first.
-    const through = this.deps.delivery.exclusive(id, async () => {});
-    if (!(await answeredBy(deadline, through))) return this.stopOncePassed(id, graceMs, through);
+    const atWork = (): boolean => this.isBusy(id) || this.deps.runners.isLost(id);
     let unanswered = false;
     let failure: unknown = null;
     let quietSince: number | null = null;
@@ -217,7 +234,7 @@ export class SessionService {
         if (Date.now() - askedAt >= HALT_ASK_AGAIN_MS) {
           askedAt = Date.now();
           try {
-            unanswered = !(await answeredBy(deadline, this.askToStop(id)));
+            unanswered = !(await answeredBy(deadline, this.askToStop(id, alone)));
           } catch (err) {
             // A runner that went away meanwhile: what it left is looked at again.
             if (!isRunnerGone(err)) failure ??= err;
@@ -235,16 +252,16 @@ export class SessionService {
     const work = this.deps.runners.work(id);
     // `claude` brings these back when the conversation is resumed: it is not to be gone on with by another step.
     if (work.schedulesUnknown || work.schedules.some((schedule) => schedule.survivesRestart)) this.deps.sessions.markSchedulesLeft(id);
-    if (unanswered || atWork() || hasSchedules(work)) await this.endProcess(id, unanswered);
+    if (unanswered || atWork() || hasSchedules(work)) await this.endProcess(id, unanswered ? alreadyAlone : alone);
     if (failure !== null) throw failure;
   }
 
   /**
    * A message is still on its way (its runner being started, say): no process yet does not mean stopped. It is stopped
-   * again when that is through, and the caller is told that it cannot be said to be stopped now.
+   * when that is through, and the caller is told that it cannot be said to be stopped now.
    */
-  private async stopOncePassed(id: number, graceMs: number, through: Promise<void>): Promise<never> {
-    void through.then(() => this.halt(id, graceMs)).catch((err: unknown) => {
+  private async stopOncePassed(id: number, through: Promise<void>): Promise<never> {
+    void through.catch((err: unknown) => {
       this.deps.warn(`[sessions] conversation ${id} could not be stopped: ${err instanceof Error ? err.message : String(err)}`);
     });
     // A runner that holds the message without answering is let go of.
@@ -262,19 +279,18 @@ export class SessionService {
     }
   }
 
-  private async askToStop(id: number): Promise<void> {
-    await this.interrupt(id);
-    for (const task of this.deps.runners.work(id).background) await this.stopBackground(id, task.id);
+  private async askToStop(id: number, alone: Alone): Promise<void> {
+    await alone(() => this.interruptHeld(id));
+    for (const task of this.deps.runners.work(id).background) await alone(() => this.stopBackgroundHeld(id, task.id));
   }
 
-  /** `unanswered`: something that holds the conversation got no answer, so it is not waited for. */
-  private async endProcess(id: number, unanswered: boolean): Promise<void> {
-    const end = async (): Promise<void> => {
+  /** A caller that does not wait for what holds the conversation (it got no answer) passes `alreadyAlone`. */
+  private async endProcess(id: number, alone: Alone): Promise<void> {
+    await alone(async () => {
       await this.retireOrDrop(id);
       await this.endOrphan(this.require(id));
       await this.deps.runners.assertNoOtherProcess(id);
-    };
-    await (unanswered ? end() : this.deps.delivery.exclusive(id, end));
+    });
   }
 
   hasBackground(id: number): boolean {
@@ -401,21 +417,23 @@ export class SessionService {
 
   /** Stops the turn the agent is in (a message's or its own); the conversation and its process stay. */
   interrupt(sessionId: number): Promise<{ interrupted: boolean }> {
-    return this.deps.delivery.exclusive(sessionId, async () => {
-      await this.deps.delivery.catchUp(this.requireChat(sessionId));
-      const session = this.require(sessionId);
-      const runner = await this.deps.runners.attach(session);
-      if (!runner) return { interrupted: await this.endOrphan(session) };
-      const unfinished = this.deps.turns.unfinished(sessionId);
-      // What claude is at: a message held back (never given to it) is not it.
-      const given = unfinished.find((turn) => this.deps.turns.command(turn.commandId)!.state === 'received');
-      const target = (unfinished.find((turn) => turn.state === 'running') ?? given)?.commandId ?? runner.work.selfTurn ?? unfinished[0]?.commandId ?? null;
-      if (target === null) return { interrupted: false };
-      const id = randomUUID();
-      this.deps.turns.record({ id, sessionId, generation: session.generation, kind: 'interrupt', body: null, targetCommandId: target, runnerInstance: runner.instance });
-      await this.deps.delivery.interrupt(session, this.deps.turns.command(id)!);
-      return { interrupted: this.deps.turns.command(id)!.state === 'received' };
-    });
+    return this.deps.delivery.exclusive(sessionId, () => this.interruptHeld(sessionId));
+  }
+
+  private async interruptHeld(sessionId: number): Promise<{ interrupted: boolean }> {
+    await this.deps.delivery.catchUp(this.requireChat(sessionId));
+    const session = this.require(sessionId);
+    const runner = await this.deps.runners.attach(session);
+    if (!runner) return { interrupted: await this.endOrphan(session) };
+    const unfinished = this.deps.turns.unfinished(sessionId);
+    // What claude is at: a message held back (never given to it) is not it.
+    const given = unfinished.find((turn) => this.deps.turns.command(turn.commandId)!.state === 'received');
+    const target = (unfinished.find((turn) => turn.state === 'running') ?? given)?.commandId ?? runner.work.selfTurn ?? unfinished[0]?.commandId ?? null;
+    if (target === null) return { interrupted: false };
+    const id = randomUUID();
+    this.deps.turns.record({ id, sessionId, generation: session.generation, kind: 'interrupt', body: null, targetCommandId: target, runnerInstance: runner.instance });
+    await this.deps.delivery.interrupt(session, this.deps.turns.command(id)!);
+    return { interrupted: this.deps.turns.command(id)!.state === 'received' };
   }
 
   /** The user has checked the processes a start was refused for: the launches the refusal named are closed. */
@@ -433,16 +451,18 @@ export class SessionService {
 
   /** Stops one background task of the agent. */
   stopBackground(sessionId: number, taskId: string): Promise<{ stopped: boolean }> {
-    return this.deps.delivery.exclusive(sessionId, async () => {
-      const runner = await this.deps.runners.attach(this.requireChat(sessionId));
-      if (!runner) {
-        await this.deps.runners.assertNoOtherProcess(sessionId);
-        return { stopped: false };
-      }
-      if (!runner.work.background.some((task) => task.id === taskId)) return { stopped: false };
-      const receipt = await runner.link.command({ id: randomUUID(), kind: 'stop_task', taskId });
-      return { stopped: receipt.outcome === 'delivered' };
-    });
+    return this.deps.delivery.exclusive(sessionId, () => this.stopBackgroundHeld(sessionId, taskId));
+  }
+
+  private async stopBackgroundHeld(sessionId: number, taskId: string): Promise<{ stopped: boolean }> {
+    const runner = await this.deps.runners.attach(this.requireChat(sessionId));
+    if (!runner) {
+      await this.deps.runners.assertNoOtherProcess(sessionId);
+      return { stopped: false };
+    }
+    if (!runner.work.background.some((task) => task.id === taskId)) return { stopped: false };
+    const receipt = await runner.link.command({ id: randomUUID(), kind: 'stop_task', taskId });
+    return { stopped: receipt.outcome === 'delivered' };
   }
 
   /** Settings take effect at the next start of `claude`: an idle one is ended now, a working or scheduled one before a message. */
