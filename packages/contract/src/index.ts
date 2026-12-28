@@ -1,5 +1,4 @@
 import type { RouteDefinition, WebSocketDefinition } from './route';
-import { chatCommandRouteContract } from './routes/chatCommands';
 import { inputCandidateRouteContract } from './routes/inputCandidates';
 import { agentRouteContract } from './routes/agents';
 import { auditRouteContract } from './routes/audit';
@@ -62,7 +61,6 @@ export const API_FEATURES: readonly string[] = [];
 
 export const contract = {
   ...healthRouteContract,
-  ...chatCommandRouteContract,
   ...inputCandidateRouteContract,
   ...fileRouteContract,
   ...fileUploadRouteContract,

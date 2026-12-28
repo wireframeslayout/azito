@@ -13,6 +13,7 @@ export const MAX_INPUT_DESCRIPTION_LENGTH = 1000;
 const MAX_INPUT_ARGUMENT_HINT_LENGTH = 200;
 const MAX_INPUT_ALIASES = 50;
 const MAX_INPUT_OPTIONS = 100;
+export const MAX_INPUT_OPTION_INSERT_LENGTH = 4000;
 /** Variables of the hub or agent that the harness run must not inherit (Claude and Codex alike). */
 export const INPUT_CATALOG_DROP_ENV: readonly string[] = ['AZITO_*', 'CLAUDECODE', 'CLAUDE_CODE_*', 'CLAUDE_CONFIG_DIR', 'MISAO_*'];
 
@@ -24,6 +25,7 @@ export interface InputCandidateOption {
   value: string;
   label: string;
   description?: string;
+  insert: string;
 }
 
 export interface InputCandidate {
@@ -63,6 +65,8 @@ export interface InputCatalogOverlay {
   name: string;
   description?: string;
   options?: InputCandidateOption[];
+  /** Offered even when the harness does not list it: a command the user defined. */
+  userDefined?: boolean;
 }
 
 /** A reason the catalog cannot be read (`state: 'unavailable'`). No response body ever goes into the message. */
@@ -93,7 +97,7 @@ export type RawInputCandidate = {
   aliases?: ReadonlyArray<string | null | undefined> | null;
   source?: string | null;
   builtin?: boolean | null;
-  options?: ReadonlyArray<{ value: string; label: string; description?: string | null }> | null;
+  options?: ReadonlyArray<{ value: string; label: string; description?: string | null; insert?: string | null }> | null;
 };
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/g;
@@ -119,7 +123,7 @@ export function inputCandidateSource(name: string, builtin: boolean | null | und
   return undefined;
 }
 
-function normalizeOptions(raw: RawInputCandidate['options']): InputCandidateOption[] {
+function normalizeOptions(raw: RawInputCandidate['options'], name: string): InputCandidateOption[] {
   if (!raw) return [];
   const options: InputCandidateOption[] = [];
   for (const item of raw) {
@@ -127,8 +131,11 @@ function normalizeOptions(raw: RawInputCandidate['options']): InputCandidateOpti
     const value = clampText(cleanInputText(item.value), MAX_INPUT_NAME_LENGTH);
     const label = clampText(cleanInputText(item.label), MAX_INPUT_NAME_LENGTH);
     if (value === '' || label === '') continue;
+    const insert = item.insert ?? `/${name} ${value}`;
+    // The text that is sent is kept as written (newlines included); an option too long to send is left out whole.
+    if (insert === '' || insert.length > MAX_INPUT_OPTION_INSERT_LENGTH) continue;
     const description = clampText(cleanInputText(item.description ?? ''), MAX_INPUT_DESCRIPTION_LENGTH);
-    options.push({ value, label, ...(description ? { description } : {}) });
+    options.push({ value, label, ...(description ? { description } : {}), insert });
   }
   return options;
 }
@@ -149,7 +156,7 @@ export function normalizeInputCandidate(raw: RawInputCandidate): InputCandidate 
     aliases.push(clean);
   }
   const source = inputCandidateSource(name, raw.builtin, raw.source);
-  const options = normalizeOptions(raw.options);
+  const options = normalizeOptions(raw.options, name);
   return {
     trigger: raw.trigger,
     kind: raw.kind,
@@ -190,8 +197,8 @@ export function parseCatalogEntries<T>(entries: readonly unknown[], schema: z.Zo
 
 /**
  * Overlays the definition-file commands onto the harness candidates. A matching `/` candidate gets the definition's
- * description and options; a definition with no match is added as a `/` command only when the harness has no `/` list of
- * its own (`appendCommands`, Codex). Claude keeps its own `/` list and only takes the overrides.
+ * description and options; a definition with no match is added as a `/` command when the user defined it, or when the
+ * harness has no `/` list of its own (`appendCommands`, Codex). Claude's own list only takes the overrides of the shipped ones.
  */
 export function applyInputCatalogOverlay(
   candidates: readonly InputCandidate[],
@@ -199,11 +206,13 @@ export function applyInputCatalogOverlay(
   appendCommands: boolean,
 ): InputCandidate[] {
   const result = candidates.map((candidate) => ({ ...candidate }));
+  // First, so that the few the user made are seen among the harness's hundred.
+  const userDefined: InputCandidate[] = [];
   for (const overlay of overlays) {
     const name = clampText(cleanInputText(overlay.name), MAX_INPUT_NAME_LENGTH);
     if (name === '' || name.startsWith('__')) continue;
     const description = clampText(cleanInputText(overlay.description ?? ''), MAX_INPUT_DESCRIPTION_LENGTH);
-    const options = normalizeOptions(overlay.options);
+    const options = normalizeOptions(overlay.options, name);
     const index = result.findIndex((candidate) => candidate.trigger === '/' && candidate.name === name);
     if (index >= 0) {
       result[index] = {
@@ -211,8 +220,8 @@ export function applyInputCatalogOverlay(
         ...(description ? { description } : {}),
         ...(options.length > 0 ? { options } : {}),
       };
-    } else if (appendCommands) {
-      result.push({
+    } else if (appendCommands || overlay.userDefined) {
+      (overlay.userDefined ? userDefined : result).push({
         trigger: '/',
         kind: 'command',
         name,
@@ -222,7 +231,7 @@ export function applyInputCatalogOverlay(
       });
     }
   }
-  return result.slice(0, MAX_INPUT_CANDIDATES);
+  return [...userDefined, ...result].slice(0, MAX_INPUT_CANDIDATES);
 }
 
 /** The candidates the command definitions alone give (when the harness cannot be read). */

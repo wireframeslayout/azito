@@ -1,4 +1,4 @@
-import type { IWindowRepository } from '../windows/Window';
+import type { IWindowRepository, Window } from '../windows/Window';
 import type { ITaskRepository } from '../tasks/Task';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
 import type { Session } from '../sessions/Session';
@@ -20,6 +20,8 @@ export interface InputCandidateTargetResolverDeps {
   projectServerRepo: Pick<IProjectServerRepository, 'find'>;
   sessions: SessionLookup;
   locations: Pick<StartLocationPolicy, 'resolve'>;
+  /** The agent seen in a window with no recorded worker type (started by hand); the screen names the agent the same way. */
+  detectWindowHarness(win: Window): Promise<string | null>;
 }
 
 export type InputCandidateTargetResolution =
@@ -46,7 +48,7 @@ export class InputCandidateTargetResolver {
   async resolveWindow(windowId: number): Promise<InputCandidateTargetResolution> {
     const win = this.deps.windowRepo.findById(windowId);
     if (!win) throw new SessionError(404, 'window_not_found', `Window not found: ${windowId}`);
-    const harness = win.workerType;
+    const harness = win.workerType ?? await this.deps.detectWindowHarness(win);
     if (harness === null) return { available: false, harness: null, reason: 'unsupported_harness' };
     let projectId = win.projectId;
     if (projectId === null && win.taskId !== null) {
