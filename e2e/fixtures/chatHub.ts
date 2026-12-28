@@ -16,6 +16,8 @@ const path = require('path');
 const argv = process.argv.slice(2);
 if (!argv.includes('-p')) {
   process.stdout.write('fake claude CLI ' + argv.join(' ') + '\\n');
+  // An empty input between its rules, as Claude Code waits for a message.
+  process.stdout.write('\\u2500'.repeat(20) + '\\n> \\n' + '\\u2500'.repeat(20) + '\\n');
   setInterval(() => {}, 1000);
 } else {
   const store = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'));

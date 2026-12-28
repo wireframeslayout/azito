@@ -314,3 +314,39 @@ test('names another chat with @, sends its number and draws it as a token, also 
   await expect(log.getByRole('button', { name: new RegExp(`@W-${other.number}`) })).toBeVisible({ timeout: 30_000 });
   await expect(log).not.toContainText('azito-references');
 });
+
+test('moves a conversation a user started in a terminal window into a chat by pressing "chat"', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { harness, projectDir, projectId } = hub;
+  const conversation = randomUUID();
+  // The record and what its hook said: the scripted CLI writes neither.
+  const folder = path.join(harness.claudeConfigDir, 'projects', projectDir.replace(/[^a-zA-Z0-9]/g, '-'));
+  fs.mkdirSync(folder, { recursive: true });
+  const line = (type: 'user' | 'assistant', message: object) => JSON.stringify({ type, uuid: randomUUID(), cwd: projectDir, sessionId: conversation, timestamp: new Date().toISOString(), message });
+  fs.writeFileSync(path.join(folder, `${conversation}.jsonl`), [
+    line('user', { role: 'user', content: '端末で始めた話' }),
+    line('assistant', { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: '端末の返事' }] }),
+  ].join('\n') + '\n');
+  await harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId, serverName: 'local', path: projectDir }) });
+  await harness.tmux(['new-session', '-d', '-s', 'e2e-user', '-n', 'mine', '-c', projectDir]);
+  await harness.tmux(['send-keys', '-t', 'e2e-user:mine', `claude --resume ${conversation}`, 'Enter']);
+  await expect.poll(async () => (await harness.tmux(['capture-pane', '-p', '-t', 'e2e-user:mine'])).stdout).toContain('fake claude CLI');
+  await harness.api(`/projects/${projectId}/windows`, { method: 'POST', body: JSON.stringify({ server_name: 'local', tmux_target: 'e2e-user:mine', label: '移す窓', window_type: 'agent', worker_type: 'claude' }) });
+  const hook = await fetch(`${harness.baseUrl}/api/webhooks/agent-activity`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${harness.webhookToken}` },
+    body: JSON.stringify({ serverName: 'local', sessionName: 'e2e-user', windowName: 'mine', windowIndex: 0, paneIndex: 0, event: 'session', sessionId: conversation, claudeConfigDir: harness.claudeConfigDir }),
+  });
+  expect(hook.ok).toBe(true);
+
+  await open(page);
+  await page.getByText('移す窓').first().click();
+  await page.getByRole('tab', { name: 'チャット' }).click();
+  const dialog = page.getByRole('dialog', { name: '端末なしのチャットに移す' });
+  await dialog.getByRole('button', { name: '移す', exact: true }).click();
+
+  await expect(page.getByText('端末の返事')).toBeVisible();
+  await expect.poll(async () => (await harness.tmux(['list-windows', '-a', '-F', '#{window_name}'])).stdout).not.toContain('mine');
+  await say(page, '続き');
+  await expect(page.getByText('done', { exact: true })).toBeVisible();
+});
