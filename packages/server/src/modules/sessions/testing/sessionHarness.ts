@@ -17,6 +17,8 @@ import { SqliteProjectServerRepository } from '../../projects/SqliteProjectServe
 import { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
 import type { ResourceGuard } from '../../servers/resources/ResourceGuard';
 import type { TranscriptSourceProvider } from '../../transcripts/sources/TranscriptSourceProvider';
+import { ClaudeTranscriptSource } from '../../transcripts/sources/ClaudeTranscriptSource';
+import { LocalTranscriptSource } from '../../transcripts/sources/LocalTranscriptSource';
 import { createSessions, type Sessions, type SessionsDeps } from '../createSessions';
 import { startTestAgent, type TestAgent } from './agentServer';
 import type { ConversationTools } from '../ConversationTools';
@@ -70,6 +72,7 @@ export function openDb(fixture: Fixture): ReturnType<typeof openDatabase> {
 }
 
 export interface HarnessOptions {
+  composeReferences?: SessionsDeps['composeReferences'];
   timing?: Partial<RunnerTiming>;
   /** Start runners that end themselves at the point named in the fixture's `crash-runner` file. */
   crashableRunner?: boolean;
@@ -123,8 +126,12 @@ const NO_TERMINAL: ISessionTerminal = { open: unused, locate: unused, exists: un
 function fakeTranscripts(fixture: Fixture) {
   const fileOf = (id: string) => path.join(fixture.fakeStore, `${id}.jsonl`);
   const statOf = (id: string) => (fs.existsSync(fileOf(id)) ? fs.statSync(fileOf(id)) : null);
+  // The fake's store is a folder of the fixture: read as one project's.
+  const records = new LocalTranscriptSource(new ClaudeTranscriptSource(fixture.root));
   return {
     agentType: 'claude',
+    readSession: (id: string, offset?: number) => records.readSession(id, offset),
+    readSessionBefore: (id: string, before: number) => records.readSessionBefore(id, before),
     sessionExists: async (id: string) => fs.existsSync(fileOf(id)),
     getSessionMtimeMs: async (id: string) => statOf(id)?.mtimeMs ?? null,
     getSessionCreatedMs: async (id: string) => statOf(id)?.birthtimeMs ?? null,
@@ -150,7 +157,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     claudeCommand: [process.execPath, fixture.fakeClaude],
     mutex: options.mutex ?? new KeyedMutex(),
     terminal: (gate) => options.terminal?.(db, gate) ?? NO_TERMINAL,
-    timing: { idleMs: 60_000, hublessMs: 60_000, maxOutputBytes: 1024 * 1024, ...options.timing },
+    timing: { idleMs: 60_000, hublessMs: 60_000, hublessWorkMs: 120_000, maxOutputBytes: 1024 * 1024, ...options.timing },
     reconcileIntervalMs: 200,
     maxChatsOf: options.maxChatsOf ?? (() => options.maxRunners ?? 8),
     harnessPrefix: '',
@@ -179,6 +186,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     windows: new SqliteWindowRepository(db),
     cliStarts: options.cliStarts?.(db) ?? { settle: async () => true },
     taskBelongsTo: options.taskBelongsTo ?? (() => false),
+    composeReferences: options.composeReferences ?? ((text) => ({ text })),
     notify: () => {},
     tools: options.tools?.(db) ?? NO_TOOLS,
     claudeEnv: options.claudeEnv ?? (() => ({})),

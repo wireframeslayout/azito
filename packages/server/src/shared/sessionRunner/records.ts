@@ -39,6 +39,15 @@ export function readClaudeEvent(data: Record<string, unknown>): ClaudeEvent {
   return NOTHING;
 }
 
+/**
+ * What made `claude` begin a turn for a schedule (`loop_wakeup`: a `ScheduleWakeup`; `schedule_wakeup`: a `CronCreate` job),
+ * or null for any other line. It is told by the turn's `started`, under an ID no message of ours has, before `init`.
+ */
+export function wakeupSourceOf(data: Record<string, unknown>): string | null {
+  if (data.type !== 'command_lifecycle' || data.state !== 'started') return null;
+  return typeof data.wakeup_source === 'string' ? data.wakeup_source : null;
+}
+
 /** The list of background tasks, which `claude` sends whole each time it changes; null for any other line. */
 export function backgroundTasksOf(data: Record<string, unknown>): { id: string; description: string }[] | null {
   if (data.type !== 'system' || data.subtype !== 'background_tasks_changed' || !Array.isArray(data.tasks)) return null;

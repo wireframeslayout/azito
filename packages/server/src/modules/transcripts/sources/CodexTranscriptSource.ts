@@ -1,7 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { isRecord, truncateText, scanSessionTailState, TOOL_USE_INPUT_LIMIT, TOOL_RESULT_TEXT_LIMIT } from './entryHelpers';
+import { stripReferenceBlock } from '@azito/shared';
+import { isRecord, truncateText, scanSessionTailState, withoutReferences, TOOL_USE_INPUT_LIMIT, TOOL_RESULT_TEXT_LIMIT } from './entryHelpers';
 import { readChunk, readInitialWindow, readIncrementalWindow, readBeforeWindow } from './jsonlWindowReader';
 import type {
   ReadSessionBeforeResult,
@@ -266,7 +267,7 @@ function scanSessionMetaOnce(file: string, previewScanBytes: number, metadataOnl
       record.payload.role === 'user'
     ) {
       const text = extractUserPreviewText(record.payload.content);
-      if (text) preview = text.slice(0, PREVIEW_LENGTH);
+      if (text) preview = stripReferenceBlock(text).slice(0, PREVIEW_LENGTH);
     }
 
     if (metadataOnly ? cwd !== null : preview && cwd !== null) break;
@@ -349,7 +350,7 @@ function normalizeResponseItem(record: Record<string, unknown>, callId: string |
       if (entryType === null) return null;
       const blocks = normalizeMessageBlocks(payload.content);
       if (blocks.length === 0) return null;
-      return { uuid: fallbackUuid, type: entryType, timestamp, blocks };
+      return withoutReferences({ uuid: fallbackUuid, type: entryType, timestamp, blocks });
     }
     case 'reasoning': {
       const blocks = normalizeReasoningBlocks(payload.summary);

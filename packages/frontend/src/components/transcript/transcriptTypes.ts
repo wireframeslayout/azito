@@ -84,6 +84,8 @@ export interface TranscriptEntry {
   peerName?: string;
   /** type === 'assistant' のときのみ: API のメッセージ ID。流れてきた文と記録の対応に使う。 */
   messageId?: string;
+  /** The text a turn ended with: a conversation can be forked from here. */
+  turnEnd?: true;
 }
 
 export interface ReadSessionResult {
@@ -183,9 +185,19 @@ export interface ReadSessionBeforeResult {
   hasOlder: boolean;
 }
 
+/** What a send refused over the agent's input shows of it (server: `chatInputGuard.ts`). */
+export interface VisibleInput {
+  text: string;
+  truncated: boolean;
+  fingerprint: string;
+}
+
 export interface TranscriptErrorResponse {
   error: string;
   code?: string;
+  input?: VisibleInput;
+  /** The `@W-` references that stopped the message. */
+  numbers?: string[];
 }
 
 /**

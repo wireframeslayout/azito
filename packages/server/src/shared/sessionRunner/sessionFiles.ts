@@ -26,6 +26,8 @@ export const RUNNER_FILES = {
   log: 'runner.log',
   /** In the conversation's folder: held by the runner from its start to its end. */
   lock: 'conversation.lock',
+  /** In the conversation's folder: what `claude` has scheduled, for a later runner. */
+  schedules: 'schedules.json',
   mcpConfig: 'mcp.json',
   spec: (instance: number): string => `spec-${instance}.json`,
   process: (instance: number): string => `runner-${instance}.json`,

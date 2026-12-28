@@ -1,21 +1,22 @@
 import { randomUUID } from 'crypto';
+import { stripReferenceBlock, type ComposedMessage } from '@azito/shared';
 import type { ResourceUnavailable } from '../servers/resources/ResourceGuard';
 import type { ServerConfig } from '../servers/Server';
 import type { Answer, RequestView } from './requests/PendingRequest';
 import type { SessionRequests } from './requests/SessionRequests';
 import { RunnerUnreachableError } from './host/RunnerLink';
-import { RUNNER_FEATURE_TITLE, type RunnerWork } from '../../shared/sessionRunner/protocol';
+import { RUNNER_FEATURE_TITLE, hasSchedules, type RunnerWork } from '../../shared/sessionRunner/protocol';
 import { launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
 import { titleFromMessage } from './conversationTitle';
 import { appliedSettings, type AppliedSettings } from './appliedSettings';
-import { SessionError, type CommandState, type Effort, type LastResult, type PermissionMode, type Session, type SessionTurn, type TurnKind, type TurnState } from './Session';
+import { SessionError, type CommandState, type Effort, type ForkSource, type LastResult, type PermissionMode, type Session, type SessionTurn, type TurnKind, type TurnState } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertChatHasIt, assertNoProblem, type SessionRunners } from './SessionRunners';
 import type { IRunnerHost } from './host/IRunnerHost';
 import type { SessionSettings, SqliteSessionRepository } from './SqliteSessionRepository';
 import { hashBody, type SqliteTurnRepository } from './SqliteTurnRepository';
-import type { StartLocationPolicy } from './StartLocationPolicy';
+import { assertTrusted, type StartLocationPolicy } from './StartLocationPolicy';
 import type { LaunchId } from './host/RunnerDirectory';
 
 const TURNS_SHOWN = 100;
@@ -30,7 +31,24 @@ const HALT_SETTLE_MS = 500;
 /** `unreachable`: a runner may be working on a server the hub cannot reach just now. */
 export type SessionActivity = 'idle' | 'running' | 'waiting' | 'background' | 'needs_resolution' | 'unreachable';
 
-export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'seenConversations' | 'windowState' | 'titleSource' | 'forStep' | 'lastResult'> {
+/** Where a forked conversation came from, as a screen shows it. */
+export interface ForkedFrom {
+  /** Null once the source's row is gone. */
+  sessionId: number | null;
+  number: number;
+  title: string | null;
+  state: 'open' | 'archived' | 'deleted';
+  entryUuid: string;
+  /** The conversation it was forked from. */
+  sourceConversationId: string;
+  /** The conversation that was forked: after `/clear` the row has another one. */
+  conversationId: string;
+  /** Not seen yet to have gone on from the reply: the file may not hold what was taken over. */
+  pending: boolean;
+}
+
+export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'seenConversations' | 'windowState' | 'titleSource' | 'forkedFromSessionId' | 'forkSource' | 'forStep' | 'lastResult' | 'schedulesLeft'> {
+  forkedFrom: ForkedFrom | null;
   activity: SessionActivity;
   applied: AppliedSettings | null;
   /** The state of the latest message, for a list to show what went wrong. Null before the first one. */
@@ -39,6 +57,7 @@ export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' 
   lastTurnId: number | null;
   lastTurnEndedAt: string | null;
   background: RunnerWork['background'];
+  schedules: RunnerWork['schedules'];
 }
 
 export interface SessionDetail {
@@ -46,6 +65,8 @@ export interface SessionDetail {
   turns: (SessionTurn & { text: string | null })[];
   requests: RequestView[];
   conversations: { harnessSessionId: string; endedAt: string }[];
+  /** The conversations forked from replies of this one. */
+  forks: { sessionId: number; number: number; title: string | null; entryUuid: string; archived: boolean }[];
 }
 
 export interface CreateSessionInput {
@@ -95,13 +116,12 @@ export interface SessionServiceDeps {
   /** The harness's configuration folder on the hub's machine; null: its default. */
   configDir: string | null;
   taskBelongsTo(taskId: number, projectId: number): boolean;
+  /** The message with what its `@W-` references name added, or why it cannot be sent. */
+  composeReferences(text: string, sessionId: number): ComposedMessage;
   isUnreachable(sessionId: number): boolean;
   changed(sessionId: number): void;
   warn(message: string): void;
 }
-
-/** A runner that knows of schedules (#939) lists them; one that does not has none the hub can know of. */
-const isScheduled = (work: RunnerWork): boolean => ((work as RunnerWork & { schedules?: unknown[] }).schedules?.length ?? 0) > 0;
 
 /** Errors of a request whose runner is not there to take it. */
 const isRunnerGone = (err: unknown): boolean => (
@@ -141,7 +161,7 @@ export class SessionService {
       // While it is not known what a lost runner was doing, the conversation is not taken to be at rest.
       working: work.selfTurn !== null || this.deps.turns.unfinished(id).length > 0 || this.deps.runners.hasLostWork(id),
       background: work.background.length > 0,
-      scheduled: isScheduled(work),
+      scheduled: hasSchedules(work),
       lastResult: session.lastResult,
       requestId: this.deps.requests.list(id).find((request) => request.state === 'open')?.id ?? null,
     };
@@ -150,7 +170,8 @@ export class SessionService {
   /** Whether a message can still go to this conversation, now or after its current work. */
   usable(id: number): boolean {
     const session = this.deps.sessions.find(id);
-    return session !== null && !session.archivedAt && session.owner === 'chat' && !session.problem && !this.deps.turns.unresolved(id);
+    return session !== null && !session.archivedAt && session.owner === 'chat' && !session.problem && !session.schedulesLeft
+      && !this.deps.turns.unresolved(id);
   }
 
   /**
@@ -187,7 +208,7 @@ export class SessionService {
           }
         }
       } else {
-        if (isScheduled(this.deps.runners.work(id))) break;
+        if (hasSchedules(this.deps.runners.work(id))) break;
         quietSince ??= Date.now();
         if (Date.now() - quietSince >= HALT_SETTLE_MS) break;
         // A turn that begins now is stopped at once.
@@ -195,7 +216,10 @@ export class SessionService {
       }
       await new Promise((resolve) => setTimeout(resolve, HALT_LOOK_MS));
     }
-    if (unanswered || atWork() || isScheduled(this.deps.runners.work(id))) await this.endProcess(id, unanswered);
+    const work = this.deps.runners.work(id);
+    // `claude` brings these back when the conversation is resumed: it is not to be gone on with by another step.
+    if (work.schedulesUnknown || work.schedules.some((schedule) => schedule.survivesRestart)) this.deps.sessions.markSchedulesLeft(id);
+    if (unanswered || atWork() || hasSchedules(work)) await this.endProcess(id, unanswered);
     if (failure !== null) throw failure;
   }
 
@@ -247,11 +271,26 @@ export class SessionService {
       session: this.view(session),
       // The text of a message that is not answered yet, so that every screen can show what is waiting (it is dropped afterwards).
       turns: this.deps.turns.recent(id, TURNS_SHOWN).map((turn) => ({
-        ...turn, text: turn.state === 'accepted' || turn.state === 'running' ? this.deps.turns.command(turn.commandId)?.body ?? null : null,
+        // Also the message of a fork that was cut off before it could take it: it is shown to be sent again elsewhere.
+        ...turn, text: turn.state === 'accepted' || turn.state === 'running' || turn.reason === 'fork_incomplete' ? this.writtenText(turn.commandId) : null,
       })),
       requests: this.deps.requests.list(id),
       conversations: this.deps.sessions.conversations(id).map(({ harnessSessionId, endedAt }) => ({ harnessSessionId, endedAt })),
+      forks: this.deps.sessions.forksOf(id).map((fork) => ({
+        sessionId: fork.id, number: fork.number, title: fork.title, entryUuid: fork.forkSource!.entryUuid, archived: fork.archivedAt !== null,
+      })),
     };
+  }
+
+  /** A waiting message as its sender wrote it. */
+  private writtenText(commandId: string): string | null {
+    const body = this.deps.turns.command(commandId)?.body;
+    return body == null ? null : stripReferenceBlock(body);
+  }
+
+  /** One conversation as the list shows it. */
+  summary(id: number): SessionView {
+    return this.view(this.require(id));
   }
 
   /** Which conversation's files are the conversation's now, and on which machine. */
@@ -279,7 +318,7 @@ export class SessionService {
     if (input.taskId !== null && !this.deps.taskBelongsTo(input.taskId, input.projectId)) {
       throw new SessionError(400, 'task_of_another_project', 'The task does not belong to this project');
     }
-    this.assertTrusted(input.projectId, location.server.name, location.root);
+    assertTrusted(this.deps.sessions, input.projectId, location.server.name, location.root);
     const session = this.deps.sessions.create({
       ...input,
       serverName: location.server.name,
@@ -316,11 +355,13 @@ export class SessionService {
       if (this.deps.turns.unresolved(sessionId)) {
         throw new SessionError(409, 'needs_resolution', 'A message was cut off: choose whether to continue it first');
       }
+      // Before `assertSendable`, which may end a runner: a refused message changes nothing.
+      const body = message.kind === 'typed' ? this.withReferences(sessionId, message.text) : message.text;
       const skipped = await this.assertSendable(session);
       if (this.deps.turns.undelivered(sessionId).length > 0) {
         throw new SessionError(409, 'earlier_pending', 'An earlier message has not been delivered yet');
       }
-      this.record(session, message.id, message.text, message.kind);
+      this.record(session, message.id, body, message.kind, message.text);
       await this.deps.delivery.deliver(session, message.id);
       this.askForTitle(sessionId, message);
       return { turn: this.deps.turns.turnOfCommand(message.id)!, duplicate: false, resourceCheckSkipped: skipped };
@@ -388,7 +429,7 @@ export class SessionService {
     });
   }
 
-  /** Settings take effect at the next start of `claude`: an idle one is ended now, a working one before the next message. */
+  /** Settings take effect at the next start of `claude`: an idle one is ended now, a working or scheduled one before a message. */
   update(sessionId: number, change: Partial<SessionSettings>): Promise<SessionView> {
     return this.deps.delivery.exclusive(sessionId, async () => {
       const session = this.requireOpen(sessionId);
@@ -400,9 +441,11 @@ export class SessionService {
       };
       this.deps.sessions.update(sessionId, settings);
       const updated = this.require(sessionId);
+      // The permission does not wait for a new start where the running `claude` can take it.
+      await this.deps.runners.syncPermissionMode(updated);
       const runner = this.deps.runners.get(sessionId);
       const stale = runner !== null && runner.launchSignature !== launchSignature(updated);
-      if (stale && !this.isBusy(sessionId)) await this.deps.runners.retire(sessionId);
+      if (stale && !this.isBusy(sessionId) && !hasSchedules(this.deps.runners.work(sessionId))) await this.deps.runners.retire(sessionId);
       this.deps.changed(sessionId);
       return this.view(updated);
     });
@@ -441,7 +484,8 @@ export class SessionService {
       await this.assertSendable(session);
       this.deps.turns.transaction(() => {
         this.deps.turns.resolve(turnId, 'continued');
-        this.record(session, choice.id, continuation(text), turn.kind);
+        const next = continuation(text);
+        this.record(session, choice.id, next, turn.kind, next);
       });
       await this.deps.delivery.deliver(session, choice.id);
       return { turn: this.deps.turns.turnOfCommand(choice.id)! };
@@ -471,13 +515,21 @@ export class SessionService {
     }
   }
 
-  private record(session: Session, id: string, text: string, kind: TurnKind): void {
+  private withReferences(sessionId: number, text: string): string {
+    const composed = this.deps.composeReferences(text, sessionId);
+    if ('text' in composed) return composed.text;
+    const { status, code, error, numbers } = composed.refusal;
+    throw new SessionError(status, code, error, { numbers });
+  }
+
+  /** `written` is what the sender wrote, without what the hub added to `body`: a resend is compared with it. */
+  private record(session: Session, id: string, body: string, kind: TurnKind, written: string): void {
     // A notice never names a conversation; the first message the user writes names it, even when a notice came first.
     if (kind === 'typed' && !this.deps.turns.hasTypedTurn(session.id)) {
-      const title = titleFromMessage(text);
+      const title = titleFromMessage(written);
       if (title !== null) this.deps.sessions.nameIfUnnamed(session.id, title);
     }
-    this.deps.turns.record({ id, sessionId: session.id, generation: session.generation, kind: 'user', body: text, turnKind: kind });
+    this.deps.turns.record({ id, sessionId: session.id, generation: session.generation, kind: 'user', body, written, turnKind: kind });
     this.deps.sessions.touch(session.id);
     this.deps.changed(session.id);
   }
@@ -500,11 +552,12 @@ export class SessionService {
       const other = await this.deps.host.openElsewhere(session.id);
       if (other) throw new SessionError(409, 'open_elsewhere', `This conversation is open somewhere else: ${other.reason}`);
     }
+    if (runner) await this.deps.runners.syncPermissionMode(session);
     if (runner && this.deps.runners.isCurrent(runner, session)) return null;
     if (runner && this.isBusy(session.id)) {
       throw new SessionError(409, 'settings_pending', 'The settings changed: send after the agent has finished (stop background work that does not end)');
     }
-    if (runner) await this.deps.runners.endForRestart(session.id);
+    if (runner) await this.deps.runners.replace(session);
     else await this.deps.runners.assertNoOtherProcess(session.id);
     return (await this.deps.runners.assertMayStart(session)).skipped;
   }
@@ -521,11 +574,6 @@ export class SessionService {
     await this.deps.runners.waitUntilGone(session.id);
     await this.deps.delivery.catchUp(session);
     return true;
-  }
-
-  private assertTrusted(projectId: number, serverName: string, root: string): void {
-    if (this.deps.sessions.isTrusted(projectId, serverName, root)) return;
-    throw new SessionError(409, 'trust_required', 'The project folder has not been trusted yet', { path: root });
   }
 
   private require(id: number): Session {
@@ -546,17 +594,32 @@ export class SessionService {
     return session;
   }
 
+  private forkedFrom(sourceId: number | null, fork: ForkSource | null): ForkedFrom | null {
+    if (!fork) return null;
+    const source = sourceId === null ? null : this.deps.sessions.find(sourceId);
+    return {
+      sessionId: source?.id ?? null,
+      number: fork.number,
+      title: source ? source.title : fork.title,
+      state: !source ? 'deleted' : source.archivedAt ? 'archived' : 'open',
+      entryUuid: fork.entryUuid,
+      sourceConversationId: fork.harnessSessionId,
+      conversationId: fork.target,
+      pending: !fork.verified,
+    };
+  }
+
   private view(session: Session): SessionView {
-    const { selfTurn, background } = this.deps.runners.work(session.id);
+    const { selfTurn, background, schedules } = this.deps.runners.work(session.id);
     const activity: SessionActivity = this.deps.turns.unresolved(session.id) ? 'needs_resolution'
       : this.deps.isUnreachable(session.id) ? 'unreachable'
       : this.deps.requests.isWaitingForUser(session.id) ? 'waiting'
       : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
         : background.length > 0 ? 'background' : 'idle';
-    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, titleSource: _titleSource, forStep: _forStep, lastResult: _lastResult, ...shown } = session;
+    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, titleSource: _titleSource, forkedFromSessionId, forkSource, forStep: _forStep, lastResult: _lastResult, schedulesLeft: _schedulesLeft, ...shown } = session;
         const runner = this.deps.runners.get(session.id);
     const applied = runner ? appliedSettings(runner.launchSignature) : null;
     const latest = this.deps.turns.latest(session.id);
-    return { ...shown, activity, background, applied, lastTurn: latest?.state ?? null, lastTurnId: latest?.id ?? null, lastTurnEndedAt: latest?.endedAt ?? null };
+    return { ...shown, forkedFrom: this.forkedFrom(forkedFromSessionId, forkSource), activity, background, schedules, applied, lastTurn: latest?.state ?? null, lastTurnId: latest?.id ?? null, lastTurnEndedAt: latest?.endedAt ?? null };
   }
 }

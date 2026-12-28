@@ -1,7 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { isRecord, truncateText, scanSessionTailState, TOOL_USE_INPUT_LIMIT, TOOL_RESULT_TEXT_LIMIT } from './entryHelpers';
+import { stripReferenceBlock } from '@azito/shared';
+import { isRecord, truncateText, scanSessionTailState, withoutReferences, TOOL_USE_INPUT_LIMIT, TOOL_RESULT_TEXT_LIMIT } from './entryHelpers';
 import { readAskUserQuestionTail } from './askUserQuestionTail';
 import { readChunk, readInitialWindow, readIncrementalWindow, readBeforeWindow } from './jsonlWindowReader';
 import type {
@@ -74,6 +75,8 @@ function isSubagentHandBack(content: string): boolean {
 
 const COMMAND_NAME_PATTERN =
   /^<command-name>([^<]*)<\/command-name>\s*<command-message>[^<]*<\/command-message>\s*<command-args>([^<]*)<\/command-args>\s*$/;
+/** The arguments of a command record, however they read. */
+const COMMAND_ARGS_PATTERN = /<command-args>([\s\S]*)<\/command-args>(\s*)$/;
 const LOCAL_COMMAND_STDOUT_PATTERN = /^<local-command-stdout>([\s\S]*)<\/local-command-stdout>\s*$/;
 const LOCAL_COMMAND_STDERR_PATTERN = /^<local-command-stderr>([\s\S]*)<\/local-command-stderr>\s*$/;
 /** SGR エスケープ（例: `\x1b[1m...\x1b[22m`）を除去する。local-command-stdout/stderr の装飾用。 */
@@ -559,7 +562,7 @@ function scanSessionMetaOnce(file: string, previewScanBytes: number, metadataOnl
       const message = record.message;
       if (isRecord(message)) {
         const previewText = extractPreviewText(message.content);
-        if (previewText) preview = previewText.slice(0, PREVIEW_LENGTH);
+        if (previewText) preview = stripReferenceBlock(previewText).slice(0, PREVIEW_LENGTH);
       }
     }
 
@@ -735,7 +738,14 @@ function normalizeEntry(
     blocks,
     ...(model !== undefined ? { model } : {}),
     ...(entryType === 'assistant' && typeof message.id === 'string' ? { messageId: message.id } : {}),
+    ...(entryType === 'assistant' && endsTurn(record, message, blocks) ? { turnEnd: true as const } : {}),
   };
+}
+
+/** The text a turn ended with. The notice of a failed API call is written the same way and is no reply. */
+function endsTurn(record: Record<string, unknown>, message: Record<string, unknown>, blocks: TranscriptBlock[]): boolean {
+  return (message.stop_reason === 'end_turn' || message.stop_reason === 'stop_sequence')
+    && record.isApiErrorMessage !== true && blocks.some((block) => block.kind === 'text');
 }
 
 function stripAnsiEscapes(text: string): string {
@@ -772,7 +782,9 @@ function tryHandleLocalCommandRecord(
     return { handled: true, entry: null, nextPending: null };
   }
 
-  const nameMatch = COMMAND_NAME_PATTERN.exec(content);
+  // The block of references is part of what was typed after the command, and its `<` would keep the record from matching.
+  const nameMatch = COMMAND_NAME_PATTERN.exec(content.replace(COMMAND_ARGS_PATTERN,
+    (_, args: string, tail: string) => `<command-args>${stripReferenceBlock(args)}</command-args>${tail}`));
   if (nameMatch) {
     const entry: TranscriptEntry = {
       uuid: record.uuid,
@@ -877,13 +889,13 @@ function buildParseLine(
 
     // Not where the end of the conversation is judged: a queued message does not change what the agent is doing.
     const queuedEntry = options.keepSubagentHandBack ? null : tryHandleQueuedPromptRecord(entryRecord);
-    if (queuedEntry) return queuedEntry;
+    if (queuedEntry) return withoutReferences(queuedEntry);
 
     const interactionEntry = tryHandleAskUserQuestionResult(entryRecord, askUserQuestionCache, lineStart, options.io);
     if (interactionEntry) return interactionEntry;
 
     const entry = normalizeEntry(entryRecord, askUserQuestionCache, allowCacheWrite, keepAskUserQuestionBlocks);
-    return entry && markInserted(entryRecord, entry);
+    return entry && withoutReferences(markInserted(entryRecord, entry));
   };
 }
 

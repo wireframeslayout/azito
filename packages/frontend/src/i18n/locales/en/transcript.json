@@ -117,7 +117,16 @@
       "codex_update_prompt": "Resolve the Codex update dialog before sending.",
       "codex_trust_prompt": "Resolve the Codex folder trust dialog before sending.",
       "not_ready": "The agent is not ready for input.",
-      "input_not_empty": "The input may contain a suggestion or a draft. Check it in the terminal and clear or submit it before trying again."
+      "input_not_empty": "The input may contain a suggestion or a draft. Check it in the terminal and clear or submit it before trying again.",
+      "input_unreadable": "Cannot read the agent's input. Check it in the terminal.",
+      "reference_not_found": "Not sent: {{numbers}} was not found.",
+      "too_many_references": "A message can name 10 chats or windows at most. Remove some of {{numbers}}."
+    },
+    "blocked": {
+      "title": "Not sent: the agent's input shows some text.",
+      "changed": "Not sent: the agent's input has changed. Check what it shows now.",
+      "hint": "If it is a suggestion, you can send anyway. If it is a draft, your message is added to it and both are sent.",
+      "sendAnyway": "Send anyway"
     },
     "sendError": "Failed to send",
     "outcomeUnknown": "Could not confirm whether it arrived. Check the terminal.",
@@ -138,7 +147,9 @@
         "command": "Commands",
         "skill": "Skills",
         "agent": "Agents",
-        "file": "Files"
+        "file": "Files",
+        "conversation": "Chats and windows",
+        "azito": "azito"
       }
     },
     "attach": {
@@ -206,5 +217,29 @@
     "openFromCall": "Open this subagent",
     "error": "Could not load subagents.",
     "readOnly": "View only. Return to the parent conversation to send a message."
+  },
+  "references": {
+    "label": "Named in this message",
+    "notFound": "Not found",
+    "remove": "Remove {{number}} {{name}}",
+    "open": "Open {{name}} ({{number}})",
+    "overLimit": "A message can name {{max}} at most",
+    "kinds": {
+      "chat": "Chat",
+      "terminal": "Window"
+    },
+    "states": {
+      "responding": "Responding",
+      "idle": "Idle",
+      "sleeping": "Sleeping"
+    }
+  },
+  "fork": {
+    "fromHere": "Fork from here",
+    "fromThisReply_one": "{{count}} conversation forked here",
+    "fromThisReply_other": "{{count}} conversations forked here",
+    "sheetTitle": "This reply",
+    "showInherited": "Show what was taken over",
+    "hideInherited": "Hide what was taken over"
   }
 }

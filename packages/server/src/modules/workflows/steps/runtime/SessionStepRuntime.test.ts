@@ -1,5 +1,5 @@
 import { execFileSync } from 'child_process';
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -458,5 +458,55 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     await until(() => harness.sessions.service.detail(a.sessionId!).turns.at(-1)!.state === 'interrupted', 'the turn to be stopped');
     await until(() => !harness.sessions.service.progress(a.sessionId!, rowOf('a')!.commandId!).working, 'nothing to be left');
     expect(rowOf('a')!.state).toBe('cancelled');
+  });
+
+  const inOneConversation = [step('a', [], { conversation: 'run' }), step('b', ['a'], { conversation: 'run' })];
+  const startedClaudes = () => fakeLog(fixture).filter((entry) => entry.start) as Array<{ pid: number; start: string[] }>;
+
+  it('stops what a step left scheduled before going on, and does not resume the conversation that would bring it back', async () => {
+    await start();
+    const run = makeRun(inOneConversation, { a: `cron:600000 hold:${flag('a')}`, b: `hold:${flag('b')}` });
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    await until(() => harness.sessions.service.summary(a.sessionId!).schedules.length === 1, 'the schedule');
+    report(a);
+    release('a');
+    const b = await handedOver('b');
+    expect(rowOf('a')!.state).toBe('done');
+    expect(isAlive(startedClaudes()[0].pid)).toBe(false);
+    expect(b.sessionId).not.toBe(a.sessionId);
+    expect(b.note).toBe(`new_conversation: conversation ${a.sessionId} can take no message`);
+    expect(harness.sessions.service.summary(b.sessionId!).schedules).toEqual([]);
+  });
+
+  it('goes on with a conversation whose schedule ends with its process', async () => {
+    await start();
+    const run = makeRun(inOneConversation, { a: `wakeup:600000 hold:${flag('a')}`, b: `hold:${flag('b')}` });
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    await until(() => harness.sessions.service.summary(a.sessionId!).schedules.length === 1, 'the schedule');
+    report(a);
+    release('a');
+    const b = await handedOver('b');
+    expect(b.sessionId).toBe(a.sessionId);
+    expect(isAlive(startedClaudes()[0].pid)).toBe(false);
+  });
+
+  it('forks a step\'s conversation into an ordinary chat', async () => {
+    await start();
+    const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    report(a);
+    release('a');
+    await stateIs('a', 'done');
+    const source = harness.sessions.service.summary(a.sessionId!);
+    const reply = fs.readFileSync(path.join(fixture.fakeStore, `${source.harnessSessionId}.jsonl`), 'utf8').split('\n').filter(Boolean)
+      .map((line) => JSON.parse(line) as { type: string; uuid?: string }).find((line) => line.type === 'assistant')!.uuid!;
+    const fork = await harness.sessions.forks.create(a.sessionId!, { requestId: randomUUID(), entryUuid: reply, title: null, cwd: null });
+    expect(fork.forStep).toBe(false);
+    expect(harness.sessions.service.list({ archived: false }).map((session) => session.id)).toEqual([fork.id]);
+    await harness.sessions.service.send(fork.id, { id: randomUUID(), text: 'go on', kind: 'typed' });
+    expect(startedClaudes().at(-1)!.start).not.toContain('--disallowed-tools');
   });
 });

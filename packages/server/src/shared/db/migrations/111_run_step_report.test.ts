@@ -16,7 +16,7 @@ describe('migration 111: step reports', () => {
     applyMigrations(db, {});
     expect(db.prepare('SELECT report_code AS code, report, report_turn AS reportTurn, told_question_id AS told, asked_again AS askedAgain, note FROM run_steps').get())
       .toEqual({ code: null, report: null, reportTurn: null, told: null, askedAgain: 0, note: null });
-    expect(db.prepare('SELECT for_step AS forStep, last_result AS lastResult FROM sessions').get()).toEqual({ forStep: 0, lastResult: null });
+    expect(db.prepare('SELECT for_step AS forStep, last_result AS lastResult, schedules_left AS left FROM sessions').get()).toEqual({ forStep: 0, lastResult: null, left: 0 });
     db.close();
   });
 });

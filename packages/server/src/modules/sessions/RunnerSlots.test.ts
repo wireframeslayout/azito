@@ -6,7 +6,7 @@ const machineOf = (id: number): string => (id < 10 ? 'a' : 'b');
 
 function slots(max: number | null = 1, checks: Partial<SlotChecks> = {}) {
   return new RunnerSlots(() => max, {
-    machineOf, isRunning: async () => true, isConnected: () => true, existing: async () => [], endIdle: async () => false, idleCandidates: () => 0, ...checks,
+    machineOf, isRunning: async () => true, isConnected: () => true, existing: async () => [], endIdle: async () => false, scheduled: () => [], idleCandidates: () => 0, ...checks,
   });
 }
 
@@ -22,7 +22,7 @@ describe('RunnerSlots', () => {
   it('asks for room only on the machine that is full', async () => {
     let ended = false;
     const endIdle = vi.fn(async () => { ended = true; return true; });
-    const s = slots(1, { endIdle, idleCandidates: (id) => (machineOf(id) === 'b' && !ended ? 1 : 0), isConnected: (id) => !(ended && id === 11), isRunning: async (id) => !(ended && id === 11) });
+    const s = slots(1, { endIdle, scheduled: () => [], idleCandidates: (id) => (machineOf(id) === 'b' && !ended ? 1 : 0), isConnected: (id) => !(ended && id === 11), isRunning: async (id) => !(ended && id === 11) });
     await s.reserve(1);
     await s.reserve(11);
     s.settle(1);
@@ -55,7 +55,7 @@ describe('RunnerSlots', () => {
   it('reads the limit on every check: a change applies at once', async () => {
     let max: number | null = 1;
     const maxOf = (): number | null => max;
-    const s = new RunnerSlots(() => maxOf(), { machineOf, isRunning: async () => true, isConnected: () => true, existing: async () => [], endIdle: async () => false, idleCandidates: () => 0 });
+    const s = new RunnerSlots(() => maxOf(), { machineOf, isRunning: async () => true, isConnected: () => true, existing: async () => [], endIdle: async () => false, scheduled: () => [], idleCandidates: () => 0 });
     await s.reserve(1);
     await s.reserve(11);
     s.settle(1);
@@ -75,7 +75,7 @@ describe('RunnerSlots', () => {
       return false;
     });
     const s = new RunnerSlots(() => max, {
-      machineOf, existing: async () => [], endIdle,
+      machineOf, existing: async () => [], endIdle, scheduled: () => [],
       idleCandidates: (wanted) => [1, 2, 3].filter((id) => id !== wanted && !gone.has(id)).length,
       isConnected: (id) => !gone.has(id), isRunning: async (id) => !gone.has(id),
     });
@@ -94,7 +94,7 @@ describe('RunnerSlots', () => {
     let max: number | null = 4;
     const endIdle = vi.fn(async () => true);
     const s = new RunnerSlots(() => max, {
-      machineOf, existing: async () => [], endIdle, idleCandidates: () => 1,
+      machineOf, existing: async () => [], endIdle, scheduled: () => [], idleCandidates: () => 1,
       isConnected: () => true, isRunning: async () => true,
     });
     for (const id of [1, 2, 3]) await s.reserve(id);
@@ -107,14 +107,14 @@ describe('RunnerSlots', () => {
 
   it('never refuses nor ends a conversation when the limit is unlimited', async () => {
     const endIdle = vi.fn(async () => true);
-    const s = slots(null, { endIdle, idleCandidates: () => 10 });
+    const s = slots(null, { endIdle, scheduled: () => [], idleCandidates: () => 10 });
     for (let id = 1; id <= 5; id++) await s.reserve(id);
     expect(endIdle).not.toHaveBeenCalled();
   });
 
   it('uses a different limit for each machine', async () => {
     const s = new RunnerSlots((machine) => (machine === 'a' ? 1 : null), {
-      machineOf, isRunning: async () => true, isConnected: () => true, existing: async () => [], endIdle: async () => false, idleCandidates: () => 0,
+      machineOf, isRunning: async () => true, isConnected: () => true, existing: async () => [], endIdle: async () => false, scheduled: () => [], idleCandidates: () => 0,
     });
     await s.reserve(1);
     await s.reserve(11);
@@ -127,7 +127,7 @@ describe('RunnerSlots', () => {
     let max: number | null = 3;
     const running = new Set([1, 2, 3]);
     const s = new RunnerSlots(() => max, {
-      machineOf, existing: async () => [], endIdle: async () => false, idleCandidates: () => 0,
+      machineOf, existing: async () => [], endIdle: async () => false, scheduled: () => [], idleCandidates: () => 0,
       isConnected: (id) => running.has(id), isRunning: async (id) => running.has(id),
     });
     for (const id of [1, 2, 3]) await s.reserve(id);
@@ -142,7 +142,7 @@ describe('RunnerSlots', () => {
     let max: number | null = null;
     const running = new Set<number>();
     const s = new RunnerSlots(() => max, {
-      machineOf, existing: async () => [], endIdle: async () => false, idleCandidates: () => 0,
+      machineOf, existing: async () => [], endIdle: async () => false, scheduled: () => [], idleCandidates: () => 0,
       isConnected: (id) => running.has(id), isRunning: async (id) => running.has(id),
     });
     for (const id of [1, 2, 3]) await s.reserve(id);
@@ -158,7 +158,7 @@ describe('RunnerSlots', () => {
 
   it('keeps the place of a conversation whose process cannot be checked', async () => {
     const s = new RunnerSlots(() => 1, {
-      machineOf, existing: async () => [], endIdle: async () => false, idleCandidates: () => 0,
+      machineOf, existing: async () => [], endIdle: async () => false, scheduled: () => [], idleCandidates: () => 0,
       isConnected: () => false, isRunning: async (id) => { if (id === 1) throw new Error('process list failed'); return false; },
     });
     await s.reserve(1);

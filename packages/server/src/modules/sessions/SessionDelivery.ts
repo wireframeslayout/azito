@@ -1,10 +1,11 @@
 import type { KeyedMutex } from '../../shared/keyedMutex';
 import type { IRunnerHost } from './host/IRunnerHost';
+import type { ForkPoints } from './forkPoint';
 import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
 import { HubStoppingError } from './stopGate';
 import { RunnerUnreachableError, type Receipt } from './host/RunnerLink';
 import type { SessionRequests } from './requests/SessionRequests';
-import { SessionError, type Session, type SessionCommand } from './Session';
+import { SessionError, type Session, type SessionCommand, type SessionProblem } from './Session';
 import { RunnerBusyError, type LiveRunner, type SessionRunners } from './SessionRunners';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
@@ -16,6 +17,7 @@ export interface SessionDeliveryDeps {
   turns: SqliteTurnRepository;
   requests: SessionRequests;
   mutex: KeyedMutex;
+  forkPoints: ForkPoints;
   changed(sessionId: number): void;
   warn(message: string): void;
 }
@@ -128,9 +130,18 @@ export class SessionDelivery {
       const lost = this.deps.runners.settleLost(session.id);
       if (answered || lost) this.deps.changed(session.id);
     }
+    const forkProblem = await this.deps.forkPoints.stopIfWrong(session.id);
+    if (forkProblem) return this.endWrongFork(session.id, forkProblem);
     if (this.deps.runners.isBlocked) return;
     this.deps.runners.flushAnswers(session.id);
     await this.pump(session.id);
+  }
+
+  /** A fork that did not go on from the reply asked for takes nothing more. */
+  private async endWrongFork(sessionId: number, problem: SessionProblem): Promise<void> {
+    this.deps.turns.failFork(sessionId, problem);
+    await this.deps.runners.retire(sessionId);
+    this.deps.changed(sessionId);
   }
 
   /** Sends an interrupt to the runner and the turn it was meant for, or lets it expire: never to another one. */

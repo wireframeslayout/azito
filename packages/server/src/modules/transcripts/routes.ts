@@ -1,5 +1,5 @@
 import type { FastifyPluginCallback, FastifyReply } from 'fastify';
-import { asPaneHandle, isPaneHandle, isPaneHandleLike } from '@azito/shared';
+import { asPaneHandle, isPaneHandle, isPaneHandleLike, type ComposedMessage } from '@azito/shared';
 import type { TranscriptSource } from './sources/TranscriptSource';
 import type { TranscriptSourceProvider } from './sources/TranscriptSourceProvider';
 import type { IServerRepository } from '../servers/Server';
@@ -31,6 +31,8 @@ export interface TranscriptsRouteOptions {
   windowInputService: WindowInputService;
   windowRepo: IWindowRepository;
   interactionMonitor: InteractionMonitor;
+  /** A message of a window's chat with what its `@W-` references name added, or why it cannot be typed. */
+  composeReferences(text: string, windowId: number): ComposedMessage;
   /** Whether a transcript entry's uuid is the notice of a message from another conversation (its text is then shown as `peer_message`). */
   isNotice(commandId: string): boolean;
 }
@@ -189,7 +191,7 @@ function paneHandleMatchesWindow(windowRepo: IWindowRepository, windowId: number
 }
 
 const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fastify, opts, done) => {
-  const { sources, sourceProvider, serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor, isNotice } = opts;
+  const { sources, sourceProvider, serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor, isNotice, composeReferences } = opts;
   const parentSessions = new ParentSessionCache(PARENT_SESSION_TTLS);
   const questionSessions = new ParentSessionCache(PARENT_SESSION_TTLS);
   /** Windows whose conversation could not be resolved, and until when that is not asked again (the resolution is heavy and the question poll runs every 2 s). */
@@ -332,7 +334,7 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
   // （Issue #69 仕様調整3）。セッション JSONL の存在を前提としないため、resolve-window が
   // resolved:false でも paneId さえ得られていれば呼べる。ウィンドウ・pane の実在のみ検証する。
   registerRoute(fastify, 'POST /api/transcripts/window-input', async (request, reply) => {
-    const { windowId, paneId, text } = (request.body ?? {}) as Record<string, unknown>;
+    const { windowId, paneId, text, overInput } = (request.body ?? {}) as Record<string, unknown>;
 
     if (typeof windowId !== 'number' || !Number.isSafeInteger(windowId) || windowId <= 0) {
       return reply.status(400).send({ error: 'Invalid windowId' });
@@ -344,8 +346,17 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
     if (typeof text !== 'string' || text.length < INPUT_TEXT_MIN_LENGTH || text.length > INPUT_TEXT_MAX_LENGTH) {
       return reply.status(400).send({ error: 'Invalid text' });
     }
+    if (overInput !== undefined && (typeof overInput !== 'string' || !FINGERPRINT_RE.test(overInput))) {
+      return reply.status(400).send({ error: 'Invalid overInput' });
+    }
 
-    const result = await windowInputService.sendInput(windowId, asPaneHandle(paneId), text);
+    const composed = composeReferences(text, windowId);
+    if ('refusal' in composed) {
+      const { status, ...body } = composed.refusal;
+      return reply.status(status).send(body);
+    }
+
+    const result = await windowInputService.sendInput(windowId, asPaneHandle(paneId), composed.text, overInput ?? null);
     if (result === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
     if (result === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
     if (typeof result === 'object') return reply.status(409).send(result);
@@ -515,7 +526,7 @@ function isInterruptKey(value: unknown): value is InterruptKey {
   return value === 'Escape' || value === 'C-c';
 }
 
-/** A picker's fingerprint (`pickerReader.ts`): a SHA-256 in hex. */
+/** A fingerprint of something read from a screen (a picker, the input box): a SHA-256 in hex. */
 const FINGERPRINT_RE = /^[0-9a-f]{64}$/;
 
 /**

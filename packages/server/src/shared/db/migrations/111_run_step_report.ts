@@ -13,5 +13,6 @@ export function up(db: Database.Database): void {
     ALTER TABLE run_steps ADD COLUMN note TEXT;
     ALTER TABLE sessions ADD COLUMN for_step INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE sessions ADD COLUMN last_result TEXT;
+    ALTER TABLE sessions ADD COLUMN schedules_left INTEGER NOT NULL DEFAULT 0;
   `);
 }

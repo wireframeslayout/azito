@@ -17,7 +17,7 @@ export interface WindowEchoes {
   /** Where the record ends now, without entries loaded older at the front: the position a message sent now matches from. */
   recordOffset: () => number;
   /** A message the pane accepted: shows it, already matched against the record's latest entries, until the record has it. */
-  onAccepted: (text: string, afterOffset: number) => void;
+  onAccepted: (text: string, afterOffset: number, addedToInput: boolean) => void;
   provisional: readonly ProvisionalMessage[];
   /** Drops every echo (a reload or retry of the conversation, or another conversation). */
   reset: () => void;
@@ -81,10 +81,10 @@ export function useWindowEchoes({ entries, prepended, conversationKey, readNow }
 
   const recordOffset = (): number => entriesRef.current.length - prependedRef.current;
 
-  const onAccepted = (text: string, afterOffset: number): void => {
+  const onAccepted = (text: string, afterOffset: number, addedToInput: boolean): void => {
     if (!mountedRef.current || keyRef.current !== conversationKey || generationRef.current !== generation) return;
     const acceptedAt = Date.now();
-    const echo: AcceptedEcho = { localId: randomUuid(), text, afterOffset, acceptedAt };
+    const echo: AcceptedEcho = { localId: randomUuid(), text, afterOffset, acceptedAt, addedToInput };
     setStored((current) => {
       if (current.conversationKey !== conversationKey || current.generation !== generation) return current;
       // The record may already have it (read before this answer arrived): match now, so a bubble is never drawn twice.

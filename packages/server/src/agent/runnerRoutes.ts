@@ -13,7 +13,8 @@ function handlers(runners: AgentRunners): Handlers {
   const known = (ids: string[]) => ({ conversationIds: () => ids });
   return {
     launch: async ({ hubId, dbGeneration, timing, ...request }) => (
-      { toolsUnavailable: await runners.launch({ hubId, dbGeneration }, timing, request) }
+      // A hub from before schedules names no time for work: it is kept as long as before.
+      { toolsUnavailable: await runners.launch({ hubId, dbGeneration }, { ...timing, hublessWorkMs: timing.hublessWorkMs ?? timing.hublessMs }, request) }
     ),
     'reach-hub': async ({ url }) => ({ reachable: await reachHub(url) }),
     'write-cli-tools': async ({ sessionId, content, ...scope }) => ({ path: runners.writeCliTools(scope, sessionId, content) }),
