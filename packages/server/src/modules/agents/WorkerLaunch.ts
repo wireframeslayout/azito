@@ -1,6 +1,7 @@
 import { HostProfileError } from '../../shared/os/hostProfile';
 import type { ShellDialect } from '../../shared/os/shellDialect';
 import { CLAUDE_LAUNCH_ENV, isClaudeCommand } from './claude/suggestionEnv';
+import { noDaemonLineSlot, noDaemonShellWord, noDaemonWordIndex } from './codex/noDaemon';
 
 /**
  * How a worker (claude / codex / a generic command) is started in a pane, written once and turned into either of the two ways a
@@ -32,6 +33,8 @@ export interface ProgramLaunch {
   readonly env?: Readonly<Record<string, string>>;
   /** Variables the pane's shell may have set that the program must not get. A program started without a shell is given only `env`. */
   readonly unsetEnv?: readonly string[];
+  /** A codex launch: `--no-daemon` is added where the codex that starts supports it (see `codex/noDaemon.ts`). */
+  readonly noDaemonIfSupported?: true;
 }
 
 /** A command the user wrote as one line (a generic worker, a manually launched window): typed as it is on a POSIX host, split into arguments on a Windows one. */
@@ -39,6 +42,7 @@ export interface CommandLineLaunch {
   readonly kind: 'commandLine';
   readonly line: string;
   readonly env?: Readonly<Record<string, string>>;
+  readonly noDaemonIfSupported?: true;
 }
 
 export type WorkerLaunch = ProgramLaunch | CommandLineLaunch;
@@ -49,7 +53,12 @@ export function extraArgValues(extraArgs: string | null | undefined): LaunchArg[
 }
 
 export function commandLineLaunch(line: string): CommandLineLaunch {
-  return { kind: 'commandLine', line, ...(isClaudeCommand(line) ? { env: CLAUDE_LAUNCH_ENV } : {}) };
+  return {
+    kind: 'commandLine',
+    line,
+    ...(isClaudeCommand(line) ? { env: CLAUDE_LAUNCH_ENV } : {}),
+    ...(noDaemonLineSlot(line) ? { noDaemonIfSupported: true as const } : {}),
+  };
 }
 
 /** `launch` with these flags after its own arguments (a session id: `--session-id <id>`, `resume <id>`). Each is a bare word the caller wrote or validated. */
@@ -61,10 +70,27 @@ export function withFlags(launch: WorkerLaunch, flags: readonly string[]): Worke
 
 /** The line that starts `launch` in a pane running `dialect`'s shell; `paneShell`: that shell's program, when known. */
 export function renderLaunchLine(launch: WorkerLaunch, dialect: ShellDialect, paneShell?: string | null): string {
-  const line = launch.kind === 'commandLine' ? launch.line : [launch.file, ...launch.args.map((arg) => (arg.kind === 'value' ? dialect.quote(arg.text) : arg.text))].join(' ');
+  const line = commandOf(launch, dialect);
   const withEnv = launch.env ? dialect.withEnv(launch.env, line) : line;
   const unset = launch.kind === 'program' ? launch.unsetEnv ?? [] : [];
   return unset.reduce((command, name) => dialect.withoutEnv(name, command, paneShell), withEnv);
+}
+
+/** A line that is shown or stored rather than typed: without the environment and without what is only asked of the shell at launch. */
+export function renderRecordedLine(launch: WorkerLaunch, dialect: ShellDialect): string {
+  return renderLaunchLine({ ...launch, env: undefined, noDaemonIfSupported: undefined }, dialect);
+}
+
+/** The command itself. A Windows host types no worker (it is started as a program), so only a POSIX shell is asked about `--no-daemon`. */
+function commandOf(launch: WorkerLaunch, dialect: ShellDialect): string {
+  const asksShell = launch.noDaemonIfSupported === true && dialect.kind === 'posix';
+  if (launch.kind === 'commandLine') {
+    const slot = asksShell ? noDaemonLineSlot(launch.line) : null;
+    return slot ? `${launch.line.slice(0, slot.at)} ${noDaemonShellWord(slot.program)}${launch.line.slice(slot.at)}` : launch.line;
+  }
+  const words = [launch.file, ...launch.args.map((arg) => (arg.kind === 'value' ? dialect.quote(arg.text) : arg.text))];
+  if (asksShell) words.splice(noDaemonWordIndex(words), 0, noDaemonShellWord(launch.file));
+  return words.join(' ');
 }
 
 /**

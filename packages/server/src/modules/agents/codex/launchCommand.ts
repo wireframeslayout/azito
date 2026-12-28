@@ -1,5 +1,6 @@
 import { shellQuote } from '../../../shared/shellQuote';
 import type { LaunchOptions } from '../AgentProvider';
+import { hasNoDaemonFlag } from './noDaemon';
 import { extraArgValues, flag, value, type LaunchArg, type ProgramLaunch } from '../WorkerLaunch';
 
 /**
@@ -74,6 +75,7 @@ function buildCodexProgram(agentSessionId: string | null, { model, extraArgs, bl
       ...(model ? [flag('--model'), value(model)] : []),
       ...extraArgValues(extraArgs),
     ],
+    ...(hasNoDaemonFlag(extraArgs ?? '') ? {} : { noDaemonIfSupported: true }),
   };
 }
 

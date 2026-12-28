@@ -12,6 +12,7 @@ import { DuplicateAgentSessionError } from './DuplicateAgentSessionError';
 import type { ConversationProbe } from './ConversationProbe';
 import { ConversationCheckError } from '../agents/ConversationCheckError';
 import { ClaudeSessionStrategy } from '../agents/claude/SessionStrategy';
+import { noDaemonShellWord } from '../agents/codex/noDaemon';
 import { CodexSessionStrategy } from '../agents/codex/SessionStrategy';
 import { TranscriptConversationProbe } from '../transcripts/TranscriptConversationProbe';
 import { ClaudeTranscriptSource } from '../transcripts/sources/ClaudeTranscriptSource';
@@ -3022,7 +3023,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
     const exists = vi.fn(async () => false);
     const { service, sentCommands } = buildService({ window: makeWindow({ workerType: 'codex', agentSessionId: SESSION, workingDirectory: '/work/app' }), strategyFactory: { create: () => codex }, conversationProbe: { exists } });
     await service.respawn(1, makeServer());
-    expect(sentCommands.join('\n')).toContain(`codex resume ${SESSION}`);
+    expect(sentCommands.join('\n')).toContain(`codex resume ${noDaemonShellWord('codex')} ${SESSION} `);
     expect(exists).not.toHaveBeenCalled();
   });
 });

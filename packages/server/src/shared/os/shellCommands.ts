@@ -19,3 +19,10 @@ export function isBareShellCommand(command: string): boolean {
 export function programFileName(programPath: string): string {
   return programPath.slice(Math.max(programPath.lastIndexOf('/'), programPath.lastIndexOf('\\')) + 1);
 }
+
+/** The literal program word a command line starts with, without interpreting shell expansions or compound commands. */
+export function leadingProgramWord(line: string): { written: string; program: string; end: number } | null {
+  const match = /^\s*(?:'([^']*)'|"([^"$`\\]*)"|([^\s'"`$;&|<>()]+))(?=\s|$)/.exec(line);
+  if (match === null) return null;
+  return { written: match[0].trim(), program: match[1] ?? match[2] ?? match[3], end: match[0].length };
+}

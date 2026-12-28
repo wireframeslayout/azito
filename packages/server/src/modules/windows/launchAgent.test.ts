@@ -4,6 +4,7 @@ import { KeyedMutex } from '../../shared/keyedMutex';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { mapAppError } from '../../app/mapAppError';
+import { noDaemonShellWord } from '../agents/codex/noDaemon';
 import windowsRoutes, { type WindowsRouteOptions } from './routes';
 import type { Window, IWindowRepository } from './Window';
 import type { ServerConfig, IServerRepository } from '../servers/Server';
@@ -296,6 +297,15 @@ describe('POST /api/windows/:id/launch-agent — MCP blocking', () => {
     const cmd = sentCommand();
     expect(cmd).not.toContain('CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION');
     expect(cmd).toContain('-c mcp_servers.azt-mcp.enabled=false -c mcp_servers.azt-mcp.command=azt-mcp-disabled');
+    await app.close();
+  });
+
+  it('asks the pane shell whether the codex that starts takes --no-daemon', async () => {
+    app = await buildApp({ win: makeWindow({ workerType: 'codex' }), strategy: codexStrategy() });
+    const res = await app.inject({ method: 'POST', url: `/api/windows/${window.id}/launch-agent`, payload: { command: 'codex --x' } });
+    expect(res.statusCode).toBe(200);
+    // The local window runs under the supervisor, whose login shell is the one that expands it.
+    expect(sentCommand()).toContain(`-- 'codex ${noDaemonShellWord('codex')} --x'`);
     await app.close();
   });
 

@@ -1,4 +1,4 @@
-import { renderLaunchLine } from '../agents/WorkerLaunch';
+import { commandLineLaunch, renderLaunchLine } from '../agents/WorkerLaunch';
 import { parseStrictBody } from '../tmux/routes/createBodies';
 import { registerRoute } from '../../shared/http/registerRoute';
 import { nameBody, keysBody, paneBody } from '../tmux/routes/actionBodies';
@@ -531,8 +531,10 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
         const supervised = shouldSupervise(srv.type, win.windowType, windowKindOf(win));
         const paneRef = win.muxRef ?? muxRefFromTmuxTarget(win.tmuxTarget);
         const paneHandle = await driverFor(srv).resolvePane(srv, paneRef, 1);
+        // What is typed for this command (a codex one asks the shell about `--no-daemon`); the environment is `childEnv`'s.
+        const typedCommand = renderLaunchLine({ ...commandLineLaunch(effectiveCommand), env: undefined }, shellDialectFor(opts.transportFactory.hostProfileFor(srv)));
         const cmd = supervised
-          ? wrapWithSupervisor(effectiveCommand, {
+          ? wrapWithSupervisor(typedCommand, {
               server: srv,
               dialect: shellDialectFor(opts.transportFactory.hostProfileFor(srv)),
               childEnv,
@@ -540,7 +542,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
               harnessPrefix: opts.harnessPrefix,
               ...supervisorRegistry.issueLaunch({ serverName: srv.name, target: win.tmuxTarget, taskId: null, unitId: null, windowId: win.id, runId: null }),
             })
-          : childEnv ? shellDialectFor(opts.transportFactory.hostProfileFor(srv)).withEnv(childEnv, effectiveCommand) : effectiveCommand;
+          : childEnv ? shellDialectFor(opts.transportFactory.hostProfileFor(srv)).withEnv(childEnv, typedCommand) : typedCommand;
 
         if (supervised) {
           supervisorRegistry.clearExitMarker(srv.name, win.tmuxTarget);
