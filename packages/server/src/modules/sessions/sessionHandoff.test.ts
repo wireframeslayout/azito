@@ -230,7 +230,8 @@ describe('handing a conversation to a terminal', () => {
     await run('one');
     const shutdown = vi.spyOn(RunnerLink.prototype, 'shutdown').mockImplementationOnce(() => {});
     await expect(handoff().toTerminal(session)).rejects.toMatchObject({ code: 'busy' });
-    expect(shutdown.mock.calls).toEqual([[true]]);
+    // Schedules do not keep the chat process from the CLI: only work does.
+    expect(shutdown.mock.calls).toEqual([[true, false]]);
     expect(view().owner).toBe('chat');
     shutdown.mockRestore();
   });
