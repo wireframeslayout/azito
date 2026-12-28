@@ -101,6 +101,7 @@ import { SqliteServerAliasRepository } from '../modules/servers/SqliteServerAlia
 import { SqliteProjectRepository } from '../modules/projects/SqliteProjectRepository';
 import { SqliteProviderRepository } from '../modules/llm/SqliteProviderRepository';
 import { SqliteUnitRepository } from '../modules/units/SqliteUnitRepository';
+import { SqliteExecutionProfileRepository } from '../modules/profiles/SqliteExecutionProfileRepository';
 import { SqliteTaskRepository } from '../modules/tasks/SqliteTaskRepository';
 import { SqliteRunRepository } from '../modules/runs/SqliteRunRepository';
 import { SqliteTaskTokenRepository } from '../modules/tasks/tokens/SqliteTaskTokenRepository';
@@ -235,6 +236,7 @@ export interface Repositories {
   projectRepo: SqliteProjectRepository;
   providerRepo: SqliteProviderRepository;
   unitRepo: SqliteUnitRepository;
+  executionProfileRepo: SqliteExecutionProfileRepository;
   taskRepo: SqliteTaskRepository;
   runRepo: SqliteRunRepository;
   taskTokenRepo: SqliteTaskTokenRepository;
@@ -449,6 +451,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
   const projectRepo = new SqliteProjectRepository(db, windowRepo);
   const providerRepo = new SqliteProviderRepository(db);
   const unitRepo = new SqliteUnitRepository(db);
+  const executionProfileRepo = new SqliteExecutionProfileRepository(db);
   const taskTokenRepo = new SqliteTaskTokenRepository(db);
   const taskRepo = new SqliteTaskRepository(db, taskTokenRepo);
   const runRepo = new SqliteRunRepository(db);
@@ -475,6 +478,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
     projectRepo,
     providerRepo,
     unitRepo,
+    executionProfileRepo,
     taskRepo,
     runRepo,
     taskTokenRepo,

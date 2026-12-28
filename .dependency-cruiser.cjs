@@ -131,7 +131,7 @@ module.exports = {
       },
     },
 
-    // --- 中間層: modules/agents, git, llm, prompt ---
+    // --- 中間層: modules/agents, git, llm, prompt, profiles ---
     // 中間層は基盤層(tmux/servers)と shared のみ依存可。中間層同士・上位層への依存は
     // 実在する参照だけを個別に allow する。
     {
@@ -260,6 +260,19 @@ module.exports = {
           '^packages/server/src/modules/prompt/promptTemplate\\.ts$',
           '^packages/server/src/modules/prompt/PromptModuleLoader\\.ts$',
         ],
+      },
+    },
+
+    {
+      name: 'mid-profiles-limited',
+      severity: 'error',
+      comment:
+        'modules/profiles は実行設定のドメイン・保存・HTTP を持つ中間層。依存は shared と @azito/contract/@azito/shared の' +
+        'みに限り、ほかのモジュール（上位層の sessions 等を含む）は import しない。禁止引数の一覧も自前で持つ。',
+      from: { path: '^packages/server/src/modules/profiles' },
+      to: {
+        path: '^packages/server/src/modules',
+        pathNot: ['^packages/server/src/modules/profiles'],
       },
     },
 

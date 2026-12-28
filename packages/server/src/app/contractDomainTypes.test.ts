@@ -43,6 +43,7 @@ import type { ProjectDetail } from '../modules/projects/Project';
 import type { ProjectServer } from '../modules/projects/ProjectServer';
 import type { ProjectServerDistributionInfo } from '../modules/projects/routes';
 import type { ProjectSecret } from '../modules/projects/SqliteProjectSecretRepository';
+import type { ExecutionProfile } from '../modules/profiles/ExecutionProfile';
 
 /** Every key of every object, at any depth, as dotted paths: a missing optional field shows too. */
 type Keys<T> = T extends readonly (infer I)[] ? Keys<I>
@@ -97,6 +98,7 @@ describe('contract types against the domain types', () => {
     expectTypeOf<Keys<RouteResponse<'GET /api/audit-log'>>>().toEqualTypeOf<Keys<AuditLogRow[]>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/supervisors'>>>().toEqualTypeOf<Keys<SupervisorEntry[]>>();
     expectTypeOf<RouteResponse<'GET /api/workflows'>>().toEqualTypeOf<WorkflowList>();
+    expectTypeOf<RouteResponse<'GET /api/execution-profiles'>>().toEqualTypeOf<ExecutionProfile[]>();
     expectTypeOf<Keys<RouteResponse<'GET /api/operations'>>>().toEqualTypeOf<Keys<RunningOperation[]>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/agent-activity'>>>().toEqualTypeOf<Keys<AgentActivityEntry[]>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/debug/activity'>>>().toEqualTypeOf<Keys<ActivityDiagnosticRow[]>>();
