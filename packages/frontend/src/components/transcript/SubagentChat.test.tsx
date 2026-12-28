@@ -13,6 +13,7 @@ vi.mock('../../hooks/useNotificationChannel', () => ({
   useNotificationChannel: (handlers: { onSubagentsUpdated?: typeof notified.subagents }) => { if (handlers.onSubagentsUpdated) notified.subagents = handlers.onSubagentsUpdated; },
 }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
 
 const t = (key: string, values?: Record<string, unknown>) => i18n.t(`transcript:${key}`, values) as string;
 
@@ -66,7 +67,7 @@ afterEach(() => {
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 async function open() {
-  const view = render(<SubagentChat windowId={5} sessionId="s" agentType="claude" paneId="%1" agentDetected onParentChanged={() => {}} headerSlot={document.body} />, { wrapper: HotkeyProvider });
+  const view = render(<SubagentChat windowId={5} serverName="srv" sessionId="s" agentType="claude" paneId="%1" agentDetected onParentChanged={() => {}} headerSlot={document.body} />, { wrapper: HotkeyProvider });
   await pass(50);
   return view;
 }

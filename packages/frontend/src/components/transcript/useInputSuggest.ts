@@ -168,7 +168,6 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
   }, [searchKey]);
 
   const loading = enabledTrigger !== null && status === 'loading';
-  const unavailable = enabledTrigger !== null && status === 'unavailable';
   const files = searchKey !== null && fileResult?.key === searchKey && fileResult.files ? fileResult.files : [];
   const searchFailed = searchKey !== null && fileResult?.key === searchKey && fileResult.files === null;
 
@@ -210,6 +209,8 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
     rows = [...harnessRows, ...fileRows];
   }
 
+  // A bare `@` is also plain writing: with nothing to offer for it, a harness that gave no candidates is not reported.
+  const unavailable = enabledTrigger !== null && status === 'unavailable' && (enabledTrigger.trigger !== '@' || rows.length > 0);
   const fileSearchFailed = enabledTrigger !== null && status !== 'loading' && searchFailed;
   const notice: InputSuggestView['notice'] = stage === 'options' ? null : loading ? 'loading' : unavailable ? 'unavailable' : null;
   const open = enabledTrigger !== null && (stage === 'options' ? rows.length > 0 : loading || unavailable || rows.length > 0 || fileSearchFailed);

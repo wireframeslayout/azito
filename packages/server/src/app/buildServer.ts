@@ -44,6 +44,7 @@ import webhookRoutes from '../modules/notifications/webhooks';
 import agentSignalRoutes from '../modules/tasks/turns/agentSignalRoutes';
 import windowsRoutes from '../modules/windows/routes';
 import windowAttachmentRoutes from '../modules/windows/windowAttachmentRoutes';
+import windowFileRoutes from '../modules/windows/windowFileRoutes';
 import { WindowAttachmentService } from '../modules/windows/WindowAttachmentService';
 import { AmbiguousWindowKindError, rawTargetProbeOf } from '../modules/tmux/storedWindowKind';
 import { MuxDriverUnavailableError } from '../modules/tmux/MuxCapabilityError';
@@ -643,6 +644,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(windowAttachmentRoutes, {
     attachmentService: new WindowAttachmentService(windowRepo, serverRepo, transportFactory, wiring.headlessConversations),
   });
+  await app.register(windowFileRoutes, { windowRepo, folders: wiring.windowFolderDeps, searchService: fileSearchService });
   await app.register(wikiRoutes, { wiki: wiring.wiki });
   // Settles what the last run left unfinished; not awaited, so that the wiki never delays the start. It does not throw.
   void wiring.wiki.init();

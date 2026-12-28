@@ -14,6 +14,7 @@ import type { TranscriptSource } from './useTranscriptFeed';
 
 interface Props {
   windowId: number;
+  serverName: string;
   sessionId: string;
   agentType: string;
   paneId: string;
@@ -29,7 +30,7 @@ interface Props {
 /** A window's chat with its subagents. */
 export default function SubagentChat({ windowId, sessionId, onParentChanged, headerSlot, ...conversationProps }: Props) {
   const { t } = useTranslation('transcript');
-  const { paneId, agentDetected, agentType, viewMode, onChangeViewMode } = conversationProps;
+  const { serverName, paneId, agentDetected, agentType, viewMode, onChangeViewMode } = conversationProps;
   const fetchList = useCallback(
     () => callApiWithStatus('GET /api/transcripts/windows/:windowId/subagents', { params: { windowId: String(windowId) }, query: { sessionId } }),
     [windowId, sessionId],
@@ -53,6 +54,7 @@ export default function SubagentChat({ windowId, sessionId, onParentChanged, hea
       <PromptInputBar
         readOnlyReason={t('subagents.readOnly')}
         windowId={windowId}
+        serverName={serverName}
         paneId={paneId}
         draftKey={draftKey}
         agentDetected={agentDetected}

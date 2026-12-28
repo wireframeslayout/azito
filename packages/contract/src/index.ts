@@ -37,6 +37,7 @@ import { mcpRouteContract } from './routes/mcp';
 import { messageRouteContract } from './routes/messages';
 export { WIKI_CONFLICTS, WIKI_PAGE_KINDS, WIKI_PROPOSAL_STATUSES } from './routes/wiki';
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
+import { windowFileRouteContract } from './routes/windowFiles';
 import { windowRouteContract } from './routes/windows';
 
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
@@ -96,6 +97,7 @@ export const contract = {
   ...mcpRouteContract,
   ...messageRouteContract,
   ...windowAttachmentRouteContract,
+  ...windowFileRouteContract,
   ...windowRouteContract,
 } satisfies Record<string, RouteDefinition>;
 
