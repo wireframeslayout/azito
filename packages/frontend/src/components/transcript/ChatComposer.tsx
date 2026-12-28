@@ -5,7 +5,7 @@ import { Icon } from '../ui/Icon';
 import { FilePickButton } from '../ui/FilePickButton';
 import { TerminalChatToggle } from '../ui/TerminalChatToggle';
 import type { WindowViewMode } from '../../lib/windowViewMode';
-import { appendToDraft, createDebouncedDraftSaver, loadDraft, changeDraft, subscribeToDraftChanges, subscribeToDraftAppends, rememberLiveDraft, forgetLiveDraft, subscribeToDraftMoves, readLiveDraft } from './transcriptDrafts';
+import { appendToDraft, createDebouncedDraftSaver, loadDraft, changeDraft, saveDraft, subscribeToDraftChanges, subscribeToDraftAppends, moveWindowDraft } from './transcriptDrafts';
 import { TEXT_SEPARATOR, type Submitted } from '../../lib/chatOutbox';
 import { loadHistory, pushHistory } from './inputHistory';
 import { HistoryPopover } from './HistoryPopover';
@@ -33,6 +33,8 @@ export interface ChatComposerProps {
   readOnlyActions?: ReactNode;
   /** Which conversation the text being written belongs to (drafts and input history). */
   draftKey: string;
+  /** The window this input belongs to: a conversation's input takes the draft written before it was known (`window-<id>`). */
+  windowId?: number;
   /**
    * Takes a message off the input at once, to be shown as being sent; the next one can be written and sent meanwhile.
    */
@@ -45,10 +47,10 @@ export interface ChatComposerProps {
   searchFiles?: (query: string) => Promise<string[]>;
   /** With `submit`: why a message that nobody waited for was given back to this input. */
   refusal?: string | null;
+  /** Text given back to this input alone, in front of what it is writing; a new token for each delivery. */
+  returned?: { text: string; token: number } | null;
   /** The person changed what is written (a refusal reason of an earlier send is no longer shown). */
   onEdit?: () => void;
-  /** Whether this input is on screen; a hidden one takes no external draft changes and does not save its stale text. */
-  isVisible?: boolean;
   /** Under the input: where this conversation runs and how. */
   footer?: ReactNode;
   /** A caution above the input that does not stop sending. */
@@ -75,7 +77,7 @@ export interface ChatComposerProps {
  * 送信内容自体は会話の記録の読み取りで反映される。記録に現れる前の表示は、`submit` を渡す画面の側が持つ。
  * textarea＋履歴🕘＋送信↑ の1行構成（SP実機の高さ節約のため）。
  */
-export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, submit, refusal, onEdit, isVisible = true, upload, commands: availableCommands, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
+export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, windowId, submit, refusal, returned, onEdit, upload, commands: availableCommands, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
   const { t } = useTranslation('transcript');
   const [historyOpen, setHistoryOpen] = useState(false);
   // The draft from the start: a value that is not yet the draft must never be saved over it (StrictMode saves at once).
@@ -91,21 +93,33 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
   const [showRestoredHint, setShowRestoredHint] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const draftSaverRef = useRef(createDebouncedDraftSaver(DRAFT_SAVE_DEBOUNCE_MS));
-  const liveOwnerRef = useRef<object | null>(null);
-  if (liveOwnerRef.current === null) liveOwnerRef.current = {};
-  const liveOwner = liveOwnerRef.current;
-  const latestTextRef = useRef('');
-  latestTextRef.current = textKey === draftKey ? text : loadDraft(draftKey);
+  const latestTextRef = useRef(text);
+  useLayoutEffect(() => {
+    latestTextRef.current = text;
+  }, [text]);
 
-  // What this input holds is known at once (the saved draft waits for the debounce), so it can move to a conversation.
+  // A conversation's input takes the draft written before the conversation was known. The input that left has already
+  // saved its text in its own layout cleanup, so what is stored under `window-<id>` is the text being moved.
+  const migratedRef = useRef(false);
   useLayoutEffect(() => {
-    rememberLiveDraft(draftKey, liveOwner, latestTextRef.current);
-    return () => { forgetLiveDraft(draftKey, liveOwner); };
-  }, [draftKey, liveOwner]);
-  useLayoutEffect(() => {
-    rememberLiveDraft(draftKey, liveOwner, text);
-  }, [draftKey, liveOwner, text]);
-  useEffect(() => subscribeToDraftMoves(draftKey, () => { draftSaverRef.current.cancel(); }), [draftKey]);
+    if (migratedRef.current) return;
+    migratedRef.current = true;
+    if (windowId === undefined) return;
+    const moved = moveWindowDraft(windowId, draftKey);
+    if (moved === '') return;
+    const current = latestTextRef.current;
+    const next = current.trim() ? `${moved}${TEXT_SEPARATOR}${current}` : moved;
+    latestTextRef.current = next;
+    setText(next);
+    setHistoryIndex(-1);
+  }, [windowId, draftKey]);
+
+  // Given back to this input alone by the window's outbox, in front of what is written here.
+  useEffect(() => {
+    if (!returned) return;
+    setText((current) => (current.trim() ? `${returned.text}${TEXT_SEPARATOR}${current}` : returned.text));
+    setHistoryIndex(-1);
+  }, [returned]);
 
   // ─── ファイル添付: ホストの利用者のホーム（~/.azito/attachments）へ置き、その絶対パスをカーソル位置へ差し込む ───
   const isMobile = useIsMobile();
@@ -225,24 +239,20 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     return undefined;
   }, [draftKey]);
 
-  // 入力変更を300msデバウンスして下書き保存する（F2）。隠れている間は保存も外部の変更も受けない
-  // （同じ会話を見えている入力欄が持つ下書きを、古い文字で上書きしないため）。
+  // 入力変更を300msデバウンスして下書き保存する（F2）。
   useEffect(() => {
-    if (isVisible) draftSaverRef.current.schedule(draftKey, text);
-    else draftSaverRef.current.flush();
-  }, [draftKey, text, isVisible]);
-
-  useEffect(() => {
-    if (!isVisible) return;
-    setText(readLiveDraft(draftKey));
-  }, [isVisible, draftKey]);
+    draftSaverRef.current.schedule(draftKey, latestTextRef.current);
+  }, [draftKey, text]);
 
   // アンマウント時・セッション切り替え時は、保留中の保存を cancel せず flush する
   // （300ms未満での離脱・切り替えによる最新下書きの取りこぼしを防ぐ）。
-  useEffect(() => {
+  // 会話前の入力欄（`window-<id>`）は、外れるときに自分の最新の文を残す（新しい会話の入力欄が移すため）。
+  useLayoutEffect(() => {
     const saver = draftSaverRef.current;
+    const key = draftKey;
     return () => {
       saver.flush();
+      if (key.startsWith('window-')) saveDraft(key, latestTextRef.current);
     };
   }, [draftKey]);
 
@@ -258,10 +268,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     };
   }, []);
 
-  useEffect(() => {
-    if (!isVisible) return undefined;
-    return subscribeToDraftChanges(draftKey, (change) => setText(change));
-  }, [draftKey, isVisible]);
+  useEffect(() => subscribeToDraftChanges(draftKey, (change) => setText(change)), [draftKey]);
 
   // テキスト内容に応じて textarea の高さを追従させる（ユーザー入力・履歴挿入・送信後クリアの全経路）。
   useEffect(() => {

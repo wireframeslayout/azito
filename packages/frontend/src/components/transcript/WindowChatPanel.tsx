@@ -9,7 +9,6 @@ import PromptInputBar from './PromptInputBar';
 import { NO_OLDER_ENTRIES } from './TranscriptLog';
 import { echoProvisional } from './echoProvisional';
 import { useWindowOutbox } from './windowOutbox';
-import { moveWindowDraft } from './transcriptDrafts';
 import { hostUnavailableReason, type HostUnavailableReason } from './hostUnavailable';
 import type { ResolveWindowResult, TranscriptErrorResponse, UnresolvedReason } from './transcriptTypes';
 import type { WindowViewMode } from '../../lib/windowViewMode';
@@ -92,7 +91,6 @@ export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, 
           return;
         }
         if (body.resolved) {
-          moveWindowDraft(windowId, body.sessionId);
           setState({
             kind: 'session',
             windowId,
@@ -130,7 +128,6 @@ export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, 
           if (generationRef.current !== myGeneration) return; // 別ウィンドウへ切替済み: 破棄
           if (status === 200 && !('error' in body) && body.resolved) {
             stopPolling();
-            moveWindowDraft(windowId, body.sessionId);
             setState({
               kind: 'session',
               windowId,

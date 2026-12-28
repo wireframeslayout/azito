@@ -82,6 +82,8 @@ interface Box {
   cachedKnown: ReadonlySet<string> | null;
   /** Sending echoes that belonged to a conversation this one replaced (decided by their outcome). */
   staleSending: Set<string>;
+  /** The input bar that wrote each echo; an unknown one taken back goes to that input first. */
+  echoInputs: Map<string, number>;
   inputs: Map<number, WindowOutboxInput>;
   pumping: boolean;
   listeners: Set<() => void>;
@@ -108,6 +110,7 @@ function boxOf(windowId: number): Box {
       readers: new Set(),
       cachedKnown: null,
       staleSending: new Set(),
+      echoInputs: new Map(),
       inputs: new Map(),
       pumping: false,
       listeners: new Set(),
@@ -371,6 +374,7 @@ export function submitWindowMessage(windowId: number, request: WindowSendRequest
   const box = boxOf(windowId);
   box.refusal = null;
   const localId = `echo-${++nextLocalId}`;
+  box.echoInputs.set(localId, request.inputId);
   box.echoes = [...box.echoes, queuedEcho(localId, request.text, Date.now())];
   const outcome = new Promise<Submitted>((resolve) => {
     box.items.push({ localId, inputId: request.inputId, request, resolve });
@@ -390,6 +394,10 @@ export function reconcileWindowOutbox(windowId: number, recorded: readonly Recor
     || result.echoes.some((echo, index) => echo !== box.echoes[index]);
   if (changed) {
     box.echoes = [...result.echoes];
+    const alive = new Set(box.echoes.map((echo) => echo.localId));
+    for (const localId of [...box.echoInputs.keys()]) {
+      if (!alive.has(localId)) box.echoInputs.delete(localId);
+    }
     publish(windowId, box);
   }
   maybeRemove(windowId);
@@ -400,6 +408,7 @@ export function dismissEcho(windowId: number, localId: string): void {
   if (!box || !box.echoes.some((echo) => echo.localId === localId)) return;
   box.echoes = box.echoes.filter((echo) => echo.localId !== localId);
   box.staleSending.delete(localId);
+  box.echoInputs.delete(localId);
   publish(windowId, box);
   maybeRemove(windowId);
 }
@@ -411,7 +420,9 @@ export function restoreUnknownEcho(windowId: number, localId: string): void {
   if (!box || !echo) return;
   box.echoes = box.echoes.filter((item) => item.localId !== localId);
   box.staleSending.delete(localId);
-  box.returns = [...box.returns, { text: echo.text, error: null, inputId: null }];
+  const inputId = box.echoInputs.get(localId) ?? null;
+  box.echoInputs.delete(localId);
+  box.returns = [...box.returns, { text: echo.text, error: null, inputId }];
   publish(windowId, box);
   maybeRemove(windowId);
 }

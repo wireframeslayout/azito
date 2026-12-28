@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { ClientRefusedError } from '../../api/operatorRequired';
@@ -6,7 +6,6 @@ import { TEXT_SEPARATOR, type Submitted } from '../../lib/chatOutbox';
 import { uploadWindowAttachment } from '../../lib/windowAttachment';
 import type { WindowViewMode } from '../../lib/windowViewMode';
 import ChatComposer from './ChatComposer';
-import { changeDraft } from './transcriptDrafts';
 import { isErrorResponse } from './transcriptFormat';
 import { useChatCommands } from './useChatCommands';
 import { clearWindowOutboxRefusal, nextWindowOutboxInputId, registerWindowOutboxInput, submitWindowMessage, takeReturns, useWindowOutbox, type SendOutcome, type WindowOutboxInput } from './windowOutbox';
@@ -55,27 +54,30 @@ export default function PromptInputBar({ windowId, paneId, agentDetected, slashC
   const { t } = useTranslation('transcript');
   const commands = useChatCommands(agentType);
   const { returns, refusal } = useWindowOutbox(windowId);
-  const { draftKey, readOnlyReason } = composer;
+  const { readOnlyReason } = composer;
   const inputRef = useRef<WindowOutboxInput | null>(null);
   if (inputRef.current === null) {
     inputRef.current = { id: nextWindowOutboxInputId(), isVisible, isWritable: !readOnlyReason };
   }
   inputRef.current.isVisible = isVisible;
   inputRef.current.isWritable = !readOnlyReason;
+  const [returned, setReturned] = useState<{ text: string; token: number } | null>(null);
+  const returnTokenRef = useRef(0);
 
   useLayoutEffect(() => {
     const input = inputRef.current!;
     return registerWindowOutboxInput(windowId, input);
   }, [windowId]);
 
-  // The visible input takes what could not be sent: in written order, in front of what is being written.
+  // The input the outbox chose takes what could not be sent: in written order, in front of what it is writing.
   useEffect(() => {
     if (!isVisible || readOnlyReason || returns.length === 0) return;
     const taken = takeReturns(windowId, inputRef.current!.id);
     if (taken.length === 0) return;
     const text = taken.map((item) => item.text).join(TEXT_SEPARATOR);
-    changeDraft(draftKey, (current) => (current.trim() ? `${text}${TEXT_SEPARATOR}${current}` : text));
-  }, [isVisible, readOnlyReason, returns, windowId, draftKey]);
+    returnTokenRef.current += 1;
+    setReturned({ text, token: returnTokenRef.current });
+  }, [isVisible, readOnlyReason, returns, windowId]);
 
   const submit = (text: string): Promise<Submitted> => submitWindowMessage(windowId, {
     text,
@@ -126,7 +128,8 @@ export default function PromptInputBar({ windowId, paneId, agentDetected, slashC
   return (
     <ChatComposer
       {...composer}
-      isVisible={isVisible}
+      windowId={windowId}
+      returned={returned}
       submit={submit}
       refusal={isVisible && !readOnlyReason ? refusal : null}
       onEdit={() => clearWindowOutboxRefusal(windowId)}
