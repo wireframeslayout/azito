@@ -1,12 +1,10 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import {
-  candidateMatchRank,
   rankCandidates,
   replaceSuggestWord,
   suggestTriggerAt,
   type InputCandidate,
   type InputCandidateOption,
-  type RankableCandidate,
   type SuggestTrigger,
   type TextReplacement,
 } from './inputSuggest';
@@ -102,11 +100,7 @@ function orderedCandidates(list: readonly InputCandidate[], trigger: SuggestTrig
     if (trigger === '$') return candidate.trigger === '$';
     return candidate.trigger === '@' && candidate.kind === 'agent';
   });
-  return rankCandidates(eligible, query)
-    .map((candidate, index) => ({ candidate, index, rank: candidateMatchRank(candidate as RankableCandidate, query) ?? 1 }))
-    .sort((a, b) => a.rank - b.rank || KIND_ORDER[a.candidate.kind] - KIND_ORDER[b.candidate.kind] || a.index - b.index)
-    .slice(0, MAX_CANDIDATE_ROWS)
-    .map((entry) => entry.candidate);
+  return rankCandidates(eligible, query, (a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]).slice(0, MAX_CANDIDATE_ROWS);
 }
 
 /**
@@ -131,6 +125,7 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
     setSeen({ targetKey, text, triggerKey });
     setHighlight(0);
     if (activeCandidate) setActiveCandidate(null);
+    if (dismissed && (dismissed.text !== text || dismissed.start !== (trigger?.start ?? -1))) setDismissed(null);
   }
   if (!enabled && activeCandidate) setActiveCandidate(null);
 

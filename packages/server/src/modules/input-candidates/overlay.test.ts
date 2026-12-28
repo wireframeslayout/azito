@@ -25,7 +25,7 @@ describe('expandCommandOutput', () => {
   });
 
   it('keeps newlines and surrounding spaces as written', () => {
-    expect(expandCommandOutput({ ...MODEL, output: '  /model\\n${value}  ' }, 'opus')).toBe('  /model\\nopus  ');
+    expect(expandCommandOutput({ ...MODEL, output: '  /model\n${value}  ' }, 'opus')).toBe('  /model\nopus  ');
   });
 });
 

@@ -15,7 +15,7 @@ export interface OptionListItem {
 }
 
 /**
- * 選択肢の意味づけ。'listbox' は従来どおり（コマンドパレット・決着済みカード）。'radio' / 'checkbox' は質問の
+ * 選択肢の意味づけ。'listbox' は従来どおり（入力候補・決着済みカード）。'radio' / 'checkbox' は質問の
  * 選択肢用で、単一選択・複数選択をスクリーンリーダーと見た目（○ / ☐）の両方で区別する。
  */
 export type OptionListKind = 'listbox' | 'radio' | 'checkbox';
@@ -34,7 +34,7 @@ interface OptionListProps {
   /** 選択済み option の value 集合。 */
   selectedValues: Set<string>;
   /**
-   * キーボード操作/ホバーでハイライト中の value（対話利用、コマンドパレット Issue #338 フェーズC）。
+   * キーボード操作/ホバーでハイライト中の value（対話利用、入力候補）。
    * selectedValues とは独立 — 「確定済み選択」の ✓ 表示とは別に、現在の候補位置を示す背景ハイライト。
    */
   activeValue?: string;
@@ -42,7 +42,7 @@ interface OptionListProps {
   onSelect?: (value: string) => void;
   /**
    * 各行自体をフォーカス可能にし、キーボードでも選択できるようにする（onSelect 指定時のみ有効）。
-   * 既定は false: コマンドパレットのようにキー操作を入力欄側で受け止める呼び出し元では、行が
+   * 既定は false: 入力候補のようにキー操作を入力欄側で受け止める呼び出し元では、行が
    * タブ順に入ると逆にフォーカスが分散するため。行のタップが唯一の操作手段になる用途
    * （回答カード）では true にして、キーボードだけでも操作できるようにする。
    * kind="radio" ではラジオグループの作法に従う: Tab の止まりはグループで 1 つ（選択中の行、無ければ最初の行）、
@@ -55,7 +55,7 @@ interface OptionListProps {
 /**
  * 選択肢リスト表示（label + description、選択済みは ✓ とアクセント色）。props 駆動の汎用部品 —
  * InteractionCard（AskUserQuestion の質問カード、Issue #338 フェーズA）向けに切り出したが、
- * コマンドパレット（Issue #338 フェーズC）でも再利用するため、onSelect/activeValue を渡した場合のみ
+ * 入力候補でも再利用するため、onSelect/activeValue を渡した場合のみ
  * 対話可能なリストとして振る舞う（省略時は従来どおり表示専用、transcript 固有の状態は持たせない）。
  */
 const CHOICE_MARKERS = { radio: { off: '○', on: '●' }, checkbox: { off: '☐', on: '☑' } } as const;

@@ -20,7 +20,13 @@ const server = { name: 'local', type: 'local' } as ServerConfig;
 const target = { server, cwd: '/work/project', configDir: null, surface: 'chat' as const };
 const ready = {
   state: 'ready' as const,
-  candidates: [{ trigger: '/' as const, kind: 'command' as const, name: 'review', insert: '/review ' }],
+  candidates: [{
+    trigger: '/' as const,
+    kind: 'command' as const,
+    name: 'review',
+    insert: '/review ',
+    options: [{ value: 'pr', label: 'PR', insert: '/review pr' }],
+  }],
 };
 
 let app: FastifyInstance;

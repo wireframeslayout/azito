@@ -33,10 +33,17 @@ describe('installContractCheck', () => {
   });
 
   it('reports the fields the contract forgot, once per path, without their values', async () => {
-    const answer = { resolved: false, agentDetected: false };
-    const violations = build({ ...answer, hidden: 1, extra: 'v' });
-    await get();
-    expect(violations.map((v) => v.issues)).toEqual([['hidden: undocumented', 'extra: undocumented']]);
+    app = Fastify();
+    const violations: ContractViolation[] = [];
+    installContractCheck(app, (violation) => violations.push(violation));
+    const candidate = { trigger: '/', kind: 'command', name: 'a', insert: '/a' };
+    registerRoute(app, 'GET /api/input-candidates', async (_request, reply) => reply.status(200).send({
+      candidates: [{ ...candidate, hidden: 1 }, { ...candidate, name: 'b', insert: '/b', hidden: 2 }],
+      state: 'ready',
+      extra: 'v',
+    }));
+    await get('/api/input-candidates');
+    expect(violations.map((v) => v.issues)).toEqual([['candidates.*.hidden: undocumented', 'extra: undocumented']]);
   });
 
   it('is silent for a refused permission', async () => {

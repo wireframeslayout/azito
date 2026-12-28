@@ -286,6 +286,18 @@ describe('InputSuggest: candidates, states and keyboard', () => {
     expect(fireEvent.keyDown(box(), { key: 'ArrowDown' })).toBe(false);
     expect(activeOption()?.textContent).toContain('/bring');
   });
+
+  it('uses the caret after inserting a history entry instead of the old typing position', async () => {
+    renderComposer({ contextHistory: ['/build '] });
+    await flush();
+    type('/b');
+    expect(labels()).toEqual(['/build']);
+    fireEvent.keyDown(box(), { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'promptBar.history' }));
+    fireEvent.click(screen.getByRole('menuitem'));
+    expect(box().value).toBe('/build ');
+    expect(screen.queryByRole('region')).toBeNull();
+  });
 });
 
 describe('InputSuggest: @, files, focus and switching', () => {

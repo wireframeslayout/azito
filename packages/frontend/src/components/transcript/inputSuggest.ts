@@ -55,14 +55,18 @@ export function candidateMatchRank(candidate: RankableCandidate, query: string):
   return null;
 }
 
-/** Prefix matches before partial ones; equal ranks keep the order they came in. Descriptions are not searched. */
-export function rankCandidates<T extends RankableCandidate>(candidates: readonly T[], query: string): T[] {
+/** Prefix matches before partial ones; equal ranks keep the order they came in (or the tie-break's). Descriptions are not searched. */
+export function rankCandidates<T extends RankableCandidate>(
+  candidates: readonly T[],
+  query: string,
+  tieBreak?: (a: T, b: T) => number,
+): T[] {
   const ranked: Array<{ candidate: T; rank: 0 | 1; index: number }> = [];
   candidates.forEach((candidate, index) => {
     const rank = candidateMatchRank(candidate, query);
     if (rank !== null) ranked.push({ candidate, rank, index });
   });
-  ranked.sort((a, b) => a.rank - b.rank || a.index - b.index);
+  ranked.sort((a, b) => a.rank - b.rank || (tieBreak ? tieBreak(a.candidate, b.candidate) : 0) || a.index - b.index);
   return ranked.map((entry) => entry.candidate);
 }
 

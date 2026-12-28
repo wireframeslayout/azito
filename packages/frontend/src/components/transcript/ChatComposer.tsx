@@ -80,16 +80,21 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
   // The draft from the start: a value that is not yet the draft must never be saved over it (StrictMode saves at once).
   const [text, setText] = useState(() => loadDraft(draftKey));
   const [textKey, setTextKey] = useState(draftKey);
+  const [caret, setCaret] = useState(0);
   // Another conversation: its draft takes the input before anything is saved under its key.
   if (textKey !== draftKey) {
     setTextKey(draftKey);
-    setText(loadDraft(draftKey));
+    const draft = loadDraft(draftKey);
+    setText(draft);
+    setCaret(draft.length);
   }
   const [historyIndex, setHistoryIndex] = useState(-1); // -1 = 履歴を辿っていない
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [showRestoredHint, setShowRestoredHint] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const textRef = useRef(text);
+  textRef.current = text;
   const draftSaverRef = useRef(createDebouncedDraftSaver(DRAFT_SAVE_DEBOUNCE_MS));
 
   // ─── ファイル添付: ホストの利用者のホーム（~/.azito/attachments）へ置き、その絶対パスをカーソル位置へ差し込む ───
@@ -115,7 +120,10 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       for (const path of paths) queuedPathsRef.current.push({ draftKey, path });
       return;
     }
-    setText((cur) => appendPaths(cur, paths));
+    const next = appendPaths(textRef.current, paths);
+    textRef.current = next;
+    setText(next);
+    setCaret(next.length);
     setHistoryIndex(-1);
   }), [draftKey]);
 
@@ -137,7 +145,9 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     const inserted = insertAtSelection(el.value, el.selectionStart, el.selectionEnd, path);
     // 同期で反映する: 続けて届く次のファイルのパスが、更新前の入力値へ差し込まれないようにする。
     flushSync(() => {
+      textRef.current = inserted.text;
       setText(inserted.text);
+      setCaret(inserted.caret);
       setHistoryIndex(-1);
     });
     el.focus();
@@ -154,7 +164,6 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
   };
 
   // ─── 入力の候補（`/`・`$`・`@`）───
-  const [caret, setCaret] = useState(0);
   const inputCandidates = useInputCandidates(inputTarget);
 
   // セッション切り替え時は前セッションの送信エラー表示を持ち越さない。
@@ -202,7 +211,12 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     };
   }, []);
 
-  useEffect(() => subscribeToDraftChanges(draftKey, (change) => setText(change)), [draftKey]);
+  useEffect(() => subscribeToDraftChanges(draftKey, (change) => {
+    const next = change(textRef.current);
+    textRef.current = next;
+    setText(next);
+    setCaret(next.length);
+  }), [draftKey]);
 
   // テキスト内容に応じて textarea の高さを追従させる（ユーザー入力・履歴挿入・送信後クリアの全経路）。
   useEffect(() => {
@@ -225,13 +239,18 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       if (here.length > 0) appendToDraft(currentDraftKeyRef.current, here);
       return;
     }
-    setText((cur) => appendPaths(sent ? '' : cur, here));
+    const next = appendPaths(sent ? '' : textRef.current, here);
+    textRef.current = next;
+    setText(next);
+    setCaret(next.length);
     setHistoryIndex(-1);
   }, []);
 
   /** `submit` の送信: 入力欄はすぐ空く。送れなかった文は、その後に書いた文の前へ戻す。 */
   const detached = async (value: string, take: (text: string) => Promise<Submitted>) => {
+    textRef.current = '';
     setText('');
+    setCaret(0);
     setHistoryIndex(-1);
     setSendError(null);
     // At once, not when the input is drawn again: a reload right now must not bring the sent text back as a draft.
@@ -253,8 +272,8 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     if (mountedRef.current && currentDraftKeyRef.current === draftKey) setSendError(error);
   };
 
-  // value を明示指定できる送信本体（コマンドパレットの option 選択時は textarea の内容ではなく
-  // 展開済みの output テキストを直接送るため、text state 経由にしない）。
+  // value を明示指定できる送信本体（候補の選択肢を選んだときは textarea の内容ではなく
+  // 展開済みの送る文を直接送るため、text state 経由にしない）。
   const sendText = useCallback(async (value: string) => {
     const trimmed = value.trim();
     if (!trimmed || sending || readOnlyReason) return;
@@ -273,7 +292,9 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
         setSendError(refusal);
         return;
       }
+      textRef.current = '';
       setText('');
+      setCaret(0);
       setHistoryIndex(-1);
       clearDraft(draftKey);
       pushHistory(trimmed);
@@ -294,6 +315,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
   const suggestTargetKey = `${inputTarget ? ('sessionId' in inputTarget ? `session:${inputTarget.sessionId}` : `window:${inputTarget.windowId}`) : 'none'}:${draftKey}`;
   const replaceSuggestText = (next: TextReplacement): void => {
     flushSync(() => {
+      textRef.current = next.text;
       setText(next.text);
       setCaret(next.caret);
       setHistoryIndex(-1);
@@ -326,7 +348,9 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
   );
 
   const insertFromHistory = useCallback((value: string) => {
+    textRef.current = value;
     setText(value);
+    setCaret(value.length);
     setHistoryIndex(-1);
     setHistoryOpen(false);
     textareaRef.current?.focus();
@@ -351,7 +375,10 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       if (nextIndex === historyIndex) return;
       e.preventDefault();
       setHistoryIndex(nextIndex);
-      setText(history[nextIndex]);
+      const next = history[nextIndex];
+      textRef.current = next;
+      setText(next);
+      setCaret(next.length);
       return;
     }
     if (e.key === 'ArrowDown' && historyIndex !== -1) {
@@ -359,12 +386,17 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       const nextIndex = historyIndex - 1;
       if (nextIndex < 0) {
         setHistoryIndex(-1);
+        textRef.current = '';
         setText('');
+        setCaret(0);
         return;
       }
       const history = activeHistory();
       setHistoryIndex(nextIndex);
-      setText(history[nextIndex] ?? '');
+      const next = history[nextIndex] ?? '';
+      textRef.current = next;
+      setText(next);
+      setCaret(next.length);
     }
   };
 
