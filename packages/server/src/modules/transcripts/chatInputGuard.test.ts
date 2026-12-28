@@ -136,11 +136,13 @@ describe('guardChatInput over the input the person saw', () => {
 
   it.each(['model', 'permissions', 'approve'])('never types into the Codex %s screen, whatever the history above it shows', async (name) => {
     const screen = fixture(`codex-0.164-linux-${name}.ansi`);
-    // The choice under the cursor, as the input box reading would take it.
-    const choice = screen.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '').split('\n').find((line) => line.startsWith('›') && /^› \d\./.test(line))!.slice(2).trim();
-    for (const shown of [screen, `? for shortcuts\n${screen}`]) {
-      const rejection = await guard(driver('codex', shown), 'codex', fingerprintOf(choice));
-      expect(rejection).toMatchObject({ code: expect.stringMatching(/^(not_ready|input_unreadable)$/) });
+    // The text the input box reading would take without the picker guard: the choice under the cursor and the rows that follow it.
+    const lines = screen.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '').split('\n');
+    const rows = lines.slice(lines.map((line) => line.startsWith('›')).lastIndexOf(true));
+    const choices = rows.slice(0, rows.findIndex((line) => line.trim() === '')).map((line, i) => (i === 0 ? line.replace(/^›\s?/, '') : line).trim()).join('');
+    for (const [shown, code] of [[screen, 'not_ready'], [`? for shortcuts\n${screen}`, 'input_unreadable']]) {
+      const rejection = await guard(driver('codex', shown), 'codex', fingerprintOf(choices));
+      expect(rejection).toMatchObject({ code });
       expect(rejection).not.toHaveProperty('input');
     }
   });
