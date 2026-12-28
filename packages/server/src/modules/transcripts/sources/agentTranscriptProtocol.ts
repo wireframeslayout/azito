@@ -43,6 +43,8 @@ export const subagentIdSchema = z.string().regex(/^[a-zA-Z0-9_-]+$/);
 export const subagentsResponseSchema = z.object({ subagents: z.array(z.object({
   id: subagentIdSchema, name: z.string(), description: z.string(), agentType: z.string(),
   model: z.string().nullable(), status: z.enum(['finished', 'unknown']),
+  // 古いエージェントは送らない。
+  toolUseId: z.string().nullable().default(null), startedAtMs: z.number().finite().nullable().default(null),
 })) });
 
 const offsetSchema = z.number().int().nonnegative();
@@ -51,7 +53,7 @@ const epochMsSchema = z.number().finite();
 const blockSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('text'), text: z.string() }),
   z.object({ kind: z.literal('thinking'), text: z.string() }),
-  z.object({ kind: z.literal('tool_use'), name: z.string(), input: z.string(), truncated: z.boolean() }),
+  z.object({ kind: z.literal('tool_use'), name: z.string(), input: z.string(), truncated: z.boolean(), toolUseId: z.string().optional() }),
   z.object({ kind: z.literal('tool_result'), text: z.string(), truncated: z.boolean(), isError: z.boolean().optional() }),
 ]);
 

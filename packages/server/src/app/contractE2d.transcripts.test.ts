@@ -24,7 +24,7 @@ const source = {
   readSession: async (id: string) => (id === SID ? read : null),
   readSessionBefore: async (id: string) => (id === SID ? { entries: [entry], prevOffset: 0, hasOlder: false } : null),
   getSessionTailState: async () => ({ state: 'in_progress', lastEntryTimestampMs: null }),
-  listSubagents: async (id: string) => (id === SID ? [{ id: 'a1', name: 'n', description: 'd', agentType: 't', model: null, status: 'finished' }] : null),
+  listSubagents: async (id: string) => (id === SID ? [{ id: 'a1', name: 'n', description: 'd', agentType: 't', model: null, status: 'finished', toolUseId: null, startedAtMs: null }] : null),
   readSubagent: async (id: string, agent: string, _offset?: number, before?: number) => {
     if (agent === 'gone') return null;
     if (agent === 'down') throw new AgentUnreachableError('box', 'unreachable');

@@ -7,7 +7,7 @@ const NOTHING_YET = { entries: [], nextOffset: 0, truncated: false, startOffset:
 const noop = () => {};
 
 /** The entries of a headless conversation, read from the harness's own transcript. */
-export function useSessionTranscript(harnessSessionId: string) {
+export function useSessionTranscript(harnessSessionId: string, paused: boolean) {
   // Memoized because its identity is the identity of the conversation: a new one reloads it.
   const source = useMemo((): TranscriptSource => ({
     read: async <T,>(query: string) => {
@@ -17,5 +17,5 @@ export function useSessionTranscript(harnessSessionId: string) {
     },
   }), [harnessSessionId]);
   const logRef = useRef<TranscriptLogHandle>(null);
-  return { logRef, feed: useTranscriptFeed(source, logRef, noop) };
+  return { logRef, feed: useTranscriptFeed(source, logRef, noop, paused) };
 }

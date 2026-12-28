@@ -5,7 +5,7 @@ import type { RouteDefinition } from '../route';
 const blockSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('text'), text: z.string() }),
   z.object({ kind: z.literal('thinking'), text: z.string() }),
-  z.object({ kind: z.literal('tool_use'), name: z.string(), input: z.string(), truncated: z.boolean() }),
+  z.object({ kind: z.literal('tool_use'), name: z.string(), input: z.string(), truncated: z.boolean(), toolUseId: z.string().optional() }),
   z.object({ kind: z.literal('tool_result'), text: z.string(), truncated: z.boolean(), isError: z.boolean().optional() }),
 ]);
 const entrySchema = z.object({
@@ -57,8 +57,8 @@ const pendingQuestionSchema = z.object({
   terminalOnlyReason: z.enum(['not_ask_user_question', 'multiple_questions', 'multi_select', 'preview', 'option_count', 'pane_unknown', 'screen_unreadable', 'cursor_on_free_input']).optional(),
 });
 
-const olderSchema = z.object({ entries: z.array(entrySchema), prevOffset: z.number(), hasOlder: z.boolean() });
-const readSchema = z.object({
+export const olderSchema = z.object({ entries: z.array(entrySchema), prevOffset: z.number(), hasOlder: z.boolean() });
+export const readSchema = z.object({
   entries: z.array(entrySchema), nextOffset: z.number(), truncated: z.boolean(), startOffset: z.number(), hasOlder: z.boolean(),
 });
 /** With `before`: the older entries. Otherwise from `offset`, and with `windowId` also what the window is asking. */
@@ -74,8 +74,9 @@ const readOrOlderSchema = z.union([
 const sessionSchema = z.object({
   sessionId: z.string(), agentType: z.string(), projectDir: z.string(), cwd: z.string().nullable(), mtimeMs: z.number(), sizeBytes: z.number(), preview: z.string(),
 });
-const subagentSchema = z.object({
+export const subagentSchema = z.object({
   id: z.string(), name: z.string(), description: z.string(), agentType: z.string(), model: z.string().nullable(), status: z.enum(['finished', 'unknown']),
+  toolUseId: z.string().nullable(), startedAtMs: z.number().nullable(),
 });
 const panesSchema = z.object({
   cwd: z.string().nullable(),
