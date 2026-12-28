@@ -201,6 +201,9 @@ export class SessionHandoff {
    */
   private assertForkChecked(session: Session): void {
     if (forkOf(session)?.verified !== false) return;
+    if (this.deps.turns.recent(session.id, 100).some((turn) => turn.state === 'completed')) {
+      throw new SessionError(409, 'fork_unchecked', 'It cannot be told yet whether this fork went on from the reply asked for');
+    }
     throw new SessionError(409, 'fork_not_started', 'Send a message first: this fork has not taken over the conversation yet');
   }
 
