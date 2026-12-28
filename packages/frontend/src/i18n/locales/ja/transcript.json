@@ -127,9 +127,19 @@
     "draftRestored": "下書きを復元しました",
     "agentNotDetectedWarning": "このウィンドウでエージェントが起動していない可能性があります。送信内容はシェルにそのまま入力されます。",
     "slashCommandHint": "スラッシュコマンドの結果はチャットに反映されません。ターミナルモードでの実行を推奨します",
-    "commandPalette": {
-      "ariaLabel": "コマンドパレット",
-      "empty": "一致するコマンドがありません"
+    "inputSuggest": {
+      "ariaLabel": "入力の候補",
+      "listLabel": "候補の一覧",
+      "optionsLabel": "{{name}} の選択肢",
+      "loading": "候補を読み込んでいます…",
+      "unavailable": "ハーネスから候補を取得できませんでした",
+      "retry": "もう一度",
+      "kinds": {
+        "command": "コマンド",
+        "skill": "スキル",
+        "agent": "エージェント",
+        "file": "ファイル"
+      }
     },
     "attach": {
       "label": "ファイルを添付",
@@ -155,7 +165,6 @@
         "unsafe_folder_cannot_create": "保存先のフォルダ（~/.azito/attachments）を作れませんでした。ホームフォルダの書き込み権限とディスクの空きを確認してください"
       }
     },
-    "filePalette": "ファイルの候補",
     "fileSearchFailed": "ファイルを検索できませんでした。"
   },
   "windowChat": {

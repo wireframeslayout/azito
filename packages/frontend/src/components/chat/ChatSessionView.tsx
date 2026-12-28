@@ -10,7 +10,6 @@ import { deriveContextHistory } from '../transcript/inputHistory';
 import { NO_OLDER_ENTRIES } from '../transcript/TranscriptLog';
 import type { ProvisionalMessage } from '../transcript/SendingBubble';
 import type { TranscriptEntry } from '../transcript/transcriptTypes';
-import { useChatCommands } from '../transcript/useChatCommands';
 import { readSessionSubagent } from '../transcript/readTranscript';
 import { SubagentLinkContext } from '../transcript/subagentLink';
 import { useSubagents } from '../transcript/useSubagents';
@@ -102,7 +101,6 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
   const controls = useSessionControls(session.id, refresh);
   const handoff = useHandoff(session, refresh);
   const inCli = capabilities.handoff === 'to_chat';
-  const commands = useChatCommands('claude');
   const contextHistory = useMemo(() => deriveContextHistory(feed.entries), [feed.entries]);
   const pending = usePendingMessages(session.id, detail.turns, feed.entries, feed.readNow);
   const entries = withoutWaiting(feed.entries, earlier === null ? waitingTurns(detail.turns) : []);
@@ -142,7 +140,6 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
         draftKey={`session-${session.id}-${draftKey}`}
         submit={composer.submit}
         upload={composer.upload}
-        commands={commands}
         contextHistory={[]}
         onSent={() => {}}
       />
@@ -201,7 +198,7 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
             refusal={composer.refusal}
             upload={composer.upload}
             searchFiles={composer.searchFiles}
-            commands={commands}
+            inputTarget={{ sessionId: session.id }}
             contextHistory={contextHistory}
             // After the message is drawn.
             onSent={() => requestAnimationFrame(() => logRef.current?.scrollToBottom('smooth'))}

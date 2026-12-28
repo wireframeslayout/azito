@@ -106,8 +106,6 @@ export const routeAccess = {
   'POST /api/browser/open': { who: 'operator', task: { operation: 'browser.open' } },
   'GET /api/browser/status': operator,
   'POST /api/browser/stop': operator,
-  // chat-commands
-  'GET /api/chat-commands': operator,
   // input-candidates
   'GET /api/input-candidates': operatorAlways,
   // clients

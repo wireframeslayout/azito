@@ -14,8 +14,8 @@ vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 
 afterEach(() => { cleanup(); localStorage.clear(); vi.useRealTimers(); });
 
-const composer = (draftKey: string) => <ChatComposer draftKey={draftKey} send={async () => null} upload={vi.fn()} commands={[]} contextHistory={[]} onSent={() => {}} />;
-const box = () => screen.getByRole('textbox') as HTMLTextAreaElement;
+const composer = (draftKey: string) => <ChatComposer draftKey={draftKey} send={async () => null} upload={vi.fn()} contextHistory={[]} onSent={() => {}} />;
+const box = () => screen.getByRole('combobox') as HTMLTextAreaElement;
 const type = (value: string) => fireEvent.change(box(), { target: { value } });
 
 describe('the draft of a conversation', () => {

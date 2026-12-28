@@ -30,7 +30,7 @@ beforeEach(() => {
   localStorage.clear();
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     read.push(url);
-    if (url.includes('chat-commands')) return new Response(JSON.stringify({ commands: [] }));
+    if (url.includes('input-candidates')) return new Response(JSON.stringify({ candidates: [], state: 'ready' }));
     if (url.includes('/subagents?')) {
       if (list === 'error') return new Response(JSON.stringify({ error: 'agent_unreachable' }), { status: 503 });
       return new Response(JSON.stringify({ sessionId: 's', subagents: list }));
@@ -111,6 +111,19 @@ describe("a chat's subagents", () => {
     expect(document.activeElement).toBe(heading());
   });
 
+  it('closes the list when it empties, and does not open it again by itself', async () => {
+    list = many(2);
+    await open();
+    openList();
+    list = [];
+    await pass(5000);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    list = many(2);
+    await pass(5000);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(heading()).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('opens as a sheet on a phone, with the count on the button', async () => {
     mobile.value = true;
     list = many(3);
@@ -134,7 +147,7 @@ describe("a chat's subagents", () => {
     expect(parent()).toHaveClass('is-covered');
     const cover = document.querySelector<HTMLElement>('.chat-body-cover')!;
     expect(within(cover).getByRole('heading', { name: 'agent 2' })).toBeInTheDocument();
-    expect(within(cover).getByRole('textbox')).toBeDisabled();
+    expect(within(cover).getByRole('combobox')).toBeDisabled();
     const readsWhenCovered = parentReads();
     await pass(10_000);
     expect(parentReads()).toBe(readsWhenCovered);

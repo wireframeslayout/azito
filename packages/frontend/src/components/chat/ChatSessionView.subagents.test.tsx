@@ -18,7 +18,6 @@ vi.mock('./useSessionComposer', () => ({ useSessionComposer: () => ({}) }));
 vi.mock('./useSessionControls', () => ({ useSessionControls: () => ({}) }));
 vi.mock('./useHandoff', () => ({ useHandoff: () => ({ openCli: vi.fn(), refusal: null, choosing: null }) }));
 vi.mock('./usePendingMessages', () => ({ usePendingMessages: () => ({ entries: [], sending: false }) }));
-vi.mock('../transcript/useChatCommands', () => ({ useChatCommands: () => [] }));
 vi.mock('./SessionActivity', () => ({ default: () => null }));
 vi.mock('./SessionStatusLine', () => ({ default: () => null }));
 vi.mock('./HandoffRefusal', () => ({ default: () => null }));

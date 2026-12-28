@@ -22,7 +22,7 @@ beforeEach(() => {
   localStorage.clear();
   answer = () => page([]);
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-    const result = url.includes('chat-commands') ? { commands: [] } : answer(url);
+    const result = url.includes('input-candidates') ? { candidates: [], state: 'ready' } : answer(url);
     if (typeof result === 'object' && result !== null && 'status' in result && 'body' in result) {
       const wrapped = result as { status: number; body: unknown };
       return new Response(JSON.stringify(wrapped.body), { status: wrapped.status });
@@ -86,7 +86,7 @@ it('P0663: 会話がまだ無くても入力欄を出し、送ったら自動で
   };
   await show(panel());
   expect(screen.getByText('windowChat.empty.title')).toBeInTheDocument();
-  const input = screen.getByRole('textbox');
+  const input = screen.getByRole('combobox');
   fireEvent.change(input, { target: { value: 'hello' } });
   await act(async () => { fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true }); });
   started = true;
@@ -103,7 +103,7 @@ it('P0689: 断られたときは文を入力欄に残し、理由を出す（端
   };
   await show(panel());
   await pass(50);
-  const input = screen.getByRole('textbox') as HTMLTextAreaElement;
+  const input = screen.getByRole('combobox') as HTMLTextAreaElement;
   fireEvent.change(input, { target: { value: 'hello' } });
   await act(async () => { fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true }); });
   await pass(10);
@@ -116,7 +116,7 @@ it('P0664: 会話を見つけられないときは理由を出し、場所が分
   answer = () => { asked += 1; return { resolved: false, reason: 'no_recent_session' }; };
   await show(panel());
   expect(screen.getByText('windowChat.notFound.no_recent_session')).toBeInTheDocument();
-  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('combobox')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'windowChat.openTerminal' }));
   expect(onOpenTerminal).toHaveBeenCalled();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'windowChat.retry' })); });
@@ -128,7 +128,7 @@ it.each(['agent_unreachable', 'agent_outdated'])('P0665: %s でも入力欄か�
   answer = (url) => { if (url.includes('window-input')) { sent.push(url); return { ok: true }; } return { resolved: false, reason, paneId: '%1', agentDetected: true }; };
   await show(panel());
   expect(screen.getByText(`windowChat.notFound.${reason}`)).toBeInTheDocument();
-  const input = screen.getByRole('textbox');
+  const input = screen.getByRole('combobox');
   fireEvent.change(input, { target: { value: 'hello' } });
   await act(async () => { fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true }); });
   expect(sent).toHaveLength(1);

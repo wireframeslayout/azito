@@ -35,7 +35,9 @@ export default function SubagentMenu({ buttonRef, onSelect, ...list }: SubagentM
   const button = useRef<HTMLButtonElement | null>(null);
   const content = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const open = place !== null;
+  const count = list.agents.length;
+  const offered = count > 0 || list.error !== null;
+  const open = offered && place !== null;
   const panelOpen = open && !mobile;
   const { id, isTop } = useOverlayStack(panelOpen, panel);
 
@@ -44,6 +46,9 @@ export default function SubagentMenu({ buttonRef, onSelect, ...list }: SubagentM
     button.current?.focus({ preventScroll: true });
   }, []);
   useHotkey({ action: 'local:overlay-close', spec: parseKeySpec('Escape'), scope: 'overlay', overlayId: id, handler: (event) => { if (shouldCloseOnKey(event)) close(); } }, panelOpen);
+
+  // A list that emptied while open does not open by itself when it fills again.
+  useEffect(() => { if (!offered) setPlace(null); }, [offered]);
 
   useEffect(() => {
     if (!open) return;
@@ -68,8 +73,7 @@ export default function SubagentMenu({ buttonRef, onSelect, ...list }: SubagentM
     };
   }, [panelOpen, isTop, close]);
 
-  const count = list.agents.length;
-  if (count === 0 && !list.error) return null;
+  if (!offered) return null;
   // With no list read yet the number is not known.
   const label = count === 0 ? t('subagents.title') : t('subagents.button', { count });
   const body = (

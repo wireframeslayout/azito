@@ -56,7 +56,6 @@ import resourceGuardRoutes from '../modules/servers/resources/routes';
 import gitRoutes from '../modules/git/routes';
 import wikiRoutes from '../modules/wiki/routes';
 import sidekicksRoutes from '../modules/sidekicks/routes';
-import chatCommandsRoutes from '../modules/chat-commands/routes';
 import inputCandidateRoutes from '../modules/input-candidates/routes';
 import supervisorsRoutes from '../modules/supervisors/routes';
 import healthRoutes from '../modules/health/routes';
@@ -135,7 +134,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     executeTaskUseCase, agentActivityMonitor, interactionMonitor, paneHandleResolver, windowRespawnService, windowSleepService, taskRestoreService, sessionStrategyFactory, sessionCaptureService, usageService,
     transcriptSourceProvider, windowSessionResolver, windowActivityStatusService,
     pushService, vapidKeys, notificationBus, sidekickPackageService, sidekickPackageLoader,
-    sidekickSyncService, unitTypeLoader, chatCommandLoader, agentSignalService, supervisorRegistry, agentTurnRepo, turnSignalHub,
+    sidekickSyncService, unitTypeLoader, agentSignalService, supervisorRegistry, agentTurnRepo, turnSignalHub,
     browserSessionManager, browserGroupRepo, deployModeDetector, systemUpdateService, channelResolver, confirmationGate, auditLogService,
     originationService, scopedAuthEnabled, taskPaneEnvironmentService,
     clientService, clientConnections, pairingService, wsTickets,
@@ -740,7 +739,6 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     wiring.messages.dispatcher.stop();
     await wiring.sessions.stop();
   });
-  await app.register(chatCommandsRoutes, { chatCommandLoader });
   await app.register(inputCandidateRoutes, {
     service: wiring.inputCandidateService,
     resolver: wiring.inputCandidateResolver,

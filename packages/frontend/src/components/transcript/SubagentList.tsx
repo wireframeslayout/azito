@@ -49,7 +49,7 @@ export default function SubagentList({ agents, selected, onSelect, error, onRetr
             <ul>
               {group.agents.map((agent) => (
                 <li key={agent.id}>
-                  <button type="button" className="subagent-row row-hover" aria-current={agent.id === selected ? 'true' : undefined} onClick={() => onSelect(agent.id)}>
+                  <button type="button" className={`subagent-row row-hover${agent.id === selected ? ' row-selected' : ''}`} aria-current={agent.id === selected ? 'true' : undefined} onClick={() => onSelect(agent.id)}>
                     <span className="subagent-row-name">{agent.name}</span>
                     {agent.description !== agent.name && <span className="subagent-row-description">{agent.description}</span>}
                     <span className="subagent-row-meta">{[agent.agentType, agent.model].filter(Boolean).join(' · ')}</span>

@@ -9,7 +9,7 @@ vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-i18next')>(),
   useTranslation: () => ({ t: (key: string, options?: Record<string, unknown>) => (options ? `${key} ${JSON.stringify(options)}` : key) }),
 }));
-vi.mock('./useChatCommands', () => ({ useChatCommands: () => [] }));
+vi.mock('./useInputCandidates', () => ({ useInputCandidates: () => ({ status: 'ready', candidates: [], reload: vi.fn() }) }));
 
 function setMobile(matches: boolean): void {
   window.matchMedia = ((query: string) => ({ matches, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
@@ -22,7 +22,7 @@ function renderBar(props: Partial<React.ComponentProps<typeof PromptInputBar>> =
       <PromptInputBar windowId={5} paneId="pane" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} {...props} />
     </div>,
   );
-  const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;
+  const textarea = screen.getByRole('combobox') as HTMLTextAreaElement;
   const bar = textarea.closest('.thread-composer') as HTMLElement;
   const picker = view.container.querySelector('input[type="file"]') as HTMLInputElement;
   return { textarea, bar, picker, onParentDrop };
@@ -237,7 +237,7 @@ describe('PromptInputBar attachments', () => {
       fireEvent.change(picker, { target: { files: [file('a.png')] } });
       view.rerender(<PromptInputBar windowId={5} paneId="pane" draftKey="other" agentDetected contextHistory={[]} onSent={vi.fn()} />);
       await act(async () => { finish(stored('/p/first.png')); });
-      expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
+      expect((screen.getByRole('combobox') as HTMLTextAreaElement).value).toBe('');
       expect(loadDraft('k')).toBe('/p/first.png');
       expect(loadDraft('other')).toBe('');
     });

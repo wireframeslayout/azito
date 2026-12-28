@@ -24,7 +24,7 @@ beforeEach(() => {
   localStorage.clear();
   vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
     if (url.includes('/api/transcripts/')) sent.push([url, options?.method, options?.body as string | undefined]);
-    return new Response(JSON.stringify(url.includes('chat-commands') ? { commands: [] } : answer(url)), { status: 200 });
+    return new Response(JSON.stringify(url.includes('input-candidates') ? { candidates: [], state: 'ready' } : answer(url)), { status: 200 });
   }));
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
@@ -71,7 +71,7 @@ it('asks which conversation a window is in', async () => {
 it('types a message into the window', async () => {
   answer = () => ({ ok: true });
   render(<PromptInputBar windowId={5} paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={() => {}} />);
-  const box = screen.getByRole('textbox');
+  const box = screen.getByRole('combobox');
   fireEvent.change(box, { target: { value: 'hello' } });
   await act(async () => { fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true }); });
   expect(sent).toEqual([['/api/transcripts/window-input', 'POST', '{"windowId":5,"paneId":"%1","text":"hello"}']]);

@@ -9072,155 +9072,6 @@
         }
       }
     },
-    "/api/chat-commands": {
-      "get": {
-        "summary": "Chat command palette of one worker type.",
-        "parameters": [
-          {
-            "name": "worker_type",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "commands": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string"
-                          },
-                          "description": {
-                            "type": "string"
-                          },
-                          "agentTypes": {
-                            "type": "array",
-                            "items": {
-                              "type": "string"
-                            }
-                          },
-                          "type": {
-                            "type": "string",
-                            "enum": [
-                              "select",
-                              "text"
-                            ]
-                          },
-                          "options": {
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "value": {
-                                  "type": "string"
-                                },
-                                "label": {
-                                  "type": "string"
-                                },
-                                "description": {
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "value",
-                                "label"
-                              ]
-                            }
-                          },
-                          "output": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "name",
-                          "description",
-                          "agentTypes",
-                          "type"
-                        ]
-                      }
-                    }
-                  },
-                  "required": [
-                    "commands"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "operation": {
-                      "type": "string"
-                    },
-                    "statusCode": {
-                      "type": "number"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error from a layer above the route (401, 403, 500, ...)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "operation": {
-                      "type": "string"
-                    },
-                    "statusCode": {
-                      "type": "number"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/clients": {
       "get": {
         "summary": "The registered clients. UI token only.",
@@ -10580,11 +10431,15 @@
                                 },
                                 "description": {
                                   "type": "string"
+                                },
+                                "insert": {
+                                  "type": "string"
                                 }
                               },
                               "required": [
                                 "value",
-                                "label"
+                                "label",
+                                "insert"
                               ]
                             }
                           }

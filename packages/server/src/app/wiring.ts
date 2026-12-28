@@ -680,9 +680,10 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   const inputCandidateService = new InputCandidateService({
     registry: infra.agentRegistry,
     transportFactory: infra.transportFactory,
-    overlaysFor: (harness) => overlaysFromChatCommands(infra.chatCommandLoader.listForAgentType(harness)),
+    overlaysFor: (harness) => overlaysFromChatCommands(infra.chatCommandLoader.listForAgentType(harness), infra.chatCommandLoader.userDefinedNames()),
   });
   const inputCandidateResolver = new InputCandidateTargetResolver({
+    detectWindowHarness: async (win) => (await windowSessionResolver.resolve(win)).agentType ?? null,
     windowRepo: repos.windowRepo,
     taskRepo: repos.taskRepo,
     projectServerRepo: repos.projectServerRepo,

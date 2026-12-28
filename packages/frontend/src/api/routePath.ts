@@ -9,7 +9,6 @@ export const REQUIRED_QUERY: Partial<Record<ContractKey, readonly string[]>> = {
   'GET /api/browser/devtools': ['server'],
   'GET /api/browser/status': ['server'],
   'POST /api/browser/stop': ['server'],
-  'GET /api/chat-commands': ['worker_type'],
   'GET /api/messages': ['number'],
   'GET /api/messages/peers': ['as'],
   'GET /api/messages/whoami': ['server', 'pane'],

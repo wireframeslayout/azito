@@ -8,6 +8,7 @@ const inputCandidateOptionSchema = z.object({
   value: z.string(),
   label: z.string(),
   description: z.string().optional(),
+  insert: z.string(),
 });
 
 const inputCandidateSchema = z.object({

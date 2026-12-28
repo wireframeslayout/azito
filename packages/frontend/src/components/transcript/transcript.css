@@ -101,8 +101,7 @@
 .subagent-list-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--font-sm); }
 .subagent-list-empty { margin: 0; padding: var(--space-2) var(--space-3); color: var(--text-dim); font-size: var(--font-sm); }
 .subagent-group { margin: 0; padding: var(--space-2) var(--space-3) var(--space-1); color: var(--text-dim); font-size: var(--font-xs); font-weight: 600; }
-.subagent-row { display: flex; flex-direction: column; gap: var(--space-1); width: 100%; min-width: 0; min-height: var(--touch-target); padding: var(--space-2) var(--space-3); border: none; border-radius: var(--radius-md); background: none; color: var(--text); font-family: inherit; text-align: left; cursor: pointer; }
-.subagent-row[aria-current="true"] { background: var(--bg-hover); }
+.subagent-row { display: flex; flex-direction: column; gap: var(--space-1); width: 100%; min-width: 0; min-height: var(--touch-target); padding: var(--space-2) var(--space-3); border: none; border-radius: var(--radius-md); color: var(--text); font-family: inherit; text-align: left; cursor: pointer; }
 .subagent-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .subagent-row > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .subagent-row-name { font-size: var(--font-sm); font-weight: 600; }
