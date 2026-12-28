@@ -1,4 +1,5 @@
 import type { SessionActivity } from '../sessions/SessionService';
+import type { PeerKind } from './Conversations';
 
 /** How long one message may be, in JavaScript string characters. */
 export const MESSAGE_BODY_MAX = 64_000;
@@ -48,14 +49,35 @@ export class MessageError extends Error {
 export interface MessagePeer {
   /** `W-n`: the form `message_send` takes. */
   number: string;
+  /** A headless chat (including one opened in the CLI), or a terminal window running Claude Code. */
+  kind: PeerKind;
   name: string;
   project: string;
-  activity: SessionActivity;
+  /** The chat's activity; null for a terminal window. */
+  activity: SessionActivity | null;
+}
+
+/** A conversation at a pane, as `whoami` names it. */
+export interface ConversationIdentity {
+  number: string;
+  kind: PeerKind;
+  name: string;
+  project: string;
+  enabled: boolean;
 }
 
 export interface MessageSent {
   id: string;
   state: MessageState;
+}
+
+/** A send or reply result with what an audit record needs: canonical numbers and the text length only, never the body. */
+export interface MessageSentDetails extends MessageSent {
+  fromNumber: number;
+  toNumber: number;
+  textLength: number;
+  /** False for an idempotent retry of an id that was already written (nothing new was sent). */
+  created: boolean;
 }
 
 export interface MessageReadView {

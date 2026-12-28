@@ -66,7 +66,9 @@ describe('peers', () => {
     enable(a.id, b.id, archived.id);
     db.prepare("UPDATE sessions SET archived_at = datetime('now') WHERE id = ?").run(archived.id);
     activity.set(b.id, 'running');
-    expect(service.peers(a.id)).toEqual([{ number: formatNumber(b.number), name: 'Beta', project: 'q', activity: 'running' }]);
+    expect(service.peers(a.id)).toEqual([
+      { number: formatNumber(b.number), kind: 'chat', name: 'Beta', project: 'q', activity: 'running' },
+    ]);
     expect(off.id).toBeGreaterThan(0);
   });
 
@@ -75,7 +77,9 @@ describe('peers', () => {
     const b = makeSession(2);
     enable(a.id, b.id);
     activity.set(b.id, 'idle');
-    expect(service.peers(a.id)).toEqual([{ number: formatNumber(b.number), name: formatNumber(b.number), project: 'q', activity: 'idle' }]);
+    expect(service.peers(a.id)).toEqual([
+      { number: formatNumber(b.number), kind: 'chat', name: formatNumber(b.number), project: 'q', activity: 'idle' },
+    ]);
     db.prepare('UPDATE sessions SET messaging_enabled = 0 WHERE id = ?').run(a.id);
     expect(service.peers(a.id)).toEqual([]);
   });
@@ -259,7 +263,7 @@ describe('numbers, windows and the operator view', () => {
     expect(conversations.resolveNumber(51)).toBeNull();
     expect(service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'via window number' })).toEqual({ id: viaWindowId, state: 'pending' });
     expect(errorOf(() => service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'different' }))).toMatchObject({ status: 409, code: 'id_reused' });
-    expect(service.setEnabled('W-50', true)).toEqual({ number: 'W-50', enabled: true });
+    expect(service.setEnabled('W-50', true)).toEqual({ number: 'W-50', enabled: true, restartNeeded: true });
     expect((db.prepare('SELECT messaging_enabled AS enabled FROM windows WHERE id = 50').get() as { enabled: number }).enabled).toBe(1);
   });
 
@@ -267,7 +271,7 @@ describe('numbers, windows and the operator view', () => {
     const a = makeSession(1, 'Alpha');
     const b = makeSession(2, 'Beta');
     const number = formatNumber(a.number);
-    expect(service.setEnabled(number, true)).toEqual({ number, enabled: true });
+    expect(service.setEnabled(number, true)).toEqual({ number, enabled: true, restartNeeded: true });
     expect(nudges).toBe(1);
     service.setEnabled(`W-${b.number}`, true);
     nudges = 0;
@@ -277,8 +281,117 @@ describe('numbers, windows and the operator view', () => {
     expect(service.list(number)[0]).toMatchObject({
       threadId: second.id, replyTo: null, from: { number: `W-${b.number}`, name: 'Beta' }, to: { number }, text: 'two', state: 'pending', reason: null,
     });
-    expect(service.setEnabled(`W-${b.number}`, false)).toEqual({ number: `W-${b.number}`, enabled: false });
+    expect(service.setEnabled(`W-${b.number}`, false)).toEqual({ number: `W-${b.number}`, enabled: false, restartNeeded: false });
     expect(errorOf(() => service.setEnabled('W-9999', true))).toMatchObject({ status: 404, code: 'conversation_not_found' });
     expect(errorOf(() => service.setEnabled('bad', true))).toMatchObject({ status: 400, code: 'invalid_number' });
+  });
+});
+
+
+function makeWindow(id: number, options: {
+  serverName?: string; workerType?: string | null; enabled?: boolean; label?: string | null; projectId?: number;
+} = {}): void {
+  db.prepare(`
+    INSERT INTO windows (id, owner_type, project_id, server_name, tmux_target, label, window_type, worker_type, messaging_enabled)
+    VALUES (?, 'project', ?, ?, ?, ?, 'agent', ?, ?)
+  `).run(
+    id, options.projectId ?? 1, options.serverName ?? 'local', `m:${id}`, options.label ?? null,
+    options.workerType === undefined ? 'claude' : options.workerType, options.enabled === false ? 0 : 1,
+  );
+}
+
+function insertServer(name: string, type: 'local' | 'agent'): void {
+  db.prepare('INSERT OR IGNORE INTO servers (name, type) VALUES (?, ?)').run(name, type);
+}
+
+describe('terminal windows as peers and senders', () => {
+  it('lists deliverable terminal windows with kind terminal and activity null, excluding non-claude, non-local and closed ones', () => {
+    const a = makeSession(1, 'Alpha');
+    enable(a.id);
+    makeWindow(60, { label: 'Term' });
+    makeWindow(61, { workerType: 'codex' });
+    makeWindow(62, { enabled: false });
+    insertServer('remote', 'agent');
+    makeWindow(63, { serverName: 'remote' });
+    makeWindow(64, { projectId: 2 });
+    // On Windows no terminal window is deliverable.
+    const windowsService = new MessageService({
+      repo, conversations: new Conversations(db, 'win32'), nudge: () => {}, listSessions: () => [view(a.id)],
+    });
+    expect(service.peers(a.id)).toEqual([
+      { number: 'W-60', kind: 'terminal', name: 'Term', project: 'p', activity: null },
+      { number: 'W-64', kind: 'terminal', name: 'W-64', project: 'q', activity: null },
+    ]);
+    expect(windowsService.peers(a.id)).toEqual([]);
+  });
+
+  it('lists a chat opened in the CLI once as a chat, not again as its window', () => {
+    const a = makeSession(1, 'Alpha');
+    const chat = makeSession(2, 'CLI chat');
+    enable(a.id, chat.id);
+    makeWindow(70, { enabled: false, label: 'Ignored' });
+    db.prepare('UPDATE windows SET messaging_enabled = 1 WHERE id = 70').run();
+    db.prepare('UPDATE sessions SET window_id = 70 WHERE id = ?').run(chat.id);
+    activity.set(chat.id, 'idle');
+    expect(service.peers(a.id)).toEqual([
+      { number: formatNumber(chat.number), kind: 'chat', name: 'CLI chat', project: 'q', activity: 'idle' },
+    ]);
+  });
+
+  it('lets a terminal window send, read and reply through its number, and refuses messaging itself', () => {
+    const b = makeSession(1, 'Beta');
+    enable(b.id);
+    activity.set(b.id, 'idle');
+    makeWindow(80, { label: 'Term' });
+    expect(service.peersByNumber('W-80')).toEqual([
+      { number: formatNumber(b.number), kind: 'chat', name: 'Beta', project: 'p', activity: 'idle' },
+    ]);
+    const sent = service.sendByNumber('W-80', { to: `W-${b.number}`, text: 'from terminal' });
+    expect(sent).toMatchObject({ state: 'pending', fromNumber: 80, toNumber: b.number, textLength: 13, created: true });
+    expect(repo.findById(sent.id)).toMatchObject({ fromNumber: 80, toNumber: b.number, fromName: 'Term' });
+    // The same id returns the earlier result and writes nothing new.
+    expect(service.sendByNumber('W-80', { id: sent.id, to: `W-${b.number}`, text: 'from terminal' })).toMatchObject({
+      id: sent.id, state: 'pending', created: false,
+    });
+    // The receiving chat reads it, then replies to the window.
+    const read = service.read(b.id, sent.id);
+    expect(read).toMatchObject({ from: { number: 'W-80', name: 'Term' }, text: 'from terminal' });
+    const back = service.replyByNumber(`W-${b.number}`, sent.id, { text: 'back' });
+    expect(back).toMatchObject({ fromNumber: b.number, toNumber: 80, textLength: 4, created: true });
+    expect(service.readByNumber('W-80', back.id)).toMatchObject({ from: { number: `W-${b.number}`, name: 'Beta' }, text: 'back' });
+    expect(errorOf(() => service.sendByNumber('W-80', { to: 'W-80', text: 'self' }))).toMatchObject({ status: 400, code: 'to_self' });
+  });
+
+  it('treats a CLI chat sending to its own window number as to_self', () => {
+    const chat = makeSession(1, 'Alpha');
+    const other = makeSession(1, 'Beta');
+    enable(chat.id, other.id);
+    makeWindow(81);
+    db.prepare('UPDATE sessions SET window_id = 81 WHERE id = ?').run(chat.id);
+    expect(errorOf(() => service.sendByNumber(`W-${chat.number}`, { to: 'W-81', text: 'self' }))).toMatchObject({ status: 400, code: 'to_self' });
+  });
+});
+
+describe('whoami', () => {
+  it('names a terminal window and maps a CLI window to its chat', () => {
+    const chat = makeSession(2, 'Chat in CLI');
+    chat.id;
+    const number = formatNumber(chat.number);
+    enable(chat.id);
+    makeWindow(90, { label: 'Term' });
+    makeWindow(91);
+    db.prepare('UPDATE sessions SET window_id = 91 WHERE id = ?').run(chat.id);
+    expect(service.whoami(90)).toEqual({ number: 'W-90', kind: 'terminal', name: 'Term', project: 'p', enabled: true });
+    expect(service.whoami(91)).toEqual({ number, kind: 'chat', name: 'Chat in CLI', project: 'q', enabled: true });
+    expect(errorOf(() => service.whoami(9999))).toMatchObject({ status: 404, code: 'conversation_not_found' });
+  });
+
+  it('answers conversation_not_found for an archived chat', () => {
+    const chat = makeSession(1, 'Gone');
+    enable(chat.id);
+    makeWindow(92);
+    db.prepare('UPDATE sessions SET window_id = 92 WHERE id = ?').run(chat.id);
+    db.prepare("UPDATE sessions SET archived_at = datetime('now') WHERE id = ?").run(chat.id);
+    expect(errorOf(() => service.whoami(92))).toMatchObject({ status: 404, code: 'conversation_not_found' });
   });
 });

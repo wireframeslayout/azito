@@ -1,0 +1,149 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import { randomUUID } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
+import type { AuditLogEntry } from '../../shared/audit/AuditLogRepository';
+import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
+import type { SessionView } from '../sessions/SessionService';
+import { formatNumber } from './ConversationMessage';
+import { Conversations } from './Conversations';
+import { MessageService } from './MessageService';
+import { SqliteMessageRepository } from './SqliteMessageRepository';
+import messagesRoutes from './routes';
+
+let db: SqliteDatabase;
+let service: MessageService;
+let app: FastifyInstance;
+let entries: AuditLogEntry[];
+let resolvePane: (server: string, pane: string) => { windowId: number } | null;
+let activity: Map<number, string>;
+
+function makeSession(projectId = 1, title: string | null = null): { id: number; number: number } {
+  const sessions = new SqliteSessionRepository(db);
+  const session = sessions.create({
+    projectId, serverName: 'local', taskId: null, harnessSessionId: randomUUID(), cwd: '/tmp', configDir: null,
+    model: null, effort: null, permissionMode: 'bypassPermissions',
+  });
+  if (title !== null) sessions.update(session.id, { title, model: null, effort: null, permissionMode: 'bypassPermissions' });
+  return { id: session.id, number: session.number };
+}
+
+function makeWindow(id: number, workerType = 'claude', enabled = true): void {
+  db.prepare(`
+    INSERT INTO windows (id, owner_type, project_id, server_name, tmux_target, label, window_type, worker_type, messaging_enabled)
+    VALUES (?, 'project', 1, 'local', ?, ?, 'agent', ?, ?)
+  `).run(id, `m:${id}`, `Term ${id}`, workerType, enabled ? 1 : 0);
+}
+
+function enableSessions(...ids: number[]): void {
+  for (const id of ids) db.prepare('UPDATE sessions SET messaging_enabled = 1 WHERE id = ?').run(id);
+}
+
+beforeEach(async () => {
+  db = openDatabase(':memory:');
+  db.prepare("INSERT INTO projects (id, name) VALUES (1, 'p'), (2, 'q')").run();
+  entries = [];
+  activity = new Map();
+  const repo = new SqliteMessageRepository(db);
+  const conversations = new Conversations(db);
+  service = new MessageService({
+    repo, conversations, nudge: () => {}, listSessions: () => [...activity.keys()].map((id) => ({ id, activity: activity.get(id)! } as SessionView)),
+  });
+  resolvePane = () => null;
+  app = Fastify();
+  app.addHook('onRequest', async (request) => {
+    request.principal = request.headers['x-test-task'] === '1' ? { class: 'task', id: 1 } : { class: 'operator' };
+  });
+  await app.register(messagesRoutes, {
+    messages: service,
+    paneHandleResolver: { resolveWindowByPaneHandle: async (server: string, pane: string) => resolvePane(server, pane) as never },
+    auditLogService: { record: (entry: AuditLogEntry) => { entries.push(entry); } },
+  });
+  await app.ready();
+});
+
+afterEach(async () => {
+  await app.close();
+  db.close();
+});
+
+describe('messages routes', () => {
+  it('whoami resolves a pane to its window and refuses an unknown pane', async () => {
+    makeWindow(50);
+    resolvePane = (server, pane) => (server === 'local' && pane === '1' ? { windowId: 50 } : null);
+    const ok = await app.inject({ method: 'GET', url: '/api/messages/whoami?server=local&pane=1' });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toEqual({ number: 'W-50', kind: 'terminal', name: 'Term 50', project: 'p', enabled: true });
+    const missing = await app.inject({ method: 'GET', url: '/api/messages/whoami?server=local&pane=2' });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toMatchObject({ code: 'conversation_not_found' });
+  });
+
+  it('whoami requires server and pane and an operator', async () => {
+    const bad = await app.inject({ method: 'GET', url: '/api/messages/whoami?server=local' });
+    expect(bad.statusCode).toBe(400);
+    const denied = await app.inject({ method: 'GET', url: '/api/messages/whoami?server=local&pane=1', headers: { 'x-test-task': '1' } });
+    expect(denied.statusCode).toBe(403);
+  });
+
+  it('peers lists what a numbered conversation can write to', async () => {
+    const a = makeSession(1, 'Alpha');
+    enableSessions(a.id);
+    activity.set(a.id, 'idle');
+    makeWindow(60);
+    const res = await app.inject({ method: 'GET', url: '/api/messages/peers?as=W-60' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual([{ number: formatNumber(a.number), kind: 'chat', name: 'Alpha', project: 'p', activity: 'idle' }]);
+  });
+
+  it('send, read and reply work from and to a terminal window, auditing only numbers and text length', async () => {
+    makeWindow(61);
+    const b = makeSession(2, 'Beta');
+    enableSessions(b.id);
+    activity.set(b.id, 'idle');
+
+    const sent = await app.inject({ method: 'POST', url: '/api/messages', payload: { from: 'W-61', to: `W-${b.number}`, text: 'secret body' } });
+    expect(sent.statusCode).toBe(200);
+    const sentBody = sent.json() as { id: string; state: string };
+    expect(sentBody.state).toBe('pending');
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ actorClass: 'operator', event: 'message.sent', detail: { from: 'W-61', to: `W-${b.number}`, textLength: 11 } });
+    expect(JSON.stringify(entries[0])).not.toContain('secret body');
+
+    // An idempotent retry with the same id writes no second row and no second audit entry.
+    const retry = await app.inject({
+      method: 'POST', url: '/api/messages', payload: { from: 'W-61', to: `W-${b.number}`, text: 'secret body', id: sentBody.id },
+    });
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json()).toMatchObject({ id: sentBody.id, state: 'pending' });
+    expect(entries).toHaveLength(1);
+
+    const read = await app.inject({ method: 'POST', url: `/api/messages/${sentBody.id}/read`, payload: { as: `W-${b.number}` } });
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).toMatchObject({ id: sentBody.id, from: { number: 'W-61', name: 'Term 61' }, text: 'secret body' });
+
+    const reply = await app.inject({ method: 'POST', url: `/api/messages/${sentBody.id}/reply`, payload: { from: `W-${b.number}`, text: 'answer' } });
+    expect(reply.statusCode).toBe(200);
+    expect(reply.json()).toMatchObject({ state: 'pending' });
+    expect(entries).toHaveLength(2);
+    expect(entries[1]).toMatchObject({ event: 'message.sent', detail: { from: `W-${b.number}`, to: 'W-61', textLength: 6 } });
+  });
+
+  it('puts restartNeeded on the enabled switch: true on enabling, false on disabling', async () => {
+    makeWindow(62, 'claude', false);
+    const on = await app.inject({ method: 'PUT', url: '/api/messages/enabled', payload: { number: 'W-62', enabled: true } });
+    expect(on.statusCode).toBe(200);
+    expect(on.json()).toEqual({ number: 'W-62', enabled: true, restartNeeded: true });
+    const off = await app.inject({ method: 'PUT', url: '/api/messages/enabled', payload: { number: 'W-62', enabled: false } });
+    expect(off.statusCode).toBe(200);
+    expect(off.json()).toEqual({ number: 'W-62', enabled: false, restartNeeded: false });
+  });
+
+  it('answers a bad message with its code and refuses a non-operator', async () => {
+    const bad = await app.inject({ method: 'POST', url: '/api/messages', payload: { from: 'W-999', to: 'W-1', text: 'hi' } });
+    expect(bad.statusCode).toBe(404);
+    expect(bad.json()).toMatchObject({ code: 'conversation_not_found' });
+    const denied = await app.inject({ method: 'POST', url: '/api/messages', payload: { from: 'W-999', to: 'W-1', text: 'hi' }, headers: { 'x-test-task': '1' } });
+    expect(denied.statusCode).toBe(403);
+  });
+});

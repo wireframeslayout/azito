@@ -1,41 +1,145 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
+import type { SessionOwner } from '../sessions/Session';
+import type { WindowType } from '../windows/Window';
+
+export type PeerKind = 'chat' | 'terminal';
 
 /** A conversation that has a W-number: a chat, or a terminal window that has none of its own yet. */
-export interface SessionTarget { kind: 'session'; id: number; number: number; title: string | null; archivedAt: string | null; projectId: number }
-export interface WindowTarget { kind: 'window'; id: number; number: number }
+export interface SessionTarget {
+  kind: 'session';
+  id: number;
+  number: number;
+  title: string | null;
+  archivedAt: string | null;
+  projectId: number;
+  project: string;
+  serverName: string;
+  owner: SessionOwner;
+  harnessSessionId: string;
+  cliSessionId: string | null;
+  configDir: string | null;
+  cliConfigDir: string | null;
+  windowId: number | null;
+  enabled: boolean;
+}
+
+export interface WindowTarget {
+  kind: 'window';
+  id: number;
+  number: number;
+  label: string | null;
+  project: string;
+  serverName: string;
+  windowType: WindowType;
+  workerType: string | null;
+  /** `claude_config_dir`; null when the window uses the default folder. */
+  configDir: string | null;
+  agentSessionId: string | null;
+  enabled: boolean;
+  /** Whether this window has the conditions a terminal notice needs: a local, non-Windows host and Claude Code. */
+  deliverable: boolean;
+}
+
 export type ConversationTarget = SessionTarget | WindowTarget;
 
 export interface EnabledPeerRow {
-  sessionId: number;
+  kind: PeerKind;
+  /** Set for `chat` peers. */
+  sessionId: number | null;
+  /** Set for `terminal` peers. */
+  windowId: number | null;
   number: number;
   title: string | null;
   project: string;
 }
 
-interface TargetRow {
+interface SessionRow {
   id: number;
-  number: number;
+  number: number | null;
   title: string | null;
   archived_at: string | null;
   project_id: number;
+  project: string;
+  server_name: string;
+  owner: SessionOwner;
+  harness_session_id: string;
+  cli_session_id: string | null;
+  config_dir: string | null;
+  cli_config_dir: string | null;
+  window_id: number | null;
+  messaging_enabled: number;
+}
+
+interface WindowRow {
+  id: number;
+  label: string | null;
+  project: string;
+  server_name: string;
+  window_type: WindowType;
+  worker_type: string | null;
+  claude_config_dir: string | null;
+  agent_session_id: string | null;
+  messaging_enabled: number;
+  server_type: string | null;
+}
+
+interface EnabledWindowRow {
+  id: number;
+  title: string | null;
+  project: string;
+  worker_type: string | null;
+  server_type: string | null;
+}
+
+interface EnabledSessionRow {
+  id: number;
+  number: number;
+  title: string | null;
+  project: string;
+}
+
+const SESSION_SELECT = `
+  SELECT s.id, s.number, s.title, s.archived_at, s.project_id, COALESCE(p.name, '') AS project,
+         s.server_name, s.owner, s.harness_session_id, s.cli_session_id, s.config_dir, s.cli_config_dir,
+         s.window_id, s.messaging_enabled
+  FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
+`;
+
+const WINDOW_SELECT = `
+  SELECT w.id, w.label, COALESCE(p.name, '') AS project, w.server_name, w.window_type, w.worker_type,
+         w.claude_config_dir, w.agent_session_id, w.messaging_enabled, COALESCE(srv.type, '') AS server_type
+  FROM windows w
+  LEFT JOIN projects p ON p.id = w.project_id
+  LEFT JOIN servers srv ON srv.name = w.server_name
+`;
+
+/** Whether a window has the conditions a terminal notice needs (local server, not Windows, Claude Code). */
+export function isTerminalDeliverable(platform: NodeJS.Platform, serverType: string | null, workerType: string | null): boolean {
+  return platform !== 'win32' && serverType === 'local' && workerType === 'claude';
 }
 
 /** Turns W-numbers into the conversations they name. The numbers come from one sequence shared by chats and windows. */
 export class Conversations {
-  constructor(private readonly db: SqliteDatabase) {}
+  /** `platform`: the hub's OS, for deciding whether a terminal window can be delivered to. */
+  constructor(private readonly db: SqliteDatabase, private readonly platform: NodeJS.Platform = process.platform) {}
 
   /** The conversation a number names: a chat first, then a CLI window (its chat), then a terminal window. */
   resolveNumber(number: number): ConversationTarget | null {
-    const byNumber = this.session("WHERE number = ?", [number]);
+    const byNumber = this.session('WHERE s.number = ?', [number]);
     if (byNumber) return byNumber;
-    const byWindow = this.session('WHERE window_id = ?', [number]);
+    const byWindow = this.session('WHERE s.window_id = ?', [number]);
     if (byWindow) return byWindow;
-    const window = this.db.prepare('SELECT id FROM windows WHERE id = ?').get(number) as { id: number } | undefined;
-    return window ? { kind: 'window', id: window.id, number: window.id } : null;
+    return this.resolveWindow(number);
   }
 
   resolveSession(sessionId: number): SessionTarget | null {
-    return this.session('WHERE id = ?', [sessionId]);
+    return this.session('WHERE s.id = ?', [sessionId]);
+  }
+
+  /** The window row itself, not mapped to the chat it holds. */
+  resolveWindow(windowId: number): WindowTarget | null {
+    const row = this.db.prepare(`${WINDOW_SELECT} WHERE w.id = ?`).get(windowId) as WindowRow | undefined;
+    return row ? this.windowTarget(row) : null;
   }
 
   /** Whether the conversation takes part in messaging now. */
@@ -56,19 +160,60 @@ export class Conversations {
     this.db.prepare('UPDATE sessions SET messaging_enabled = ? WHERE id = ?').run(enabled ? 1 : 0, target.id);
   }
 
-  /** The chats that accept messages now, other than `sessionId`. */
-  enabledPeers(sessionId: number): EnabledPeerRow[] {
-    return this.db.prepare(`
-      SELECT s.id AS sessionId, s.number AS number, s.title AS title, p.name AS project
-      FROM sessions s JOIN projects p ON p.id = s.project_id
-      WHERE s.messaging_enabled = 1 AND s.archived_at IS NULL AND s.id != ?
+  /**
+   * The conversations that accept messages now, other than `exclude`: every enabled chat (a chat opened in the CLI is
+   * listed once, as a chat) and every enabled terminal window that can be delivered to. The bound CLI window of a chat
+   * is not listed again as a terminal window.
+   */
+  enabledPeers(exclude?: ConversationTarget | null): EnabledPeerRow[] {
+    const excludeSession = exclude?.kind === 'session' ? exclude.id : null;
+    const excludeWindow = exclude?.kind === 'window' ? exclude.id : null;
+    const sessions = this.db.prepare(`
+      SELECT s.id, s.number, s.title, COALESCE(p.name, '') AS project
+      FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
+      WHERE s.messaging_enabled = 1 AND s.archived_at IS NULL ${excludeSession !== null ? 'AND s.id != ?' : ''}
       ORDER BY s.number
-    `).all(sessionId) as EnabledPeerRow[];
+    `).all(...(excludeSession !== null ? [excludeSession] : [])) as EnabledSessionRow[];
+    const windows = this.db.prepare(`
+      SELECT w.id, w.label AS title, COALESCE(p.name, '') AS project, w.worker_type, COALESCE(srv.type, '') AS server_type
+      FROM windows w
+      LEFT JOIN projects p ON p.id = w.project_id
+      LEFT JOIN servers srv ON srv.name = w.server_name
+      WHERE w.messaging_enabled = 1
+        AND NOT EXISTS (SELECT 1 FROM sessions cs WHERE cs.window_id = w.id)
+        ${excludeWindow !== null ? 'AND w.id != ?' : ''}
+      ORDER BY w.id
+    `).all(...(excludeWindow !== null ? [excludeWindow] : [])) as EnabledWindowRow[];
+    return [
+      ...sessions.map((row): EnabledPeerRow => ({
+        kind: 'chat', sessionId: row.id, windowId: null, number: row.number, title: row.title, project: row.project,
+      })),
+      ...windows
+        .filter((row) => isTerminalDeliverable(this.platform, row.server_type, row.worker_type))
+        .map((row): EnabledPeerRow => ({
+          kind: 'terminal', sessionId: null, windowId: row.id, number: row.id, title: row.title, project: row.project,
+        })),
+    ];
   }
 
   private session(where: string, params: unknown[]): SessionTarget | null {
-    const row = this.db.prepare(`SELECT id, number, title, archived_at, project_id FROM sessions ${where}`).get(...params) as TargetRow | undefined;
+    const row = this.db.prepare(`${SESSION_SELECT} ${where}`).get(...params) as SessionRow | undefined;
     if (!row || row.number == null) return null;
-    return { kind: 'session', id: row.id, number: row.number, title: row.title, archivedAt: row.archived_at, projectId: row.project_id };
+    return {
+      kind: 'session', id: row.id, number: row.number, title: row.title, archivedAt: row.archived_at,
+      projectId: row.project_id, project: row.project, serverName: row.server_name, owner: row.owner,
+      harnessSessionId: row.harness_session_id, cliSessionId: row.cli_session_id,
+      configDir: row.config_dir, cliConfigDir: row.cli_config_dir, windowId: row.window_id,
+      enabled: row.messaging_enabled === 1,
+    };
+  }
+
+  private windowTarget(row: WindowRow): WindowTarget {
+    return {
+      kind: 'window', id: row.id, number: row.id, label: row.label, project: row.project, serverName: row.server_name,
+      windowType: row.window_type, workerType: row.worker_type, configDir: row.claude_config_dir,
+      agentSessionId: row.agent_session_id, enabled: row.messaging_enabled === 1,
+      deliverable: isTerminalDeliverable(this.platform, row.server_type, row.worker_type),
+    };
   }
 }

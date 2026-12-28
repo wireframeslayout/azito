@@ -473,8 +473,15 @@ describe('ChatNoticeCarrier', () => {
     return { carrier, warnings, sent: () => sent };
   }
 
-  const sessionTarget = (id: number, archivedAt: string | null = null): ConversationTarget =>
-    ({ kind: 'session', id, number: id, title: null, archivedAt, projectId: 1 });
+  const sessionTarget = (id: number, archivedAt: string | null = null): ConversationTarget => ({
+    kind: 'session', id, number: id, title: null, archivedAt, projectId: 1, project: 'p', serverName: 'local', owner: 'chat',
+    harnessSessionId: '00000000-0000-0000-0000-000000000000', cliSessionId: null, configDir: null, cliConfigDir: null, windowId: null,
+    enabled: true,
+  });
+  const windowTarget = (id: number): ConversationTarget => ({
+    kind: 'window', id, number: id, label: null, project: 'p', serverName: 'local', windowType: 'agent', workerType: 'claude',
+    configDir: null, agentSessionId: null, enabled: true, deliverable: true,
+  });
   const ok = async () => ({ turn: { state: 'completed' } });
 
   it('sends the fixed notice line with the notice id and kind, never the message body', async () => {
@@ -507,7 +514,7 @@ describe('ChatNoticeCarrier', () => {
 
   it('answers terminal targets later; missing, archived or switched-off conversations failed', async () => {
     const targets: Record<number, ConversationTarget> = {
-      1: sessionTarget(1), 2: sessionTarget(2), 3: sessionTarget(3, '2026-01-01 00:00:00'), 50: { kind: 'window', id: 50, number: 50 },
+      1: sessionTarget(1), 2: sessionTarget(2), 3: sessionTarget(3, '2026-01-01 00:00:00'), 50: windowTarget(50),
     };
     const enabled = new Set(['session:1', 'session:2', 'session:3', 'window:50']);
     const { carrier } = harness(targets, enabled, ok);
