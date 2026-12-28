@@ -171,10 +171,10 @@ function parseSubagent(raw: string | null): ParsedSubagent {
   if (parsed === null) return { kind: 'absent' };
   if (typeof parsed !== 'object' || Array.isArray(parsed)) return { kind: 'broken' };
   const obj = parsed as Record<string, unknown>;
-  if (obj['enabled'] !== true) return { kind: 'disabled' };
-  if (typeof obj['provider'] !== 'string') return { kind: 'broken' };
+  if (typeof obj['enabled'] !== 'boolean') return { kind: 'broken' };
+  if (typeof obj['provider'] !== 'string' || typeof obj['model'] !== 'string') return { kind: 'broken' };
+  if (!obj['enabled']) return { kind: 'disabled' };
   if (!isHarness(obj['provider'])) return { kind: 'disabled' };
-  if (typeof obj['model'] !== 'string') return { kind: 'broken' };
   return { kind: 'enabled', provider: obj['provider'], model: normalizeModel(obj['model']) };
 }
 

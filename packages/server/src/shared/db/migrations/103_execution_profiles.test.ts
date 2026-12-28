@@ -63,8 +63,6 @@ function migrate(): { logs: string } {
 }
 
 const profiles = (): ProfileRow[] => db.prepare('SELECT * FROM execution_profiles ORDER BY id').all() as ProfileRow[];
-const bySource = (sourceUnitId: number, suffix: string): ProfileRow[] =>
-  profiles().filter((p) => p.source_unit_id === sourceUnitId && (suffix === '' ? !/-(review|implement)$/.test(p.name) : p.name.endsWith(suffix)));
 const argsOf = (p: ProfileRow): string[] => JSON.parse(p.extra_args) as string[];
 
 const enabledSubagent = (provider: string, model: string): string => JSON.stringify({ enabled: true, provider, model });
@@ -212,10 +210,11 @@ describe('migration 103: execution profiles', () => {
   it('treats broken subagent JSON as disabled, continues, and logs only unit ids and counts without contents', () => {
     addUnit({ id: 1, name: 'Broken', workerType: 'claude', review: '{"enabled":true,"provider":"claude","secret-key":"top-secret"', implement: '{"enabled":true,"provider":"claude"}' });
     addUnit({ id: 2, name: 'Good', workerType: 'claude', review: enabledSubagent('codex', 'ok'), implement: '{also-broken' });
+    addUnit({ id: 3, name: 'Weird', workerType: 'claude', review: '{"enabled":"yes","provider":"codex","model":"m"}' });
     const { logs } = migrate();
-    expect(profiles().map((p) => p.name)).toEqual(['broken', 'good', 'good-review']);
-    expect(logs).toContain('3 broken subagent configuration(s)');
-    expect(logs).toContain('1, 2');
+    expect(profiles().map((p) => p.name)).toEqual(['broken', 'good', 'good-review', 'weird']);
+    expect(logs).toContain('4 broken subagent configuration(s)');
+    expect(logs).toContain('1, 2, 3');
     expect(logs).not.toContain('top-secret');
     expect(logs).not.toContain('secret-key');
     expect(logs).not.toContain('also-broken');

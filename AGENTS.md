@@ -752,7 +752,7 @@ existing tmux specs and `fixtures/test.ts` are unaffected. Docs: `docs/{ja,en}/m
 1. Create `packages/server/src/shared/db/migrations/NNN_description.ts`
 2. Import in `Database.ts` and add to `migrations` array
 3. Export: `version`, `description`, `up(db)` function
-4. 084〜088 は v0.13.0 の RC（開発ブランチ）を入れた DB に別の意味で適用済みのため使わない（089 は使用済み）。番号は `migrations/` にある一番大きい番号の次にする（いまは 101。空いている 097 は使わない）。ファイルを見て確かめる
+4. 084〜088 は v0.13.0 の RC（開発ブランチ）を入れた DB に別の意味で適用済みのため使わない（089 は使用済み）。番号は `migrations/` にある一番大きい番号の次にする（いまは 104。101・102 は他のイシュー用、空いている 097 は使わない）。ファイルを見て確かめる
 
 ### E2E Test Task (State Machine Flow)
 ```bash
