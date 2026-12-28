@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { appendReferenceBlock } from '@azito/shared';
 import { CodexTranscriptSource } from './CodexTranscriptSource';
 
 function tmpDir(): string {
@@ -608,5 +609,17 @@ describe('CodexTranscriptSource', () => {
       expect(before).toBe(0);
       expect(collected).toEqual(Array.from({ length: 20 }, (_, i) => `msg-${i}`));
     });
+  });
+});
+
+describe('CodexTranscriptSource and the references of a message', () => {
+  it('shows a sent message and the preview without the block', async () => {
+    const dir = tmpDir();
+    const composed = appendReferenceBlock('tell @W-7', [{ number: 'W-7', kind: 'chat', name: 'x', project: 'p', server: 'local', state: 'idle' }]);
+    writeSession(dir, SID_A, [SESSION_META(SID_A, '/w'), USER_MESSAGE(composed)]);
+    const source = new CodexTranscriptSource(dir);
+    expect((await source.readSession(SID_A))!.entries.map((entry) => entry.blocks)).toEqual([[{ kind: 'text', text: 'tell @W-7' }]]);
+    expect((await source.listSessions())[0]!.preview).toBe('tell @W-7');
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

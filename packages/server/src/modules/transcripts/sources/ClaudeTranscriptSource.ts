@@ -1,7 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { isRecord, truncateText, scanSessionTailState, TOOL_USE_INPUT_LIMIT, TOOL_RESULT_TEXT_LIMIT } from './entryHelpers';
+import { stripReferenceBlock } from '@azito/shared';
+import { isRecord, truncateText, scanSessionTailState, withoutReferences, TOOL_USE_INPUT_LIMIT, TOOL_RESULT_TEXT_LIMIT } from './entryHelpers';
 import { readAskUserQuestionTail } from './askUserQuestionTail';
 import { readChunk, readInitialWindow, readIncrementalWindow, readBeforeWindow } from './jsonlWindowReader';
 import type {
@@ -559,7 +560,7 @@ function scanSessionMetaOnce(file: string, previewScanBytes: number, metadataOnl
       const message = record.message;
       if (isRecord(message)) {
         const previewText = extractPreviewText(message.content);
-        if (previewText) preview = previewText.slice(0, PREVIEW_LENGTH);
+        if (previewText) preview = stripReferenceBlock(previewText).slice(0, PREVIEW_LENGTH);
       }
     }
 
@@ -877,13 +878,13 @@ function buildParseLine(
 
     // Not where the end of the conversation is judged: a queued message does not change what the agent is doing.
     const queuedEntry = options.keepSubagentHandBack ? null : tryHandleQueuedPromptRecord(entryRecord);
-    if (queuedEntry) return queuedEntry;
+    if (queuedEntry) return withoutReferences(queuedEntry);
 
     const interactionEntry = tryHandleAskUserQuestionResult(entryRecord, askUserQuestionCache, lineStart, options.io);
     if (interactionEntry) return interactionEntry;
 
     const entry = normalizeEntry(entryRecord, askUserQuestionCache, allowCacheWrite, keepAskUserQuestionBlocks);
-    return entry && markInserted(entryRecord, entry);
+    return entry && withoutReferences(markInserted(entryRecord, entry));
   };
 }
 
