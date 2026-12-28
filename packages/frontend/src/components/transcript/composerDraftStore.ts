@@ -67,7 +67,8 @@ function releaseWhenIdle(key: string): void {
     const entry = entries.get(key);
     if (!entry || entry.listeners.size > 0) return;
     saveNow(key);
-    if (entry.unwritten || entry.draft.sending || entry.uploads > 0 || entry.paths.length > 0 || entry.deferred.length > 0) return;
+    const waiting = entry.draft.sending || entry.uploads > 0 || entry.composing > 0 || entry.paths.length > 0 || entry.deferred.length > 0;
+    if (entry.unwritten || waiting) return;
     entries.delete(key);
   });
 }
@@ -85,6 +86,10 @@ function setText(key: string, entry: Entry, text: string, replaced?: Span): void
 function whenNotComposing(entry: Entry, change: () => void): void {
   if (entry.composing > 0) entry.deferred.push(change);
   else change();
+}
+
+function runDeferred(entry: Entry): void {
+  for (const change of entry.deferred.splice(0)) change();
 }
 
 function addQueuedPaths(key: string, entry: Entry): void {
@@ -130,6 +135,8 @@ export function dismissRestored(key: string): void {
  */
 export function beginSend(key: string, rest: string): (refusal: string | null) => void {
   const entry = entryOf(key);
+  // The answer of an earlier send that waited for a conversion comes first: it has its own sent text to take out.
+  runDeferred(entry);
   saveNow(key);
   const sent = { span: { start: 0, end: entry.draft.text.length }, rest };
   entry.sent = sent;
@@ -191,7 +198,7 @@ export function endComposing(key: string): void {
   // A browser may report the converted text once more after this: what waited comes after that.
   setTimeout(() => {
     if (entry.composing > 0) return;
-    for (const change of entry.deferred.splice(0)) change();
+    runDeferred(entry);
     releaseWhenIdle(key);
   });
 }

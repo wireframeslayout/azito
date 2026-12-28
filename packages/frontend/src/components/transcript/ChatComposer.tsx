@@ -453,7 +453,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           }}
           onSelect={(e) => setCursor({ caret: e.currentTarget.selectionStart, text: e.currentTarget.value })}
           onCompositionStart={() => { composingRef.current = draftKey; startComposing(draftKey); }}
-          onCompositionEnd={() => { composingRef.current = null; endComposing(draftKey); }}
+          onCompositionEnd={() => { endComposing(composingRef.current!); composingRef.current = null; }}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           rows={1}

@@ -145,7 +145,7 @@ A [chat](chat.md) shows its state in the same places a window does.
 
 ## Unsent text in a terminal window's chat
 
-There is **one unsent text per window**. What you wrote before the conversation started, or before `/clear` or resuming another conversation replaced it, or before looking at a subagent, stays in the same input. A copy is also kept in the browser for reloads and view switches. When a message is accepted only the sent text is removed; what you added while waiting stays. When it cannot be told whether the message was sent, the text is not removed.
+There is **one unsent text per window**: the same window opened in two places shows the same text in both inputs. What you wrote before the conversation started, or before `/clear` or resuming another conversation replaced it, or before looking at a subagent, stays in the same input. A copy is also kept in the browser for reloads and view switches. When a message is accepted only the sent text is removed; what you added while waiting stays (nothing is removed if you edited the sent part itself). When it cannot be told whether the message was sent, the text is not removed.
 
 Unsent text that an earlier version stored per conversation for terminal chats is not carried over.
 
