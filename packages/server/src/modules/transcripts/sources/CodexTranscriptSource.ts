@@ -63,10 +63,10 @@ export function codexSessionIdFromRolloutPath(filePath: string): string | null {
 export type CodexRolloutKind = 'main' | 'excluded' | 'unknown';
 
 /**
- * Classifies a rollout by its first `session_meta` record: the main conversation (`main`), a subagent or
- * `codex exec` rollout (`excluded`), or anything that cannot be read or classified with certainty (`unknown`).
- * A missing/unreadable file, truncated or oversized first line, invalid JSON or a non-session_meta record is
- * `unknown`; the caller must not guess a conversation from it.
+ * Classifies a rollout by its first `session_meta` record: a conversation of its own (`main`), a subagent's (`excluded`), or
+ * anything that cannot be read or classified with certainty (`unknown`): a missing or unreadable file, a truncated or
+ * oversized first line, invalid JSON, another record. The caller must not guess a conversation from `unknown`. One made by
+ * `codex exec` is `main`: it can be resumed in a window, and what is running in the window is told by its process.
  */
 export function classifyCodexRolloutFile(filePath: string): CodexRolloutKind {
   let fd: number;
@@ -86,9 +86,7 @@ export function classifyCodexRolloutFile(filePath: string): CodexRolloutKind {
     const payload = record.payload;
     if (payload.thread_source === 'subagent'
       || (isRecord(payload.source) && 'subagent' in payload.source)
-      || (typeof payload.parent_thread_id === 'string' && payload.parent_thread_id.length > 0)
-      || payload.source === 'exec'
-      || (isRecord(payload.source) && 'exec' in payload.source)) {
+      || (typeof payload.parent_thread_id === 'string' && payload.parent_thread_id.length > 0)) {
       return 'excluded';
     }
     return 'main';

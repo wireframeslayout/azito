@@ -32,7 +32,7 @@ describe('codexSessionIdFromRolloutPath', () => {
 });
 
 describe('classifyCodexRolloutFile', () => {
-  it('classifies main, subagent and exec rollouts', () => {
+  it('classifies main and subagent rollouts, one made by exec being main', () => {
     expect(classifyCodexRolloutFile(writeMeta('main.jsonl', {
       id: THREAD_A, thread_source: 'user', source: 'cli',
     }))).toBe('main');
@@ -49,10 +49,10 @@ describe('classifyCodexRolloutFile', () => {
     }))).toBe('excluded');
     expect(classifyCodexRolloutFile(writeMeta('exec.jsonl', {
       id: THREAD_A, thread_source: 'user', source: 'exec',
-    }))).toBe('excluded');
+    }))).toBe('main');
     expect(classifyCodexRolloutFile(writeMeta('exec-object.jsonl', {
       id: THREAD_A, source: { exec: {} },
-    }))).toBe('excluded');
+    }))).toBe('main');
   });
 
   it('answers unknown when the first line is missing, truncated, too large or not session metadata', () => {

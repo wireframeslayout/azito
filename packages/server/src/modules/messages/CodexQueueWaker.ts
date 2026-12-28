@@ -49,8 +49,8 @@ type RolloutPick =
   | { kind: 'unknown' };
 
 /**
- * The rollout of the conversation written last among the open main conversations. Subagent and `exec` rollouts
- * are left out; if any candidate cannot be classified with certainty, nothing is picked (`unknown`).
+ * The rollout of the conversation written last among the open main conversations. Subagent rollouts are left
+ * out; if any candidate cannot be classified with certainty, nothing is picked (`unknown`).
  */
 function currentRollout(rollouts: readonly OpenCodexRollout[]): RolloutPick {
   let current: OpenCodexRollout | null = null;
@@ -76,7 +76,7 @@ function currentRollout(rollouts: readonly OpenCodexRollout[]): RolloutPick {
  * (a version manager dispatches on that name); only the cache key follows the link to its real path.
  *
  * The recipient is chosen last, after codex is found and `queue --help` is answered: for a running window's Codex the
- * open main rollout written last (not a subagent's or `exec`'s; anything unclassifiable is refused), else the recorded
+ * open main rollout written last (not a subagent's; anything unclassifiable is refused), else the recorded
  * `agent_session_id` when Codex is not running. The
  * window row, its messaging setting and duplicate records are read again then, so a conversation change while `--help`
  * was running never sends the notice to the previous conversation. Anything that cannot be known before the ledger is

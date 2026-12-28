@@ -59,7 +59,7 @@ function rolloutFile(id: string): string {
   return path.join(folder, `rollout-2026-12-28T00-00-00-${id}.jsonl`);
 }
 
-function writeRollout(id: string, options: { subagent?: boolean; exec?: boolean; content?: string } = {}): string {
+function writeRollout(id: string, options: { subagent?: boolean; content?: string } = {}): string {
   const file = rolloutFile(id);
   if (options.content !== undefined) {
     fs.writeFileSync(file, options.content);
@@ -67,14 +67,12 @@ function writeRollout(id: string, options: { subagent?: boolean; exec?: boolean;
   }
   const meta = options.subagent
     ? { type: 'session_meta', payload: { id, thread_source: 'subagent', source: { subagent: { thread_spawn: {} } }, parent_thread_id: THREAD_A } }
-    : options.exec
-      ? { type: 'session_meta', payload: { id, thread_source: 'user', source: 'exec' } }
-      : { type: 'session_meta', payload: { id, thread_source: 'user', source: 'cli' } };
+    : { type: 'session_meta', payload: { id, thread_source: 'user', source: 'cli' } };
   fs.writeFileSync(file, `${JSON.stringify(meta)}\n`);
   return file;
 }
 
-function rolloutEntry(id: string, mtimeMs: number, options: { subagent?: boolean; exec?: boolean; content?: string } = {}): OpenCodexRollout {
+function rolloutEntry(id: string, mtimeMs: number, options: { subagent?: boolean; content?: string } = {}): OpenCodexRollout {
   const file = writeRollout(id, options);
   fs.utimesSync(file, new Date(mtimeMs), new Date(mtimeMs));
   return { sessionId: id, file, mtimeMs };
@@ -413,12 +411,11 @@ describe('CodexQueueWaker', () => {
     ]);
   });
 
-  it('leaves out subagent and exec rollouts when picking the open conversation', async () => {
+  it('leaves out subagent rollouts when picking the open conversation', async () => {
     writeCodex(path.join(binDir, 'codex'));
     const mainRollout = rolloutEntry(THREAD_A, 1_700_000_000_000);
     const subagentRollout = rolloutEntry(THREAD_B, 1_700_000_060_000, { subagent: true });
-    const execRollout = rolloutEntry(THREAD_C, 1_700_000_090_000, { exec: true });
-    let inspection: CodexWindowInspection = { kind: 'running', rollouts: [mainRollout, subagentRollout, execRollout] };
+    let inspection: CodexWindowInspection = { kind: 'running', rollouts: [mainRollout, subagentRollout] };
     const { calls, run } = recorder();
     const { waker } = makeWaker({ run, inspectWindow: async () => inspection });
 
@@ -428,7 +425,7 @@ describe('CodexQueueWaker', () => {
       ['queue', '--thread', THREAD_A, '--message', first.request.text],
     ]);
 
-    inspection = { kind: 'running', rollouts: [subagentRollout, execRollout] };
+    inspection = { kind: 'running', rollouts: [subagentRollout] };
     const second = trackingRequest();
     expect(await waker.wake(second.request)).toEqual({ outcome: 'later', reason: 'agent_not_running' });
     expect(second.commits).toEqual([]);
@@ -606,6 +603,10 @@ function probeFor(processes: ProcessEntry[], openByPid: Map<number, string[]>, t
       }),
     },
     listProcesses: async () => processes,
+    readArguments: async (pid) => {
+      const entry = processes.find((candidate) => candidate.pid === pid);
+      return entry ? { kind: 'ok', argv: entry.commandLine.split(' ') } : { kind: 'gone' };
+    },
     readOpenFiles: async (pid) => ({ kind: 'ok', paths: openByPid.get(pid) ?? [] }),
   });
 }

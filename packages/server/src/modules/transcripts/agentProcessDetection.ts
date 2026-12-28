@@ -20,7 +20,7 @@
 
 import { startedBeforeParent, type ProcessEntry } from '../../shared/os/processList';
 
-export type AgentName = 'claude' | 'codex';
+type AgentName = 'claude' | 'codex';
 
 const AGENT_BINARY_NAMES: ReadonlySet<string> = new Set<AgentName>(['claude', 'codex']);
 
@@ -72,19 +72,6 @@ export function matchAgentBinaryName(entry: ProcessEntry): AgentName | null {
     if (name) return name;
   }
   return null;
-}
-
-/** Arguments after the token naming `name`'s executable (empty when the process is not that agent). */
-export function agentProcessArguments(entry: ProcessEntry, name: AgentName): string[] {
-  const tokens = commandTokens(entry);
-  const index = tokens.findIndex((token) => agentNameOfToken(token) === name);
-  if (index < 0) return [];
-  return tokens.slice(index + 1);
-}
-
-/** Whether the process runs `name`'s npm entry script rather than its native executable. */
-export function isNpmAgentProcess(entry: ProcessEntry, name: AgentName): boolean {
-  return commandTokens(entry).some((token) => NPM_AGENT_SCRIPTS.some((script) => script.name === name && script.pattern.test(token)));
 }
 
 /** rootPid 自身と、entries 上で辿れる子孫すべての pid 集合を返す（BFS）。 */

@@ -1,10 +1,10 @@
 import { readdir, readlink, stat } from 'node:fs/promises';
 import { muxRefFromTmuxTarget, type MuxRef, type PaneHandle, type PaneOrdinal } from '@azito/shared';
-import { agentProcessArguments, isNpmAgentProcess, matchAgentBinaryName } from '../transcripts/agentProcessDetection';
 import { codexSessionIdFromRolloutPath } from '../transcripts/sources/CodexTranscriptSource';
-import { startedBeforeParent, type ProcessEntry } from '../../shared/os/processList';
+import type { ProcessEntry } from '../../shared/os/processList';
 import type { ServerConfig } from '../servers/Server';
 import type { Window } from '../windows/Window';
+import { findWindowCodex, readProcArguments, type ProcessArguments } from './codexProcess';
 
 /** One rollout file a running Codex process holds open, with the time it was last written. */
 export interface OpenCodexRollout {
@@ -39,6 +39,8 @@ export interface CodexWindowProbeDeps {
     };
   };
   listProcesses(server: ServerConfig): Promise<ProcessEntry[]>;
+  /** Defaults to reading `/proc/<pid>/cmdline` (tests replace this). */
+  readArguments?: (pid: number) => Promise<ProcessArguments>;
   /** Defaults to reading `/proc/<pid>/fd` (tests replace this). */
   readOpenFiles?: (pid: number) => Promise<OpenCodexFiles>;
   /** Defaults to `fs.stat().mtimeMs`; null means the file went away (tests replace this). */
@@ -80,58 +82,12 @@ async function statRolloutMtime(file: string): Promise<number | null> {
   }
 }
 
-function isCodexAppServer(entry: ProcessEntry): boolean {
-  return agentProcessArguments(entry, 'codex').includes('app-server');
-}
-
-/**
- * The window's own Codex process(es), starting from the pane (or the pane itself): the first Codex found in
- * breadth-first order, without looking below it. An npm launcher (`node .../@openai/codex/bin/codex.js`) and its
- * direct Codex child are one process and both are returned; `codex app-server` is not the window's Codex and its
- * subtree is not searched. `codex exec` and other descendants of the window's Codex are never inspected.
- */
-export function codexDescendantPids(entries: ProcessEntry[], rootPid: number): number[] {
-  const startByPid = new Map(entries.map((entry) => [entry.pid, entry.startMs] as const));
-  const childrenByPpid = new Map<number, number[]>();
-  for (const entry of entries) {
-    if (startedBeforeParent(entry, startByPid)) continue;
-    const children = childrenByPpid.get(entry.ppid);
-    if (children) children.push(entry.pid);
-    else childrenByPpid.set(entry.ppid, [entry.pid]);
-  }
-  const byPid = new Map(entries.map((entry) => [entry.pid, entry] as const));
-  const visited = new Set<number>([rootPid]);
-  const queue: number[] = [rootPid];
-  for (let index = 0; index < queue.length; index++) {
-    const pid = queue[index];
-    const entry = byPid.get(pid);
-    if (entry !== undefined && matchAgentBinaryName(entry) === 'codex') {
-      if (isCodexAppServer(entry)) continue;
-      const selected = [pid];
-      if (isNpmAgentProcess(entry, 'codex')) {
-        for (const childPid of childrenByPpid.get(pid) ?? []) {
-          const child = byPid.get(childPid);
-          if (child !== undefined && matchAgentBinaryName(child) === 'codex' && !isCodexAppServer(child)) {
-            selected.push(childPid);
-          }
-        }
-      }
-      return selected;
-    }
-    for (const childPid of childrenByPpid.get(pid) ?? []) {
-      if (visited.has(childPid)) continue;
-      visited.add(childPid);
-      queue.push(childPid);
-    }
-  }
-  return [];
-}
-
 /**
  * Inspects the Codex conversation a local Linux window is running: the first pane's process tree is searched for `codex`,
  * and the rollout files its processes hold open are read. Anything that cannot be read is `unverified`, never guessed.
  */
 export function createCodexWindowProbe(deps: CodexWindowProbeDeps): CodexWindowInspector {
+  const readArguments = deps.readArguments ?? readProcArguments;
   const readOpenFiles = deps.readOpenFiles ?? readProcOpenFiles;
   const statRollout = deps.statRolloutFile ?? statRolloutMtime;
   return async (windowId: number): Promise<CodexWindowInspection> => {
@@ -174,12 +130,13 @@ export function createCodexWindowProbe(deps: CodexWindowProbeDeps): CodexWindowI
       return { kind: 'unverified' };
     }
     if (!processes.some((entry) => entry.pid === panePid)) return { kind: 'unverified' };
-    const codexPids = codexDescendantPids(processes, panePid);
-    if (codexPids.length === 0) return { kind: 'not_running' };
+    const codex = await findWindowCodex(processes, panePid, readArguments);
+    if (codex.kind === 'unverified') return { kind: 'unverified' };
+    if (codex.kind === 'none') return { kind: 'not_running' };
 
     const rollouts = new Map<string, OpenCodexRollout>();
     let livePids = 0;
-    for (const pid of codexPids) {
+    for (const pid of codex.pids) {
       const open = await readOpenFiles(pid);
       if (open.kind === 'unverified') return { kind: 'unverified' };
       if (open.kind === 'gone') continue;

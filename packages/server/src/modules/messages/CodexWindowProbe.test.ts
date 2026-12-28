@@ -1,15 +1,18 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PaneHandle, PaneOrdinal } from '@azito/shared';
 import type { ProcessEntry } from '../../shared/os/processList';
 import type { ServerConfig } from '../servers/Server';
 import type { Window } from '../windows/Window';
 import {
-  codexDescendantPids, createCodexWindowProbe, readProcOpenFiles,
+  createCodexWindowProbe, readProcOpenFiles,
   type CodexWindowInspector, type CodexWindowInspection, type CodexWindowProbeDeps, type OpenCodexFiles,
 } from './CodexWindowProbe';
+import { codexRole, readProcArguments, type ProcessArguments } from './codexProcess';
 
 const THREAD_A = '11111111-1111-4111-8111-111111111111';
 const THREAD_B = '22222222-2222-4222-8222-222222222222';
@@ -44,6 +47,12 @@ function proc(
   };
 }
 
+/** The arguments of a process whose command line has no argument with a space in it. */
+function argumentsIn(processes: ProcessEntry[], pid: number): ProcessArguments {
+  const entry = processes.find((candidate) => candidate.pid === pid);
+  return entry ? { kind: 'ok', argv: entry.commandLine.split(' ') } : { kind: 'gone' };
+}
+
 function rolloutPath(id: string): string {
   return `/codex/sessions/2026/12/28/rollout-2026-12-28T00-00-00-${id}.jsonl`;
 }
@@ -54,6 +63,7 @@ function makeProbe(options: {
   server?: ServerConfig | null;
   driver?: Partial<Driver>;
   processes?: ProcessEntry[] | (() => Promise<ProcessEntry[]>);
+  readArguments?: (pid: number) => Promise<ProcessArguments>;
   readOpenFiles?: (pid: number) => Promise<OpenCodexFiles>;
   statRolloutFile?: (file: string) => Promise<number | null>;
 } = {}): {
@@ -80,6 +90,7 @@ function makeProbe(options: {
     findServer: () => (options.server === undefined ? server : options.server),
     mux: { resolve: () => driver },
     listProcesses: async () => (typeof processes === 'function' ? processes() : processes),
+    readArguments: options.readArguments ?? (async (pid) => argumentsIn(typeof processes === 'function' ? [] : processes, pid)),
     readOpenFiles: async (pid) => {
       readPids.push(pid);
       return readOpenFiles(pid);
@@ -193,7 +204,8 @@ describe('createCodexWindowProbe', () => {
       ],
       readOpenFiles: async () => ({ kind: 'ok', paths: [rolloutPath(THREAD_A)] }),
     });
-    expect(await appServerOnly.inspect(80)).toEqual({ kind: 'not_running' });
+    // Not "no Codex": the recorded conversation must not be taken for the one that is running.
+    expect(await appServerOnly.inspect(80)).toEqual({ kind: 'unverified' });
     expect(appServerOnly.readPids).toEqual([]);
 
     const withRealCodex = makeProbe({
@@ -257,39 +269,79 @@ describe('createCodexWindowProbe', () => {
   });
 });
 
-describe('codexDescendantPids', () => {
-  it('finds only the first codex and never its descendants', () => {
-    const entries = [
-      proc(1, 0, 'init'),
-      proc(10, 1, 'codex'),
-      proc(11, 10, NPM_CODEX),
-      proc(12, 11, 'codex'),
-      proc(14, 1, 'claude'),
-    ];
-    expect(codexDescendantPids(entries, 10)).toEqual([10]);
-    expect(codexDescendantPids(entries, 14)).toEqual([]);
+describe('codexRole', () => {
+  it.each([
+    [['codex'], 'window'],
+    [['/usr/local/bin/codex', '--no-daemon', '-c', 'model="o3"'], 'window'],
+    [['codex', 'resume', THREAD_A], 'window'],
+    [['codex', '-m', 'gpt', 'fork', '--last'], 'window'],
+    [['node', '/home/u/.nvm/versions/node/v24/bin/codex', '--no-daemon'], 'window'],
+    [['/usr/bin/node', '/x/@openai/codex/bin/codex.js'], 'window'],
+    [['codex', 'fix the app-server startup'], 'window'],
+    [['codex', '--', 'exec'], 'window'],
+    [['codex', 'app-server', '--listen', 'stdio://'], 'other'],
+    [['codex', '-c', 'a=b', 'exec', 'hello'], 'other'],
+    [['node', '/x/bin/codex', 'app-server', 'daemon'], 'other'],
+    [['/bin/bash', '-lc', 'codex --no-daemon; sleep 30'], null],
+    [['vim', 'codex'], null],
+    [['node', '/opt/azito/azito-supervisor.cjs', '--server', 'local', '--', "codex '--no-daemon'"], null],
+    [[], null],
+  ])('%j is %s', (argv, role) => {
+    expect(codexRole(argv)).toBe(role);
+  });
+});
+
+describe('the Codex of a window', () => {
+  const answer = (processes: ProcessEntry[], argv: Record<number, string[]>) => makeProbe({
+    processes,
+    readArguments: async (pid) => (argv[pid] ? { kind: 'ok', argv: argv[pid] } : argumentsIn(processes, pid)),
+    readOpenFiles: async () => ({ kind: 'ok', paths: [rolloutPath(THREAD_A)] }),
   });
 
-  it('returns an npm launcher together with its direct codex body and stops there', () => {
-    const entries = [
-      proc(1, 0, 'init'),
-      proc(10, 1, NPM_CODEX),
-      proc(11, 10, 'codex', { executable: '/home/u/.npm/@openai/codex/bin/codex' }),
-      proc(12, 11, 'codex'),
-      proc(13, 11, 'codex app-server --listen stdio://'),
-    ];
-    expect(codexDescendantPids(entries, 1)).toEqual([10, 11]);
+  it('is found below a shell line and a supervisor that only name it', async () => {
+    const probe = answer([
+      proc(100, 1, 'bash'), proc(110, 100, 'node azito-supervisor.cjs -- codex'), proc(111, 110, 'bash -lc codex'),
+      proc(120, 111, 'node /home/u/bin/codex'), proc(121, 120, '/home/u/vendor/codex'),
+    ], {
+      110: ['node', '/opt/azito-supervisor.cjs', '--', "codex '--no-daemon'"],
+      111: ['/bin/bash', '-lc', "codex '--no-daemon'"],
+    });
+    expect(await probe.inspect(80)).toMatchObject({ kind: 'running' });
+    expect(probe.readPids).toEqual([120, 121]);
   });
 
-  it('skips codex app-server and skips impossible parent edges', () => {
-    const entries = [
-      proc(1, 0, 'shell'),
-      proc(10, 1, 'codex app-server --listen stdio://'),
-      proc(11, 1, 'codex', { startMs: 500 }),
-      proc(12, 1, 'codex'),
-      proc(13, 1, 'codex', { startMs: 400 }),
-    ];
-    expect(codexDescendantPids(entries, 1)).toEqual([12]);
+  it('is found when its prompt names another command', async () => {
+    const probe = answer([proc(100, 1, 'bash'), proc(120, 100, 'codex fix the app-server startup')], {
+      120: ['codex', 'fix the app-server startup'],
+    });
+    expect(await probe.inspect(80)).toMatchObject({ kind: 'running' });
+    expect(probe.readPids).toEqual([120]);
+  });
+
+  it('is not known when the arguments of a process on the way cannot be read', async () => {
+    const processes = [proc(100, 1, 'bash'), proc(120, 100, 'codex')];
+    const probe = makeProbe({ processes, readArguments: async (pid) => (pid === 120 ? { kind: 'unverified' } : argumentsIn(processes, pid)) });
+    expect(await probe.inspect(80)).toEqual({ kind: 'unverified' });
+  });
+
+  it('is not started before its pane', async () => {
+    const probe = answer([proc(100, 1, 'bash'), proc(120, 100, 'codex', { startMs: 400 })], {});
+    expect(await probe.inspect(80)).toEqual({ kind: 'not_running' });
+  });
+});
+
+describe.skipIf(process.platform !== 'linux')('readProcArguments', () => {
+  it('keeps the arguments apart and reports a missing process as gone', async () => {
+    const child = spawn(process.execPath, ['-e', 'process.stdin.resume()', 'two words', '']);
+    try {
+      await once(child, 'spawn');
+      await vi.waitFor(async () => {
+        expect(await readProcArguments(child.pid!)).toEqual({ kind: 'ok', argv: [process.execPath, '-e', 'process.stdin.resume()', 'two words', ''] });
+      });
+    } finally {
+      child.kill();
+    }
+    expect(await readProcArguments(2 ** 30)).toEqual({ kind: 'gone' });
   });
 });
 
