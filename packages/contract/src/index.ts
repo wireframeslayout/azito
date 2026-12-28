@@ -11,6 +11,7 @@ import { taskRouteContract } from './routes/tasks';
 import { transcriptRouteContract } from './routes/transcripts';
 import { unitRouteContract } from './routes/units';
 import { workflowRouteContract } from './routes/workflows';
+import { profileRouteContract } from './routes/profiles';
 import { usageRouteContract } from './routes/usage';
 import { webhookRouteContract } from './routes/webhooks';
 import { fileRouteContract } from './routes/files';
@@ -36,6 +37,7 @@ import { sessionRouteContract } from './routes/sessions';
 import { wikiRouteContract } from './routes/wiki';
 import { mcpRouteContract } from './routes/mcp';
 export { WIKI_CONFLICTS, WIKI_PAGE_KINDS, WIKI_PROPOSAL_STATUSES } from './routes/wiki';
+export { EFFORTS, EXECUTION_HARNESSES, MODEL_PATTERN, modelSchema, PERMISSION_MODES, type Effort, type ExecutionHarness, type PermissionMode } from './executionSettings';
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
 import { windowRouteContract } from './routes/windows';
 
@@ -97,6 +99,7 @@ export const contract = {
   ...windowAttachmentRouteContract,
   ...windowRouteContract,
   ...workflowRouteContract,
+  ...profileRouteContract,
 } satisfies Record<string, RouteDefinition>;
 
 /** Every `/ws` mode a client uses (`/ws/supervisor` and the agent's misao relay are not written). */
