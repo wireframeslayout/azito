@@ -70,7 +70,7 @@ Pictures and attached files appear in the conversation, both in a chat and in th
 - Pictures you sent and pictures the agent read are shown as thumbnails. With three or more, two are shown and the rest are counted as **+N**. Press one to enlarge it, move between the pictures of the same message with **Previous** and **Next** (← →), and **Save** it.
 - Other attachments are chips with their name and size. PDF, Word (docx), PowerPoint (pptx), audio, video and text files (csv included) open in a read-only preview; others (xlsx, for example) can only be saved. SVG and HTML are never opened, only saved.
 - The path of an attached file at the start or end of a message is taken out of the text and shown as the picture or chip. A path written inside a sentence stays, as does any other path you wrote yourself.
-- Attachments older than 7 days are removed at the next upload. One whose file is gone says why it cannot be shown.
+- Attachments older than 7 days are removed at the next upload. One whose file is gone or cannot be read says why it cannot be shown.
 - Only the attachments of this conversation can be read (including those of the windows it was open in and of the conversations it was forked from). What was attached in a window closed before this version stays as a path once the conversation is back in the chat.
 - If a conversation on an agent server says that the agent needs an update, update the agent. The text reads as before.
 - A device registered as read-only cannot see them, as it cannot see the conversation.

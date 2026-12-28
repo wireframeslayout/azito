@@ -32570,7 +32570,8 @@
                                           "enum": [
                                             "ready",
                                             "expired",
-                                            "unsupported"
+                                            "unsupported",
+                                            "unreadable"
                                           ]
                                         }
                                       },
@@ -32891,7 +32892,8 @@
                                           "enum": [
                                             "ready",
                                             "expired",
-                                            "unsupported"
+                                            "unsupported",
+                                            "unreadable"
                                           ]
                                         }
                                       },
@@ -33791,7 +33793,8 @@
                                           "enum": [
                                             "ready",
                                             "expired",
-                                            "unsupported"
+                                            "unsupported",
+                                            "unreadable"
                                           ]
                                         }
                                       },
@@ -34112,7 +34115,8 @@
                                           "enum": [
                                             "ready",
                                             "expired",
-                                            "unsupported"
+                                            "unsupported",
+                                            "unreadable"
                                           ]
                                         }
                                       },
@@ -39367,7 +39371,8 @@
                                           "enum": [
                                             "ready",
                                             "expired",
-                                            "unsupported"
+                                            "unsupported",
+                                            "unreadable"
                                           ]
                                         }
                                       },
@@ -39822,7 +39827,8 @@
                                           "enum": [
                                             "ready",
                                             "expired",
-                                            "unsupported"
+                                            "unsupported",
+                                            "unreadable"
                                           ]
                                         }
                                       },
@@ -40546,7 +40552,8 @@
                                           "enum": [
                                             "ready",
                                             "expired",
-                                            "unsupported"
+                                            "unsupported",
+                                            "unreadable"
                                           ]
                                         }
                                       },
@@ -41001,7 +41008,8 @@
                                           "enum": [
                                             "ready",
                                             "expired",
-                                            "unsupported"
+                                            "unsupported",
+                                            "unreadable"
                                           ]
                                         }
                                       },
@@ -42065,7 +42073,8 @@
                                           "enum": [
                                             "ready",
                                             "expired",
-                                            "unsupported"
+                                            "unsupported",
+                                            "unreadable"
                                           ]
                                         }
                                       },
@@ -42386,7 +42395,8 @@
                                           "enum": [
                                             "ready",
                                             "expired",
-                                            "unsupported"
+                                            "unsupported",
+                                            "unreadable"
                                           ]
                                         }
                                       },

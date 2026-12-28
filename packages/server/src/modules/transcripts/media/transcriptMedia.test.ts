@@ -46,7 +46,7 @@ function write(lines: string[], id = SESSION): void {
   fs.writeFileSync(path.join(projects, 'p', `${id}.jsonl`), lines.map((line) => `${line}\n`).join(''));
 }
 
-const read = (folders: string[] | undefined = ['g2-s1']) => reader.readSession(SESSION, undefined, folders)!.entries;
+const read = (folders: string[] | undefined = ['g2-s1']) => reader.readSession(SESSION, undefined, undefined, folders)!.entries;
 const media = (blocks: TranscriptBlock[]) => blocks.filter((block) => block.kind === 'media');
 
 describe('attached paths', () => {
@@ -102,6 +102,49 @@ describe('attached paths', () => {
       write([record(written)]);
       expect(read()[0].blocks).toEqual([{ kind: 'text', text: written }]);
     }
+  });
+
+  // Permissions and loops of links are made as they are on POSIX; a run as root reads anything.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('keep what one file does to that file: no permission, a loop of links', () => {
+    const fine = attach('fine.png');
+    const locked = attach('locked.png');
+    fs.chmodSync(locked, 0o000);
+    const loop = path.join(home, '.azito', 'attachments', 'g2-s2');
+    fs.symlinkSync(loop, loop);
+    write([record(`see ${locked} ${path.join(loop, '1700000000000_0123abcd_loop.png')} ${fine}`), record('after')]);
+    const entries = read(['g2-s1', 'g2-s2']);
+    expect(entries.map((entry) => entry.blocks[0])).toMatchObject([{ kind: 'text', text: 'see' }, { kind: 'text', text: 'after' }]);
+    expect(media(entries[0].blocks)).toMatchObject([
+      { name: 'locked.png', state: 'unreadable', size: null }, { name: 'loop.png', state: 'unreadable' }, { name: 'fine.png', state: 'ready' },
+    ]);
+    fs.chmodSync(locked, 0o600);
+  });
+
+  it('say that a file is gone when it goes while it is looked at', () => {
+    const file = attach('going.png');
+    write([record(`see ${file}`)]);
+    const lstat = fs.lstatSync;
+    vi.spyOn(fs, 'lstatSync').mockImplementation(((target: fs.PathLike, options?: fs.StatSyncOptions) => {
+      const stat = lstat(target, options);
+      if (target === file) fs.unlinkSync(file);
+      return stat;
+    }) as typeof fs.lstatSync);
+    expect(media(read()[0].blocks)).toMatchObject([{ state: 'expired' }]);
+  });
+
+  it('are not given out when another file stands under the name by the time it is opened', () => {
+    const file = attach('swapped.png');
+    const lstat = fs.lstatSync;
+    vi.spyOn(fs, 'lstatSync').mockImplementation(((target: fs.PathLike, options?: fs.StatSyncOptions) => {
+      const stat = lstat(target, options);
+      if (target === file) {
+        const other = path.join(home, 'other');
+        fs.writeFileSync(other, 'secret');
+        fs.renameSync(other, file);
+      }
+      return stat;
+    }) as typeof fs.lstatSync);
+    expect(readAttachment('att:g2-s1/1700000000000_0123abcd_swapped.png', ['g2-s1'], home)).toBeNull();
   });
 
   it('say that a file is gone', () => {

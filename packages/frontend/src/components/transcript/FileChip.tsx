@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { formatSize } from '../../utils/formatSize';
 import { Icon } from '../ui/Icon';
 import AttachmentPreviewDialog from './AttachmentPreviewDialog';
-import { saveUrl, useMedia } from './mediaScope';
+import { absenceOf, saveUrl, useMedia } from './mediaScope';
 import { attachmentPreviewKind } from './previewKind';
 import type { MediaBlock } from './transcriptTypes';
 
@@ -16,7 +16,7 @@ export default function FileChip({ file }: { file: MediaBlock }) {
   const [previewing, setPreviewing] = useState(false);
   const [saving, setSaving] = useState(false);
   const { load, retry } = useMedia(file.mediaId, 'application/octet-stream', saving);
-  const expired = file.state === 'expired';
+  const absence = absenceOf(file);
   const kind = file.state === 'ready' ? attachmentPreviewKind(file.name) : null;
 
   useEffect(() => {
@@ -25,7 +25,7 @@ export default function FileChip({ file }: { file: MediaBlock }) {
     setSaving(false);
   }, [saving, load, file.name]);
 
-  const failure = expired ? 'media_gone' : saving && load.status === 'error' ? load.reason : null;
+  const failure = absence ?? (saving && load.status === 'error' ? load.reason : null);
   const note = failure ? t(`media.failure.${failure}`)
     : saving ? t('media.loading')
       : [file.size === null ? null : formatSize(file.size), kind ? null : t('media.saveOnly')].filter(Boolean).join(' · ');
@@ -35,7 +35,7 @@ export default function FileChip({ file }: { file: MediaBlock }) {
       <button
         type="button"
         className="media-chip"
-        disabled={expired}
+        disabled={absence !== null}
         aria-label={t(kind ? 'media.openFile' : 'media.saveFile', { name: file.name, note })}
         onClick={() => {
           if (kind) setPreviewing(true);

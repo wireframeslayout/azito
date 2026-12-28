@@ -142,14 +142,20 @@ export function readIncrementalWindow<T>(
   offset: number,
   maxBytes: number,
   parseLine: (line: string, lineStart: number) => T | null,
+  options: { maxExpandWindows?: number } = {},
 ): WindowReadResult<T> {
+  const expandLimit = Math.max(options.maxExpandWindows ?? MAX_EXPAND_WINDOWS, 1);
   const start = Math.min(Math.max(offset, 0), size);
-  let buf = readChunk(fd, size, start, maxBytes);
-  let lastNewline = findLastNewline(buf);
-  for (let windows = 2; lastNewline === -1 && start + buf.length < size && windows <= MAX_EXPAND_WINDOWS; windows++) {
-    buf = readChunk(fd, size, start, maxBytes * windows);
-    lastNewline = findLastNewline(buf);
+  const windows = [readChunk(fd, size, start, maxBytes)];
+  let length = windows[0].length;
+  // Only what follows is read when there is no line end yet.
+  while (findLastNewline(windows[windows.length - 1]) === -1 && start + length < size && windows.length < expandLimit) {
+    const next = readChunk(fd, size, start + length, maxBytes);
+    windows.push(next);
+    length += next.length;
   }
+  const buf = windows.length === 1 ? windows[0] : Buffer.concat(windows);
+  const lastNewline = findLastNewline(buf);
 
   if (lastNewline === -1) {
     // Still being written when it reaches the end of the file; past the cap it is given up.

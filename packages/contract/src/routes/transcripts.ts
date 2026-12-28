@@ -10,7 +10,7 @@ const blockSchema = z.discriminatedUnion('kind', [
   /** A picture or a file of the conversation. Its bytes are asked for by `mediaId`; they are never in a list of entries. */
   z.object({
     kind: z.literal('media'), mediaId: z.string(), name: z.string(), mediaType: z.string(),
-    size: z.number().nullable(), state: z.enum(['ready', 'expired', 'unsupported']),
+    size: z.number().nullable(), state: z.enum(['ready', 'expired', 'unsupported', 'unreadable']),
   }),
 ]);
 export type ContractTranscriptBlock = z.infer<typeof blockSchema>;

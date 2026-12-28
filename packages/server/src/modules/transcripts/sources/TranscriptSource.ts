@@ -35,7 +35,7 @@ export type TranscriptBlock =
   | { kind: 'tool_use'; name: string; input: string; truncated: boolean; toolUseId?: string }
   | { kind: 'tool_result'; text: string; truncated: boolean; isError?: boolean }
   /** 画像とファイル。中身は持たない（`mediaId` で取りに行く。transcripts/media）。 */
-  | { kind: 'media'; mediaId: string; name: string; mediaType: string; size: number | null; state: 'ready' | 'expired' | 'unsupported' };
+  | { kind: 'media'; mediaId: string; name: string; mediaType: string; size: number | null; state: 'ready' | 'expired' | 'unsupported' | 'unreadable' };
 
 export type TranscriptEntryType = 'user' | 'assistant' | 'system' | 'tool' | 'other' | 'interrupted' | 'command' | 'interaction';
 
@@ -147,7 +147,7 @@ export interface ReadSessionBeforeResult {
   mediaUnsupported?: true;
 }
 
-/** 後方ページングの読み取り予算。maxExpandWindows: 1 で、巨大行のためのウィンドウ拡張（既定は最大8窓）を無効にする。 */
+/** 後方ページングと差分読みの読み取り予算。maxExpandWindows: 1 で、巨大行のためのウィンドウ拡張（既定は最大8窓）を無効にする。 */
 export interface ReadBudget {
   maxExpandWindows?: number;
 }
@@ -177,7 +177,7 @@ export interface TranscriptReader {
   readSubagent?(sessionId: string, agentId: string, offset?: number, before?: number, budget?: ReadBudget): ReadSessionResult | ReadSessionBeforeResult | null;
   listSessions(limit?: number, options?: ListSessionsOptions): SessionSummary[];
   /** `attachmentFolders`: the attachment folders this conversation may read; without them attached paths stay as text. */
-  readSession(sessionId: string, offset?: number, attachmentFolders?: readonly string[]): ReadSessionResult | null;
+  readSession(sessionId: string, offset?: number, budget?: ReadBudget, attachmentFolders?: readonly string[]): ReadSessionResult | null;
   /** The bytes of an image a record of the conversation holds (`mediaId` of its media block); null when it holds none there. */
   readImage(mediaId: string): Buffer | null;
   /**

@@ -21,25 +21,28 @@ const STORED_PREFIX = /^\d+_[0-9a-f]{8}_/;
 
 export const displayNameOf = (storedName: string): string => storedName.replace(STORED_PREFIX, '');
 
-/** The real path, or null when nothing is there. */
-function realPathOf(target: string): string | null {
-  try {
-    return fs.realpathSync(target);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw err;
-  }
+/** A failure of a file operation (it carries the system's `code`), as opposed to a fault of the program. */
+function isFileError(err: unknown): err is NodeJS.ErrnoException {
+  return err instanceof Error && typeof (err as NodeJS.ErrnoException).code === 'string';
+}
+
+interface Located {
+  file: string;
+  size: number;
+  /** Which entry was looked at: what is opened later must be this one. */
+  dev: bigint;
+  ino: bigint;
 }
 
 /**
  * The file of an attachment on this machine: `missing` when it is gone, null when what is there is not to be read (a link,
- * something else than a file, or a folder that leads elsewhere).
+ * something else than a file, or a folder that leads elsewhere). Throws when it cannot be told.
  */
-function locate(root: string, folder: string, name: string): { file: string; size: number } | 'missing' | null {
+function locate(root: string, folder: string, name: string): Located | 'missing' | null {
   const file = path.join(root, folder, name);
-  let stat: fs.Stats;
+  let stat: fs.BigIntStats;
   try {
-    stat = fs.lstatSync(file);
+    stat = fs.lstatSync(file, { bigint: true });
   } catch (err) {
     const { code } = err as NodeJS.ErrnoException;
     if (code === 'ENOENT') return 'missing';
@@ -47,34 +50,77 @@ function locate(root: string, folder: string, name: string): { file: string; siz
     if (code === 'ENOTDIR' || code === 'ENAMETOOLONG') return null;
     throw err;
   }
-  if (!stat.isFile()) return null;
-  const realRoot = realPathOf(root);
-  return realRoot !== null && realPathOf(file) === path.join(realRoot, folder, name) ? { file, size: stat.size } : null;
+  if (!stat.isFile() || fs.realpathSync(file) !== path.join(fs.realpathSync(root), folder, name)) return null;
+  return { file, size: Number(stat.size), dev: stat.dev, ino: stat.ino };
 }
 
-function headOf(file: string): Buffer {
-  const fd = fs.openSync(file, 'r');
+/**
+ * Hands `read` the file that was looked at, opened without following a link; null when something else stands under its
+ * name by now. Windows has no flag against links, so what was opened is compared on every system.
+ */
+function withOpened<T>({ file, dev, ino }: Located, read: (fd: number, size: number) => T): T | null {
+  // Not blocking: a pipe put there meanwhile must not stop the process.
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
   try {
-    const head = Buffer.alloc(SNIFF_BYTES);
-    return head.subarray(0, fs.readSync(fd, head, 0, SNIFF_BYTES, 0));
+    const opened = fs.fstatSync(fd, { bigint: true });
+    return opened.isFile() && opened.dev === dev && opened.ino === ino ? read(fd, Number(opened.size)) : null;
   } finally {
     fs.closeSync(fd);
   }
 }
 
-function attachmentBlock(span: AttachmentSpan, found: { file: string; size: number } | 'missing'): MediaBlock {
-  const name = displayNameOf(span.name);
+/** The first `length` bytes of an open file, fewer when it is shorter. */
+function readStart(fd: number, length: number): Buffer {
+  const buffer = Buffer.alloc(length);
+  let read = 0;
+  while (read < length) {
+    const got = fs.readSync(fd, buffer, read, length - read, read);
+    if (got === 0) break;
+    read += got;
+  }
+  return buffer.subarray(0, read);
+}
+
+/**
+ * How one attachment stands in a message; null when its path is to stay as text. Whatever its file does (no permission,
+ * a loop of links, gone while it is looked at) stays with this attachment: the rest of the conversation is read.
+ */
+function attachmentBlock(root: string, { folder, name: storedName }: AttachmentSpan): MediaBlock | null {
+  const name = displayNameOf(storedName);
   const extension = name.split('.').pop()!.toLowerCase();
   const byName = IMAGE_NAMES[extension];
-  const base = { kind: 'media' as const, mediaId: attachmentMediaId(span.folder, span.name), name };
-  if (found === 'missing') return { ...base, mediaType: byName ?? 'application/octet-stream', size: null, state: 'expired' };
-  const sniffed = sniffMediaType(headOf(found.file));
-  if (sniffed !== null && SHOWN_IMAGE_TYPES.has(sniffed)) return { ...base, mediaType: sniffed, size: found.size, state: 'ready' };
-  // Named like a picture or a page and not one that is shown: kept to be saved, never opened.
-  if (byName !== undefined || ACTIVE_NAMES.has(extension)) {
-    return { ...base, mediaType: byName ?? 'application/octet-stream', size: found.size, state: 'unsupported' };
+  const base = { kind: 'media' as const, mediaId: attachmentMediaId(folder, storedName), name };
+  const absent = (state: 'expired' | 'unreadable'): MediaBlock => (
+    { ...base, mediaType: byName ?? 'application/octet-stream', size: null, state }
+  );
+  try {
+    const located = locate(root, folder, storedName);
+    if (located === null) return null;
+    if (located === 'missing') return absent('expired');
+    const head = withOpened(located, (fd) => readStart(fd, SNIFF_BYTES));
+    if (head === null) return absent('unreadable');
+    const sniffed = sniffMediaType(head);
+    const { size } = located;
+    if (sniffed !== null && SHOWN_IMAGE_TYPES.has(sniffed)) return { ...base, mediaType: sniffed, size, state: 'ready' };
+    // Named like a picture or a page and not one that is shown: kept to be saved, never opened.
+    if (byName !== undefined || ACTIVE_NAMES.has(extension)) {
+      return { ...base, mediaType: byName ?? 'application/octet-stream', size, state: 'unsupported' };
+    }
+    return { ...base, mediaType: sniffed ?? 'application/octet-stream', size, state: 'ready' };
+  } catch (err) {
+    if (!isFileError(err)) throw err;
+    return absent(err.code === 'ENOENT' ? 'expired' : 'unreadable');
   }
-  return { ...base, mediaType: sniffed ?? 'application/octet-stream', size: found.size, state: 'ready' };
+}
+
+/** The literal root, and where it really is when that can be told. */
+function rootsOf(root: string): string[] {
+  try {
+    return [path.resolve(root), fs.realpathSync(root)];
+  } catch (err) {
+    if (!isFileError(err)) throw err;
+    return [path.resolve(root)];
+  }
 }
 
 /** The attached paths of a message of the user become media blocks, for the folders this conversation may read. */
@@ -88,11 +134,11 @@ export function withAttachments(entry: TranscriptEntry, folders: readonly string
   const accept = (span: AttachmentSpan, found: Map<string, MediaBlock>): boolean => {
     if (!folders.includes(span.folder)) return false;
     // Asked only once a path of an allowed folder is there: a message without one costs nothing.
-    roots ??= [path.resolve(root), realPathOf(root)].filter((r): r is string => r !== null);
+    roots ??= rootsOf(root);
     if (!roots.includes(path.resolve(span.root))) return false;
-    const located = locate(root, span.folder, span.name);
-    if (located === null) return false;
-    found.set(span.path, attachmentBlock(span, located));
+    const block = attachmentBlock(root, span);
+    if (block === null) return false;
+    found.set(span.path, block);
     return true;
   };
 
@@ -114,6 +160,8 @@ export function readAttachment(mediaId: string, folders: readonly string[], home
   if (ref?.kind !== 'attachment' || !folders.includes(ref.folder)) return null;
   const located = locate(attachmentRoot(pathRulesOf(process.platform), homeDir), ref.folder, ref.name);
   if (located === null || located === 'missing') return null;
-  if (located.size > MAX_MEDIA_BYTES) throw new MediaTooLargeError();
-  return fs.readFileSync(located.file);
+  return withOpened(located, (fd, size) => {
+    if (size > MAX_MEDIA_BYTES) throw new MediaTooLargeError();
+    return readStart(fd, size);
+  });
 }

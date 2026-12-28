@@ -50,4 +50,13 @@ describe('takeAttachmentPaths', () => {
     const text = `see ${path('a.png', 'g2-s2')}`;
     expect(takeAttachmentPaths(text, (span) => span.folder === 'g2-s1')).toEqual({ text, taken: [] });
   });
+
+  // Lengths at which looking back over the text again for each character or path would not end.
+  it('ends on long runs of whitespace and on many tails that have no start', () => {
+    const spaces = ' '.repeat(200_000);
+    expect(take(`a${spaces}b ${path('a.png')}`).text).toBe(`a${spaces}b`);
+    expect(take(`${path('a.png')} a${spaces}b`).text).toBe(`a${spaces}b`);
+    const tails = 'x/.azito/attachments/g2-s1/1700000000000_0123abcd_a.png '.repeat(20_000);
+    expect(take(`${tails}${path('b.png')}`).taken.map((span) => span.name)).toEqual(['1700000000000_0123abcd_b.png']);
+  });
 });

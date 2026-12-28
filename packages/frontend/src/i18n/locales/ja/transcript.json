@@ -253,7 +253,9 @@
       "agent_outdated": "エージェントの更新が必要です",
       "agent_unreachable": "サーバーに接続できません",
       "too_large": "大きすぎて表示できません",
-      "failed": "読み込めませんでした"
-    }
+      "failed": "読み込めませんでした",
+      "unreadable": "表示できません（ファイルを読めません）"
+    },
+    "openRest": "ほかの {{count}} 枚を開く"
   }
 }

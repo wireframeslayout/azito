@@ -1083,7 +1083,7 @@ export class ClaudeTranscriptSource implements TranscriptReader {
       if (before !== undefined) return readBeforeWindow(fd, size, before, this.incrementalReadMaxBytes, parseLine, budget);
       return offset === undefined
         ? readInitialWindow(fd, size, this.initialReadMaxBytes, parseLine, TAIL_ENTRY_LIMIT)
-        : readIncrementalWindow(fd, size, offset, this.incrementalReadMaxBytes, parseLine);
+        : readIncrementalWindow(fd, size, offset, this.incrementalReadMaxBytes, parseLine, budget);
     } finally { fs.closeSync(fd); }
   }
 
@@ -1255,7 +1255,7 @@ export class ClaudeTranscriptSource implements TranscriptReader {
     }
   }
 
-  readSession(sessionId: string, offset?: number, attachmentFolders?: readonly string[]): ReadSessionResult | null {
+  readSession(sessionId: string, offset?: number, budget: ReadBudget = {}, attachmentFolders?: readonly string[]): ReadSessionResult | null {
     const file = this.findSessionFile(sessionId);
     if (!file) return null;
 
@@ -1274,7 +1274,7 @@ export class ClaudeTranscriptSource implements TranscriptReader {
       );
       return offset === undefined
         ? readInitialWindow(fd, size, this.initialReadMaxBytes, parseLine, TAIL_ENTRY_LIMIT)
-        : readIncrementalWindow(fd, size, offset, this.incrementalReadMaxBytes, parseLine);
+        : readIncrementalWindow(fd, size, offset, this.incrementalReadMaxBytes, parseLine, budget);
     } finally {
       fs.closeSync(fd);
     }

@@ -659,7 +659,7 @@ export class CodexTranscriptSource implements TranscriptReader {
     }
   }
 
-  readSession(sessionId: string, offset?: number, attachmentFolders?: readonly string[]): ReadSessionResult | null {
+  readSession(sessionId: string, offset?: number, budget: ReadBudget = {}, attachmentFolders?: readonly string[]): ReadSessionResult | null {
     const file = this.findSessionFile(sessionId);
     if (!file) return null;
 
@@ -680,7 +680,7 @@ export class CodexTranscriptSource implements TranscriptReader {
       const { getCurrentModel } = handle;
       const result = offset === undefined
         ? readInitialWindow(fd, size, this.initialReadMaxBytes, parseLine, TAIL_ENTRY_LIMIT)
-        : readIncrementalWindow(fd, size, offset, this.incrementalReadMaxBytes, parseLine);
+        : readIncrementalWindow(fd, size, offset, this.incrementalReadMaxBytes, parseLine, budget);
       this.rememberModel(sessionId, result.nextOffset, getCurrentModel());
       return result;
     } finally {

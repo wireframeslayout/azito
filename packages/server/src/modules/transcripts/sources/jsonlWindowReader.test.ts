@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -259,6 +259,20 @@ describe('jsonlWindowReader', () => {
       const first = read(0, 40);
       expect(first.entries).toEqual([big, 'after']);
       expect(first.nextOffset).toBe(107);
+    });
+
+    it('reads only what it lacks as it widens, up to the cap it is given', () => {
+      file = tmpFile(['z'.repeat(100), 'after']);
+      const fd = fs.openSync(file, 'r');
+      try {
+        const spy = vi.spyOn(fs, 'readSync');
+        const result = readIncrementalWindow(fd, fs.fstatSync(fd).size, 0, 10, parseLine, { maxExpandWindows: 4 });
+        expect(spy.mock.calls.map((call) => (call as unknown[])[4])).toEqual([0, 10, 20, 30]);
+        expect(result).toMatchObject({ entries: [], nextOffset: 40 });
+        spy.mockRestore();
+      } finally {
+        fs.closeSync(fd);
+      }
     });
 
     it('waits for a line that is still being written', () => {

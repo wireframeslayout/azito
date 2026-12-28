@@ -253,7 +253,9 @@
       "agent_outdated": "The agent needs an update",
       "agent_unreachable": "The server cannot be reached",
       "too_large": "Too large to show",
-      "failed": "Could not be loaded"
-    }
+      "failed": "Could not be loaded",
+      "unreadable": "Cannot be shown (the file cannot be read)"
+    },
+    "openRest": "Open the {{count}} other pictures"
   }
 }

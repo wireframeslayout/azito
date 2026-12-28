@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
 import ImageLightbox from './ImageLightbox';
-import { useMedia } from './mediaScope';
+import { absenceOf, useMedia } from './mediaScope';
 import type { MediaBlock } from './transcriptTypes';
 
 /** How far outside the view a picture begins to be read. */
@@ -24,22 +24,28 @@ function useSeen<T extends Element>() {
   return { ref, seen };
 }
 
-/** One thumbnail in a box of a fixed shape, so that nothing moves when its picture arrives. */
-function Tile({ image, more, onOpen }: { image: MediaBlock; more: number; onOpen: () => void }) {
+/**
+ * One thumbnail in a box of a fixed shape, so that nothing moves when its picture arrives. `more` pictures are not shown
+ * as tiles: this one leads to them, also when its own picture cannot be shown.
+ */
+function Tile({ image, more, onOpen, onOpenRest }: { image: MediaBlock; more: number; onOpen: () => void; onOpenRest: () => void }) {
   const { t } = useTranslation('transcript');
   const { ref, seen } = useSeen<HTMLDivElement>();
-  const expired = image.state === 'expired';
-  const { load, retry } = useMedia(image.mediaId, image.mediaType, seen && !expired);
-  const reason = expired ? 'media_gone' : load.status === 'error' ? load.reason : null;
+  const absence = absenceOf(image);
+  const { load, retry, fail } = useMedia(image.mediaId, image.mediaType, seen && !absence);
+  const reason = absence ?? (load.status === 'error' ? load.reason : null);
 
   return (
     <div ref={ref} className="media-tile">
       {reason ? (
-        <div className="media-tile-state" role="status">
+        <div className="media-tile-state">
           <Icon name="image" size={20} />
           <span className="media-tile-name">{image.name}</span>
-          <span>{t(`media.failure.${reason}`)}</span>
-          {!expired && <button type="button" className="btn media-retry" onClick={retry}>{t('media.retry')}</button>}
+          <span role="status">{t(`media.failure.${reason}`)}</span>
+          {!absence && <button type="button" className="btn media-retry" onClick={retry}>{t('media.retry')}</button>}
+          {more > 0 && (
+            <button type="button" className="btn media-retry" onClick={onOpenRest} aria-label={t('media.openRest', { count: more })}>+{more}</button>
+          )}
         </div>
       ) : (
         <button
@@ -49,7 +55,7 @@ function Tile({ image, more, onOpen }: { image: MediaBlock; more: number; onOpen
           aria-label={more > 0 ? t('media.openMore', { name: image.name, count: more }) : t('media.open', { name: image.name })}
         >
           {load.status === 'ready'
-            ? <img src={load.url} alt={image.name} />
+            ? <img src={load.url} alt={image.name} onError={fail} />
             : <span className="media-tile-state">{t('media.loading')}</span>}
           {more > 0 && <span className="media-tile-more" aria-hidden="true">+{more}</span>}
         </button>
@@ -63,11 +69,13 @@ export default function ImageTiles({ images }: { images: MediaBlock[] }) {
   const [open, setOpen] = useState<number | null>(null);
   const shown = images.slice(0, 2);
   const rest = images.length - shown.length;
+  // The first of those without a tile that the record has bytes for; the first of them when it has none.
+  const openRest = () => setOpen(Math.max(shown.length, images.findIndex((image, i) => i >= shown.length && !absenceOf(image))));
   return (
     <>
       <div className={images.length === 1 ? 'media-tiles is-single' : 'media-tiles'}>
         {shown.map((image, i) => (
-          <Tile key={`${image.mediaId}-${i}`} image={image} more={i === shown.length - 1 ? rest : 0} onOpen={() => setOpen(i)} />
+          <Tile key={`${image.mediaId}-${i}`} image={image} more={i === shown.length - 1 ? rest : 0} onOpen={() => setOpen(i)} onOpenRest={openRest} />
         ))}
       </div>
       {open !== null && <ImageLightbox images={images} index={open} onIndexChange={setOpen} onClose={() => setOpen(null)} />}

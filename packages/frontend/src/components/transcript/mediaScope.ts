@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { callApiWithStatus } from '../../api/contractClient';
+import type { MediaBlock } from './transcriptTypes';
 
 /** Whose pictures and files the entries below hold: a headless conversation, or the chat of a terminal window. */
 export interface MediaScope {
@@ -10,7 +11,7 @@ export interface MediaScope {
 export const MediaScopeContext = createContext<MediaScope | null>(null);
 
 /** Why the bytes are not there: the hub's code, or `failed` for anything else. */
-export type MediaFailure = 'media_gone' | 'agent_outdated' | 'agent_unreachable' | 'too_large' | 'failed';
+export type MediaFailure = 'media_gone' | 'unreadable' | 'agent_outdated' | 'agent_unreachable' | 'too_large' | 'failed';
 
 const WORDED: ReadonlySet<string> = new Set<MediaFailure>(['media_gone', 'agent_outdated', 'agent_unreachable', 'too_large']);
 
@@ -18,6 +19,12 @@ class MediaError extends Error {
   constructor(readonly reason: MediaFailure) {
     super(reason);
   }
+}
+
+/** Why the record already says there are no bytes to ask for; null when there are. */
+export function absenceOf({ state }: Pick<MediaBlock, 'state'>): MediaFailure | null {
+  if (state === 'expired') return 'media_gone';
+  return state === 'unreadable' ? 'unreadable' : null;
 }
 
 const failureOf = (code: string | undefined): MediaError => new MediaError(code && WORDED.has(code) ? code as MediaFailure : 'failed');
@@ -44,9 +51,9 @@ const LOADING: MediaLoad = { status: 'loading' };
 
 /**
  * The bytes of one picture or file as a blob URL, read while `enabled`. `type` is what the blob is opened as; `retry`
- * reads again.
+ * reads again, and `fail` is for bytes that arrived and cannot be drawn.
  */
-export function useMedia(mediaId: string, type: string, enabled: boolean): { load: MediaLoad; retry: () => void } {
+export function useMedia(mediaId: string, type: string, enabled: boolean): { load: MediaLoad; retry: () => void; fail: () => void } {
   const scope = useContext(MediaScopeContext);
   // Kept with the ID it is of: the URL of another picture is never handed out, not even for one drawing.
   const [state, setState] = useState<{ mediaId: string; load: MediaLoad }>({ mediaId, load: LOADING });
@@ -80,7 +87,8 @@ export function useMedia(mediaId: string, type: string, enabled: boolean): { loa
   }, [scopeName, scopeId, mediaId, type, enabled, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
-  return { load: state.mediaId === mediaId ? state.load : LOADING, retry };
+  const fail = useCallback(() => setState({ mediaId, load: { status: 'error', reason: 'failed' } }), [mediaId]);
+  return { load: state.mediaId === mediaId ? state.load : LOADING, retry, fail };
 }
 
 /** Saves a blob URL under a name. */

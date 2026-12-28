@@ -35,11 +35,11 @@ export interface AgentTranscriptRoutesOptions {
 }
 
 /**
- * 後方ページングの1回あたりの読み取り予算。窓の拡張（巨大行のための既定は最大8窓 = 最大約45MB の同期読み）を
+ * 後方ページングと差分読みの1回あたりの読み取り予算。窓の拡張（巨大行のための既定は最大8窓 = 最大約45MB の同期読み）を
  * 4窓（窓5MB の約20MB）までに抑える: 画像を持つ行（base64 で十数MB）は読めて、エージェントのイベントループ
  * （ターミナル中継・health）を長くは止めない。それより大きい行はページ単位で飛ばされ、hasOlder で続きを辿れる。
  */
-const BEFORE_READ_BUDGET = { maxExpandWindows: 4 } as const;
+const READ_BUDGET = { maxExpandWindows: 4 } as const;
 
 /** 非負整数のクエリ。未指定は undefined、不正値は 'invalid'。 */
 function parseNonNegativeInt(raw: string | undefined): number | undefined | 'invalid' {
@@ -62,11 +62,11 @@ function readEntries(reader: TranscriptReader, sessionId: string, { offset: offs
   if (beforeRaw !== undefined) {
     const before = parseNonNegativeInt(beforeRaw);
     if (before === 'invalid' || before === undefined) return reply.status(400).send({ error: 'Invalid before' });
-    return told(reader.readSessionBefore(sessionId, before, BEFORE_READ_BUDGET, folders));
+    return told(reader.readSessionBefore(sessionId, before, READ_BUDGET, folders));
   }
   const offset = parseNonNegativeInt(offsetRaw);
   if (offset === 'invalid') return reply.status(400).send({ error: 'Invalid offset' });
-  return told(reader.readSession(sessionId, offset, folders));
+  return told(reader.readSession(sessionId, offset, READ_BUDGET, folders));
 }
 
 /** The bytes of one picture or file, as they are. */
@@ -280,7 +280,7 @@ const transcriptRoutes: FastifyPluginCallback<AgentTranscriptRoutesOptions> = (f
       const before = parseNonNegativeInt(rawBefore);
       if (offset === 'invalid' || before === 'invalid' || (offset !== undefined && before !== undefined))
         return reply.status(400).send({ error: 'invalid_paging' });
-      const result = reader.readSubagent(request.params.id, request.params.subagentId, offset, before, BEFORE_READ_BUDGET);
+      const result = reader.readSubagent(request.params.id, request.params.subagentId, offset, before, READ_BUDGET);
       if (!result) return reply.status(404).send({ error: AGENT_SESSION_NOT_FOUND });
       return result;
     },

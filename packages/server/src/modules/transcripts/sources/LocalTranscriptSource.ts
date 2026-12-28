@@ -36,7 +36,7 @@ export class LocalTranscriptSource implements TranscriptSource {
   }
 
   async readSession(sessionId: string, offset?: number, attachmentFolders?: readonly string[]): Promise<ReadSessionResult | null> {
-    return this.reader.readSession(sessionId, offset, attachmentFolders);
+    return this.reader.readSession(sessionId, offset, undefined, attachmentFolders);
   }
 
   async readSessionBefore(sessionId: string, before: number, attachmentFolders?: readonly string[]): Promise<ReadSessionBeforeResult | null> {

@@ -66,6 +66,24 @@ describe('MediaBlocks', () => {
     expect(callApiWithStatus).not.toHaveBeenCalled();
   });
 
+  it('leads to the other pictures when a tile cannot show its own', async () => {
+    show([image(1, { state: 'expired' }), image(2, { state: 'unreadable' }), image(3), image(4)]);
+    expect(screen.getByText('media.failure.unreadable')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /media\.openRest .*2/ }));
+    expect(screen.getByRole('dialog').textContent).toContain('3 / 4');
+    await waitFor(() => expect(screen.getByRole('img', { name: 'shot-3.png' })).toBeTruthy());
+  });
+
+  it('says so, with another try, for bytes that cannot be drawn: on the tile and enlarged', async () => {
+    show([image(1), image(2)]);
+    await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(2));
+    fireEvent.click(screen.getByRole('button', { name: /media\.open .*shot-2/ }));
+    await waitFor(() => expect(screen.getAllByRole('img', { name: 'shot-2.png' })).toHaveLength(2));
+    for (const picture of screen.getAllByRole('img', { name: 'shot-2.png' })) fireEvent.error(picture);
+    expect(screen.getAllByText('media.failure.failed')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'media.retry' })).toHaveLength(2);
+  });
+
   it('gives a reason and another try when the hub refuses', async () => {
     callApiWithStatus.mockResolvedValue({ status: 501, body: { error: 'agent_outdated' } });
     show([image(1)]);

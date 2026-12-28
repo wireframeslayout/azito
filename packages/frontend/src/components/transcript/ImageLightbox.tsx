@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '../ui';
 import { Icon } from '../ui/Icon';
 import { Overlay } from '../ui/Overlay';
-import { saveUrl, useMedia } from './mediaScope';
+import { absenceOf, saveUrl, useMedia } from './mediaScope';
 import type { MediaBlock } from './transcriptTypes';
 
 interface Props {
@@ -18,9 +18,9 @@ export default function ImageLightbox({ images, index, onIndexChange, onClose }:
   const { t } = useTranslation('transcript');
   const titleId = useId();
   const image = images[index];
-  const expired = image.state === 'expired';
-  const { load, retry } = useMedia(image.mediaId, image.mediaType, !expired);
-  const reason = expired ? 'media_gone' : load.status === 'error' ? load.reason : null;
+  const absence = absenceOf(image);
+  const { load, retry, fail } = useMedia(image.mediaId, image.mediaType, !absence);
+  const reason = absence ?? (load.status === 'error' ? load.reason : null);
   const step = (by: number) => onIndexChange(Math.min(images.length - 1, Math.max(0, index + by)));
 
   // A button that becomes disabled (the last picture, one still loading) drops the focus, and the keys with it.
@@ -41,7 +41,7 @@ export default function ImageLightbox({ images, index, onIndexChange, onClose }:
         <div className="media-lightbox-bar">
           <h2 id={titleId} className="media-lightbox-title">{image.name}</h2>
           {images.length > 1 && <span className="media-lightbox-count" aria-live="polite">{index + 1} / {images.length}</span>}
-          <Button size="sm" disabled={load.status !== 'ready' || expired} onClick={() => load.status === 'ready' && saveUrl(load.url, image.name)}>
+          <Button size="sm" disabled={load.status !== 'ready' || absence !== null} onClick={() => load.status === 'ready' && saveUrl(load.url, image.name)}>
             <Icon name="download" size={14} />
             {t('media.save')}
           </Button>
@@ -51,10 +51,10 @@ export default function ImageLightbox({ images, index, onIndexChange, onClose }:
           {reason ? (
             <div className="media-tile-state" role="status">
               <span>{t(`media.failure.${reason}`)}</span>
-              {!expired && <Button size="sm" onClick={retry}>{t('media.retry')}</Button>}
+              {!absence && <Button size="sm" onClick={retry}>{t('media.retry')}</Button>}
             </div>
           ) : load.status === 'ready'
-            ? <img src={load.url} alt={image.name} />
+            ? <img src={load.url} alt={image.name} onError={fail} />
             : <span className="media-tile-state" role="status">{t('media.loading')}</span>}
         </div>
         {images.length > 1 && (

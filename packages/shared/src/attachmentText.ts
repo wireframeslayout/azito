@@ -12,8 +12,8 @@ export interface AttachmentSpan {
 
 // eslint-disable-next-line no-control-regex
 const PATH_TAIL = /[\\/]\.azito[\\/]attachments[\\/](g\d+-[sw]\d+)[\\/](\d+_[0-9a-f]{8}_[^\s\\/\u0000-\u001f]+)(?!\S)/g;
-/** Where an absolute path may begin; the home directory before `.azito` may hold spaces. */
-const PATH_START = /(?<!\S)(?:\/|[A-Za-z]:[\\/]|\\\\)/g;
+/** Where an absolute path may begin (the home directory before `.azito` may hold spaces), and where a line ends. */
+const PATH_START_OR_LINE_END = /\n|(?<!\S)(?:\/|[A-Za-z]:[\\/]|\\\\)/g;
 /** The tags Claude Code records around a paste into its terminal. What stands inside them is the message. */
 const PASTE_TAG = /<\/?pasted_content id="[^"\n]*">/g;
 const EMPTY_PASTE = /^\s*<pasted_content id="([^"\n]*)">\s*<\/pasted_content id="\1">\s*$/;
@@ -22,17 +22,19 @@ const EMPTY_PASTE = /^\s*<pasted_content id="([^"\n]*)">\s*<\/pasted_content id=
 export function findAttachmentSpans(text: string): AttachmentSpan[] {
   if (!text.includes('.azito')) return [];
   const spans: AttachmentSpan[] = [];
-  let from = 0;
+  // Walked once beside the tails, so that many tails with no start of their own do not each look back over the line.
+  const marks = text.matchAll(PATH_START_OR_LINE_END);
+  let mark = marks.next();
+  let begin: number | null = null;
   for (const tail of text.matchAll(PATH_TAIL)) {
-    const lineStart = Math.max(text.lastIndexOf('\n', tail.index) + 1, from);
-    const start = [...text.slice(lineStart, tail.index).matchAll(PATH_START)].at(-1);
-    if (!start) continue;
-    const begin = lineStart + start.index;
+    for (; !mark.done && mark.value.index < tail.index; mark = marks.next()) begin = mark.value[0] === '\n' ? null : mark.value.index;
+    if (begin === null) continue;
     const end = tail.index + tail[0].length;
     const [, folder, name] = tail;
     const path = text.slice(begin, end);
     spans.push({ start: begin, end, path, root: path.slice(0, path.length - folder.length - name.length - 2), folder, name });
-    from = end;
+    for (; !mark.done && mark.value.index < end; mark = marks.next());
+    begin = null;
   }
   return spans;
 }
@@ -65,11 +67,11 @@ export function takeAttachmentPaths(text: string, accept: (span: AttachmentSpan)
 
   let rest = text;
   if (trailing.length > 0) {
-    const head = rest.slice(0, trailing[0].start).replace(/\s+$/, '');
+    const head = rest.slice(0, trailing[0].start).trimEnd();
     rest = head + rest.slice(trailing[trailing.length - 1].end);
   }
   if (leading.length > 0) {
-    const tail = rest.slice(leading[leading.length - 1].end).replace(/^\s+/, '');
+    const tail = rest.slice(leading[leading.length - 1].end).trimStart();
     rest = rest.slice(0, leading[0].start) + tail;
   }
   return { text: rest.trim() === '' || EMPTY_PASTE.test(rest) ? '' : rest, taken };
