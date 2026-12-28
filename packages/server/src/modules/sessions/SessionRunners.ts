@@ -296,8 +296,8 @@ export class SessionRunners {
   }
 
   /** The machine and folder of a conversation, as far as they are accepted now. */
-  async locate(session: Session): Promise<StartLocation> {
-    const location = await this.deps.locations.resolve(session.projectId, session.serverName, session.cwd);
+  async locate(session: Session, locations: Pick<StartLocationPolicy, 'resolve'> = this.deps.locations): Promise<StartLocation> {
+    const location = await locations.resolve(session.projectId, session.serverName, session.cwd);
     assertTrusted(this.deps.sessions, session.projectId, location.server.name, location.root);
     if (location.cwd !== session.cwd) throw new SessionError(409, 'folder_moved', 'The folder of this conversation now resolves to another place');
     return location;

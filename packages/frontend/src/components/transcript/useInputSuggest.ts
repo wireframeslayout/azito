@@ -60,7 +60,7 @@ export interface UseInputSuggestOptions {
   enabled: boolean;
   candidates: readonly InputCandidate[];
   status: 'loading' | 'ready' | 'unavailable';
-  searchFiles?: (query: string) => Promise<string[]>;
+  searchFiles?: (query: string, signal: AbortSignal) => Promise<string[]>;
   actions?: readonly ComposerAction[];
   /** An operation was chosen; `rest` is what else was written. */
   onRunAction: (action: ComposerAction, argument: string, rest: string) => void;
@@ -172,14 +172,15 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
   useEffect(() => {
     if (searchKey === null || !searchFiles) return;
     const query = enabledTrigger?.query ?? '';
-    let cancelled = false;
+    // The next word, a closed popover and leaving the screen give the request up, on the hub too.
+    const abort = new AbortController();
     const timer = setTimeout(() => {
-      searchFiles(query).then(
-        (files) => { if (!cancelled) setFileResult({ key: searchKey, files: files.slice(0, MAX_FILE_ROWS) }); },
-        () => { if (!cancelled) setFileResult({ key: searchKey, files: null }); },
+      searchFiles(query, abort.signal).then(
+        (files) => { if (!abort.signal.aborted) setFileResult({ key: searchKey, files: files.slice(0, MAX_FILE_ROWS) }); },
+        () => { if (!abort.signal.aborted) setFileResult({ key: searchKey, files: null }); },
       );
     }, FILE_DEBOUNCE_MS);
-    return () => { cancelled = true; clearTimeout(timer); };
+    return () => { clearTimeout(timer); abort.abort(); };
     // The word decides: `searchFiles` may be a new function at every render.
   }, [searchKey]);
 

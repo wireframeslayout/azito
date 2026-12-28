@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import windowFileRoutes from './windowFileRoutes';
 import type { Window } from './Window';
 import { mapAppError } from '../../app/mapAppError';
@@ -49,10 +49,12 @@ interface Setup {
   scoped?: boolean;
   /** Listing the worktrees fails with this. */
   worktreeError?: Error;
+  /** Hooks added before the route is registered. */
+  hooks?: (app: FastifyInstance) => void;
 }
 
 /** The real route, folder policy and file search on this host's files; only the records are given. */
-async function build({ window = {}, projectFolder = project, files = new LocalFileOps(localFileOpsHost({ platform: process.platform, homeDir: base })), scoped = false, worktreeError }: Setup = {}): Promise<void> {
+async function build({ window = {}, projectFolder = project, files = new LocalFileOps(localFileOpsHost({ platform: process.platform, homeDir: base })), scoped = false, worktreeError, hooks }: Setup = {}): Promise<void> {
   const transportFactory = {
     hostProfileFor: () => undefined,
     getTransport: () => ({ files: () => files }),
@@ -67,6 +69,7 @@ async function build({ window = {}, projectFolder = project, files = new LocalFi
   const record = { id: 3, projectId: 7, taskId: null, serverName: 'local', workingDirectory: project, ...window } as Window;
 
   app = Fastify();
+  hooks?.(app);
   app.addHook('onRequest', async (request, reply) => {
     request.principal = PRINCIPALS[(request.headers['x-who'] as string | undefined) ?? 'operator'];
     if (!evaluateRouteAuth(request.principal, request).allowed && scoped) return reply.status(403).send({ error: 'operator_required' });
@@ -156,5 +159,72 @@ describe('GET /api/windows/:id/files: which files', () => {
     const files = { realpath: async () => { throw new AgentUnreachableError('local', 'circuit_open'); } } as unknown as IFileOps;
     await build({ files });
     expect((await get()).statusCode).toBe(503);
+  });
+});
+
+describe('GET /api/windows/:id/files: a caller that gives up', () => {
+  it('stops the walk, sends and reports nothing, and still releases what waits for the connection', async () => {
+    const files = new LocalFileOps(localFileOpsHost({ platform: process.platform, homeDir: base }));
+    let walking!: (signal: AbortSignal) => void;
+    const walkStarted = new Promise<AbortSignal>((resolve) => { walking = resolve; });
+    vi.spyOn(files, 'walk').mockImplementation((_root, { signal }) => new Promise((_resolve, reject) => {
+      signal!.addEventListener('abort', () => reject(signal!.reason));
+      walking(signal!);
+    }));
+    const released = vi.fn();
+    const failed = vi.fn();
+    await build({
+      files,
+      hooks: (server) => {
+        server.addHook('onRequest', async (_request, reply) => { reply.raw.once('close', released); });
+        server.addHook('onError', async () => { failed(); });
+      },
+    });
+    const address = await app.listen({ port: 0, host: '127.0.0.1' });
+
+    const caller = new AbortController();
+    const answer = fetch(`${address}/api/windows/3/files?q=alpha`, { signal: caller.signal });
+    const signal = await walkStarted;
+    expect(signal.aborted).toBe(false);
+    caller.abort();
+    await expect(answer).rejects.toMatchObject({ name: 'AbortError' });
+
+    await vi.waitFor(() => expect(released).toHaveBeenCalledTimes(1));
+    expect(signal.aborted).toBe(true);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it('starts no walk when the caller left while the folder was being checked', async () => {
+    const files = new LocalFileOps(localFileOpsHost({ platform: process.platform, homeDir: base }));
+    const realpath = files.realpath.bind(files);
+    let asked!: () => void;
+    const checking = new Promise<void>((resolve) => { asked = resolve; });
+    let proceed!: () => void;
+    const held = new Promise<void>((resolve) => { proceed = resolve; });
+    vi.spyOn(files, 'realpath').mockImplementation(async (p) => { asked(); await held; return realpath(p); });
+    const walk = vi.spyOn(files, 'walk');
+    const closed = vi.fn();
+    const failed = vi.fn();
+    await build({
+      files,
+      hooks: (server) => {
+        server.addHook('onRequest', async (_request, reply) => { reply.raw.once('close', closed); });
+        server.addHook('onError', async () => { failed(); });
+      },
+    });
+    const address = await app.listen({ port: 0, host: '127.0.0.1' });
+
+    const caller = new AbortController();
+    const answer = fetch(`${address}/api/windows/3/files?q=alpha`, { signal: caller.signal });
+    await checking;
+    caller.abort();
+    await expect(answer).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+    proceed();
+    // The handler runs on after this: give it the turns it needs before looking at what it did.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(walk).not.toHaveBeenCalled();
+    expect(failed).not.toHaveBeenCalled();
   });
 });

@@ -3,6 +3,7 @@ import { AgentFileOpOutdatedError } from '../servers/transport/agentFileOpsProto
 import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
 import { assertPathContained } from '../git/PathContainment';
 import { runGit } from '../git/runGit';
+import { boundedRealpaths } from './boundedRealpaths';
 import type { IFileOps } from '../../shared/fs/fileOps';
 import type { WorktreeServiceFactory } from '../git/WorktreeServiceFactory';
 import type { IServerRepository, ServerConfig } from '../servers/Server';
@@ -47,12 +48,17 @@ interface WorktreeFolder {
 export class StartLocationPolicy {
   constructor(private readonly deps: StartLocationDeps) {}
 
-  async resolve(projectId: number, serverName: string, requested: string | null): Promise<StartLocation> {
+  /** What the hub's own records say, without asking the host: the server, the folder registered on it and the way to it. */
+  registered(projectId: number, serverName: string): { server: ServerConfig; folder: string; transport: IServerTransport } {
     const server = this.server(serverName);
     const folder = this.deps.projectServerRepo.find(projectId, server.name)?.workingDirectory;
     if (!folder) throw new SessionError(409, 'no_project_folder', `The project has no folder registered on ${server.name}`);
-    const transport = this.deps.transportFactory.getTransport(server);
-    const files = transport.files();
+    return { server, folder, transport: this.deps.transportFactory.getTransport(server) };
+  }
+
+  async resolve(projectId: number, serverName: string, requested: string | null): Promise<StartLocation> {
+    const { server, folder, transport } = this.registered(projectId, serverName);
+    const files = boundedRealpaths(transport.files());
     let root: string;
     try {
       root = await files.realpath(folder);
@@ -62,12 +68,16 @@ export class StartLocationPolicy {
       throw new SessionError(409, 'folder_unavailable', `The project folder cannot be opened: ${err instanceof Error ? err.message : String(err)}`);
     }
     if (requested === null) return { server, root, cwd: root };
-    const places = await this.sameFolderInWorktrees(transport, root);
+    const places = await this.sameFolderInWorktrees(transport, files, root);
     const target = await this.folderAsked(files, requested, places);
     for (const allowedRoot of [root, ...places.map((place) => place.folder)]) {
       const cwd = await assertPathContained(files, { target, allowedRoot }, 'The folder').catch(() => null);
       // A worktree git still lists but that is gone resolves to nothing; the next one is tried.
-      if (cwd !== null) return { server, root, cwd };
+      if (cwd === null) continue;
+      // The check asked for each path once, at different moments: what it ends with is looked at again, on its own.
+      const [rootNow, cwdNow] = await Promise.all([folder, cwd].map((path) => transport.files().realpath(path).catch(() => null)));
+      if (rootNow === root && cwdNow === cwd) return { server, root, cwd };
+      break;
     }
     throw new SessionError(409, 'outside_project', 'A conversation starts only in the project folder or the same folder of a git worktree');
   }
@@ -79,7 +89,7 @@ export class StartLocationPolicy {
   }
 
   /** A linked worktree asked for by its top means the registered folder inside it: a conversation starts there, not above. */
-  private async folderAsked(files: IFileOps, requested: string, places: WorktreeFolder[]): Promise<string> {
+  private async folderAsked(files: Pick<IFileOps, 'platform' | 'realpath'>, requested: string, places: WorktreeFolder[]): Promise<string> {
     const asked = await files.realpath(requested).catch(() => null);
     for (const place of places) {
       if (!place.isMain && asked !== null && (await files.realpath(place.top).catch(() => null)) === asked) return place.folder;
@@ -91,17 +101,17 @@ export class StartLocationPolicy {
    * The registered folder as it is in each git worktree of its repository. Not the worktrees themselves: a folder inside a
    * repository (a monorepo package, a folder under a home kept in git) does not open what is around it.
    */
-  private async sameFolderInWorktrees(transport: IServerTransport, root: string): Promise<WorktreeFolder[]> {
+  private async sameFolderInWorktrees(transport: IServerTransport, files: Pick<IFileOps, 'platform' | 'realpath'>, root: string): Promise<WorktreeFolder[]> {
     const worktrees = await this.deps.worktreeServiceFactory.create(transport).list(root);
     if (worktrees.length === 0) return [];
     const result = await runGit(transport, root, ['rev-parse', '--show-prefix']);
     if (result.exitCode !== 0) return []; // where the folder sits in the repository is unknown: only the folder itself
     const prefix = result.stdout.replace(/\r?\n$/, ''); // the line end only: a folder name may begin or end with a space
-    const api = hostPathFor(transport.files().platform);
+    const api = hostPathFor(files.platform);
     const places = worktrees.map(({ path: top, isMain }) => ({ top, isMain, folder: prefix === '' ? top : api.join(top, prefix) }));
     // A folder that is a link out of its worktree opens nothing (the registered folder itself is what a person chose).
     const inside = await Promise.all(places.map(({ top, folder }) => (
-      assertPathContained(transport.files(), { target: folder, allowedRoot: top }, 'The folder').then(() => true, () => false)
+      assertPathContained(files, { target: folder, allowedRoot: top }, 'The folder').then(() => true, () => false)
     )));
     return places.filter((_, i) => inside[i]);
   }
