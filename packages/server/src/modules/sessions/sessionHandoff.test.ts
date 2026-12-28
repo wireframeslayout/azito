@@ -355,6 +355,25 @@ describe('going back to the chat', () => {
     expect(service().detail(session).conversations.map((c) => c.harnessSessionId)).toEqual(choice === 'terminal' ? [before] : []);
   });
 
+  it('reads the conversation taken over from its start, also when the hub ended before it looked at the schedules', async () => {
+    await run('one');
+    const windowId = await open();
+    const after = randomUUID();
+    // Longer than the record that was handed over, with the schedule before where that one ended.
+    const line = (name: string) => `${JSON.stringify({
+      type: 'assistant', uuid: randomUUID(), message: { role: 'assistant', content: [{ type: 'tool_use', id: randomUUID(), name, input: {} }] },
+    })}\n`;
+    fs.writeFileSync(path.join(fixture.fakeStore, `${after}.jsonl`), `${line('CronCreate')}${line('Read').repeat(50)}`);
+    hook(windowId, after);
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_changed' });
+    const looking = vi.spyOn(handoff() as unknown as { noteSchedulesOfCli(): Promise<void> }, 'noteSchedulesOfCli')
+      .mockRejectedValueOnce(new Error('the hub ended'));
+    await expect(toChat(true, 'terminal')).rejects.toThrow('the hub ended');
+    looking.mockRestore();
+    await toChat(true, 'terminal');
+    expect(view()).toMatchObject({ owner: 'chat', harnessSessionId: after, schedulesUnknown: true });
+  });
+
   it('asks again when the CLI moved on while it was being ended, or after the choice was shown', async () => {
     const windowId = await open();
     const [first, second] = [randomUUID(), randomUUID()];
@@ -889,6 +908,14 @@ describe('the schedules of a conversation that goes to the CLI', () => {
     await until(() => terminal.live().length === 1, 'the CLI to be running');
     await toChat(true, 'chat');
     expect(view()).toMatchObject({ owner: 'chat', schedulesUnknown: true });
+  });
+
+  it('are said to have stopped when the CLI could not be opened after the chat\'s process was ended', async () => {
+    await run('cron:3600000');
+    terminal.failTyping = true;
+    await expect(handoff().toTerminal(session, true)).rejects.toMatchObject({ code: 'terminal_failed' });
+    expect(view()).toMatchObject({ owner: 'chat', schedulesUnknown: true });
+    expect(turns().at(-1)!.notices).toContainEqual({ kind: 'schedules_stopped' });
   });
 
   it('are looked for in the record when the window cannot be made a second time', async () => {

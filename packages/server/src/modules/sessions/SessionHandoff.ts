@@ -140,7 +140,7 @@ export class SessionHandoff {
       if (session.owner === 'chat') this.assertNothingLeft(this.require(sessionId));
       // What the CLI does with them is not seen: after the way back they are not known until a runner lists them.
       if (scheduled) this.deps.sessions.setSchedulesUnknown(sessionId, true);
-      return this.open(sessionId, server);
+      return this.open(sessionId, server, scheduled);
     });
   }
 
@@ -164,7 +164,7 @@ export class SessionHandoff {
       session = this.require(sessionId);
       const next = this.follow(session, back, folder, certain);
       if (next) await this.takeOver(server, session, next, folder);
-      await this.noteSchedulesOfCli(server, session);
+      await this.noteSchedulesOfCli(server, sessionId);
       this.deps.sessions.setOwner(sessionId, 'chat', null);
       this.deps.tools.handedBack(sessionId);
       this.deps.changed(sessionId);
@@ -235,7 +235,8 @@ export class SessionHandoff {
     throw new SessionError(409, 'fork_not_started', 'Send a message first: this fork has not taken over the conversation yet');
   }
 
-  private async open(sessionId: number, server: ServerConfig): Promise<{ windowId: number }> {
+  /** `scheduled`: something was scheduled in the process of the chat that was ended for this. */
+  private async open(sessionId: number, server: ServerConfig, scheduled: boolean): Promise<{ windowId: number }> {
     const current = this.require(sessionId);
     const resume = resumesConversation(current, await this.deps.conversationExists(server, current));
     if (resume) this.deps.sessions.markSeen(sessionId, current);
@@ -266,7 +267,9 @@ export class SessionHandoff {
         throw new SessionError(502, 'terminal_failed', 'The CLI could not be started and its window is still there: go back to the chat to clear it', windowId === null ? {} : { windowId });
       }
       // No window is left: the chat has it again. A window made a second time had a CLI before it.
-      if (current.owner === 'cli') await this.noteSchedulesOfCli(server, current);
+      if (current.owner === 'cli') await this.noteSchedulesOfCli(server, sessionId);
+      const latest = scheduled ? this.deps.turns.latest(sessionId) : null;
+      if (latest) this.deps.turns.addNotice(latest.id, { kind: 'schedules_stopped' });
       this.deps.sessions.setOwner(sessionId, 'chat', null);
       this.deps.tools.handedBack(sessionId);
       this.deps.changed(sessionId);
@@ -346,13 +349,12 @@ export class SessionHandoff {
 
   /**
    * A schedule the CLI made comes back with the next start, which would not know to stay for it: the record says whether
-   * there may be one. `handed`: the conversation as it was before the CLI's was taken over.
+   * there may be one. `cliRecordOffset` is 0 for another conversation than the one handed over.
    */
-  private async noteSchedulesOfCli(server: ServerConfig, handed: Session): Promise<void> {
-    const session = this.require(handed.id);
+  private async noteSchedulesOfCli(server: ServerConfig, sessionId: number): Promise<void> {
+    const session = this.require(sessionId);
     if (session.schedulesUnknown) return;
-    // Another conversation than the one handed over is read from its start.
-    const from = session.harnessSessionId === handed.harnessSessionId ? session.cliRecordOffset : 0;
+    const from = session.cliRecordOffset;
     // One that was never written has nothing in it.
     if (from === 0 && !resumesConversation(session, await this.deps.conversationExists(server, session))) return;
     if (from !== null && !await this.deps.records.mayHaveSchedules(server, session, from)) return;

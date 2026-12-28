@@ -7,7 +7,8 @@ import type { ChatSession, SessionDetail } from './sessionTypes';
 import { useStopSchedules } from './useStopSchedules';
 
 vi.mock('react-i18next', async (importOriginal) => {
-  const t = (key: string) => key;
+  // A text of the dictionaries is its key and the language.
+  const t = (key: string, options?: { lng?: string }) => (key === 'schedules.stopMessage' ? `${key}.${options?.lng ?? 'en'}` : key);
   return { ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t, i18n: { language: 'en' } }) };
 });
 const { confirm } = vi.hoisted(() => ({ confirm: vi.fn() }));
@@ -63,13 +64,14 @@ it.each([[true, 1], [false, 0]])('sends the request only once confirmed (%s)', a
   const view = renderHook(() => useStopSchedules(detail(), NOTHING, false, send));
   await act(async () => { await view.result.current.stop(); });
   expect(send).toHaveBeenCalledTimes(sent);
-  if (sent) expect(send).toHaveBeenCalledWith('schedules.stopMessage');
+  if (sent) expect(send).toHaveBeenCalledWith('schedules.stopMessage.en');
 });
 
 it.each([
-  ['being answered', detail([{ state: 'running', text: 'schedules.stopMessage' }]), NOTHING, true],
-  ['waiting its turn', detail(), { ...NOTHING, queued: [{ key: 'k', text: 'schedules.stopMessage', state: 'waiting' }] } as Pending, true],
-  ['answered', detail([{ state: 'completed', text: 'schedules.stopMessage' }]), NOTHING, false],
+  ['being answered', detail([{ state: 'running', text: 'schedules.stopMessage.en' }]), NOTHING, true],
+  ['waiting its turn', detail(), { ...NOTHING, queued: [{ key: 'k', text: 'schedules.stopMessage.en', state: 'waiting' }] } as Pending, true],
+  ['asked in the other language', detail([{ state: 'running', text: 'schedules.stopMessage.ja' }]), NOTHING, true],
+  ['answered', detail([{ state: 'completed', text: 'schedules.stopMessage.en' }]), NOTHING, false],
 ])('is asked for while the message is %s: %#', (_name, value, pending, asked) => {
   const view = renderHook(() => useStopSchedules(value, pending, false, async () => {}));
   expect(view.result.current.asked).toBe(asked);

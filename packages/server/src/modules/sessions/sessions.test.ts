@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runnerEndpoint } from '../../shared/sessionRunner/sessionFiles';
 import { appendReferenceBlock } from '@azito/shared';
 import { createReferenceComposer } from '../messages/conversationReferences';
-import { RUNNER_FEATURE_PERMISSION_MODE, RUNNER_FEATURE_TITLE } from '../../shared/sessionRunner/protocol';
+import { RUNNER_FEATURE_PERMISSION_MODE, RUNNER_FEATURE_SCHEDULES_UNKNOWN, RUNNER_FEATURE_TITLE } from '../../shared/sessionRunner/protocol';
 import { buildClaudeEnv } from './host/runnerEnv';
 import { RunnerLink, RunnerRefusedError } from './host/RunnerLink';
 import { uiTokenEnv } from '../../shared/auth/uiTokenEnv';
@@ -299,7 +299,7 @@ describe('a conversation', () => {
       expect(ask).toHaveBeenCalledTimes(1);
       type Live = { features: string[] };
       const runner = (service() as unknown as { deps: { runners: { get(id: number): Live | null } } }).deps.runners.get(session);
-      expect(runner?.features).toEqual([RUNNER_FEATURE_TITLE, RUNNER_FEATURE_PERMISSION_MODE]);
+      expect(runner?.features).toEqual([RUNNER_FEATURE_TITLE, RUNNER_FEATURE_PERMISSION_MODE, RUNNER_FEATURE_SCHEDULES_UNKNOWN]);
       runner!.features = [];
       await send(session, '二つ目 title-return:返ってこない題名');
       await finished(session);

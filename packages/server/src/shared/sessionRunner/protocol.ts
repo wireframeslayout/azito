@@ -8,6 +8,8 @@ export const RUNNER_PROTOCOL = 1;
 /** What a runner says it can be asked to do besides commands (`welcome.features`). */
 export const RUNNER_FEATURE_TITLE = 'title';
 export const RUNNER_FEATURE_PERMISSION_MODE = 'permission_mode';
+/** It reads `RunnerSpec.schedulesUnknown`: what it says of its schedules from then on includes that doubt. */
+export const RUNNER_FEATURE_SCHEDULES_UNKNOWN = 'schedules_unknown';
 
 /** Set in the environment of every `claude` a runner starts: the harness hooks send nothing when it is there. */
 export const HEADLESS_SESSION_ENV = 'AZITO_HEADLESS_SESSION';

@@ -1,4 +1,4 @@
-import { NO_WORK, RUNNER_FEATURE_PERMISSION_MODE, hasSchedules, type OutputRecord, type RunnerWork } from '../../shared/sessionRunner/protocol';
+import { NO_WORK, RUNNER_FEATURE_PERMISSION_MODE, RUNNER_FEATURE_SCHEDULES_UNKNOWN, hasSchedules, type OutputRecord, type RunnerWork } from '../../shared/sessionRunner/protocol';
 import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
 import { HubStoppingError } from './stopGate';
 import type { RunnerDirRef } from '../../shared/sessionRunner/sessionFiles';
@@ -93,6 +93,8 @@ export interface LiveRunner {
   lastUsedAt: number;
   /** What `claude` left on stderr when it ended; null while it has not. */
   claudeExit: string | null;
+  /** The hub has asked it to end: what it had scheduled is dealt with by whoever asked. */
+  endAsked: boolean;
 }
 
 /** The runner has to be started again for this message, and what it is doing is not to be cut off. */
@@ -459,11 +461,13 @@ export class SessionRunners {
   private async endRunner(sessionId: number, ifIdle: boolean, keepSchedules = false): Promise<boolean> {
     const runner = this.live.get(sessionId);
     if (!runner) return false;
+    runner.endAsked = true;
     runner.link.shutdown(ifIdle, keepSchedules);
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([runner.closed, new Promise<void>((resolve) => { timer = setTimeout(resolve, RETIRE_TIMEOUT_MS); })]);
     clearTimeout(timer);
     // A runner that stayed connected did not take it (or is stuck): it still holds the conversation.
+    if (this.live.get(sessionId) === runner) runner.endAsked = false;
     return this.live.get(sessionId) !== runner && this.waitUntilGone(sessionId, RETIRE_TIMEOUT_MS);
   }
 
@@ -673,6 +677,7 @@ export class SessionRunners {
         ended = true;
         onClosed();
         if (runner === null || this.live.get(session.id) !== runner) return;
+        this.keepDoubt(session.id, runner);
         this.live.delete(session.id);
         this.events.lost(session.id);
       },
@@ -689,16 +694,34 @@ export class SessionRunners {
     const lastUsedAt = Date.parse(`${session.updatedAt.replace(' ', 'T')}Z`);
     runner = {
       link, closed, instance, lastUsedAt, features: featuresOf(welcome.features), work: workOf(earlyWork ?? welcome.work), launchSignature: earlySignature ?? welcome.launchSignature,
-      refusedMode: null, unansweredModes: 0, replayUntil: welcome.lastSeq, claudeExit: null,
+      refusedMode: null, unansweredModes: 0, replayUntil: welcome.lastSeq, claudeExit: null, endAsked: false,
     };
     this.live.set(session.id, runner);
     this.slots.occupy(session.id);
     this.deps.tools.runnerAlive(session.id, session.generation, instance);
+    // Before what it wrote is read: that may mark the conversation again.
+    this.handOverDoubt(session, runner);
     for (const record of early) this.receive(session, runner, record);
-    // The runner has taken the doubt over: it is its to clear, once `claude` lists what it has.
-    if (runner.work.schedulesUnknown) this.deps.sessions.setSchedulesUnknown(session.id, false);
     this.takeOpenRequests(session, link, instance, welcome);
     return runner;
+  }
+
+  /**
+   * A runner that was told of the doubt holds it from then on, also when `claude` has listed its schedules since. One
+   * from before (an agent not updated yet) dropped it: the mark stays, and what that means is said.
+   */
+  private handOverDoubt(session: Session, runner: LiveRunner): void {
+    if (runner.features.includes(RUNNER_FEATURE_SCHEDULES_UNKNOWN)) return this.deps.sessions.setSchedulesUnknown(session.id, false);
+    if (!session.schedulesUnknown) return;
+    const turn = this.deps.turns.latest(session.id);
+    if (!turn || turn.notices.some((notice) => notice.kind === 'schedules_uncounted')) return;
+    this.deps.turns.addNotice(turn.id, { kind: 'schedules_uncounted' });
+    this.events.changed(session.id);
+  }
+
+  /** Ending unasked with something scheduled: the mark keeps it listed and asked about. */
+  private keepDoubt(sessionId: number, runner: LiveRunner): void {
+    if (!runner.endAsked && hasSchedules(runner.work)) this.deps.sessions.setSchedulesUnknown(sessionId, true);
   }
 
   private receive(session: Session, runner: LiveRunner, record: OutputRecord): void {
@@ -706,6 +729,8 @@ export class SessionRunners {
     runner.lastUsedAt = Date.now();
     if (record.source === 'runner' && record.data.type === 'claude_exit') {
       runner.claudeExit = String(record.data.stderrTail ?? '');
+      // Before it says that nothing is scheduled any more.
+      this.keepDoubt(session.id, runner);
       this.deps.tools.runnerEnded(session.id, runner.instance);
     }
     // The conversation may have been removed with its project while its runner lived on.

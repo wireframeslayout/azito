@@ -104,6 +104,8 @@ const turnSchema = z.object({
     /** A fork was given what its source had scheduled. */
     z.object({ kind: z.literal('schedules_copied') }),
     z.object({ kind: z.literal('schedules_unsaved') }),
+    /** The agent of the server is too old to keep the chat running for schedules a CLI made. */
+    z.object({ kind: z.literal('schedules_uncounted') }),
     /** The process was ended for a new start that failed. */
     z.object({ kind: z.literal('schedules_stopped') }),
     /** A question or permission request was refused while no hub was connected. */
