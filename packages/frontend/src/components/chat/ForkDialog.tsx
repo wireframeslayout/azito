@@ -13,6 +13,10 @@ import { folderName, useStartFolders } from './useStartFolders';
 interface ForkDialogProps {
   session: ChatSession;
   sending: boolean;
+  /** The name to propose; '' for the source's name with "(fork)". */
+  name: string;
+  /** Opens the conversation an earlier sending of this request made. */
+  onOpenMade: (sessionId: number) => void;
   submit: (input: { title?: string; cwd?: string }) => Promise<ForkOutcome | null>;
   onForked: (session: ChatSession) => void;
   onClose: () => void;
@@ -32,10 +36,12 @@ function useUncommitted(sessionId: number): number | null | undefined {
 }
 
 /** The name and folder of the conversation that is about to be forked. */
-export default function ForkDialog({ session, sending, submit, onForked, onClose }: ForkDialogProps) {
+export default function ForkDialog({ session, name, sending, submit, onForked, onOpenMade, onClose }: ForkDialogProps) {
   const { t } = useTranslation(['chat', 'common']);
   const isMobile = useIsMobile();
-  const [title, setTitle] = useState(() => t('fork.defaultName', { name: session.title ?? t('untitled', { number: session.number }) }).slice(0, 200));
+  const [title, setTitle] = useState(() => (
+    name.replace(/\s+/g, ' ').trim() || t('fork.defaultName', { name: session.title ?? t('untitled', { number: session.number }) })
+  ).slice(0, 200));
   const [cwd, setCwd] = useState(session.cwd);
   const [error, setError] = useState<{ refusal: SessionRefusal } | { folderGone: true } | null>(null);
   const start = useStartFolders(session.projectId, session.serverName);
@@ -46,6 +52,8 @@ export default function ForkDialog({ session, sending, submit, onForked, onClose
   const others = start.folders.filter((folder) => folder.cwd !== session.cwd);
   const elsewhere = cwd !== session.cwd;
   const loading = start.loading || start.foldersLoading;
+  // An earlier sending of this dialog, whose answer was lost, made a conversation that asked for something else.
+  const madeId = error && 'refusal' in error && error.refusal.code === 'id_reused' ? error.refusal.sessionId : undefined;
   const listError = start.refusal ? sessionErrorText(t, start.refusal) : start.error;
 
   const fork = async () => {
@@ -89,7 +97,12 @@ export default function ForkDialog({ session, sending, submit, onForked, onClose
             {t('fork.foldersFailed', { reason: listError })}
           </Notice>
         )}
-        {error && (
+        {madeId !== undefined && (
+          <Notice tone="warning" role="alert" action={<Button type="button" size="sm" onClick={() => onOpenMade(madeId)}>{t('fork.openMade')}</Button>}>
+            {t('fork.madeBefore')}
+          </Notice>
+        )}
+        {error && madeId === undefined && (
           <Notice tone="danger" role="alert">
             {'folderGone' in error ? t('fork.folderGone') : sessionErrorText(t, error.refusal)}
           </Notice>

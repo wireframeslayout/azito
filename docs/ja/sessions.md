@@ -62,7 +62,7 @@
 
 `POST /api/sessions/:id/forks { requestId, entryUuid, title?, cwd? }` は会話の行を作るだけで、何も起動しない（201、`requestId` が同じなら同じ 1 つ）。`entryUuid` は、現在の会話の記録で回が終わった返事の行（`turnEnd`: `stop_reason` が `end_turn` / `stop_sequence`）であること。`cwd` は同じサーバーの、始められるフォルダーだけ。`GET /api/sessions/:id/fork-preview` は元のフォルダーのコミットしていない変更の件数（数えられなければ `null`）。応答の `forkedFrom`（フォーク先）と `GET /api/sessions/:id` の `forks`（元）で行き来する。
 
-最初の起動は `--resume <元> --resume-session-at <uuid> --fork-session --session-id <新>`。新しい ID のファイルがあれば必ず `--resume` にするので、二度は分かれない。元のファイルが無ければ `fork_source_missing`。最初の回が終わったあと、新しいファイルに `entryUuid` があり、そのあとの最初の利用者の発言がこの会話のものであることを確かめる。違えば `problem: fork_point_missing` で止める。確かめる前のフォークは CLI で開けない（`fork_not_started`）。`--resume-session-at` は `claude --help` に出ない引数で、版によって無くなることがある。
+最初の起動は `--resume <元> --resume-session-at <uuid> --fork-session --session-id <新>`。新しい ID のファイルがあれば必ず `--resume` にするので、二度は分かれない。元のファイルが無ければ `fork_source_missing`。最初の回が終わったあと、新しいファイルに `entryUuid` があり、そのあとの最初の利用者の発言がこの会話のものであることを確かめる。違えば `problem: fork_point_missing`、回が 1 つも完了せずに `entryUuid` が無ければ `fork_incomplete` で止め、その回を失敗にする。`/compact` のようなコマンドだけの回は、そのコマンドの記録で確かめる。確かめる前のフォークは CLI で開けない（`fork_not_started`）。`--resume-session-at` は `claude --help` に出ない引数で、版によって無くなることがある。
 
 ## 前の版に戻す（`azito rollback`）
 

@@ -102,7 +102,8 @@
   },
   "problem": {
     "conversation_conflict": "Stopped: this conversation collided with another one. Start a new chat.",
-    "fork_point_missing": "The conversation was not forked from the chosen reply, so it was stopped. Start a new chat."
+    "fork_point_missing": "The conversation was not forked from the chosen reply, so it was stopped. Start a new chat.",
+    "fork_incomplete": "Taking over the conversation was cut off, so it was stopped. Fork again from the same reply of the original."
   },
   "errors": {
     "insufficient_resources": "Not enough free resources on the server to start.",
@@ -155,7 +156,8 @@
     "not_a_finished_reply": "Only a finished reply can be forked from.",
     "fork_not_started": "This fork has not taken over the conversation yet. Send a message first.",
     "fork_source_missing": "The record of the original conversation was not found, so it was not started.",
-    "fork_point_missing": "The conversation was not forked from the chosen reply, so it was stopped."
+    "fork_point_missing": "The conversation was not forked from the chosen reply, so it was stopped.",
+    "fork_incomplete": "Taking over the conversation was cut off, so it was stopped."
   },
   "firstMessage": "First message",
   "firstMessagePlaceholder": "You can also start without one",
@@ -238,6 +240,9 @@
     "sourceArchived": "The original conversation is archived.",
     "sourceDeleted": "The original conversation has been deleted.",
     "historyFailed": "What was taken over could not be read.",
-    "openSource": "Open the original"
+    "openSource": "Open the original",
+    "madeBefore": "An earlier request of this dialog already made a chat with something else.",
+    "openMade": "Open that chat",
+    "unsent": "What was sent (send it again in a new fork)"
   }
 }

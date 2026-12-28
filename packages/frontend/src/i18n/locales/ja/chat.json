@@ -102,7 +102,8 @@
   },
   "problem": {
     "conversation_conflict": "会話が別の会話と重なったため停止しました。新しいチャットを始めてください。",
-    "fork_point_missing": "選んだ返事から分かれなかったため停止しました。新しいチャットを始めてください。"
+    "fork_point_missing": "選んだ返事から分かれなかったため停止しました。新しいチャットを始めてください。",
+    "fork_incomplete": "会話の引き継ぎが途中で切れたため停止しました。元の会話の同じ返事から、もう一度フォークしてください。"
   },
   "errors": {
     "insufficient_resources": "サーバーの空きが足りないため始められません。",
@@ -155,7 +156,8 @@
     "not_a_finished_reply": "終わった返事からだけフォークできます。",
     "fork_not_started": "このフォークは、まだ会話を引き継いでいません。先に発言を送ってください。",
     "fork_source_missing": "元の会話の記録が見つからないため、始められません。",
-    "fork_point_missing": "選んだ返事から分かれなかったため停止しました。"
+    "fork_point_missing": "選んだ返事から分かれなかったため停止しました。",
+    "fork_incomplete": "会話の引き継ぎが途中で切れたため停止しました。"
   },
   "firstMessage": "最初の発言",
   "firstMessagePlaceholder": "空のまま始めることもできます",
@@ -238,6 +240,9 @@
     "sourceArchived": "元の会話はアーカイブされています。",
     "sourceDeleted": "元の会話は削除されています。",
     "historyFailed": "引き継いだ会話を読めませんでした。",
-    "openSource": "元の会話へ"
+    "openSource": "元の会話へ",
+    "madeBefore": "このダイアログの前の要求で、別の内容のチャットが作られています。",
+    "openMade": "そのチャットを開く",
+    "unsent": "送った文（新しいフォークで送り直せます）"
   }
 }

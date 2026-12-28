@@ -50,10 +50,11 @@ const session = (over: Partial<ChatSession> = {}) => ({
   id: 1, number: 7, projectId: 2, serverName: 's', title: 'Source', cwd: '/p', updatedAt: '2026-01-01 00:00:00', forkedFrom: null, ...over,
 }) as ChatSession;
 
-function dialog(submit = vi.fn(async () => ({ session: session({ id: 2 }) }))) {
+function dialog(submit = vi.fn(async () => ({ session: session({ id: 2 }) })), name = '') {
   const onForked = vi.fn();
-  render(<HotkeyProvider><ForkDialog session={session()} sending={false} submit={submit} onForked={onForked} onClose={vi.fn()} /></HotkeyProvider>);
-  return { submit, onForked };
+  const onOpenMade = vi.fn();
+  render(<HotkeyProvider><ForkDialog session={session()} name={name} sending={false} submit={submit} onForked={onForked} onOpenMade={onOpenMade} onClose={vi.fn()} /></HotkeyProvider>);
+  return { submit, onForked, onOpenMade };
 }
 
 const choose = (value: string) => fireEvent.change(screen.getByRole('combobox', { name: 'folder' }), { target: { value } });
@@ -104,8 +105,24 @@ describe('the dialog a fork is made from', () => {
   });
 });
 
+describe('a dialog opened with a name, and one whose request was taken before', () => {
+  it('proposes the name written after `/fork`', async () => {
+    const { submit } = dialog(undefined, 'another\nway ');
+    await press();
+    expect(submit).toHaveBeenCalledWith({ title: 'another way', cwd: undefined });
+  });
+
+  it('leads to the conversation an earlier sending made', async () => {
+    const { onOpenMade } = dialog(vi.fn(async () => ({ refusal: { error: 'x', code: 'id_reused', sessionId: 9 } })) as never);
+    await press();
+    expect(screen.getByRole('alert').textContent).toContain('fork.madeBefore');
+    fireEvent.click(screen.getByRole('button', { name: 'fork.openMade' }));
+    expect(onOpenMade).toHaveBeenCalledWith(9);
+  });
+});
+
 describe('`/fork` in the input', () => {
-  const run = vi.fn<() => string | null>();
+  const run = vi.fn<(argument: string) => string | null>();
   const send = vi.fn(async () => null);
   const composer = () => {
     render(<StrictMode><ChatComposer draftKey="d" send={send} upload={vi.fn()} contextHistory={[]} onSent={() => {}} actions={[{ name: 'fork', description: 'x', run }]} /></StrictMode>);
@@ -125,6 +142,18 @@ describe('`/fork` in the input', () => {
     expect(box.value).toBe('');
   });
 
+  it('takes what follows its name as its own, not as a message', async () => {
+    run.mockReturnValue(null);
+    const box = composer();
+    fireEvent.change(box, { target: { value: '/fork try the other way' } });
+    await submit(box);
+    expect(run).toHaveBeenCalledWith('try the other way');
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.change(box, { target: { value: '/forked' } });
+    await submit(box);
+    expect(send).toHaveBeenCalledWith('/forked');
+  });
+
   it('says why it cannot, and keeps what was written', async () => {
     run.mockReturnValue('no reply');
     const box = composer();
@@ -136,7 +165,7 @@ describe('`/fork` in the input', () => {
 
   it('runs the operation as it is now, not as it was when the input was first drawn', async () => {
     const later = vi.fn(() => null);
-    const element = (action: () => string | null) => <ChatComposer draftKey="d" send={send} upload={vi.fn()} contextHistory={[]} onSent={() => {}} actions={[{ name: 'fork', description: 'x', run: action }]} />;
+    const element = (action: (argument: string) => string | null) => <ChatComposer draftKey="d" send={send} upload={vi.fn()} contextHistory={[]} onSent={() => {}} actions={[{ name: 'fork', description: 'x', run: action }]} />;
     const view = render(element(run));
     view.rerender(element(later));
     const box = screen.getByRole('combobox', { name: 'promptBar.placeholder' }) as HTMLTextAreaElement;
@@ -174,7 +203,7 @@ describe('the log of a fork', () => {
       <TranscriptLog
         entries={[entry('u2', 'user', 'after'), entry('a2', 'assistant', 'unfinished')]}
         loading={false} notFound={false} error={null} older={NO_OLDER_ENTRIES} agentLabel="CLAUDE"
-        fork={{ inherited: [entry('u1', 'user', 'before'), entry('a1', 'assistant', 'the reply', true)], divider: <div>divider</div> }}
+        fork={{ folded: { entries: [entry('u1', 'user', 'before'), entry('a1', 'assistant', 'the reply', true)] }, divider: <div>divider</div> }}
         replyActions={(uuid) => ({ onFork: () => onFork(uuid), forks: [] })}
       />,
     );
@@ -184,6 +213,41 @@ describe('the log of a fork', () => {
     expect(screen.getByText('before')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'fork.fromHere' }));
     expect(onFork).toHaveBeenCalledWith('a1');
+  });
+
+  const reply = (uuid: string, text: string, messageId: string): TranscriptEntry => ({ ...entry(uuid, 'assistant', text, true), messageId });
+  const log = (entries: TranscriptEntry[], onFork: (uuid: string) => void, fork?: Parameters<typeof TranscriptLog>[0]['fork']) => (
+    <TranscriptLog entries={entries} loading={false} notFound={false} error={null} older={NO_OLDER_ENTRIES} agentLabel="CLAUDE" fork={fork} replyActions={(uuid) => ({ onFork: () => onFork(uuid), forks: [] })} />
+  );
+
+  it('offers a fork under each of two replies with nothing drawn between them, each from its own', () => {
+    const onFork = vi.fn();
+    render(log([entry('u1', 'user', 'q'), reply('a1', 'waiting for them', 'm1'), reply('a2', 'the result', 'm2')], onFork));
+    const buttons = screen.getAllByRole('button', { name: 'fork.fromHere' });
+    expect(buttons).toHaveLength(2);
+    buttons.forEach((button) => fireEvent.click(button));
+    expect(onFork.mock.calls).toEqual([['a1'], ['a2']]);
+  });
+
+  it('offers one fork for a reply written as two lines, from the last of them', () => {
+    const onFork = vi.fn();
+    render(log([reply('a1', 'first part', 'm1'), reply('a2', 'second part', 'm1')], onFork));
+    fireEvent.click(screen.getByRole('button', { name: 'fork.fromHere' }));
+    expect(onFork.mock.calls).toEqual([['a2']]);
+  });
+
+  it('keeps the line of a fork while the reply it was made from is not read, with nothing to unfold', () => {
+    render(log([entry('u9', 'user', 'much later')], vi.fn(), { folded: null, divider: <div>divider</div> }));
+    expect(screen.getByText('divider')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'fork.showInherited' })).toBeNull();
+  });
+
+  it('asks for what was taken over only when it is unfolded', () => {
+    const onOpen = vi.fn();
+    render(log([], vi.fn(), { folded: { entries: [], onOpen }, divider: <div>divider</div> }));
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'fork.showInherited' }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
   it('lists the conversations forked from a reply', () => {

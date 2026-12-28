@@ -8,6 +8,8 @@ import type { ChatSession } from './sessionTypes';
 export interface ForkTarget {
   entryUuid: string;
   requestId: string;
+  /** The name asked for with `/fork`; the dialog proposes one otherwise. */
+  name: string;
 }
 
 export type ForkOutcome = { session: ChatSession } | { refusal: SessionRefusal };
@@ -25,7 +27,7 @@ export function useFork(sessionId: number) {
     setSending(true);
     try {
       const { status, body } = await callApiWithStatus('POST /api/sessions/:id/forks', {
-        params: { id: String(sessionId) }, body: { ...target, ...input },
+        params: { id: String(sessionId) }, body: { entryUuid: target.entryUuid, requestId: target.requestId, ...input },
       });
       return status === 201 ? { session: body as ChatSession } : { refusal: refusalOf(body) ?? { error: `HTTP ${status}` } };
     } catch (err) {
@@ -39,7 +41,7 @@ export function useFork(sessionId: number) {
   return {
     target,
     sending,
-    open: (entryUuid: string) => setTarget({ entryUuid, requestId: randomUuid() }),
+    open: (entryUuid: string, name = '') => setTarget({ entryUuid, name, requestId: randomUuid() }),
     close: () => setTarget(null),
     submit,
   };

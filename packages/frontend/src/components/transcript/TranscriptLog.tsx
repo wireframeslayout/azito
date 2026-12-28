@@ -25,12 +25,18 @@ export const NO_OLDER_ENTRIES: OlderEntries = {
 
 const NO_PROVISIONAL: readonly ProvisionalMessage[] = [];
 
-/** What a forked conversation took over: folded above the line that says where it was forked from. */
+/** A forked conversation: the line that says where it was forked from, and what it took over, folded above that line. */
 export interface TranscriptFork {
-  inherited: TranscriptEntry[];
   divider: ReactNode;
-  /** How to read what came before, where that is not read from the conversation itself. */
-  older?: OlderEntries;
+  /** Null while the log has not been read back to where what was taken over ends: the line is then at the top. */
+  folded: {
+    entries: TranscriptEntry[];
+    /** How to read what came before, where that is not read from the conversation itself. */
+    older?: OlderEntries;
+    /** `entries` are being read, after `onOpen`. */
+    loading?: boolean;
+    onOpen?: () => void;
+  } | null;
 }
 
 export interface TranscriptLogHandle extends TranscriptViewHandle {
@@ -111,8 +117,9 @@ export default function TranscriptLog({
   const pendingAnchorRef = useRef<{ prevScrollHeight: number; prevScrollTop: number } | null>(null);
   const [showInherited, setShowInherited] = useState(false);
   // While what was taken over is folded, everything older is part of it: nothing is read for what is not shown.
-  const paging = !fork ? older : showInherited ? fork.older ?? older : NO_OLDER_ENTRIES;
-  const inherited = fork?.inherited;
+  const folded = fork?.folded;
+  const paging = !folded ? older : showInherited ? folded.older ?? older : NO_OLDER_ENTRIES;
+  const inherited = folded?.entries;
   const { load: loadOlder, retryVersion } = paging;
   // Read through a ref so that the effects below do not restart at every render.
   const olderRef = useRef(paging);
@@ -256,6 +263,7 @@ export default function TranscriptLog({
   const toggleInherited = () => {
     // The person is reading here: what is unfolded must not throw them to the end.
     nearBottomRef.current = false;
+    if (!showInherited) folded?.onOpen?.();
     setShowInherited((shown) => !shown);
   };
 
@@ -318,7 +326,7 @@ export default function TranscriptLog({
                   </div>
                 )}
               </div>
-              {fork && fork.inherited.length > 0 && (
+              {folded && (
                 <div className="fork-inherited-toggle">
                   <Button type="button" variant="ghost" size="sm" aria-expanded={showInherited} onClick={toggleInherited}>
                     <Icon name={showInherited ? 'chevron-down' : 'chevron-right'} size={14} />
@@ -326,6 +334,7 @@ export default function TranscriptLog({
                   </Button>
                 </div>
               )}
+              {showInherited && folded?.loading && <LoadingState message={t('conversation.loadingOlder')} />}
               {inheritedDays}
               {fork?.divider}
               {days}
@@ -376,7 +385,8 @@ function renderDays(entries: TranscriptEntry[], language: string, agentLabel: st
     <div key={day.key}>
       {day.dateLabel && <DateDivider label={day.dateLabel} />}
       {day.items.map(({ group, prevTimestamp }) => {
-        const reply = replyActions && group.entries.find((entry) => entry.turnEnd);
+        // The last line of the reply the group ends with: what `/fork` takes too.
+        const reply = replyActions && [...group.entries].reverse().find((entry) => entry.turnEnd);
         const body = isInserted(group.entries[0])
           ? <InsertedRow entry={group.entries[0]} />
           : <BubbleEntry group={group} prevTimestamp={prevTimestamp} agentLabel={agentLabel} />;

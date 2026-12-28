@@ -35,6 +35,8 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
   const last = turns.at(-1);
   const { queued } = pending;
   const broken = turns.find((turn) => turn.state === 'broken' && turn.resolution === null);
+  // The message of a fork that was cut off before it could take it: the record does not have it.
+  const unsent = session.problem === 'fork_incomplete' ? turns.find((turn) => turn.text)?.text : undefined;
   const text = streaming.text && !isWritten(streaming, entries) ? streaming.text : '';
 
   return (
@@ -99,7 +101,7 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
           {t('broken.title')}
         </Notice>
       )}
-      {last?.state === 'failed' && <Notice tone="danger" role="alert" sub={last.reason ?? undefined}>{t('failed')}</Notice>}
+      {last?.state === 'failed' && last.reason !== session.problem && <Notice tone="danger" role="alert" sub={last.reason ?? undefined}>{t('failed')}</Notice>}
       {last?.notices.map((notice, index) => {
         if (notice.kind === 'conversation_reset') return null;
         if (notice.kind === 'tools_unavailable') {
@@ -113,7 +115,9 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
           </Notice>
         );
       })}
-      {session.problem && <Notice tone="danger" role="alert">{t(`problem.${session.problem}`)}</Notice>}
+      {session.problem && (
+        <Notice tone="danger" role="alert" sub={unsent && <>{t('fork.unsent')}<span className="fork-unsent">{unsent}</span></>}>{t(`problem.${session.problem}`)}</Notice>
+      )}
     </div>
   );
 }

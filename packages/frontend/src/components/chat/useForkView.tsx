@@ -1,4 +1,4 @@
-import { useMemo, useRef, type RefObject } from 'react';
+import { useMemo, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import ForkDivider from '../transcript/ForkDivider';
 import type { ReplyActionsModel } from '../transcript/ReplyActions';
@@ -59,7 +59,10 @@ export function useForkView({ detail, shown, entries, logRef, allowFork, onFork,
   const from = session.forkedFrom?.conversationId === shown ? session.forkedFrom : null;
   const at = from ? entries.findIndex((entry) => entry.uuid === from.entryUuid) : -1;
   // Not there, and not yet seen to be: what the file holds so far may be only a part of what is taken over.
-  const needsSource = from !== null && from.pending && at < 0;
+  const unwritten = from !== null && from.pending && at < 0;
+  const [opened, setOpened] = useState(false);
+  // Read when it is unfolded. Also as soon as the file holds something: what of it was taken over is told apart by the source.
+  const needsSource = unwritten && (opened || entries.length > 0);
   const source = useMemo(
     () => historySource(needsSource ? from.sourceConversationId : null, from?.entryUuid ?? ''),
     [needsSource, from?.sourceConversationId, from?.entryUuid],
@@ -72,13 +75,13 @@ export function useForkView({ detail, shown, entries, logRef, allowFork, onFork,
     if (!from) return { inherited: null, own: entries };
     if (at >= 0) return { inherited: entries.slice(0, at + 1), own: entries.slice(at + 1) };
     // Further up than what was read: everything read came after it.
-    if (!needsSource) return { inherited: null, own: entries };
+    if (!unwritten) return { inherited: null, own: entries };
     const taken = new Set(history.entries.map((entry) => entry.uuid));
     return { inherited: history.entries, own: entries.filter((entry) => !taken.has(entry.uuid)) };
-  }, [from !== null, at, needsSource, entries, history.entries]);
+  }, [from !== null, at, unwritten, entries, history.entries]);
 
   let fork: TranscriptFork | undefined;
-  if (from && split.inherited) {
+  if (from) {
     const name = from.title ?? t('untitled', { number: from.number });
     const unread = needsSource && (history.notFound || history.error !== null);
     const note = unread ? t('fork.historyFailed')
@@ -86,8 +89,12 @@ export function useForkView({ detail, shown, entries, logRef, allowFork, onFork,
         : from.state === 'deleted' ? t('fork.sourceDeleted') : undefined;
     const { sessionId } = from;
     fork = {
-      inherited: split.inherited,
-      older: needsSource ? history.older : undefined,
+      folded: split.inherited && {
+        entries: split.inherited,
+        older: unwritten ? history.older : undefined,
+        loading: needsSource && history.loading,
+        onOpen: unwritten ? () => setOpened(true) : undefined,
+      },
       divider: (
         <ForkDivider
           label={t('fork.from', { name })}

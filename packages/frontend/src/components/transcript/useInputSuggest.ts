@@ -27,8 +27,8 @@ export interface ComposerAction {
   /** Without the `/`. */
   name: string;
   description: string;
-  /** Null when it was done; otherwise why not, and what was written stays. */
-  run: () => string | null;
+  /** `argument`: what was written after its name. Null when it was done; otherwise why not, and what was written stays. */
+  run: (argument: string) => string | null;
 }
 
 export interface SuggestMatch {
@@ -63,7 +63,7 @@ export interface UseInputSuggestOptions {
   searchFiles?: (query: string) => Promise<string[]>;
   actions?: readonly ComposerAction[];
   /** An operation was chosen; `rest` is what else was written. */
-  onRunAction: (action: ComposerAction, rest: string) => void;
+  onRunAction: (action: ComposerAction, argument: string, rest: string) => void;
   onReplaceText: (next: TextReplacement) => void;
   /** Sends `text` by itself; `rest` is what else was written, which stays in the input. */
   onSendOption: (text: string, rest: string) => void;
@@ -258,7 +258,7 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
     }
     if (row.action.kind === 'azito') {
       const { composerAction } = row.action;
-      onRunAction(composerAction, textWithoutWord(text, wordForChoice(text, enabledTrigger, composerAction.name)));
+      onRunAction(composerAction, '', textWithoutWord(text, wordForChoice(text, enabledTrigger, composerAction.name)));
       return;
     }
     if (row.action.kind === 'candidate' && row.action.candidate.options && row.action.candidate.options.length > 0) {

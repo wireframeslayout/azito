@@ -275,8 +275,8 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
   };
 
   /** AZITO の操作: claude には送らない。できたら入力欄には `rest` だけが残り、できなければ理由を出して文は残る。 */
-  const runAction = (action: ComposerAction, rest: string) => {
-    const refused = action.run();
+  const runAction = (action: ComposerAction, argument: string, rest: string) => {
+    const refused = action.run(argument);
     setSendError(refused);
     if (refused !== null) return;
     suggestions.stayClosedFor(rest);
@@ -293,9 +293,11 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
   const sendText = useCallback(async (value: string, rest = '') => {
     const trimmed = value.trim();
     if (!trimmed || sending || readOnlyReason) return;
-    const action = actions?.find((candidate) => trimmed === `/${candidate.name}`);
+    // By the first word, whatever follows it: that is the operation's own, never a message to the agent.
+    const [, word, argument = ''] = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(trimmed) ?? [];
+    const action = actions?.find((candidate) => candidate.name === word);
     if (action) {
-      runAction(action, rest);
+      runAction(action, argument, rest);
       return;
     }
     if (submit) {

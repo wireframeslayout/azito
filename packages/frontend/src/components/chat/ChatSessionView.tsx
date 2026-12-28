@@ -122,9 +122,9 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
   const actions = capabilities.fork ? [{
     name: 'fork',
     description: t('fork.command'),
-    run: () => {
+    run: (name: string) => {
       if (forkView.lastReply === null) return t('fork.noReply');
-      fork.open(forkView.lastReply);
+      fork.open(forkView.lastReply, name);
       return null;
     },
   }] : undefined;
@@ -236,10 +236,12 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
         {fork.target && (
           <ForkDialog
             session={session}
+            name={fork.target.name}
             sending={fork.sending}
             submit={fork.submit}
             onClose={fork.close}
             onForked={(made) => { fork.close(); refresh(); onOpen(made.id, made.title); }}
+            onOpenMade={(made) => { fork.close(); refresh(); onOpen(made, null); }}
           />
         )}
         {settingsOpen && <SessionSettingsDialog session={session} onClose={() => setSettingsOpen(false)} onSaved={() => { setSettingsOpen(false); refresh(); }} />}
