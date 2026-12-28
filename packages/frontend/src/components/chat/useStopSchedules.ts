@@ -19,10 +19,13 @@ export function useStopSchedules(detail: SessionDetail, pending: Pending, disabl
   const { t } = useTranslation('chat');
   const confirm = useConfirm();
   const message = t('schedules.stopMessage');
+  // Also a screen in the other language may have asked.
+  const messages = new Set((['ja', 'en'] as const).map((lng) => t('schedules.stopMessage', { lng })));
+  const isRequest = (text: string | null) => text !== null && messages.has(text);
   // Read off the messages, not kept here: it holds after a reload, and ends with the answer.
-  const asked = detail.turns.some((turn) => (turn.state === 'accepted' || turn.state === 'running') && turn.text === message)
-    || pending.queued.some((queued) => queued.text === message)
-    || pending.entries.some((entry) => entry.blocks.some((block) => block.kind === 'text' && block.text === message));
+  const asked = detail.turns.some((turn) => (turn.state === 'accepted' || turn.state === 'running') && isRequest(turn.text))
+    || pending.queued.some((queued) => isRequest(queued.text))
+    || pending.entries.some((entry) => entry.blocks.some((block) => block.kind === 'text' && isRequest(block.text)));
 
   const stop = async () => {
     if (!await confirm({ title: t('schedules.stopTitle'), message: t('schedules.stopConfirm'), confirmLabel: t('schedules.stopAll'), danger: true })) return;

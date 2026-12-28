@@ -120,6 +120,7 @@
     "requestRefused": "A question or permission request was refused because the hub was not connected.",
     "settingsAfterSchedule": "The settings take effect after the scheduled task has run.",
     "permissionPending": "Still running with the earlier permission ({{mode}}).",
+    "schedulesUncounted": "The agent on this server is too old, so what was scheduled in the CLI may not keep running. Update the agent.",
     "schedulesUnsaved": "The list of scheduled tasks could not be saved. After a new start some may not be counted.",
     "schedulesStopped": "Scheduled tasks are stopped: the chat could not be started again, and nothing scheduled runs until it is.",
     "permissionNextStart": "Still running with the earlier permission ({{mode}}). The new one takes effect from the next start.",

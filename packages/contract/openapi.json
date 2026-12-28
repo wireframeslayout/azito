@@ -29078,6 +29078,18 @@
                                   "properties": {
                                     "kind": {
                                       "type": "string",
+                                      "const": "schedules_uncounted"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
                                       "const": "schedules_stopped"
                                     }
                                   },
@@ -68144,6 +68156,18 @@
                                 "properties": {
                                   "kind": {
                                     "type": "string",
+                                    "const": "schedules_uncounted"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
                                     "const": "schedules_stopped"
                                   }
                                 },
@@ -69183,6 +69207,18 @@
                                       "kind": {
                                         "type": "string",
                                         "const": "schedules_unsaved"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "schedules_uncounted"
                                       }
                                     },
                                     "required": [

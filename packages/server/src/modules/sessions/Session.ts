@@ -101,6 +101,8 @@ export type TurnNotice =
   | { kind: 'schedules_copied' }
   /** The list could not be written down: a later process may not know what is scheduled. */
   | { kind: 'schedules_unsaved' }
+  /** The runner is from before it could be told of schedules a CLI made: it may end while they are due. */
+  | { kind: 'schedules_uncounted' }
   /** The process was ended for a new start that failed: nothing scheduled runs until one succeeds. */
   | { kind: 'schedules_stopped' }
   /** A question or permission request was refused because no hub was connected. */

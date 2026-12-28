@@ -796,3 +796,16 @@ describe('archiving a conversation with something scheduled', () => {
     await expect(service().archive(session, true)).rejects.toMatchObject({ code: 'background_running' });
   });
 });
+
+describe('a process that ends by itself with something scheduled', () => {
+  const view = () => detail(session).session;
+
+  it.each(['pid', 'claudePid'] as const)('leaves it listed as not known (%s is killed)', async (which) => {
+    await send('cron:3600000');
+    await finished();
+    expect(view().schedulesUnknown).toBe(false);
+    process.kill(runnerRecord(fixture, session)[which], 'SIGKILL');
+    await until(() => view().schedulesUnknown, 'the doubt');
+    await expect(service().archive(session, false)).rejects.toMatchObject({ code: 'schedules_active' });
+  });
+});

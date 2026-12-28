@@ -144,6 +144,8 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
                 {t('notices.schedulesCopied')}
               </Notice>
             );
+          case 'schedules_uncounted':
+            return <Notice key={index} tone="warning">{t('notices.schedulesUncounted')}</Notice>;
           case 'schedules_unsaved':
             return <Notice key={index} tone="warning">{t('notices.schedulesUnsaved')}</Notice>;
           case 'schedules_stopped':

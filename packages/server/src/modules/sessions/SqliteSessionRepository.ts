@@ -248,7 +248,8 @@ export class SqliteSessionRepository {
 
   /**
    * The conversation goes on under another ID (and, from a terminal, maybe in another configuration folder): the row follows
-   * it and the old pair is kept. False: another row has it.
+   * it and the old pair is kept. False: another row has it. `cli_record_offset` was of the record left behind: it goes
+   * back to 0 in the same write.
    */
   changeConversation(id: number, previous: string, next: string, configDir?: string | null): boolean {
     try {
@@ -258,7 +259,7 @@ export class SqliteSessionRepository {
           INSERT INTO session_conversations (session_id, harness_session_id, config_dir) SELECT id, ?, config_dir FROM sessions WHERE id = ?
           ON CONFLICT (session_id, harness_session_id) DO UPDATE SET config_dir = excluded.config_dir, ended_at = excluded.ended_at
         `).run(previous, id);
-        this.db.prepare("UPDATE sessions SET harness_session_id = ?, config_dir = IIF(?, ?, config_dir), updated_at = datetime('now') WHERE id = ?")
+        this.db.prepare("UPDATE sessions SET harness_session_id = ?, config_dir = IIF(?, ?, config_dir), cli_record_offset = 0, updated_at = datetime('now') WHERE id = ?")
           .run(next, configDir === undefined ? 0 : 1, configDir ?? null, id);
       })();
       return true;
@@ -271,7 +272,7 @@ export class SqliteSessionRepository {
   /** The same conversation is kept in another configuration folder now. False: another row has that pair. */
   moveConfigDir(id: number, configDir: string | null): boolean {
     try {
-      this.db.prepare("UPDATE sessions SET config_dir = ?, updated_at = datetime('now') WHERE id = ?").run(configDir, id);
+      this.db.prepare("UPDATE sessions SET config_dir = ?, cli_record_offset = 0, updated_at = datetime('now') WHERE id = ?").run(configDir, id);
       return true;
     } catch (err) {
       if ((err as { code?: string }).code !== 'SQLITE_CONSTRAINT_UNIQUE') throw err;
