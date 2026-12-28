@@ -91,6 +91,26 @@ test('starts a chat, answers what it asks, stops it, and goes on across a restar
   expect(hub.given('戻った')).toBe(1);
 });
 
+test('replaces the first line of the first message with the title Claude makes, in the header and in the list', async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  await open(page);
+  await page.getByRole('button', { name: 'チャット', exact: true }).click();
+  await page.getByRole('button', { name: '新しいチャット' }).click();
+  await page.getByRole('textbox', { name: '最初の発言' }).fill('最初の行です title-newline');
+  await page.getByRole('button', { name: '開始' }).click();
+  const header = page.locator('.chat-title');
+  await expect(header).toContainText('一行目', { timeout: 30_000 });
+  await expect(header).not.toContainText('最初の行です');
+
+  const lister = await browser.newPage();
+  await open(lister);
+  await lister.getByRole('button', { name: 'チャット', exact: true }).click();
+  await expect(lister.locator('.list-row').filter({ hasText: '一行目' })).toBeVisible({ timeout: 30_000 });
+  await expect(lister.locator('.list-row').filter({ hasText: '最初の行です' })).toHaveCount(0);
+  await lister.close();
+});
+
 test('shows what was sent at once, also while Claude Code is slow to start, once, and gives back what was refused', async ({ page }) => {
   test.setTimeout(90_000);
   hub.slowStart(6000);

@@ -163,4 +163,55 @@ describe('OutputLog at its limit', () => {
     expect(rename.mock.calls.length).toBeLessThanOrEqual(2);
     rename.mockRestore();
   });
+
+  it('keeps the title of a title answer when it shortens a long line', () => {
+    const log = new OutputLog(path.join(dir, 'output.jsonl'), 10 * 1024 * 1024);
+    log.append('claude', {
+      type: 'control_response',
+      response: { subtype: 'success', request_id: 'title:abc', response: { title: '表の並び順が保存されない' } },
+      padding: 'x'.repeat(2 * 1024 * 1024),
+    });
+    log.append('claude', {
+      type: 'control_response',
+      response: { subtype: 'success', request_id: 'title:def', response: { title: null } },
+      padding: 'x'.repeat(2 * 1024 * 1024),
+    });
+    expect(log.after(0)[0].data).toMatchObject({
+      type: 'control_response', truncated: true,
+      response: { subtype: 'success', request_id: 'title:abc', response: { title: '表の並び順が保存されない' } },
+    });
+    expect(log.after(0)[1].data).toMatchObject({
+      type: 'control_response', truncated: true,
+      response: { subtype: 'success', request_id: 'title:def', response: { title: null } },
+    });
+  });
+});
+
+describe('a title request', () => {
+  it('asks claude to name the conversation without making it work, and cuts a long description to 2000 characters', () => {
+    const written: Record<string, unknown>[] = [];
+    const claude = { takesInput: true, write: async (line: Record<string, unknown>) => { written.push(line); } } as unknown as ClaudeProcess;
+    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0));
+    conversation.attach(claude);
+    conversation.lastActivity = 123;
+    conversation.title('abc', 'あ'.repeat(2100));
+    expect(conversation.working).toBe(false);
+    expect(conversation.busy).toBe(false);
+    expect(conversation.lastActivity).toBe(123);
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({
+      type: 'control_request',
+      request_id: 'title:abc',
+      request: { subtype: 'generate_session_title', persist: false },
+    });
+    expect([...((written[0].request as { description: string }).description)]).toHaveLength(2000);
+  });
+
+  it('writes nothing once claude takes no input', () => {
+    const write = vi.fn(async () => undefined);
+    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0));
+    conversation.attach({ takesInput: false, write } as unknown as ClaudeProcess);
+    conversation.title('abc', 'hi');
+    expect(write).not.toHaveBeenCalled();
+  });
 });

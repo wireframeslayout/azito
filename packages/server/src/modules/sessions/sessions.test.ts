@@ -5,6 +5,7 @@ import path from 'path';
 import { createHash, randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runnerEndpoint } from '../../shared/sessionRunner/sessionFiles';
+import { RUNNER_FEATURE_TITLE } from '../../shared/sessionRunner/protocol';
 import { buildClaudeEnv } from './host/runnerEnv';
 import { RunnerLink, RunnerRefusedError } from './host/RunnerLink';
 import { uiTokenEnv } from '../../shared/auth/uiTokenEnv';
@@ -32,6 +33,22 @@ const lastTurn = (session: number) => service().detail(session).turns.at(-1)!;
 const send = async (session: number, text: string) => (await service().send(session, { id: randomUUID(), text, kind: 'typed' })).turn;
 const finished = (session: number) => until(() => !['accepted', 'running'].includes(lastTurn(session).state), 'the turn');
 const starts = () => fakeLog(fixture).filter((entry) => entry.start).map((entry) => entry.start as string[]);
+const titleRequests = () => fakeLog(fixture).filter((entry) => typeof entry.titleRequest === 'string');
+
+/** Waits until the hub has applied the last `control_response` to a title request of this conversation. */
+async function titleAnswerApplied(session: number): Promise<void> {
+  const file = path.join(fixture.dataDir, 'sessions', `g2-${session}`, '1', 'output.jsonl');
+  await until(() => {
+    if (!fs.existsSync(file)) return false;
+    const records = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean)
+      .map((line) => JSON.parse(line) as { seq: number; data: { type?: string; response?: { request_id?: string } } });
+    const answer = records.filter((record) => record.data.type === 'control_response'
+      && typeof record.data.response?.request_id === 'string' && record.data.response.request_id.startsWith('title:')).at(-1);
+    if (!answer) return false;
+    const row = hub.db.prepare('SELECT seq FROM session_cursors WHERE session_id = ?').get(session) as { seq: number } | undefined;
+    return (row?.seq ?? 0) >= answer.seq;
+  }, 'the title answer to be applied');
+}
 
 async function restartWith(options: HarnessOptions): Promise<void> {
   hub.close();
@@ -162,6 +179,151 @@ describe('a conversation', () => {
     expect(starts()[1]).toContain('--resume');
     expect(lastTurn(session)).toMatchObject({ state: 'completed', usage: { input_tokens: 1 } });
     expect(hub.db.prepare('SELECT count(*) AS n FROM session_commands WHERE body IS NOT NULL').get()).toEqual({ n: 0 });
+  });
+
+  it('replaces the name from the first message with the title Claude makes', async () => {
+    const text = '最初の発言です\n二行目 title-return:表の並び順が保存されない';
+    await send(session, text);
+    await until(() => service().detail(session).session.title === '表の並び順が保存されない', 'the title');
+    await finished(session);
+    expect(titleRequests()).toHaveLength(1);
+    expect(titleRequests()[0]).toMatchObject({
+      titleRequest: expect.stringMatching(/^title:/),
+      description: text,
+      persist: false,
+    });
+    expect(service().detail(session).turns).toHaveLength(1);
+  });
+
+  it('keeps a name a person gave, also when the title comes later, and drops a late title', async () => {
+    const named = await create();
+    await service().update(named.id, { title: '私の名前' });
+    await send(named.id, 'title-return:別の名前');
+    await finished(named.id);
+    expect(titleRequests()).toHaveLength(0);
+    expect(service().detail(named.id).session.title).toBe('私の名前');
+
+    const renamed = await create();
+    const release = path.join(fixture.root, 'release');
+    const titleGo = path.join(fixture.root, 'title-go');
+    await send(renamed.id, `hold:${release} title-wait:${titleGo} title-return:後から来た名前`);
+    await until(() => titleRequests().length === 1, 'the waiting title request');
+    await service().update(renamed.id, { title: '自分で付けた名前' });
+    fs.writeFileSync(titleGo, '');
+    await titleAnswerApplied(renamed.id);
+    expect(service().detail(renamed.id).session.title).toBe('自分で付けた名前');
+    fs.writeFileSync(release, '');
+    await finished(renamed.id);
+    expect(service().detail(renamed.id).session.title).toBe('自分で付けた名前');
+  });
+
+  it('tries again on the next message when Claude names nothing, and stops asking once it does', async () => {
+    await send(session, 'こんにちは');
+    await finished(session);
+    await until(() => titleRequests().length === 1, 'the first title request');
+    await titleAnswerApplied(session);
+    expect(service().detail(session).session.title).toBe('こんにちは');
+
+    const ask = vi.spyOn(RunnerLink.prototype, 'title');
+    try {
+      await send(session, 'ログインの不具合を直して title-return:ログインの不具合');
+      await until(() => service().detail(session).session.title === 'ログインの不具合', 'the second title');
+      await finished(session);
+      expect(ask).toHaveBeenCalledTimes(1);
+
+      await send(session, '次の発言 title-return:別の題名');
+      await finished(session);
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(service().detail(session).session.title).toBe('ログインの不具合');
+    } finally {
+      ask.mockRestore();
+    }
+  });
+
+  it('asks for a title on no more than the first three messages', async () => {
+    const ask = vi.spyOn(RunnerLink.prototype, 'title');
+    try {
+      for (const text of ['一つ目', '二つ目', '三つ目']) {
+        await send(session, text);
+        await finished(session);
+      }
+      expect(ask).toHaveBeenCalledTimes(3);
+      await send(session, '四つ目 title-return:遅すぎる題名');
+      await finished(session);
+      expect(ask).toHaveBeenCalledTimes(3);
+      expect(service().detail(session).session.title).toBe('一つ目');
+    } finally {
+      ask.mockRestore();
+    }
+  });
+
+  it('uses only the first line and cuts a long title', async () => {
+    const multiline = await create();
+    await send(multiline.id, 'title-newline');
+    await until(() => service().detail(multiline.id).session.title === '一行目', 'the first line');
+    await finished(multiline.id);
+
+    const long = await create();
+    await send(long.id, 'title-long');
+    await until(() => service().detail(long.id).session.title === `${'あ'.repeat(59)}…`, 'the short title');
+    await finished(long.id);
+  });
+
+  it('asks no title for a notice or for a message it already has', async () => {
+    const ask = vi.spyOn(RunnerLink.prototype, 'title');
+    try {
+      await service().send(session, { id: randomUUID(), text: 'お知らせ title-return:だめ', kind: 'notice' });
+      await finished(session);
+      expect(ask).not.toHaveBeenCalled();
+      expect(service().detail(session).session.title).toBeNull();
+
+      const id = randomUUID();
+      const first = await service().send(session, { id, text: '一度だけ', kind: 'typed' });
+      const again = await service().send(session, { id, text: '一度だけ', kind: 'typed' });
+      expect([first.duplicate, again.duplicate]).toEqual([false, true]);
+      expect(ask).toHaveBeenCalledTimes(1);
+      await finished(session);
+      expect(service().detail(session).session.title).toBe('一度だけ');
+    } finally {
+      ask.mockRestore();
+    }
+  });
+
+  it('asks no title of a runner that did not say it can make one', async () => {
+    const ask = vi.spyOn(RunnerLink.prototype, 'title');
+    try {
+      await send(session, '一つ目');
+      await finished(session);
+      expect(ask).toHaveBeenCalledTimes(1);
+      type Live = { features: string[] };
+      const runner = (service() as unknown as { deps: { runners: { get(id: number): Live | null } } }).deps.runners.get(session);
+      expect(runner?.features).toEqual([RUNNER_FEATURE_TITLE]);
+      runner!.features = [];
+      await send(session, '二つ目 title-return:返ってこない題名');
+      await finished(session);
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(service().detail(session).session.title).toBe('一つ目');
+    } finally {
+      ask.mockRestore();
+    }
+  });
+
+  it('delivers a message as usual when asking for a title throws', async () => {
+    const ask = vi.spyOn(RunnerLink.prototype, 'title').mockImplementation(() => {
+      throw new Error('connection closed');
+    });
+    try {
+      const id = randomUUID();
+      const result = await service().send(session, { id, text: '題名を頼めない発言', kind: 'typed' });
+      expect(result).toMatchObject({ duplicate: false, turn: { commandId: id, kind: 'typed' } });
+      expect(ask).toHaveBeenCalledTimes(1);
+      await finished(session);
+      expect(deliveries(fixture, id)).toBe(1);
+      expect(service().detail(session).session.title).toBe('題名を頼めない発言');
+      expect(lastTurn(session).state).toBe('completed');
+    } finally {
+      ask.mockRestore();
+    }
   });
 
   it('does not end while it works, however long it is quiet', async () => {

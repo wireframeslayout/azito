@@ -65,3 +65,38 @@ describe('SqliteSessionRepository numbers', () => {
     expect(() => repo.find(id)).toThrow(`Session ${id} has no number`);
   });
 });
+
+describe('SqliteSessionRepository titles', () => {
+  it('remembers where a title came from and replaces only a name made from the first message', () => {
+    const database = opened();
+    const repo = new SqliteSessionRepository(database);
+    const chat = repo.create(newSession('a'));
+    expect(chat).toMatchObject({ title: null, titleSource: null });
+
+    repo.nameIfUnnamed(chat.id, '最初の発言');
+    expect(repo.find(chat.id)).toMatchObject({ title: '最初の発言', titleSource: 'first_message' });
+
+    // A settings save sends the current name back: that is not a person naming it.
+    repo.update(chat.id, { title: '最初の発言', model: 'opus', effort: null, permissionMode: 'default' });
+    expect(repo.find(chat.id)).toMatchObject({ title: '最初の発言', titleSource: 'first_message' });
+
+    expect(repo.nameByTitle(chat.id, '整理した題名')).toBe(true);
+    expect(repo.find(chat.id)).toMatchObject({ title: '整理した題名', titleSource: 'generated' });
+    expect(repo.nameByTitle(chat.id, '遅い題名')).toBe(false);
+    expect(repo.find(chat.id)).toMatchObject({ title: '整理した題名', titleSource: 'generated' });
+  });
+
+  it('keeps a name a person gave, and clears the source when the name is cleared', () => {
+    const database = opened();
+    const repo = new SqliteSessionRepository(database);
+    const chat = repo.create(newSession('b'));
+    repo.update(chat.id, { title: '私の名前', model: null, effort: null, permissionMode: 'default' });
+    expect(repo.find(chat.id)).toMatchObject({ title: '私の名前', titleSource: 'user' });
+    expect(repo.nameByTitle(chat.id, '別の名前')).toBe(false);
+    repo.nameIfUnnamed(chat.id, '最初の発言');
+    expect(repo.find(chat.id)).toMatchObject({ title: '私の名前', titleSource: 'user' });
+
+    repo.update(chat.id, { title: null, model: null, effort: null, permissionMode: 'default' });
+    expect(repo.find(chat.id)).toMatchObject({ title: null, titleSource: null });
+  });
+});
