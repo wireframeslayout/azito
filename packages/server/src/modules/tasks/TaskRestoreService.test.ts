@@ -1,3 +1,4 @@
+import { WINDOWS_CODEX_PATH, windowsCodexHost } from '../agents/codex/testing/windowsCodexHost';
 import { RunReplacedError } from '../../shared/runReplaced';
 import { NO_CONVERSATIONS } from '../agents/testing/noConversations';
 import { withRunKeys, type WithTaskKeyedRepo } from './testing/runKeyedTaskRepo';
@@ -1367,6 +1368,20 @@ describe('TaskRestoreService', () => {
       expect(options.program).toMatchObject({ cwd: worktreeDir, cols: 120, rows: 40 });
       expect(mockDriver().sendKeysToHandle).not.toHaveBeenCalled();
       expect(deps.windowRepo.add).toHaveBeenCalledWith(expect.objectContaining({ agentSessionId: '7a8b0f9c-1d2e-4f30-8a45-6b7c8d9e0f12', workingDirectory: worktreeDir }));
+    });
+
+    it('asks the host about --no-daemon before a Codex worker is resumed as the program', async () => {
+      (deps.worktreeServiceFactory.create as ReturnType<typeof vi.fn>).mockReturnValue({ create: vi.fn(async () => ({ path: worktreeDir, branch: 'feat/test-task' })), remove: vi.fn(async () => {}) });
+      (deps.sessionStrategyFactory.create as ReturnType<typeof vi.fn>).mockReturnValue({ supportsSession: true, buildResumeArgs: (id: string) => ['resume', id] });
+      (deps.unitRepo.findById as ReturnType<typeof vi.fn>).mockReturnValue({ id: 1, workerType: 'codex', workerModel: null, workerExtraArgs: null });
+      const transport = deps.transportFactory.getTransport({} as never);
+      (deps.transportFactory.getTransport as ReturnType<typeof vi.fn>).mockReturnValue({ ...transport, run: windowsCodexHost, files: () => transport.files() });
+
+      await service.restore(makeTask({ serverName: 'test-server', agentSessionId: '7a8b0f9c-1d2e-4f30-8a45-6b7c8d9e0f12', unitId: 1 }), log);
+
+      const options = (mockDriver().openWindow as ReturnType<typeof vi.fn>).mock.calls[0][3];
+      expect(options.program.argv[0]).toBe(WINDOWS_CODEX_PATH);
+      expect(options.program.argv.slice(-3)).toEqual(['resume', '--no-daemon', '7a8b0f9c-1d2e-4f30-8a45-6b7c8d9e0f12']);
     });
 
     it('prepares the host\'s Claude Code settings before the window that starts a Claude worker is opened (#497)', async () => {
