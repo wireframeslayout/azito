@@ -102,7 +102,7 @@ export class ScheduleFile {
 
   /**
    * Whether a conversation of this machine has, or may have, something a resume of it brings back. Looked for in the files
-   * of the other conversations (`<root>/<conversation>/schedules.json`); not to be found is not to be known.
+   * of the other conversations (`<root>/<conversation>/schedules.json`). None there is none scheduled, as when it is resumed.
    */
   private mayHaveSchedules(conversationId: string, now: number): boolean {
     const root = path.dirname(path.dirname(this.file));
@@ -114,7 +114,7 @@ export class ScheduleFile {
         return []; // no list there, or one that cannot be read: it does not say there is none
       }
     });
-    return found.length === 0 || found.some((saved) => (
+    return found.some((saved) => (
       saved.unknown || saved.schedules.some((schedule) => schedule.survivesRestart && now < schedule.expiresAt)
     ));
   }

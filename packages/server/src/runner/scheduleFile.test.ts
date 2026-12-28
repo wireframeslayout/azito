@@ -99,8 +99,10 @@ describe('the schedules a fork is given', () => {
     expect(opened.tracker.state).toMatchObject({ unknown: copied, schedules: [] });
   });
 
-  it('may be there when the source has no list to be found', () => {
-    source([]);
-    expect(forkOf('c0').copied).toBe(true);
+  it('are none when the source has no list, as one last run before there was one', () => {
+    source([schedule('a')]);
+    const opened = forkOf('c0');
+    expect(opened.copied).toBe(false);
+    expect(opened.tracker.state).toMatchObject({ unknown: false, schedules: [] });
   });
 });

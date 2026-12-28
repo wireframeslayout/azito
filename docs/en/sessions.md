@@ -120,7 +120,7 @@ The runner copies what `claude` has scheduled (`CronCreate`, `ScheduleWakeup`) f
 - Before a process is ended for a new start, it is checked that a start is possible. A start that then fails puts a `schedules_stopped` notice.
 - A subagent's `CronCreate` / `CronDelete` / `ScheduleWakeup` (its lines carry no `tool_use_result`), and a line with several results, make the list unknown until the main conversation's `CronList`.
 - The first start after the turn of ownership changed (to the CLI and back) takes a list that was not empty as unknown. Its entries are still shown, but until a `CronList` only the 24 hours of an unknown list keep the runner for them.
-- A fork's first start looks for the source conversation's `schedules.json` among the other conversations of the machine; with schedules, an unknown list or nothing found it starts unknown and puts a `schedules_copied` notice (the real `claude` copies the source's jobs under the same IDs).
+- A fork's first start looks for the source conversation's `schedules.json` among the other conversations of the machine; with schedules or an unknown list it starts unknown and puts a `schedules_copied` notice (nothing found is none, as in a resume; the real `claude` copies the source's jobs under the same IDs).
 - A `schedules.json` that cannot be written does not stop the conversation: it is tried again, noted once as `schedules_unsaved`, and the old file is removed.
 - From 10 minutes without a hub, questions and permission requests of a scheduled turn are refused, and the next hub puts a `request_refused` notice on the latest turn.
 
