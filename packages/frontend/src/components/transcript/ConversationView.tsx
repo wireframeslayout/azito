@@ -19,6 +19,7 @@ import { useTranscriptFeed, type TranscriptSource } from './useTranscriptFeed';
 import { useWindowEchoes } from './useWindowEchoes';
 import { terminalCapabilities } from './chatCapabilities';
 import ChatSurface from './ChatSurface';
+import { MediaScopeContext } from './mediaScope';
 
 interface ConversationViewProps {
   windowId: number;
@@ -94,73 +95,78 @@ export default function ConversationView({ windowId, serverName, sessionId, agen
   const lastEntryTimestamp = liveStatus && entries.length > 0 ? entries[entries.length - 1].timestamp : null;
   const openTerminal = onChangeViewMode && terminalCapabilities.handoff === null ? () => onChangeViewMode('terminal') : undefined;
 
+  const mediaScope = useMemo(() => ({ scope: 'window' as const, id: windowId }), [windowId]);
+
   return (
-    <ChatSurface
-      log={{
-        ref: logRef,
-        entries,
-        provisional: echoes.provisional,
-        loading,
-        notFound,
-        error,
-        errorDescription: hostUnavailable ? `${t(`windowChat.notFound.${hostUnavailable}`)} ${t(`windowChat.hostUnavailableDescription.${hostUnavailable}`)}` : null,
-        onRetry: feed.retry,
-        older: feed.older,
-        agentLabel,
-        followFooter: [hasLiveStatus, pendingInteraction],
-        footer: (
-          <>
-            {liveStatus && lastEntryTimestamp && (
-              <LiveStatusRow
-                status={liveStatus}
-                lastTimestamp={lastEntryTimestamp}
-                stop={<WindowStopButton windowId={windowId} paneId={paneId} />}
-              />
-            )}
-            {/* 端末の画面から読み取ったピッカーがあって、チャットから答えられる形なら回答カード（複数の質問・複数選択はまとめて答える）、答えられない形
-                （プレビューつき・画面を読めないなど）は内容を出して端末へ誘導するカード、質問の内容も画面も無いときは
-                理由つきのバナー。key に質問の鍵と画面の指紋を入れて、質問が差し替わったとき・端末の表示が変わったときは
-                選択と送信後の表示を持ち越さずカードを作り直す（同じ質問・同じ表示の間は据え置き、内部の選択を保つ）。 */}
-            {cardQuestion !== null ? (
-              <InteractionAnswerCard
-                key={`${cardQuestion.questionKey}:${cardQuestion.fingerprint ?? 'set'}`}
-                questions={cardQuestion.questions}
-                fingerprint={cardQuestion.fingerprint}
-                submission={submission !== null && submission.questionKey === cardQuestion.questionKey ? submission : null}
-                onSubmit={(choices) => submitAnswer({ questions: cardQuestion.questions, questionKey: cardQuestion.questionKey, toolUseId: cardQuestion.toolUseId, fingerprint: cardQuestion.fingerprint, choices, entryCount: entries.length })}
-                onOpenTerminal={openTerminal}
-              />
-            ) : terminalQuestion !== null ? (
-              <PendingQuestionTerminalCard
-                key={terminalQuestion.openedAt}
-                questions={terminalCardQuestions(terminalQuestion)}
-                reason={terminalQuestion.terminalOnlyReason}
-                onOpenTerminal={openTerminal}
-              />
-            ) : pendingInteraction ? (
-              <InteractionPendingBanner onChangeViewMode={onChangeViewMode} issue={pendingContentIssue ?? undefined} />
-            ) : null}
-          </>
-        ),
-      }}
-      cover={cover}
-      composer={!loading && !notFound ? (
-        <PromptInputBar
-          windowId={windowId}
-          serverName={serverName}
-          paneId={paneId}
-          draftKey={`window-${windowId}`}
-          agentDetected={agentDetected}
-          slashCommandsVisibleInLog={slashCommandsVisibleInLog}
-          agentType={agentType}
-          contextHistory={contextHistory}
-          recordOffset={echoes.recordOffset}
-          onAccepted={echoes.onAccepted}
-          onSent={() => requestAnimationFrame(() => logRef.current?.scrollToBottom('smooth'))}
-          viewMode={viewMode}
-          onChangeViewMode={onChangeViewMode}
-        />
-      ) : undefined}
-    />
+    <MediaScopeContext value={mediaScope}>
+      <ChatSurface
+        log={{
+          ref: logRef,
+          mediaUnsupported: feed.mediaUnsupported,
+          entries,
+          provisional: echoes.provisional,
+          loading,
+          notFound,
+          error,
+          errorDescription: hostUnavailable ? `${t(`windowChat.notFound.${hostUnavailable}`)} ${t(`windowChat.hostUnavailableDescription.${hostUnavailable}`)}` : null,
+          onRetry: feed.retry,
+          older: feed.older,
+          agentLabel,
+          followFooter: [hasLiveStatus, pendingInteraction],
+          footer: (
+            <>
+              {liveStatus && lastEntryTimestamp && (
+                <LiveStatusRow
+                  status={liveStatus}
+                  lastTimestamp={lastEntryTimestamp}
+                  stop={<WindowStopButton windowId={windowId} paneId={paneId} />}
+                />
+              )}
+              {/* 端末の画面から読み取ったピッカーがあって、チャットから答えられる形なら回答カード（複数の質問・複数選択はまとめて答える）、答えられない形
+                  （プレビューつき・画面を読めないなど）は内容を出して端末へ誘導するカード、質問の内容も画面も無いときは
+                  理由つきのバナー。key に質問の鍵と画面の指紋を入れて、質問が差し替わったとき・端末の表示が変わったときは
+                  選択と送信後の表示を持ち越さずカードを作り直す（同じ質問・同じ表示の間は据え置き、内部の選択を保つ）。 */}
+              {cardQuestion !== null ? (
+                <InteractionAnswerCard
+                  key={`${cardQuestion.questionKey}:${cardQuestion.fingerprint ?? 'set'}`}
+                  questions={cardQuestion.questions}
+                  fingerprint={cardQuestion.fingerprint}
+                  submission={submission !== null && submission.questionKey === cardQuestion.questionKey ? submission : null}
+                  onSubmit={(choices) => submitAnswer({ questions: cardQuestion.questions, questionKey: cardQuestion.questionKey, toolUseId: cardQuestion.toolUseId, fingerprint: cardQuestion.fingerprint, choices, entryCount: entries.length })}
+                  onOpenTerminal={openTerminal}
+                />
+              ) : terminalQuestion !== null ? (
+                <PendingQuestionTerminalCard
+                  key={terminalQuestion.openedAt}
+                  questions={terminalCardQuestions(terminalQuestion)}
+                  reason={terminalQuestion.terminalOnlyReason}
+                  onOpenTerminal={openTerminal}
+                />
+              ) : pendingInteraction ? (
+                <InteractionPendingBanner onChangeViewMode={onChangeViewMode} issue={pendingContentIssue ?? undefined} />
+              ) : null}
+            </>
+          ),
+        }}
+        cover={cover}
+        composer={!loading && !notFound ? (
+          <PromptInputBar
+            windowId={windowId}
+            serverName={serverName}
+            paneId={paneId}
+            draftKey={`window-${windowId}`}
+            agentDetected={agentDetected}
+            slashCommandsVisibleInLog={slashCommandsVisibleInLog}
+            agentType={agentType}
+            contextHistory={contextHistory}
+            recordOffset={echoes.recordOffset}
+            onAccepted={echoes.onAccepted}
+            onSent={() => requestAnimationFrame(() => logRef.current?.scrollToBottom('smooth'))}
+            viewMode={viewMode}
+            onChangeViewMode={onChangeViewMode}
+          />
+        ) : undefined}
+      />
+    </MediaScopeContext>
   );
 }

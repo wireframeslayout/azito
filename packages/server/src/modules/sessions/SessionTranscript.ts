@@ -6,11 +6,13 @@ import { SessionError, type Session } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
 import { conversationKey } from './startMode';
+import type { AttachmentFolders } from './attachmentFolders';
 
 export interface SessionTranscriptDeps {
   sessions: Pick<SqliteSessionRepository, 'find' | 'conversations' | 'markSeen'>;
   turns: Pick<SqliteTurnRepository, 'isNoticeTurn'>;
   server(name: string): ServerConfig | null;
+  attachmentFolders: Pick<AttachmentFolders, 'ofSession'>;
   transcriptSourceProvider: TranscriptSourceProvider;
 }
 
@@ -19,6 +21,14 @@ export interface TranscriptRead {
   conversation?: string;
   offset?: number;
   before?: number;
+}
+
+/** The configuration folder of a conversation the row is in or was in before; undefined when it never had that ID. */
+export function configDirOfConversation(
+  sessions: Pick<SqliteSessionRepository, 'conversations'>, session: Session, id: string,
+): string | null | undefined {
+  if (id === session.harnessSessionId) return session.configDir;
+  return sessions.conversations(session.id).find((c) => c.harnessSessionId === id)?.configDir;
 }
 
 /**
@@ -32,7 +42,9 @@ export class SessionTranscript {
     const session = this.deps.sessions.find(sessionId);
     if (!session) throw new SessionError(404, 'session_not_found', 'No such conversation');
     const id = conversation ?? session.harnessSessionId;
-    const configDir = this.configDirOf(session, id);
+    const configDir = configDirOfConversation(this.deps.sessions, session, id);
+    if (configDir === undefined) throw new SessionError(404, 'conversation_not_found', 'This conversation never had that ID');
+    const folders = this.deps.attachmentFolders.ofSession(session.id);
     const server = this.deps.server(session.serverName);
     const source = server && this.deps.transcriptSourceProvider.forConversation(server, configDir);
     if (!source) throw new SessionError(501, 'unsupported_server', `The conversation files of ${session.serverName} cannot be read`);
@@ -42,7 +54,7 @@ export class SessionTranscript {
     const wasRead = () => this.deps.sessions.markSeen(session.id, { harnessSessionId: id, configDir });
 
     if (before !== undefined) {
-      const older = await source.readSessionBefore(id, before);
+      const older = await source.readSessionBefore(id, before, folders);
       if (older) {
         wasRead();
         return toReadBeforeResponse(withNotices(older, isNotice));
@@ -50,20 +62,13 @@ export class SessionTranscript {
       this.assertNeverWritten(session, id, configDir);
       return { entries: [], prevOffset: 0, hasOlder: false };
     }
-    const read = await source.readSession(id, offset);
+    const read = await source.readSession(id, offset, folders);
     if (read) {
       wasRead();
       return toReadResponse(withNotices(read, isNotice));
     }
     this.assertNeverWritten(session, id, configDir);
     return { entries: [], nextOffset: 0, truncated: false, startOffset: 0, hasOlder: false };
-  }
-
-  private configDirOf(session: Session, id: string): string | null {
-    if (id === session.harnessSessionId) return session.configDir;
-    const previous = this.deps.sessions.conversations(session.id).find((c) => c.harnessSessionId === id);
-    if (!previous) throw new SessionError(404, 'conversation_not_found', 'This conversation never had that ID');
-    return previous.configDir;
   }
 
   private assertNeverWritten(session: Session, id: string, configDir: string | null): void {

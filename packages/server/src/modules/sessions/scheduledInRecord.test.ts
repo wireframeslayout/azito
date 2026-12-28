@@ -44,11 +44,22 @@ describe('mayHaveSchedules', () => {
   it.each([
     ['there is no record', null, 0],
     ['the record is shorter than it was', said('a'), 10_000],
-    ['a line is longer than a read', `${said('x'.repeat(1000))}${said('b')}`, 0],
   ])('is true, and says why, when %s', async (_name, content, from) => {
     if (content !== null) fs.writeFileSync(file, content);
     await expect(has(from)).resolves.toBe(true);
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('finds a CronCreate behind a line that is longer than a read', async () => {
+    fs.writeFileSync(file, `${said('x'.repeat(1000))}${used('CronCreate')}`);
+    await expect(has(0)).resolves.toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('is true when a reader cannot get past a line', async () => {
+    const stuck = async (_id: string, offset?: number) => ({ entries: [], nextOffset: offset ?? 100, truncated: false, startOffset: 0, hasOlder: false });
+    await expect(mayHaveSchedules({ readSession: stuck }, ID, 0, warn)).resolves.toBe(true);
+    expect(warn).toHaveBeenCalledWith('the record cannot be read past byte 0');
   });
 
   it('is true when the record cannot be asked for', async () => {
