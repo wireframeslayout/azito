@@ -250,7 +250,7 @@ describe('MessageDispatcher', () => {
       await d.kick();
       expect(calls).toEqual([sent.id]);
       expect(repo.findById(sent.id)).toMatchObject({ state: 'pending', reason: 'working' });
-      vi.setSystemTime(21_000);
+      await vi.advanceTimersByTimeAsync(1_000);
       d.conversationChanged(b.id);
       d.conversationChanged(b.id);
       await vi.advanceTimersByTimeAsync(3_999);
@@ -259,6 +259,157 @@ describe('MessageDispatcher', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(calls).toEqual([sent.id, sent.id]);
       expect(repo.findById(sent.id)).toMatchObject({ state: 'notified' });
+      d.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('wakes a target whose wait is still running when a new kick arrives', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(20_000);
+      const a = makeSession();
+      const b = makeSession(2);
+      const calls: string[] = [];
+      const outcomes: CarryOutcome[] = [later('working'), delivered, delivered];
+      const d = new MessageDispatcher({
+        repo, conversations,
+        carrier: { carry: async (m) => { calls.push(m.id); return outcomes.shift() ?? delivered; } },
+        warn: (m) => warnings.push(m),
+        now: () => Date.now(),
+      });
+      const first = messages.send(a.id, { to: `W-${b.number}`, text: 'first' });
+      await d.kick();
+      expect(calls).toEqual([first.id]);
+      const second = messages.send(a.id, { to: `W-${b.number}`, text: 'second' });
+      await d.kick();
+      expect(calls).toEqual([first.id]);
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(calls).toEqual([first.id]);
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls).toEqual([first.id, first.id, second.id]);
+      expect(repo.findById(first.id)).toMatchObject({ state: 'notified' });
+      expect(repo.findById(second.id)).toMatchObject({ state: 'notified' });
+      d.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a wake when a change arrives while a run that ends later', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(20_000);
+      const a = makeSession();
+      const b = makeSession(2);
+      const calls: string[] = [];
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      let entered!: () => void;
+      const started = new Promise<void>((resolve) => { entered = resolve; });
+      const d = new MessageDispatcher({
+        repo, conversations,
+        carrier: {
+          carry: async (m) => {
+            calls.push(m.id);
+            if (calls.length === 1) {
+              entered();
+              await gate;
+              return later('working');
+            }
+            return delivered;
+          },
+        },
+        warn: (m) => warnings.push(m),
+        now: () => Date.now(),
+      });
+      const sent = messages.send(a.id, { to: `W-${b.number}`, text: 'working' });
+      const first = d.kick();
+      await started;
+      const second = d.kick();
+      release();
+      await Promise.all([first, second]);
+      expect(calls).toEqual([sent.id]);
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(calls).toEqual([sent.id]);
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls).toEqual([sent.id, sent.id]);
+      expect(repo.findById(sent.id)).toMatchObject({ state: 'notified' });
+      d.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('looks again when its wake timer fires before the clock reaches the wait', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(20_000);
+      let clock = 20_000;
+      const a = makeSession();
+      const b = makeSession(2);
+      const calls: string[] = [];
+      const outcomes: CarryOutcome[] = [later('working'), delivered];
+      const d = new MessageDispatcher({
+        repo, conversations,
+        carrier: { carry: async (m) => { calls.push(m.id); return outcomes.shift() ?? delivered; } },
+        warn: (m) => warnings.push(m),
+        now: () => clock,
+      });
+      const sent = messages.send(a.id, { to: `W-${b.number}`, text: 'working' });
+      await d.kick();
+      expect(calls).toEqual([sent.id]);
+      clock = 24_999;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(calls).toEqual([sent.id]);
+      clock = 25_000;
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls).toEqual([sent.id, sent.id]);
+      expect(repo.findById(sent.id)).toMatchObject({ state: 'notified' });
+      d.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reads pending messages when a run starts, keeping one written after the first kick', async () => {
+    const a = makeSession();
+    const b = makeSession(2);
+    const calls: string[] = [];
+    const d = dispatcher({ carry: async (m) => { calls.push(m.id); return delivered; } });
+    const first = messages.send(a.id, { to: `W-${b.number}`, text: 'first' });
+    const firstKick = d.kick();
+    const second = messages.send(a.id, { to: `W-${b.number}`, text: 'second' });
+    const secondKick = d.kick();
+    await Promise.all([firstKick, secondKick]);
+    expect(calls).toEqual([first.id, second.id]);
+    expect(repo.findById(first.id)).toMatchObject({ state: 'notified' });
+    expect(repo.findById(second.id)).toMatchObject({ state: 'notified' });
+  });
+
+  it('does not keep waking every five seconds for a terminal window target', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(20_000);
+      const a = makeSession();
+      const b = makeSession(2);
+      const calls: string[] = [];
+      const d = new MessageDispatcher({
+        repo, conversations,
+        carrier: { carry: async (m) => { calls.push(m.id); return later('terminal_not_supported'); } },
+        warn: (m) => warnings.push(m),
+        now: () => Date.now(),
+      });
+      const sent = messages.send(a.id, { to: `W-${b.number}`, text: 'for a window' });
+      await d.kick();
+      expect(calls).toEqual([sent.id]);
+      expect(repo.findById(sent.id)).toMatchObject({ state: 'pending', reason: 'terminal_not_supported' });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(calls).toEqual([sent.id]);
       d.stop();
     } finally {
       vi.useRealTimers();
@@ -346,6 +497,12 @@ describe('ChatNoticeCarrier', () => {
     expect(await started.carrier.carry(message())).toEqual(delivered);
     const failedTurn = harness(targets, enabled, async () => ({ turn: { state: 'failed', reason: 'start_failed' } }), () => 'sent');
     expect(await failedTurn.carrier.carry(message())).toEqual(failed('start_failed'));
+    const unknown = harness(targets, enabled, async () => ({ turn: { state: 'broken', reason: 'delivery_unknown: claude cannot start', startedAt: null } }), () => 'received');
+    expect(await unknown.carrier.carry(message())).toEqual(failed('delivery_unknown: claude cannot start'));
+    const neverStarted = harness(targets, enabled, async () => ({ turn: { state: 'broken', reason: 'claude_exited: not logged in', startedAt: null } }), () => 'received');
+    expect(await neverStarted.carrier.carry(message())).toEqual(failed('claude_exited: not logged in'));
+    const ended = harness(targets, enabled, async () => ({ turn: { state: 'broken', reason: 'claude_exited: crashed', startedAt: '2026-01-01 00:00:01' } }), () => 'received');
+    expect(await ended.carrier.carry(message())).toEqual(delivered);
   });
 
   it('answers terminal targets later; missing, archived or switched-off conversations failed', async () => {
@@ -528,7 +685,7 @@ describe('delivery through sessions (hub restarts)', () => {
     const turnOf = () => hub!.sessions.service.detail(b).turns.find((t) => t.commandId === noticeId);
     await until(() => {
       const turn = turnOf();
-      return turn?.state === 'failed' || (turn?.state === 'broken' && (turn.reason ?? '').startsWith('delivery_unknown'));
+      return turn !== undefined && turn.state !== 'accepted' && turn.state !== 'running';
     }, 'the notice turn to end in failure');
     const turn = turnOf();
     expect(['failed', 'broken']).toContain(turn!.state);
@@ -538,6 +695,40 @@ describe('delivery through sessions (hub restarts)', () => {
     expect(repo.findById(id)).toMatchObject({ state: 'failed', reason: expect.stringMatching(/Claude Code|claude|start/i) });
     expect(repo.findById(id)!.reason).toBe(turn!.reason);
     expect(deliveries(fixture, noticeId)).toBe(0);
+  });
+
+  it('keeps the notice pending when kicked before recovery, then fails it after recovery and a kick', async () => {
+    hub = await start();
+    const a = await newConversation(hub.sessions, fixture);
+    const b = await newConversation(hub.sessions, fixture);
+    const aNumber = numberOf(hub.db, a);
+    const bNumber = numberOf(hub.db, b);
+    hub.db.prepare('UPDATE sessions SET messaging_enabled = 1 WHERE id IN (?, ?)').run(a, b);
+    const id = randomUUID();
+    const noticeId = randomUUID();
+    await recordNoticeInDyingHub(hub, { id, noticeId, fromNumber: aNumber, toNumber: bNumber, body: 'not handed over' }, b, 'afterRecord');
+    hub = null;
+    fs.writeFileSync(fixture.fakeClaude, "process.stderr.write('claude cannot start here\\n');\nprocess.exit(1);\n");
+    hub = await startHarness(fixture, { recover: false });
+    const repo = new SqliteMessageRepository(hub.db);
+    const conversations = new Conversations(hub.db);
+    let clock = 1_000_000;
+    const carrier = new ChatNoticeCarrier({ conversations, sessions: () => hub!.sessions.service, warn: () => {} });
+    const d = new MessageDispatcher({ repo, conversations, carrier, warn: () => {}, now: () => clock });
+    await d.kick();
+    expect(repo.findById(id)).toMatchObject({ state: 'pending' });
+    await hub.sessions.recover();
+    const turnOf = () => hub!.sessions.service.detail(b).turns.find((t) => t.commandId === noticeId);
+    await until(() => {
+      const turn = turnOf();
+      return turn !== undefined && turn.state !== 'accepted' && turn.state !== 'running';
+    }, 'the notice turn to end in failure');
+    clock += 6_000;
+    await d.kick();
+    const turn = turnOf()!;
+    expect(repo.findById(id)).toMatchObject({ state: 'failed', reason: turn.reason });
+    expect(deliveries(fixture, noticeId)).toBe(0);
+    d.stop();
   });
 
   it('delivers the notice once and marks it notified when the hub stopped before claude got it and its start succeeds on restart', async () => {

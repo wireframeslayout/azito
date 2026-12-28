@@ -126,7 +126,7 @@ Who sends and who reads is fixed by the conversation of the key (`access.session
 - The `id` of a send or reply is idempotent: the same `id` with the same content returns the existing `{ id, state }`; different content gets 409 `id_reused`
 - Arguments with the wrong shape (`to` not `W-n`, a body outside 1 to 64,000 characters, an `id` that is not a UUID) are `invalid_input`
 - A missing or archived receiver is `conversation_not_found`; either side having messaging off is 409 `messaging_off`; reusing an `id` with different content is 409 `id_reused`. Only the receiving conversation can read a message; anyone else gets `message_not_found`
-- `message_read` moves a message to `read` the first time it is read, whether it is `pending` or `notified`
+- `message_read` moves a message to `read` the first time it is read, whether it is `pending`, `notified` or `failed`
 
 ### Delivery
 

@@ -40,8 +40,8 @@ interface TargetRun {
 /**
  * Delivers pending messages as notices to their conversations. Each target has its own run and its own "again": a slow
  * or stuck conversation does not hold the others, while one conversation's messages stay in order. A target that
- * answered `later` is left alone until the retry time, and a change arriving during that wait wakes it once when the
- * wait is over, so a refused send's own bookkeeping cannot make the dispatcher spin.
+ * answered `later` keeps a wake for its retry time, except for a permanent refusal (`terminal_not_supported`) which is
+ * not retried by a timer. While pending messages remain for a target it is either running or has a wake scheduled.
  */
 export class MessageDispatcher {
   private readonly targets = new Map<number, TargetRun>();
@@ -60,8 +60,8 @@ export class MessageDispatcher {
     if (this.stopped) return;
     const target = this.deps.conversations.resolveSession(sessionId);
     if (!target || !this.deps.repo.hasPendingFor(target.number)) return;
-    const at = this.retryAfter.get(target.number) ?? 0;
-    if (at > this.now()) {
+    const at = this.retryAfter.get(target.number);
+    if (at !== undefined && at > this.now()) {
       this.scheduleWake(target.number, at);
       return;
     }
@@ -70,43 +70,33 @@ export class MessageDispatcher {
 
   kick(): Promise<void> {
     if (this.stopped) return Promise.resolve();
-    let byTarget: Map<number, ConversationMessage[]>;
+    let pending: ConversationMessage[];
     let now: number;
     try {
       if (this.deps.isBlocked?.()) return Promise.resolve();
       now = this.now();
       for (const [number, at] of this.retryAfter) if (at <= now) this.retryAfter.delete(number);
-      byTarget = new Map<number, ConversationMessage[]>();
-      for (const message of this.deps.repo.pending()) {
-        const list = byTarget.get(message.toNumber);
-        if (list) list.push(message);
-        else byTarget.set(message.toNumber, [message]);
-      }
+      pending = this.deps.repo.pending();
     } catch (err) {
       this.warnDispatchError(err);
       return Promise.resolve();
     }
+    const numbers = new Set<number>();
+    for (const message of pending) numbers.add(message.toNumber);
     const runs: Promise<void>[] = [];
-    for (const [number, messages] of byTarget) {
-      if ((this.retryAfter.get(number) ?? 0) > now) continue;
-      this.clearWake(number);
+    for (const number of numbers) {
       const current = this.targets.get(number);
       if (current) {
         current.again = true;
         runs.push(current.run);
         continue;
       }
-      // `targets` is set before `run` starts on a microtask, so a change reported from inside a carrier joins this
-      // target's run instead of starting another one.
-      const state: TargetRun = { again: false, run: Promise.resolve() };
-      state.run = Promise.resolve()
-        .then(() => this.drainTarget(number, messages, state))
-        .catch((err: unknown) => { this.warnDispatchError(err); })
-        .finally(() => {
-          if (this.targets.get(number) === state) this.targets.delete(number);
-        });
-      this.targets.set(number, state);
-      runs.push(state.run);
+      const at = this.retryAfter.get(number);
+      if (at !== undefined && at > now) {
+        this.scheduleWake(number, at);
+        continue;
+      }
+      this.startTarget(number, runs);
     }
     return runs.length === 0 ? Promise.resolve() : Promise.all(runs).then(() => undefined);
   }
@@ -131,11 +121,45 @@ export class MessageDispatcher {
     return (this.deps.now ?? Date.now)();
   }
 
+  private startTarget(number: number, runs: Promise<void>[]): void {
+    this.clearWake(number);
+    const state: TargetRun = { again: false, run: Promise.resolve() };
+    state.run = Promise.resolve().then(async () => {
+      try {
+        for (;;) {
+          await this.drainTarget(number, state);
+          if (this.stopped || !state.again) break;
+          // A `later` wait is kept: its wake timer looks again when the wait is over.
+          if (this.retryAfter.has(number)) break;
+        }
+      } catch (err) {
+        this.warnDispatchError(err);
+        if (!this.stopped) this.retryAfter.set(number, this.now() + this.retryMs);
+      } finally {
+        if (this.targets.get(number) === state) this.targets.delete(number);
+        if (!this.stopped) {
+          const at = this.retryAfter.get(number);
+          if (at !== undefined) this.scheduleWake(number, at);
+          else if (state.again) void this.kick();
+        }
+      }
+    });
+    this.targets.set(number, state);
+    runs.push(state.run);
+  }
+
   private scheduleWake(number: number, at: number): void {
     if (this.stopped || this.wakeTimers.has(number)) return;
-    const timer = setTimeout(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    timer = setTimeout(() => {
+      if (this.wakeTimers.get(number) !== timer) return;
       this.wakeTimers.delete(number);
       if (this.stopped) return;
+      // A timer may fire just before the clock reaches `at`: look again rather than drop the wake.
+      if (this.now() < at) {
+        this.scheduleWake(number, at);
+        return;
+      }
       void this.kick();
     }, Math.max(0, at - this.now()));
     timer.unref?.();
@@ -149,10 +173,12 @@ export class MessageDispatcher {
     this.wakeTimers.delete(number);
   }
 
-  private async drainTarget(number: number, initial: ConversationMessage[], state: TargetRun): Promise<void> {
-    let messages = initial;
+  private async drainTarget(number: number, state: TargetRun): Promise<void> {
     for (;;) {
       state.again = false;
+      // Read what is pending when the run starts: a message written after `kick` but before this microtask runs must
+      // be part of the same pass, in order with the rest.
+      const messages = this.deps.repo.pending().filter((message) => message.toNumber === number);
       for (const message of messages) {
         if (this.stopped) return;
         // It may have been read (or otherwise settled) since the ledger was looked at.
@@ -167,11 +193,11 @@ export class MessageDispatcher {
           continue;
         }
         this.deps.repo.setReason(message.id, outcome.reason);
-        this.retryAfter.set(number, this.now() + this.retryMs);
+        if (outcome.reason === 'terminal_not_supported') this.retryAfter.delete(number);
+        else this.retryAfter.set(number, this.now() + this.retryMs);
         return;
       }
       if (this.stopped || !state.again) return;
-      messages = this.deps.repo.pending().filter((message) => message.toNumber === number);
     }
   }
 

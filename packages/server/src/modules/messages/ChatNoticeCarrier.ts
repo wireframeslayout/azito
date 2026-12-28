@@ -28,10 +28,13 @@ export class ChatNoticeCarrier implements NoticeCarrier {
       const result = await this.deps.sessions().send(target.id, { id: message.noticeId, text, kind: 'notice' });
       const turn = this.deps.sessions().turnOfCommand(message.noticeId) ?? result.turn;
       if (turn.state === 'failed') return { outcome: 'failed', reason: turn.reason ?? 'failed' };
-      // A delivery whose outcome is unknown is a broken turn, not one claude was seen to take: the command may be
-      // marked received from its receipt alone.
-      if (turn.state === 'broken' && (turn.reason ?? '').startsWith('delivery_unknown')) {
-        return { outcome: 'failed', reason: turn.reason ?? 'delivery_unknown' };
+      // A broken turn whose outcome is unknown, or one that never started, is not one claude was seen to take.
+      if (turn.state === 'broken') {
+        if ((turn.reason ?? '').startsWith('delivery_unknown')) {
+          return { outcome: 'failed', reason: turn.reason ?? 'delivery_unknown' };
+        }
+        if (turn.startedAt === null) return { outcome: 'failed', reason: turn.reason ?? 'broken' };
+        return { outcome: 'delivered' };
       }
       // The turn alone does not tell a message queued behind a turn from one claude has: the command does.
       const commandState = this.deps.sessions().commandState(message.noticeId);

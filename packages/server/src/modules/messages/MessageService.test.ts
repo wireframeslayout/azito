@@ -182,12 +182,13 @@ describe('read and reply', () => {
     const c = makeSession(1, 'Gamma');
     enable(a.id, b.id, c.id);
     const sent = service.send(a.id, { to: `W-${b.number}`, text: 'the body' });
+    repo.setReason(sent.id, 'not_delivered_yet');
     const pending = service.read(b.id, sent.id);
     expect(pending).toMatchObject({
       id: sent.id, from: { number: `W-${a.number}`, name: 'Alpha' }, replyTo: null, notice: MESSAGE_NOTICE_TEXT, text: 'the body',
     });
     expect(pending.notice).toContain('not from your user');
-    expect(repo.findById(sent.id)).toMatchObject({ state: 'read', readAt: expect.any(String) });
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'read', reason: null, readAt: expect.any(String) });
     expect(errorOf(() => service.read(c.id, sent.id))).toMatchObject({ status: 404, code: 'message_not_found' });
     expect(errorOf(() => service.read(a.id, sent.id))).toMatchObject({ status: 404, code: 'message_not_found' });
     repo.markNotified(sent.id);
@@ -196,6 +197,17 @@ describe('read and reply', () => {
     service.read(b.id, sent.id);
     expect(repo.findById(sent.id)).toMatchObject({ state: 'read', readAt: expect.any(String) });
     expect(repo.pending()).toEqual([]);
+  });
+
+  it('reads a failed message as read and clears its reason', () => {
+    const a = makeSession(1, 'Alpha');
+    const b = makeSession(2, 'Beta');
+    enable(a.id, b.id);
+    const sent = service.send(a.id, { to: `W-${b.number}`, text: 'late' });
+    repo.markFailed(sent.id, 'delivery_unknown: claude exited');
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'failed', reason: 'delivery_unknown: claude exited' });
+    expect(service.read(b.id, sent.id).text).toBe('late');
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'read', reason: null, readAt: expect.any(String) });
   });
 
   it('replies to the sender in the same exchange, and snapshots a name that is missing as its number', () => {

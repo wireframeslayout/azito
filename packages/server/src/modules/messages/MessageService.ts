@@ -92,7 +92,7 @@ export class MessageService {
     if (!row || row.toNumber !== reader.number) {
       throw new MessageError(404, 'message_not_found', 'No such message for this conversation');
     }
-    if (row.state === 'pending' || row.state === 'notified') {
+    if (row.state === 'pending' || row.state === 'notified' || row.state === 'failed') {
       this.deps.repo.markRead(row.id);
       row = this.deps.repo.findById(row.id)!;
     }

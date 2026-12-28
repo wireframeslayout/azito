@@ -65,7 +65,7 @@ export class SqliteMessageRepository {
   }
 
   markRead(id: string): void {
-    this.db.prepare("UPDATE conversation_messages SET state = 'read', read_at = datetime('now') WHERE id = ? AND state IN ('pending', 'notified')").run(id);
+    this.db.prepare("UPDATE conversation_messages SET state = 'read', reason = NULL, read_at = datetime('now') WHERE id = ? AND state IN ('pending', 'notified', 'failed')").run(id);
   }
 
   /** The latest messages sent to or by a number, newest first. */

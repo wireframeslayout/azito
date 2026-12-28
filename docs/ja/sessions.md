@@ -126,7 +126,7 @@
 - 送る・返すの `id` は冪等。同じ `id`・同じ内容なら既存の `{ id, state }` を返し、別の内容なら 409 `id_reused`
 - 引数の形が違えば（`to` が `W-n` でない、本文が 1〜64,000 文字の外、`id` が UUID でないなど）`invalid_input`
 - 相手がアーカイブ済み・無いときは `conversation_not_found`、どちらかの会話が無効なら 409 `messaging_off`、別の内容に同じ `id` を使えば 409 `id_reused`。届いた連絡を読めるのは受け取った会話だけで、ほかは `message_not_found`
-- `message_read` は、読み手が連絡を初めて読んだときに `pending` でも `notified` でも `read` にする
+- `message_read` は、読み手が連絡を初めて読んだときに `pending`・`notified`・`failed` のいずれでも `read` にする
 
 ### 配達
 
