@@ -122,6 +122,8 @@ The runner copies what `claude` has scheduled (`CronCreate`, `ScheduleWakeup`) f
 - The first start after the turn of ownership changed (to the CLI and back) takes a list that was not empty as unknown. Its entries are still shown, but until a `CronList` only the 24 hours of an unknown list keep the runner for them.
 - A fork's first start looks for the source conversation's `schedules.json` among the other conversations of the machine (the real `claude` copies the source's jobs under the same IDs). With schedules in it, the fork starts unknown and gets a `schedules_copied` notice. When the source's list is unknown, cannot be read or is not found (archived or cleared since, say), it starts unknown without the notice. Only a source known to have none makes it start with none.
 - A `schedules.json` that cannot be written does not stop the conversation: it is tried again, noted once as `schedules_unsaved`, and the old file is removed.
+- Archiving and **Open in CLI** are refused with `schedules_active` while something is scheduled (or it is not known), and pass with `endSchedules: true`. The refusal for background work (`background_running`) comes first.
+- Handing over to the CLI, the hub notes where the conversation's record ends (`sessions.cli_record_offset`). Taking it back, `sessions.schedules_unknown` is set when there is a `CronCreate` after that point (in the whole record, when it is another conversation now) or the record cannot be read (`scheduledInRecord.ts`). The next runner is told, and starts its list as unknown.
 - From 10 minutes without a hub, questions and permission requests of a scheduled turn are refused, and the next hub puts a `request_refused` notice on the latest turn.
 
 ## Delivery

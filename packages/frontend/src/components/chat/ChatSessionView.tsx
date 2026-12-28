@@ -22,6 +22,7 @@ import ForkDialog from './ForkDialog';
 import HandoffRefusal from './HandoffRefusal';
 import SessionActivity from './SessionActivity';
 import SessionHeader from './SessionHeader';
+import SessionSchedules from './SessionSchedules';
 import SessionSettingsDialog from './SessionSettingsDialog';
 import SessionStatusLine from './SessionStatusLine';
 import { sessionErrorText } from './sessionErrors';
@@ -34,6 +35,8 @@ import { useSessionControls } from './useSessionControls';
 import { useSessionDetail } from './useSessions';
 import { useSessionStream } from './useSessionStream';
 import { useSessionTranscript } from './useSessionTranscript';
+import { useStopSchedules } from './useStopSchedules';
+import { scheduleWarning } from './scheduleWarning';
 import { usePendingMessages } from './usePendingMessages';
 import { watchChat } from '../../lib/watchedChats';
 import { waitingTurns, withoutWaiting } from './waitingTurns';
@@ -146,12 +149,15 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
   // Worded here; any other refusal is shown in the hub's own sentence.
   const failureText = failure !== null && WORDED_FAILURES.has(failure) ? t(`transcriptFailure.${failure}`, { server: session.serverName }) : null;
   const missing = failure === 'conversation_missing';
-  const activity = earlier === null
-    ? <SessionActivity detail={detail} entries={feed.entries} pending={pending} stream={stream} controls={controls} onSettled={refresh} capabilities={capabilities} />
-    : undefined;
 
   const archive = async () => {
-    if (await confirm({ title: t('archive'), message: t('archiveMessage'), confirmLabel: t('archive') })) await controls.archive();
+    const scheduled = session.schedules.length > 0 || session.schedulesUnknown;
+    const names = session.schedules.map((schedule) => schedule.description || schedule.id);
+    const ask = (message: string) => confirm({ title: t('archive'), message, confirmLabel: t('archive') });
+    const message = scheduled ? `${t('archiveMessage')}\n\n${scheduleWarning(t, 'archive', names)}` : t('archiveMessage');
+    if (!await ask(message)) return;
+    // The hub refuses when something was scheduled since the screen was drawn.
+    await controls.archive(scheduled, (now) => ask(scheduleWarning(t, 'archive', now)));
   };
 
   const readOnlyReason = session.archivedAt ? t('readOnly.archived')
@@ -160,6 +166,15 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
         : session.problem ? t(`problem.${session.problem}`)
           : session.activity === 'needs_resolution' ? t('readOnly.needsResolution')
             : session.activity === 'unreachable' ? t('readOnly.unreachable') : undefined;
+  const stopSchedules = useStopSchedules(detail, pending, Boolean(readOnlyReason), composer.send);
+  const activity = earlier === null
+    ? (
+      <SessionActivity
+        detail={detail} entries={feed.entries} pending={pending} stream={stream} controls={controls} onSettled={refresh}
+        capabilities={capabilities} stopSchedules={stopSchedules}
+      />
+    )
+    : undefined;
 
   // Made anew when `/clear` gives the conversation another one: the path is the same, what is read is not.
   const sourceFor = useCallback((agentId: string): TranscriptSource => ({
@@ -205,6 +220,7 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
         notice={(
           <>
             <HandoffRefusal handoff={handoff} />
+            {!inCli && !session.archivedAt && <SessionSchedules session={session} stop={stopSchedules} />}
             {/* What is on screen stays; only what follows it cannot be read. */}
             {failureText && !feed.loading && !feed.error && !feed.notFound && (
               <div className="chat-refusal"><Notice tone="warning">{failureText}</Notice></div>

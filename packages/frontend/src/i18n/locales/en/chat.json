@@ -84,6 +84,22 @@
     "stop": "Stop",
     "stopLabel": "Stop {{name}}"
   },
+  "schedules": {
+    "title": "Scheduled",
+    "badge": "Scheduled",
+    "stopAll": "Stop all",
+    "asked": "Asked to cancel",
+    "next": "Next {{time}}",
+    "once": "Once",
+    "unknown": "The state of scheduled tasks cannot be checked",
+    "stopTitle": "Stop everything scheduled?",
+    "stopConfirm": "A message asking to cancel what is scheduled is sent to this chat.",
+    "stopMessage": "Cancel everything scheduled in this chat (check with CronList and delete with CronDelete, and stop any ScheduleWakeup as well).",
+    "archiveWarning": "Once archived, what is scheduled in this chat no longer runs.",
+    "archiveUnknown": "It cannot be checked whether anything is still scheduled. Once archived, whatever is left no longer runs.",
+    "cliWarning": "What is scheduled runs on the CLI side. Only a wakeup (ScheduleWakeup) is not carried over.",
+    "cliUnknown": "It cannot be checked whether anything is still scheduled. Whatever is left runs on the CLI side; only a wakeup (ScheduleWakeup) is not carried over."
+  },
   "broken": {
     "title": "The previous message was cut off.",
     "continue": "Continue",

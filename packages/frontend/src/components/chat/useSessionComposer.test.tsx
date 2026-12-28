@@ -272,3 +272,11 @@ describe('a resend that is refused because a named conversation is gone', () => 
     expect(view.result.current.refusal).toBe('errors.reference_not_found');
   });
 });
+
+it('puts a message sent from outside the input back into it, with the reason, when it is refused', async () => {
+  next = 'refused';
+  const view = open();
+  await act(async () => { await view.result.current.send('cancel everything'); });
+  expect(localStorage.getItem(DRAFT)).toBe('cancel everything');
+  expect(view.result.current.refusal).not.toBeNull();
+});

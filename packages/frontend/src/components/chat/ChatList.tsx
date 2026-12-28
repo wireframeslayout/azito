@@ -53,8 +53,9 @@ export default function ChatList({ projectId, onOpen }: ChatListProps) {
         </span>
       )}
       style={under ? { paddingLeft: 'var(--space-5)' } : undefined}
-      chips={mark === 'idle' && session.owner !== 'cli' ? undefined : (
+      chips={mark === 'idle' && session.owner !== 'cli' && session.schedules.length === 0 ? undefined : (
         <>
+          {session.schedules.length > 0 && <Badge>{t('schedules.badge')}</Badge>}
           {session.owner === 'cli' && <Badge tone="accent">{t('cli.inUse')}</Badge>}
           {mark !== 'idle' && <Badge tone={MARK_TONES[mark]}>{t(`activity.${mark}`)}</Badge>}
         </>
