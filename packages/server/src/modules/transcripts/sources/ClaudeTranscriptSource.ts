@@ -75,6 +75,8 @@ function isSubagentHandBack(content: string): boolean {
 
 const COMMAND_NAME_PATTERN =
   /^<command-name>([^<]*)<\/command-name>\s*<command-message>[^<]*<\/command-message>\s*<command-args>([^<]*)<\/command-args>\s*$/;
+/** The arguments of a command record, however they read. */
+const COMMAND_ARGS_PATTERN = /<command-args>([\s\S]*)<\/command-args>(\s*)$/;
 const LOCAL_COMMAND_STDOUT_PATTERN = /^<local-command-stdout>([\s\S]*)<\/local-command-stdout>\s*$/;
 const LOCAL_COMMAND_STDERR_PATTERN = /^<local-command-stderr>([\s\S]*)<\/local-command-stderr>\s*$/;
 /** SGR エスケープ（例: `\x1b[1m...\x1b[22m`）を除去する。local-command-stdout/stderr の装飾用。 */
@@ -773,7 +775,9 @@ function tryHandleLocalCommandRecord(
     return { handled: true, entry: null, nextPending: null };
   }
 
-  const nameMatch = COMMAND_NAME_PATTERN.exec(content);
+  // The block of references is part of what was typed after the command, and its `<` would keep the record from matching.
+  const nameMatch = COMMAND_NAME_PATTERN.exec(content.replace(COMMAND_ARGS_PATTERN,
+    (_, args: string, tail: string) => `<command-args>${stripReferenceBlock(args)}</command-args>${tail}`));
   if (nameMatch) {
     const entry: TranscriptEntry = {
       uuid: record.uuid,

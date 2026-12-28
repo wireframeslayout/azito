@@ -1590,4 +1590,14 @@ describe('ClaudeTranscriptSource and the references of a message', () => {
     expect((await source.listSessions())[0]!.preview).toBe('tell @W-7');
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  it('keeps a command with references a command row, without the block', async () => {
+    const dir = tmpDir();
+    const sessionId = '22222222-2222-4222-8222-222222222222';
+    const args = appendReferenceBlock('@W-7', [{ number: 'W-7', kind: 'chat', name: 'x', project: 'p', server: 'local', state: 'idle' }]);
+    writeSession(dir, 'p', sessionId, [record('u1', `<command-name>/review</command-name>\n<command-message>review</command-message>\n<command-args>${args}</command-args>`)]);
+    const read = await new ClaudeTranscriptSource(dir).readSession(sessionId);
+    expect(read!.entries).toEqual([expect.objectContaining({ type: 'command', commandName: '/review @W-7', blocks: [] })]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
 });
