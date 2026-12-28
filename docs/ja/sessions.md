@@ -123,7 +123,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 - フォークの最初の起動は、同じマシンのほかの会話の `schedules.json` から元の会話のものを探す（本物の `claude` は元の予約を同じ ID で写す）。予約があれば「分からない」で始めて `schedules_copied` の印を付ける。元の一覧が「分からない」・読めない・見つからない（そのあとアーカイブや `/clear` をした、など）ときは、印を付けずに「分からない」で始める。予約が無いと分かっているときだけ、無しで始める
 - `schedules.json` を書けないときは、会話を止めずに書き直し続け、`schedules_unsaved` の印を 1 回付ける（古いファイルは消す）
 - アーカイブと「CLI で開く」は、予約（分からないを含む）があると `schedules_active` で断り、`endSchedules: true` で通す。裏の作業の断り（`background_running`）が先
-- CLI に渡すとき、ハブは会話の記録の終端（`sessions.cli_record_offset`）を控える。チャットに戻すとき、そこより後（別の会話に替わったときは全体）に `CronCreate` があるか、記録を読めなければ、`sessions.schedules_unknown` を立てる（`scheduledInRecord.ts`）。次に起動するランナーに渡し、ランナーは一覧を「分からない」で始める
+- CLI に渡すとき、ハブは会話の記録の終端（`sessions.cli_record_offset`）を控える。チャットに戻すとき、そこより後（別の会話に替わったときは全体）に `CronCreate` があるか、記録を読めなければ、`sessions.schedules_unknown` を立てる（`scheduledInRecord.ts`）。次に起動するランナーに渡し、ランナーは一覧を「分からない」で始める。予約があるまま CLI に渡したときも、同じ印を立てる（戻してから次の起動までの間も「分からない」を出す）。窓を開き直せずにチャットへ戻るときも、記録を調べる
 - ハブが切れて 10 分後からは、予約で始まった回の質問と許可の求めを断り、次につながったときに `request_refused` の印を付ける
 
 ## 送達

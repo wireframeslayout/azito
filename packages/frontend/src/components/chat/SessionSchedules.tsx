@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { formatEntryTimestamp } from '../transcript/transcriptFormat';
 import { Button, VisibleText } from '../ui';
+import { scheduleName } from './scheduleWarning';
 import type { ChatSession } from './sessionTypes';
 import type { StopSchedules } from './useStopSchedules';
 
@@ -31,7 +32,7 @@ export default function SessionSchedules({ session, stop }: { session: ChatSessi
         <ul tabIndex={0} aria-label={t('schedules.title')}>
           {schedules.map((schedule) => (
             <li key={schedule.id}>
-              <span><VisibleText text={schedule.description || schedule.id} /></span>
+              <span><VisibleText text={scheduleName(schedule)} /></span>
               <span className="chat-hint">{when(schedule)}</span>
             </li>
           ))}

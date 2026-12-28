@@ -885,6 +885,22 @@ describe('the schedules of a conversation that goes to the CLI', () => {
     expect(view().owner).toBe('chat');
     await handoff().toTerminal(session, true);
     expect(view().owner).toBe('cli');
+    // Before any message: the list is not gone just because no runner is there.
+    await until(() => terminal.live().length === 1, 'the CLI to be running');
+    await toChat(true, 'chat');
+    expect(view()).toMatchObject({ owner: 'chat', schedulesUnknown: true });
+  });
+
+  it('are looked for in the record when the window cannot be made a second time', async () => {
+    await run('one');
+    await openCli();
+    scheduledInRecord();
+    for (const pid of terminal.live()) process.kill(pid, 'SIGKILL');
+    await until(() => terminal.live().length === 0, 'the CLI to end');
+    terminal.hidden = true;
+    terminal.failTyping = true;
+    await expect(handoff().toTerminal(session, false)).rejects.toMatchObject({ code: 'terminal_failed' });
+    expect(view().schedulesUnknown).toBe(true);
   });
 
   it('are not known after a CronCreate in the CLI, until the agent lists what it has', async () => {
