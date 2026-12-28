@@ -15,7 +15,8 @@ import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiMod
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
 import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
 import { chatNoticeOutcome } from '../modules/messages/chatNoticeOutcome';
-import { ClaudeTerminalCarrier } from '../modules/messages/ClaudeTerminalCarrier';
+import { ClaudeSocketWaker } from '../modules/messages/ClaudeSocketWaker';
+import { TerminalCarrier } from '../modules/messages/TerminalCarrier';
 import { Conversations } from '../modules/messages/Conversations';
 import { MessageDispatcher } from '../modules/messages/MessageDispatcher';
 import { NoticeRouter } from '../modules/messages/NoticeRouter';
@@ -1113,12 +1114,16 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
         sessions: () => sessions.service,
         warn: (message) => console.warn(message),
       }),
-      terminal: new ClaudeTerminalCarrier({
+      terminal: new TerminalCarrier({
         conversations: messageConversations,
-        homeDir: hostEnv.homeDir,
-        envConfigDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
-        platform: hostEnv.platform,
-        uid: typeof process.getuid === 'function' ? process.getuid() : null,
+        wakers: {
+          claude_socket: new ClaudeSocketWaker({
+            homeDir: hostEnv.homeDir,
+            envConfigDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
+            platform: hostEnv.platform,
+            uid: typeof process.getuid === 'function' ? process.getuid() : null,
+          }),
+        },
         chatOutcome: (noticeId) => {
           const turn = sessions.service.turnOfCommand(noticeId);
           return turn === null ? null : chatNoticeOutcome(turn, sessions.service.commandState(noticeId));

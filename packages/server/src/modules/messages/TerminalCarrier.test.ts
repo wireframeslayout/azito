@@ -8,7 +8,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
 import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
 import { noticeText, terminalNoticeLine, terminalNoticeText, type ConversationMessage } from './ConversationMessage';
-import { ClaudeTerminalCarrier } from './ClaudeTerminalCarrier';
+import { ClaudeSocketWaker, type ClaudeSocketWakerDeps } from './ClaudeSocketWaker';
+import { TerminalCarrier, type TerminalWaker } from './TerminalCarrier';
+import type { CarryOutcome } from './MessageDispatcher';
 import { Conversations } from './Conversations';
 
 let db: SqliteDatabase;
@@ -88,18 +90,32 @@ function waitFor(check: () => boolean, ms = 1000): Promise<void> {
   });
 }
 
-function carrier(options: Partial<ConstructorParameters<typeof ClaudeTerminalCarrier>[0]> = {}): ClaudeTerminalCarrier {
-  return new ClaudeTerminalCarrier({
-    conversations: new Conversations(db, 'linux'),
-    homeDir: temp,
-    envConfigDir: null,
-    platform: 'linux',
-    uid: process.getuid?.() ?? null,
+type CarrierOptions = Partial<ClaudeSocketWakerDeps> & {
+  conversations?: Conversations;
+  chatOutcome?: (noticeId: string) => CarryOutcome | null;
+  readCommand?: (messageId: string) => string | null;
+};
+
+function carrier(options: CarrierOptions = {}): TerminalCarrier {
+  const { conversations, chatOutcome, readCommand, ...wakerOptions } = options;
+  const codexQueue: TerminalWaker = { wake: async () => ({ outcome: 'later', reason: 'terminal_not_supported' }) };
+  return new TerminalCarrier({
+    conversations: conversations ?? new Conversations(db, 'linux'),
+    wakers: {
+      claude_socket: new ClaudeSocketWaker({
+        homeDir: temp,
+        envConfigDir: null,
+        platform: 'linux',
+        uid: process.getuid?.() ?? null,
+        timeoutMs: 200,
+        readProcessStat: (pid) => stats.get(pid) ?? { kind: 'missing' },
+        ...wakerOptions,
+      }),
+      codex_queue: codexQueue,
+    },
     warn: (m) => warnings.push(m),
-    chatOutcome: () => null,
-    timeoutMs: 200,
-    readProcessStat: (pid) => stats.get(pid) ?? { kind: 'missing' },
-    ...options,
+    chatOutcome: chatOutcome ?? (() => null),
+    ...(readCommand ? { readCommand } : {}),
   });
 }
 
@@ -127,7 +143,7 @@ afterEach(async () => {
 /** These open the UNIX socket Claude Code listens on. On Windows the carrier refuses before it looks for one (`targets` below). */
 const describeWithSockets = describe.skipIf(process.platform === 'win32');
 
-describeWithSockets('ClaudeTerminalCarrier delivery', () => {
+describeWithSockets('TerminalCarrier delivery', () => {
   it('writes one JSON line with the terminal notice and never the body, then returns delivered', async () => {
     makeWindow();
     const { socketPath, received } = await listen(101);
@@ -168,7 +184,7 @@ describeWithSockets('ClaudeTerminalCarrier delivery', () => {
   });
 });
 
-describeWithSockets('ClaudeTerminalCarrier candidates', () => {
+describeWithSockets('TerminalCarrier candidates', () => {
   it('does not guess another conversation in the same folder; a different port or missing record stays claude_not_running', async () => {
     makeWindow();
     const { socketPath } = await listen(103);
@@ -240,7 +256,7 @@ describeWithSockets('ClaudeTerminalCarrier candidates', () => {
   });
 });
 
-describeWithSockets('ClaudeTerminalCarrier delivery ledger and terminal rules', () => {
+describeWithSockets('TerminalCarrier delivery ledger and terminal rules', () => {
   it('records the ledger before writing, and writes nothing when the record fails', async () => {
     makeWindow();
     const { socketPath } = await listen(123);
@@ -375,7 +391,7 @@ describeWithSockets('ClaudeTerminalCarrier delivery ledger and terminal rules', 
   });
 });
 
-describe('ClaudeTerminalCarrier targets', () => {
+describe('TerminalCarrier targets', () => {
   it('answers later terminal_not_supported for a harness with no wake path, remote and Windows targets', async () => {
     makeWindow({ id: 60, workerType: 'generic' });
     db.prepare("INSERT OR IGNORE INTO servers (name, type) VALUES ('remote', 'agent')").run();
@@ -412,7 +428,7 @@ describe('ClaudeTerminalCarrier targets', () => {
   });
 });
 
-describeWithSockets('ClaudeTerminalCarrier write failures', () => {
+describeWithSockets('TerminalCarrier write failures', () => {
   it('returns later with the error code when connecting fails, and delivered once writing has started', async () => {
     makeWindow();
     const { socketPath } = await listen(110);
