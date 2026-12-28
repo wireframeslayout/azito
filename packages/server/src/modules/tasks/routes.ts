@@ -27,7 +27,7 @@ import type { KillOutcome } from '../tmux/killOutcome';
 import { muxWindowTarget } from '../tmux/muxWindowTarget';
 import type { ExecResult } from '../servers/transport/ServerTransport';
 import { replyToExecutionGateError } from './execution/ExecutionGate';
-import { assertLegacyContinuation, replyToRunEngineError } from '../runs/runEngine';
+import { assertLegacyContinuation, replyToRunEngineError, RUN_ENGINE_UNSUPPORTED_CODE, RunEngineUnsupportedError } from '../runs/runEngine';
 import { DuplicateAgentSessionError } from '../windows/DuplicateAgentSessionError';
 import { hashExecutionManifest } from './execution/ExecutionManifest';
 import { failAsyncTaskOperation } from './execution/AppendLog';
@@ -687,6 +687,24 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       // follow-up) — see validateTaskSourceFields' doc comment.
       const sourceFields = validateTaskSourceFields(source, source_ref);
       if ('error' in sourceFields) return reply.status(400).send({ error: sourceFields.error });
+      const changed = <T,>(value: unknown, convert: () => T): T | undefined => (value !== undefined ? convert() : undefined);
+      const runChanges: TaskRunUpdate = {
+        status: (status as TaskStatus) || undefined,
+        tmuxWindow: changed(tmux_window, () => tmux_window as string),
+        changedFiles: changed(changed_files, () => changed_files as string),
+        prUrl: changed(pr_url, () => pr_url as string),
+        worktreePath: changed(worktree_path, () => worktree_path as string),
+        worktreeBranch: changed(worktree_branch, () => worktree_branch as string),
+      };
+      const runFieldsChanged = Object.values(runChanges).some((value) => value !== undefined);
+      // The only exception is archiving alone: archive and deletion are outside this change. Any other write of run state
+      // is refused before the task row is touched, so a steps run is left as it is.
+      const archiveOnly = runChanges.status === 'archived'
+        && Object.entries(runChanges).every(([field, value]) => field === 'status' || value === undefined);
+      if (existing.runEngine === 'steps' && runFieldsChanged && !archiveOnly) {
+        const err = new RunEngineUnsupportedError(id, existing.runEngine);
+        return reply.status(409).send({ error: err.message, code: RUN_ENGINE_UNSUPPORTED_CODE });
+      }
       try {
         const reviewSubagent = review_subagent !== undefined
           ? parseSubagentConfigInput(review_subagent, 'review_subagent')
@@ -708,7 +726,6 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         // between local/github/gitlab via this PUT.
         const nextInputTrust: Task['inputTrust'] =
           existing.inputTrust === 'untrusted' ? 'untrusted' : deriveInputTrust(existing.createdByKind, effectiveSource);
-        const changed = <T,>(value: unknown, convert: () => T): T | undefined => (value !== undefined ? convert() : undefined);
         taskRepo.update(id, {
           title: (title as string) || existing.title,
           description:
@@ -734,17 +751,10 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
           implementSubagent,
           sleepAfterPush: sleep_after_push !== undefined ? (sleep_after_push != null ? !!sleep_after_push : null) : undefined,
         });
-        const runChanges: TaskRunUpdate = {
-          status: (status as TaskStatus) || undefined,
-          tmuxWindow: changed(tmux_window, () => tmux_window as string),
-          changedFiles: changed(changed_files, () => changed_files as string),
-          prUrl: changed(pr_url, () => pr_url as string),
-          worktreePath: changed(worktree_path, () => worktree_path as string),
-          worktreeBranch: changed(worktree_branch, () => worktree_branch as string),
-        };
-        if (Object.values(runChanges).some((value) => value !== undefined)) taskRepo.updateRun(taskRepo.currentRun(id), runChanges);
+        if (runFieldsChanged) taskRepo.updateRun(taskRepo.currentRun(id), runChanges);
         return { ok: true as const };
       } catch (err: unknown) {
+        if (replyToRunEngineError(err, reply)) return reply;
         return reply.status(500).send({ error: (err as Error).message });
       }
     },
@@ -932,6 +942,8 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       if (!retryableStatuses.includes(task.status)) {
         return reply.status(400).send({ error: `Task status '${task.status}' is not retryable` });
       }
+      // Refused before any window is closed or state changed: a steps run is not retried by the current execution path.
+      assertLegacyContinuation(task);
 
       // Verify (non-mutating, from this handler's own state-machine point of
       // view) that any abandoned tmux window can actually be killed BEFORE

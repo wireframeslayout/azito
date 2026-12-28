@@ -25,8 +25,8 @@ const ALLOWED: Record<string, [count: number, why: string]> = {
   'modules/units/routes.ts': [1, 'a plan approval goes on with the run, asked once'],
   'modules/tasks/execution/ExecutionApprovalDecision.ts': [3, 'a decision is about what is waiting, i.e. shown; asked once per decision'],
   // The start of an operation that goes on with a run.
-  'modules/tasks/execution/ExecuteTaskUseCase.ts': [6, 'execute: refusals on the shown run, a successor only for an approval block, the start; a follow-up goes on and is refused while a successor waits'],
-  'modules/tasks/execution/ExecutionGate.ts': [2, "an execution's gate has no run yet: it notes on the shown one and blocks a successor; any other is given its run"],
+  'modules/tasks/execution/ExecuteTaskUseCase.ts': [6, 'execute: refusals on the run its caller picked (the shown one for legacy, a new legacy successor for finished steps), a successor only for an approval block, the start; a follow-up goes on and is refused while a successor waits'],
+  'modules/tasks/execution/ExecutionGate.ts': [1, "an execution's gate uses the run its caller picked and blocks a successor; any other is given its run"],
   'modules/tasks/TaskRestoreService.ts': [1, 'a restore goes on with the run the task was archived with'],
   'modules/windows/WindowRespawnService.ts': [2, 'a respawn or legacy recovery fixes the run of the worker once, when it begins'],
   'modules/tasks/recovery/RecoverStuckTasksUseCase.ts': [1, 'recovery fixes the run when it begins and carries it to the resume'],
@@ -90,5 +90,102 @@ describe('saying which run is the newest', () => {
       .filter((file) => !file.includes(`${path.sep}migrations${path.sep}`) && picksNewestItself(codeOf(file)))
       .map((file) => path.relative(SRC_ROOT, file).split(path.sep).join('/'));
     expect(found).toEqual(['shared/db/currentRun.ts']);
+  });
+});
+
+/**
+ * A write to `runs` is made in one place (modules/runs/runWrite.ts), which judges the run's engine inside the same
+ * transaction. SQL that updates, inserts or deletes `runs` anywhere else could go around that guard, so every such
+ * literal has to sit inside a `writeRun(...)` call. The only exception is a status write to `archived`, which the one
+ * function itself lets through; outside that function there is no exception.
+ */
+const WRITES_RUNS = new RegExp('\\b(?:UPDATE(?:\\s+OR\\s+\\w+)?|INSERT(?:\\s+OR\\s+\\w+)?\\s+INTO|REPLACE\\s+INTO|DE' + 'LETE\\s+FROM)\\s+runs\\b', 'i');
+
+function skipString(code: string, start: number): number {
+  const quote = code[start];
+  let i = start + 1;
+  while (i < code.length) {
+    if (code[i] === '\\') { i += 2; continue; }
+    if (code[i] === quote) return i + 1;
+    i++;
+  }
+  return code.length;
+}
+
+/** The [start, end] ranges of calls to `name(...)`, with nested parentheses and strings skipped. */
+function callSpans(code: string, name: string): Array<[number, number]> {
+  const spans: Array<[number, number]> = [];
+  const identifier = /[A-Za-z0-9_$]/;
+  let i = 0;
+  while (i < code.length) {
+    if (code.startsWith('//', i)) {
+      const next = code.indexOf('\n', i);
+      i = next < 0 ? code.length : next + 1;
+      continue;
+    }
+    if (code.startsWith('/*', i)) {
+      const next = code.indexOf('*/', i + 2);
+      i = next < 0 ? code.length : next + 2;
+      continue;
+    }
+    if (code[i] === "'" || code[i] === '"' || code[i] === '`') { i = skipString(code, i); continue; }
+    if (code.startsWith(name, i) && (i === 0 || !identifier.test(code[i - 1])) && !identifier.test(code[i + name.length] ?? '')) {
+      let open = i + name.length;
+      while (/\s/.test(code[open] ?? '')) open++;
+      if (code[open] === '(') {
+        let depth = 1;
+        let k = open + 1;
+        while (k < code.length && depth > 0) {
+          if (code.startsWith('//', k)) {
+            const next = code.indexOf('\n', k);
+            k = next < 0 ? code.length : next + 1;
+            continue;
+          }
+          if (code.startsWith('/*', k)) {
+            const next = code.indexOf('*/', k + 2);
+            k = next < 0 ? code.length : next + 2;
+            continue;
+          }
+          if (code[k] === "'" || code[k] === '"' || code[k] === '`') { k = skipString(code, k); continue; }
+          if (code[k] === '(') depth++;
+          else if (code[k] === ')') depth--;
+          k++;
+        }
+        if (depth === 0) {
+          spans.push([i, k - 1]);
+          i = k;
+          continue;
+        }
+      }
+    }
+    i++;
+  }
+  return spans;
+}
+
+function writesRunsItself(code: string): boolean {
+  const spans = callSpans(code, 'writeRun');
+  for (const match of code.matchAll(LITERAL)) {
+    if (!WRITES_RUNS.test(match[0])) continue;
+    const at = match.index ?? 0;
+    if (!spans.some(([start, end]) => at >= start && at <= end)) return true;
+  }
+  return false;
+}
+
+describe('writing to runs', () => {
+  it('is noticed in the forms it could take, and only outside writeRun', () => {
+    expect(writesRunsItself("db.prepare('UPDATE runs SET x = 1 WHERE id = ?').run(1)")).toBe(true);
+    expect(writesRunsItself("db.prepare(`INSERT INTO runs (task_id) VALUES (?)`)")).toBe(true);
+    expect(writesRunsItself("db.prepare('" + 'DE' + 'LETE FROM runs WHERE id = ?' + "')")).toBe(true);
+    expect(writesRunsItself("writeRun(db, run, () => db.prepare('UPDATE runs SET x = 1 WHERE id = ?').run(1))")).toBe(false);
+    expect(writesRunsItself("writeRun(db, run, () => db.prepare(`UPDATE runs SET x = (${list.join(', ')}) WHERE id = ?`))")).toBe(false);
+  });
+
+  it('happens only inside writeRun', () => {
+    const found = sourceFiles(SRC_ROOT)
+      .filter((file) => !file.includes(`${path.sep}migrations${path.sep}`) && writesRunsItself(codeOf(file)))
+      .map((file) => path.relative(SRC_ROOT, file).split(path.sep).join('/'));
+    expect(found).toEqual([]);
   });
 });

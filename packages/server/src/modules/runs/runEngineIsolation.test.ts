@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
+import Fastify from 'fastify';
 import { EventEmitter } from 'events';
 import { applyMigrations } from '../../shared/db/Database';
 import { KeyedMutex } from '../../shared/keyedMutex';
@@ -11,6 +12,13 @@ import { SqliteAgentTurnRepository } from '../tasks/turns/SqliteAgentTurnReposit
 import { NO_CONVERSATIONS } from '../agents/testing/noConversations';
 import { RecoverStuckTasksUseCase } from '../tasks/recovery/RecoverStuckTasksUseCase';
 import { ExecuteTaskUseCase } from '../tasks/execution/ExecuteTaskUseCase';
+import { ExecutionGatePendingApprovalError } from '../tasks/execution/ExecutionGate';
+import { denyPendingApproval } from '../tasks/execution/ExecutionApprovalDecision';
+import { TaskRestoreService } from '../tasks/TaskRestoreService';
+import { WindowRespawnService } from '../windows/WindowRespawnService';
+import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
+import tasksRoutes, { type TasksRouteOptions } from '../tasks/routes';
+import { mapAppError } from '../../app/mapAppError';
 import { SqliteRunRepository } from './SqliteRunRepository';
 import { RunEngineUnsupportedError } from './runEngine';
 import type { Task } from '../tasks/Task';
@@ -177,22 +185,66 @@ function snapshot(db: Database.Database) {
   };
 }
 
-function createTask(ctx: Ctx): number {
-  const taskId = ctx.taskRepo.create({ ...makeTask(), projectId: PROJECT_ID, unitId: UNIT_ID, serverName: SERVER_NAME });
+/** Every row of `runs` and every record tied to this run, as they are right now. */
+function recordsOfRun(db: Database.Database, runId: number): Record<string, unknown> {
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as Array<{ name: string }>;
+  const records: Record<string, unknown> = { runs: db.prepare('SELECT * FROM runs WHERE id = ?').get(runId) };
+  for (const { name } of tables) {
+    if (name === 'runs') continue;
+    const columns = db.prepare(`PRAGMA table_info("${name.replace(/"/g, '""')}")`).all() as Array<{ name: string }>;
+    if (columns.some((column) => column.name === 'run_id')) {
+      records[name] = db.prepare(`SELECT * FROM "${name.replace(/"/g, '""')}" WHERE run_id = ? ORDER BY rowid`).all(runId);
+    }
+  }
+  return records;
+}
+
+function runsForTask(db: Database.Database, taskId: number): Array<Record<string, unknown>> {
+  return db.prepare('SELECT * FROM runs WHERE task_id = ? ORDER BY number').all(taskId) as Array<Record<string, unknown>>;
+}
+
+function createTask(ctx: Ctx, overrides: Partial<Pick<Task, 'serverName' | 'workingDirectory' | 'inputTrust' | 'title' | 'description' | 'unitId'>> = {}): number {
+  const taskId = ctx.taskRepo.create({ ...makeTask(overrides), projectId: PROJECT_ID, unitId: UNIT_ID, serverName: overrides.serverName === undefined ? SERVER_NAME : overrides.serverName });
   ctx.db.prepare(
     "INSERT INTO windows (owner_type, task_id, server_name, tmux_target, label, is_primary, window_type) VALUES ('task', ?, ?, ?, 'task', 1, 'agent')",
   ).run(taskId, SERVER_NAME, `azito:task-${taskId}`);
   return taskId;
 }
 
+/** A task whose second run is a finished steps run (the first run is an ended legacy run). */
+function finishSteps(ctx: Ctx, overrides: Parameters<typeof createTask>[1] = {}) {
+  const taskId = createTask(ctx, overrides);
+  const legacy = ctx.taskRepo.startRun(taskId, place());
+  ctx.taskRepo.updateRun(legacy, { status: 'review' });
+  const steps = ctx.taskRepo.prepareRun(taskId);
+  ctx.taskRepo.startRun(taskId, place());
+  ctx.taskRepo.updateRun(steps, { status: 'review' });
+  ctx.db.prepare("UPDATE runs SET engine = 'steps' WHERE id = ?").run(steps.runId);
+  ctx.logRepo.append(steps, UNIT_ID, 'command', { type: 'steps_recorded' });
+  ctx.turnRepo.create({ run: steps, unitId: UNIT_ID, kind: 'phase', phase: 'implementing', nonce: 'steps' });
+  ctx.db.prepare("INSERT INTO run_snapshots (run_id, kind, content, fingerprint) VALUES (?, 'execution', '{}', 'steps-fp')").run(steps.runId);
+  return { taskId, legacy, steps };
+}
+
+/** A task whose only run is a working steps run. */
+function workingSteps(ctx: Ctx, overrides: Parameters<typeof createTask>[1] = {}) {
+  const taskId = createTask(ctx, overrides);
+  const run = ctx.taskRepo.startRun(taskId, place());
+  ctx.taskRepo.updateRun(run, { status: 'in_progress', tmuxWindow: 'task-1' });
+  ctx.db.prepare("UPDATE runs SET engine = 'steps' WHERE id = ?").run(run.runId);
+  ctx.logRepo.append(run, UNIT_ID, 'command', { type: 'steps_working' });
+  ctx.turnRepo.create({ run, unitId: UNIT_ID, kind: 'phase', phase: 'implementing', nonce: 'working' });
+  return { taskId, run };
+}
+
 function place() {
   return { unitId: UNIT_ID, serverName: SERVER_NAME };
 }
 
-function buildRecovery(ctx: Ctx) {
+function buildRecovery(ctx: Ctx, overrides: { muxError?: Error } = {}) {
   const muxDriverRegistry = {
     resolve: vi.fn(() => {
-      throw new Error('mux must not be touched');
+      throw overrides.muxError ?? new Error('mux must not be touched');
     }),
     availabilityFor: vi.fn(),
     supportedKinds: vi.fn(() => ['tmux' as const]),
@@ -226,7 +278,34 @@ function buildRecovery(ctx: Ctx) {
   return { useCase, muxDriverRegistry, resumeStateMachine, logger };
 }
 
-function buildExecuteUseCase(ctx: Ctx) {
+interface ExecuteUseCaseOptions {
+  projectServer?: Partial<{
+    workingDirectory: string | null;
+    inputPolicy: 'allow' | 'manual-approval' | 'deny';
+  }>;
+  projectServers?: Array<{
+    projectId: number;
+    serverName: string;
+    workingDirectory: string | null;
+    branch: string;
+    tmuxSession: string;
+    inputPolicy: 'allow' | 'manual-approval' | 'deny';
+    distributeCode: boolean;
+    distributionRepositoryId: string | null;
+  }>;
+  resourceCheck?: () => Promise<{
+    ok: boolean;
+    reasons: string[];
+    memAvailablePercent: number | null;
+    loadPerCore: number | null;
+    memAvailablePercentMin: number;
+    loadPerCoreMax: number;
+    skipped: null;
+  }>;
+  fileOps?: Record<string, unknown>;
+}
+
+function buildExecuteUseCase(ctx: Ctx, options: ExecuteUseCaseOptions = {}) {
   const tmux = {
     kind: 'tmux' as const,
     caps: { changeEvents: true, agentState: false, independentClients: true, copyMode: true },
@@ -262,7 +341,7 @@ function buildExecuteUseCase(ctx: Ctx) {
   };
   const unit = makeUnit();
   const server = makeServer();
-  const projectServer = {
+  const baseProjectServer = {
     projectId: PROJECT_ID,
     serverName: SERVER_NAME,
     workingDirectory: null,
@@ -272,6 +351,8 @@ function buildExecuteUseCase(ctx: Ctx) {
     distributeCode: false,
     distributionRepositoryId: null,
   };
+  const projectServer = { ...baseProjectServer, ...(options.projectServer ?? {}) };
+  const projectServers = options.projectServers ?? [projectServer];
   const windowRepo = {
     add: vi.fn(() => 1),
     findById: vi.fn(),
@@ -293,14 +374,14 @@ function buildExecuteUseCase(ctx: Ctx) {
     { findById: (id: number) => (id === UNIT_ID ? unit : null) } as never,
     { findByName: (name: string) => (name === SERVER_NAME ? server : null) } as never,
     { findById: () => makeProject(), findRepositoryById: () => null, findRepositoryCredentialsByIds: () => [] } as never,
-    { find: () => projectServer, findByProject: () => [projectServer], findByProjects: () => new Map(), findByServer: () => [] } as never,
+    { find: () => projectServers[0] ?? null, findByProject: () => projectServers, findByProjects: () => new Map(), findByServer: () => [] } as never,
     { list: () => [], findByName: () => null, findDefaultForPhase: () => { throw new Error('unused'); }, invalidateCache: () => {} } as never,
     ctx.logRepo,
     { create: vi.fn() } as never,
     { findPullRequestByBranch: vi.fn(async () => null) } as never,
     {
       taskTempServer: vi.fn(async () => ({ type: 'local' as const })),
-      getFileOps: vi.fn(() => ({})),
+      getFileOps: vi.fn(() => options.fileOps ?? {}),
       hostProfileFor: vi.fn(() => null),
       getTransport: vi.fn(() => ({
         exec: vi.fn(async () => ({ stdout: '', stderr: '', code: 0 })),
@@ -321,10 +402,10 @@ function buildExecuteUseCase(ctx: Ctx) {
       getOrThrow: vi.fn(() => ({ name: 'devops', label: 'DevOps', description: '', phases: [] })),
     } as never,
     {
-      check: vi.fn(async () => ({
+      check: vi.fn(options.resourceCheck ?? (async () => ({
         ok: true, reasons: [], memAvailablePercent: null, loadPerCore: null,
         memAvailablePercentMin: 10, loadPerCoreMax: 2, skipped: null,
-      })),
+      }))),
     } as never,
     { findByProject: vi.fn(() => []), findByProjectWithValues: vi.fn(() => []) } as never,
     new EventEmitter(),
@@ -343,7 +424,63 @@ function buildExecuteUseCase(ctx: Ctx) {
     { claudeConfigDir: null, codexHome: null },
     { check: vi.fn(async () => ({ status: 'resume' as const })) } as never,
   );
-  return { useCase, tmux, windowRepo };
+  return { useCase, tmux, windowRepo, paneEnvService };
+}
+
+/** The task routes over the real SQLite repositories, with spies for the window work a refused request must not reach. */
+async function buildRoutesApp(ctx: Ctx) {
+  const closeWindow = vi.fn(async () => ({ stdout: '', stderr: '', code: 0 }));
+  const stopByTaskId = vi.fn(() => false);
+  const destroyPrimaryTaskWindow = vi.fn(async () => ({ success: true, alreadyGone: false, result: { stdout: '', stderr: '', code: 0 } }));
+  const projectServer = {
+    projectId: PROJECT_ID,
+    serverName: SERVER_NAME,
+    workingDirectory: null,
+    branch: 'main',
+    tmuxSession: 'azito',
+    inputPolicy: 'manual-approval' as const,
+    distributeCode: false,
+    distributionRepositoryId: null,
+  };
+  const opts = {
+    taskRepo: ctx.taskRepo,
+    logRepo: ctx.logRepo,
+    projectRepo: { findById: () => makeProject(), findRepositoryById: () => null, findRepositoryCredentialsByIds: () => [] },
+    projectServerRepo: { find: () => projectServer, findByProject: () => [projectServer] },
+    executeTaskUseCase: {
+      stopByTaskId,
+      events: new EventEmitter(),
+      enforceExecutionGate: vi.fn(),
+      followUp: vi.fn(async () => {}),
+      execute: vi.fn(),
+    },
+    unitRepo: { findById: () => makeUnit() },
+    serverRepo: { findByName: () => makeServer() },
+    transportFactory: { getTransport: vi.fn(() => ({})), hostProfileFor: vi.fn(() => null) },
+    muxDriverRegistry: { resolve: vi.fn(() => ({ kind: 'tmux' as const, closeWindow })) },
+    windowRepo: { findByTask: vi.fn(() => []), findByTaskIds: vi.fn(() => new Map()) },
+    worktreeServiceFactory: {},
+    respawnService: {},
+    taskRestoreService: {},
+    unitTypeLoader: {},
+    sidekickLoader: {},
+    projectSecretRepo: {},
+    auditLogService: {},
+    originationService: {},
+    taskTokenRepo: {},
+    destroyPrimaryTaskWindow,
+    scopedAuthEnabled: true,
+    taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
+  } as unknown as TasksRouteOptions;
+  const app = Fastify();
+  app.setErrorHandler((err, _request, reply) => {
+    const mapped = mapAppError(err);
+    if (mapped) return reply.status(mapped.status).send(mapped.body);
+    return reply.status(500).send({ error: err instanceof Error ? err.message : String(err) });
+  });
+  await app.register(tasksRoutes, opts);
+  await app.ready();
+  return { app, closeWindow, stopByTaskId, destroyPrimaryTaskWindow };
 }
 
 describe('runEngine isolation (real SQLite)', () => {
@@ -413,9 +550,9 @@ describe('runEngine isolation (real SQLite)', () => {
     const first = ctx.taskRepo.startRun(taskId, place());
     ctx.taskRepo.updateRun(first, { status: 'review' });
     const second = ctx.taskRepo.prepareRun(taskId);
-    ctx.db.prepare("UPDATE runs SET engine = 'steps' WHERE id = ?").run(second.runId);
     ctx.taskRepo.startRun(taskId, place());
     ctx.taskRepo.updateRun(second, { status: 'review' });
+    ctx.db.prepare("UPDATE runs SET engine = 'steps' WHERE id = ?").run(second.runId);
     const { useCase, tmux } = buildExecuteUseCase(ctx);
 
     const failure = await useCase.execute(UNIT_ID, taskId).then(() => null, (err: unknown) => err);
@@ -441,9 +578,9 @@ describe('runEngine isolation (real SQLite)', () => {
     const first = ctx.taskRepo.startRun(taskId, place());
     ctx.taskRepo.updateRun(first, { status: 'review' });
     const second = ctx.taskRepo.prepareRun(taskId);
-    ctx.db.prepare("UPDATE runs SET engine = 'steps' WHERE id = ?").run(second.runId);
     ctx.taskRepo.startRun(taskId, place());
     ctx.taskRepo.updateRun(second, { status: 'review' });
+    ctx.db.prepare("UPDATE runs SET engine = 'steps' WHERE id = ?").run(second.runId);
     ctx.logRepo.append(second, UNIT_ID, 'command', { ended: true });
     ctx.turnRepo.create({ run: second, unitId: UNIT_ID, kind: 'phase', phase: 'implementing', nonce: 'ended' });
     const before = snapshot(ctx.db);
@@ -476,10 +613,10 @@ describe('runEngine isolation (real SQLite)', () => {
     const first = ctx.taskRepo.startRun(taskId, place());
     ctx.taskRepo.updateRun(first, { status: 'review' });
     const second = ctx.taskRepo.prepareRun(taskId);
-    ctx.db.prepare("UPDATE runs SET engine = 'steps' WHERE id = ?").run(second.runId);
     const startedSecond = ctx.taskRepo.startRun(taskId, place());
     expect(startedSecond.runId).toBe(second.runId);
     ctx.taskRepo.updateRun(second, { status: 'review' });
+    ctx.db.prepare("UPDATE runs SET engine = 'steps' WHERE id = ?").run(second.runId);
 
     const third = ctx.taskRepo.prepareRun(taskId);
 
@@ -497,4 +634,308 @@ describe('runEngine isolation (real SQLite)', () => {
     expect(stored[1].started_at).not.toBeNull();
     expect(stored[2]).toMatchObject({ id: third.runId, engine: 'legacy', started_at: null });
   });
+
+  it('実行への書き込みは steps を書かずに断り、status を archived にする書き込みだけが例外', () => {
+    const ctx = setup();
+    const { run } = workingSteps(ctx);
+    const snapshotId = Number(ctx.db.prepare(
+      "INSERT INTO run_snapshots (run_id, kind, content, fingerprint) VALUES (?, 'execution', '{}', 'extra')",
+    ).run(run.runId).lastInsertRowid);
+    const before = recordsOfRun(ctx.db, run.runId);
+
+    const writes: Array<[string, () => unknown]> = [
+      ['updateRun status', () => ctx.taskRepo.updateRun(run, { status: 'failed' })],
+      ['updateRun selfReviewCount', () => ctx.taskRepo.updateRun(run, { selfReviewCount: 1 })],
+      ['updateStatus', () => ctx.taskRepo.updateStatus(run, 'failed')],
+      ['updateCurrentPhase', () => ctx.taskRepo.updateCurrentPhase(run, 'implementing')],
+      ['touch', () => ctx.taskRepo.touch(run)],
+      ['recordExecutionGateBlock', () => ctx.taskRepo.recordExecutionGateBlock(run, { pendingOperation: 'execute', priorStatus: 'review', manifestHash: 'm' })],
+      ['preApproveExecution', () => ctx.taskRepo.preApproveExecution(run, 'hash')],
+      ['consumePendingApproval', () => ctx.taskRepo.consumePendingApproval(run, { status: 'failed' })],
+      ['clearTmuxWindowIfMatches', () => ctx.taskRepo.clearTmuxWindowIfMatches(run, 'task-1')],
+      ['updateStatusIfWindowMatches', () => ctx.taskRepo.updateStatusIfWindowMatches(run, 'task-1', 'failed', 101)],
+      ['recordSnapshot', () => ctx.runRepo.recordSnapshot(run, { content: '{"changed":true}', fingerprint: 'changed' })],
+      ['approveSnapshot', () => ctx.runRepo.approveSnapshot(run, snapshotId)],
+    ];
+    for (const [name, write] of writes) {
+      expect(write, name).toThrow(RunEngineUnsupportedError);
+    }
+    expect(recordsOfRun(ctx.db, run.runId)).toEqual(before);
+
+    // 唯一の例外: status を archived にする書き込みだけ（しまう・削除はこの変更の範囲の外）。
+    const archiveCtx = setup();
+    const { run: archiveRun } = workingSteps(archiveCtx);
+    expect(() => archiveCtx.taskRepo.updateRun(archiveRun, { status: 'archived' })).not.toThrow();
+    expect((archiveCtx.db.prepare('SELECT status FROM runs WHERE id = ?').get(archiveRun.runId) as { status: string }).status).toBe('archived');
+
+    const archiveStatusCtx = setup();
+    const { run: archiveStatusRun } = workingSteps(archiveStatusCtx);
+    expect(() => archiveStatusCtx.taskRepo.updateStatus(archiveStatusRun, 'archived')).not.toThrow();
+    expect((archiveStatusCtx.db.prepare('SELECT status FROM runs WHERE id = ?').get(archiveStatusRun.runId) as { status: string }).status).toBe('archived');
+
+    const archiveDenyCtx = setup();
+    const { run: archiveDenyRun } = workingSteps(archiveDenyCtx);
+    archiveDenyCtx.db.prepare(
+      "UPDATE runs SET status = 'pending_approval', pending_operation = 'execute', pending_operation_prior_status = 'review' WHERE id = ?",
+    ).run(archiveDenyRun.runId);
+    expect(archiveDenyCtx.taskRepo.consumePendingApproval(archiveDenyRun, { status: 'archived' })).toBe(true);
+
+    // archived と他の項目を一緒に書くことは、この例外には入らない。
+    const mixedCtx = setup();
+    const { run: mixedRun } = workingSteps(mixedCtx);
+    const mixedBefore = recordsOfRun(mixedCtx.db, mixedRun.runId);
+    expect(() => mixedCtx.taskRepo.updateRun(mixedRun, { status: 'archived', selfReviewCount: 1 })).toThrow(RunEngineUnsupportedError);
+    expect(recordsOfRun(mixedCtx.db, mixedRun.runId)).toEqual(mixedBefore);
+    expect(() => mixedCtx.taskRepo.updateStatusIfWindowMatches(mixedRun, 'task-1', 'archived', 101, { worktreePath: null, worktreeBranch: null }))
+      .toThrow(RunEngineUnsupportedError);
+    expect(recordsOfRun(mixedCtx.db, mixedRun.runId)).toEqual(mixedBefore);
+    const mixedDenyCtx = setup();
+    const { run: mixedDenyRun } = workingSteps(mixedDenyCtx);
+    mixedDenyCtx.db.prepare(
+      "UPDATE runs SET status = 'pending_approval', pending_operation = 'execute', pending_operation_prior_status = 'review' WHERE id = ?",
+    ).run(mixedDenyRun.runId);
+    const mixedDenyBefore = recordsOfRun(mixedDenyCtx.db, mixedDenyRun.runId);
+    expect(() => mixedDenyCtx.taskRepo.consumePendingApproval(mixedDenyRun, { status: 'archived', executionApprovedFingerprintHash: 'hash' }))
+      .toThrow(RunEngineUnsupportedError);
+    expect(recordsOfRun(mixedDenyCtx.db, mixedDenyRun.runId)).toEqual(mixedDenyBefore);
+  });
+
+  it('steps が終わったあとの execute の失敗は新しい legacy の実行に記録され、steps は変わらない（サーバーが決まらない）', async () => {
+    const ctx = setup();
+    const { taskId, steps } = finishSteps(ctx, { serverName: null });
+    const before = recordsOfRun(ctx.db, steps.runId);
+    const { useCase, tmux } = buildExecuteUseCase(ctx, { projectServers: [] });
+
+    const err = await useCase.execute(UNIT_ID, taskId).then(() => null, (e: unknown) => e);
+
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toMatch(/Cannot resolve execution server/);
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+    expect(recordsOfRun(ctx.db, steps.runId)).toEqual(before);
+    const runs = runsForTask(ctx.db, taskId);
+    expect(runs).toHaveLength(3);
+    const created = runs[2];
+    expect(created).toMatchObject({ number: 3, engine: 'legacy', started_at: null, status: 'failed' });
+    const logs = ctx.logRepo.findByRun({ taskId, runId: Number(created.id) });
+    expect(logs.some((log) => log.content.includes('"env_resolution_failed"'))).toBe(true);
+  });
+
+  it('steps が終わったあとの execute の失敗は新しい legacy の実行に記録され、steps は変わらない（作業フォルダーが範囲の外）', async () => {
+    const ctx = setup();
+    const { taskId, steps } = finishSteps(ctx, { workingDirectory: '/outside' });
+    const before = recordsOfRun(ctx.db, steps.runId);
+    const { useCase, tmux } = buildExecuteUseCase(ctx, {
+      projectServer: { workingDirectory: '/allowed' },
+      fileOps: { platform: 'linux', realpath: async (value: string) => value },
+    });
+
+    const err = await useCase.execute(UNIT_ID, taskId).then(() => null, (e: unknown) => e);
+
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toMatch(/Task working directory rejected/);
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+    expect(recordsOfRun(ctx.db, steps.runId)).toEqual(before);
+    const runs = runsForTask(ctx.db, taskId);
+    expect(runs).toHaveLength(3);
+    const created = runs[2];
+    expect(created).toMatchObject({ number: 3, engine: 'legacy', started_at: null, status: 'failed' });
+    const logs = ctx.logRepo.findByRun({ taskId, runId: Number(created.id) });
+    expect(logs.some((log) => log.content.includes('"working_directory_rejected"'))).toBe(true);
+  });
+
+  it('steps が終わったあとの execute の失敗は新しい legacy の実行に記録され、steps は変わらない（資源不足）', async () => {
+    const ctx = setup();
+    const { taskId, steps } = finishSteps(ctx);
+    const before = recordsOfRun(ctx.db, steps.runId);
+    const { useCase, tmux } = buildExecuteUseCase(ctx, {
+      resourceCheck: async () => ({
+        ok: false, reasons: ['memory'], memAvailablePercent: 1, loadPerCore: null,
+        memAvailablePercentMin: 10, loadPerCoreMax: 2, skipped: null,
+      }),
+    });
+
+    const err = await useCase.execute(UNIT_ID, taskId).then(() => null, (e: unknown) => e);
+
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).name).toBe('ResourceExhaustedError');
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+    expect(recordsOfRun(ctx.db, steps.runId)).toEqual(before);
+    const runs = runsForTask(ctx.db, taskId);
+    expect(runs).toHaveLength(3);
+    const created = runs[2];
+    expect(created).toMatchObject({ number: 3, engine: 'legacy', started_at: null });
+    const logs = ctx.logRepo.findByRun({ taskId, runId: Number(created.id) });
+    expect(logs.some((log) => log.content.includes('"resource_guard_blocked"'))).toBe(true);
+  });
+
+  it('終わった steps のあとの legacy が承認待ちで却下されたあと、続きの指示・回答・開き直し・復元は断られ、legacy は取り下げられない', async () => {
+    const ctx = setup();
+    const { taskId, steps } = finishSteps(ctx);
+    ctx.db.prepare("UPDATE tasks SET input_trust = 'untrusted' WHERE id = ?").run(taskId);
+    const stepsBefore = recordsOfRun(ctx.db, steps.runId);
+    const { useCase, tmux } = buildExecuteUseCase(ctx);
+
+    const pendingErr = await useCase.execute(UNIT_ID, taskId).then(() => null, (e: unknown) => e);
+
+    expect(pendingErr).toBeInstanceOf(ExecutionGatePendingApprovalError);
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+    expect(recordsOfRun(ctx.db, steps.runId)).toEqual(stepsBefore);
+    const afterExecute = runsForTask(ctx.db, taskId);
+    expect(afterExecute).toHaveLength(3);
+    const legacy = afterExecute[2];
+    expect(legacy).toMatchObject({
+      number: 3, engine: 'legacy', started_at: null, status: 'pending_approval', pending_operation: 'execute',
+    });
+    const pendingLogs = ctx.logRepo.findByRun({ taskId, runId: Number(legacy.id) });
+    expect(pendingLogs.some((log) => log.content.includes('"execution_gate_blocked"'))).toBe(true);
+    expect(pendingLogs.some((log) => log.content.includes('"pending_approval"'))).toBe(true);
+
+    const denied = denyPendingApproval(
+      {
+        taskRepo: ctx.taskRepo,
+        logRepo: ctx.logRepo,
+        executeTaskUseCase: { events: new EventEmitter() } as never,
+        auditLog: { record: vi.fn() } as never,
+      },
+      ctx.taskRepo.findById(taskId)!,
+      UNIT_ID,
+    );
+    expect(denied).toEqual({ consumed: true, status: 'failed' });
+    expect(runsForTask(ctx.db, taskId)[2]).toMatchObject({ id: legacy.id, status: 'failed', started_at: null, end_reason: null });
+
+    const before = snapshot(ctx.db);
+    const legacyBefore = recordsOfRun(ctx.db, Number(legacy.id));
+
+    await expect(useCase.followUp(UNIT_ID, taskId, 'go on')).rejects.toBeInstanceOf(RunEngineUnsupportedError);
+    expect(snapshot(ctx.db)).toEqual(before);
+    expect(recordsOfRun(ctx.db, Number(legacy.id))).toEqual(legacyBefore);
+
+    // 回答の入口が使う continueRun: 戻り先が steps なので、待っている legacy を取り下げる前に断る。
+    expect(() => ctx.taskRepo.continueRun(taskId)).toThrow(RunEngineUnsupportedError);
+    expect(snapshot(ctx.db)).toEqual(before);
+    const { app } = await buildRoutesApp(ctx);
+    const answerRes = await app.inject({
+      method: 'POST', url: `/api/tasks/${taskId}/answer`, payload: { answers: [{ index: 0, value: 'yes' }] },
+    });
+    expect(answerRes.statusCode).toBeGreaterThanOrEqual(400);
+    expect(snapshot(ctx.db)).toEqual(before);
+
+    // 開き直し（窓・セッションの再開）と復元も同じ continueRun で断る。
+    const respawnService = new WindowRespawnService(
+      {} as never, {} as never, {} as never, ctx.taskRepo,
+      {} as never, {} as never, {} as never, {} as never,
+      { hostProfileFor: () => null } as never,
+      {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+      true, () => ({}), '', {} as never, {} as never,
+    );
+    await expect(respawnService.resumeLegacySession(taskId, makeServer())).rejects.toBeInstanceOf(RunEngineUnsupportedError);
+    expect(snapshot(ctx.db)).toEqual(before);
+
+    const restoreService = new TaskRestoreService({ taskRepo: ctx.taskRepo } as never);
+    await expect(restoreService.restore(ctx.taskRepo.findById(taskId)!, { warn: vi.fn() })).rejects.toBeInstanceOf(RunEngineUnsupportedError);
+    expect(snapshot(ctx.db)).toEqual(before);
+    expect(recordsOfRun(ctx.db, Number(legacy.id))).toEqual(legacyBefore);
+    expect(recordsOfRun(ctx.db, steps.runId)).toEqual(stepsBefore);
+  });
+
+  it('retry と PUT の実行項目は作業中の steps を変えず、PUT の題名とアーカイブは通る', async () => {
+    const ctx = setup();
+    const { taskId, run } = workingSteps(ctx);
+    const stepsBefore = recordsOfRun(ctx.db, run.runId);
+    const { app, closeWindow, stopByTaskId, destroyPrimaryTaskWindow } = await buildRoutesApp(ctx);
+
+    const retryRes = await app.inject({ method: 'POST', url: `/api/tasks/${taskId}/retry` });
+    expect(retryRes.statusCode).toBe(409);
+    expect(retryRes.json()).toMatchObject({ code: 'run_engine_unsupported' });
+    expect(closeWindow).not.toHaveBeenCalled();
+    expect(destroyPrimaryTaskWindow).not.toHaveBeenCalled();
+    expect(stopByTaskId).not.toHaveBeenCalled();
+    expect(recordsOfRun(ctx.db, run.runId)).toEqual(stepsBefore);
+
+    const titleRes = await app.inject({
+      method: 'PUT', url: `/api/tasks/${taskId}`, payload: { title: 'new title', description: 'new description' },
+    });
+    expect(titleRes.statusCode).toBe(200);
+    expect(ctx.taskRepo.findById(taskId)).toMatchObject({ title: 'new title', description: 'new description' });
+    expect(recordsOfRun(ctx.db, run.runId)).toEqual(stepsBefore);
+
+    const rejectedPayloads = [
+      { status: 'open' },
+      { status: 'failed' },
+      { tmux_window: 'task-2' },
+      { worktree_path: '/work/.worktrees/other' },
+      { worktree_branch: 'other' },
+      { pr_url: 'https://example.invalid/pr/1' },
+      { changed_files: 'a.ts' },
+      { status: 'archived', pr_url: 'https://example.invalid/pr/1' },
+    ];
+    for (const payload of rejectedPayloads) {
+      const before = snapshot(ctx.db);
+      const res = await app.inject({ method: 'PUT', url: `/api/tasks/${taskId}`, payload });
+      expect(res.statusCode, JSON.stringify(payload)).toBe(409);
+      expect(res.json()).toMatchObject({ code: 'run_engine_unsupported' });
+      expect(snapshot(ctx.db)).toEqual(before);
+    }
+    expect(recordsOfRun(ctx.db, run.runId)).toEqual(stepsBefore);
+
+    const archiveRes = await app.inject({ method: 'PUT', url: `/api/tasks/${taskId}`, payload: { status: 'archived' } });
+    expect(archiveRes.statusCode).toBe(200);
+    expect(runsForTask(ctx.db, taskId).find((row) => Number(row.id) === run.runId)).toMatchObject({ status: 'archived' });
+  });
+
+  it('execute の入口を確かめたあと startRun の前に未開始の steps ができても横取りしない', async () => {
+    const ctx = setup();
+    const taskId = createTask(ctx);
+    const first = ctx.taskRepo.startRun(taskId, place());
+    ctx.taskRepo.updateRun(first, { status: 'review' });
+    const { useCase, tmux, paneEnvService } = buildExecuteUseCase(ctx);
+    let stepsRunId: number | null = null;
+    let stepsBefore: Record<string, unknown> | null = null;
+    const realStart = ctx.taskRepo.startRun.bind(ctx.taskRepo);
+    vi.spyOn(ctx.taskRepo, 'startRun').mockImplementation((id: number, placement) => {
+      if (stepsRunId === null) {
+        const made = ctx.db.prepare(
+          "INSERT INTO runs (task_id, number, engine, status) VALUES (?, (SELECT COALESCE(MAX(number), 0) + 1 FROM runs WHERE task_id = ?), 'steps', 'open')",
+        ).run(id, id);
+        stepsRunId = Number(made.lastInsertRowid);
+        stepsBefore = recordsOfRun(ctx.db, stepsRunId);
+      }
+      return realStart(id, placement);
+    });
+
+    const err = await useCase.execute(UNIT_ID, taskId).then(() => null, (e: unknown) => e);
+
+    expect(err).toBeInstanceOf(RunEngineUnsupportedError);
+    expect(stepsRunId).not.toBeNull();
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+    expect(paneEnvService.buildEnvForNewWindow).not.toHaveBeenCalled();
+    expect(recordsOfRun(ctx.db, stepsRunId!)).toEqual(stepsBefore);
+    expect(runsForTask(ctx.db, taskId)).toHaveLength(2);
+    expect(() => ctx.taskRepo.startRun(taskId, place())).toThrow(RunEngineUnsupportedError);
+    expect(recordsOfRun(ctx.db, stepsRunId!)).toEqual(stepsBefore);
+  });
+
+  it('デーモン復帰の復旧は、保留にしたあと steps に替わった実行に触らない', async () => {
+    const ctx = setup();
+    const taskId = createTask(ctx);
+    const run = ctx.taskRepo.startRun(taskId, place());
+    ctx.taskRepo.updateRun(run, { status: 'in_progress' });
+    const { useCase, muxDriverRegistry, resumeStateMachine } = buildRecovery(ctx, {
+      muxError: new MuxDriverUnavailableError('tmux', 'daemon_unreachable'),
+    });
+
+    await useCase.run();
+    expect(useCase.hasPendingForDaemon()).toBe(true);
+    expect(muxDriverRegistry.resolve).toHaveBeenCalledTimes(1);
+
+    ctx.db.prepare("UPDATE runs SET engine = 'steps' WHERE id = ?").run(run.runId);
+    const before = snapshot(ctx.db);
+    const resolveCalls = muxDriverRegistry.resolve.mock.calls.length;
+    await useCase.runSkippedForDaemon();
+
+    expect(muxDriverRegistry.resolve).toHaveBeenCalledTimes(resolveCalls);
+    expect(resumeStateMachine).not.toHaveBeenCalled();
+    expect(snapshot(ctx.db)).toEqual(before);
+  });
+
 });

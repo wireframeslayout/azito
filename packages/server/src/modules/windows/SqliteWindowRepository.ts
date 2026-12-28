@@ -1,4 +1,5 @@
 import { currentRunSql } from '../../shared/db/currentRun';
+import { writeRun } from '../runs/runWrite';
 import type { Database as SqliteDatabase, Statement } from 'better-sqlite3';
 import type { Window, PaneLayout, IWindowRepository } from './Window';
 import { isSameWindowTarget } from '@azito/shared';
@@ -218,10 +219,15 @@ export class SqliteWindowRepository implements IWindowRepository {
 
   /** The task's current run holds the name; it follows the rename only while it still holds the old one. */
   private renameTaskWindow(taskId: number, oldName: string, newName: string): void {
-    const renamed = this.db.prepare(
-      `UPDATE runs SET tmux_window = ? WHERE tmux_window = ? AND id = ${currentRunSql('?')}`,
-    ).run(newName, oldName, taskId).changes;
-    if (renamed > 0) this.db.prepare("UPDATE tasks SET updated_at = datetime('now') WHERE id = ?").run(taskId);
+    const current = this.db.prepare(`SELECT id FROM runs WHERE id = ${currentRunSql('?')}`).get(taskId) as { id: number } | undefined;
+    if (!current) return;
+    writeRun(this.db, { taskId, runId: current.id }, () => {
+      const renamed = this.db.prepare(
+        'UPDATE runs SET tmux_window = ? WHERE tmux_window = ? AND id = ?',
+      ).run(newName, oldName, current.id).changes;
+      if (renamed > 0) this.db.prepare("UPDATE tasks SET updated_at = datetime('now') WHERE id = ?").run(taskId);
+      return renamed;
+    });
   }
 
   update(id: number, data: Partial<Pick<Window,
