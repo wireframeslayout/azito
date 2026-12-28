@@ -34,6 +34,7 @@ function stepContent(step: SnapshotStep): Record<string, unknown> {
     conversation: step.conversation,
     profiles: [...step.profiles],
   };
+  if (step.kind !== undefined) content.kind = step.kind;
   if (step.onFail !== undefined) content.onFail = step.onFail;
   if (step.maxRetries !== undefined) content.maxRetries = step.maxRetries;
   if (step.verify !== undefined) content.verify = step.verify;
@@ -85,6 +86,7 @@ const workflowSchema = z.object({
 
 const stepSchema = z.object({
   id: z.string().min(1),
+  kind: z.string().min(1).optional(),
   label: z.string(),
   skill: z.string().min(1),
   after: z.array(z.string()),

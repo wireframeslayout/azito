@@ -33,6 +33,22 @@ interface StepDependencies {
 
 type AddIssue = (issue: StepRuleIssue) => void;
 
+/** For each step id, the steps reached by following `after`. A step named in `after` but not written above is ignored. */
+export function collectAncestors(steps: readonly { id: string; after: readonly string[] }[]): Map<string, Set<string>> {
+  const ancestors = new Map<string, Set<string>>();
+  for (const step of steps) {
+    const reached = new Set<string>();
+    for (const dep of step.after) {
+      const earlier = ancestors.get(dep);
+      if (earlier === undefined) continue;
+      reached.add(dep);
+      for (const id of earlier) reached.add(id);
+    }
+    ancestors.set(step.id, reached);
+  }
+  return ancestors;
+}
+
 function checkDuplicateIds(steps: readonly StepRuleInput[], addIssue: AddIssue): { idIndex: Map<string, number>; hasDuplicate: boolean } {
   const idIndex = new Map<string, number>();
   let hasDuplicate = false;
@@ -58,10 +74,7 @@ function resolveStepDependencies(
 ): StepDependencies {
   // Omitted `after` means the step just above (the first step starts at the beginning); an explicit [] is the start too.
   const deps: string[][] = steps.map((step, i) => step.after ?? (i === 0 ? [] : [steps[i - 1].id]));
-  const ancestors: Set<string>[] = [];
-
   steps.forEach((_step, i) => {
-    const anc = new Set<string>();
     const seen = new Set<string>();
     deps[i].forEach((dep, j) => {
       if (seen.has(dep)) {
@@ -71,15 +84,12 @@ function resolveStepDependencies(
       const idx = idIndex.get(dep);
       if (idx === undefined || idx >= i) {
         addIssue({ message: `"${dep}" must be a step written above this one`, path: ['steps', i, 'after', j] });
-        return;
       }
-      anc.add(dep);
-      for (const a of ancestors[idx]) anc.add(a);
     });
-    ancestors.push(anc);
   });
 
-  return { idIndex, ancestors };
+  const byId = collectAncestors(steps.map((step, i) => ({ id: step.id, after: deps[i] })));
+  return { idIndex, ancestors: steps.map((step) => byId.get(step.id)!) };
 }
 
 function hasConfirmAncestor(i: number, steps: readonly StepRuleInput[], deps: StepDependencies): boolean {

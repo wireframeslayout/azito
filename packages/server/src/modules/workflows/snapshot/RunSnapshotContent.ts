@@ -12,6 +12,8 @@ export const MAX_RUN_SNAPSHOT_BYTES = 4 * 1024 * 1024;
 
 export interface SnapshotStep {
   id: string;
+  /** What carries the step out; absent means `agent`. */
+  kind?: string;
   label: string;
   skill: string;
   after: string[];

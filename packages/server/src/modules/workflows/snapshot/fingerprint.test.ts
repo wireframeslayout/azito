@@ -235,6 +235,14 @@ describe('parseRunSnapshot', () => {
     expect(parsed.steps[1]).toMatchObject({ onFail: 'plan', maxRetries: 2 });
   });
 
+  it('keeps the kind of a step, which is part of the fingerprint only when it is there', () => {
+    const snapshot = makeSnapshot();
+    const without = hashRunSnapshot(snapshot);
+    snapshot.steps[0].kind = 'agent';
+    expect(hashRunSnapshot(snapshot)).not.toBe(without);
+    expect(parseRunSnapshot(JSON.stringify(snapshot)).steps[0].kind).toBe('agent');
+  });
+
   it('rejects other formats, malformed JSON, wrong shapes and unknown keys', () => {
     const snapshot = makeSnapshot();
     expect(() => parseRunSnapshot('{')).toThrow(/not valid JSON/);

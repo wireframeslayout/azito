@@ -1,0 +1,74 @@
+import type { SnapshotStep } from '../snapshot/RunSnapshotContent';
+import type { StepRow } from './StepRow';
+
+export type StepStatus =
+  | 'complete'
+  | 'running'
+  /** A person's decision is awaited. */
+  | 'waiting'
+  /** Failed with no retry left: becomes `waiting`. */
+  | 'exhausted'
+  /** Failed with a retry left: the run goes back. */
+  | 'failed'
+  | 'ready'
+  /** Waits for a step that can still go on. */
+  | 'pending'
+  /** Behind a failure that sends the run back. */
+  | 'blocked';
+
+export interface StepProgress {
+  step: SnapshotStep;
+  status: StepStatus;
+  /** The newest attempt that has a row; 0 for none. */
+  attempt: number;
+  /** The rows of that attempt, by lane. */
+  rows: StepRow[];
+}
+
+/** How many times the step failed before its newest attempt. An attempt a person sent back does not count. */
+function retriesUsed(rows: readonly StepRow[], newest: number): number {
+  const failed = new Set(rows.filter((row) => row.state === 'failed').map((row) => row.attempt));
+  for (const row of rows) if (row.state === 'cancelled') failed.delete(row.attempt);
+  failed.delete(newest);
+  return failed.size;
+}
+
+/** The status of rows that are current: they were made after everything they depend on. */
+function statusOfAttempt(step: SnapshotStep, all: readonly StepRow[], rows: readonly StepRow[]): StepStatus {
+  if (rows.some((row) => row.state === 'running')) return 'running';
+  // Sent back by a person (a stopped run is not decided on).
+  if (rows.some((row) => row.state === 'cancelled')) return 'ready';
+  const failed = rows.some((row) => row.state === 'failed');
+  // A failure with no retry left is put to a person at once, together with whatever else waits: one confirmation shows all.
+  if (failed && !(step.onFail !== undefined && retriesUsed(all, rows[0].attempt) < (step.maxRetries ?? 0))) return 'exhausted';
+  // A confirm row with a reason is a problem a person has to look at before the run goes back for another lane.
+  if (rows.some((row) => row.state === 'confirm' && row.reason !== null)) return 'waiting';
+  if (failed) return 'failed';
+  return rows.some((row) => row.state === 'confirm') ? 'waiting' : 'complete';
+}
+
+/**
+ * Where each step stands, from the snapshot's steps (each written after the ones it waits for) and the run's rows. Going
+ * back needs no mark of its own: the new rows of the step gone back to are younger than the rows behind it, which
+ * therefore no longer count.
+ */
+export function stepProgress(steps: readonly SnapshotStep[], rows: readonly StepRow[]): Map<string, StepProgress> {
+  const result = new Map<string, StepProgress>();
+  for (const step of steps) {
+    const own = rows.filter((row) => row.stepId === step.id);
+    const attempt = own.reduce((max, row) => Math.max(max, row.attempt), 0);
+    const newest = own.filter((row) => row.attempt === attempt).sort((a, b) => a.lane - b.lane);
+    const deps = step.after.map((id) => result.get(id)!);
+    let status: StepStatus;
+    if (deps.every((dep) => dep.status === 'complete')) {
+      const after = Math.max(0, ...deps.flatMap((dep) => dep.rows.map((row) => row.id)));
+      const current = newest.length > 0 && newest.every((row) => row.id > after);
+      status = current ? statusOfAttempt(step, own, newest) : 'ready';
+    } else {
+      const behindFailure = deps.some((dep) => dep.status === 'failed' || dep.status === 'blocked');
+      status = behindFailure ? 'blocked' : 'pending';
+    }
+    result.set(step.id, { step, status, attempt, rows: newest });
+  }
+  return result;
+}
