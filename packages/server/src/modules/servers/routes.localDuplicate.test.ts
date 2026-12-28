@@ -18,7 +18,7 @@ function makeServer(overrides: Partial<ServerConfig> = {}): ServerConfig {
     isolationIntent: false,
     isolationVerifiedAt: null,
     isolationReport: null,
-    isolationCleanupReport: null,
+    isolationCleanupReport: null, maxChats: 8,
     defaultMux: 'tmux' as const, muxRuntime: 'system', hostProfile: null,
     createdAt: '2026-01-01T00:00:00Z',
     ...overrides,

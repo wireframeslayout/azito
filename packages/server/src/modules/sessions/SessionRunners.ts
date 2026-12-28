@@ -20,7 +20,6 @@ import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
 import type { StartLocation, StartLocationPolicy } from './StartLocationPolicy';
 
-export const MAX_RUNNERS = 8;
 const CONNECT_TIMEOUT_MS = 30_000;
 const CONNECT_POLL_MS = 100;
 const RETIRE_TIMEOUT_MS = 15_000;
@@ -38,6 +37,8 @@ export interface RunnerEvents {
   resume(sessionId: number): void;
   /** Runs `work` if nothing else is at this conversation's runner; false otherwise. */
   ifFree(sessionId: number, work: () => Promise<boolean>): Promise<boolean>;
+  /** Whether nothing else is at this conversation's runner now (what `ifFree` would run on). */
+  isFree(sessionId: number): boolean;
 }
 
 export interface SessionRunnersDeps {
@@ -66,7 +67,8 @@ export interface SessionRunnersDeps {
   /** What the hub adds to the environment of a conversation's `claude` on this server, read as of now. */
   claudeEnv(server: ServerConfig): Record<string, string>;
   blocked(): BlockedReason | null;
-  maxRunners: number;
+  /** How many chats may run at once on a server; null = unlimited. */
+  maxChatsOf(serverName: string): number | null;
   warn(message: string): void;
 }
 
@@ -103,7 +105,7 @@ export function assertChatHasIt(session: Session): void {
   if (session.owner !== 'chat') throw new SessionError(409, 'owned_by_terminal', 'This conversation is open in a CLI window: go back to the chat first');
 }
 
-const NO_EVENTS: RunnerEvents = { changed: () => {}, partial: () => {}, lost: () => {}, resume: () => {}, ifFree: async () => false };
+const NO_EVENTS: RunnerEvents = { changed: () => {}, partial: () => {}, lost: () => {}, resume: () => {}, ifFree: async () => false, isFree: () => false };
 
 const ref = (session: Session): RunnerDirRef => ({ sessionId: session.id, sessionGeneration: session.generation });
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -131,13 +133,14 @@ export class SessionRunners {
   private readonly serverChanges = new Map<string, number>();
 
   constructor(private readonly deps: SessionRunnersDeps) {
-    this.slots = new RunnerSlots(deps.maxRunners, {
+    this.slots = new RunnerSlots((machine) => deps.maxChatsOf(machine), {
       // The server's name stands for its machine (a local server's rows are one since the merge of servers).
       machineOf: (id) => deps.machineOf(id),
       isRunning: (id) => deps.host.isRunning(id),
       isConnected: (id) => this.live.has(id),
       existing: (id) => this.existing(deps.machineOf(id)),
       endIdle: (id) => this.endIdle(id),
+      idleCandidates: (id) => this.idleCandidates(id),
     });
   }
 
@@ -202,6 +205,16 @@ export class SessionRunners {
     if (!runner || runner.work.selfTurn !== null || runner.work.background.length > 0) return false;
     if (this.deps.requests.hasWaiting(sessionId)) return false;
     return this.deps.turns.unfinished(sessionId).length === 0 && this.deps.turns.undelivered(sessionId).length === 0;
+  }
+
+  /** How many of the live runners on `wanted`'s machine `endIdle` could end now (not its own). */
+  private idleCandidates(wanted: number): number {
+    const machine = this.deps.machineOf(wanted);
+    let count = 0;
+    for (const id of this.live.keys()) {
+      if (id !== wanted && this.deps.machineOf(id) === machine && this.events.isFree(id) && this.isIdle(id)) count++;
+    }
+    return count;
   }
 
   listen(events: RunnerEvents): void {
