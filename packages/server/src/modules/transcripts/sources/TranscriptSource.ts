@@ -10,6 +10,10 @@ export interface SubagentSummary {
   agentType: string;
   model: string | null;
   status: 'finished' | 'unknown';
+  /** 親の会話で起動した `tool_use` の ID。記録していない版の Claude Code では null。 */
+  toolUseId: string | null;
+  /** 子の会話が始まった時刻。分からないときは null。 */
+  startedAtMs: number | null;
 }
 
 export interface SessionSummary {
@@ -27,7 +31,8 @@ export interface SessionSummary {
 export type TranscriptBlock =
   | { kind: 'text'; text: string }
   | { kind: 'thinking'; text: string }
-  | { kind: 'tool_use'; name: string; input: string; truncated: boolean }
+  /** `toolUseId` はサブエージェントを起動する呼び出しにだけ付く。 */
+  | { kind: 'tool_use'; name: string; input: string; truncated: boolean; toolUseId?: string }
   | { kind: 'tool_result'; text: string; truncated: boolean; isError?: boolean };
 
 export type TranscriptEntryType = 'user' | 'assistant' | 'system' | 'tool' | 'other' | 'interrupted' | 'command' | 'interaction';

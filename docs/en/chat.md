@@ -11,7 +11,7 @@ For how it works and the API, see [Headless conversations](sessions.md).
 - Install Claude Code (`claude`) on the machine the chat runs on and sign in.
 - Register the working folder of your server in the project.
 - Chat is not available on an isolated server.
-- Up to 8 chats run at the same time on each machine. At the limit, the process of an idle chat is ended to make room (its next message resumes it).
+- How many chats may run at once is set per server (8 by default; unlimited can be chosen, under “Chats running at once” in the server's overview). At the limit, the process of an idle chat is ended to make room (its next message resumes it). Lowering the limit does not end chats already running.
 
 Chat also works on agent servers (Linux, macOS and Windows; macOS agents have not been checked on a real machine), from the same screen. Choose the server when you start. That server needs:
 
@@ -102,6 +102,18 @@ Work that goes on after the answer, such as a development server, is listed unde
 - `/clear` starts a new conversation. Earlier ones can be read from the list at the top (read only).
 - Put away a finished chat with **Chat actions → Archive**. An archived chat takes no more messages. A chat in use in the CLI cannot be archived.
 
+## Subagents
+
+When a conversation uses subagents, its heading (for a window's chat, the toolbar above it) shows a "Subagents 12" button. The list opens under the button, or as a sheet from the bottom on a phone. With none, there is no button.
+
+- The list shows those not seen to have ended first, then the finished ones, each newest first. From 8 on, it can be narrowed by name, type or task
+- Press a row, or "Open this subagent" under the call that started it, to read that conversation (view only). The button under a call appears where Claude Code records which call started the subagent
+- The row at the top goes back to the parent conversation or to the previous or next subagent. The parent is where you left it
+- In a headless chat, if the parent starts waiting for an answer or a permission while you read a subagent, "The parent conversation is waiting for your answer" appears; press it to go back
+- In a window's chat the parent is not read while you read a subagent: its question appears when you go back
+- A headless chat that shows an earlier conversation has no list
+- If the list cannot be read, the button is marked, and the list says why and offers "Retry"
+
 ## Open in CLI, and back to chat
 
 You can continue the same conversation in Claude Code in a terminal. Only one of the chat and the CLI can write to it at a time.
@@ -128,7 +140,7 @@ Follow the reason on screen. Common ones:
 | This project has no folder registered on a server chat can use | Register one in the project's settings |
 | Claude Code could not be started | Check that `claude` runs and is signed in on that server |
 | Not enough free resources on the server | End windows or chats you are not using |
-| The limit of chats running at once is reached | Wait for another chat to finish, or stop it |
+| The limit of chats running at once (N) is reached | Wait for another chat to finish, or stop it. You can also change the limit under “Chats running at once” in the server's overview |
 | It could not be checked that no process of an earlier start is left | Check on that machine that no `claude` of this chat is running, then confirm. Nothing is stopped |
 
 On Linux, if you set the hub up yourself as a system service that does not run as root, chats may be refused because a restart of the hub would end them. Follow the fix shown.

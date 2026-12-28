@@ -12,6 +12,8 @@ export interface SlotChecks {
   existing(sessionId: number): Promise<number[]>;
   /** Ends the idle runner used longest ago (not that of `sessionId`); false when none can be ended. */
   endIdle(sessionId: number): Promise<boolean>;
+  /** How many conversations `endIdle` could end right now on the machine of `sessionId` (not that of `sessionId`). */
+  idleCandidates(sessionId: number): number;
 }
 
 /**
@@ -25,15 +27,23 @@ export class RunnerSlots {
   private readonly starting = new Set<number>();
   private readonly counted = new Map<string, Promise<void>>();
 
-  constructor(private readonly max: number, private readonly checks: SlotChecks) {}
+  /** `maxOf` is read for every look: null means unlimited. */
+  constructor(private readonly maxOf: (machine: string) => number | null, private readonly checks: SlotChecks) {}
 
   async reserve(sessionId: number): Promise<void> {
     await this.count(sessionId);
+    // A conversation that had a place earlier (it was counted, or ran before) may have ended by itself: a place is kept only
+    // while it still runs. Looked at before the limit, so a resumed conversation cannot pass as already holding one.
+    if (this.taken.has(sessionId)) await this.releaseIfGone(sessionId);
     if (this.isFull(sessionId)) await this.prune();
+    const limit = this.limitOf(sessionId);
+    if (limit !== null && this.isFull(sessionId) && this.checks.idleCandidates(sessionId) < this.needed(sessionId)) {
+      throw this.tooMany(sessionId, limit);
+    }
     while (this.isFull(sessionId)) {
-      if (!(await this.checks.endIdle(sessionId))) {
-        throw new SessionError(409, 'too_many_conversations', `${this.max} conversations are running on that machine already`);
-      }
+      const current = this.limitOf(sessionId);
+      if (current === null) break;
+      if (!(await this.checks.endIdle(sessionId))) throw this.tooMany(sessionId, current);
       await this.prune();
     }
     // Nothing is awaited between the last look and taking the place.
@@ -51,10 +61,33 @@ export class RunnerSlots {
     this.starting.delete(sessionId);
   }
 
+  private limitOf(sessionId: number): number | null {
+    return this.maxOf(this.checks.machineOf(sessionId));
+  }
+
+  private runningOn(machine: string): number {
+    let count = 0;
+    for (const id of this.taken) if (this.checks.machineOf(id) === machine) count++;
+    return count;
+  }
+
+  /** How many have to be ended for `sessionId` to fit; 0 when it fits now or the limit is unlimited. */
+  private needed(sessionId: number): number {
+    const max = this.limitOf(sessionId);
+    if (max === null) return 0;
+    return Math.max(0, this.runningOn(this.checks.machineOf(sessionId)) - max + 1);
+  }
+
   private isFull(sessionId: number): boolean {
     if (this.taken.has(sessionId)) return false;
-    const machine = this.checks.machineOf(sessionId);
-    return [...this.taken].filter((id) => this.checks.machineOf(id) === machine).length >= this.max;
+    const max = this.limitOf(sessionId);
+    if (max === null) return false;
+    return this.runningOn(this.checks.machineOf(sessionId)) >= max;
+  }
+
+  private tooMany(sessionId: number, limit: number): SessionError {
+    const serverName = this.checks.machineOf(sessionId);
+    return new SessionError(409, 'too_many_conversations', `${limit} conversations are running on that machine already (change the limit in the server's overview)`, { limit, serverName });
   }
 
   /**
@@ -82,11 +115,13 @@ export class RunnerSlots {
   }
 
   private async prune(): Promise<void> {
-    for (const id of [...this.taken]) {
-      // A check that cannot be made keeps the place: it is not known to be free.
-      if (this.isHeld(id) || await this.checks.isRunning(id).catch(() => true)) continue;
-      // Looked at again: a start may have begun while the processes were listed.
-      if (!this.isHeld(id)) this.taken.delete(id);
-    }
+    for (const id of [...this.taken]) await this.releaseIfGone(id);
+  }
+
+  /** Gives up the place of a conversation whose process is certainly gone; a check that cannot be made keeps it. */
+  private async releaseIfGone(sessionId: number): Promise<void> {
+    if (this.isHeld(sessionId) || await this.checks.isRunning(sessionId).catch(() => true)) return;
+    // Looked at again: a start may have begun while the processes were listed.
+    if (!this.isHeld(sessionId)) this.taken.delete(sessionId);
   }
 }

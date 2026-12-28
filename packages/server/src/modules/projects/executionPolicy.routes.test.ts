@@ -129,7 +129,7 @@ describe('PUT /api/projects/:id/servers/:serverName — input_policy (Issue #328
         findByName: vi.fn(() => ({
           name: 'test-server', type: 'agent' as const, host: null, agentPort: null, agentToken: null, agentVersion: null,
           sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const,
-          isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01',
+          isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01',
         })),
         create: vi.fn(),
         update: vi.fn(),
@@ -139,6 +139,7 @@ describe('PUT /api/projects/:id/servers/:serverName — input_policy (Issue #328
         updateIsolationIntent: vi.fn(),
         findMetaByNames: vi.fn(() => []),
         delete: vi.fn(),
+        setMaxChats: vi.fn(),
       },
     });
     const app = Fastify();
@@ -166,7 +167,7 @@ describe('PUT /api/projects/:id/servers/:serverName — input_policy (Issue #328
           // isolationIntent declared, but never verified — still accepted at
           // the config boundary; the run-time gate (resolveEffectiveInputPolicy)
           // is what keeps 'allow' degraded until a doctor run verifies it.
-          isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01',
+          isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01',
         })),
         create: vi.fn(),
         update: vi.fn(),
@@ -176,6 +177,7 @@ describe('PUT /api/projects/:id/servers/:serverName — input_policy (Issue #328
         updateIsolationIntent: vi.fn(),
         findMetaByNames: vi.fn(() => []),
         delete: vi.fn(),
+        setMaxChats: vi.fn(),
       },
     });
     const app = Fastify();
@@ -309,7 +311,7 @@ describe('PUT /api/projects/:id/servers/:serverName — input_policy (Issue #328
             name: 'test-server', type: 'local' as const, host: null, agentPort: null, agentToken: null,
             agentVersion: `gen-${generation}`,
             sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const,
-            isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01',
+            isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01',
           };
         }),
         create: vi.fn(),
@@ -320,6 +322,7 @@ describe('PUT /api/projects/:id/servers/:serverName — input_policy (Issue #328
         updateIsolationIntent: vi.fn(),
         findMetaByNames: vi.fn(() => []),
         delete: vi.fn(),
+        setMaxChats: vi.fn(),
       },
       tmux: {
         listSessions: vi.fn(async () => []),
@@ -460,7 +463,7 @@ describe('PUT /api/projects/:id/servers/:serverName — distribute_code (Issue #
         findByName: vi.fn(() => ({
           name: 'test-server', type: 'local' as const, host: null, agentPort: null, agentToken: null, agentVersion: null,
           sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const,
-          isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01',
+          isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01',
         })),
         create: vi.fn(),
         update: vi.fn(),
@@ -470,6 +473,7 @@ describe('PUT /api/projects/:id/servers/:serverName — distribute_code (Issue #
         updateIsolationIntent: vi.fn(),
         findMetaByNames: vi.fn(() => []),
         delete: vi.fn(),
+        setMaxChats: vi.fn(),
       },
     });
     const app = Fastify();
@@ -493,7 +497,7 @@ describe('PUT /api/projects/:id/servers/:serverName — distribute_code (Issue #
         findByName: vi.fn(() => ({
           name: 'test-server', type: 'agent' as const, host: null, agentPort: null, agentToken: null, agentVersion: null,
           sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const,
-          isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01',
+          isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '2026-01-01',
         })),
         create: vi.fn(),
         update: vi.fn(),
@@ -503,6 +507,7 @@ describe('PUT /api/projects/:id/servers/:serverName — distribute_code (Issue #
         updateIsolationIntent: vi.fn(),
         findMetaByNames: vi.fn(() => []),
         delete: vi.fn(),
+        setMaxChats: vi.fn(),
       },
     });
     const app = Fastify();

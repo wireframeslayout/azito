@@ -13,7 +13,8 @@ import type { HostEnv } from '../shared/os/hostEnv';
 import { openDatabase } from '../shared/db/Database';
 import { open } from '../shared/crypto/SecretBox';
 import { openDoctorMux, probeWindowLiveness, type DoctorMux } from './doctorMuxRegistry';
-import type { ServerConfig, MuxRuntime } from '../modules/servers/Server';
+import { DEFAULT_MAX_CHATS, type ServerConfig, type MuxRuntime } from '../modules/servers/Server';
+import { parseStoredMaxChats } from '../modules/servers/SqliteServerRepository';
 
 // ─── azito auth doctor (Issue #28 Phase B, design §12 step 1) ───
 //
@@ -418,7 +419,7 @@ async function checkTaskOwnedWindowsBeforeScopedAuth(hostEnv: HostEnv, guard: Se
     }
 
     const serverRowStmt = db.prepare(
-      'SELECT name, type, host, agent_port, agent_token, agent_version, ssh_host, mux_runtime, default_mux, ssh_host_fingerprint, created_at FROM servers WHERE name = ?',
+      'SELECT name, type, host, agent_port, agent_token, agent_version, ssh_host, mux_runtime, default_mux, ssh_host_fingerprint, max_chats, created_at FROM servers WHERE name = ?',
     );
     // Fix 1 (Issue #28 third-party review, Important): `open()` throws both
     // when SecretBox hasn't been initialized at all AND when a given
@@ -444,6 +445,7 @@ async function checkTaskOwnedWindowsBeforeScopedAuth(hostEnv: HostEnv, guard: Se
         serverConfigCache.set(serverName, null);
         return null;
       }
+      const storedMaxChats = parseStoredMaxChats(row.max_chats);
       const config: ServerConfig = {
         name: row.name as string,
         type: row.type as ServerConfig['type'],
@@ -459,6 +461,7 @@ async function checkTaskOwnedWindowsBeforeScopedAuth(hostEnv: HostEnv, guard: Se
         isolationIntent: false,
         isolationVerifiedAt: null,
         isolationReport: null, isolationCleanupReport: null,
+        maxChats: storedMaxChats === 'invalid' ? DEFAULT_MAX_CHATS : storedMaxChats,
         createdAt: row.created_at as string,
       };
       serverConfigCache.set(serverName, config);

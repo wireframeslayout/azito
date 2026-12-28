@@ -20,12 +20,12 @@ function routerFor(target: ConversationTarget | null): { router: NoticeRouter; c
 
 const session = (windowId: number | null): ConversationTarget => ({
   kind: 'session', id: 2, number: 2, title: null, archivedAt: null, projectId: 1, project: 'p', serverName: 'local', owner: 'chat',
-  harnessSessionId: 'h', cliSessionId: null, configDir: null, cliConfigDir: null, windowId, enabled: true, deliverable: true,
+  harnessSessionId: 'h', cliSessionId: null, configDir: null, cliConfigDir: null, windowId, enabled: true, wakePath: 'claude_socket',
 });
 
 const windowTarget: ConversationTarget = {
   kind: 'window', id: 50, number: 50, label: null, project: 'p', serverName: 'local', windowType: 'agent', workerType: 'claude',
-  configDir: null, agentSessionId: null, enabled: true, deliverable: true,
+  configDir: null, agentSessionId: null, enabled: true, wakePath: 'claude_socket',
 };
 
 describe('NoticeRouter', () => {

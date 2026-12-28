@@ -14,6 +14,9 @@ export type MuxRuntime = SharedMuxRuntime;
  */
 export const ISOLATION_CLEANUP_PENDING_REPORT = JSON.stringify({ kind: 'cleanup', cleanup: 'pending' });
 
+/** The limit of chats running at once on a server when none is recorded (the migration's default). */
+export const DEFAULT_MAX_CHATS = 8;
+
 export interface ServerConfig {
   name: string;
   type: 'local' | 'agent';
@@ -88,6 +91,8 @@ export interface ServerConfig {
    * `isolationVerifiedAt` on every isolation_intent change.
    */
   isolationCleanupReport: string | null;
+  /** How many chats may run at once on this server; null = unlimited. */
+  maxChats: number | null;
   createdAt: string;
 }
 
@@ -232,5 +237,7 @@ export interface IServerRepository {
    * existing `IServerRepository` mocks predate this method.
    */
   updateIsolationVerification?(name: string, report: string, verifiedAt: string): void;
+  /** Changes how many chats may run at once on the server; null = unlimited. */
+  setMaxChats(name: string, value: number | null): void;
   delete(name: string): void;
 }

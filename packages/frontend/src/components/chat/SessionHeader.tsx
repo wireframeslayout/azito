@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, FormSelect, MenuButton } from '../ui';
 import { Icon } from '../ui/Icon';
@@ -15,9 +16,11 @@ interface SessionHeaderProps {
   /** Absent where the conversation cannot be opened there (already there, archived, stopped). */
   onOpenCli?: () => void;
   capabilities: ChatCapabilities;
+  /** The button of the conversation's subagents. */
+  subagents: ReactNode;
 }
 
-export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli, capabilities }: SessionHeaderProps) {
+export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli, capabilities, subagents }: SessionHeaderProps) {
   const { t } = useTranslation('chat');
   const { session, conversations } = detail;
   return (
@@ -31,6 +34,7 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
           ))}
         </FormSelect>
       )}
+      {subagents}
       {!session.archivedAt && (
         <>
           {capabilities.handoff === 'to_cli' && onOpenCli && <Button size="sm" onClick={onOpenCli}>{t('cli.open')}</Button>}
