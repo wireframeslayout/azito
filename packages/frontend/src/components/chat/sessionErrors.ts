@@ -26,6 +26,10 @@ export interface SessionRefusal {
   seen?: string | null;
   /** The CLI window that is still there (`terminal_failed`). */
   windowId?: number;
+  /** The server's limit when it refused because too many chats are running (`too_many_conversations`). */
+  limit?: number;
+  /** The server the limit belongs to (`too_many_conversations`). */
+  serverName?: string;
 }
 
 export function refusalOf(body: unknown): SessionRefusal | null {
@@ -37,6 +41,11 @@ export function refusalOf(body: unknown): SessionRefusal | null {
 export function sessionErrorText(t: TFunction<'chat'>, refusal: SessionRefusal): string {
   if (refusal.error === 'insufficient_resources') return t('errors.insufficient_resources');
   if (refusal.code === 'terminal_failed' && refusal.windowId !== undefined) return t('errors.terminal_failed_window');
+  if (refusal.code === 'too_many_conversations') {
+    return typeof refusal.limit === 'number'
+      ? t('errors.too_many_conversations', { limit: refusal.limit })
+      : t('errors.too_many_conversations_without_limit');
+  }
   if (refusal.code && WORDED_CODES.has(refusal.code)) return t(`errors.${refusal.code}`, { defaultValue: refusal.error });
   return refusal.error;
 }

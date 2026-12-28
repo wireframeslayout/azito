@@ -15,6 +15,7 @@ import { healthReasonText, formatBytes } from '../../statusbar/ResourceDropdown'
 import { Chip, Button, Notice, DocsLink } from '../../ui';
 import type { MuxDriverStatus } from '../../../lib/muxDriverStatus';
 import { MuxDriverNotice } from './MuxDriverNotice';
+import MaxChatsField from './MaxChatsField';
 import { describeHostProfile } from '../../../lib/hostProfile';
 import { hostFeatureBlockReason } from '../../../lib/hostFeature';
 
@@ -467,6 +468,9 @@ export default function OverviewSection({
               {server.defaultMux === 'misao' && muxDriverStatus === 'unreachable' && <Chip tone="orange">{t('overview.misaoUnreachableChip')}</Chip>}
               {server.defaultMux === 'misao' && muxDriverStatus === 'incompatible' && <Chip tone="orange">{t('overview.misaoIncompatibleChip')}</Chip>}
             </span>
+          </KvRow>
+          <KvRow label={t('overview.maxChatsLabel')}>
+            <MaxChatsField serverName={server.name} value={server.maxChats} onSaved={refresh} />
           </KvRow>
           <KvRow label={t('overview.muxRuntimeLabel')}>
             {tmuxBlockReason ? (

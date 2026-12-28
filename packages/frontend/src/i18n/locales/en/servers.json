@@ -9,7 +9,11 @@
     "portRequired": "Port is required",
     "tokenRequired": "Token is required"
   },
-  "sessionState": { "loading": "Loading sessions…", "error": "Could not load sessions", "partial": "Some session lists are unavailable" },
+  "sessionState": {
+    "loading": "Loading sessions…",
+    "error": "Could not load sessions",
+    "partial": "Some session lists are unavailable"
+  },
   "status": {
     "online": "Online",
     "offline": "Offline",
@@ -115,6 +119,16 @@
     "isolationNotApplicableHint": "Only available for agent-type servers",
     "isolationScopedAuthRequiredHint": "Enabling requires scoped auth (AZITO_SCOPED_AUTH)",
     "isolationScopedAuthUnknownHint": "Confirming authorization mode…",
+    "maxChatsLabel": "Chats running at once",
+    "maxChatsUnlimited": "Unlimited",
+    "maxChatsEdit": "Change limit",
+    "maxChatsHint": "Whole number {{min}}–{{max}}, or unlimited",
+    "maxChatsOutOfRange": "Enter a whole number from {{min}} to {{max}}",
+    "maxChatsUnlimitedWarning": "Unlimited starts as many chats as it is asked to, which can use up the server's memory and CPU.",
+    "maxChatsSaving": "Saving…",
+    "maxChatsSaved": "Saved",
+    "maxChatsSaveFailed": "Could not save the limit",
+    "maxChatsRunningNote": "Lowering the limit does not end chats that are already running. While the limit is reached, no new chat can start until one finishes.",
     "defaultMuxLabel": "Default terminal",
     "defaultMuxMisao": "misao",
     "defaultMuxTmux": "tmux",
