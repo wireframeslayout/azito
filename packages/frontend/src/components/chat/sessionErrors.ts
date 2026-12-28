@@ -7,6 +7,7 @@ const WORDED_CODES: ReadonlySet<string> = new Set([
   'settings_pending', 'start_failed', 'trust_required', 'unconfirmed_processes', 'unsupported_server', 'terminal_failed', 'app_control_blocked', 'owned_by_terminal', 'open_elsewhere', 'conversation_taken', 'terminal_occupied', 'terminal_running',
   'conversation_unknown', 'conversation_missing', 'config_dir_differs',
   'waiting_input',
+  'reference_not_found', 'too_many_references',
 ]);
 
 export interface SessionRefusal {
@@ -30,6 +31,8 @@ export interface SessionRefusal {
   limit?: number;
   /** The server the limit belongs to (`too_many_conversations`). */
   serverName?: string;
+  /** The `@W-` references that stopped the message (`reference_not_found`, `too_many_references`). */
+  numbers?: string[];
 }
 
 export function refusalOf(body: unknown): SessionRefusal | null {
@@ -46,6 +49,6 @@ export function sessionErrorText(t: TFunction<'chat'>, refusal: SessionRefusal):
       ? t('errors.too_many_conversations', { limit: refusal.limit })
       : t('errors.too_many_conversations_without_limit');
   }
-  if (refusal.code && WORDED_CODES.has(refusal.code)) return t(`errors.${refusal.code}`, { defaultValue: refusal.error });
+  if (refusal.code && WORDED_CODES.has(refusal.code)) return t(`errors.${refusal.code}`, { defaultValue: refusal.error, numbers: refusal.numbers?.join(', ') });
   return refusal.error;
 }

@@ -113,3 +113,26 @@
 .subagent-bar-name { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: var(--font-md); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .subagent-bar-waiting { width: 100%; margin-top: var(--space-2); }
 .subagent-open { align-self: flex-start; margin-top: var(--space-1); }
+
+/* Who a message names: chips under the input, and tokens inside a sent message. */
+.reference-row { margin-top: var(--space-2); min-width: 0; }
+.reference-list { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.reference-chip { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; padding: 0 0 0 var(--space-2); border-radius: var(--radius-md); background: var(--input-bg); font-size: var(--font-xs); color: var(--text); }
+.reference-number { flex-shrink: 0; font-family: var(--mono); color: var(--text-dim); }
+.reference-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reference-state { flex-shrink: 0; font-size: var(--font-2xs); color: var(--text-dim); }
+.reference-chip.is-missing { background: var(--warning-a08); }
+.reference-chip.is-missing .reference-name, .reference-token.is-missing .reference-name { color: var(--warning); }
+.reference-remove { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: var(--space-6); height: var(--space-6); padding: 0; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-dim); cursor: pointer; }
+.reference-remove:hover { background: var(--bg-hover); color: var(--text); }
+.reference-remove:active { background: var(--accent-a15); }
+.reference-limit { margin-top: var(--space-1); font-size: var(--font-2xs); color: var(--warning); }
+.reference-token { display: inline-flex; align-items: baseline; gap: var(--space-1); max-width: 100%; padding: 0 var(--space-1); border: 0; border-radius: var(--radius-sm); background: var(--accent-a15); color: var(--text); font: inherit; vertical-align: bottom; }
+button.reference-token { cursor: pointer; }
+button.reference-token:hover { background: var(--accent-a08); text-decoration: underline; }
+button.reference-token:active { background: var(--bg-hover); }
+.reference-remove:focus-visible, button.reference-token:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.reference-token.is-missing { background: var(--warning-a08); }
+@media (max-width: 768px) {
+  .reference-remove { width: var(--touch-target); height: var(--touch-target); }
+}

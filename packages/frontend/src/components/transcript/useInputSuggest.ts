@@ -9,14 +9,25 @@ import {
   type SuggestTrigger,
   type TextReplacement,
 } from './suggestWords';
+import { formatWindowId } from '@azito/shared';
 
 const FILE_DEBOUNCE_MS = 150;
 const MAX_FILE_ROWS = 30;
 const MAX_CANDIDATE_ROWS = 50;
+/** Few, so that the files under them stay in reach; typing narrows them. */
+export const MAX_CONVERSATION_ROWS = 8;
 
 const KIND_ORDER = { command: 0, skill: 1, agent: 2 } as const;
 
-export type SuggestSection = 'command' | 'skill' | 'agent' | 'file';
+export type SuggestSection = 'command' | 'skill' | 'agent' | 'conversation' | 'file';
+
+/** A chat or window `@` can name. */
+export interface ConversationChoice {
+  number: number;
+  name: string;
+  /** Its kind, project, server and state in words. */
+  description: string;
+}
 
 export interface SuggestMatch {
   start: number;
@@ -26,6 +37,7 @@ export interface SuggestMatch {
 type RowAction =
   | { kind: 'candidate'; candidate: InputCandidate }
   | { kind: 'file'; path: string }
+  | { kind: 'conversation'; number: number }
   | { kind: 'option'; option: InputCandidateOption };
 
 export interface SuggestRow {
@@ -47,6 +59,8 @@ export interface UseInputSuggestOptions {
   candidates: readonly InputCandidate[];
   status: 'loading' | 'ready' | 'unavailable';
   searchFiles?: (query: string, signal: AbortSignal) => Promise<string[]>;
+  /** The chats and windows for what follows `@`, at once: nothing is fetched for them here. */
+  findConversations?: (query: string) => ConversationChoice[];
   onReplaceText: (next: TextReplacement) => void;
   /** Sends `text` by itself for the word at `word`; what else is written stays in the input. */
   onSendOption: (text: string, word: { start: number; end: number }) => void;
@@ -112,7 +126,7 @@ function orderedCandidates(list: readonly InputCandidate[], trigger: SuggestTrig
  * keyboard handling and the `@` file search. It chooses what to offer; displaying it is InputSuggest's job.
  */
 export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestView {
-  const { text, caret, targetKey, enabled, candidates, status, searchFiles, onReplaceText, onSendOption, reload } = options;
+  const { text, caret, targetKey, enabled, candidates, status, searchFiles, findConversations, onReplaceText, onSendOption, reload } = options;
   const trigger = suggestTriggerAt(text, caret);
   const triggerKey = trigger ? `${trigger.trigger}:${trigger.start}:${trigger.query}` : '';
   const [activeCandidate, setActiveCandidate] = useState<InputCandidate | null>(null);
@@ -174,6 +188,22 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
   let stage: 'candidates' | 'options' = 'candidates';
   let optionTitle: string | undefined;
   let rows: SuggestRow[] = [];
+  // Above what may still be on its way, so that the highlighted row does not move when that arrives.
+  const conversationRows: SuggestRow[] = enabledTrigger?.trigger === '@' && findConversations
+    ? findConversations(enabledTrigger.query).slice(0, MAX_CONVERSATION_ROWS).map((choice) => {
+      const match = matchIn(choice.name, enabledTrigger.query, 0);
+      return {
+        value: `conversation:${choice.number}`,
+        label: choice.name,
+        description: choice.description,
+        hint: formatWindowId(choice.number),
+        ...(match ? { match } : {}),
+        section: 'conversation' as const,
+        action: { kind: 'conversation', number: choice.number } as const,
+      };
+    })
+    : [];
+  let fetchedRows = 0;
   if (enabledTrigger !== null && activeCandidate?.options && activeCandidate.options.length > 0) {
     stage = 'options';
     optionTitle = displayName(activeCandidate);
@@ -183,7 +213,9 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
       ...(option.description ? { description: option.description } : {}),
       action: { kind: 'option', option } as const,
     }));
-  } else if (enabledTrigger !== null && status !== 'loading') {
+  } else if (enabledTrigger !== null && status === 'loading') {
+    rows = conversationRows;
+  } else if (enabledTrigger !== null) {
     const harnessRows: SuggestRow[] = orderedCandidates(candidates, enabledTrigger.trigger, enabledTrigger.query).map((candidate) => ({
       value: `candidate:${candidate.trigger}:${candidate.kind}:${candidate.name}`,
       label: displayName(candidate),
@@ -206,11 +238,12 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
         action: { kind: 'file', path } as const,
       };
     }) : [];
-    rows = [...harnessRows, ...fileRows];
+    rows = [...conversationRows, ...harnessRows, ...fileRows];
+    fetchedRows = harnessRows.length + fileRows.length;
   }
 
   // A bare `@` is also plain writing: with nothing to offer for it, a harness that gave no candidates is not reported.
-  const unavailable = enabledTrigger !== null && status === 'unavailable' && (enabledTrigger.trigger !== '@' || rows.length > 0);
+  const unavailable = enabledTrigger !== null && status === 'unavailable' && (enabledTrigger.trigger !== '@' || fetchedRows > 0);
   const fileSearchFailed = enabledTrigger !== null && status !== 'loading' && searchFailed;
   const notice: InputSuggestView['notice'] = stage === 'options' ? null : loading ? 'loading' : unavailable ? 'unavailable' : null;
   const open = enabledTrigger !== null && (stage === 'options' ? rows.length > 0 : loading || unavailable || rows.length > 0 || fileSearchFailed);
@@ -230,8 +263,9 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
       setHighlight(0);
       return;
     }
-    const insert = row.action.kind === 'candidate' ? row.action.candidate.insert : `@${row.action.path} `;
-    const name = row.action.kind === 'candidate' ? row.action.candidate.name : row.action.path;
+    const name = row.action.kind === 'candidate' ? row.action.candidate.name
+      : row.action.kind === 'conversation' ? formatWindowId(row.action.number) : row.action.path;
+    const insert = row.action.kind === 'candidate' ? row.action.candidate.insert : `@${name} `;
     const next = replaceSuggestWord(text, wordForChoice(text, enabledTrigger, name), insert);
     setActiveCandidate(null);
     setHighlight(0);

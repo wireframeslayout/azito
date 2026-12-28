@@ -161,7 +161,9 @@
     "conversation_held_cli": "この会話は CLI で使用中です。",
     "terminal_occupied": "CLI のウィンドウで別の claude が動いています。CLI を開いて終了してから、戻ってください。",
     "terminal_running": "CLI で実行中のものがあります。",
-    "conversation_unknown": "CLI の会話が分かりません。「このチャットの会話」で戻ってください。"
+    "conversation_unknown": "CLI の会話が分かりません。「このチャットの会話」で戻ってください。",
+    "reference_not_found": "{{numbers}} の相手が見つからないため、送りませんでした。",
+    "too_many_references": "相手は 1 つの発言に 10 件までです。{{numbers}} を減らしてください。"
   },
   "firstMessage": "最初の発言",
   "firstMessagePlaceholder": "空のまま始めることもできます",

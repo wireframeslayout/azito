@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { stripReferenceBlock } from '@azito/shared';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -76,10 +77,10 @@ export default function ChatSessionView({ sessionId, onTitle }: ChatSessionViewP
 }
 
 function pendingText(entry: TranscriptEntry): string {
-  return entry.blocks
+  return stripReferenceBlock(entry.blocks
     .filter((block): block is Extract<TranscriptEntry['blocks'][number], { kind: 'text' }> => block.kind === 'text')
     .map((block) => block.text)
-    .join('\n');
+    .join('\n'));
 }
 
 function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () => void }) {
@@ -213,6 +214,7 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
               </>
             ) : undefined}
             draftKey={`session-${session.id}`}
+            self={{ sessionId: session.id }}
             submit={composer.submit}
             refusal={composer.refusal}
             upload={composer.upload}

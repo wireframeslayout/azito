@@ -161,7 +161,9 @@
     "conversation_held_cli": "This conversation is in use in the CLI.",
     "terminal_occupied": "Another claude runs in the CLI window. Show the CLI, end it, then go back.",
     "terminal_running": "Something is still running in the CLI.",
-    "conversation_unknown": "The CLI’s conversation is not known. Go back with “This chat’s”."
+    "conversation_unknown": "The CLI’s conversation is not known. Go back with “This chat’s”.",
+    "reference_not_found": "Not sent: {{numbers}} was not found.",
+    "too_many_references": "A message can name 10 chats or windows at most. Remove some of {{numbers}}."
   },
   "firstMessage": "First message",
   "firstMessagePlaceholder": "You can also start without one",

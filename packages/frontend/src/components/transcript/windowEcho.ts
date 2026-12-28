@@ -1,3 +1,4 @@
+import { stripReferenceBlock } from '@azito/shared';
 import type { TranscriptBlock, TranscriptEntry } from './transcriptTypes';
 
 /** How long an accepted message may stay out of the record before its sending mark is dropped (a conversation may not log it). */
@@ -19,7 +20,7 @@ export interface AcceptedEcho {
 }
 
 export function normalizeEchoText(text: string): string {
-  return text.replace(/\r\n?/g, '\n').trim();
+  return stripReferenceBlock(text.replace(/\r\n?/g, '\n')).trim();
 }
 
 /** What the user typed to make this entry: a message, or a local command the agent records as its own kind of entry. */

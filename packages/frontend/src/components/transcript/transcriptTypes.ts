@@ -186,6 +186,8 @@ export interface ReadSessionBeforeResult {
 export interface TranscriptErrorResponse {
   error: string;
   code?: string;
+  /** The `@W-` references that stopped the message. */
+  numbers?: string[];
 }
 
 /**
