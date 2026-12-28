@@ -149,7 +149,7 @@ export default function ConversationView({ windowId, serverName, sessionId, agen
           windowId={windowId}
           serverName={serverName}
           paneId={paneId}
-          draftKey={sessionId}
+          draftKey={`window-${windowId}`}
           agentDetected={agentDetected}
           slashCommandsVisibleInLog={slashCommandsVisibleInLog}
           agentType={agentType}

@@ -7,7 +7,7 @@ import { MAX_FILE_QUERY_LENGTH, toHostFilePaths } from '../../lib/chatFileSearch
 import * as outbox from '../../lib/chatOutbox';
 import type { Posted } from '../../lib/chatOutbox';
 import { WindowAttachmentError } from '../../lib/windowAttachment';
-import { changeDraft } from '../transcript/transcriptDrafts';
+import { giveBack } from '../transcript/composerDraftStore';
 import { refusalOf, sessionErrorText } from './sessionErrors';
 import { useConfirmStopped } from './useConfirmStopped';
 import type { SessionDetail } from './sessionTypes';
@@ -60,7 +60,7 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
     outbox.connectOutbox(session.id, {
       post,
       refused: (error, restore) => {
-        changeDraft(`session-${session.id}`, (current) => (current.trim() ? `${restore}${outbox.TEXT_SEPARATOR}${current}` : restore));
+        giveBack(`session-${session.id}`, restore);
         setRefusal(error);
       },
     });
