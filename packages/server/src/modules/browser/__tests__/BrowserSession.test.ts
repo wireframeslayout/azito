@@ -8,7 +8,7 @@ vi.mock('../BrowserSession', () => {
     _clientCount = 0;
     emitter = new EventEmitter();
     tabsByGroup = new Map<string, { tabId: string; url: string | null }[]>();
-    pagesByKey = new Map<string, { dispatchInput: ReturnType<typeof vi.fn> }>();
+    pagesByKey = new Map<string, { lastUrl: string | null; dispatchInput: ReturnType<typeof vi.fn> }>();
 
     get totalClientCount() { return this._clientCount; }
 
@@ -25,11 +25,28 @@ vi.mock('../BrowserSession', () => {
       return () => { this.emitter.off('group-tabs-changed', listener); };
     });
     listGroupTabs = vi.fn((groupId: string) => this.tabsByGroup.get(groupId) ?? []);
+    getPage = vi.fn((groupId: string, tabId: string) => this.pagesByKey.get(`${groupId}/${tabId}`));
+    closePage = vi.fn(async (groupId: string, tabId: string) => {
+      const key = `${groupId}/${tabId}`;
+      this.pagesByKey.delete(key);
+      const existing = this.tabsByGroup.get(groupId) ?? [];
+      const next = existing.filter((t) => t.tabId !== tabId);
+      if (next.length !== existing.length) {
+        this.tabsByGroup.set(groupId, next);
+        this.emitter.emit('group-tabs-changed', groupId);
+      }
+    });
     getOrCreatePage = vi.fn(async (groupId: string, tabId: string) => {
       const key = `${groupId}/${tabId}`;
       let page = this.pagesByKey.get(key);
       if (!page) {
-        page = { dispatchInput: vi.fn(async () => {}) };
+        const created: { lastUrl: string | null; dispatchInput: ReturnType<typeof vi.fn> } = {
+          lastUrl: null,
+          dispatchInput: vi.fn(async (input: { type?: string; url?: string }) => {
+            if (input?.type === 'navigate' && typeof input.url === 'string') created.lastUrl = input.url;
+          }),
+        };
+        page = created;
         this.pagesByKey.set(key, page);
       }
       const existing = this.tabsByGroup.get(groupId) ?? [];
@@ -60,11 +77,18 @@ vi.mock('../BrowserSession', () => {
 function asMock(session: unknown) {
   return session as unknown as {
     getOrCreatePage: ReturnType<typeof vi.fn>;
+    getPage: ReturnType<typeof vi.fn>;
+    closePage: ReturnType<typeof vi.fn>;
     listGroupTabs: ReturnType<typeof vi.fn>;
     setTabUrl: (groupId: string, tabId: string, url: string) => void;
     tabsByGroup: Map<string, unknown>;
+    pagesByKey: Map<string, { lastUrl: string | null; dispatchInput: ReturnType<typeof vi.fn> }>;
     emitter: EventEmitter;
   };
+}
+
+async function flushMicrotasks(times = 30): Promise<void> {
+  for (let i = 0; i < times; i++) await Promise.resolve();
 }
 
 describe('BrowserSessionManager', () => {

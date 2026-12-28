@@ -12,6 +12,7 @@ import { callApi } from '../api/contractClient';
 import { useBrowserSocket, type BrowserSocketFailure } from '../hooks/useBrowserSocket';
 import { Button } from './ui/Button';
 import { Spinner } from './ui/Spinner';
+import { isImeKey } from '../lib/ime';
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
@@ -715,6 +716,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
   }, [url, navigateTo]);
 
   const handleUrlKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (isImeKey(e.nativeEvent)) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       handleNavigate();

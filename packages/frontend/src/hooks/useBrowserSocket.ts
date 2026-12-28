@@ -73,6 +73,9 @@ export function useBrowserSocket({
   const socketRef = useRef<WebSocket | null>(null);
   const openRef = useRef(false);
   const reconnectRef = useRef<() => void>(() => {});
+  // Tab ids the hub has listed, per server + group: kept across tab switches so
+  // reconnecting to another tab still asks the hub for its `resume` answer.
+  const knownTabsRef = useRef<{ key: string; tabIds: Set<string> }>({ key: '', tabIds: new Set() });
 
   const sendMessage = useCallback((message: unknown): boolean => {
     const socket = socketRef.current;
@@ -102,8 +105,12 @@ export function useBrowserSocket({
     let stopped = false;
     let stalePicture = false;
     let waitingHidden = false;
-    let serverHasPage = false;
     let endWatch: (() => void) | null = null;
+    const knownKey = `${serverName}/${groupId}`;
+    if (knownTabsRef.current.key !== knownKey) {
+      knownTabsRef.current = { key: knownKey, tabIds: new Set() };
+    }
+    const knownTabs = knownTabsRef.current.tabIds;
 
     function isShown(): boolean {
       const element = containerRef.current;
@@ -188,7 +195,7 @@ export function useBrowserSocket({
         group: groupId,
         page: pageId,
       };
-      if (serverHasPage) params.resume = '1';
+      if (knownTabs.has(pageId)) params.resume = '1';
       let answered = false;
       const cancel = openSocket(
         params,
@@ -252,10 +259,13 @@ export function useBrowserSocket({
           return;
         }
         if (message.type === 'frame') clearStale();
-        if (message.type === 'tabs' && Array.isArray(message.tabs)
-          && message.tabs.some((tab) => tab !== null && typeof tab === 'object'
-            && (tab as Record<string, unknown>).tabId === pageId)) {
-          serverHasPage = true;
+        if (message.type === 'tabs' && Array.isArray(message.tabs)) {
+          for (const tab of message.tabs) {
+            if (tab !== null && typeof tab === 'object') {
+              const tabId = (tab as Record<string, unknown>).tabId;
+              if (typeof tabId === 'string') knownTabs.add(tabId);
+            }
+          }
         }
         callbacksRef.current.onMessage(parsed);
       };

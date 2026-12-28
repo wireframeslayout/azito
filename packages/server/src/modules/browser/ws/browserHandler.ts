@@ -107,18 +107,18 @@ export function handleBrowserConnection(
 
   browserSessionManager.getOrCreate(serverName, { hubOrigin })
     .then(async (session): Promise<{ session: BrowserSession; page: BrowserPage | null }> => {
-      const restoreInProgress = browserSessionManager.isRestoreInProgress(serverName, groupId);
       const restore = browserSessionManager.restoreGroupIfEmpty(session, serverName, groupId);
-      // While a restore is still running, wait only for one this connection started:
-      // a blocked goto of another tab must not hold this connection back.
-      if (!restoreInProgress) await restore;
-      // A reconnect for a tab that was closed while disconnected: keep the
-      // remaining tabs instead of bringing the closed one back. A tab still
-      // planned by a running restore has not been closed.
-      const restorePlansTab = browserSessionManager.isTabPendingRestore(serverName, groupId, tabId);
-      const groupHasTabs = session.listGroupTabs(groupId).length > 0
-        || browserSessionManager.isRestoreInProgress(serverName, groupId);
-      if (resume && !restorePlansTab && !session.getPage(groupId, tabId) && groupHasTabs) {
+      // Wait only for creation, never for navigation: a stalled goto on another
+      // tab must not hold this connection (or the tab list) back.
+      if (restore.hasTab(tabId)) {
+        await restore.waitForTab(tabId);
+      } else if (resume) {
+        await restore.waitForCreation();
+      }
+      // resume for a tab in neither the saved tabs nor the current list: it was
+      // closed while disconnected. Return the current tabs instead of recreating it.
+      if (resume && !restore.hasTab(tabId) && !session.getPage(groupId, tabId)
+        && session.listGroupTabs(groupId).length > 0) {
         return { session, page: null };
       }
       const page = await session.getOrCreatePage(groupId, tabId);
@@ -132,12 +132,21 @@ export function handleBrowserConnection(
       }
 
       if (page === null) {
-        session.checkGroupIdle(groupId);
-        browserSessionManager.checkIdle(serverName);
-        if (ws.readyState === ws.OPEN) {
+        const sendTabs = () => {
+          if (ws.readyState !== ws.OPEN) return;
           const tabsMessage: BrowserTabsMessage = { type: 'tabs', tabs: session.listGroupTabs(groupId) };
           ws.send(JSON.stringify(tabsMessage));
-        }
+        };
+        sendTabs();
+        const unsubscribeTabs = session.onGroupTabsChanged((changedGroupId) => {
+          if (changedGroupId !== groupId) return;
+          sendTabs();
+        });
+        cleanup = () => {
+          unsubscribeTabs();
+          session.checkGroupIdle(groupId);
+          browserSessionManager.checkIdle(serverName);
+        };
         return;
       }
 
@@ -360,6 +369,7 @@ export function handleBrowserConnection(
           }
           if (input.type === 'closeTab') {
             if (TAB_ID_RE.test(input.tabId)) {
+              browserSessionManager.noteTabClosed(serverName, groupId, input.tabId);
               session.closePage(groupId, input.tabId).catch(() => {});
             }
             return;
@@ -406,6 +416,9 @@ export function handleBrowserConnection(
             // insertText replaces/confirms any pending composition on the
             // remote page, so there is nothing left to clear on disconnect.
             compositionActive = false;
+          }
+          if (input.type === 'navigate') {
+            browserSessionManager.noteUserNavigation(serverName, groupId, tabId);
           }
           page.dispatchInput(input).catch(() => {});
         } catch { /* ignore malformed messages */ }
