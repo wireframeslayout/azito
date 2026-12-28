@@ -173,6 +173,20 @@ describe('the text being written in a window chat', () => {
       expect(loadDraft('window-5')).toBe('and then this');
     });
 
+    it('takes out a sent text that ended with a new line, when the next one was written right after it', async () => {
+      conversation = 'a';
+      const answer = deferred<Answer>();
+      inputAnswer = () => answer.promise;
+      const panel = await open();
+      panel.type('send me\n');
+      await panel.send();
+      await panel.subagent();
+      await panel.parent();
+      panel.type('send me\nnext');
+      await answer.settle(ok);
+      expect(panel.box().value).toBe('next');
+    });
+
     it('leaves what was beside a chosen option, and what was added while waiting', async () => {
       conversation = 'a';
       const answer = deferred<Answer>();

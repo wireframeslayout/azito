@@ -38,17 +38,16 @@ export interface ComposerDraft {
   dismissRestored: () => void;
 }
 
+/** Whether whitespace stands between `before` and `after` where they meet. */
+const isApart = (before: string, after: string): boolean => /\s$/.test(before) || /^\s/.test(after);
+
 /** What is left once `sent` has been taken: `rest` in its place, and whatever was written before or after it. */
 function withoutSent(current: string, sent: string, rest: string): string {
   if (current === sent) return rest;
-  if (current.startsWith(sent) && /^\s/.test(current.slice(sent.length))) {
-    const added = current.slice(sent.length);
-    return rest ? `${rest}${added}` : added.trimStart();
-  }
-  if (current.endsWith(sent) && /\s$/.test(current.slice(0, -sent.length))) {
-    const added = current.slice(0, -sent.length);
-    return rest ? `${added}${rest}` : added.trimEnd();
-  }
+  const after = current.slice(sent.length);
+  if (current.startsWith(sent) && isApart(sent, after)) return rest ? `${rest}${after}` : after.trimStart();
+  const before = current.slice(0, -sent.length);
+  if (current.endsWith(sent) && isApart(before, sent)) return rest ? `${before}${rest}` : before.trimEnd();
   // The sent text itself was changed: it cannot be told apart from what is new.
   return current;
 }
