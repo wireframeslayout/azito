@@ -121,7 +121,7 @@ When a conversation uses subagents, its heading (for a window's chat, the toolba
 From a finished reply you can make another chat that takes over the conversation up to there. The original is not changed.
 
 - Press "Fork from here" under a reply (on a phone, long-press the reply). A reply that is still being written does not offer it.
-- `/fork` in the input forks from the last reply; with `/fork <name>` that text is proposed as the name. It is listed under the "azito" heading and is not sent to Claude.
+- `/fork` in the input forks from the last reply; with `/fork <name>` that text is proposed as the name (up to 200 characters). Cancelling the dialog puts what you wrote back into the input. It is listed under the "azito" heading and is not sent to Claude.
 - Choose a name and a folder. The default is the folder of the original, and **the files are shared**. You can also choose another existing worktree of the same project: the conversation and the files may then not match, and the uncommitted changes of the original folder are not copied (their number is shown). No new worktree is made.
 - The model, effort and permission mode are taken over. Waiting messages, questions, background work and drafts are not.
 - Forking starts nothing. The first message starts the conversation with what was taken over; "Open in CLI" is not available until that reply has ended.

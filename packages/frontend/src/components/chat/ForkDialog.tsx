@@ -22,6 +22,8 @@ interface ForkDialogProps {
   onClose: () => void;
 }
 
+const TITLE_MAX = 200;
+
 /** Undefined while it is being counted; null when it could not be. */
 function useUncommitted(sessionId: number): number | null | undefined {
   const [count, setCount] = useState<number | null | undefined>(undefined);
@@ -39,9 +41,9 @@ function useUncommitted(sessionId: number): number | null | undefined {
 export default function ForkDialog({ session, name, sending, submit, onForked, onOpenMade, onClose }: ForkDialogProps) {
   const { t } = useTranslation(['chat', 'common']);
   const isMobile = useIsMobile();
-  const [title, setTitle] = useState(() => (
-    name.replace(/\s+/g, ' ').trim() || t('fork.defaultName', { name: session.title ?? t('untitled', { number: session.number }) })
-  ).slice(0, 200));
+  const [proposed] = useState(() => name.replace(/\s+/g, ' ').trim() || t('fork.defaultName', { name: session.title ?? t('untitled', { number: session.number }) }));
+  // Not cut in the middle of a character that takes two units.
+  const [title, setTitle] = useState(() => proposed.slice(0, TITLE_MAX).replace(/[\uD800-\uDBFF]$/, ''));
   const [cwd, setCwd] = useState(session.cwd);
   const [error, setError] = useState<{ refusal: SessionRefusal } | { folderGone: true } | null>(null);
   const start = useStartFolders(session.projectId, session.serverName);
@@ -74,8 +76,8 @@ export default function ForkDialog({ session, name, sending, submit, onForked, o
   return (
     <ResponsiveDialog mobile={isMobile} title={t('fork.title')} onClose={onClose} initialFocusRef={titleRef} maxWidth={440}>
       <form className="fork-form" onSubmit={(e) => { e.preventDefault(); void fork(); }}>
-        <FormField label={t('name')} htmlFor={titleId}>
-          <FormInput id={titleId} ref={titleRef} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
+        <FormField label={t('name')} htmlFor={titleId} hint={proposed.length > TITLE_MAX ? t('fork.nameCut', { max: TITLE_MAX }) : undefined}>
+          <FormInput id={titleId} ref={titleRef} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={TITLE_MAX} />
         </FormField>
         <FormField label={t('folder')} htmlFor={folderId}>
           <FormSelect id={folderId} value={cwd} title={cwd} onChange={(e) => setCwd(e.target.value)} aria-busy={loading}>

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { forgetDrafts, getDraft, writeDraft } from '../transcript/composerDraftStore';
 import ChatSessionView from './ChatSessionView';
 
 const seen = vi.hoisted(() => ({
@@ -11,6 +12,8 @@ const seen = vi.hoisted(() => ({
   failure: null as string | null,
   feed: {} as Record<string, unknown>,
   log: {} as Record<string, unknown>,
+  composer: {} as Record<string, unknown>,
+  dialog: null as null | { name: string; onClose: () => void },
   session: { id: 1, number: 7, projectId: 2, serverName: 's', activity: 'idle', title: null as string | null, harnessSessionId: 's1', forkedFrom: null },
 }));
 vi.mock('react-i18next', async (importOriginal) => ({
@@ -31,7 +34,8 @@ vi.mock('../transcript/TranscriptLog', () => ({
   NO_OLDER_ENTRIES: {},
   default: (props: Record<string, unknown>) => { seen.log = props; return null; },
 }));
-vi.mock('../transcript/ChatComposer', () => ({ default: () => null }));
+vi.mock('../transcript/ChatComposer', () => ({ default: (props: Record<string, unknown>) => { seen.composer = props; return null; } }));
+vi.mock('./ForkDialog', () => ({ default: (props: { name: string; onClose: () => void }) => { seen.dialog = props; return null; } }));
 vi.mock('./SessionStatusLine', () => ({ default: () => null }));
 vi.mock('./SessionSettingsDialog', () => ({ default: () => null }));
 vi.mock('./SessionHeader', () => ({ default: ({ onOpenCli }: { onOpenCli?: () => void }) => { seen.onOpenCli = onOpenCli; return null; } }));
@@ -40,6 +44,7 @@ afterEach(() => {
   cleanup();
   seen.failure = null;
   seen.feed = {};
+  seen.dialog = null;
 });
 
 it.each(['agent_unreachable', 'agent_outdated', 'agent_bad_response', 'transcript_unreadable', 'unsupported_server'])('says why the text cannot be read (%s)', (reason) => {
@@ -112,4 +117,17 @@ it('names a titled tab after its title', () => {
   const onTitle = vi.fn();
   render(<ChatSessionView onOpenSession={() => {}} sessionId={1} onTitle={onTitle} />);
   expect(onTitle).toHaveBeenLastCalledWith('調べもの');
+});
+
+it('puts what was written after `/fork` back into the input when the dialog is cancelled, in front of what was written since', () => {
+  forgetDrafts();
+  localStorage.clear();
+  seen.feed = { entries: [{ uuid: 'a1', type: 'assistant', timestamp: null, blocks: [], turnEnd: true }] };
+  render(<ChatSessionView onOpenSession={() => {}} sessionId={1} onTitle={() => {}} />);
+  const [fork] = seen.composer.actions as { run: (argument: string) => string | null }[];
+  act(() => { fork.run('a long\nrequest'); });
+  expect(seen.dialog!.name).toBe('a long\nrequest');
+  writeDraft('session-1', 'typed since');
+  act(() => seen.dialog!.onClose());
+  expect(getDraft('session-1').text).toBe('/fork a long\nrequest\n\ntyped since');
 });

@@ -112,6 +112,13 @@ describe('a dialog opened with a name, and one whose request was taken before', 
     expect(submit).toHaveBeenCalledWith({ title: 'another way', cwd: undefined });
   });
 
+  it('cuts a long name, and says so', async () => {
+    const { submit } = dialog(undefined, 'x'.repeat(250));
+    expect(screen.getByText('fork.nameCut {"max":200}')).toBeTruthy();
+    await press();
+    expect(submit).toHaveBeenCalledWith({ title: 'x'.repeat(200), cwd: undefined });
+  });
+
   it('leads to the conversation an earlier sending made', async () => {
     const { onOpenMade } = dialog(vi.fn(async () => ({ refusal: { error: 'x', code: 'id_reused', sessionId: 9 } })) as never);
     await press();

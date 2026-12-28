@@ -16,6 +16,7 @@ import { useSubagents } from '../transcript/useSubagents';
 import { useSubagentView } from '../transcript/useSubagentView';
 import type { TranscriptSource } from '../transcript/useTranscriptFeed';
 import { ConversationChoice } from './ConversationChoice';
+import { giveBack } from '../transcript/composerDraftStore';
 import ForkDialog from './ForkDialog';
 import HandoffRefusal from './HandoffRefusal';
 import SessionActivity from './SessionActivity';
@@ -113,6 +114,7 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
   const inCli = capabilities.handoff === 'to_chat';
   const contextHistory = useMemo(() => deriveContextHistory(feed.entries), [feed.entries]);
   const pending = usePendingMessages(session.id, detail.turns, feed.entries, feed.readNow);
+  const draftKey = `session-${session.id}`;
   const fork = useFork(session.id);
   const forkView = useForkView({
     detail,
@@ -238,7 +240,7 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
                 <Button size="sm" variant="primary" onClick={() => void handoff.backToChat()} loading={handoff.busy}>{t('cli.back')}</Button>
               </>
             ) : undefined}
-            draftKey={`session-${session.id}`}
+            draftKey={draftKey}
             actions={actions}
             submit={composer.submit}
             refusal={composer.refusal}
@@ -258,7 +260,11 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
             name={fork.target.name}
             sending={fork.sending}
             submit={fork.submit}
-            onClose={fork.close}
+            onClose={() => {
+              // What was written to ask for this goes back into the input, in front of what was written since.
+              if (fork.target?.name) giveBack(draftKey, `/fork ${fork.target.name}`);
+              fork.close();
+            }}
             onForked={(made) => { fork.close(); refresh(); onOpen(made.id, made.title); }}
             onOpenMade={(made) => { fork.close(); refresh(); onOpen(made, null); }}
           />

@@ -255,6 +255,7 @@
     "openSource": "Open the original",
     "madeBefore": "An earlier request of this dialog already made a chat with something else.",
     "openMade": "Open that chat",
-    "unsent": "What was sent (send it again in a new fork)"
+    "unsent": "What was sent (send it again in a new fork)",
+    "nameCut": "A name is at most {{max}} characters: the rest was cut off."
   }
 }
