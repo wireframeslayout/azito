@@ -21,6 +21,7 @@ export interface ServerConversationsDeps {
   hostOf(server: ServerConfig): ServerRunners;
   /** The conversations the server holds files of (`storedOn`). */
   storedOn(server: ServerConfig): Promise<number[]>;
+  log(line: string): void;
   /** The server holds nothing of this hub's any more. */
   released(serverName: string): void;
   turns: Pick<SqliteTurnRepository, 'unfinished'>;
@@ -88,14 +89,17 @@ export class ServerConversations {
       if (line) working.push(line);
     }
     if (working.length > 0) return working;
+    let scheduled = 0;
     for (const id of ids) {
       try {
+        if (await this.hasSchedules(host, id)) scheduled += 1;
         await this.ifSupported(() => this.end(host, id), undefined);
       } catch (err) {
         if (mustReach && err instanceof AgentUnreachableError) throw err;
         if (!(err instanceof AgentUnreachableError)) return [`conversation ${id}: ${(err as Error).message}`];
       }
     }
+    if (scheduled > 0) this.deps.log(`[sessions] ${server.name}: ${scheduled} conversation(s) with scheduled tasks were ended.`);
     return [];
   }
 
@@ -150,6 +154,12 @@ export class ServerConversations {
       if (!mustReach && err instanceof AgentUnreachableError) return null;
       throw err;
     }
+  }
+
+  private async hasSchedules(host: ServerRunners, id: number): Promise<boolean> {
+    // An older runner says nothing of them.
+    const work = (await this.ifSupported(() => host.probe(id), null))?.work;
+    return !!work && (!!work.schedules?.length || !!work.schedulesUnknown);
   }
 
   private async end(host: Pick<IRunnerHost, 'isRunning' | 'stop' | 'remove'>, id: number): Promise<void> {

@@ -72,7 +72,7 @@ export interface RunnerState {
   work: RunnerWork;
 }
 
-const IGNORE: RunnerLinkHandlers = { onRecord: () => {}, onPartial: () => {}, onWork: () => {}, onClose: () => {} };
+const IGNORE: RunnerLinkHandlers = { onRecord: () => {}, onPartial: () => {}, onSettings: () => {}, onWork: () => {}, onClose: () => {} };
 
 /** A process without a readable command line that may be claude (which is `node` when installed with npm). */
 const mayBeClaude = ({ name }: ProcessInfo): boolean => /^(claude|node)(\.exe)?$/i.test(name);

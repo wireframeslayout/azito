@@ -28,3 +28,9 @@ export function buildClaudeArgs(session: Session, start: StartMode, allowedTools
 export function launchSignature(session: Session): string {
   return JSON.stringify([session.model, session.effort, session.permissionMode, session.cwd, session.configDir]);
 }
+
+/** The signature of a running `claude` whose permission mode was changed: everything else stays as it was started. */
+export function withPermissionMode(signature: string, permissionMode: Session['permissionMode']): string {
+  const [model, effort, , cwd, configDir] = JSON.parse(signature) as unknown[];
+  return JSON.stringify([model, effort, permissionMode, cwd, configDir]);
+}

@@ -26447,6 +26447,47 @@
                           ]
                         }
                       },
+                      "schedules": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "description": {
+                              "type": "string"
+                            },
+                            "humanSchedule": {
+                              "type": "string"
+                            },
+                            "recurring": {
+                              "type": "boolean"
+                            },
+                            "nextFireAt": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "expiresAt": {
+                              "type": "number"
+                            },
+                            "survivesRestart": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "description",
+                            "humanSchedule",
+                            "recurring",
+                            "nextFireAt",
+                            "expiresAt",
+                            "survivesRestart"
+                          ]
+                        }
+                      },
                       "applied": {
                         "anyOf": [
                           {
@@ -26551,6 +26592,7 @@
                       "archivedAt",
                       "activity",
                       "background",
+                      "schedules",
                       "applied",
                       "lastTurn",
                       "lastTurnId",
@@ -26685,6 +26727,33 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
                             },
                             "numbers": {
                               "type": "array",
@@ -26828,6 +26897,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -26952,6 +27048,33 @@
                         "serverName": {
                           "type": "string"
                         },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
+                        },
                         "numbers": {
                           "type": "array",
                           "items": {
@@ -27055,6 +27178,33 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
                     },
                     "numbers": {
                       "type": "array",
@@ -27385,6 +27535,47 @@
                         ]
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "humanSchedule": {
+                            "type": "string"
+                          },
+                          "recurring": {
+                            "type": "boolean"
+                          },
+                          "nextFireAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "expiresAt": {
+                            "type": "number"
+                          },
+                          "survivesRestart": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "description",
+                          "humanSchedule",
+                          "recurring",
+                          "nextFireAt",
+                          "expiresAt",
+                          "survivesRestart"
+                        ]
+                      }
+                    },
                     "applied": {
                       "anyOf": [
                         {
@@ -27489,6 +27680,7 @@
                     "archivedAt",
                     "activity",
                     "background",
+                    "schedules",
                     "applied",
                     "lastTurn",
                     "lastTurnId",
@@ -27622,6 +27814,33 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
                             },
                             "numbers": {
                               "type": "array",
@@ -27765,6 +27984,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -27889,6 +28135,33 @@
                         "serverName": {
                           "type": "string"
                         },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
+                        },
                         "numbers": {
                           "type": "array",
                           "items": {
@@ -27992,6 +28265,33 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
                     },
                     "numbers": {
                       "type": "array",
@@ -28281,6 +28581,47 @@
                             ]
                           }
                         },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "humanSchedule": {
+                                "type": "string"
+                              },
+                              "recurring": {
+                                "type": "boolean"
+                              },
+                              "nextFireAt": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "expiresAt": {
+                                "type": "number"
+                              },
+                              "survivesRestart": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "description",
+                              "humanSchedule",
+                              "recurring",
+                              "nextFireAt",
+                              "expiresAt",
+                              "survivesRestart"
+                            ]
+                          }
+                        },
                         "applied": {
                           "anyOf": [
                             {
@@ -28385,6 +28726,7 @@
                         "archivedAt",
                         "activity",
                         "background",
+                        "schedules",
                         "applied",
                         "lastTurn",
                         "lastTurnId",
@@ -28494,6 +28836,90 @@
                                   "required": [
                                     "kind",
                                     "tasks"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "schedules_lost"
+                                    },
+                                    "descriptions": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "descriptions"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "schedules_unreadable"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "schedules_copied"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "schedules_unsaved"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "schedules_stopped"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "request_refused"
+                                    },
+                                    "reason": {
+                                      "type": "string",
+                                      "const": "no_hub"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "reason"
                                   ]
                                 },
                                 {
@@ -28913,6 +29339,33 @@
                             "serverName": {
                               "type": "string"
                             },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
+                            },
                             "numbers": {
                               "type": "array",
                               "items": {
@@ -29055,6 +29508,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -29179,6 +29659,33 @@
                         "serverName": {
                           "type": "string"
                         },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
+                        },
                         "numbers": {
                           "type": "array",
                           "items": {
@@ -29282,6 +29789,33 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
                     },
                     "numbers": {
                       "type": "array",
@@ -29624,6 +30158,47 @@
                         ]
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "humanSchedule": {
+                            "type": "string"
+                          },
+                          "recurring": {
+                            "type": "boolean"
+                          },
+                          "nextFireAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "expiresAt": {
+                            "type": "number"
+                          },
+                          "survivesRestart": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "description",
+                          "humanSchedule",
+                          "recurring",
+                          "nextFireAt",
+                          "expiresAt",
+                          "survivesRestart"
+                        ]
+                      }
+                    },
                     "applied": {
                       "anyOf": [
                         {
@@ -29728,6 +30303,7 @@
                     "archivedAt",
                     "activity",
                     "background",
+                    "schedules",
                     "applied",
                     "lastTurn",
                     "lastTurnId",
@@ -29861,6 +30437,33 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
                             },
                             "numbers": {
                               "type": "array",
@@ -30004,6 +30607,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -30128,6 +30758,33 @@
                         "serverName": {
                           "type": "string"
                         },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
+                        },
                         "numbers": {
                           "type": "array",
                           "items": {
@@ -30231,6 +30888,33 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
                     },
                     "numbers": {
                       "type": "array",
@@ -30631,6 +31315,33 @@
                             "serverName": {
                               "type": "string"
                             },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
+                            },
                             "numbers": {
                               "type": "array",
                               "items": {
@@ -30773,6 +31484,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -30897,6 +31635,33 @@
                         "serverName": {
                           "type": "string"
                         },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
+                        },
                         "numbers": {
                           "type": "array",
                           "items": {
@@ -31000,6 +31765,33 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
                     },
                     "numbers": {
                       "type": "array",
@@ -31265,6 +32057,33 @@
                             "serverName": {
                               "type": "string"
                             },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
+                            },
                             "numbers": {
                               "type": "array",
                               "items": {
@@ -31407,6 +32226,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -31530,6 +32376,33 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
                         },
                         "numbers": {
                           "type": "array",
@@ -32397,6 +33270,33 @@
                             "serverName": {
                               "type": "string"
                             },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
+                            },
                             "numbers": {
                               "type": "array",
                               "items": {
@@ -32539,6 +33439,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -32662,6 +33589,33 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
                         },
                         "numbers": {
                           "type": "array",
@@ -33530,6 +34484,33 @@
                             "serverName": {
                               "type": "string"
                             },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
+                            },
                             "numbers": {
                               "type": "array",
                               "items": {
@@ -33672,6 +34653,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -33795,6 +34803,33 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
                         },
                         "numbers": {
                           "type": "array",
@@ -58379,6 +59414,33 @@
                             "serverName": {
                               "type": "string"
                             },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
+                            },
                             "numbers": {
                               "type": "array",
                               "items": {
@@ -58521,6 +59583,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -58645,6 +59734,33 @@
                         "serverName": {
                           "type": "string"
                         },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
+                        },
                         "numbers": {
                           "type": "array",
                           "items": {
@@ -58748,6 +59864,33 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
                     },
                     "numbers": {
                       "type": "array",
@@ -59205,6 +60348,33 @@
                             "serverName": {
                               "type": "string"
                             },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
+                            },
                             "numbers": {
                               "type": "array",
                               "items": {
@@ -59347,6 +60517,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -59471,6 +60668,33 @@
                         "serverName": {
                           "type": "string"
                         },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
+                        },
                         "numbers": {
                           "type": "array",
                           "items": {
@@ -59574,6 +60798,33 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
                     },
                     "numbers": {
                       "type": "array",
@@ -59897,6 +61148,47 @@
                         ]
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "humanSchedule": {
+                            "type": "string"
+                          },
+                          "recurring": {
+                            "type": "boolean"
+                          },
+                          "nextFireAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "expiresAt": {
+                            "type": "number"
+                          },
+                          "survivesRestart": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "description",
+                          "humanSchedule",
+                          "recurring",
+                          "nextFireAt",
+                          "expiresAt",
+                          "survivesRestart"
+                        ]
+                      }
+                    },
                     "applied": {
                       "anyOf": [
                         {
@@ -60001,6 +61293,7 @@
                     "archivedAt",
                     "activity",
                     "background",
+                    "schedules",
                     "applied",
                     "lastTurn",
                     "lastTurnId",
@@ -60134,6 +61427,33 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
                             },
                             "numbers": {
                               "type": "array",
@@ -60277,6 +61597,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -60401,6 +61748,33 @@
                         "serverName": {
                           "type": "string"
                         },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
+                        },
                         "numbers": {
                           "type": "array",
                           "items": {
@@ -60504,6 +61878,33 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
                     },
                     "numbers": {
                       "type": "array",
@@ -60753,6 +62154,33 @@
                             "serverName": {
                               "type": "string"
                             },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
+                            },
                             "numbers": {
                               "type": "array",
                               "items": {
@@ -60895,6 +62323,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -61019,6 +62474,33 @@
                         "serverName": {
                           "type": "string"
                         },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
+                        },
                         "numbers": {
                           "type": "array",
                           "items": {
@@ -61122,6 +62604,33 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
                     },
                     "numbers": {
                       "type": "array",
@@ -61443,6 +62952,47 @@
                         ]
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "humanSchedule": {
+                            "type": "string"
+                          },
+                          "recurring": {
+                            "type": "boolean"
+                          },
+                          "nextFireAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "expiresAt": {
+                            "type": "number"
+                          },
+                          "survivesRestart": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "description",
+                          "humanSchedule",
+                          "recurring",
+                          "nextFireAt",
+                          "expiresAt",
+                          "survivesRestart"
+                        ]
+                      }
+                    },
                     "applied": {
                       "anyOf": [
                         {
@@ -61547,6 +63097,7 @@
                     "archivedAt",
                     "activity",
                     "background",
+                    "schedules",
                     "applied",
                     "lastTurn",
                     "lastTurnId",
@@ -61680,6 +63231,33 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
                             },
                             "numbers": {
                               "type": "array",
@@ -61823,6 +63401,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -61947,6 +63552,33 @@
                         "serverName": {
                           "type": "string"
                         },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
+                        },
                         "numbers": {
                           "type": "array",
                           "items": {
@@ -62050,6 +63682,33 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
                     },
                     "numbers": {
                       "type": "array",
@@ -62259,6 +63918,33 @@
                             "serverName": {
                               "type": "string"
                             },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
+                            },
                             "numbers": {
                               "type": "array",
                               "items": {
@@ -62401,6 +64087,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -62525,6 +64238,33 @@
                         "serverName": {
                           "type": "string"
                         },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
+                        },
                         "numbers": {
                           "type": "array",
                           "items": {
@@ -62628,6 +64368,33 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
                     },
                     "numbers": {
                       "type": "array",
@@ -63071,6 +64838,33 @@
                             "serverName": {
                               "type": "string"
                             },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
+                            },
                             "numbers": {
                               "type": "array",
                               "items": {
@@ -63213,6 +65007,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -63337,6 +65158,33 @@
                         "serverName": {
                           "type": "string"
                         },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
+                        },
                         "numbers": {
                           "type": "array",
                           "items": {
@@ -63440,6 +65288,33 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
                     },
                     "numbers": {
                       "type": "array",
@@ -63649,6 +65524,33 @@
                             "serverName": {
                               "type": "string"
                             },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
+                            },
                             "numbers": {
                               "type": "array",
                               "items": {
@@ -63791,6 +65693,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -63915,6 +65844,33 @@
                         "serverName": {
                           "type": "string"
                         },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
+                        },
                         "numbers": {
                           "type": "array",
                           "items": {
@@ -64018,6 +65974,33 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
                     },
                     "numbers": {
                       "type": "array",
@@ -64218,6 +66201,90 @@
                                 "required": [
                                   "kind",
                                   "tasks"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "schedules_lost"
+                                  },
+                                  "descriptions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "descriptions"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "schedules_unreadable"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "schedules_copied"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "schedules_unsaved"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "schedules_stopped"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "request_refused"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "const": "no_hub"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "reason"
                                 ]
                               },
                               {
@@ -64457,6 +66524,33 @@
                             "serverName": {
                               "type": "string"
                             },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
+                            },
                             "numbers": {
                               "type": "array",
                               "items": {
@@ -64599,6 +66693,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -64723,6 +66844,33 @@
                         "serverName": {
                           "type": "string"
                         },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
+                        },
                         "numbers": {
                           "type": "array",
                           "items": {
@@ -64826,6 +66974,33 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
                     },
                     "numbers": {
                       "type": "array",
@@ -65059,6 +67234,90 @@
                                     "properties": {
                                       "kind": {
                                         "type": "string",
+                                        "const": "schedules_lost"
+                                      },
+                                      "descriptions": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "descriptions"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "schedules_unreadable"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "schedules_copied"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "schedules_unsaved"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "schedules_stopped"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "request_refused"
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "const": "no_hub"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "reason"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
                                         "const": "processes_maybe_left"
                                       },
                                       "pids": {
@@ -65267,6 +67526,33 @@
                             "serverName": {
                               "type": "string"
                             },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
+                            },
                             "numbers": {
                               "type": "array",
                               "items": {
@@ -65409,6 +67695,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -65533,6 +67846,33 @@
                         "serverName": {
                           "type": "string"
                         },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
+                        },
                         "numbers": {
                           "type": "array",
                           "items": {
@@ -65636,6 +67976,33 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
                     },
                     "numbers": {
                       "type": "array",
@@ -65867,6 +68234,33 @@
                             "serverName": {
                               "type": "string"
                             },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
+                            },
                             "numbers": {
                               "type": "array",
                               "items": {
@@ -66009,6 +68403,33 @@
                     "serverName": {
                       "type": "string"
                     },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
                     "numbers": {
                       "type": "array",
                       "items": {
@@ -66133,6 +68554,33 @@
                         "serverName": {
                           "type": "string"
                         },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
+                        },
                         "numbers": {
                           "type": "array",
                           "items": {
@@ -66236,6 +68684,33 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
                     },
                     "numbers": {
                       "type": "array",

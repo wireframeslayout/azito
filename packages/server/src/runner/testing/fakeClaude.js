@@ -9,6 +9,17 @@
 //   bg:<file>    start a background task and end the turn; when <file> exists the task ends and a turn of its own
 //                starts (no message ID), which works until <file>.done exists
 //   /clear       start a new conversation under another ID
+//   cron:<ms> / cron-once:<ms> / cron-question:<ms>
+//                CronCreate: recurring every <ms>, once after <ms>, once after <ms> with a turn that asks
+//   wakeup:<ms> / wakeup-stop   ScheduleWakeup
+//   cron-list / cron-delete     CronList / CronDelete of everything
+//   sub-cron:<ms>               a subagent makes a recurring job: its lines carry `parent_tool_use_id` and no
+//                               `tool_use_result`; the job is the conversation's all the same
+// set_permission_mode is answered as the real one does (any turn state). `bypassPermissions` is refused unless it was
+// started with it, and while $FAKE_CLAUDE_STORE/mode-error is there every change is.
+// As the real one: a resume brings the CronCreate jobs of that conversation ID back (not after /clear, under the new ID),
+// never a wakeup. A fork (`--resume … --fork-session`) is given the source's jobs under the same IDs. A fired schedule is a turn of its own: `command_lifecycle` `started` with `wakeup_source` under an ID
+// of its own, then `init`. While $FAKE_CLAUDE_STORE/no-wakeup-source is there the first line is left out (an older one).
 //   orphan       exit while a child of its own still holds its output pipes
 //   title-return:<text> / title-long / title-newline / title-error / title-silent / title-wait:<file>
 //                how generate_session_title is answered (by default `{ title: null }`)
@@ -62,6 +73,90 @@ const QUESTIONS = [
   { question: 'Which extras?', header: 'Extras', multiSelect: true, options: [{ label: 'A', preview: 'a()' }, { label: 'B', preview: 'b()' }] },
 ];
 let inputEnded = false;
+
+// What is scheduled: id -> { id, prompt, recurring, everyMs, nextFireAt, wakeup, ask }.
+const schedules = new Map();
+const cronFile = (id) => path.join(store, `${id}.cron.json`);
+const saved = (id) => (fs.existsSync(cronFile(id)) ? JSON.parse(fs.readFileSync(cronFile(id), 'utf8')) : []);
+if (forking && saved(resume).length > 0) fs.writeFileSync(cronFile(sessionId), JSON.stringify(saved(resume)));
+if (resume) for (const job of saved(sessionId)) schedules.set(job.id, job);
+
+function tool(name, input, result) {
+  const id = `toolu_${randomUUID()}`;
+  out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
+  out({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] }, tool_use_result: result });
+}
+
+function subagentCron(ms) {
+  const job = { id: randomUUID().slice(0, 8), prompt: `job ${ms}`, recurring: true, everyMs: ms, nextFireAt: Date.now() + ms };
+  schedules.set(job.id, job);
+  const id = `toolu_${randomUUID()}`;
+  out({ type: 'assistant', parent_tool_use_id: 'toolu_task', message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'CronCreate', input: { prompt: job.prompt } }] } });
+  out({ type: 'user', parent_tool_use_id: 'toolu_task', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
+}
+
+function createCron(ms, recurring, ask) {
+  const job = { id: randomUUID().slice(0, 8), prompt: `job ${ms}`, recurring, everyMs: ms, nextFireAt: Date.now() + ms, ask };
+  schedules.set(job.id, job);
+  // A job stays with the conversation it was made in.
+  fs.writeFileSync(cronFile(sessionId), JSON.stringify([...saved(sessionId), job]));
+  tool('CronCreate', { prompt: job.prompt }, {
+    id: job.id, humanSchedule: `every ${ms}ms`, recurring, durable: false, nextFireAt: job.nextFireAt, ...(recurring ? { maxAgeMs: 2592000000 } : {}),
+  });
+}
+
+function wakeUp(ms) {
+  const at = Date.now() + ms;
+  // Listed and deleted under an ID its own result does not say.
+  schedules.set('wakeup', { id: randomUUID().slice(0, 8), prompt: 'go on', recurring: false, everyMs: ms, nextFireAt: at, wakeup: true });
+  tool('ScheduleWakeup', { delaySeconds: ms / 1000, reason: `wake ${ms}`, prompt: 'go on' }, { scheduledFor: at, wasClamped: false });
+}
+
+function scheduling(text) {
+  const sub = /\bsub-cron:(\d+)/.exec(text);
+  if (sub) subagentCron(Number(sub[1]));
+  const cron = /(?<!sub-)\bcron(-once|-question)?:(\d+)/.exec(text);
+  if (cron) createCron(Number(cron[2]), cron[1] === undefined, cron[1] === '-question');
+  const wake = /\bwakeup:(\d+)/.exec(text);
+  if (wake) wakeUp(Number(wake[1]));
+  if (/\bwakeup-stop\b/.test(text)) {
+    schedules.delete('wakeup');
+    tool('ScheduleWakeup', { stop: true }, { scheduledFor: 0, stopped: true });
+  }
+  if (/\bcron-list\b/.test(text)) {
+    const jobs = [...schedules.values()];
+    tool('CronList', {}, { jobs: jobs.map((job) => ({ id: job.id, cron: '* * * * *', humanSchedule: `every ${job.everyMs}ms`, prompt: job.prompt, durable: false, nextFireAt: job.nextFireAt, ...(job.recurring ? { recurring: true } : {}) })) });
+  }
+  if (/\bcron-delete\b/.test(text)) {
+    for (const [key, job] of [...schedules]) {
+      schedules.delete(key);
+      tool('CronDelete', { id: job.id }, { id: job.id, ...(job.wakeup ? { endedLoopWakeup: true } : {}) });
+    }
+    fs.rmSync(cronFile(sessionId), { force: true });
+  }
+}
+
+setInterval(() => {
+  if (current || inputEnded) return;
+  const due = [...schedules.values()].find((job) => Date.now() >= job.nextFireAt);
+  if (!due) return;
+  if (due.recurring) due.nextFireAt = Date.now() + due.everyMs;
+  else schedules.delete(due.wakeup ? 'wakeup' : due.id);
+  log({ fired: due.id });
+  if (fs.existsSync(path.join(store, 'no-wakeup-source'))) {
+    current = { uuids: [] };
+  } else {
+    const uuid = randomUUID();
+    current = { uuids: [uuid] };
+    out({
+      type: 'command_lifecycle', command_uuid: uuid, state: 'started',
+      ...(due.wakeup ? { wakeup_source: 'loop_wakeup', scheduled_for: due.nextFireAt } : { wakeup_source: 'schedule_wakeup' }),
+    });
+  }
+  init();
+  if (due.ask) return request('AskUserQuestion', { questions: QUESTIONS });
+  succeed('fired');
+}, 20);
 
 const lifecycle = (id, state) => out({ type: 'command_lifecycle', command_uuid: id, state });
 const tasksChanged = () => out({
@@ -144,6 +239,7 @@ function begin(uuid, text) {
   }
   if (hold) { current.timer = holdUntil(hold[1], 'held'); return; }
   if (bg) startBackground(bg[1]);
+  scheduling(text);
   if (/\bask\b/.test(text)) return request('AskUserQuestion', { questions: QUESTIONS });
   const permit = /permit:(\S+)/.exec(text);
   if (permit) {
@@ -225,6 +321,15 @@ function receive(line) {
     current.uuids.push(m.uuid);
   } else if (m.type === 'control_request' && m.request.subtype === 'generate_session_title') {
     titleRequest(m);
+  } else if (m.type === 'control_request' && m.request.subtype === 'set_permission_mode') {
+    log({ permissionMode: m.request.mode });
+    const notAllowed = m.request.mode === 'bypassPermissions' && flag('--permission-mode') !== 'bypassPermissions';
+    if (notAllowed || fs.existsSync(path.join(store, 'mode-error'))) {
+      out({ type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'not allowed' } });
+      return;
+    }
+    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { mode: m.request.mode } } });
+    out({ type: 'system', subtype: 'status', permissionMode: m.request.mode });
   } else if (m.type === 'control_request' && m.request.subtype === 'interrupt') {
     log({ interrupt: m.request_id });
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id } });

@@ -24,6 +24,11 @@ it('uses the hub sentence for a code without wording of its own', () => {
   expect(sessionErrorText(chat(), refusal!)).toBe('Something else went wrong');
 });
 
+it('names the chats that are kept because something is scheduled', () => {
+  const refusal = refusalOf({ error: 'x', code: 'too_many_conversations', limit: 2, scheduled: [{ id: 1, number: 12, title: '見張り' }, { id: 2, number: 13, title: null }] });
+  expect(sessionErrorText(chat(), refusal!)).toContain('予約のあるチャットは終了しません: W-12「見張り」、チャット W-13。');
+});
+
 it('says which numbers stopped a message with references', () => {
   const refusal = refusalOf({ error: 'No conversation W-7, W-9', code: 'reference_not_found', numbers: ['W-7', 'W-9'] });
   expect(sessionErrorText(chat(), refusal!)).toBe('W-7, W-9 の相手が見つからないため、送りませんでした。');

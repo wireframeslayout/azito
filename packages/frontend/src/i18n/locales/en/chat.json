@@ -98,7 +98,16 @@
       "failed": "Started without the wiki: see the hub log for the reason."
     },
     "backgroundEnded": "Background work ended: {{tasks}}",
-    "processesMaybeLeft": "Processes may have been left running (pid: {{pids}})"
+    "processesMaybeLeft": "Processes may have been left running (pid: {{pids}})",
+    "schedulesLost": "The process ended, so these scheduled tasks were lost: {{tasks}}",
+    "schedulesUnreadable": "The list of scheduled tasks could not be read. Some may remain, so this chat is kept running for a while.",
+    "requestRefused": "A question or permission request was refused because the hub was not connected.",
+    "settingsAfterSchedule": "The settings take effect after the scheduled task has run.",
+    "permissionPending": "Still running with the earlier permission ({{mode}}).",
+    "schedulesUnsaved": "The list of scheduled tasks could not be saved. After a new start some may not be counted.",
+    "schedulesStopped": "Scheduled tasks are stopped: the chat could not be started again, and nothing scheduled runs until it is.",
+    "permissionNextStart": "Still running with the earlier permission ({{mode}}). The new one takes effect from the next start.",
+    "schedulesCopied": "What was scheduled in the original conversation is carried over too, and runs in both. If you do not need it, ask for it to be cancelled in one of them."
   },
   "problem": {
     "conversation_conflict": "Stopped: this conversation collided with another one. Start a new chat.",
@@ -164,6 +173,9 @@
     "terminal_occupied": "Another claude runs in the CLI window. Show the CLI, end it, then go back.",
     "terminal_running": "Something is still running in the CLI.",
     "conversation_unknown": "The CLI’s conversation is not known. Go back with “This chat’s”.",
+    "scheduledKept": "Chats with something scheduled are not ended: {{chats}}.",
+    "scheduledChat": "W-{{number}} “{{title}}”",
+    "listSeparator": ", ",
     "reference_not_found": "Not sent: {{numbers}} was not found.",
     "too_many_references": "A message can name 10 chats or windows at most. Remove some of {{numbers}}.",
     "reply_not_found": "That reply is not part of this conversation.",

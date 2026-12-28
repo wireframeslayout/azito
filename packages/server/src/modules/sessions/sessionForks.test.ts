@@ -53,6 +53,28 @@ const fork = (source: number, entryUuid: string, over: { cwd?: string; title?: s
 
 const verified = (id: number) => until(() => view(id).forkedFrom?.pending === false, 'the fork to be checked');
 
+describe('forking a conversation with something scheduled', () => {
+  const notices = (id: number) => service().detail(id).turns.flatMap((turn) => turn.notices.map((notice) => notice.kind));
+
+  it('says that the jobs run in both, and does not take the fork to have none', async () => {
+    const source = await spoken('cron:3600000');
+    const { id } = await fork(source, replies(source)[0]);
+    await send(id, 'three');
+    await until(() => notices(id).includes('schedules_copied'), 'the notice');
+    await send(id, 'cron-list');
+    expect(view(id).schedules).toMatchObject([{ id: view(source).schedules[0].id }]);
+  });
+
+  it('says nothing when the source is known to have none', async () => {
+    const source = await spoken('one');
+    const { id } = await fork(source, replies(source)[0]);
+    await send(id, 'two');
+    await verified(id);
+    expect(notices(id)).not.toContain('schedules_copied');
+    expect(view(id).schedules).toEqual([]);
+  });
+});
+
 describe('forking a conversation', () => {
   it('starts nothing until a message, then takes over up to the reply and no further, leaving the source as it was', async () => {
     const source = await spoken('one', 'two');

@@ -98,7 +98,16 @@
       "failed": "Wiki を使わずに開始しました。理由はハブのログを確認してください。"
     },
     "backgroundEnded": "裏の作業が終了しました: {{tasks}}",
-    "processesMaybeLeft": "プロセスが残っている可能性があります（pid: {{pids}}）"
+    "processesMaybeLeft": "プロセスが残っている可能性があります（pid: {{pids}}）",
+    "schedulesLost": "プロセスが終了したため、次の予約は失われました: {{tasks}}",
+    "schedulesUnreadable": "予約の一覧を読めませんでした。予約が残っているかもしれないため、このチャットはしばらく終了しません。",
+    "requestRefused": "ハブにつながっていなかったため、質問または許可の求めが断られました。",
+    "settingsAfterSchedule": "設定は、予約が動いたあとに効きます。",
+    "permissionPending": "まだ前の許可（{{mode}}）で動いています。",
+    "schedulesUnsaved": "予約の一覧を保存できませんでした。このあと起動し直すと、予約が数えられないことがあります。",
+    "schedulesStopped": "予約が止まっています。起動し直せなかったため、次に起動できるまで予約は動きません。",
+    "permissionNextStart": "まだ前の許可（{{mode}}）で動いています。新しい許可は、次の起動から効きます。",
+    "schedulesCopied": "元の会話の予約も引き継がれ、両方で動きます。要らなければ、どちらかで取り消しを頼んでください。"
   },
   "problem": {
     "conversation_conflict": "会話が別の会話と重なったため停止しました。新しいチャットを始めてください。",
@@ -164,6 +173,9 @@
     "terminal_occupied": "CLI のウィンドウで別の claude が動いています。CLI を開いて終了してから、戻ってください。",
     "terminal_running": "CLI で実行中のものがあります。",
     "conversation_unknown": "CLI の会話が分かりません。「このチャットの会話」で戻ってください。",
+    "scheduledKept": "予約のあるチャットは終了しません: {{chats}}。",
+    "scheduledChat": "W-{{number}}「{{title}}」",
+    "listSeparator": "、",
     "reference_not_found": "{{numbers}} の相手が見つからないため、送りませんでした。",
     "too_many_references": "相手は 1 つの発言に 10 件までです。{{numbers}} を減らしてください。",
     "reply_not_found": "その返事は、この会話にありません。",

@@ -169,7 +169,10 @@ export function createSessions(deps: SessionsDeps): Sessions {
     const session = sessions.find(id);
     if (session) {
       const { number, projectId, serverName, title } = session;
-      for (const { kind } of requests.takeUnannounced(id)) deps.waiting({ sessionId: id, number, projectId, serverName, title, kind });
+      // What is being read of the past may have closed again further on: said once it is all read.
+      if (!runners.isReplaying(id)) {
+        for (const { kind } of requests.takeUnannounced(id)) deps.waiting({ sessionId: id, number, projectId, serverName, title, kind });
+      }
     }
     events.changed(id);
   };
@@ -242,10 +245,15 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const reconcile = (id: number): Promise<void> => pickUp(id).catch((err: unknown) => {
     deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);
   });
-  /** The periodic look at a CLI window, waited for by a stop like anything else under way. */
-  const watch = (id: number): void => {
-    const settled = handoff.watchWindow(id).catch((err: unknown) => {
-      if (!stopped) deps.warn(`[sessions] conversation ${id}: its CLI window could not be looked at: ${err instanceof Error ? err.message : String(err)}`);
+  /** What a periodic look last failed with: the same failure again is not logged again. */
+  const lookFailures = new Set<string>();
+  /** A periodic look, waited for by a stop like anything else under way. */
+  const look = (work: Promise<unknown>, id: number, failed: string): void => {
+    const settled = work.then(() => undefined, (err: unknown) => {
+      const line = `[sessions] conversation ${id}: ${failed}: ${err instanceof Error ? err.message : String(err)}`;
+      if (stopped || lookFailures.has(line)) return;
+      lookFailures.add(line);
+      deps.warn(line);
     });
     underWay.add(settled);
     void settled.then(() => underWay.delete(settled));
@@ -270,7 +278,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   });
   const servers = new ServerConversations({
     sessions, turns, requests, ifFree: (id, work) => delivery.ifFree(id, work), hostOf: (server) => agentHostOf(agentHosts, server),
-    storedOn: listed, released: (name) => records.forget(name),
+    storedOn: listed, released: (name) => records.forget(name), log: deps.warn,
   });
   let timer: ReturnType<typeof setInterval> | null = null;
   return {
@@ -319,7 +327,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
         void reconnections.retry();
         for (const session of sessions.list({ archived: false })) {
           if (session.owner === 'cli') {
-            watch(session.id);
+            look(handoff.watchWindow(session.id), session.id, 'its CLI window could not be looked at');
             continue;
           }
           // A connected runner needs only the answers held back while the gate was closed.
@@ -327,6 +335,12 @@ export function createSessions(deps: SessionsDeps): Sessions {
           if (runner) {
             deps.tools.runnerAlive(session.id, session.generation, runner.instance);
             runners.flushAnswers(session.id);
+            if (runners.isPermissionPending(session)) {
+              look(delivery.ifFree(session.id, async () => {
+                await runners.enforcePermission(session);
+                return true;
+              }), session.id, 'its stricter permission could not be applied yet');
+            }
             if (turns.undelivered(session.id).length > 0) void reconcile(session.id);
             continue;
           }
@@ -357,7 +371,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     isOpening: (id) => handoff.isOpening(id),
     isRunning: (id) => host.isRunning(id),
     runningWork: conversationWork(deps.db, host),
-    stopRunners: () => stopRunners(deps.db, host),
+    stopRunners: () => stopRunners(deps.db, host, deps.warn),
   };
 }
 

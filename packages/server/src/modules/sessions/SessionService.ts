@@ -4,7 +4,7 @@ import type { ResourceUnavailable } from '../servers/resources/ResourceGuard';
 import type { ServerConfig } from '../servers/Server';
 import type { Answer, RequestView } from './requests/PendingRequest';
 import type { SessionRequests } from './requests/SessionRequests';
-import { RUNNER_FEATURE_TITLE, type RunnerWork } from '../../shared/sessionRunner/protocol';
+import { RUNNER_FEATURE_TITLE, hasSchedules, type RunnerWork } from '../../shared/sessionRunner/protocol';
 import { launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
 import { titleFromMessage } from './conversationTitle';
@@ -52,6 +52,7 @@ export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' 
   lastTurnId: number | null;
   lastTurnEndedAt: string | null;
   background: RunnerWork['background'];
+  schedules: RunnerWork['schedules'];
 }
 
 export interface SessionDetail {
@@ -276,7 +277,7 @@ export class SessionService {
     });
   }
 
-  /** Settings take effect at the next start of `claude`: an idle one is ended now, a working one before the next message. */
+  /** Settings take effect at the next start of `claude`: an idle one is ended now, a working or scheduled one before a message. */
   update(sessionId: number, change: Partial<SessionSettings>): Promise<SessionView> {
     return this.deps.delivery.exclusive(sessionId, async () => {
       const session = this.requireOpen(sessionId);
@@ -288,9 +289,11 @@ export class SessionService {
       };
       this.deps.sessions.update(sessionId, settings);
       const updated = this.require(sessionId);
+      // The permission does not wait for a new start where the running `claude` can take it.
+      await this.deps.runners.syncPermissionMode(updated);
       const runner = this.deps.runners.get(sessionId);
       const stale = runner !== null && runner.launchSignature !== launchSignature(updated);
-      if (stale && !this.isBusy(sessionId)) await this.deps.runners.retire(sessionId);
+      if (stale && !this.isBusy(sessionId) && !hasSchedules(this.deps.runners.work(sessionId))) await this.deps.runners.retire(sessionId);
       this.deps.changed(sessionId);
       return this.view(updated);
     });
@@ -397,11 +400,12 @@ export class SessionService {
       const other = await this.deps.host.openElsewhere(session.id);
       if (other) throw new SessionError(409, 'open_elsewhere', `This conversation is open somewhere else: ${other.reason}`);
     }
+    if (runner) await this.deps.runners.syncPermissionMode(session);
     if (runner && this.deps.runners.isCurrent(runner, session)) return null;
     if (runner && this.isBusy(session.id)) {
       throw new SessionError(409, 'settings_pending', 'The settings changed: send after the agent has finished (stop background work that does not end)');
     }
-    if (runner) await this.deps.runners.endForRestart(session.id);
+    if (runner) await this.deps.runners.replace(session);
     else await this.deps.runners.assertNoOtherProcess(session.id);
     return (await this.deps.runners.assertMayStart(session)).skipped;
   }
@@ -454,7 +458,7 @@ export class SessionService {
   }
 
   private view(session: Session): SessionView {
-    const { selfTurn, background } = this.deps.runners.work(session.id);
+    const { selfTurn, background, schedules } = this.deps.runners.work(session.id);
     const activity: SessionActivity = this.deps.turns.unresolved(session.id) ? 'needs_resolution'
       : this.deps.isUnreachable(session.id) ? 'unreachable'
       : this.deps.requests.isWaitingForUser(session.id) ? 'waiting'
@@ -464,6 +468,6 @@ export class SessionService {
         const runner = this.deps.runners.get(session.id);
     const applied = runner ? appliedSettings(runner.launchSignature) : null;
     const latest = this.deps.turns.latest(session.id);
-    return { ...shown, forkedFrom: this.forkedFrom(forkedFromSessionId, forkSource), activity, background, applied, lastTurn: latest?.state ?? null, lastTurnId: latest?.id ?? null, lastTurnEndedAt: latest?.endedAt ?? null };
+    return { ...shown, forkedFrom: this.forkedFrom(forkedFromSessionId, forkSource), activity, background, schedules, applied, lastTurn: latest?.state ?? null, lastTurnId: latest?.id ?? null, lastTurnEndedAt: latest?.endedAt ?? null };
   }
 }
