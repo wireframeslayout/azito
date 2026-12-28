@@ -8,7 +8,6 @@ import PromptInputBar from './PromptInputBar';
 import SubagentChat from './SubagentChat';
 import WindowChatPanel from './WindowChatPanel';
 import WindowStopButton from './WindowStopButton';
-import { resetWindowOutboxes } from './windowOutbox';
 
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
@@ -22,7 +21,6 @@ beforeEach(() => {
   sent = [];
   answer = () => ({ entries: [], nextOffset: 7, truncated: false, startOffset: 3, hasOlder: false });
   localStorage.clear();
-  resetWindowOutboxes();
   vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
     if (url.includes('/api/transcripts/')) sent.push([url, options?.method, options?.body as string | undefined]);
     return new Response(JSON.stringify(url.includes('chat-commands') ? { commands: [] } : answer(url)), { status: 200 });

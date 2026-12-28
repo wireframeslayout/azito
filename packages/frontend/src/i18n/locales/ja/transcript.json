@@ -77,8 +77,6 @@
     "toolRunErrors_one": "失敗 {{count}} 件",
     "toolRunErrors_other": "失敗 {{count}} 件",
     "sending": "送信中",
-    "queued": "送信待ち",
-    "sendUnknown": "届いたか確認できません。端末を確かめてください",
     "toolRunGap": "　",
     "toolRunSeparator": "、",
     "toolKinds": {
@@ -87,9 +85,7 @@
       "edit": "編集",
       "run": "実行",
       "other": "その他"
-    },
-    "sendUnknownRestore": "入力欄に戻す",
-    "sendUnknownDiscard": "消す"
+    }
   },
   "speaker": {
     "you": "あなた"
@@ -159,8 +155,7 @@
       }
     },
     "filePalette": "ファイルの候補",
-    "fileSearchFailed": "ファイルを検索できませんでした。",
-    "waitingNotSent": "前の文を送れたか確認できないため、この文は送っていません"
+    "fileSearchFailed": "ファイルを検索できませんでした。"
   },
   "windowChat": {
     "loading": "セッションを解決中…",

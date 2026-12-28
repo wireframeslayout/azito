@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { decideOlderPageContinuation } from './olderPaging';
-import { transcriptEntryKey } from './transcriptEntryKey';
 import { isErrorResponse } from './transcriptFormat';
 import type {
   PendingContentIssue,
@@ -44,28 +43,14 @@ export interface OlderEntries {
   load: () => Promise<void>;
 }
 
-/** One entry the feed has read, with its stable key. */
-export interface RecordedEntry {
-  /** The recorded entry's own ID (see `transcriptEntryKey`), the same across reads and a feed made again. */
-  key: string;
-  entry: TranscriptEntry;
-}
-
 export interface TranscriptFeed {
   entries: TranscriptEntry[];
   loading: boolean;
   notFound: boolean;
   error: string | null;
   retry: () => void;
-  /**
-   * Reads what came since the last read now, not at the next turn of the clock. False when it could not.
-   * `capture` is called with the IDs known after this read, before its entries are rendered.
-   */
-  readNow: (capture?: (keys: ReadonlySet<string>) => void) => Promise<boolean>;
-  /** Everything this feed has read (its first page and what followed), in the order it arrived. */
-  recordedEntries: () => RecordedEntry[];
-  /** IDs of the entries this feed has read so far; null until a read has succeeded (the conversation is not known yet). */
-  knownKeys: () => ReadonlySet<string> | null;
+  /** Reads what came since the last read now, not at the next turn of the clock. False when it could not. */
+  readNow: () => Promise<boolean>;
   older: OlderEntries;
   pendingInteraction: boolean;
   pendingQuestion: PendingQuestion | null;
@@ -86,11 +71,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
   const [pendingQuestion, setPendingQuestion] = useState<PendingQuestion | null>(null);
   const [pendingContentIssue, setPendingContentIssue] = useState<PendingContentIssue | null>(null);
   const nextOffsetRef = useRef<number | null>(null);
-  const readNowRef = useRef<(capture?: (keys: ReadonlySet<string>) => void) => Promise<boolean>>(async () => false);
-  // このfeedが読んだ記録（照合の鍵として使う）。古いページは含めない。
-  const recordedRef = useRef<RecordedEntry[]>([]);
-  // 一度でも読み取りに成功したか。成功するまでは knownKeys() が null（照合は時刻まかせ）を返す。
-  const readSucceededRef = useRef(false);
+  const readNowRef = useRef<() => Promise<boolean>>(async () => false);
 
   // 世代トークン（Important #1）: 読み先が切り替わるたびに発行し直す。飛行中の
   // 非同期応答（初回読み込み・ポーリング・older 読み込み）は、応答受信時にこの値が発行時と一致する
@@ -157,8 +138,6 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     onReset();
     setLoadingOlder(false);
     nextOffsetRef.current = null;
-    recordedRef.current = [];
-    readSucceededRef.current = false;
     startOffsetRef.current = null;
     hasOlderRef.current = false;
     loadingOlderInFlightRef.current = false;
@@ -179,9 +158,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
           setLoading(false);
           return;
         }
-        readSucceededRef.current = true;
         setEntries(body.entries);
-        recordedRef.current = body.entries.map((entry) => ({ key: transcriptEntryKey(entry), entry }));
         nextOffsetRef.current = body.nextOffset;
         startOffsetRef.current = body.startOffset;
         hasOlderRef.current = body.hasOlder;
@@ -215,21 +192,11 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     const conversation = generationRef.current;
     let stopped = false;
 
-    // IDs learned while a message is on its way out (a read that was already in flight before it was sent, or the read
-    // just made) are handed to it before these entries are rendered, so they are not taken for the sent message.
-    const captures = new Set<(keys: ReadonlySet<string>) => void>();
-    const notifyCaptured = (): void => {
-      if (captures.size === 0) return;
-      const keys = new Set(recordedRef.current.map((item) => item.key));
-      for (const capture of [...captures]) capture(keys);
-    };
-
     const read = async (): Promise<boolean> => {
       if (stopped || generationRef.current !== conversation || nextOffsetRef.current === null) return false;
       const myGeneration = conversation;
-      const readStart = nextOffsetRef.current;
       try {
-        const { status, body } = await source.read<ReadSessionResult | TranscriptErrorResponse>(`offset=${readStart}`);
+        const { status, body } = await source.read<ReadSessionResult | TranscriptErrorResponse>(`offset=${nextOffsetRef.current}`);
         if (generationRef.current !== myGeneration) return false;
         if (status === 409 && source.onConflict) { source.onConflict(); return false; }
         if (status === 404) {
@@ -245,10 +212,6 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
         setPendingQuestion(body.pendingQuestion ?? null);
         setPendingContentIssue(body.pendingContentIssue ?? null);
         if (body.entries.length > 0) {
-          recordedRef.current = [...recordedRef.current, ...body.entries.map((entry) => ({ key: transcriptEntryKey(entry), entry }))];
-        }
-        notifyCaptured();
-        if (body.entries.length > 0) {
           setEntries((prev) => [...prev, ...body.entries]);
           view.current?.appended(body.entries.length);
         }
@@ -259,12 +222,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
       }
     };
 
-    const readNow = (capture?: (keys: ReadonlySet<string>) => void): Promise<boolean> => {
-      if (capture) captures.add(capture);
-      const done = (reading = reading.then(() => read(), () => read()));
-      if (capture) void done.finally(() => { captures.delete(capture); });
-      return done;
-    };
+    const readNow = (): Promise<boolean> => (reading = reading.then(read, read));
     readNowRef.current = readNow;
 
     const tick = async () => {
@@ -284,19 +242,13 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     return () => {
       stopped = true;
       clearInterval(intervalId);
-      captures.clear();
       readNowRef.current = async () => false;
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [source, view, loading, notFound, error]);
 
   const retry = useCallback(() => setRetryTick((n) => n + 1), []);
-  const readNow = useCallback((capture?: (keys: ReadonlySet<string>) => void) => readNowRef.current(capture), []);
-  const recordedEntries = useCallback(() => [...recordedRef.current], []);
-  const knownKeys = useCallback(
-    () => (readSucceededRef.current ? new Set(recordedRef.current.map((item) => item.key)) : null),
-    [],
-  );
+  const readNow = useCallback(() => readNowRef.current(), []);
 
   return {
     entries,
@@ -305,8 +257,6 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     error,
     retry,
     readNow,
-    recordedEntries,
-    knownKeys,
     older: {
       loadingOlder,
       retryVersion: olderRetryVersion,

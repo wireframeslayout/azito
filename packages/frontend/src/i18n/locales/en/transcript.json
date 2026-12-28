@@ -77,8 +77,6 @@
     "toolRunErrors_one": "{{count}} failed",
     "toolRunErrors_other": "{{count}} failed",
     "sending": "Sending",
-    "queued": "Waiting to send",
-    "sendUnknown": "Could not check whether it arrived. Check the terminal.",
     "toolRunGap": " · ",
     "toolRunSeparator": ", ",
     "toolKinds": {
@@ -87,9 +85,7 @@
       "edit": "Edit",
       "run": "Run",
       "other": "Other"
-    },
-    "sendUnknownRestore": "Put back in the input",
-    "sendUnknownDiscard": "Discard"
+    }
   },
   "speaker": {
     "you": "You"
@@ -159,8 +155,7 @@
       }
     },
     "filePalette": "Files",
-    "fileSearchFailed": "Could not search the files.",
-    "waitingNotSent": "Not sent because whether the previous message arrived could not be confirmed"
+    "fileSearchFailed": "Could not search the files."
   },
   "windowChat": {
     "loading": "Resolving session…",

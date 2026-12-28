@@ -192,7 +192,6 @@ export default function TabContentRenderer({
               onRetargetTab={retargetWindowTabs ? (sn, wid, sessions) => retargetWindowTabs(sn, wid, sessions, tab.id) : undefined}
               onRetargetPane={retargetTabPane ? (pane) => retargetTabPane(tab.id, pane) : undefined}
               reconnectKey={tab.reconnectKey}
-              isVisible={isVisible}
             />
       )}
       {tab.type === 'file' && tab.serverName && tab.filePath && (() => {

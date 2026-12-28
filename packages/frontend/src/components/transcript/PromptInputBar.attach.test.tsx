@@ -2,7 +2,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PromptInputBar from './PromptInputBar';
 import { loadDraft } from './transcriptDrafts';
-import { resetWindowOutboxes } from './windowOutbox';
 
 const { uploadFile, apiWithStatus } = vi.hoisted(() => ({ uploadFile: vi.fn(), apiWithStatus: vi.fn() }));
 vi.mock('../../api/client', () => ({ uploadFile, apiWithStatus }));
@@ -36,7 +35,6 @@ describe('PromptInputBar attachments', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
-    resetWindowOutboxes();
     setMobile(false);
   });
 
@@ -172,9 +170,8 @@ describe('PromptInputBar attachments', () => {
       const upload = startUpload(picker);
       const send = startSend(textarea, 'look');
       await waitFor(() => expect(apiWithStatus).toHaveBeenCalled());
-      expect(textarea.value).toBe(''); // the input clears as soon as the message is sent
       await upload.finish('/p/late.png');
-      await waitFor(() => expect(textarea.value).toBe('/p/late.png'));
+      expect(textarea.value).toBe('look'); // nothing is put into the message being sent, nor into the disabled input yet
       await send.settle({ status: 200, body: { ok: true } });
       await waitFor(() => expect(textarea.value).toBe('/p/late.png'));
       expect(JSON.parse(apiWithStatus.mock.calls[0][1].body).text).toBe('look');
@@ -187,9 +184,9 @@ describe('PromptInputBar attachments', () => {
       const send = startSend(textarea, 'look');
       await waitFor(() => expect(apiWithStatus).toHaveBeenCalled());
       await upload.finish('/p/late.png');
-      await send.settle({ status: 400, body: { error: 'boom' } });
-      await waitFor(() => expect(textarea.value).toBe('look\n\n/p/late.png'));
-      await waitFor(() => expect(loadDraft('k')).toBe('look\n\n/p/late.png'));
+      await send.settle({ status: 500, body: { error: 'boom' } });
+      await waitFor(() => expect(textarea.value).toBe('look /p/late.png'));
+      await waitFor(() => expect(loadDraft('k')).toBe('look /p/late.png'));
       expect(screen.getByText('boom')).toBeInTheDocument();
     });
 

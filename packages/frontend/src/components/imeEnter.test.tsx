@@ -6,7 +6,6 @@ import DirectoryInput from './DirectoryInput';
 import IssueImportModal from './IssueImportModal';
 import IssueListPanel from './IssueListPanel';
 import PromptInputBar from './transcript/PromptInputBar';
-
 import RepositoryCandidateInput from './RepositoryCandidateInput';
 import TaskLogView from './TaskLogView';
 import InlineNameInput from './files/InlineNameInput';

@@ -52,8 +52,6 @@ const INTERRUPT_TEXT_PATTERN = /^\[Request interrupted by user( for tool use)?\]
  *     command-args の3タグのみ）に完全一致する場合のみ command 化する（レビュー指摘 Minor 2:
  *     command-name/command-args の間に任意の文字列を許すと、たまたま似た構造を書いた通常発言まで
  *     command 扱いになり得るため、実レコードに必ず存在する command-message タグの完全一致を要求する）。
- *     スキルのスラッシュコマンド（`/azt-issue` 等）では実記録が `<command-message>` → `<command-name>` →
- *     `<command-args>` の順で書かれるので、command-message と command-name の順序はどちらも受ける。
  *  3. `<local-command-stdout>...`/`<local-command-stderr>...`（ANSI エスケープ入り） — 直前の
  *     'command' エントリへマージする。隣接しない単独の stdout/stderr は、content 全体がそのタグ
  *     1つで完結する場合のみ commandName 無しの単独 'command' エントリとして扱う。
@@ -74,10 +72,8 @@ function isSubagentHandBack(content: string): boolean {
     && SUBAGENT_HAND_BACK_PATTERN.test(content.slice(0, -SUBAGENT_HAND_BACK_SUFFIX.length));
 }
 
-const COMMAND_NAME_PATTERNS = [
-  /^<command-name>([^<]*)<\/command-name>\s*<command-message>[^<]*<\/command-message>\s*<command-args>([^<]*)<\/command-args>\s*$/,
-  /^<command-message>[^<]*<\/command-message>\s*<command-name>([^<]*)<\/command-name>\s*<command-args>([^<]*)<\/command-args>\s*$/,
-];
+const COMMAND_NAME_PATTERN =
+  /^<command-name>([^<]*)<\/command-name>\s*<command-message>[^<]*<\/command-message>\s*<command-args>([^<]*)<\/command-args>\s*$/;
 const LOCAL_COMMAND_STDOUT_PATTERN = /^<local-command-stdout>([\s\S]*)<\/local-command-stdout>\s*$/;
 const LOCAL_COMMAND_STDERR_PATTERN = /^<local-command-stderr>([\s\S]*)<\/local-command-stderr>\s*$/;
 /** SGR エスケープ（例: `\x1b[1m...\x1b[22m`）を除去する。local-command-stdout/stderr の装飾用。 */
@@ -704,7 +700,7 @@ function tryHandleLocalCommandRecord(
     return { handled: true, entry: null, nextPending: null };
   }
 
-  const nameMatch = COMMAND_NAME_PATTERNS.map((pattern) => pattern.exec(content)).find((match) => match !== null);
+  const nameMatch = COMMAND_NAME_PATTERN.exec(content);
   if (nameMatch) {
     const entry: TranscriptEntry = {
       uuid: record.uuid,

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { readConversation, readSubagent } from './readTranscript';
 import { hostUnavailableReason } from './hostUnavailable';
@@ -18,8 +18,6 @@ import type { TranscriptLogHandle } from './TranscriptLog';
 import { useTranscriptFeed, type TranscriptSource } from './useTranscriptFeed';
 import { terminalCapabilities } from './chatCapabilities';
 import ChatSurface from './ChatSurface';
-import { echoProvisional } from './echoProvisional';
-import { attachWindowOutboxReader, enterConversation, reconcileWindowOutbox, useWindowOutbox } from './windowOutbox';
 
 interface ConversationViewProps {
   windowId: number;
@@ -40,11 +38,9 @@ interface ConversationViewProps {
   onChangeViewMode?: (mode: WindowViewMode) => void;
   subagentId?: string;
   onParentChanged?: () => void;
-  /** Whether this conversation is on screen; a hidden input bar takes no returned text. */
-  isVisible?: boolean;
 }
 
-export default function ConversationView({ windowId, sessionId, agentType, paneId, agentDetected, slashCommandsVisibleInLog, viewMode, onChangeViewMode, subagentId, onParentChanged, isVisible = true }: ConversationViewProps) {
+export default function ConversationView({ windowId, sessionId, agentType, paneId, agentDetected, slashCommandsVisibleInLog, viewMode, onChangeViewMode, subagentId, onParentChanged }: ConversationViewProps) {
   const { t } = useTranslation('transcript');
   // Memoized because its identity is the identity of the conversation: a new one reloads it.
   const source = useMemo((): TranscriptSource => {
@@ -65,27 +61,10 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
   const { submission, submit: submitAnswer, reset: resetSubmission } = useAnswerSubmission(windowId, paneId, (question) => setQuestionRef.current(question));
   const feed = useTranscriptFeed(source, logRef, resetSubmission);
   setQuestionRef.current = feed.setPendingQuestion;
-  const { entries, loading, notFound, error, pendingInteraction, pendingQuestion, pendingContentIssue, recordedEntries } = feed;
-  const outbox = useWindowOutbox(windowId);
+  const { entries, loading, notFound, error, pendingInteraction, pendingQuestion, pendingContentIssue } = feed;
   // assistant 見出しラベル: サーバー側 IAgentProvider の displayName と重複定義しないよう、
   // フロント側では agentType.toUpperCase() のみで十分（claude→CLAUDE, codex→CODEX）。
   const agentLabel = agentType.toUpperCase();
-
-  // 親の会話の記録だけが、仮の発言の照合用の既知 ID と読み取りを送信箱へ渡す。
-  useLayoutEffect(() => {
-    if (subagentId) return undefined;
-    const detach = attachWindowOutboxReader(windowId, { knownKeys: feed.knownKeys, readNow: feed.readNow });
-    enterConversation(windowId, sessionId);
-    return detach;
-  }, [windowId, sessionId, subagentId, feed.knownKeys, feed.readNow]);
-
-  // 記録に入った発言と、送信した仮の発言を照らし合わせる。記録の側が出たら、そちらだけを出す。
-  // 仮の発言は親の会話への送信なので、サブエージェントの会話には出さず、その記録とも照合しない。
-  useLayoutEffect(() => {
-    if (subagentId) return;
-    reconcileWindowOutbox(windowId, recordedEntries());
-  }, [windowId, entries, recordedEntries, subagentId]);
-  const provisional = subagentId ? [] : outbox.echoes.map((item) => echoProvisional(windowId, item));
 
   // ライブ状態インジケータ（C1）: kind/toolName の算出のみ行う。経過秒の1秒毎更新と90秒経過での
   // 非表示化は LiveStatusRow 側の責務（親の再レンダーを entries 更新時のみに抑えるため）。
@@ -119,7 +98,6 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
         onRetry: feed.retry,
         older: feed.older,
         agentLabel,
-        provisional,
         followFooter: [hasLiveStatus, pendingInteraction],
         footer: (
           <>
@@ -169,7 +147,6 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
           onSent={() => requestAnimationFrame(() => logRef.current?.scrollToBottom('smooth'))}
           viewMode={viewMode}
           onChangeViewMode={onChangeViewMode}
-          isVisible={isVisible}
         />
       ) : undefined}
     />

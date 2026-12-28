@@ -2,7 +2,6 @@
 // セッション毎にキーを分け、300msデバウンス保存は呼び出し側（PromptInputBar）の責務とする。
 
 import { appendPaths } from '../../lib/windowAttachment';
-import { TEXT_SEPARATOR } from '../../lib/chatOutbox';
 
 const DRAFT_KEY_PREFIX = 'azito.transcript.draft.';
 
@@ -135,19 +134,4 @@ export function createDebouncedDraftSaver(delayMs: number): DebouncedDraftSaver 
   }
 
   return { schedule, flush };
-}
-
-/**
- * The conversation of a window is now known: what was written for `window-<id>` moves in front of the conversation's
- * own draft, and the old key is removed. Returns what was moved ('' when nothing was).
- */
-export function moveWindowDraft(windowId: number, sessionId: string): string {
-  const fromKey = `window-${windowId}`;
-  if (fromKey === sessionId) return '';
-  const moved = loadDraft(fromKey);
-  if (moved === '') return '';
-  const current = loadDraft(sessionId);
-  saveDraft(sessionId, current.trim() ? `${moved}${TEXT_SEPARATOR}${current}` : moved);
-  clearDraft(fromKey);
-  return moved;
 }

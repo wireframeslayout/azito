@@ -1451,7 +1451,6 @@ export default function TaskPanel({
           isAgent={isAgentWindow(record?.id ?? null, record?.windowType, entries.values())}
           viewMode={isMobile ? mobileViewMode : undefined}
           onViewModeChange={isMobile ? (mode) => setMobileViewMode(mode, mobileWindowId) : undefined}
-          isVisible={isVisible && tabVisible}
         />
       );
     }

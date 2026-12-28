@@ -95,11 +95,9 @@ interface TerminalContainerProps {
   viewMode?: WindowViewMode;
   /** viewMode が外部制御（controlled）のときのみ使う変更コールバック。 */
   onViewModeChange?: (mode: WindowViewMode) => void;
-  /** Whether this terminal is on screen; a hidden chat input bar takes no returned text. */
-  isVisible?: boolean;
 }
 
-export function TerminalContainer({ registeredWindow, serverName, target: rawTarget, terminalRef: terminalRefProp, resolveOnServer, projectId, taskId, project, allTasks, sessions, onSplitPane, onOpenTask, onDisconnect, onWindowChanged, onCloseTab, onTargetRemoved, onRetargetPane, onRetargetTab, reconnectKey, leading, trailing, isAgent, viewMode: viewModeProp, onViewModeChange, isVisible = true }: TerminalContainerProps) {
+export function TerminalContainer({ registeredWindow, serverName, target: rawTarget, terminalRef: terminalRefProp, resolveOnServer, projectId, taskId, project, allTasks, sessions, onSplitPane, onOpenTask, onDisconnect, onWindowChanged, onCloseTab, onTargetRemoved, onRetargetPane, onRetargetTab, reconnectKey, leading, trailing, isAgent, viewMode: viewModeProp, onViewModeChange }: TerminalContainerProps) {
   // Tabs opened through connectPane carry a TerminalRef and a `w<id>` placeholder target;
   // everything below that still keys off a tmux target (window-exists check, status dropdown,
   // pane-loading-state fallback) needs the real `<session>:<window>.<pane>`, resolved from
@@ -397,7 +395,6 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
             viewMode={isMobile ? viewMode : undefined}
             onChangeViewMode={isMobile ? changeViewMode : undefined}
             onOpenTerminal={() => changeViewMode('terminal')}
-            isVisible={isVisible}
           />
         ) : (
           <>

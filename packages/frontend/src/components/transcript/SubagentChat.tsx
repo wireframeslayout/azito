@@ -25,7 +25,6 @@ interface Props {
   viewMode?: WindowViewMode;
   onChangeViewMode?: (mode: WindowViewMode) => void;
   onParentChanged: () => void;
-  isVisible?: boolean;
 }
 type ListState = { kind: 'loading' } | { kind: 'error'; reason: HostUnavailableReason | null } | { kind: 'ready'; agents: Subagent[] };
 

@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PromptInputBar from './PromptInputBar';
 import ConversationView from './ConversationView';
-import { resetWindowOutboxes } from './windowOutbox';
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), apiWithStatus: vi.fn() }));
 vi.mock('../../api/client', () => ({ api: mocks.api, apiWithStatus: mocks.apiWithStatus, uploadFile: vi.fn() }));
@@ -14,13 +13,12 @@ vi.mock('./useChatCommands', () => ({
   useChatCommands: () => [{ name: 'model', description: 'm', agentTypes: ['claude'], type: 'select', options: [{ value: 'opus', label: 'Opus' }], output: '/model ${value}' }],
 }));
 vi.mock('./useTranscriptFeed', () => ({
-  useTranscriptFeed: () => ({ entries: [], loading: false, notFound: false, error: null, pendingInteraction: false, pendingQuestion: null, pendingContentIssue: null, older: { load: vi.fn(), loading: false, hasOlder: false, error: null }, retry: vi.fn(), setPendingQuestion: vi.fn(), recordedEntries: () => [], knownKeys: () => new Set<string>(), readNow: async () => true }),
+  useTranscriptFeed: () => ({ entries: [], loading: false, notFound: false, error: null, pendingInteraction: false, pendingQuestion: null, pendingContentIssue: null, older: { load: vi.fn(), loading: false, hasOlder: false, error: null }, retry: vi.fn(), setPendingQuestion: vi.fn() }),
 }));
 
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
-  resetWindowOutboxes();
   window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
@@ -61,7 +59,7 @@ describe('chat input', () => {
     fireEvent.keyDown(box(), { key: 'Enter' });
     expect(mocks.apiWithStatus).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(screen.getByText('Opus')); });
-    expect(mocks.apiWithStatus).toHaveBeenCalledWith('/transcripts/window-input', { method: 'POST', body: JSON.stringify({ windowId: 5, paneId: '%1', text: '/model opus' }), signal: expect.any(AbortSignal) });
+    expect(mocks.apiWithStatus).toHaveBeenCalledWith('/transcripts/window-input', { method: 'POST', body: JSON.stringify({ windowId: 5, paneId: '%1', text: '/model opus' }) });
   });
 
   it('P0697: サブエージェントの会話は入力欄を押せなくして理由を出す', async () => {
