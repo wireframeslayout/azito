@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runnerEndpoint } from '../../shared/sessionRunner/sessionFiles';
 import { appendReferenceBlock } from '@azito/shared';
+import { createReferenceComposer } from '../messages/conversationReferences';
 import { RUNNER_FEATURE_TITLE } from '../../shared/sessionRunner/protocol';
 import { buildClaudeEnv } from './host/runnerEnv';
 import { RunnerLink, RunnerRefusedError } from './host/RunnerLink';
@@ -470,6 +471,23 @@ describe('a conversation', () => {
     name = 'renamed';
     await expect(service().send(session, { id, text, kind: 'typed' })).resolves.toMatchObject({ duplicate: true });
     expect(recorded().body).toContain('"name":"first"');
+    fs.writeFileSync(release, '');
+    await finished(session);
+  });
+
+  it('records a message without references byte for byte, hashed as before', async () => {
+    // The turn is held: the text of a finished one is dropped.
+    const release = path.join(fixture.root, 'release');
+    const text = `hold:${release}\nplain \`@W-7\`,\r\n  a@W-7 and spaces  `;
+    const compose = createReferenceComposer({
+      conversations: { resolveNumber: () => null, resolveSession: () => null },
+      isWindowSleeping: () => false, isWindowWorking: () => false, chatActivity: () => 'idle',
+    });
+    await restartWith({ composeReferences: (written, sessionId) => compose(written, { sessionId }) });
+    const id = randomUUID();
+    await service().send(session, { id, text, kind: 'typed' });
+    expect(hub.db.prepare('SELECT body, body_hash FROM session_commands WHERE id = ?').get(id))
+      .toEqual({ body: text, body_hash: createHash('sha256').update(text).digest('hex') });
     fs.writeFileSync(release, '');
     await finished(session);
   });
