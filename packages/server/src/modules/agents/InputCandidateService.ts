@@ -15,6 +15,28 @@ export const INPUT_CATALOG_FAILURE_TTL_MS = 30_000;
 export const INPUT_CATALOG_MAX_ENTRIES = 100;
 /** A `refresh=true` right after the last launch of the same set does not start the harness again. */
 export const INPUT_CATALOG_REFRESH_COOLDOWN_MS = 5_000;
+/** Harness runs at once per server; the rest wait their turn. */
+export const INPUT_CATALOG_MAX_CONCURRENT = 3;
+/** A request arriving with this many already waiting is refused with `busy`, without starting anything. */
+export const INPUT_CATALOG_MAX_WAITING = 50;
+
+function cacheKey(harness: string, target: InputCatalogTarget): string {
+  const server = target.server;
+  // A server made again (another address or kind) must not read the candidates of the old one; credentials stay out.
+  return JSON.stringify([
+    harness,
+    server.name,
+    server.type,
+    server.host ?? null,
+    server.agentPort ?? null,
+    server.sshHost ?? null,
+    server.hostProfile?.platform ?? null,
+    server.hostProfile?.arch ?? null,
+    target.cwd,
+    target.configDir,
+    target.surface,
+  ]);
+}
 
 export interface InputCandidateServiceDeps {
   registry: AgentRegistry;
@@ -42,9 +64,15 @@ interface CacheEntry {
   lastStartedAt: number;
 }
 
+interface ServerSlots {
+  active: number;
+  waiting: Array<() => void>;
+}
+
 export class InputCandidateService {
   private readonly cache = new Map<string, CacheEntry>();
   private readonly inflight = new Map<string, Promise<CachedOutcome>>();
+  private readonly slots = new Map<string, ServerSlots>();
   private readonly catalogs = new Map<string, IInputCatalog | null>();
   private readonly now: () => number;
 
@@ -53,7 +81,7 @@ export class InputCandidateService {
   }
 
   async list(harness: string, target: InputCatalogTarget, options: { refresh?: boolean } = {}): Promise<InputCandidatesResult> {
-    const key = JSON.stringify([harness, target.server.name, target.cwd, target.configDir, target.surface]);
+    const key = cacheKey(harness, target);
     const outcome = await this.fetchOutcome(key, harness, target, options.refresh === true);
     const overlays = this.deps.overlaysFor(harness);
     if (outcome.ok) {
@@ -107,16 +135,53 @@ export class InputCandidateService {
     const pending = this.inflight.get(key);
     if (pending) return pending;
 
-    const startedAt = now;
-    const promise = this.query(harness, target)
-      .then((outcome) => {
-        const ttl = outcome.ok ? INPUT_CATALOG_SUCCESS_TTL_MS : INPUT_CATALOG_FAILURE_TTL_MS;
-        this.store(key, { outcome, expiresAt: this.now() + ttl, lastStartedAt: startedAt });
-        return outcome;
+    // Refused before anything is queued or remembered: the next call may try again.
+    const turn = this.takeTurn(target.server.name);
+    if (turn === null) return { ok: false, reason: 'busy' };
+
+    const promise = turn
+      .then(async () => {
+        const startedAt = this.now();
+        try {
+          const outcome = await this.query(harness, target);
+          const ttl = outcome.ok ? INPUT_CATALOG_SUCCESS_TTL_MS : INPUT_CATALOG_FAILURE_TTL_MS;
+          this.store(key, { outcome, expiresAt: this.now() + ttl, lastStartedAt: startedAt });
+          return outcome;
+        } finally {
+          this.releaseTurn(target.server.name);
+        }
       })
       .finally(() => { this.inflight.delete(key); });
     this.inflight.set(key, promise);
     return promise;
+  }
+
+  /** Takes a run slot of the server (waiting in turn), or null when already that many are waiting. */
+  private takeTurn(serverName: string): Promise<void> | null {
+    let slots = this.slots.get(serverName);
+    if (!slots) {
+      slots = { active: 0, waiting: [] };
+      this.slots.set(serverName, slots);
+    }
+    if (slots.active < INPUT_CATALOG_MAX_CONCURRENT) {
+      slots.active++;
+      return Promise.resolve();
+    }
+    if (slots.waiting.length >= INPUT_CATALOG_MAX_WAITING) return null;
+    return new Promise<void>((resolve) => { slots.waiting.push(resolve); });
+  }
+
+  private releaseTurn(serverName: string): void {
+    const slots = this.slots.get(serverName);
+    if (!slots) return;
+    const next = slots.waiting.shift();
+    if (next) {
+      // The slot passes straight to the next in line.
+      next();
+      return;
+    }
+    slots.active--;
+    if (slots.active === 0) this.slots.delete(serverName);
   }
 
   private async query(harness: string, target: InputCatalogTarget): Promise<CachedOutcome> {

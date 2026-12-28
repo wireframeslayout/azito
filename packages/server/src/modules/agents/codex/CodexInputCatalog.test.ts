@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { CodexInputCatalog, codexCandidatesFromOutput, parseCodexCatalogOutput } from './CodexInputCatalog';
-import { INPUT_CATALOG_MAX_OUTPUT_BYTES, INPUT_CATALOG_TIMEOUT_MS, InputCatalogError } from '../InputCatalog';
+import { INPUT_CATALOG_DROP_ENV, INPUT_CATALOG_MAX_OUTPUT_BYTES, INPUT_CATALOG_TIMEOUT_MS, InputCatalogError } from '../InputCatalog';
 import type { CommandResult, CommandSpec } from '../../../shared/exec/commandSpec';
 import { CommandSpawnError } from '../../../shared/exec/commandSpec';
 import { runCommandSpec, runHostOf } from '../../../shared/exec/runCommandSpec';
@@ -102,6 +102,7 @@ describe('CodexInputCatalog.list', () => {
       file: 'codex',
       args: ['app-server'],
       cwd: '/work/project',
+      dropEnv: [...INPUT_CATALOG_DROP_ENV],
       timeoutMs: INPUT_CATALOG_TIMEOUT_MS,
       maxOutputBytes: INPUT_CATALOG_MAX_OUTPUT_BYTES,
     });

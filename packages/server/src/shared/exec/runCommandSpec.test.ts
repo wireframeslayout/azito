@@ -339,3 +339,54 @@ describe('runCommandSpec: closeStdinWhen', () => {
     expect(() => parseCommandSpec({ ...base, closeStdinWhen: 'done' })).toThrow();
   });
 });
+
+describe('runCommandSpec: dropEnv', () => {
+  it('removes named variables and prefixes from the inherited environment, then adds env', async () => {
+    process.env.AZITO_DROP_EXACT = 'parent';
+    process.env.AZITO_DROP_PREFIX_A = 'parent';
+    process.env.AZITO_DROP_PREFIX_B = 'parent';
+    process.env.AZITO_DROP_KEEP = 'parent';
+    try {
+      const script = `process.stdout.write(JSON.stringify({
+        exact: process.env.AZITO_DROP_EXACT ?? null,
+        a: process.env.AZITO_DROP_PREFIX_A ?? null,
+        b: process.env.AZITO_DROP_PREFIX_B ?? null,
+        keep: process.env.AZITO_DROP_KEEP ?? null,
+        added: process.env.AZITO_DROP_ADDED ?? null,
+      }))`;
+      const result = await within(8000, run(node(script, [], {
+        dropEnv: ['AZITO_DROP_EXACT', 'AZITO_DROP_PREFIX_*'],
+        env: { AZITO_DROP_EXACT: 'from-spec', AZITO_DROP_ADDED: 'from-spec' },
+        timeoutMs: 10_000,
+      })));
+      expect(result.exitCode).toBe(0);
+      expect(JSON.parse(result.stdout)).toEqual({ exact: 'from-spec', a: null, b: null, keep: 'parent', added: 'from-spec' });
+    } finally {
+      delete process.env.AZITO_DROP_EXACT;
+      delete process.env.AZITO_DROP_PREFIX_A;
+      delete process.env.AZITO_DROP_PREFIX_B;
+      delete process.env.AZITO_DROP_KEEP;
+    }
+  });
+
+  it('matches names case-insensitively on a Windows host only', async () => {
+    process.env.AZITO_DROP_CASE = 'parent';
+    try {
+      const script = 'process.stdout.write(process.env.AZITO_DROP_CASE ?? "")';
+      const windows = await within(8000, runCommandSpec(node(script, [], { dropEnv: ['azito_drop_case'], timeoutMs: 10_000 }), { windows: true, systemRoot: undefined, git: null }));
+      expect(windows.stdout).toBe('');
+      const unix = await within(8000, run(node(script, [], { dropEnv: ['azito_drop_case'], timeoutMs: 10_000 })));
+      expect(unix.stdout).toBe('parent');
+    } finally {
+      delete process.env.AZITO_DROP_CASE;
+    }
+  });
+
+  it('is validated by parseCommandSpec', () => {
+    const base = { file: 'git', args: [], timeoutMs: 1000, maxOutputBytes: 1000 };
+    expect(parseCommandSpec({ ...base, dropEnv: ['AZITO_*', 'CLAUDECODE'] })).toEqual({ ...base, dropEnv: ['AZITO_*', 'CLAUDECODE'] });
+    for (const bad of [['*'], ['A=B'], [''], ['1A'], ['A*B'], 'AZITO_*', [1]]) {
+      expect(() => parseCommandSpec({ ...base, dropEnv: bad })).toThrow();
+    }
+  });
+});

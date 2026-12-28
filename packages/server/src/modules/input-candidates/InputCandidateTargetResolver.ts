@@ -4,8 +4,8 @@ import type { IProjectServerRepository } from '../projects/ProjectServer';
 import type { Session } from '../sessions/Session';
 import { SessionError } from '../sessions/Session';
 import type { StartLocationPolicy } from '../sessions/StartLocationPolicy';
-import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
-import { configDirForSession } from '../transcripts/windowConfigDir';
+import { GitNotFoundError } from '../../shared/exec/commandSpec';
+import { explicitConfigDirForSession } from '../transcripts/windowConfigDir';
 import type { InputCatalogTarget, InputSurface } from '../agents/InputCatalog';
 
 export interface SessionLookup {
@@ -47,7 +47,8 @@ export class InputCandidateTargetResolver {
     if (projectId === null) return { available: false, harness, reason: 'trust_required' };
     // The recorded working folder only: the pane's current folder is not looked at.
     const requested = win.workingDirectory || this.deps.projectServerRepo.find(projectId, win.serverName)?.workingDirectory || null;
-    const configDir = configDirForSession(win, win.agentSessionId) ?? null;
+    // Only a config folder the user named: naming the default folder changes the files Claude Code reads.
+    const configDir = explicitConfigDirForSession(win, win.agentSessionId);
     return this.resolveFolder(harness, projectId, win.serverName, requested, configDir, 'window');
   }
 
@@ -63,9 +64,10 @@ export class InputCandidateTargetResolver {
     try {
       location = await this.deps.locations.resolve(projectId, serverName, requested);
     } catch (err) {
-      if (err instanceof SessionError) return { available: false, harness, reason: err.code };
-      if (err instanceof AgentUnreachableError) return { available: false, harness, reason: 'unreachable' };
-      throw err;
+      const reason = err instanceof GitNotFoundError ? 'git_not_found' : 'folder_check_failed';
+      // Only the reason: the error's own words can carry host paths.
+      console.warn(`[input-candidates] folder check failed: ${reason}`);
+      return { available: false, harness, reason };
     }
     if (!this.deps.sessions.isTrusted(projectId, location.server.name, location.root)) {
       return { available: false, harness, reason: 'trust_required' };

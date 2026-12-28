@@ -208,4 +208,78 @@ describe('AgentTransport.run: closeStdinWhen is only sent to an agent that repor
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(String(fetchSpy.mock.calls[0][0])).toBe('http://10.0.0.1:4021/api/run');
   });
+
+  it('asks again after an updated agent reports the feature, on the same transport', async () => {
+    let hostCalls = 0;
+    fetchSpy.mockImplementation(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === 'http://10.0.0.1:4021/api/host') {
+        hostCalls++;
+        return json(hostCalls === 1 ? hostInfo([]) : hostInfo(['closeStdinWhen']));
+      }
+      if (url === 'http://10.0.0.1:4021/api/run') return json(runOk);
+      throw new Error(`unexpected ${url}`);
+    });
+    const transport = make();
+    await expect(transport.run(withMarker)).rejects.toBeInstanceOf(AgentRunOutdatedError);
+    expect((await transport.run(withMarker)).stdout).toBe('ok');
+    expect(hostCalls).toBe(2);
+  });
+});
+
+describe('AgentTransport.run: dropEnv is only sent to an agent that reports it', () => {
+  const dropping = { ...spec, dropEnv: ['AZITO_*', 'CLAUDECODE'] };
+  const hostInfo = (runFeatures?: string[]) => ({ platform: 'linux', arch: 'x64', shell: null, ...(runFeatures ? { runFeatures } : {}) });
+  const runOk = { outcome: 'result', exitCode: 0, signal: null, stdout: 'ok', stderr: '' };
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => { fetchSpy = vi.spyOn(globalThis, 'fetch'); });
+  afterEach(() => { fetchSpy.mockRestore(); });
+
+  const make = (hostProfile: { platform: 'linux'; arch: 'x64' } | null = { platform: 'linux', arch: 'x64' }) =>
+    new AgentTransport('10.0.0.1', 4021, 'tok', 'system', 'srv', hostProfile);
+
+  it('sends dropEnv when the agent reports the feature', async () => {
+    fetchSpy.mockImplementation(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === 'http://10.0.0.1:4021/api/host') return json(hostInfo(['closeStdinWhen', 'dropEnv']));
+      if (url === 'http://10.0.0.1:4021/api/run') return json(runOk);
+      throw new Error(`unexpected ${url}`);
+    });
+    expect((await make().run(dropping)).stdout).toBe('ok');
+    const runCall = fetchSpy.mock.calls.find((call: unknown[]) => String(call[0]).endsWith('/api/run'));
+    expect(JSON.parse(runCall![1]!.body as string)).toMatchObject({ dropEnv: ['AZITO_*', 'CLAUDECODE'] });
+  });
+
+  it('refuses with AgentRunOutdatedError when the agent does not list the feature, and asks again after an update', async () => {
+    let hostCalls = 0;
+    fetchSpy.mockImplementation(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === 'http://10.0.0.1:4021/api/host') {
+        hostCalls++;
+        return json(hostCalls === 1 ? hostInfo(['closeStdinWhen']) : hostInfo(['closeStdinWhen', 'dropEnv']));
+      }
+      if (url === 'http://10.0.0.1:4021/api/run') return json(runOk);
+      throw new Error(`unexpected ${url}`);
+    });
+    const transport = make();
+    const err = await transport.run(dropping).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AgentRunOutdatedError);
+    expect((err as AgentRunOutdatedError).feature).toBe('dropEnv');
+    expect(fetchSpy.mock.calls.some((call: unknown[]) => String(call[0]).endsWith('/api/run'))).toBe(false);
+    expect((await transport.run(dropping)).stdout).toBe('ok');
+    expect(hostCalls).toBe(2);
+  });
+
+  it('refuses with AgentRunOutdatedError for an unrecorded host without asking it', async () => {
+    await expect(make(null).run(dropping)).rejects.toBeInstanceOf(AgentRunOutdatedError);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('does not ask /api/host for a spec without dropEnv', async () => {
+    fetchSpy.mockResolvedValue(json(runOk));
+    await make().run(spec);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(String(fetchSpy.mock.calls[0][0])).toBe('http://10.0.0.1:4021/api/run');
+  });
 });

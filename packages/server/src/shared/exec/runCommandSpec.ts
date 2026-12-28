@@ -169,6 +169,29 @@ export async function runCommandSpec(spec: CommandSpec, options: RunCommandOptio
   return spawnSpec(spec, options);
 }
 
+function droppedEnv(name: string, patterns: readonly string[], caseInsensitive: boolean): boolean {
+  const target = caseInsensitive ? name.toLowerCase() : name;
+  return patterns.some((raw) => {
+    const pattern = caseInsensitive ? raw.toLowerCase() : raw;
+    return pattern.endsWith('*') ? target.startsWith(pattern.slice(0, -1)) : target === pattern;
+  });
+}
+
+/** The program's environment: the host's own (less `dropEnv`) with `env` added on top; undefined when it is left as it is. */
+function commandEnv(spec: CommandSpec, options: RunCommandOptions): NodeJS.ProcessEnv | undefined {
+  if (options.isolatedEnv) return spec.env ?? {};
+  const drop = spec.dropEnv;
+  if ((drop === undefined || drop.length === 0) && spec.env === undefined) return undefined;
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  if (drop !== undefined && drop.length > 0) {
+    for (const name of Object.keys(env)) {
+      if (droppedEnv(name, drop, options.windows)) delete env[name];
+    }
+  }
+  if (spec.env !== undefined) Object.assign(env, spec.env);
+  return env;
+}
+
 function spawnSpec(spec: CommandSpec, options: RunCommandOptions): Promise<CommandResult> {
   if (BATCH_FILE.test(spec.file)) {
     return Promise.reject(new CommandSpawnError(
@@ -181,7 +204,7 @@ function spawnSpec(spec: CommandSpec, options: RunCommandOptions): Promise<Comma
   return new Promise((resolve, reject) => {
     const child = spawn(spec.file, spec.args, {
       cwd: spec.cwd,
-      env: options.isolatedEnv ? spec.env ?? {} : spec.env ? { ...process.env, ...spec.env } : undefined,
+      env: commandEnv(spec, options),
       shell: false,
       windowsHide: true,
       // Its own process group on Unix, so a stop reaches the grandchildren too.

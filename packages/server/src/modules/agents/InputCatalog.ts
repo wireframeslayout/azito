@@ -13,6 +13,8 @@ export const MAX_INPUT_DESCRIPTION_LENGTH = 1000;
 const MAX_INPUT_ARGUMENT_HINT_LENGTH = 200;
 const MAX_INPUT_ALIASES = 50;
 const MAX_INPUT_OPTIONS = 100;
+/** Variables of the hub or agent that the harness run must not inherit (Claude and Codex alike). */
+export const INPUT_CATALOG_DROP_ENV: readonly string[] = ['AZITO_*', 'CLAUDECODE', 'CLAUDE_CODE_*', 'CLAUDE_CONFIG_DIR', 'MISAO_*'];
 
 export type InputTrigger = '/' | '$' | '@';
 export type InputCandidateKind = 'command' | 'skill' | 'agent';

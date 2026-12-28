@@ -1,5 +1,6 @@
 import { buildCommandSpec } from '../../../shared/exec/commandSpec';
 import {
+  INPUT_CATALOG_DROP_ENV,
   INPUT_CATALOG_MAX_OUTPUT_BYTES,
   INPUT_CATALOG_TIMEOUT_MS,
   InputCatalogError,
@@ -132,6 +133,7 @@ export class ClaudeInputCatalog implements IInputCatalog {
   async list(target: InputCatalogTarget): Promise<InputCandidate[]> {
     const spec = buildCommandSpec('claude', [...CLAUDE_INPUT_CATALOG_ARGS], {
       cwd: target.cwd,
+      dropEnv: [...INPUT_CATALOG_DROP_ENV],
       ...(target.configDir === null ? {} : { env: { CLAUDE_CONFIG_DIR: target.configDir } }),
       stdin: CLAUDE_INITIALIZE_LINE,
       timeoutMs: INPUT_CATALOG_TIMEOUT_MS,

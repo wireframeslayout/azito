@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { buildCommandSpec } from '../../../shared/exec/commandSpec';
 import {
+  INPUT_CATALOG_DROP_ENV,
   INPUT_CATALOG_MAX_OUTPUT_BYTES,
   INPUT_CATALOG_TIMEOUT_MS,
   InputCatalogError,
@@ -75,6 +76,7 @@ export class CodexInputCatalog implements IInputCatalog {
     const requestId = codexSkillsRequestId();
     const spec = buildCommandSpec('codex', ['app-server'], {
       cwd: target.cwd,
+      dropEnv: [...INPUT_CATALOG_DROP_ENV],
       stdin: codexRequestLines(requestId, target.cwd),
       closeStdinWhen: { stdoutIncludes: requestId },
       timeoutMs: INPUT_CATALOG_TIMEOUT_MS,

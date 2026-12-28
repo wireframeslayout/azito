@@ -11,6 +11,7 @@ import {
   parseClaudeCatalogOutput,
 } from './ClaudeInputCatalog';
 import {
+  INPUT_CATALOG_DROP_ENV,
   INPUT_CATALOG_MAX_OUTPUT_BYTES,
   INPUT_CATALOG_TIMEOUT_MS,
   InputCatalogError,
@@ -181,6 +182,7 @@ describe('ClaudeInputCatalog.list', () => {
       file: 'claude',
       args: [...CLAUDE_INPUT_CATALOG_ARGS],
       cwd: '/work/project',
+      dropEnv: [...INPUT_CATALOG_DROP_ENV],
       env: { CLAUDE_CONFIG_DIR: '/home/u/.claude-work' },
       stdin: CLAUDE_INITIALIZE_LINE,
       timeoutMs: INPUT_CATALOG_TIMEOUT_MS,

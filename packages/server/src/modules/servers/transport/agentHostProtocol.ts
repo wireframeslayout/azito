@@ -5,6 +5,8 @@ export const AGENT_HOST_PATH = '/api/host';
 
 /** A feature of `POST /api/run` added after the route (an agent reports it in `runFeatures`). */
 export const AGENT_RUN_FEATURE_CLOSE_STDIN_WHEN = 'closeStdinWhen';
+/** The run removes the names in the spec's `dropEnv` from its own environment before applying `env`. */
+export const AGENT_RUN_FEATURE_DROP_ENV = 'dropEnv';
 
 /**
  * What an agent says about its own host. `platform` / `arch` are Node's values as they are (the hub narrows them with

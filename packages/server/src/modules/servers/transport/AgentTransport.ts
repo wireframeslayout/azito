@@ -15,7 +15,7 @@ import { AgentPaneStream } from './AgentPaneStream';
 import { AGENT_PANE_STREAMS_PATH, AgentOutdatedError } from './agentPaneStreamProtocol';
 import { AgentLocalNetworkPermissionError, AgentUnreachableError, type AgentUnreachableReason } from './AgentUnreachableError';
 import type { MuxRuntime } from '../Server';
-import { AGENT_HOST_PATH, AGENT_RUN_FEATURE_CLOSE_STDIN_WHEN, AgentHostOutdatedError, AgentRunOutdatedError, parseAgentHostInfo, type AgentHostInfo } from './agentHostProtocol';
+import { AGENT_HOST_PATH, AGENT_RUN_FEATURE_CLOSE_STDIN_WHEN, AGENT_RUN_FEATURE_DROP_ENV, AgentHostOutdatedError, AgentRunOutdatedError, parseAgentHostInfo, type AgentHostInfo } from './agentHostProtocol';
 import { assertPosixHost, toHostProfile, type HostProfile } from '../../../shared/os/hostProfile';
 import { TaskTempFiles, assertTmpDirShellSafe, LEGACY_UNIX_TMP_DIR, type AgentTempHost, type TaskTempServer } from '../../../shared/os/taskTempFiles';
 import { CommandOutputLimitError, CommandSpawnError, type CommandResult, type CommandSpec } from '../../../shared/exec/commandSpec';
@@ -190,6 +190,7 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
    */
   async run(spec: CommandSpec): Promise<CommandResult> {
     if (spec.closeStdinWhen !== undefined) await this.assertRunFeature(AGENT_RUN_FEATURE_CLOSE_STDIN_WHEN);
+    if (spec.dropEnv !== undefined && spec.dropEnv.length > 0) await this.assertRunFeature(AGENT_RUN_FEATURE_DROP_ENV);
     if (this.hostProfile === null) return this.runThroughShell(spec);
     this.assertCircuitClosed();
     const { status, text } = await this.send(AGENT_RUN_PATH, {
@@ -270,7 +271,7 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
     if (this.hostProfile === null) throw new AgentRunOutdatedError(this.serverName, feature);
     let features: string[] | null;
     try {
-      features = await this.cachedRunFeatures();
+      features = await this.cachedRunFeatures(feature);
     } catch (err) {
       if (err instanceof AgentHostOutdatedError) throw new AgentRunOutdatedError(this.serverName, feature);
       throw err;
@@ -278,7 +279,11 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
     if (!features?.includes(feature)) throw new AgentRunOutdatedError(this.serverName, feature);
   }
 
-  private cachedRunFeatures(): Promise<string[] | null> {
+  /**
+   * The agent's `runFeatures`, asked when not remembered. A look is remembered only when it listed `feature`: an agent
+   * updated in place is asked again next time instead of keeping the old answer.
+   */
+  private async cachedRunFeatures(feature: string): Promise<string[] | null> {
     if (!this.runFeatures) {
       this.runFeatures = this.fetchHostInfo().then((info) => info.runFeatures ?? null, (err: unknown) => {
         // A failed look is not remembered: a later run may reach the agent.
@@ -286,7 +291,9 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
         throw err;
       });
     }
-    return this.runFeatures;
+    const features = await this.runFeatures;
+    if (!features?.includes(feature)) this.runFeatures = undefined;
+    return features;
   }
 
   /** The run of an agent without `/api/run`: the quoted command line through `exec`. See `toPosixCommandLine` for what a shell cannot report. */

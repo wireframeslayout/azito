@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { InputCandidateTargetResolver } from './InputCandidateTargetResolver';
 import { SessionError, type Session } from '../sessions/Session';
 import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
+import { GitNotFoundError } from '../../shared/exec/commandSpec';
 import type { ServerConfig } from '../servers/Server';
 import type { Window } from '../windows/Window';
 
@@ -25,6 +26,7 @@ const window = (overrides: Partial<Window> = {}): Window => ({
   workerType: 'claude',
   agentSessionId: 'sess-1',
   claudeConfigDir: '/home/u/.claude',
+  claudeConfigDirExplicit: true,
   workingDirectory: '/work/feature',
   ...overrides,
 } as Window);
@@ -86,16 +88,44 @@ describe('InputCandidateTargetResolver.resolveSession', () => {
     expect(await instance.resolveSession(1)).toEqual({ available: false, harness: 'claude', reason: 'trust_required' });
   });
 
-  it('keeps the SessionError code as the reason', async () => {
-    const resolve = vi.fn(async () => { throw new SessionError(409, 'outside_project', 'no'); });
-    const { instance } = resolver({ session: session(), resolve });
-    expect(await instance.resolveSession(1)).toEqual({ available: false, harness: 'claude', reason: 'outside_project' });
+  it('returns folder_check_failed for a folder check failure and logs only the reason', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const resolve = vi.fn(async () => { throw new SessionError(409, 'outside_project', 'secret /home/u'); });
+      const { instance } = resolver({ session: session(), resolve });
+      expect(await instance.resolveSession(1)).toEqual({ available: false, harness: 'claude', reason: 'folder_check_failed' });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toContain('folder_check_failed');
+      expect(String(warn.mock.calls[0][0])).not.toContain('secret');
+    } finally {
+      warn.mockRestore();
+    }
   });
 
-  it('maps an unreachable agent to unreachable', async () => {
-    const resolve = vi.fn(async () => { throw new AgentUnreachableError('remote', 'refused'); });
-    const { instance } = resolver({ session: session(), resolve });
-    expect(await instance.resolveSession(1)).toEqual({ available: false, harness: 'claude', reason: 'unreachable' });
+  it('returns folder_check_failed for an unreachable agent and for an unexpected error too', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      for (const error of [new AgentUnreachableError('remote', 'refused'), new Error('boom')]) {
+        const resolve = vi.fn(async () => { throw error; });
+        const { instance } = resolver({ session: session(), resolve });
+        expect(await instance.resolveSession(1)).toEqual({ available: false, harness: 'claude', reason: 'folder_check_failed' });
+      }
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('returns git_not_found when the folder check failed for lack of Git', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const resolve = vi.fn(async () => { throw new GitNotFoundError('git is missing on 10.0.0.1'); });
+      const { instance } = resolver({ session: session(), resolve });
+      expect(await instance.resolveSession(1)).toEqual({ available: false, harness: 'claude', reason: 'git_not_found' });
+      expect(String(warn.mock.calls[0][0])).toContain('git_not_found');
+      expect(String(warn.mock.calls[0][0])).not.toContain('10.0.0.1');
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('throws 404 session_not_found for a missing conversation', async () => {
@@ -103,12 +133,6 @@ describe('InputCandidateTargetResolver.resolveSession', () => {
     const err = await instance.resolveSession(9).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(SessionError);
     expect(err).toMatchObject({ status: 404, code: 'session_not_found' });
-  });
-
-  it('rethrows an unexpected error', async () => {
-    const resolve = vi.fn(async () => { throw new Error('boom'); });
-    const { instance } = resolver({ session: session(), resolve });
-    await expect(instance.resolveSession(1)).rejects.toThrow('boom');
   });
 });
 
@@ -124,6 +148,27 @@ describe('InputCandidateTargetResolver.resolveWindow', () => {
     expect(locations.resolve).toHaveBeenCalledWith(7, 'local', '/work/feature');
     expect(projectServerRepo.find).not.toHaveBeenCalled();
     expect(sessions.isTrusted).toHaveBeenCalledWith(7, 'local', '/work/project');
+  });
+
+  it('passes the recorded config folder only when the user named it explicitly', async () => {
+    const explicitTrue = await resolver({ win: window({ claudeConfigDirExplicit: true }) }).instance.resolveWindow(3);
+    expect(explicitTrue).toMatchObject({ available: true, target: { configDir: '/home/u/.claude' } });
+    for (const explicit of [false, undefined, null]) {
+      const result = await resolver({ win: window({ claudeConfigDirExplicit: explicit }) }).instance.resolveWindow(3);
+      expect(result).toMatchObject({ available: true, target: { configDir: null } });
+    }
+  });
+
+  it('reads the explicit flag of the pane that recorded the session', async () => {
+    const win = window({
+      claudeConfigDirExplicit: false,
+      paneLayout: {
+        layout: 'x',
+        panes: [{ index: 0, command: null, workingDirectory: null, title: null, agentSessionId: 'sess-1', claudeConfigDir: '/pane/cfg', claudeConfigDirExplicit: true }],
+      },
+    });
+    const result = await resolver({ win }).instance.resolveWindow(3);
+    expect(result).toMatchObject({ available: true, target: { configDir: '/pane/cfg' } });
   });
 
   it('falls back to the project server folder when the window has no recorded folder', async () => {

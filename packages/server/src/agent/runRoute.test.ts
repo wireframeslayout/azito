@@ -104,4 +104,29 @@ describe('agent POST /api/run', () => {
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ error: 'invalid_command_spec' });
   });
+
+  it('accepts dropEnv and removes those variables before adding env', async () => {
+    process.env.AZITO_RUN_DROP_PARENT = 'parent';
+    process.env.AZITO_RUN_KEEP = 'parent';
+    try {
+      const script = 'process.stdout.write(JSON.stringify({ parent: process.env.AZITO_RUN_DROP_PARENT ?? null, keep: process.env.AZITO_RUN_KEEP ?? null, set: process.env.AZITO_RUN_SET ?? null }))';
+      const res = await post(node(script, { dropEnv: ['AZITO_RUN_DROP_*'], env: { AZITO_RUN_SET: 'yes' }, timeoutMs: 5000 }));
+      expect(res.json()).toMatchObject({ outcome: 'result', stdout: JSON.stringify({ parent: null, keep: 'parent', set: 'yes' }) });
+    } finally {
+      delete process.env.AZITO_RUN_DROP_PARENT;
+      delete process.env.AZITO_RUN_KEEP;
+    }
+  });
+
+  it.each([
+    ['a bare star', ['*']],
+    ['a name with "="', ['A=B']],
+    ['a non-string entry', [1]],
+    ['a string', 'AZITO_*'],
+    ['a prefix with a star inside', ['A*B']],
+  ])('answers 400 for dropEnv %s', async (_label, dropEnv) => {
+    const res = await post({ ...node('1'), dropEnv });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ error: 'invalid_command_spec' });
+  });
 });

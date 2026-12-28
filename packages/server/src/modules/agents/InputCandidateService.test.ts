@@ -3,7 +3,9 @@ import { AgentRegistry } from './registry';
 import type { IAgentProvider } from './AgentProvider';
 import {
   INPUT_CATALOG_FAILURE_TTL_MS,
+  INPUT_CATALOG_MAX_CONCURRENT,
   INPUT_CATALOG_MAX_ENTRIES,
+  INPUT_CATALOG_MAX_WAITING,
   INPUT_CATALOG_REFRESH_COOLDOWN_MS,
   INPUT_CATALOG_SUCCESS_TTL_MS,
   InputCandidateService,
@@ -198,6 +200,23 @@ describe('InputCandidateService.list: concurrent calls and refresh', () => {
     expect(catalog.list).toHaveBeenCalledTimes(4);
   });
 
+  it('does not reuse candidates across a re-created server, and ignores credential changes', async () => {
+    const catalog = fakeCatalog();
+    const { service } = serviceWith(catalog);
+    const remote = (overrides: Partial<ServerConfig> = {}): ServerConfig => ({
+      name: 'remote', type: 'agent', host: '10.0.0.1', agentPort: 4021, sshHost: null, agentToken: 'tok-1',
+      hostProfile: { platform: 'linux', arch: 'x64' }, ...overrides,
+    } as ServerConfig);
+    await service.list('claude', target({ server: remote() }));
+    await service.list('claude', target({ server: remote({ agentToken: 'tok-2' }) }));
+    expect(catalog.list).toHaveBeenCalledTimes(1);
+    await service.list('claude', target({ server: remote({ type: 'local' }) }));
+    await service.list('claude', target({ server: remote({ host: '10.0.0.2' }) }));
+    await service.list('claude', target({ server: remote({ agentPort: 4022 }) }));
+    await service.list('claude', target({ server: remote({ sshHost: 'other' }) }));
+    expect(catalog.list).toHaveBeenCalledTimes(5);
+  });
+
   it('keeps at most 100 sets, dropping the least recently used', async () => {
     const catalog = fakeCatalog();
     const { service } = serviceWith(catalog);
@@ -212,6 +231,74 @@ describe('InputCandidateService.list: concurrent calls and refresh', () => {
     expect(catalog.list).toHaveBeenCalledTimes(INPUT_CATALOG_MAX_ENTRIES + 1);
     await service.list('claude', target({ cwd: '/w/1' }));
     expect(catalog.list).toHaveBeenCalledTimes(INPUT_CATALOG_MAX_ENTRIES + 2);
+  });
+});
+
+describe('InputCandidateService.list: per-server concurrency', () => {
+  it('runs at most three harnesses at once per server and finishes ten different targets', async () => {
+    let active = 0;
+    let maxActive = 0;
+    const list = vi.fn(async (): Promise<InputCandidate[]> => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      } finally {
+        active--;
+      }
+      return [{ trigger: '/', kind: 'command', name: 'review', insert: '/review ' }];
+    });
+    const { service } = serviceWith(fakeCatalog({ list }));
+    const results = await Promise.all(Array.from({ length: 10 }, (_, i) => service.list('claude', target({ cwd: `/w/${i}` }))));
+    expect(maxActive).toBe(INPUT_CATALOG_MAX_CONCURRENT);
+    expect(list).toHaveBeenCalledTimes(10);
+    expect(results.every((result) => result.state === 'ready')).toBe(true);
+  });
+
+  it('gives the slot back when a run fails', async () => {
+    const list = vi.fn(async (t: InputCatalogTarget): Promise<InputCandidate[]> => {
+      if (t.cwd === '/w/0') throw new InputCatalogError('failed', 'x');
+      return [{ trigger: '/', kind: 'command', name: 'review', insert: '/review ' }];
+    });
+    const { service } = serviceWith(fakeCatalog({ list }));
+    const results = await Promise.all([0, 1, 2, 3].map((i) => service.list('claude', target({ cwd: `/w/${i}` }))));
+    expect(list).toHaveBeenCalledTimes(4);
+    expect(results[0].state).toBe('unavailable');
+    expect(results.slice(1).map((result) => result.state)).toEqual(['ready', 'ready', 'ready']);
+  });
+
+  it('answers busy without starting or remembering when fifty are already waiting, and lets a waiting target share its run', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let calls = 0;
+    const list = vi.fn(async (): Promise<InputCandidate[]> => {
+      calls++;
+      if (calls <= INPUT_CATALOG_MAX_CONCURRENT) await gate;
+      return [{ trigger: '/', kind: 'command', name: 'review', insert: '/review ' }];
+    });
+    const { service } = serviceWith(fakeCatalog({ list }));
+    const waiting = Array.from(
+      { length: INPUT_CATALOG_MAX_CONCURRENT + INPUT_CATALOG_MAX_WAITING },
+      (_, i) => service.list('claude', target({ cwd: `/w/${i}` })),
+    );
+    // The same target, requested while it waits, shares that wait instead of taking a place in the queue.
+    const sameTarget = service.list('claude', target({ cwd: '/w/3' }));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(calls).toBe(INPUT_CATALOG_MAX_CONCURRENT);
+    const busy = await service.list('claude', target({ cwd: '/w/over' }));
+    expect(busy).toEqual({
+      state: 'unavailable',
+      reason: 'busy',
+      candidates: [{ trigger: '/', kind: 'command', name: 'commit', insert: '/commit ', description: 'Commit changes' }],
+    });
+    expect(calls).toBe(INPUT_CATALOG_MAX_CONCURRENT);
+    release();
+    const results = await Promise.all([...waiting, sameTarget]);
+    expect(results.every((result) => result.state === 'ready')).toBe(true);
+    expect(list).toHaveBeenCalledTimes(INPUT_CATALOG_MAX_CONCURRENT + INPUT_CATALOG_MAX_WAITING);
+    // `busy` is not remembered: once a slot is free, the same target runs.
+    expect((await service.list('claude', target({ cwd: '/w/over' }))).state).toBe('ready');
+    expect(list).toHaveBeenCalledTimes(INPUT_CATALOG_MAX_CONCURRENT + INPUT_CATALOG_MAX_WAITING + 1);
   });
 });
 
