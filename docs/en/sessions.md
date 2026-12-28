@@ -56,7 +56,9 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 
 When the harness gives the conversation a new ID (`/clear`), `harnessSessionId` follows it. Earlier IDs are in `conversations` of the detail, and the turn where it changed carries a `conversation_reset` notice.
 
-The text of a conversation is not copied into the database: read `GET /api/transcripts/claude/<harnessSessionId>`.
+The text of a conversation is not copied into the database. `GET /api/sessions/:id/transcript` (`offset`: what follows, `before`: what came before, `conversation`: an earlier ID) reads the record on the conversation's server (the hub for `local`, through the agent for an agent server), in the conversation's configuration folder. The folder comes from the ledger, never from the screen. A conversation never known to have had a file reads as empty while there is none; one that had and has none is 404 `conversation_missing`. When it cannot be read: 503 `agent_unreachable`, 501 `agent_outdated` / `unsupported_server`, 502 `agent_bad_response` / `transcript_unreadable`.
+
+On an agent server a conversation with a named configuration folder is read through the agent's `entries-in` / `exists-in` (only `<folder>/projects/<folder>/<ID>.jsonl` can be read). The look for the file before a resume or "back to chat" uses the same. An older agent without them stops with `agent_outdated`; it is not taken for "no file".
 
 ## Going back to an earlier version (`azito rollback`)
 
