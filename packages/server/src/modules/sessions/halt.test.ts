@@ -57,7 +57,8 @@ describe('halt', { timeout: 60_000 }, () => {
     expect(isAlive(claudePid)).toBe(false);
   });
 
-  it('gives up in bounded time on a runner that does not answer', async () => {
+  // Windows has no SIGSTOP to hold a runner with.
+  it.skipIf(process.platform === 'win32')('gives up in bounded time on a runner that does not answer', async () => {
     const id = await newConversation(harness.sessions, fixture);
     const { turn } = await send(id, `hold:${flag('never')}`);
     await until(() => harness.sessions.service.progress(id, turn.commandId).turn?.state === 'running', 'the turn to begin');
