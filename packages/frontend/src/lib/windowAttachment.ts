@@ -24,7 +24,9 @@ export class WindowAttachmentError extends Error {
   }
 }
 
-function isStored(body: WindowAttachment | WindowAttachmentErrorBody): body is WindowAttachment {
+type Answer = WindowAttachment | WindowAttachmentErrorBody;
+
+function isStored(body: Answer): body is WindowAttachment {
   return 'path' in body;
 }
 
@@ -34,20 +36,24 @@ export interface UploadOptions {
   signal: AbortSignal;
 }
 
-async function uploadAttachment(url: string, file: File, options: UploadOptions): Promise<WindowAttachment> {
+function formOf(file: File): FormData {
   const form = new FormData();
   form.append('file', file);
-  const { body } = await postFormWithProgress<WindowAttachment | WindowAttachmentErrorBody>(url, form, options);
+  return form;
+}
+
+async function storedOf(answer: Promise<{ body: Answer }>): Promise<WindowAttachment> {
+  const { body } = await answer;
   if (!isStored(body)) throw new WindowAttachmentError(body.error, body.maxBytes, body.problem);
   return body;
 }
 
 /** Uploads one file to the host of a window (`POST /api/windows/:id/attachments`) and returns where it was put. Rejects with {@link WindowAttachmentError}. */
 export function uploadWindowAttachment(windowId: number, file: File, options: UploadOptions): Promise<WindowAttachment> {
-  return uploadAttachment(contractPath('POST /api/windows/:id/attachments', { params: { id: String(windowId) } }), file, options);
+  return storedOf(postFormWithProgress<Answer>(contractPath('POST /api/windows/:id/attachments', { params: { id: String(windowId) } }), formOf(file), options));
 }
 
 /** The same for a conversation (`POST /api/sessions/:id/attachments`). */
 export function uploadSessionAttachment(sessionId: number, file: File, options: UploadOptions): Promise<WindowAttachment> {
-  return uploadAttachment(contractPath('POST /api/sessions/:id/attachments', { params: { id: String(sessionId) } }), file, options);
+  return storedOf(postFormWithProgress<Answer>(contractPath('POST /api/sessions/:id/attachments', { params: { id: String(sessionId) } }), formOf(file), options));
 }
