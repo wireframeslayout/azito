@@ -67,7 +67,7 @@ import { remoteCliTarget, remoteHubEndpoint } from '../modules/sessions/remoteTo
 import { readHubId } from '../modules/sessions/host/hubId';
 import { DEFAULT_RUNNER_TIMING } from '../modules/sessions/host/LocalRunnerHost';
 import { systemdProbe } from '../modules/sessions/host/posixLaunch';
-import { MAX_RUNNERS } from '../modules/sessions/SessionRunners';
+import { maxChatsOfServer } from '../modules/servers/maxChatsOfServer';
 import { readMisaoBundle } from '../modules/system/misao/MisaoBundle';
 import { HUB_SERVICE, runCommand } from '../modules/system/serviceManager';
 import { createMisaoServiceManager, createServiceManager } from '../modules/system/createServiceManager';
@@ -1086,7 +1086,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     cgroup: hostEnv.platform === 'linux' ? systemdProbe(process.getuid!(), process.env) : null,
     timing: DEFAULT_RUNNER_TIMING,
     reconcileIntervalMs: RECONCILE_INTERVAL_MS,
-    maxRunners: MAX_RUNNERS,
+    maxChatsOf: (serverName) => maxChatsOfServer(repos.serverRepo, serverName),
     serverLock: infra.serverIsolationMutex,
     harnessPrefix,
     blocked,

@@ -14,7 +14,7 @@ import { argvOfShellLine, argvOfSpec, failed, ok } from '../../shared/exec/testi
 const server = (overrides: Partial<ServerConfig> = {}): ServerConfig => ({
   name: 'srv', type: 'agent', host: '100.64.0.7', agentPort: 3002, agentToken: 'tok', agentVersion: 'v1', sshHost: null,
   hostProfile: null, sshHostFingerprint: null, isolationIntent: false, isolationVerifiedAt: null, isolationReport: null,
-  isolationCleanupReport: null, defaultMux: 'tmux', muxRuntime: 'system', createdAt: '2026-01-01T00:00:00Z', ...overrides,
+  isolationCleanupReport: null, maxChats: 8, defaultMux: 'tmux', muxRuntime: 'system', createdAt: '2026-01-01T00:00:00Z', ...overrides,
 });
 
 interface Setup {

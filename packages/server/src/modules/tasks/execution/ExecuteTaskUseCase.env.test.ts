@@ -126,7 +126,7 @@ function makeServer(overrides: Partial<ServerConfig> = {}): ServerConfig {
   defaultMux: 'tmux' as const, muxRuntime: 'system',
     isolationIntent: false,
     isolationVerifiedAt: null,
-    isolationReport: null, isolationCleanupReport: null,
+    isolationReport: null, isolationCleanupReport: null, maxChats: 8,
     createdAt: '2026-01-01T00:00:00Z',
     ...overrides,
   };
@@ -353,6 +353,7 @@ function buildUseCase(opts: {
     updateIsolationIntent: vi.fn(),
     findMetaByNames: vi.fn(() => []),
     delete: vi.fn(),
+    setMaxChats: vi.fn(),
   };
 
   const projectRepo: IProjectRepository = {
@@ -1803,6 +1804,7 @@ describe('ExecuteTaskUseCase.followUp http-signal execution mode (Issue: AZITOç›
       updateIsolationIntent: vi.fn(),
       findMetaByNames: vi.fn(() => []),
       delete: vi.fn(),
+      setMaxChats: vi.fn(),
     };
     const project = makeProject({ defaultUnitId: null });
     const projectRepo: IProjectRepository = {
@@ -3027,6 +3029,7 @@ describe('ExecuteTaskUseCase.execute() execution-gate self-invalidation regressi
       updateIsolationIntent: vi.fn(),
       findMetaByNames: vi.fn(() => []),
       delete: vi.fn(),
+      setMaxChats: vi.fn(),
     };
     const projectSecretRepo = { findByProjectWithValues: vi.fn(() => []), findByProject: vi.fn(() => []) };
     const unitTypeLoader = {

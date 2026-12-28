@@ -147,7 +147,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     terminal: (gate) => options.terminal?.(db, gate) ?? NO_TERMINAL,
     timing: { idleMs: 60_000, hublessMs: 60_000, maxOutputBytes: 1024 * 1024, ...options.timing },
     reconcileIntervalMs: 200,
-    maxRunners: options.maxRunners ?? 8,
+    maxChatsOf: () => options.maxRunners ?? 8,
     harnessPrefix: '',
     publicHubEndpoint: options.publicHubEndpoint ?? null,
     serverLock: options.serverLock ?? new KeyedMutex(),
