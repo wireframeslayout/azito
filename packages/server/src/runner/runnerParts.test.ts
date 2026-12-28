@@ -9,6 +9,7 @@ import { Conversation } from './Conversation';
 import { runSession } from './runSession';
 import { RUNNER_PROTOCOL } from '../shared/sessionRunner/protocol';
 import { OutputLog } from './OutputLog';
+import { shortened } from './outputRecords';
 
 let dir: string;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azito-runner-')); });
@@ -187,6 +188,15 @@ describe('OutputLog at its limit', () => {
   });
 });
 
+describe('a title that is far too long', () => {
+  it('is cut to its beginning in a shortened line', () => {
+    const kept = shortened({ type: 'control_response', response: { subtype: 'success', request_id: 'title:abc', response: { title: `始まり${'x'.repeat(1 << 20)}` } } });
+    const { title } = (kept.response as { response: { title: string } }).response;
+    expect(title).toHaveLength(2000);
+    expect(title.startsWith('始まり')).toBe(true);
+  });
+});
+
 describe('a title request', () => {
   it('asks claude to name the conversation without making it work, and cuts a long description to 2000 characters', () => {
     const written: Record<string, unknown>[] = [];
@@ -205,6 +215,19 @@ describe('a title request', () => {
       request: { subtype: 'generate_session_title', persist: false },
     });
     expect([...((written[0].request as { description: string }).description)]).toHaveLength(2000);
+  });
+
+  it('does not take the answer for activity, so that an idle runner still ends in time', () => {
+    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0));
+    conversation.lastActivity = 123;
+    for (const answer of [
+      { subtype: 'success', request_id: 'title:abc', response: { title: '題名' } },
+      { subtype: 'success', request_id: 'title:abc', response: { title: null } },
+      { subtype: 'error', request_id: 'title:abc', error: 'no' },
+    ]) conversation.onLine({ type: 'control_response', response: answer });
+    expect(conversation.lastActivity).toBe(123);
+    conversation.onLine({ type: 'control_response', response: { subtype: 'success', request_id: 'other' } });
+    expect(conversation.lastActivity).not.toBe(123);
   });
 
   it('writes nothing once claude takes no input', () => {

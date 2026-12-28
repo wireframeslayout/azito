@@ -294,7 +294,10 @@ export class SessionService {
     return this.deps.runners.locate(this.requireOpen(id));
   }
 
-  /** Asks the runner for a title after the message reached `claude`; never waits and never fails the send. */
+  /**
+   * Asks the runner for a title after the message reached `claude`; never waits and never fails the send. A message that
+   * is delivered later (the runner could not be reached just now) asks for none: the next message does.
+   */
   private askForTitle(sessionId: number, message: { id: string; text: string; kind: TurnKind }): void {
     if (message.kind !== 'typed') return;
     if (this.deps.turns.command(message.id)?.state !== 'received') return;

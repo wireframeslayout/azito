@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { backgroundTasksOf, controlErrorLine, controlResponseLine, denyResponse, isToolRequest, readClaudeEvent, requestIdOf, type ClaudeEvent } from '../shared/sessionRunner/records';
+import { backgroundTasksOf, controlErrorLine, controlResponseLine, denyResponse, isTitleAnswer, isToolRequest, readClaudeEvent, requestIdOf, type ClaudeEvent } from '../shared/sessionRunner/records';
 import type { OutputRecord, ReceiptOutcome, RunnerCommand, RunnerWork } from '../shared/sessionRunner/protocol';
 import type { CommandLedger } from './CommandLedger';
 import type { OutputLog } from './OutputLog';
@@ -77,7 +77,8 @@ export class Conversation {
   }
 
   onLine(data: Record<string, unknown>): void {
-    this.lastActivity = performance.now();
+    // The answer to a title request is no work: it must not keep an idle runner alive.
+    if (!isTitleAnswer(data)) this.lastActivity = performance.now();
     // Text in progress is only for a hub that is watching: the transcript holds the whole message.
     if (data.type === 'stream_event') {
       this.listener?.partial(data);
