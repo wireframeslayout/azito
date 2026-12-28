@@ -24,6 +24,8 @@ export interface WorkerLaunchContext {
   windowType: string;
   workerExecutionMode: WorkerExecutionMode;
   effectiveLaunchCommand: string;
+  /** The typed line asks the shell something before the agent starts (codex's `--no-daemon`): the pane stays at the shell meanwhile. */
+  asksShellFirst: boolean;
   /** The agent whose screen is waited for; null for a generic worker, whatever its command line is called. */
   agentKind: TuiAgentKind | null;
   childEnv?: Readonly<Record<string, string>>;

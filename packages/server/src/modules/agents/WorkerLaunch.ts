@@ -1,6 +1,8 @@
 import { HostProfileError } from '../../shared/os/hostProfile';
 import type { ShellDialect } from '../../shared/os/shellDialect';
+import { splitPlainWords } from '../../shared/os/shellCommands';
 import { CLAUDE_LAUNCH_ENV, isClaudeCommand } from './claude/suggestionEnv';
+import { noDaemonLineSlot, noDaemonShellWord, noDaemonWordIndex } from './codex/noDaemon';
 
 /**
  * How a worker (claude / codex / a generic command) is started in a pane, written once and turned into either of the two ways a
@@ -32,6 +34,8 @@ export interface ProgramLaunch {
   readonly env?: Readonly<Record<string, string>>;
   /** Variables the pane's shell may have set that the program must not get. A program started without a shell is given only `env`. */
   readonly unsetEnv?: readonly string[];
+  /** A codex launch: `--no-daemon` is added where the codex that starts supports it (see `codex/noDaemon.ts`). */
+  readonly noDaemonIfSupported?: true;
 }
 
 /** A command the user wrote as one line (a generic worker, a manually launched window): typed as it is on a POSIX host, split into arguments on a Windows one. */
@@ -39,6 +43,7 @@ export interface CommandLineLaunch {
   readonly kind: 'commandLine';
   readonly line: string;
   readonly env?: Readonly<Record<string, string>>;
+  readonly noDaemonIfSupported?: true;
 }
 
 export type WorkerLaunch = ProgramLaunch | CommandLineLaunch;
@@ -49,7 +54,12 @@ export function extraArgValues(extraArgs: string | null | undefined): LaunchArg[
 }
 
 export function commandLineLaunch(line: string): CommandLineLaunch {
-  return { kind: 'commandLine', line, ...(isClaudeCommand(line) ? { env: CLAUDE_LAUNCH_ENV } : {}) };
+  return {
+    kind: 'commandLine',
+    line,
+    ...(isClaudeCommand(line) ? { env: CLAUDE_LAUNCH_ENV } : {}),
+    ...(noDaemonLineSlot(line) ? { noDaemonIfSupported: true as const } : {}),
+  };
 }
 
 /** `launch` with these flags after its own arguments (a session id: `--session-id <id>`, `resume <id>`). Each is a bare word the caller wrote or validated. */
@@ -61,10 +71,31 @@ export function withFlags(launch: WorkerLaunch, flags: readonly string[]): Worke
 
 /** The line that starts `launch` in a pane running `dialect`'s shell; `paneShell`: that shell's program, when known. */
 export function renderLaunchLine(launch: WorkerLaunch, dialect: ShellDialect, paneShell?: string | null): string {
-  const line = launch.kind === 'commandLine' ? launch.line : [launch.file, ...launch.args.map((arg) => (arg.kind === 'value' ? dialect.quote(arg.text) : arg.text))].join(' ');
+  const line = commandOf(launch, dialect);
   const withEnv = launch.env ? dialect.withEnv(launch.env, line) : line;
   const unset = launch.kind === 'program' ? launch.unsetEnv ?? [] : [];
   return unset.reduce((command, name) => dialect.withoutEnv(name, command, paneShell), withEnv);
+}
+
+/** A line that is shown or stored rather than typed: without the environment and without what is only asked of the shell at launch. */
+export function renderRecordedLine(launch: WorkerLaunch, dialect: ShellDialect): string {
+  return renderLaunchLine({ ...launch, env: undefined, noDaemonIfSupported: undefined }, dialect);
+}
+
+/** The command itself. A Windows host types no worker (it is started as a program), so only a POSIX shell is asked about `--no-daemon`. */
+function commandOf(launch: WorkerLaunch, dialect: ShellDialect): string {
+  const asksShell = launch.noDaemonIfSupported === true && dialect.kind === 'posix';
+  if (launch.kind === 'commandLine') {
+    // `splitPlainWords` keeps a backslash, as in a Windows path; a POSIX shell takes it away (`\--no-daemon`, `my\ dir`): not read here.
+    const escaped = launch.line.replace(/'[^']*'/g, '').includes('\\');
+    const slot = asksShell && !escaped ? noDaemonLineSlot(launch.line) : null;
+    return slot ? `${launch.line.slice(0, slot.at)} ${noDaemonShellWord(slot.program)}${launch.line.slice(slot.at)}` : launch.line;
+  }
+  const words = [launch.file, ...launch.args.map((arg) => (arg.kind === 'value' ? dialect.quote(arg.text) : arg.text))];
+  // Where it goes is read from the arguments themselves: the words of the line carry their quotes.
+  const at = asksShell ? noDaemonWordIndex([launch.file, ...launch.args.map((arg) => arg.text)]) : null;
+  if (at !== null) words.splice(at, 0, noDaemonShellWord(launch.file));
+  return words.join(' ');
 }
 
 /**
@@ -89,44 +120,15 @@ export function isSafeForCmd(word: string): boolean {
   return !CMD_SPECIAL.test(word);
 }
 
-// Characters a shell reads as more than text. A line containing one outside single quotes is not split: on a POSIX host it means
-// something, so the same text cannot be given to a program as arguments without changing what it says.
-const SHELL_SYNTAX = /["`$&|;<>()%^!\r\n]/;
-
 /**
- * Splits a command line into the arguments of a program, for a host without a POSIX shell (Windows). It accepts only plain words and
- * `'single quoted'` words (what this codebase and the Add Window form write); anything a shell would interpret (`"`, `$`, `|`, `;`,
- * `&`, `<`, `>`, parentheses, `%`, `^`, `!`, a backquote, a newline, `\'`) makes it refuse, because guessing the meaning would start a
- * different command than the one written. Inside single quotes everything is text, as in sh.
+ * Splits a command line into the arguments of a program, for a host without a POSIX shell (Windows). Only a line of plain words and
+ * `'single quoted'` words (what this codebase and the Add Window form write) is accepted ({@link splitPlainWords}), because guessing
+ * the meaning of anything else would start a different command than the one written.
  */
 export function splitCommandLine(line: string): string[] {
-  const words: string[] = [];
-  let current: string | null = null;
-  let i = 0;
-  while (i < line.length) {
-    const ch = line[i];
-    if (ch === ' ' || ch === '\t') {
-      if (current !== null) words.push(current);
-      current = null;
-      i++;
-      continue;
-    }
-    current ??= '';
-    if (ch === "'") {
-      const close = line.indexOf("'", i + 1);
-      if (close < 0) throw refusal(line, 'it has an unterminated single quote');
-      current += line.slice(i + 1, close);
-      i = close + 1;
-      continue;
-    }
-    if (ch === '\\' && line[i + 1] === "'") throw refusal(line, "it escapes a quote with a backslash (\\')");
-    if (SHELL_SYNTAX.test(ch)) throw refusal(line, `it contains ${JSON.stringify(ch)}, which a shell would interpret`);
-    current += ch;
-    i++;
-  }
-  if (current !== null) words.push(current);
-  if (words.length === 0) throw refusal(line, 'it is empty');
-  return words;
+  const split = splitPlainWords(line);
+  if ('reason' in split) throw refusal(line, split.reason);
+  return split.words.map((word) => word.text);
 }
 
 function refusal(line: string, reason: string): HostProfileError {
