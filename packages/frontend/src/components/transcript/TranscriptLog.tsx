@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, EmptyState, LoadingState } from '../ui';
 import { Icon } from '../ui/Icon';
@@ -6,53 +6,85 @@ import { DateDivider } from './DateDivider';
 import { groupEntries, isInserted, type EntryGroup } from './groupEntries';
 import { nextNearBottom } from './scrollFollow';
 import BubbleEntry from './styles/BubbleEntry';
-import FlowEntry from './styles/FlowEntry';
 import { InsertedRow } from './styles/InsertedRow';
-import RailEntry from './styles/RailEntry';
-import TuiEntry from './styles/TuiEntry';
-import type { StyleGroupProps } from './styles/types';
+import SendingBubble, { type ProvisionalMessage } from './SendingBubble';
 import { dateKeyOf, formatDateSeparator } from './transcriptFormat';
-import type { TranscriptStyle } from './transcriptStyle';
 import type { TranscriptEntry } from './transcriptTypes';
 import type { OlderEntries, TranscriptViewHandle } from './useTranscriptFeed';
 
-const STYLE_ENTRY_COMPONENTS: Record<TranscriptStyle, ComponentType<StyleGroupProps>> = {
-  bubble: BubbleEntry,
-  flow: FlowEntry,
-  rail: RailEntry,
-  tui: TuiEntry,
+/** For a view that shows no conversation (loading, an error, a window with none yet): there are no older entries to ask for. */
+export const NO_OLDER_ENTRIES: OlderEntries = {
+  loadingOlder: false,
+  retryVersion: 0,
+  hasOlder: () => false,
+  inFlight: () => false,
+  resetEmptyStreak: () => {},
+  load: async () => {},
 };
+
+const NO_PROVISIONAL: readonly ProvisionalMessage[] = [];
 
 export interface TranscriptLogHandle extends TranscriptViewHandle {
   scrollToBottom: (behavior: ScrollBehavior) => void;
 }
 
 export interface TranscriptLogProps {
-  ref: Ref<TranscriptLogHandle>;
+  ref?: Ref<TranscriptLogHandle>;
   entries: TranscriptEntry[];
   loading: boolean;
   notFound: boolean;
   error: string | null;
   /** Shown under the error title: what the error means to a person. */
-  errorDescription: string | null;
-  onRetry: () => void;
+  errorDescription?: string | null;
+  /** Overrides the state copy where the screen has its own words (both chat entry points use this). */
+  loadingMessage?: string;
+  notFoundTitle?: string;
+  notFoundDescription?: string;
+  notFoundAction?: ReactNode;
+  errorTitle?: string;
+  errorAction?: ReactNode;
+  emptyTitle?: string;
+  emptyDescription?: string;
+  emptyAction?: ReactNode;
+  onRetry?: () => void;
   older: OlderEntries;
-  style: TranscriptStyle;
   agentLabel: string;
+  /** Messages typed and not yet in the record, drawn after the recorded entries in the same bubble. */
+  provisional?: readonly ProvisionalMessage[];
   /** Below the last entry: what is going on now, and what waits for an answer. */
   footer?: ReactNode;
   /** True while something in the footer that was not there before should be kept in view. */
   followFooter?: readonly boolean[];
   /** Shown under "nothing yet": what is already going on before the first entry is written. */
   emptyState?: ReactNode;
-  /** The conversation of a chat: its own spacing and, in the bubble style, its own shape. */
-  thread?: boolean;
 }
 
 /** The entries of a conversation, scrolled like a chat: it follows the end while the person is there, and holds still while they read. */
-export default function TranscriptLog({ ref, entries, loading, notFound, error, errorDescription, onRetry, older, style, agentLabel, footer, followFooter, emptyState, thread }: TranscriptLogProps) {
+export default function TranscriptLog({
+  ref,
+  entries,
+  loading,
+  notFound,
+  error,
+  errorDescription,
+  loadingMessage,
+  notFoundTitle,
+  notFoundDescription,
+  notFoundAction,
+  errorTitle,
+  errorAction,
+  emptyTitle,
+  emptyDescription,
+  emptyAction,
+  onRetry,
+  older,
+  agentLabel,
+  provisional = NO_PROVISIONAL,
+  footer,
+  followFooter,
+  emptyState,
+}: TranscriptLogProps) {
   const { t, i18n } = useTranslation('transcript');
-  const EntryComponent = STYLE_ENTRY_COMPONENTS[style];
   const [newCount, setNewCount] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -134,7 +166,7 @@ export default function TranscriptLog({ ref, entries, loading, notFound, error, 
     el.scrollTop = el.scrollHeight;
     nearBottomRef.current = true;
     lastScrollTopRef.current = el.scrollTop;
-  }, [loading, entries]);
+  }, [loading, entries, provisional]);
 
   // 上方向ページングのスクロール位置アンカー補正: prepend 直前に記録した scrollHeight/scrollTop を
   // 元に、描画後の差分だけ scrollTop を進めて視界を固定する（entries 反映後に同期実行する必要が
@@ -171,7 +203,7 @@ export default function TranscriptLog({ ref, entries, loading, notFound, error, 
   }, [entries, retryVersion, loading, notFound, error, loadOlder]);
 
   // コンテンツ高さが後から確定・変化しても（content-visibility の実高さ置換など）最下部粘着中なら追従する。
-  const hasEntries = entries.length > 0;
+  const hasEntries = entries.length > 0 || provisional.length > 0;
   useEffect(() => {
     if (loading || notFound || error || !hasEntries) return;
     const container = containerRef.current;
@@ -204,50 +236,81 @@ export default function TranscriptLog({ ref, entries, loading, notFound, error, 
         <div key={group.entries[0].uuid} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}>
           {isInserted(group.entries[0])
             ? <InsertedRow entry={group.entries[0]} />
-            : <EntryComponent group={group} prevTimestamp={prevTimestamp} agentLabel={agentLabel} thread={thread} />}
+            : <BubbleEntry group={group} prevTimestamp={prevTimestamp} agentLabel={agentLabel} />}
         </div>
       ))}
     </div>
-  )), [entries, i18n.language, EntryComponent, agentLabel, thread]);
+  )), [entries, i18n.language, agentLabel]);
+
+  const retryAction = errorAction ?? (onRetry ? <Button size="sm" onClick={onRetry}>{t('windowChat.retry')}</Button> : undefined);
+  const showEmpty = entries.length === 0 && provisional.length === 0;
 
   return (
     <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
       <div
         ref={containerRef}
-        className={[style === 'rail' ? 'transcript-rail' : style === 'bubble' ? 'transcript-bubble' : undefined, thread ? 'transcript-thread' : undefined].filter(Boolean).join(' ') || undefined}
+        className="transcript-bubble transcript-thread transcript-scroll"
         role="region"
         aria-label={t('conversation.logLabel')}
         onScroll={handleScroll}
-        style={{ height: '100%', overflowY: 'auto', overflowX: 'hidden', ...(thread ? {} : { padding: '16px' }) }}
       >
-        {loading ? (
-          <LoadingState />
-        ) : notFound ? (
-          <EmptyState title={t('conversation.notFound')} />
-        ) : error ? (
-          <EmptyState
-            title={t('conversation.loadError')}
-            description={errorDescription ?? error}
-            action={<Button size="sm" onClick={onRetry}>{t('windowChat.retry')}</Button>}
-          />
-        ) : entries.length === 0 ? (
-          <>
-            <EmptyState title={t('conversation.empty')} />
-            {emptyState}
-          </>
-        ) : (
-          <div ref={contentRef}>
-            <div ref={sentinelRef} style={{ minHeight: 1 }}>
-              {older.loadingOlder && (
-                <div style={{ textAlign: 'center', fontSize: 'var(--font-xs)', color: 'var(--text-dim)', padding: '8px 0 12px' }}>
-                  {t('conversation.loadingOlder')}
+        <div className="transcript-column">
+          {loading ? (
+            <LoadingState message={loadingMessage} />
+          ) : notFound ? (
+            <>
+              <EmptyState
+                title={notFoundTitle ?? t('conversation.notFound')}
+                description={notFoundDescription}
+                action={notFoundAction ? <div className="chat-state-actions">{notFoundAction}</div> : undefined}
+              />
+              {provisional.map((message) => (
+                <div key={message.key} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}>
+                  <SendingBubble message={message} />
                 </div>
-              )}
+              ))}
+            </>
+          ) : error ? (
+            <>
+              <EmptyState
+                title={errorTitle ?? t('conversation.loadError')}
+                description={errorDescription ?? error}
+                action={retryAction ? <div className="chat-state-actions">{retryAction}</div> : undefined}
+              />
+              {provisional.map((message) => (
+                <div key={message.key} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}>
+                  <SendingBubble message={message} />
+                </div>
+              ))}
+            </>
+          ) : showEmpty ? (
+            <>
+              <EmptyState
+                title={emptyTitle ?? t('conversation.empty')}
+                description={emptyDescription}
+                action={emptyAction ? <div className="chat-state-actions">{emptyAction}</div> : undefined}
+              />
+              {emptyState}
+            </>
+          ) : (
+            <div ref={contentRef}>
+              <div ref={sentinelRef} style={{ minHeight: 1 }}>
+                {older.loadingOlder && (
+                  <div style={{ textAlign: 'center', fontSize: 'var(--font-xs)', color: 'var(--text-dim)', padding: '8px 0 12px' }}>
+                    {t('conversation.loadingOlder')}
+                  </div>
+                )}
+              </div>
+              {days}
+              {provisional.map((message) => (
+                <div key={message.key} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}>
+                  <SendingBubble message={message} />
+                </div>
+              ))}
+              {footer}
             </div>
-            {days}
-            {footer}
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {newCount > 0 && (

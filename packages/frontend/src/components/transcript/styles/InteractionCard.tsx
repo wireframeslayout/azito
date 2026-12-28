@@ -52,48 +52,35 @@ export function InteractionCard({ entry }: { entry: TranscriptEntry }) {
   if (!interaction) return null;
 
   return (
-    <div style={{ display: 'flex', justifyContent: 'center', margin: '10px 0' }}>
-      <div
+    <div className="chat-request">
+      <span
+        className="raised-surface"
         style={{
-          maxWidth: '90%',
-          width: '100%',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 10,
-          padding: '10px 14px',
-          borderRadius: 'var(--radius-md)',
-          background: 'var(--bg-card)',
+          alignSelf: 'flex-start',
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 4,
+          padding: '2px 8px',
+          borderRadius: 'var(--radius-sm)',
+          background: 'var(--accent-a15)',
+          color: 'var(--accent)',
+          fontSize: 'var(--font-2xs)',
+          fontWeight: 600,
+          textTransform: 'uppercase',
+          letterSpacing: '0.04em',
         }}
       >
-        <span
-          className="raised-surface"
-          style={{
-            alignSelf: 'flex-start',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            padding: '2px 8px',
-            borderRadius: 'var(--radius-sm)',
-            background: 'var(--accent-a15)',
-            color: 'var(--accent)',
-            fontSize: 'var(--font-2xs)',
-            fontWeight: 600,
-            textTransform: 'uppercase',
-            letterSpacing: '0.04em',
-          }}
-        >
-          <span aria-hidden="true">?</span>
-          {t('conversation.question')}
-        </span>
+        <span aria-hidden="true">?</span>
+        {t('conversation.question')}
+      </span>
 
-        {interaction.fields.map((field) => <InteractionField key={field.id} entry={entry} field={field} />)}
+      {interaction.fields.map((field) => <InteractionField key={field.id} entry={entry} field={field} />)}
 
-        {interaction.outcome === 'declined' && (
-          <div style={{ fontSize: 'var(--font-xs)', lineHeight: 1.5, color: 'var(--text-dim)' }}>
-            {t('conversation.questionDeclinedNote')}
-          </div>
-        )}
-      </div>
+      {interaction.outcome === 'declined' && (
+        <div style={{ fontSize: 'var(--font-xs)', lineHeight: 1.5, color: 'var(--text-dim)' }}>
+          {t('conversation.questionDeclinedNote')}
+        </div>
+      )}
     </div>
   );
 }

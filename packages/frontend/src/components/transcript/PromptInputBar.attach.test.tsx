@@ -23,7 +23,7 @@ function renderBar(props: Partial<React.ComponentProps<typeof PromptInputBar>> =
     </div>,
   );
   const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;
-  const bar = textarea.closest('div[style*="border-top"]') as HTMLElement;
+  const bar = textarea.closest('.thread-composer') as HTMLElement;
   const picker = view.container.querySelector('input[type="file"]') as HTMLInputElement;
   return { textarea, bar, picker, onParentDrop };
 }

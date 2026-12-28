@@ -72,10 +72,23 @@
       "chooseAllToSend": "Choose an option for every question, then press Send to answer",
       "failedIncomplete": "The terminal was not as expected partway through, so the answers were not submitted. Press Send to fill them in again from the first question, or continue in the terminal."
     },
-    "toolRun_one": "{{count}} tool call",
-    "toolRun_other": "{{count}} tool calls",
+    "toolRun_one": "{{count}} operation",
+    "toolRun_other": "{{count}} operations",
     "toolRunErrors_one": "{{count}} failed",
-    "toolRunErrors_other": "{{count}} failed"
+    "toolRunErrors_other": "{{count}} failed",
+    "sending": "Sending",
+    "toolRunGap": " · ",
+    "toolRunSeparator": ", ",
+    "toolKinds": {
+      "read": "Read",
+      "search": "Search",
+      "edit": "Edit",
+      "run": "Run",
+      "other": "Other"
+    }
+  },
+  "speaker": {
+    "you": "You"
   },
   "liveStatus": {
     "stop": "Stop",
@@ -85,18 +98,6 @@
     "sendEscapeHint": "Interrupts generation only — the agent process keeps running",
     "sendCtrlC": "Send Ctrl+C",
     "sendCtrlCHint": "May terminate the agent process"
-  },
-  "styleSwitcher": {
-    "ariaLabel": "Transcript display style",
-    "option": {
-      "bubble": "Bubble",
-      "flow": "Flow",
-      "rail": "Log",
-      "tui": "TUI"
-    },
-    "flow": {
-      "userLabel": "You"
-    }
   },
   "promptBar": {
     "threadPlaceholderShort": "Write an instruction",

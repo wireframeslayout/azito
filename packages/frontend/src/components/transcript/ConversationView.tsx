@@ -13,10 +13,11 @@ import { deriveLiveStatus } from './liveStatus';
 import { selectCard, terminalCardQuestions } from './pendingQuestion';
 import PromptInputBar from './PromptInputBar';
 import type { WindowViewMode } from '../../lib/windowViewMode';
-import { useTranscriptStyle } from './transcriptStyle';
 import type { PendingQuestion } from './transcriptTypes';
-import TranscriptLog, { type TranscriptLogHandle } from './TranscriptLog';
+import type { TranscriptLogHandle } from './TranscriptLog';
 import { useTranscriptFeed, type TranscriptSource } from './useTranscriptFeed';
+import { terminalCapabilities } from './chatCapabilities';
+import ChatSurface from './ChatSurface';
 
 interface ConversationViewProps {
   windowId: number;
@@ -61,7 +62,6 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
   const feed = useTranscriptFeed(source, logRef, resetSubmission);
   setQuestionRef.current = feed.setPendingQuestion;
   const { entries, loading, notFound, error, pendingInteraction, pendingQuestion, pendingContentIssue } = feed;
-  const [style] = useTranscriptStyle();
   // assistant 見出しラベル: サーバー側 IAgentProvider の displayName と重複定義しないよう、
   // フロント側では agentType.toUpperCase() のみで十分（claude→CLAUDE, codex→CODEX）。
   const agentLabel = agentType.toUpperCase();
@@ -84,28 +84,27 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
   const liveStatus = deriveLiveStatus(entries, Date.now());
   const hasLiveStatus = liveStatus !== null;
   const lastEntryTimestamp = liveStatus && entries.length > 0 ? entries[entries.length - 1].timestamp : null;
+  const openTerminal = onChangeViewMode && terminalCapabilities.handoff === null ? () => onChangeViewMode('terminal') : undefined;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <TranscriptLog
-        ref={logRef}
-        entries={entries}
-        loading={loading}
-        notFound={notFound}
-        error={error}
-        errorDescription={hostUnavailable ? `${t(`windowChat.notFound.${hostUnavailable}`)} ${t(`windowChat.hostUnavailableDescription.${hostUnavailable}`)}` : null}
-        onRetry={feed.retry}
-        older={feed.older}
-        style={style}
-        agentLabel={agentLabel}
-        followFooter={[hasLiveStatus, pendingInteraction]}
-        footer={(
+    <ChatSurface
+      log={{
+        ref: logRef,
+        entries,
+        loading,
+        notFound,
+        error,
+        errorDescription: hostUnavailable ? `${t(`windowChat.notFound.${hostUnavailable}`)} ${t(`windowChat.hostUnavailableDescription.${hostUnavailable}`)}` : null,
+        onRetry: feed.retry,
+        older: feed.older,
+        agentLabel,
+        followFooter: [hasLiveStatus, pendingInteraction],
+        footer: (
           <>
             {!subagentId && liveStatus && lastEntryTimestamp && (
               <LiveStatusRow
                 status={liveStatus}
                 lastTimestamp={lastEntryTimestamp}
-                style={style}
                 stop={<WindowStopButton windowId={windowId} paneId={paneId} />}
               />
             )}
@@ -120,23 +119,22 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
                 fingerprint={cardQuestion.fingerprint}
                 submission={submission !== null && submission.questionKey === cardQuestion.questionKey ? submission : null}
                 onSubmit={(choices) => submitAnswer({ questions: cardQuestion.questions, questionKey: cardQuestion.questionKey, toolUseId: cardQuestion.toolUseId, fingerprint: cardQuestion.fingerprint, choices, entryCount: entries.length })}
-                onOpenTerminal={onChangeViewMode ? () => onChangeViewMode('terminal') : undefined}
+                onOpenTerminal={openTerminal}
               />
             ) : !subagentId && terminalQuestion !== null ? (
               <PendingQuestionTerminalCard
                 key={terminalQuestion.openedAt}
                 questions={terminalCardQuestions(terminalQuestion)}
                 reason={terminalQuestion.terminalOnlyReason}
-                onOpenTerminal={onChangeViewMode ? () => onChangeViewMode('terminal') : undefined}
+                onOpenTerminal={openTerminal}
               />
             ) : !subagentId && pendingInteraction ? (
               <InteractionPendingBanner onChangeViewMode={onChangeViewMode} issue={pendingContentIssue ?? undefined} />
             ) : null}
           </>
-        )}
-      />
-
-      {(subagentId || (!loading && !notFound)) && (
+        ),
+      }}
+      composer={(subagentId || (!loading && !notFound)) ? (
         <PromptInputBar
           readOnlyReason={subagentId ? t('subagents.readOnly') : undefined}
           windowId={windowId}
@@ -146,11 +144,11 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
           slashCommandsVisibleInLog={slashCommandsVisibleInLog}
           agentType={agentType}
           contextHistory={contextHistory}
-          onSent={() => logRef.current?.scrollToBottom('smooth')}
+          onSent={() => requestAnimationFrame(() => logRef.current?.scrollToBottom('smooth'))}
           viewMode={viewMode}
           onChangeViewMode={onChangeViewMode}
         />
-      )}
-    </div>
+      ) : undefined}
+    />
   );
 }

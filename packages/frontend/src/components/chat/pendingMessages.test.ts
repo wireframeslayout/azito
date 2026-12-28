@@ -32,6 +32,14 @@ describe('a message the record does not have yet', () => {
     expect(shown(pending.entries)).toEqual(['hello']);
     expect(pending.queued).toEqual([]);
     expect(pending.sending).toBe(true);
+    expect(pending.sendingEntryId).toBe('o1');
+  });
+
+  it('is no longer marked as sending once the hub has accepted it, until the record has it', () => {
+    const pending = pendingMessages([], [], [], [out('o1', 'hello', { accepted: true })], NOW);
+    expect(shown(pending.entries)).toEqual(['hello']);
+    expect(pending.sending).toBe(false);
+    expect(pending.sendingEntryId).toBeNull();
   });
 
   it('waits behind the one being answered, in the order written', () => {

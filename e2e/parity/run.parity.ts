@@ -18,6 +18,7 @@ const ONLY = process.env.PARITY_ONLY ? process.env.PARITY_ONLY.split(',') : unde
 /** `PARITY_ONLY=P0828,P0829`: just those, while writing checks. */
 const CHECKS: Check[] = [...taskDetailChecks, ...chatChecks, ...serverChecks].filter((check) => !ONLY || check.ids.some((id) => ONLY.includes(id)));
 const ACTION_TIMEOUT_MS = 6000;
+const SIDE = process.env.PARITY_SIDE === 'base' ? 'base' : 'head';
 
 export interface RowResult { level: Check['level']; screen: string; pass: boolean; error?: string; sent: Sent }
 export interface BuildResult {
@@ -60,7 +61,7 @@ const settle = async (ctx: Ctx): Promise<void> => {
 async function inContext(browser: Browser, harness: Harness, data: Seed, screen: Screen, work: (ctx: Ctx) => Promise<void>): Promise<void> {
   const context = await contextOf(browser, harness, screen);
   try {
-    await work({ page: await context.newPage(), seed: data, harness });
+    await work({ page: await context.newPage(), seed: data, harness, side: SIDE });
   } finally {
     await context.close();
   }
