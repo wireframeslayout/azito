@@ -79,14 +79,15 @@ describe('migration 102: threads', () => {
     });
     addTask(db, { id: 8, title: 't2' });
 
-    const columnsBefore = (db.pragma('table_info(tasks)') as Array<{ name: string }>).map((c) => c.name);
+    const infoBefore = db.pragma('table_info(tasks)') as Array<{ cid: number; name: string; type: string; notnull: number; dflt_value: string | null; pk: number }>;
+    const columnsBefore = infoBefore.map((c) => c.name);
     const rowsBefore = db.prepare(`SELECT ${columnsBefore.map((c) => `"${c}"`).join(', ')} FROM tasks ORDER BY id`).all();
 
     applyMigrations(db, {});
 
-    const info = db.pragma('table_info(tasks)') as Array<{ name: string; notnull: number }>;
-    expect(info.map((c) => c.name)).toEqual([...columnsBefore, 'parent_id', 'main_session_id']);
-    expect(info.find((c) => c.name === 'project_id')?.notnull).toBe(0);
+    const info = db.pragma('table_info(tasks)') as Array<{ cid: number; name: string; type: string; notnull: number; dflt_value: string | null; pk: number }>;
+    expect(info.slice(0, infoBefore.length)).toEqual(infoBefore.map((column) => (column.name === 'project_id' ? { ...column, notnull: 0 } : column)));
+    expect(info.slice(infoBefore.length).map((c) => c.name)).toEqual(['parent_id', 'main_session_id']);
     expect(info.find((c) => c.name === 'parent_id')?.notnull).toBe(0);
     expect(info.find((c) => c.name === 'main_session_id')?.notnull).toBe(0);
 
@@ -108,8 +109,11 @@ describe('migration 102: threads', () => {
       'unit_id->units.id:SET NULL',
     ]);
 
-    const indexes = db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'tasks' ORDER BY name").all();
-    expect(indexes).toEqual([{ name: 'idx_tasks_created_by' }, { name: 'idx_tasks_parent' }]);
+    const indexes = db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'tasks' ORDER BY name").all();
+    expect(indexes).toEqual([
+      { name: 'idx_tasks_created_by', sql: 'CREATE INDEX idx_tasks_created_by ON tasks(created_by_kind, created_by_id, created_via_generation)' },
+      { name: 'idx_tasks_parent', sql: 'CREATE INDEX idx_tasks_parent ON tasks(parent_id)' },
+    ]);
     expect(db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'tasks_old%'").all()).toEqual([]);
     for (const table of ['runs', 'windows', 'sessions', 'execution_log', 'agent_turns', 'run_discarded_writes']) {
       const ddl = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) as { sql: string }).sql;
