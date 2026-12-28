@@ -27,6 +27,7 @@ import { MAX_CONVERSATION_ROWS, useInputSuggest, type ComposerAction } from './u
 import type { TextReplacement } from './suggestWords';
 import { ComposerAttachmentRow } from './ComposerAttachmentRow';
 import { sendBlockOf, storedOf } from './composerAttachments';
+import { isAttachedIn } from '../../lib/messageAttachments';
 import { attachFiles, type UploadAttachment } from './composerUploads';
 import { useFileDropTarget } from '../../hooks/useFileDropTarget';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -353,7 +354,8 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
 
   /** An earlier message in place of what is written: its text, and its attachments as attachments. */
   const recall = (message: string) => {
-    const value = recallAttachments(draftKey, message);
+    // The history spans other conversations too: only what was attached in this one becomes an attachment again.
+    const value = recallAttachments(draftKey, message, self ? isAttachedIn(self) : () => false);
     suggestions.stayClosedFor(value);
     replaceAll(value);
   };

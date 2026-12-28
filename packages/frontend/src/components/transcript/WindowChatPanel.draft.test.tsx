@@ -58,6 +58,9 @@ beforeEach(() => {
     }
     if (url.includes('/api/transcripts/window-input')) return json(await inputAnswer());
     if (url.includes('/attachments')) return json(await uploadAnswer());
+    // What this screen no longer holds is read back.
+    if (url.includes('/media-url')) return json({ status: 200, body: { url: '/api/media/signed' } });
+    if (url === '/api/media/signed') return new Response('x');
     if (url.includes('/subagents/')) return json({ status: 200, body: { entries: [], nextOffset: 0, truncated: false, startOffset: 0, hasOlder: false } });
     if (url.includes('/subagents')) {
       const agent = { id: 'sub', name: 'worker', description: '', agentType: 'general', model: null, status: 'finished', toolUseId: null, startedAtMs: 1 };

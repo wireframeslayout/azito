@@ -171,7 +171,8 @@
         "unsafe_folder_outside": "保存先のフォルダ（~/.azito/attachments）の実体が、添付用のフォルダの外を指しているため使えません。リンクや別のマウントを外してください",
         "network": "アップロードに失敗しました（{{message}}）",
         "unsafe_folder_permission_denied": "保存先のフォルダ（~/.azito/attachments）を作る権限がありません。ホームフォルダの書き込み権限を確認してください",
-        "unsafe_folder_cannot_create": "保存先のフォルダ（~/.azito/attachments）を作れませんでした。ホームフォルダの書き込み権限とディスクの空きを確認してください"
+        "unsafe_folder_cannot_create": "保存先のフォルダ（~/.azito/attachments）を作れませんでした。ホームフォルダの書き込み権限とディスクの空きを確認してください",
+        "bad_path": "保存先のパスが使えない形です"
       },
       "list": "添付",
       "remove": "「{{name}}」の添付を外す",

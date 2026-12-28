@@ -1,7 +1,8 @@
 // The files attached to the text being written in a chat input, one by one (`composerDraftStore` holds the list).
 import type { AttachmentSpan } from '@azito/shared';
 import { randomUuid } from '../../lib/uuid';
-import { mediaBlockOf } from '../../lib/messageAttachments';
+import { isAttachmentPath, mediaBlockOf } from '../../lib/messageAttachments';
+import { WindowAttachmentError } from '../../lib/windowAttachment';
 import type { MediaFailure } from './mediaScope';
 import type { DraftAttachment } from './transcriptDrafts';
 
@@ -23,7 +24,6 @@ export interface UploadingAttachment extends Attached {
 
 export interface FailedAttachment extends Attached {
   status: 'failed';
-  size: number;
   error: Error;
 }
 
@@ -52,12 +52,18 @@ export function sendBlockOf(attachments: readonly ComposerAttachment[]): SendBlo
 export const storedOf = (attachments: readonly ComposerAttachment[]): StoredDraftAttachment[] =>
   attachments.filter((item): item is StoredDraftAttachment => item.status === 'stored');
 
+/** A path that was received but is not of the form an attachment is told by: it could be neither shown nor taken off a message. */
+export const badPathError = (): Error => new WindowAttachmentError('bad_path');
+
 /** One known only by what was written down: the backup, or a sent message. */
-export function recalledAttachment({ path, name, size, mediaType }: DraftAttachment): StoredDraftAttachment {
-  return { id: randomUuid(), status: 'stored', path, name, size, mediaType, previewUrl: null, check: 'checking' };
+export function recalledAttachment({ path, name, size, mediaType }: DraftAttachment): ComposerAttachment {
+  const attached = { id: randomUuid(), name, mediaType, previewUrl: null };
+  return isAttachmentPath(path)
+    ? { ...attached, status: 'stored', path, size, check: 'checking' }
+    : { ...attached, status: 'failed', error: badPathError() };
 }
 
-export function attachmentOfSpan(span: AttachmentSpan): StoredDraftAttachment {
+export function attachmentOfSpan(span: AttachmentSpan): ComposerAttachment {
   const { name, mediaType, size } = mediaBlockOf(span);
   return recalledAttachment({ path: span.path, name, size, mediaType });
 }

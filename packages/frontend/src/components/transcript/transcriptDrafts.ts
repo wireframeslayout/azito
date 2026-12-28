@@ -1,8 +1,6 @@
 // 会話ビューの入力バー下書きを localStorage に永続化するユーティリティ（F2）。
 // 入力欄の文そのものは composerDraftStore が持ち、ここはその写しの読み書きだけを行う。
 
-import { findAttachmentSpans } from '@azito/shared';
-
 const DRAFT_KEY_PREFIX = 'azito.transcript.draft.';
 
 function draftKey(sessionId: string): string {
@@ -49,7 +47,7 @@ export interface DraftAttachment {
 
 function isDraftAttachment(value: unknown): value is DraftAttachment {
   const item = value as Partial<DraftAttachment> | null;
-  return typeof item?.path === 'string' && findAttachmentSpans(item.path).length === 1 && typeof item.name === 'string' && typeof item.mediaType === 'string'
+  return typeof item?.path === 'string' && typeof item.name === 'string' && typeof item.mediaType === 'string'
     && (item.size === null || typeof item.size === 'number');
 }
 
@@ -71,5 +69,27 @@ export function saveAttachments(sessionId: string, attachments: DraftAttachment[
     return true;
   } catch {
     return false;
+  }
+}
+
+const SENT_KEY_PREFIX = 'azito.transcript.sentAttachments.';
+const MAX_SENT_PATHS = 100;
+
+/** The paths that have gone out as attachments from this key, latest last: a message given back is taken apart by them. */
+export function loadSentPaths(sessionId: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(`${SENT_KEY_PREFIX}${sessionId}`) ?? '[]');
+    return Array.isArray(parsed) ? parsed.filter((path): path is string => typeof path === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveSentPaths(sessionId: string, paths: readonly string[]): void {
+  if (paths.length === 0) return;
+  try {
+    localStorage.setItem(`${SENT_KEY_PREFIX}${sessionId}`, JSON.stringify([...loadSentPaths(sessionId), ...paths].slice(-MAX_SENT_PATHS)));
+  } catch {
+    // 保存できないときは、戻した文にパスが文字のまま残る（送る内容は変わらない）。
   }
 }

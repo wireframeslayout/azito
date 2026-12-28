@@ -1,13 +1,14 @@
 // The text and attachments being written in chat inputs: one per key in this browser tab, whichever inputs show it. Inputs hold no
 // text; every change is made here. localStorage is a copy, read once when a key is first asked for.
 import { useCallback, useSyncExternalStore } from 'react';
+import type { AttachmentSpan } from '@azito/shared';
 import { TEXT_SEPARATOR } from '../../lib/chatOutbox';
 import { composeMessage, splitMessage } from '../../lib/messageAttachments';
 import {
   attachmentOfSpan, draftCopyOf, recalledAttachment, sendBlockOf, storedOf,
   type ComposerAttachment, type StoredDraftAttachment, type UploadingAttachment,
 } from './composerAttachments';
-import { clearDraft, loadAttachments, loadDraft, saveAttachments, saveDraft } from './transcriptDrafts';
+import { clearDraft, loadAttachments, loadDraft, loadSentPaths, saveAttachments, saveDraft, saveSentPaths } from './transcriptDrafts';
 import { followSpan, withoutSpan, type Span } from './sentSpan';
 import { textWithoutWord } from './suggestWords';
 
@@ -43,6 +44,8 @@ interface Entry {
 }
 
 const entries = new Map<string, Entry>();
+/** Failed uploads of an entry that was let go of: they are written down nowhere, and have still to be shown. */
+const unseenFailures = new Map<string, readonly ComposerAttachment[]>();
 let lastRevision = 0;
 const nextRevision = (): number => ++lastRevision;
 
@@ -50,7 +53,8 @@ function entryOf(key: string): Entry {
   const found = entries.get(key);
   if (found) return found;
   const text = loadDraft(key);
-  const attachments = loadAttachments(key).map(recalledAttachment);
+  const attachments = [...loadAttachments(key).map(recalledAttachment), ...unseenFailures.get(key) ?? []];
+  unseenFailures.delete(key);
   const restored = text !== '' || attachments.length > 0;
   const entry: Entry = {
     draft: { text, attachments, revision: nextRevision(), sending: false, sendError: null, restored },
@@ -77,16 +81,21 @@ export function saveNow(key: string): void {
   entry.unwritten = !(textKept && attachmentsKept);
 }
 
-/** Drops an entry that nothing shows or waits for and that the backup holds, after what is happening now is done. */
+/**
+ * Drops an entry that nothing shows or waits for and that the backup holds, after what is happening now is done: what is
+ * shown next time is read again, as another tab may have sent it meanwhile. Pictures are then asked of the hub.
+ */
 function releaseWhenIdle(key: string): void {
   queueMicrotask(() => {
     const entry = entries.get(key);
     if (!entry || entry.listeners.size > 0) return;
     saveNow(key);
-    // An upload, a failure to be shown and a picture of a file held here are only in this entry.
-    const onlyHere = entry.draft.attachments.some((item) => item.status !== 'stored' || item.previewUrl !== null);
-    const waiting = entry.draft.sending || onlyHere || entry.composing > 0 || entry.deferred.length > 0;
+    const uploading = entry.draft.attachments.some((item) => item.status === 'uploading');
+    const waiting = entry.draft.sending || uploading || entry.composing > 0 || entry.deferred.length > 0;
     if (entry.unwritten || waiting) return;
+    for (const item of entry.draft.attachments) if (item.previewUrl !== null) URL.revokeObjectURL(item.previewUrl);
+    const failures = entry.draft.attachments.filter((item) => item.status === 'failed');
+    if (failures.length > 0) unseenFailures.set(key, failures.map((item) => ({ ...item, previewUrl: null })));
     entries.delete(key);
   });
 }
@@ -226,6 +235,7 @@ export function takeForSubmit(key: string, option?: ChosenOption): string | null
   const entry = entryOf(key);
   const taken = takeText(entry, option);
   if (!taken) return null;
+  saveSentPaths(key, storedOf(entry.draft.attachments).filter((item) => taken.attached.has(item.id)).map((item) => item.path));
   setText(key, entry, taken.rest);
   removeAttachments(key, entry, taken.attached);
   update(entry, { sendError: null });
@@ -234,10 +244,14 @@ export function takeForSubmit(key: string, option?: ChosenOption): string | null
   return taken.text;
 }
 
-/** Puts messages that were not sent back in front of what was written and attached since. */
+/**
+ * Puts messages that were not sent back in front of what was written and attached since. What went out as an attachment
+ * becomes one again; a path the person wrote stays in the text.
+ */
 export function giveBack(key: string, messages: readonly string[]): void {
   const entry = entryOf(key);
-  const parts = messages.map(splitMessage);
+  const sent = new Set(loadSentPaths(key));
+  const parts = messages.map((message) => splitMessage(message, (span) => sent.has(span.path)));
   const text = parts.map((part) => part.text).filter((part) => part !== '').join(TEXT_SEPARATOR);
   const attached = parts.flatMap((part) => part.attachments).map(attachmentOfSpan);
   whenNotComposing(entry, () => {
@@ -251,11 +265,11 @@ export function giveBack(key: string, messages: readonly string[]): void {
 
 /**
  * Puts the attachments of an earlier message in place of the uploaded ones (those on their way stay), and gives the rest of
- * that message, for the input to write.
+ * that message, for the input to write. `accept` says which paths of it are attachments of this conversation.
  */
-export function recallAttachments(key: string, message: string): string {
+export function recallAttachments(key: string, message: string, accept: (span: AttachmentSpan) => boolean): string {
   const entry = entryOf(key);
-  const { text, attachments } = splitMessage(message);
+  const { text, attachments } = splitMessage(message, accept);
   const others = entry.draft.attachments.filter((item) => item.status !== 'stored');
   if (attachments.length > 0 || others.length !== entry.draft.attachments.length) {
     setAttachments(key, entry, [...attachments.map(attachmentOfSpan), ...others]);
@@ -321,6 +335,7 @@ export function endComposing(key: string): void {
 export function forgetDrafts(): void {
   for (const entry of entries.values()) if (entry.timer !== null) clearTimeout(entry.timer);
   entries.clear();
+  unseenFailures.clear();
 }
 
 function saveAll(): void {

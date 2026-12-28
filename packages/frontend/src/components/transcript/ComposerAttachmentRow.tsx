@@ -91,7 +91,7 @@ function AttachmentItem({ item, onRemove, onChecked, disabled }: ItemProps) {
     <li className={`reference-chip attachment-chip${tone}`}>
       {progress !== null ? <Spinner size={12} /> : <Icon name={item.status === 'failed' ? 'warning' : isPicture ? 'image' : 'file-text'} size={14} />}
       <span className="reference-name" title={item.name}>{item.name}</span>
-      {(item.status === 'uploading' || check === 'ok') && item.size !== null && <span className="reference-state">{formatSize(item.size)}</span>}
+      {item.status !== 'failed' && (progress !== null || check === 'ok') && item.size !== null && <span className="reference-state">{formatSize(item.size)}</span>}
       {check === 'checking' && <span className="reference-state">{t('promptBar.attach.checking')}</span>}
       {progress !== null && (
         <span className="reference-state" role="progressbar" aria-label={t('promptBar.attach.uploadingName', { name: item.name })} aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>

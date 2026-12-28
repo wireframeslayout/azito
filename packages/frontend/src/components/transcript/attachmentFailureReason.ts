@@ -3,7 +3,7 @@ import { WindowAttachmentError } from '../../lib/windowAttachment';
 import { formatSize } from '../../utils/formatSize';
 
 /** Codes the server answers that have their own text; any other `error` (a host that is not supported, ...) is already the reason in words. */
-const KNOWN_CODES = ['too_large', 'empty', 'no_file', 'window_not_found', 'agent_unreachable', 'agent_outdated', 'unsafe_folder'];
+const KNOWN_CODES = ['too_large', 'empty', 'no_file', 'window_not_found', 'agent_unreachable', 'agent_outdated', 'unsafe_folder', 'bad_path'];
 
 const UNSAFE_FOLDER_PROBLEMS = ['link', 'not_directory', 'missing', 'open_permissions', 'outside', 'permission_denied', 'cannot_create'];
 

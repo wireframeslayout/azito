@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PromptInputBar from './PromptInputBar';
 import { forgetDrafts, getDraft } from './composerDraftStore';
-import { loadAttachments, saveAttachments } from './transcriptDrafts';
+import { loadAttachments, saveAttachments, saveDraft } from './transcriptDrafts';
 
 const { postFormWithProgress, apiWithStatus, callApiWithStatus } = vi.hoisted(() => ({ postFormWithProgress: vi.fn(), apiWithStatus: vi.fn(), callApiWithStatus: vi.fn() }));
 vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
@@ -239,6 +239,43 @@ describe('PromptInputBar attachments', () => {
     expect(within(list()).getByText('a.txt')).toBeInTheDocument();
     expect(error).not.toHaveBeenCalled();
     error.mockRestore();
+  });
+
+  it('does not bring back what another tab sent after the input was closed, and frees the picture', async () => {
+    postFormWithProgress.mockResolvedValueOnce(answer('a.png'));
+    const view = render(element());
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'see' } });
+    pick(view.container.querySelector('input[type="file"]') as HTMLInputElement, 'a.png');
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    await act(async () => { view.unmount(); });
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:a.png');
+    // The other tab sends it: the backup is emptied.
+    saveDraft('k', '');
+    saveAttachments('k', []);
+    render(element());
+    expect((screen.getByRole('combobox') as HTMLTextAreaElement).value).toBe('');
+    expect(screen.queryByRole('list', { name: 'promptBar.attach.list' })).toBeNull();
+  });
+
+  it('still shows a failure of an upload that ended with the input closed', async () => {
+    let fail!: (err: Error) => void;
+    postFormWithProgress.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+    const view = render(element());
+    pick(view.container.querySelector('input[type="file"]') as HTMLInputElement, 'a.txt');
+    await act(async () => { view.unmount(); });
+    await act(async () => { fail(new Error('offline')); });
+    render(element());
+    expect(screen.getByRole('alert')).toHaveTextContent('offline');
+  });
+
+  it('shows a stored path of another form as a failed file, without breaking the screen', async () => {
+    postFormWithProgress.mockResolvedValueOnce({ status: 200, body: { path: '/data/azito/attachments/g2-w5/1700000000000_0123abcd_a.png', name: 'a.png', size: 1 } });
+    const { picker, textarea } = renderBar();
+    pick(picker, 'a.png');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('promptBar.attach.error.bad_path'));
+    expect(textarea).toBeInTheDocument();
+    expect(sendButton()).toBeDisabled();
+    expect(loadAttachments('k')).toEqual([]);
   });
 
   it('shows the same attachments in both inputs of a draft', async () => {

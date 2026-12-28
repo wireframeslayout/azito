@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Spinner } from '../ui/Spinner';
-import { mediaBlockOf, splitMessage } from '../../lib/messageAttachments';
+import { anyAttachment, mediaBlockOf, splitMessage } from '../../lib/messageAttachments';
 import MediaBlocks from './MediaBlocks';
 import { BlockList } from './styles/BlockList';
 
@@ -15,7 +15,7 @@ export interface ProvisionalMessage {
 export default function SendingBubble({ message }: { message: ProvisionalMessage }) {
   const { t } = useTranslation('transcript');
   const { quiet = false } = message;
-  const { text, attachments } = splitMessage(message.text);
+  const { text, attachments } = splitMessage(message.text, anyAttachment);
   return (
     <div className="thread-group is-user">
       <span className="sr-only">{t('speaker.you')}</span>

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { mediaBlockOf, splitMessage } from '../../lib/messageAttachments';
+import { anyAttachment, mediaBlockOf, splitMessage } from '../../lib/messageAttachments';
 import MediaBlocks from '../transcript/MediaBlocks';
 import { discard, resend } from '../../lib/chatOutbox';
 import MarkdownRenderer from '../MarkdownRenderer';
@@ -27,7 +27,7 @@ interface SessionActivityProps {
 
 /** A message on its way, with what is attached to it. */
 function QueuedMessage({ message }: { message: string }) {
-  const { text, attachments } = splitMessage(message);
+  const { text, attachments } = splitMessage(message, anyAttachment);
   return (
     <>
       {text !== '' && <p>{text}</p>}

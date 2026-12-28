@@ -71,6 +71,7 @@ After the UI token is changed, a running conversation keeps the old one until it
 - Attachments stay as the text you are writing does: across a reload, a switch to another conversation, and in a second input of the same conversation. One still uploading is lost by a reload.
 - After a reload, or when taken back from the history, the hub is asked whether the file is still there; you cannot send meanwhile. One that is gone (expired, for example) says it cannot be shown and has to be removed. If it cannot be checked (the server cannot be reached), that is said and you can still send.
 - A message the hub did not take comes back with its attachments.
+- Taken back from the history, only files attached in this chat (or window) become attachments again. The path of another conversation's attachment that you wrote into the text stays text.
 - The conversation title never shows a path. A first message of attachments only is named after the files.
 
 ### Pictures and files
