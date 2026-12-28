@@ -21,7 +21,7 @@ export interface StepRowChange {
   reason?: string | null;
   summary?: string | null;
   answeredQuestionId?: string;
-  /** The question and answer being handed over (JSON); cleared by `markDelivered`. */
+  /** The question and answer being handed over (JSON); cleared by `markDelivered`. Says so only while the row is `running`: one that was given up or stopped keeps it for a person to read. */
   deliveringAnswer?: string;
   /** Marks now as the time the partner's result arrived. */
   ended?: true;

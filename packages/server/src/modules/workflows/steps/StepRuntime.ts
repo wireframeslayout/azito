@@ -50,8 +50,9 @@ export interface StepRuntime {
   /** A rejection's message is recorded, under the same rule as `start`. */
   answer(stepRowId: number, questionId: string, answer: string): Promise<void>;
   /**
-   * May be called more than once for a row, also for one that was never started or is gone. A rejection's message may be
-   * recorded, under the same rule as `start`.
+   * May be called more than once for a row, also for one that was never started or is gone. It has to settle within a
+   * bounded time: nothing goes on until it does. An end that comes of the cancel is `no_report` or `error`, never `failed`,
+   * which would send the run back. A rejection's message may be recorded, under the same rule as `start`.
    */
   cancel(stepRowId: number): Promise<void>;
 }

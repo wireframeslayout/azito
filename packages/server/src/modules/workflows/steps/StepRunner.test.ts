@@ -412,6 +412,48 @@ describe('StepRunner', () => {
     expect(rows()[0].reason).toBeNull();
   });
 
+  it('keeps why a request is given up when calling the partner off makes it report that nothing came', async () => {
+    const run = makeRun([step('a')]);
+    runtime.failStart = () => new Error('no terminal');
+    runtime.onCancel = (id) => runner.onEnd(id, { outcome: 'no_report', reason: 'process ended' });
+    await runner.begin(run);
+    expect(rows()[0]).toMatchObject({ state: 'confirm', reason: 'start_failed: no terminal; no_report: process ended' });
+    expect(runRow(run).status).toBe('phase_review');
+  });
+
+  it('says why a request is given up while the partner has not been called off yet', async () => {
+    const run = makeRun([step('a')]);
+    runtime.failStart = () => new Error('no terminal');
+    const calling = gate();
+    runtime.onCancel = () => calling.wait;
+    const begun = runner.begin(run);
+    await vi.waitFor(() => expect(runtime.cancels).toHaveLength(1));
+    expect(rows()[0]).toMatchObject({ state: 'running', reason: 'start_failed: no terminal' });
+    calling.open();
+    await begun;
+    expect(rows()[0]).toMatchObject({ state: 'confirm', reason: 'start_failed: no terminal' });
+  });
+
+  it('keeps a result whose words an earlier report already held', async () => {
+    const run = makeRun([step('a')]);
+    await runner.begin(run);
+    await runner.onEnd(idOf('a'), { outcome: 'no_report', reason: 'last output: tests; done; exit 0' });
+    await runner.onEnd(idOf('a'), done);
+    expect(rows()[0]).toMatchObject({ state: 'confirm', reason: 'no_report: last output: tests; done; exit 0; done', summary: 'ok' });
+  });
+
+  it.each([null, new Error('closed')])('cancels again when stopped while an answer was being handed over (%s)', async (failure) => {
+    const run = makeRun([step('a')]);
+    await runner.begin(run);
+    const id = idOf('a');
+    await runner.onEnd(id, question('q1'));
+    runtime.onAnswer = () => runner.stop(run);
+    runtime.failAnswer = failure;
+    await runner.answer(id, 'q1', 'x');
+    expect(runtime.cancels).toEqual([id, id]);
+    expect(states()).toEqual(['a#1.0:cancelled']);
+  });
+
   it('adds a result that arrives after giving up and sending back, without changing any state', async () => {
     const run = makeRun([step('a')]);
     await runner.begin(run);

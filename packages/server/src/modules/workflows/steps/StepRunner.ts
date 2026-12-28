@@ -96,17 +96,19 @@ export class StepRunner {
       this.publishStatus(run);
       return [];
     });
+    let failure: string | null = null;
     try {
       await this.runtime.answer(stepRowId, questionId, answer);
     } catch (err) {
-      await this.giveUp(run, stepRowId, `answer_failed: ${messageOf(err)}`);
-      return;
+      failure = `answer_failed: ${messageOf(err)}`;
     }
-    if (!this.rows.get(stepRowId)) return;
-    await this.turn(run, () => {
-      this.rows.markDelivered(stepRowId, questionId);
-      return [];
-    });
+    if (failure === null && this.rows.get(stepRowId)) {
+      await this.turn(run, () => {
+        this.rows.markDelivered(stepRowId, questionId);
+        return [];
+      });
+    }
+    await this.afterHandover(run, stepRowId, failure);
   }
 
   /** A run a later one has replaced, or that is no longer going on, only has its partners called off. */
@@ -174,7 +176,9 @@ export class StepRunner {
     }
     this.dropQuestion(run, stepRowId);
     const change = changeFor(end, row, this.store.snapshot(run));
-    this.rows.update(stepRowId, { ...change, ...(isResult(end) && { ended: true }) });
+    // A row being given up says why already. A result takes the place of that; a report that none came is added to it.
+    const reason = [isResult(end) ? null : row.reason, change.reason ?? null].filter((part) => part !== null).join('; ') || null;
+    this.rows.update(stepRowId, { ...change, reason, ...(isResult(end) && { ended: true }) });
     return this.advance(run);
   }
 
@@ -185,8 +189,8 @@ export class StepRunner {
   private recordLateEnd(row: StepRow, end: StepEnd): void {
     if (row.endedAt !== null || end.outcome === 'question') return;
     const result = end.reason === null ? end.outcome : `${end.outcome}: ${end.reason}`;
-    // Heard of before. The result's own text may hold the separator, so it is looked for whole.
-    if (row.reason !== null && `; ${row.reason};`.includes(`; ${result};`)) return;
+    // Heard of before (a result is known by `endedAt`). The report's own text may hold the separator, so it is looked for whole.
+    if (!isResult(end) && row.reason !== null && `; ${row.reason};`.includes(`; ${result};`)) return;
     const reason = row.reason === null ? result : `${row.reason}; ${result}`;
     const summary = 'summary' in end ? end.summary : undefined;
     this.rows.update(row.id, { reason, summary, ...(isResult(end) && { ended: true }) });
@@ -212,11 +216,15 @@ export class StepRunner {
     } catch (err) {
       failure = `start_failed: ${messageOf(err)}`;
     }
-    const row = this.rows.get(start.stepRowId);
-    // Stopped, or gone with its task, while it was being handed over: an earlier cancel may have come before the partner
-    // knew the request, and a failed handover may have left something running.
-    if (!row || row.state === 'cancelled') await this.cancel(start.stepRowId);
-    else if (failure !== null) await this.giveUp(run, start.stepRowId, failure);
+    await this.afterHandover(run, start.stepRowId, failure);
+  }
+
+  private async afterHandover(run: RunRef, stepRowId: number, failure: string | null): Promise<void> {
+    const row = this.rows.get(stepRowId);
+    // Stopped, or gone with its task, while a request or an answer was being handed over: an earlier cancel may have come
+    // before the partner knew of it, and a failed handover may have left something running.
+    if (!row || row.state === 'cancelled') await this.cancel(stepRowId);
+    else if (failure !== null) await this.giveUp(run, stepRowId, failure);
   }
 
   /**
@@ -225,6 +233,11 @@ export class StepRunner {
    */
   private async giveUp(run: RunRef, stepRowId: number, reason: string): Promise<void> {
     if (this.rows.get(stepRowId)?.state !== 'running') return;
+    // Before the cancel: what the partner reports when it is called off must not be all that is left to read.
+    await this.turn(run, () => {
+      if (this.rows.get(stepRowId)?.state === 'running') this.rows.update(stepRowId, { reason });
+      return [];
+    });
     const cancelFailure = await this.cancel(stepRowId);
     // Ended, stopped or gone while it was being cancelled.
     if (this.rows.get(stepRowId)?.state !== 'running') return;
