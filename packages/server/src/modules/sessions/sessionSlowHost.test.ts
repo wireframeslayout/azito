@@ -43,7 +43,7 @@ afterEach(async () => {
 
 const turns = () => hub.sessions.service.detail(session).turns;
 const sent = () => fakeLog(fixture).flatMap((entry) => (typeof entry.user === 'string' ? [entry.user] : []));
-const send = (id: string, text: string) => hub.sessions.service.send(session, { id, text });
+const send = (id: string, text: string) => hub.sessions.service.send(session, { id, text, kind: 'typed' });
 const allEnded = () => turns().every((turn) => !['accepted', 'running'].includes(turn.state));
 
 describe('a host that answers late', () => {

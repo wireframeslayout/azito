@@ -29,7 +29,7 @@ afterEach(async () => {
 const service = () => hub.sessions.service;
 const create = (cwd: string | null = null) => service().create({ projectId: 1, serverName: 'local', cwd, taskId: null, model: null, effort: null, permissionMode: 'bypassPermissions' });
 const lastTurn = (session: number) => service().detail(session).turns.at(-1)!;
-const send = async (session: number, text: string) => (await service().send(session, { id: randomUUID(), text })).turn;
+const send = async (session: number, text: string) => (await service().send(session, { id: randomUUID(), text, kind: 'typed' })).turn;
 const finished = (session: number) => until(() => !['accepted', 'running'].includes(lastTurn(session).state), 'the turn');
 const starts = () => fakeLog(fixture).filter((entry) => entry.start).map((entry) => entry.start as string[]);
 
@@ -112,6 +112,39 @@ describe('a conversation', () => {
     await send(named.id, 'another');
     expect(service().detail(named.id).session.title).toBe('mine');
     await finished(named.id);
+  });
+
+  it('does not name a conversation from a notice, and names it from the first typed message after it', async () => {
+    const noticeId = randomUUID();
+    hub.close();
+    hub = await startHarness(fixture);
+    await service().trust(1, 'local', fixture.project);
+    const chat = await create();
+    const notice = await service().send(chat.id, { id: noticeId, text: 'This is a notice from another conversation', kind: 'notice' });
+    expect(notice.turn).toMatchObject({ commandId: noticeId, kind: 'notice' });
+    expect(service().detail(chat.id).session.title).toBeNull();
+    await finished(chat.id);
+    expect(service().detail(chat.id).turns[0]).toMatchObject({ kind: 'notice' });
+    expect(service().detail(chat.id).session.title).toBeNull();
+    const typed = await send(chat.id, 'fix the login\nplease');
+    expect(typed.kind).toBe('typed');
+    expect(service().detail(chat.id).session.title).toBe('fix the login');
+    await finished(chat.id);
+  });
+
+  it('refuses the same message ID when it is sent as the other kind', async () => {
+    const noticeId = randomUUID();
+    hub.close();
+    hub = await startHarness(fixture);
+    await service().trust(1, 'local', fixture.project);
+    const chat = await create();
+    await service().send(chat.id, { id: noticeId, text: 'same text', kind: 'notice' });
+    await expect(service().send(chat.id, { id: noticeId, text: 'same text', kind: 'typed' })).rejects.toMatchObject({ status: 409, code: 'id_reused' });
+    const typedId = randomUUID();
+    await finished(chat.id);
+    await service().send(chat.id, { id: typedId, text: 'typed text', kind: 'typed' });
+    await expect(service().send(chat.id, { id: typedId, text: 'typed text', kind: 'notice' })).rejects.toMatchObject({ status: 409, code: 'id_reused' });
+    await finished(chat.id);
   });
 
   it('keeps one process for the next message, and resumes in a new one after it ended', async () => {
@@ -252,7 +285,7 @@ describe('a conversation', () => {
 
   it('takes a message once when it arrives twice at the same time', async () => {
     const id = randomUUID();
-    const answers = await Promise.all([service().send(session, { id, text: 'hi' }), service().send(session, { id, text: 'hi' })]);
+    const answers = await Promise.all([service().send(session, { id, text: 'hi', kind: 'typed' }), service().send(session, { id, text: 'hi', kind: 'typed' })]);
     expect(answers.map((answer) => answer.duplicate).sort()).toEqual([false, true]);
     await finished(session);
     expect(service().detail(session).turns).toHaveLength(1);
@@ -262,8 +295,8 @@ describe('a conversation', () => {
   it('rejects the same ID for another message, and is archived only when idle', async () => {
     const id = randomUUID();
     const release = path.join(fixture.root, 'release');
-    await service().send(session, { id, text: `hold:${release}` });
-    await expect(service().send(session, { id, text: 'other' })).rejects.toMatchObject({ code: 'id_reused' });
+    await service().send(session, { id, text: `hold:${release}`, kind: 'typed' });
+    await expect(service().send(session, { id, text: 'other', kind: 'typed' })).rejects.toMatchObject({ code: 'id_reused' });
     await expect(service().archive(session)).rejects.toMatchObject({ code: 'busy' });
     fs.writeFileSync(release, '');
     await finished(session);
@@ -274,7 +307,7 @@ describe('a conversation', () => {
     expect(deliveries(fixture, id)).toBe(1);
     await expect(send(session, 'hi')).rejects.toMatchObject({ code: 'archived' });
     // Written down before: answered as that, so that a sender that lost the answer does not take it for never sent.
-    await expect(service().send(session, { id, text: `hold:${release}` })).resolves.toMatchObject({ duplicate: true });
+    await expect(service().send(session, { id, text: `hold:${release}`, kind: 'typed' })).resolves.toMatchObject({ duplicate: true });
   });
 
   // The test dials the runner where the hub's own machine would put it.

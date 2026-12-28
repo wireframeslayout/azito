@@ -2,6 +2,7 @@
 GET /api/auth/me classes=client operation=auth.me
 GET /api/clients preHandler=1
 GET /api/mcp classes=session operation=mcp
+GET /api/messages preHandler=1
 GET /api/pairing-codes/:id preHandler=1
 GET /api/phase-prompts/:phase classes=task operation=phase-prompts.render condition
 GET /api/sessions preHandler=1
@@ -63,6 +64,7 @@ POST /api/wiki/proposals/:id/reject preHandler=1
 POST /api/windows/:id/attachments preHandler=1
 POST /api/ws-ticket classes=client operation=ws.ticket
 PUT /api/files/upload-settings preHandler=1
+PUT /api/messages/enabled preHandler=1
 PUT /api/projects/:id/storage/object bodyLimit=29360128
 PUT /api/servers/:name/files/binary bodyLimit=29360128
 PUT /api/servers/:name/files/content bodyLimit=1048576

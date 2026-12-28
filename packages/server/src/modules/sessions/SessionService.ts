@@ -8,7 +8,7 @@ import { launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
 import { titleFromMessage } from './conversationTitle';
 import { appliedSettings, type AppliedSettings } from './appliedSettings';
-import { SessionError, type Effort, type PermissionMode, type Session, type SessionTurn, type TurnState } from './Session';
+import { SessionError, type CommandState, type Effort, type PermissionMode, type Session, type SessionTurn, type TurnKind, type TurnState } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertChatHasIt, assertNoProblem, type SessionRunners } from './SessionRunners';
 import type { IRunnerHost } from './host/IRunnerHost';
@@ -141,7 +141,7 @@ export class SessionService {
   }
 
   /** Accepts a message once per ID: what was accepted before goes first, then it is written down and sent. */
-  send(sessionId: number, message: { id: string; text: string }): Promise<SendResult> {
+  send(sessionId: number, message: { id: string; text: string; kind: TurnKind }): Promise<SendResult> {
     return this.deps.delivery.exclusive(sessionId, async () => {
       // Before any refusal: a message that was written down is answered as that, whatever has become of the conversation
       // since. A sender takes a refusal to mean that nothing has its message.
@@ -159,10 +159,25 @@ export class SessionService {
       if (this.deps.turns.undelivered(sessionId).length > 0) {
         throw new SessionError(409, 'earlier_pending', 'An earlier message has not been delivered yet');
       }
-      this.record(session, message.id, message.text);
+      this.record(session, message.id, message.text, message.kind);
       await this.deps.delivery.deliver(session, message.id);
       return { turn: this.deps.turns.turnOfCommand(message.id)!, duplicate: false, resourceCheckSkipped: skipped };
     });
+  }
+
+  /** The turn a command ID started, or null when it has none. */
+  turnOfCommand(commandId: string): SessionTurn | null {
+    return this.deps.turns.turnOfCommand(commandId);
+  }
+
+  /** The delivery state of a command: recorded or sent until the runner takes it, then received. */
+  commandState(commandId: string): CommandState | null {
+    return this.deps.turns.command(commandId)?.state ?? null;
+  }
+
+  /** Whether a command ID is the notice of a message from another conversation. */
+  isNoticeTurn(commandId: string): boolean {
+    return this.deps.turns.isNoticeTurn(commandId);
   }
 
   /** Stops the turn the agent is in (a message's or its own); the conversation and its process stay. */
@@ -264,10 +279,10 @@ export class SessionService {
       await this.assertSendable(session);
       this.deps.turns.transaction(() => {
         this.deps.turns.resolve(turnId, 'continued');
-        this.record(session, choice.id, continuation(text));
+        this.record(session, choice.id, continuation(text), turn.kind);
       });
       await this.deps.delivery.deliver(session, choice.id);
-      return { turn: this.deps.turns.turnOfCommand(choice.id) };
+      return { turn: this.deps.turns.turnOfCommand(choice.id)! };
     });
   }
 
@@ -276,21 +291,25 @@ export class SessionService {
     return this.deps.runners.locate(this.requireOpen(id));
   }
 
-  private record(session: Session, id: string, text: string): void {
-    const title = this.deps.turns.latest(session.id) === null ? titleFromMessage(text) : null;
-    if (title !== null) this.deps.sessions.nameIfUnnamed(session.id, title);
-    this.deps.turns.record({ id, sessionId: session.id, generation: session.generation, kind: 'user', body: text });
+  private record(session: Session, id: string, text: string, kind: TurnKind): void {
+    // A notice never names a conversation; the first message the user writes names it, even when a notice came first.
+    if (kind === 'typed' && !this.deps.turns.hasTypedTurn(session.id)) {
+      const title = titleFromMessage(text);
+      if (title !== null) this.deps.sessions.nameIfUnnamed(session.id, title);
+    }
+    this.deps.turns.record({ id, sessionId: session.id, generation: session.generation, kind: 'user', body: text, turnKind: kind });
     this.deps.sessions.touch(session.id);
     this.deps.changed(session.id);
   }
 
-  private duplicateOf(sessionId: number, message: { id: string; text: string }): SessionTurn | null {
+  private duplicateOf(sessionId: number, message: { id: string; text: string; kind: TurnKind }): SessionTurn | null {
     const command = this.deps.turns.command(message.id);
     if (!command) return null;
-    if (command.sessionId !== sessionId || command.bodyHash !== hashBody(message.text)) {
+    const turn = this.deps.turns.turnOfCommand(message.id)!;
+    if (command.sessionId !== sessionId || command.bodyHash !== hashBody(message.text) || turn.kind !== message.kind) {
       throw new SessionError(409, 'id_reused', 'This message ID was used for another message');
     }
-    return this.deps.turns.turnOfCommand(message.id);
+    return turn;
   }
 
   /** Refuses before anything is written down, so that the sender still has the message. */

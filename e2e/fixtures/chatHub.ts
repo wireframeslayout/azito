@@ -51,6 +51,12 @@ export interface ChatHub {
   slowStart(ms: number): void;
   /** How many times a message with this text was handed to `claude`. */
   given(text: string): number;
+  /** The MCP key the chat's claude was last given (read from `claude.log`). */
+  sessionKey(harnessSessionId: string): string;
+  /** Calls one MCP tool with the key of that conversation's claude. */
+  mcpTool(harnessSessionId: string, name: string, args: object): Promise<{ isError?: boolean; text: string }>;
+  /** Turns messaging on or off for a chat (`PUT /api/messages/enabled`). */
+  enableMessaging(number: number, enabled?: boolean): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -66,10 +72,32 @@ export async function startChatHub(): Promise<ChatHub> {
   fs.mkdirSync(projectDir);
   const projectId = await harness.createProject('chat');
   await harness.api(`/projects/${projectId}/servers/local`, { method: 'PUT', body: JSON.stringify({ working_directory: projectDir }) });
+  const claudeLog = path.join(bin, 'claude.log');
+  const entries = () => (fs.existsSync(claudeLog) ? fs.readFileSync(claudeLog, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>) : []);
+  const sessionKey = (harnessSessionId: string): string => {
+    const starts = entries().filter((entry) => Array.isArray(entry.start) && entry.start.includes(harnessSessionId) && typeof entry.key === 'string');
+    const key = starts.at(-1)?.key;
+    if (typeof key !== 'string') throw new Error(`No claude key for conversation ${harnessSessionId}`);
+    return key;
+  };
   return {
     harness, projectDir, projectId,
     slowStart: (ms) => fs.writeFileSync(path.join(bin, 'slow'), String(ms)),
-    given: (text) => fs.readFileSync(path.join(bin, 'claude.log'), 'utf8').split('\n').filter((line) => line.includes(`"text":${JSON.stringify(text)}`)).length,
+    given: (text) => fs.readFileSync(claudeLog, 'utf8').split('\n').filter((line) => line.includes(`"text":${JSON.stringify(text)}`)).length,
+    sessionKey,
+    mcpTool: async (harnessSessionId, name, args) => {
+      const res = await fetch(`${harness.baseUrl}/api/mcp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionKey(harnessSessionId)}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+      });
+      const body = await res.json() as { error?: { message: string }; result?: { isError?: boolean; content: Array<{ text: string }> } };
+      if (!res.ok || !body.result) throw new Error(`MCP ${name} failed: ${JSON.stringify(body)}`);
+      return { isError: body.result.isError, text: body.result.content[0]!.text };
+    },
+    enableMessaging: async (number, enabled = true) => {
+      await harness.api('/messages/enabled', { method: 'PUT', body: JSON.stringify({ number: `W-${number}`, enabled }) });
+    },
     stop: async () => {
       await harness.stop();
       fs.rmSync(bin, { recursive: true, force: true });

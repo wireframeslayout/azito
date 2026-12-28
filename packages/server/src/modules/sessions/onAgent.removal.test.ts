@@ -23,7 +23,7 @@ async function converse(text: string): Promise<void> {
   fixture = createFixture();
   hub = await startHarness(fixture);
   session = await newConversation(hub.sessions, fixture);
-  await hub.sessions.service.send(session, { id: randomUUID(), text });
+  await hub.sessions.service.send(session, { id: randomUUID(), text, kind: 'typed' });
 }
 
 const server = () => new SqliteServerRepository(hub.db, null).findByName('local')!;

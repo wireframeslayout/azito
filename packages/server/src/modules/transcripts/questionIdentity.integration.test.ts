@@ -108,7 +108,7 @@ describe('a question\'s identity from the hook to the answer', () => {
       sources: [source], sourceProvider: new HostTranscriptSourceProvider([source], { getAgentTransport: (): never => { throw new Error('none'); } }),
       serverRepo: { findByName: () => server } as unknown as IServerRepository, transcriptPaneService: {} as unknown as TranscriptPaneService,
       windowSessionResolver: { resolve: async () => ({ resolved: true, agentType: 'claude', sessionId: currentSession, paneId: PANE, agentDetected: true }) } as unknown as WindowSessionResolver,
-      windowRepo, windowInputService, interactionMonitor: monitor,
+      windowRepo, windowInputService, interactionMonitor: monitor, isNotice: () => false,
     });
     await app.ready();
   }

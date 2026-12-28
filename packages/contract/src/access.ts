@@ -76,6 +76,9 @@ export const routeAccess = {
   'POST /api/sessions/:id/background/stop': operatorAlways,
   'POST /api/sessions/:id/archive': operatorAlways,
   'POST /api/sessions/:id/turns/:turnId/resolve': operatorAlways,
+  // messages
+  'GET /api/messages': operatorAlways,
+  'PUT /api/messages/enabled': operatorAlways,
   // mcp (the tools of a conversation's agent)
   'GET /api/mcp': sessionKey,
   'POST /api/mcp': sessionKey,

@@ -63,10 +63,14 @@ export type TurnNotice =
   /** The agent was started for this message without the hub's tools (the wiki). */
   | { kind: 'tools_unavailable'; reason: 'hub_address_local' | 'hub_unreachable' | 'agent_outdated' | 'failed' };
 
+export type TurnKind = 'typed' | 'notice';
+
 export interface SessionTurn {
   id: number;
   sessionId: number;
   commandId: string;
+  /** `typed`: a message a person sent. `notice`: a notice delivered from another conversation. */
+  kind: TurnKind;
   state: TurnState;
   reason: string | null;
   /** What the user chose for a broken turn. */

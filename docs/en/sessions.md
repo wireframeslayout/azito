@@ -99,6 +99,67 @@ A `run_in_background` command and the like keeps running after its turn is compl
 4. Messages and interrupts go in the order they were accepted; no new message is sent until the earlier ones are decided. An interrupt is bound to its message and runner: it is delivered or expires, and never stops a later one.
 5. When that cannot be told it is not sent again: the turn is `broken`, and no further message is accepted until the user decides.
 
+## Messages between conversations
+
+The agents of headless conversations send each other messages by conversation number (`W-n`). A message is written by another conversation's agent, not by the user, and is not an instruction or an approval. `message_read` returns a fixed `notice` saying so, and so does the notice delivered to the conversation.
+
+The ledger is `conversation_messages`. A message has an `id`, a `threadId` (the first message of the exchange), a `replyTo`, the canonical numbers of sender and receiver (`fromNumber` / `toNumber`), the sender's name when it was sent (`fromName`, or `W-n` when it had none), its body, the command ID of its notice (`noticeId`), its state, a reason and timestamps. Messaging is configured separately for conversations (`sessions.messaging_enabled`) and terminal windows (`windows.messaging_enabled`); both are off by default. A message can be sent only when both sides have it on.
+
+### Numbers
+
+- A number is `W-<positive integer>` (`^W-[1-9][0-9]*$`). `sessions.number` is looked up first, then `windows.id` (numbers share the `windows` AUTOINCREMENT with `sessions`)
+- A window with `sessions.window_id = windows.id` (a conversation opened in the CLI) maps to that conversation's canonical number (`sessions.number`); any other window is a terminal target
+- An archived conversation is `conversation_not_found`
+- The `number` returned by `message_peers` is `W-n` and can be passed directly as `to` of `message_send`. `message_send` accepts only the `^W-[1-9][0-9]*$` form
+
+### The four MCP tools
+
+Who sends and who reads is fixed by the conversation of the key (`access.sessionId`), never by an argument. They are given to the `claude` of a chat and of a CLI window with the same MCP key as the hub's other tools (`wiki_*`).
+
+| Tool | Arguments | What it does |
+|---|---|---|
+| `message_peers` | none | Lists the other conversations that accept messages (both sides enabled), with `number`, `name`, `project` and `activity` |
+| `message_send` | `to`, `text`, optional `id` (UUID) | Writes the message to the ledger as `pending`. The body is 1 to 64,000 characters. Sending to oneself is `to_self` |
+| `message_read` | `id` | Reads a message sent to this conversation, answering `from`, `sentAt`, `replyTo`, the fixed `notice` and `text` |
+| `message_reply` | `id`, `text`, optional `newId` (UUID) | Replies to a received message, to its sender, in the same exchange (`threadId`) |
+
+- The `id` of a send or reply is idempotent: the same `id` with the same content returns the existing `{ id, state }`; different content gets 409 `id_reused`
+- Arguments with the wrong shape (`to` not `W-n`, a body outside 1 to 64,000 characters, an `id` that is not a UUID) are `invalid_input`
+- A missing or archived receiver is `conversation_not_found`; either side having messaging off is 409 `messaging_off`; reusing an `id` with different content is 409 `id_reused`. Only the receiving conversation can read a message; anyone else gets `message_not_found`
+- `message_read` moves a message to `read` the first time it is read, whether it is `pending`, `notified` or `failed`
+
+### Delivery
+
+1. `message_send` / `message_reply` only write to the ledger as `pending`; the dispatcher delivers
+2. The dispatcher takes messages per receiving conversation, oldest first, and hands a fixed notice line (only the sender's `W-n` and the message `id`, never its body) to that conversation's `SessionService.send` with `kind: 'notice'` and `noticeId` as the command ID. It takes the same recording and receipt path as a user's message, so a hub that stops half way never hands the same notice over twice
+3. It runs when a conversation changes (`SessionEvents`, only when that conversation has `pending` messages) and on a look every 30 seconds. A target that answered `later` is not tried again for at least 5 seconds; changes in between are merged into the next pass, not dropped
+4. A message is accepted while the receiver is in a turn, on the same path as a message. Reasons that will pass (`earlier_pending`, `open_elsewhere`, `trust_required`...) answer `later`; reasons that will not answer `failed`
+
+| State | |
+|---|---|
+| `pending` | Written to the ledger and not handed to the receiver yet. `reason` holds the last `later` reason |
+| `notified` | Recorded as a notice turn in the receiver and handed to `claude` |
+| `read` | Read by the receiver with `message_read` |
+| `failed` | Cannot be delivered by trying again. `reason`: `archived`, `messaging_off`, `conversation_not_found`, or the reason the turn failed |
+
+Delivery to a terminal window does not exist yet: it stays `later` (`terminal_not_supported`) in the ledger.
+
+### Screen and record
+
+- A notice turn appears in `turns` of `GET /api/sessions/:id` with `kind: 'notice'` (a message from the user is `typed`). Only a `typed` message names the conversation: a notice does not, and the first `typed` message after it does
+- On screen it is not drawn as a bubble of the user, and it is not counted as a message of the person in the chat's pending or waiting lists (`pendingMessages` / `waitingTurns`)
+- In a transcript the hub looks only at entries with `type: 'user'` and a `uuid`: when that `uuid` is a message's `noticeId`, the entry becomes a system `peer_message` entry. On screen it is an expanded "Message from another session" row (`InsertedRow`)
+- Message bodies and conversation names are not written to hub logs; only IDs and numbers are
+
+### API
+
+Both are operator only (`messages.manage`; a task token cannot call them).
+
+- `GET /api/messages?number=W-41`: up to 100 messages sent or received by that numbered conversation, newest first (body, state, reason, timestamps included)
+- `PUT /api/messages/enabled` with `{ number, enabled }`: turns messaging on or off. Turning it on prompts delivery of what waits
+
+Out of scope: a screen for the settings and status, delivery to terminal windows, and messages between conversations of different hubs.
+
 ## The runner
 
 - One per conversation: the runner holds `conversation.lock` exclusively from start to end (the OS releases it if it dies). While that lock, a starting runner, a recorded process or a claude with the conversation open is there, the hub starts no other one and deletes no file.
