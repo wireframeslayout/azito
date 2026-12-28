@@ -98,7 +98,11 @@
       "failed": "Started without the wiki: see the hub log for the reason."
     },
     "backgroundEnded": "Background work ended: {{tasks}}",
-    "processesMaybeLeft": "Processes may have been left running (pid: {{pids}})"
+    "processesMaybeLeft": "Processes may have been left running (pid: {{pids}})",
+    "schedulesLost": "The process ended, so these scheduled tasks were lost: {{tasks}}",
+    "schedulesUnreadable": "The list of scheduled tasks could not be read. Some may remain, so this chat is kept running for a while.",
+    "requestRefused": "A question or permission request was refused because the hub was not connected.",
+    "settingsAfterSchedule": "The settings take effect after the scheduled task has run."
   },
   "problem": {
     "conversation_conflict": "Stopped: this conversation collided with another one. Start a new chat."
@@ -149,7 +153,10 @@
     "conversation_held_cli": "This conversation is in use in the CLI.",
     "terminal_occupied": "Another claude runs in the CLI window. Show the CLI, end it, then go back.",
     "terminal_running": "Something is still running in the CLI.",
-    "conversation_unknown": "The CLI’s conversation is not known. Go back with “This chat’s”."
+    "conversation_unknown": "The CLI’s conversation is not known. Go back with “This chat’s”.",
+    "scheduledKept": "Chats with something scheduled are not ended: {{chats}}.",
+    "scheduledChat": "W-{{number}} “{{title}}”",
+    "listSeparator": ", "
   },
   "firstMessage": "First message",
   "firstMessagePlaceholder": "You can also start without one",

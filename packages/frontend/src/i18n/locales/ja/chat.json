@@ -98,7 +98,11 @@
       "failed": "Wiki を使わずに開始しました。理由はハブのログを確認してください。"
     },
     "backgroundEnded": "裏の作業が終了しました: {{tasks}}",
-    "processesMaybeLeft": "プロセスが残っている可能性があります（pid: {{pids}}）"
+    "processesMaybeLeft": "プロセスが残っている可能性があります（pid: {{pids}}）",
+    "schedulesLost": "プロセスが終了したため、次の予約は失われました: {{tasks}}",
+    "schedulesUnreadable": "予約の一覧を読めませんでした。予約が残っているかもしれないため、このチャットはしばらく終了しません。",
+    "requestRefused": "ハブにつながっていなかったため、質問または許可の求めが断られました。",
+    "settingsAfterSchedule": "設定は、予約が動いたあとに効きます。"
   },
   "problem": {
     "conversation_conflict": "会話が別の会話と重なったため停止しました。新しいチャットを始めてください。"
@@ -149,7 +153,10 @@
     "conversation_held_cli": "この会話は CLI で使用中です。",
     "terminal_occupied": "CLI のウィンドウで別の claude が動いています。CLI を開いて終了してから、戻ってください。",
     "terminal_running": "CLI で実行中のものがあります。",
-    "conversation_unknown": "CLI の会話が分かりません。「このチャットの会話」で戻ってください。"
+    "conversation_unknown": "CLI の会話が分かりません。「このチャットの会話」で戻ってください。",
+    "scheduledKept": "予約のあるチャットは終了しません: {{chats}}。",
+    "scheduledChat": "W-{{number}}「{{title}}」",
+    "listSeparator": "、"
   },
   "firstMessage": "最初の発言",
   "firstMessagePlaceholder": "空のまま始めることもできます",

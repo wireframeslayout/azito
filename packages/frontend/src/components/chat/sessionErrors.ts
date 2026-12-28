@@ -30,6 +30,8 @@ export interface SessionRefusal {
   limit?: number;
   /** The server the limit belongs to (`too_many_conversations`). */
   serverName?: string;
+  /** The chats that are not ended to make room because something is scheduled (`too_many_conversations`). */
+  scheduled?: { id: number; number: number; title: string | null }[];
 }
 
 export function refusalOf(body: unknown): SessionRefusal | null {
@@ -37,15 +39,22 @@ export function refusalOf(body: unknown): SessionRefusal | null {
   return value && typeof value.error === 'string' ? value as SessionRefusal : null;
 }
 
+function tooManyText(t: TFunction<'chat'>, refusal: SessionRefusal): string {
+  const limit = typeof refusal.limit === 'number'
+    ? t('errors.too_many_conversations', { limit: refusal.limit })
+    : t('errors.too_many_conversations_without_limit');
+  if (!refusal.scheduled?.length) return limit;
+  const chats = refusal.scheduled.map(({ number, title }) => (
+    title === null ? t('untitled', { number }) : t('errors.scheduledChat', { number, title })
+  )).join(t('errors.listSeparator'));
+  return `${limit} ${t('errors.scheduledKept', { chats })}`;
+}
+
 /** What to tell the person: the worded reason, or else the hub's own sentence. */
 export function sessionErrorText(t: TFunction<'chat'>, refusal: SessionRefusal): string {
   if (refusal.error === 'insufficient_resources') return t('errors.insufficient_resources');
   if (refusal.code === 'terminal_failed' && refusal.windowId !== undefined) return t('errors.terminal_failed_window');
-  if (refusal.code === 'too_many_conversations') {
-    return typeof refusal.limit === 'number'
-      ? t('errors.too_many_conversations', { limit: refusal.limit })
-      : t('errors.too_many_conversations_without_limit');
-  }
+  if (refusal.code === 'too_many_conversations') return tooManyText(t, refusal);
   if (refusal.code && WORDED_CODES.has(refusal.code)) return t(`errors.${refusal.code}`, { defaultValue: refusal.error });
   return refusal.error;
 }

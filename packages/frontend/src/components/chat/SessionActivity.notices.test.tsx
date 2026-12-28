@@ -23,3 +23,22 @@ it.each(['hub_address_local', 'hub_unreachable', 'agent_outdated', 'failed'])('s
   render(<SessionActivity detail={detail({ kind: 'tools_unavailable', reason })} entries={[]} pending={{ entries: [], sendingEntryId: null, queued: [], sending: false }} stream={STREAM as never} controls={{} as never} onSettled={() => {}} capabilities={headlessCapabilities('chat')} />);
   expect(screen.getByText(`notices.toolsUnavailable.${reason}`)).toBeInTheDocument();
 });
+
+const show = (value: never) => render(<SessionActivity detail={value} entries={[]} pending={{ entries: [], sendingEntryId: null, queued: [], sending: false }} stream={STREAM as never} controls={{} as never} onSettled={() => {}} capabilities={headlessCapabilities('chat')} />);
+
+it.each([
+  [{ kind: 'schedules_lost', descriptions: ['look'] }, 'notices.schedulesLost'],
+  [{ kind: 'schedules_unreadable' }, 'notices.schedulesUnreadable'],
+  [{ kind: 'request_refused', reason: 'no_hub' }, 'notices.requestRefused'],
+])('says what became of schedules and requests (%o)', (notice, key) => {
+  show(detail(notice));
+  expect(screen.getByText(key)).toBeInTheDocument();
+});
+
+it.each([[false, 1], [true, 0]])('says that changed settings wait only for a wakeup (survives a restart: %s)', (survivesRestart, count) => {
+  const settings = { model: null, effort: null, permissionMode: 'default' };
+  const value = detail({ kind: 'schedules_unreadable' }) as unknown as { session: Record<string, unknown> };
+  Object.assign(value.session, settings, { applied: { ...settings, permissionMode: 'bypassPermissions' }, schedules: [{ id: 'wakeup', survivesRestart }] });
+  show(value as never);
+  expect(screen.queryAllByText('notices.settingsAfterSchedule')).toHaveLength(count);
+});

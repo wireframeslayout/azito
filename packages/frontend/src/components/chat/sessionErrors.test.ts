@@ -23,3 +23,8 @@ it('uses the hub sentence for a code without wording of its own', () => {
   const refusal = refusalOf({ error: 'Something else went wrong', code: 'not_worded' });
   expect(sessionErrorText(chat(), refusal!)).toBe('Something else went wrong');
 });
+
+it('names the chats that are kept because something is scheduled', () => {
+  const refusal = refusalOf({ error: 'x', code: 'too_many_conversations', limit: 2, scheduled: [{ id: 1, number: 12, title: '見張り' }, { id: 2, number: 13, title: null }] });
+  expect(sessionErrorText(chat(), refusal!)).toContain('予約のあるチャットは終了しません: W-12「見張り」、チャット W-13。');
+});

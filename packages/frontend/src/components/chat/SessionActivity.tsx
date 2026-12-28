@@ -36,6 +36,10 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
   const { queued } = pending;
   const broken = turns.find((turn) => turn.state === 'broken' && turn.resolution === null);
   const text = streaming.text && !isWritten(streaming, entries) ? streaming.text : '';
+  // The running agent is not started again while it holds something a new start would not have.
+  const settingsWait = !inCli && session.applied
+    && (session.applied.model !== session.model || session.applied.effort !== session.effort || session.applied.permissionMode !== session.permissionMode)
+    && session.schedules.some((schedule) => !schedule.survivesRestart);
 
   return (
     <div className="chat-activity">
@@ -84,6 +88,7 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
           </ul>
         </section>
       )}
+      {settingsWait && <Notice tone="info" role="status">{t('notices.settingsAfterSchedule')}</Notice>}
       {!inCli && broken && (
         <Notice
           tone="warning"
@@ -101,17 +106,22 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
       )}
       {last?.state === 'failed' && <Notice tone="danger" role="alert" sub={last.reason ?? undefined}>{t('failed')}</Notice>}
       {last?.notices.map((notice, index) => {
-        if (notice.kind === 'conversation_reset') return null;
-        if (notice.kind === 'tools_unavailable') {
-          return <Notice key={index} tone="warning">{t(`notices.toolsUnavailable.${notice.reason}`)}</Notice>;
+        switch (notice.kind) {
+          case 'conversation_reset':
+            return null;
+          case 'tools_unavailable':
+            return <Notice key={index} tone="warning">{t(`notices.toolsUnavailable.${notice.reason}`)}</Notice>;
+          case 'processes_maybe_left':
+            return <Notice key={index} tone="info">{t('notices.processesMaybeLeft', { pids: notice.pids.join(', ') })}</Notice>;
+          case 'background_ended':
+            return <Notice key={index} tone="info">{t('notices.backgroundEnded', { tasks: notice.tasks.join(', ') })}</Notice>;
+          case 'schedules_lost':
+            return <Notice key={index} tone="warning">{t('notices.schedulesLost', { tasks: notice.descriptions.join(', ') })}</Notice>;
+          case 'schedules_unreadable':
+            return <Notice key={index} tone="warning">{t('notices.schedulesUnreadable')}</Notice>;
+          case 'request_refused':
+            return <Notice key={index} tone="warning">{t('notices.requestRefused')}</Notice>;
         }
-        return (
-          <Notice key={index} tone="info">
-            {notice.kind === 'processes_maybe_left'
-              ? t('notices.processesMaybeLeft', { pids: notice.pids.join(', ') })
-              : t('notices.backgroundEnded', { tasks: notice.tasks.join(', ') })}
-          </Notice>
-        );
       })}
       {session.problem === 'conversation_conflict' && <Notice tone="danger" role="alert">{t('problem.conversation_conflict')}</Notice>}
     </div>
