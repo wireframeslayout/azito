@@ -22,7 +22,9 @@ export function normalizeEchoText(text: string): string {
   return text.replace(/\r\n?/g, '\n').trim();
 }
 
-function userTextOf(entry: TranscriptEntry): string | null {
+/** What the user typed to make this entry: a message, or a local command the agent records as its own kind of entry. */
+function sentTextOf(entry: TranscriptEntry): string | null {
+  if (entry.type === 'command') return entry.commandName ? normalizeEchoText(entry.commandName) : null;
   if (entry.type !== 'user') return null;
   const text = normalizeEchoText(entry.blocks
     .filter((block): block is Extract<TranscriptBlock, { kind: 'text' }> => block.kind === 'text')
@@ -47,9 +49,10 @@ export function nextEchoQuietAt(echoes: readonly AcceptedEcho[], now: number): n
 }
 
 /**
- * Drops the echoes the record now has, one recorded user message for each echo (oldest echo first), and the quiet ones
- * that a later user message has overtaken. `prepended` is how many older entries were put in front; `now` is the clock
- * the quiet mark is read at. Returns the same array when nothing changed.
+ * Drops the echoes the record now has, one recorded message for each echo (oldest echo first), and the quiet ones that a
+ * later message has overtaken. A recorded message taken by one echo says nothing about the echoes after it: they only look
+ * past it, now and on the next call. `prepended` is how many older entries were put in front; `now` is the clock the quiet
+ * mark is read at. Returns the same array when nothing changed.
  */
 export function reconcileEchoes(
   echoes: AcceptedEcho[],
@@ -59,41 +62,35 @@ export function reconcileEchoes(
 ): AcceptedEcho[] {
   if (echoes.length === 0) return echoes;
 
-  const users: { logical: number; text: string }[] = [];
-  for (let i = 0; i < entries.length; i++) {
-    const text = userTextOf(entries[i]);
-    if (text !== null) users.push({ logical: i - prepended, text });
-  }
+  const sent: { position: number; text: string }[] = [];
+  entries.forEach((entry, index) => {
+    const text = sentTextOf(entry);
+    if (text !== null) sent.push({ position: index - prepended, text });
+  });
 
   const next: AcceptedEcho[] = [];
   let changed = false;
-  // Positions already matched in this pass; later echoes are moved past them so a matched entry is never used twice
-  // (and running this again on the state it returned changes nothing).
-  let consumedFloor = -1;
-  const used = new Set<number>();
+  let takenUpTo = -Infinity;
 
   for (const echo of echoes) {
-    if (isEchoQuiet(echo, now)) {
-      if (users.some((user) => user.logical >= echo.afterOffset)) {
-        changed = true;
-        continue;
-      }
+    const from = Math.max(echo.afterOffset, takenUpTo);
+    const target = normalizeEchoText(echo.text);
+    const match = sent.find((message) => message.position >= from && message.text === target);
+    if (match) {
+      takenUpTo = match.position + 1;
+      changed = true;
+      continue;
+    }
+    if (isEchoQuiet(echo, now) && sent.some((message) => message.position >= from)) {
+      changed = true;
+      continue;
+    }
+    if (from === echo.afterOffset) {
       next.push(echo);
       continue;
     }
-    const offset = Math.max(echo.afterOffset, consumedFloor);
-    const target = normalizeEchoText(echo.text);
-    const match = target.length === 0 || users.length === 0
-      ? -1
-      : users.findIndex((user, index) => !used.has(index) && user.logical >= offset && user.text === target);
-    if (match === -1) {
-      if (offset !== echo.afterOffset) changed = true;
-      next.push(offset === echo.afterOffset ? echo : { ...echo, afterOffset: offset });
-      continue;
-    }
-    used.add(match);
-    consumedFloor = Math.max(consumedFloor, users[match].logical + 1);
     changed = true;
+    next.push({ ...echo, afterOffset: from });
   }
 
   return changed ? next : echoes;

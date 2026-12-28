@@ -27,7 +27,7 @@ describe('windowEcho', () => {
     expect(reconcileEchoes(echoes, [entry('user', 'hi'), entry('user', 'hi')], 0, 1_000)).toEqual([]);
   });
 
-  it('matches text across CRLF and trims it, and ignores entries that are not a user text', () => {
+  it('matches text across CRLF and trims it, and ignores entries that are not something the user sent', () => {
     const echoes = [echo('e1', 'hello\r\nworld', 0)];
     const entries: TranscriptEntry[] = [
       entry('assistant', 'hello\nworld'),
@@ -100,5 +100,28 @@ describe('windowEcho', () => {
     expect(reconcileEchoes(echoes, after, 0, 1_000 + ECHO_QUIET_MS)).toEqual([]);
     // While it still has the mark, a different user message does not remove it.
     expect(reconcileEchoes(echoes, after, 0, 1_000 + ECHO_QUIET_MS - 1)).toEqual(echoes);
+  });
+
+  it('matches a command the agent records as its own entry, arguments included, but not a lone command output', () => {
+    const command = (commandName: string | undefined): TranscriptEntry => ({ ...entry('command', 'output'), commandName });
+    const echoes = [echo('e1', '/model opus ', 0)];
+    expect(reconcileEchoes(echoes, [command('/model opus')], 0, 1_000)).toEqual([]);
+    expect(reconcileEchoes(echoes, [command('/model')], 0, 1_000)).toBe(echoes);
+    expect(reconcileEchoes(echoes, [command(undefined)], 0, 1_000 + ECHO_QUIET_MS)).toBe(echoes);
+  });
+
+  it('keeps a quiet echo that is still not recorded when only the one before it is', () => {
+    const now = 2_000 + ECHO_QUIET_MS;
+    const once = reconcileEchoes([echo('e1', 'a', 0, 1_000), echo('e2', 'b', 0, 1_100)], [entry('user', 'a')], 0, now);
+    expect(once.map((e) => e.localId)).toEqual(['e2']);
+    expect(reconcileEchoes(once, [entry('user', 'a')], 0, now)).toBe(once);
+    expect(reconcileEchoes(once, [entry('user', 'a'), entry('user', 'b')], 0, now)).toEqual([]);
+  });
+
+  it('takes one record for the quiet one of two sends of the same text, and leaves the other', () => {
+    const now = 1_000 + ECHO_QUIET_MS;
+    const once = reconcileEchoes([echo('e1', 'same', 0, 1_000), echo('e2', 'same', 0, 20_000)], [entry('user', 'same')], 0, now);
+    expect(once.map((e) => e.localId)).toEqual(['e2']);
+    expect(reconcileEchoes(once, [entry('user', 'same')], 0, now)).toBe(once);
   });
 });

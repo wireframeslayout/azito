@@ -245,6 +245,14 @@ it('drops the sending mark after 30 seconds for a message the record never write
   expect(userBubbles('次の発言')).toBe(1);
 });
 
+it('drops the sending mark even when the clock is set back while waiting', async () => {
+  await show();
+  await send('/clear');
+  vi.setSystemTime(Date.now() - 5);
+  await pass(30_000);
+  expect(screen.queryByText('送信中')).toBeNull();
+});
+
 it('matches the message at its recorded place even when older entries were loaded in front', async () => {
   hasOlder = true;
   olderPage = { entries: [entry('user', 'もっと前の同じ文', 'old')], prevOffset: 0, hasOlder: false };

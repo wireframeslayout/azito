@@ -75,7 +75,8 @@ export function useWindowEchoes({ entries, prepended, conversationKey, enabled, 
   const nextQuietAt = nextEchoQuietAt(visible, now);
   useEffect(() => {
     if (nextQuietAt === null) return undefined;
-    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, nextQuietAt - Date.now()));
+    // At least the due time: a clock set back while waiting would leave `now` short of it, and nothing would wake it again.
+    const timer = setTimeout(() => setNow(Math.max(Date.now(), nextQuietAt)), Math.max(0, nextQuietAt - Date.now()));
     return () => clearTimeout(timer);
   }, [nextQuietAt]);
 
