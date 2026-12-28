@@ -101,6 +101,12 @@ export class SessionService {
     };
   }
 
+  /** Which conversation's files are the conversation's now, and on which machine. */
+  transcriptOf(id: number): Pick<Session, 'harnessSessionId' | 'serverName' | 'configDir'> {
+    const { harnessSessionId, serverName, configDir } = this.require(id);
+    return { harnessSessionId, serverName, configDir };
+  }
+
   /** The user's answer to a question or permission request. Taken once; sent until claude has it. */
   answer(sessionId: number, requestId: number, answer: Answer): Promise<{ request: RequestView }> {
     return this.deps.delivery.exclusive(sessionId, async () => {

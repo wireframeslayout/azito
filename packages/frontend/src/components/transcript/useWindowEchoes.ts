@@ -5,7 +5,7 @@ import type { TranscriptEntry } from './transcriptTypes';
 import { isEchoQuiet, nextEchoQuietAt, reconcileEchoes, type AcceptedEcho } from './windowEcho';
 
 interface EchoState {
-  identity: string;
+  conversationKey: string;
   /** Bumped when the conversation changes or its feed is reset: a send accepted before that is dropped. */
   generation: number;
   echoes: AcceptedEcho[];
@@ -28,22 +28,17 @@ interface Options {
   prepended: number;
   /** Names the conversation the echoes belong to; a send accepted in another conversation is dropped. */
   conversationKey: string;
-  /** False where the conversation cannot be typed in (a subagent's view): no echo is shown or kept. */
-  enabled: boolean;
   readNow: () => Promise<boolean>;
 }
 
 /** Messages accepted by the terminal pane and not yet in the record of this conversation (in memory, per conversation). */
-export function useWindowEchoes({ entries, prepended, conversationKey, enabled, readNow }: Options): WindowEchoes {
-  const identity = enabled ? conversationKey : `${conversationKey}\u0000disabled`;
+export function useWindowEchoes({ entries, prepended, conversationKey, readNow }: Options): WindowEchoes {
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
   const prependedRef = useRef(prepended);
   prependedRef.current = prepended;
   const keyRef = useRef(conversationKey);
   keyRef.current = conversationKey;
-  const enabledRef = useRef(enabled);
-  enabledRef.current = enabled;
   const readNowRef = useRef(readNow);
   readNowRef.current = readNow;
   const mountedRef = useRef(true);
@@ -52,9 +47,9 @@ export function useWindowEchoes({ entries, prepended, conversationKey, enabled, 
     return () => { mountedRef.current = false; };
   }, []);
 
-  const [stored, setStored] = useState<EchoState>(() => ({ identity, generation: 0, echoes: NO_ECHOES }));
-  if (stored.identity !== identity) setStored({ identity, generation: stored.generation + 1, echoes: NO_ECHOES });
-  const active = stored.identity === identity;
+  const [stored, setStored] = useState<EchoState>(() => ({ conversationKey, generation: 0, echoes: NO_ECHOES }));
+  if (stored.conversationKey !== conversationKey) setStored({ conversationKey, generation: stored.generation + 1, echoes: NO_ECHOES });
+  const active = stored.conversationKey === conversationKey;
   const echoes = active ? stored.echoes : NO_ECHOES;
   const generation = active ? stored.generation : stored.generation + 1;
   const generationRef = useRef(generation);
@@ -66,11 +61,11 @@ export function useWindowEchoes({ entries, prepended, conversationKey, enabled, 
 
   useLayoutEffect(() => {
     setStored((current) => {
-      if (current.identity !== identity) return current;
+      if (current.conversationKey !== conversationKey) return current;
       const next = reconcileEchoes(current.echoes, entries, prepended, now);
-      return next === current.echoes ? current : { identity: current.identity, generation: current.generation, echoes: next };
+      return next === current.echoes ? current : { conversationKey: current.conversationKey, generation: current.generation, echoes: next };
     });
-  }, [entries, prepended, now, identity]);
+  }, [entries, prepended, now, conversationKey]);
 
   const nextQuietAt = nextEchoQuietAt(visible, now);
   useEffect(() => {
@@ -81,20 +76,20 @@ export function useWindowEchoes({ entries, prepended, conversationKey, enabled, 
   }, [nextQuietAt]);
 
   const reset = useCallback(() => {
-    setStored((current) => ({ identity: current.identity, generation: current.generation + 1, echoes: NO_ECHOES }));
+    setStored((current) => ({ conversationKey: current.conversationKey, generation: current.generation + 1, echoes: NO_ECHOES }));
   }, []);
 
   const recordOffset = (): number => entriesRef.current.length - prependedRef.current;
 
   const onAccepted = (text: string, afterOffset: number): void => {
-    if (!mountedRef.current || !enabledRef.current || keyRef.current !== conversationKey || generationRef.current !== generation) return;
+    if (!mountedRef.current || keyRef.current !== conversationKey || generationRef.current !== generation) return;
     const acceptedAt = Date.now();
     const echo: AcceptedEcho = { localId: randomUuid(), text, afterOffset, acceptedAt };
     setStored((current) => {
-      if (current.identity !== identity || current.generation !== generation) return current;
+      if (current.conversationKey !== conversationKey || current.generation !== generation) return current;
       // The record may already have it (read before this answer arrived): match now, so a bubble is never drawn twice.
       const next = reconcileEchoes([...current.echoes, echo], entriesRef.current, prependedRef.current, acceptedAt);
-      return { identity: current.identity, generation: current.generation, echoes: next };
+      return { conversationKey: current.conversationKey, generation: current.generation, echoes: next };
     });
     setNow(acceptedAt);
     void readNowRef.current();
