@@ -165,9 +165,10 @@ export class StepEndWatcher {
   private async askAgain(row: StepSessionRow, watched: Watched): Promise<void> {
     this.clearQuiet(watched);
     const commandId = randomUUID();
-    if (!this.deps.rows.nextCommand(row.run, row.id, commandId, true)) return this.forget(row.id);
+    const text = askAgainMessage(row.reportCode!);
+    if (!this.deps.rows.nextCommand(row.run, row.id, commandId, true, text)) return this.forget(row.id);
     try {
-      await this.deps.sender.send({ run: row.run, rowId: row.id, sessionId: watched.sessionId, commandId, text: askAgainMessage(row.reportCode!) });
+      await this.deps.sender.send({ run: row.run, rowId: row.id, sessionId: watched.sessionId, commandId, text });
     } catch (err) {
       // Called off meanwhile: nobody waits for this end.
       if (!this.watched.has(row.id)) return;

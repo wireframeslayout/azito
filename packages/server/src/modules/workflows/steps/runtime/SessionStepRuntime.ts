@@ -54,10 +54,11 @@ export class SessionStepRuntime implements StepRuntime {
     const sessionId = await this.conversationFor(step, run, workspace);
     const commandId = randomUUID();
     const code = randomBytes(4).toString('hex');
-    if (!this.deps.rows.assign(run, step.stepRowId, sessionId, commandId, code)) return;
+    const text = stepPrompt(step, workspace, code);
+    if (!this.deps.rows.assign(run, step.stepRowId, sessionId, commandId, code, text)) return;
     this.sessions.set(step.stepRowId, sessionId);
     this.deps.watcher.expect(step.stepRowId, sessionId);
-    await this.deps.sender.send({ run, rowId: step.stepRowId, sessionId, commandId, text: stepPrompt(step, workspace, code) });
+    await this.deps.sender.send({ run, rowId: step.stepRowId, sessionId, commandId, text });
     this.deps.watcher.watch(step.stepRowId, sessionId);
   }
 
@@ -68,7 +69,7 @@ export class SessionStepRuntime implements StepRuntime {
     }
     const commandId = randomUUID();
     const text = answerMessage(row.report.question!, answer, row.reportCode!);
-    if (!this.deps.rows.nextCommand(row.run, stepRowId, commandId, false)) return;
+    if (!this.deps.rows.nextCommand(row.run, stepRowId, commandId, false, text)) return;
     await this.deps.sender.send({ run: row.run, rowId: stepRowId, sessionId: row.sessionId, commandId, text });
     this.deps.watcher.watch(stepRowId, row.sessionId);
   }
