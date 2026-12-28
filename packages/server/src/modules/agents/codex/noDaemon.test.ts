@@ -12,11 +12,18 @@ import { noDaemonLineSlot, noDaemonShellWord } from './noDaemon';
 const PROBE = noDaemonShellWord('codex');
 
 describe('noDaemonLineSlot', () => {
-  it.each(['codex', 'codex --x', "codex 'fix it'", 'codex "fix it"', 'codex resume abc', 'codex fork', '/opt/bin/codex --x'])('takes %s', (line) => {
+  it.each([
+    'codex', 'codex --x', "codex 'fix it'", 'codex fix', "codex 'explain --no-daemon flag'", 'codex resume abc', 'codex fork', '/opt/bin/codex --x',
+    'codex -m exec', 'codex -c a=b fix', 'codex -- exec',
+  ])('takes %s', (line) => {
     expect(noDaemonLineSlot(line)).not.toBeNull();
   });
 
-  it.each(['codex exec --x', 'codex login', 'codex mcp list', 'codex --no-daemon', 'codex resume --no-daemon abc', 'claude --x', 'codex-helper', 'codex; ls'])('leaves %s alone', (line) => {
+  it.each([
+    'codex exec --x', 'codex login', 'codex mcp list', 'codex --yolo exec x', 'codex -c a=b agents', 'codex --no-daemon', 'codex resume --no-daemon abc',
+    "codex '--no-daemon'", 'codex --remote ws://h', 'codex --remote=ws://h', 'codex resume --remote ws://h abc',
+    'claude --x', 'codex-helper', 'codex; ls', 'codex "fix it"', 'codex --yolo exec "x"', "codex 'unterminated", '',
+  ])('leaves %s alone', (line) => {
     expect(noDaemonLineSlot(line)).toBeNull();
   });
 });
@@ -26,6 +33,12 @@ describe('the launch line of codex', () => {
     expect(renderLaunchLine(buildWorkerLaunch('codex', null, null)!, posixDialect)).toContain(`codex ${PROBE} --dangerously`);
     expect(renderLaunchLine(buildCodexRespawnLaunch('s-1', {}), posixDialect)).toContain(`codex resume ${PROBE} s-1 `);
     expect(renderLaunchLine(withFlags(buildWorkerLaunch('codex', null, null)!, ['resume', 's-1']), posixDialect)).toContain(` resume ${PROBE} s-1`);
+  });
+
+  it.each(['--no-daemon', '--remote ws://h', '--remote=ws://h', '--yolo exec', '-c a=b agents'])('asks nothing for the extra arguments %s', (extraArgs) => {
+    const launch = buildWorkerLaunch('codex', null, extraArgs)!;
+    expect(launch.noDaemonIfSupported).toBeUndefined();
+    expect(renderLaunchLine(withFlags(launch, ['resume', 's-1']), posixDialect)).not.toContain('$(');
   });
 
   it('asks nothing when the flag is written already, in a PowerShell line, or in a recorded one', () => {

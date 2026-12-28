@@ -20,6 +20,12 @@ describe('withNoDaemonOnWindows', () => {
     expect(await withNoDaemonOnWindows(['codex', '--x', 'resume', 's-1'], windowsCodexHost)).toEqual([CODEX, '--x', 'resume', '--no-daemon', 's-1']);
   });
 
+  it('asks nothing for a command that must not be given the flag', async () => {
+    const run = vi.fn((spec: CommandSpec) => windowsCodexHost(spec));
+    expect(await withNoDaemonOnWindows(['codex', '--remote', 'ws://h'], run)).toEqual(['codex', '--remote', 'ws://h']);
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('keeps a path with non-ASCII characters as the host reports it', async () => {
     const path = 'C:\\Users\\山田\\AppData\\Roaming\\npm\\codex.cmd';
     const run: RunOnHost = async (spec) => (spec.file === 'powershell.exe' ? { exitCode: 0, signal: null, stdout: `${path}\r\n`, stderr: '' } : windowsCodexHost(spec));

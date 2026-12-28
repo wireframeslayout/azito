@@ -30,6 +30,8 @@ export async function withNoDaemonOnWindows(argv: string[], run: RunOnHost): Pro
     console.warn(`[codex] starting without ${CODEX_NO_DAEMON_FLAG}: ${reason}`);
     return argv;
   };
+  const at = noDaemonWordIndex(argv);
+  if (at === null) return argv;
   try {
     const program = argv[0];
     const file = /[\\/]/.test(program) ? program : await findOnPath(program, run);
@@ -38,7 +40,6 @@ export async function withNoDaemonOnWindows(argv: string[], run: RunOnHost): Pro
     // The same question as the POSIX line: a codex that does not know the flag, or has it already from a wrapper, exits with 2.
     const probe = await run(buildCommandSpec('cmd.exe', ['/d', '/c', file, CODEX_NO_DAEMON_FLAG, '--help'], { timeoutMs: PROBE_TIMEOUT_MS }));
     if (probe.exitCode !== 0) return unchanged(`${file} ${CODEX_NO_DAEMON_FLAG} --help ended with exit code ${probe.exitCode}`);
-    const at = noDaemonWordIndex(argv);
     return [file, ...argv.slice(1, at), CODEX_NO_DAEMON_FLAG, ...argv.slice(at)];
   } catch (err) {
     return unchanged(err instanceof Error ? err.message : String(err));

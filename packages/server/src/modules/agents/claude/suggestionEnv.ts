@@ -1,4 +1,4 @@
-import { leadingProgramWord, programFileName } from '../../../shared/os/shellCommands';
+import { programFileName } from '../../../shared/os/shellCommands';
 
 export const CLAUDE_LAUNCH_ENV = { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'false' } as const;
 
@@ -8,6 +8,6 @@ export function isClaudeProgram(program: string): boolean {
 
 /** Read a literal leading command without interpreting shell expansions or compound commands. */
 export function isClaudeCommand(line: string): boolean {
-  const leading = leadingProgramWord(line);
-  return leading !== null && isClaudeProgram(leading.program);
+  const match = /^\s*(?:'([^']*)'|"([^"$`\\]*)"|([^\s'"`$;&|<>()]+))(?=\s|$)/.exec(line);
+  return match !== null && isClaudeProgram(match[1] ?? match[2] ?? match[3]);
 }

@@ -1,5 +1,6 @@
 import { HostProfileError } from '../../shared/os/hostProfile';
 import type { ShellDialect } from '../../shared/os/shellDialect';
+import { splitPlainWords } from '../../shared/os/shellCommands';
 import { CLAUDE_LAUNCH_ENV, isClaudeCommand } from './claude/suggestionEnv';
 import { noDaemonLineSlot, noDaemonShellWord, noDaemonWordIndex } from './codex/noDaemon';
 
@@ -89,7 +90,9 @@ function commandOf(launch: WorkerLaunch, dialect: ShellDialect): string {
     return slot ? `${launch.line.slice(0, slot.at)} ${noDaemonShellWord(slot.program)}${launch.line.slice(slot.at)}` : launch.line;
   }
   const words = [launch.file, ...launch.args.map((arg) => (arg.kind === 'value' ? dialect.quote(arg.text) : arg.text))];
-  if (asksShell) words.splice(noDaemonWordIndex(words), 0, noDaemonShellWord(launch.file));
+  // Where it goes is read from the arguments themselves: the words of the line carry their quotes.
+  const at = asksShell ? noDaemonWordIndex([launch.file, ...launch.args.map((arg) => arg.text)]) : null;
+  if (at !== null) words.splice(at, 0, noDaemonShellWord(launch.file));
   return words.join(' ');
 }
 
@@ -115,44 +118,15 @@ export function isSafeForCmd(word: string): boolean {
   return !CMD_SPECIAL.test(word);
 }
 
-// Characters a shell reads as more than text. A line containing one outside single quotes is not split: on a POSIX host it means
-// something, so the same text cannot be given to a program as arguments without changing what it says.
-const SHELL_SYNTAX = /["`$&|;<>()%^!\r\n]/;
-
 /**
- * Splits a command line into the arguments of a program, for a host without a POSIX shell (Windows). It accepts only plain words and
- * `'single quoted'` words (what this codebase and the Add Window form write); anything a shell would interpret (`"`, `$`, `|`, `;`,
- * `&`, `<`, `>`, parentheses, `%`, `^`, `!`, a backquote, a newline, `\'`) makes it refuse, because guessing the meaning would start a
- * different command than the one written. Inside single quotes everything is text, as in sh.
+ * Splits a command line into the arguments of a program, for a host without a POSIX shell (Windows). Only a line of plain words and
+ * `'single quoted'` words (what this codebase and the Add Window form write) is accepted ({@link splitPlainWords}), because guessing
+ * the meaning of anything else would start a different command than the one written.
  */
 export function splitCommandLine(line: string): string[] {
-  const words: string[] = [];
-  let current: string | null = null;
-  let i = 0;
-  while (i < line.length) {
-    const ch = line[i];
-    if (ch === ' ' || ch === '\t') {
-      if (current !== null) words.push(current);
-      current = null;
-      i++;
-      continue;
-    }
-    current ??= '';
-    if (ch === "'") {
-      const close = line.indexOf("'", i + 1);
-      if (close < 0) throw refusal(line, 'it has an unterminated single quote');
-      current += line.slice(i + 1, close);
-      i = close + 1;
-      continue;
-    }
-    if (ch === '\\' && line[i + 1] === "'") throw refusal(line, "it escapes a quote with a backslash (\\')");
-    if (SHELL_SYNTAX.test(ch)) throw refusal(line, `it contains ${JSON.stringify(ch)}, which a shell would interpret`);
-    current += ch;
-    i++;
-  }
-  if (current !== null) words.push(current);
-  if (words.length === 0) throw refusal(line, 'it is empty');
-  return words;
+  const split = splitPlainWords(line);
+  if ('reason' in split) throw refusal(line, split.reason);
+  return split.words.map((word) => word.text);
 }
 
 function refusal(line: string, reason: string): HostProfileError {

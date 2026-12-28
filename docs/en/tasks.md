@@ -100,6 +100,7 @@ From Codex 0.164.0, `codex` starts one background server per `CODEX_HOME`, and e
 
 - Linux / macOS: the `$(codex --no-daemon --help …)` in the line typed into the pane asks that shell right before the launch, so the shell has to understand POSIX `$(…)` (sh, bash, zsh, fish 3.4 or later). This check has no time limit.
 - Windows: the hub or agent asks the `codex` on its `PATH` and, when it supports the flag, starts it by its full path. A path containing `% ^ & | < > " ! ( )` is not asked and the launch is unchanged.
+- Only a launch that starts or resumes a conversation gets it: not a subcommand such as `exec` or `login`, not a launch with `--remote`, not one that has `--no-daemon` already, and not a line that cannot be split into arguments (double quotes, `$`, `;` and other characters a shell interprets).
 - Only a launch whose first word is `codex` gets it: not a line with an assignment before it (`CODEX_HOME=x codex`), nor a `codex` you type yourself.
 
 ## Runs

@@ -1,6 +1,6 @@
 import { shellQuote } from '../../../shared/shellQuote';
 import type { LaunchOptions } from '../AgentProvider';
-import { hasNoDaemonFlag } from './noDaemon';
+import { noDaemonWordIndex } from './noDaemon';
 import { extraArgValues, flag, value, type LaunchArg, type ProgramLaunch } from '../WorkerLaunch';
 
 /**
@@ -63,7 +63,7 @@ export const CODEX_NO_UPDATE_CHECK_TEXT = 'check_for_update_on_startup=false';
  * drift out of sync again.
  */
 function buildCodexProgram(agentSessionId: string | null, { model, extraArgs, blockMcp = true }: LaunchOptions): ProgramLaunch {
-  return {
+  const launch: ProgramLaunch = {
     kind: 'program',
     file: 'codex',
     args: [
@@ -75,8 +75,9 @@ function buildCodexProgram(agentSessionId: string | null, { model, extraArgs, bl
       ...(model ? [flag('--model'), value(model)] : []),
       ...extraArgValues(extraArgs),
     ],
-    ...(hasNoDaemonFlag(extraArgs ?? '') ? {} : { noDaemonIfSupported: true }),
   };
+  // Extra arguments can rule the flag out (a subcommand, `--remote`, the flag itself).
+  return noDaemonWordIndex([launch.file, ...launch.args.map((arg) => arg.text)]) === null ? launch : { ...launch, noDaemonIfSupported: true };
 }
 
 export function buildCodexLaunch(opts: LaunchOptions): ProgramLaunch {
