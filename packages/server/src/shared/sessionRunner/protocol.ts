@@ -8,6 +8,8 @@ export const RUNNER_PROTOCOL = 1;
 /** What a runner says it can be asked to do besides commands (`welcome.features`). */
 export const RUNNER_FEATURE_TITLE = 'title';
 export const RUNNER_FEATURE_PERMISSION_MODE = 'permission_mode';
+/** It reads `RunnerSpec.schedulesUnknown`: what it says of its schedules from then on includes that doubt. */
+export const RUNNER_FEATURE_SCHEDULES_UNKNOWN = 'schedules_unknown';
 
 /** Set in the environment of every `claude` a runner starts: the harness hooks send nothing when it is there. */
 export const HEADLESS_SESSION_ENV = 'AZITO_HEADLESS_SESSION';
@@ -30,6 +32,8 @@ export interface RunnerSpec {
   env: Record<string, string>;
   /** What the settings of this start were; the hub compares it with the conversation's current ones. */
   launchSignature: string;
+  /** There may be schedules that no file of a runner says (a CLI made them): the list starts as not known. */
+  schedulesUnknown: boolean;
   idleMs: number;
   hublessMs: number;
   /** With no hub, how long background work and schedules are kept going. */
@@ -91,8 +95,13 @@ export interface RunnerSchedule {
 
 export const NO_WORK: RunnerWork = { selfTurn: null, background: [], schedules: [], schedulesUnknown: false };
 
-export function hasSchedules(work: RunnerWork): boolean {
+export function hasSchedules(work: Pick<RunnerWork, 'schedules' | 'schedulesUnknown'>): boolean {
   return work.schedules.length > 0 || work.schedulesUnknown;
+}
+
+/** What each does, to name them to a person. */
+export function scheduleNames(schedules: readonly RunnerSchedule[]): string[] {
+  return schedules.map((schedule) => schedule.description || schedule.id);
 }
 
 /**

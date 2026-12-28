@@ -136,6 +136,7 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
       env: mcpFile === null || request.mcp === null ? env : { ...withDirectHost(options.platform, env, request.mcp.directHost), ...request.mcp.env },
       launchSignature: request.launchSignature,
       outputFrom: request.outputFrom,
+      schedulesUnknown: request.schedulesUnknown,
       ...options.timing,
       windowsTask: taskName && options.windows
         ? { name: taskName, schtasks: path.win32.join(options.windows.systemRoot, 'System32', 'schtasks.exe') }
