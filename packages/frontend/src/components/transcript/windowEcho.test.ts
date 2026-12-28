@@ -1,4 +1,5 @@
 import { appendReferenceBlock } from '@azito/shared';
+import { composeMessage } from '../../lib/messageAttachments';
 import { describe, expect, it } from 'vitest';
 import type { TranscriptEntry, TranscriptEntryType } from './transcriptTypes';
 import { ECHO_QUIET_MS, isEchoQuiet, nextEchoQuietAt, normalizeEchoText, reconcileEchoes, type AcceptedEcho } from './windowEcho';
@@ -199,5 +200,20 @@ describe('echoes matched by their end and by the whole message', () => {
   it('takes both when each has its record', () => {
     const echoes = [over('e1', 'hello'), echo('e2', 'say hello')];
     expect(reconcileEchoes(echoes, [entry('user', 'draft hello'), entry('user', 'say hello')], 0, 1_000)).toEqual([]);
+  });
+});
+
+describe('an echo of a message with attachments', () => {
+  const path = '/h/.azito/attachments/g2-w5/1700000000000_0123abcd_a.png';
+  const recorded = (text: string): TranscriptEntry => ({
+    uuid: 'r', type: 'user', timestamp: null,
+    blocks: [
+      ...(text ? [{ kind: 'text' as const, text }] : []),
+      { kind: 'media', mediaId: 'att:g2-w5/1700000000000_0123abcd_a.png', name: 'a.png', mediaType: 'image/png', size: 1, state: 'ready', path },
+    ],
+  });
+
+  it.each([['see', 'see'], ['', ''], ['two\nlines', 'two\nlines']])('is dropped once the record has it (%j)', (text, inRecord) => {
+    expect(reconcileEchoes([echo('e1', composeMessage(text, [path]))], [recorded(inRecord)], 0, 1_100)).toEqual([]);
   });
 });

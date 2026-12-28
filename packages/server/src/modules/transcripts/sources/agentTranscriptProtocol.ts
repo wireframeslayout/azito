@@ -84,6 +84,7 @@ const blockSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('media'), mediaId: z.string().max(1000), name: z.string(), mediaType: z.string(),
     size: z.number().nonnegative().nullable(), state: z.enum(['ready', 'expired', 'unsupported', 'unreadable']),
+    path: z.string().max(4096).optional(),
   }),
 ]);
 

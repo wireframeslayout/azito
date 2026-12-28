@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { uploadFile } from '../../api/client';
-import { callApiWithStatus, contractPath } from '../../api/contractClient';
+import { callApiWithStatus } from '../../api/contractClient';
 import { useServerPath } from '../../hooks/useServerPath';
 import { MAX_FILE_QUERY_LENGTH, toHostFilePaths } from '../../lib/chatFileSearch';
 import * as outbox from '../../lib/chatOutbox';
 import type { Posted } from '../../lib/chatOutbox';
-import { WindowAttachmentError } from '../../lib/windowAttachment';
+import { uploadSessionAttachment, type UploadOptions } from '../../lib/windowAttachment';
 import { giveBack } from '../transcript/composerDraftStore';
 import { refusalOf, sessionErrorText } from './sessionErrors';
 import { useConfirmStopped } from './useConfirmStopped';
@@ -92,13 +91,7 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
     setRefusal(outcome.error);
   };
 
-  const upload = async (file: File): Promise<{ path: string }> => {
-    const body = await uploadFile<{ path?: string; error?: string; maxBytes?: number; problem?: string }>(
-      contractPath('POST /api/sessions/:id/attachments', { params }), file,
-    );
-    if (!body.path) throw new WindowAttachmentError(body.error ?? 'failed', body.maxBytes, body.problem);
-    return { path: body.path };
-  };
+  const upload = (file: File, options: UploadOptions) => uploadSessionAttachment(session.id, file, options);
 
   /** Rejects when the search could not be made, which is not the same as finding nothing. */
   const searchFiles = async (query: string, signal: AbortSignal): Promise<string[]> => {
