@@ -103,6 +103,18 @@
   "problem": {
     "conversation_conflict": "会話が別の会話と重なったため停止しました。新しいチャットを始めてください。"
   },
+  "transcriptFailure": {
+    "conversation_missing": "会話の記録が見つからなくなりました。戻ると、続きを表示します。",
+    "agent_unreachable": "{{server}} につながらないため、会話を読めません。つながると自動で表示します。",
+    "agent_outdated": "{{server}} の AZITO agent が古いため、会話を読めません。agent を更新すると自動で表示します。",
+    "agent_bad_response": "{{server}} の AZITO agent の応答を読めませんでした。agent を更新してください。",
+    "transcript_unreadable": "{{server}} で会話の記録を読む権限がありません。記録のフォルダーとファイルの権限を確かめてください。",
+    "unsupported_server": "{{server}} の種類では、会話の記録を読めません。"
+  },
+  "transcriptMissing": {
+    "title": "会話の記録が見つかりません",
+    "description": "移動または削除されたか、別の設定フォルダーにあります。"
+  },
   "errors": {
     "insufficient_resources": "サーバーの空きが足りないため始められません。",
     "too_many_conversations": "同時に動かせるチャットの上限（{{limit}} 個）に達しているため始められません。サーバーの詳細の「同時に動かせるチャット」で上限を変更するか、動いているチャットが終わるのを待ってください。",

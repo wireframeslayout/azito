@@ -4,10 +4,12 @@ import type { RouteDefinition } from '../route';
 import { olderSchema, readSchema, subagentSchema } from './transcripts';
 
 // Headless conversations (chat with an agent that has no terminal). All operator only. The text of a conversation is not
-// here: it is read from the harness's own transcript (`GET /api/transcripts/claude/:harnessSessionId`).
+// in the hub's data: `GET /api/sessions/:id/transcript` reads it from the harness's own transcript on the conversation's server.
 
 const numberText = z.string().regex(/^[1-9][0-9]*$/);
 const uuid = z.uuid();
+/** A byte position in a conversation's file. */
+const position = z.string().regex(/^(0|[1-9][0-9]{0,15})$/);
 const serverName = z.string().min(1).max(200);
 const model = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._\[\]:-]{0,99}$/);
 const effort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
@@ -198,6 +200,15 @@ export const agentSessionRouteContract = {
       conversations: z.array(z.object({ harnessSessionId: z.string(), endedAt: z.string() })),
     }),
     errors,
+    validateInput: true,
+  },
+  'GET /api/sessions/:id/transcript': {
+    summary: "The text of a conversation, read in pieces from the files on its server. Without `conversation`: the one it is in now.",
+    params,
+    query: z.object({ conversation: uuid.optional(), offset: position.optional(), before: position.optional() }),
+    response: z.union([readSchema, olderSchema]),
+    /** 404 `conversation_not_found` / `conversation_missing`; 501, 502, 503: the server's files cannot be read. */
+    errors: { ...errors, 501: apiErrorSchema, 502: apiErrorSchema, 503: apiErrorSchema },
     validateInput: true,
   },
   'PATCH /api/sessions/:id': {

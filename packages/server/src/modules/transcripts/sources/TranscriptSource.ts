@@ -295,3 +295,8 @@ export interface TranscriptSource {
   getSessionCreatedMs(sessionId: string): Promise<number | null>;
   getSessionTailState(sessionId: string, heldToolUseId?: string): Promise<SessionTailState>;
 }
+
+/** What the hub asks about headless conversations: reading one, and looking for what a CLI did in its folder. */
+export type ConversationSource = Pick<
+  TranscriptSource, 'readSession' | 'readSessionBefore' | 'sessionExists' | 'getSessionMtimeMs' | 'getSessionCreatedMs' | 'listSessions'
+>;

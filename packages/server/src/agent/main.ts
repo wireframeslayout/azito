@@ -6,7 +6,7 @@ import { execFile, execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { resolveCurrentHostEnv, type HostEnv } from '../shared/os/hostEnv';
+import { pathRulesOf, resolveCurrentHostEnv, type HostEnv } from '../shared/os/hostEnv';
 import { resolveRealPath } from '../shared/os/realPath';
 import { resolveTmuxRuntime } from '../modules/servers/transport/TmuxRuntime';
 import { LocalTransport } from '../modules/servers/transport/LocalTransport';
@@ -46,7 +46,7 @@ import { agentAuthHook } from './authHook';
 import { listenWithRetry } from './listenRetry';
 import { createAgentLifecycle } from './agentLifecycle';
 import { processExists, readWindowsProcessCreation, startParentWatch } from './parentWatch';
-import { TRANSCRIPT_READERS } from '../modules/transcripts/sources/registry';
+import { TRANSCRIPT_READERS, claudeReadersByFolder } from '../modules/transcripts/sources/registry';
 import { resolveAgentMisaoSocket, type AgentMisaoHost, type AgentMisaoSocket, type AgentMisaoWindowsHost } from '../modules/servers/transport/agentMisaoSocket';
 import { MISAO_WINDOWS_DIR, parseHomeRelativeDir } from '../modules/servers/agent-deploy/windowsAgentConfig';
 import { buildServicePath } from '../modules/system/misao/misaoPaths';
@@ -217,7 +217,7 @@ async function main(): Promise<void> {
 
   // Conversation logs (Claude Code / Codex JSONL) for the hub's chat mode. Registered after the auth hook, so it is
   // covered by it; reads only this host's own agent session directories, addressed by agent type + session id.
-  await app.register(transcriptRoutes, { readers: TRANSCRIPT_READERS });
+  await app.register(transcriptRoutes, { readers: TRANSCRIPT_READERS, platform: pathRulesOf(hostEnv.platform), claudeReaderIn: claudeReadersByFolder() });
 
   // Headless conversations: the hub starts and reaches the session runners of this machine (behind the token, like every route).
   const uid = process.getuid?.() ?? 0;
