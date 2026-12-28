@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FormInput } from '../ui/FormInput';
 import { Button } from '../ui/Button';
+import { ToggleField } from '../ui/ToggleField';
 import { canStoreToken, setUiToken } from '../../api/token';
 import { discardPairingCode } from '../../lib/pairingLink';
 import { guessDevice } from '../../lib/deviceIdentity';
@@ -24,9 +25,10 @@ export default function PairingForm({ initialCode, onRegistered, onCancel, onSen
   const [device] = useState(() => guessDevice(navigator.userAgent));
   const [code, setCode] = useState(initialCode);
   const [name, setName] = useState(() => device.name || t('tokenGate.pairing.defaultName'));
-  // Which input the message is about: it is linked to that one only. A refusal by the hub is about the code.
-  const [error, setError] = useState<{ field: 'code' | 'name'; message: string } | null>(null);
+  // Which control the message is about: it is linked to that one only. A refusal by the hub is about the code.
+  const [error, setError] = useState<{ field: 'code' | 'name' | 'neverExpires'; message: string } | null>(null);
   const [sending, setSending] = useState(false);
+  const [neverExpires, setNeverExpires] = useState(false);
 
   const submit = async () => {
     if (!code.trim() || !name.trim()) {
@@ -40,6 +42,11 @@ export default function PairingForm({ initialCode, onRegistered, onCancel, onSen
       setError({ field: 'code', message: t('tokenGate.pairing.cannotStore') });
       return;
     }
+    // Before the code is used up: without localStorage the sign-in ends with the tab.
+    if (neverExpires && !canStoreToken({ lasting: true })) {
+      setError({ field: 'neverExpires', message: t('tokenGate.pairing.cannotKeep') });
+      return;
+    }
     setSending(true);
     onSendingChange?.(true);
     setError(null);
@@ -48,7 +55,8 @@ export default function PairingForm({ initialCode, onRegistered, onCancel, onSen
     onSendingChange?.(false);
     if (outcome.ok) {
       discardPairingCode();
-      if (!setUiToken(outcome.token)) setError({ field: 'code', message: t('tokenGate.pairing.cannotStore') });
+      // The code is used up and the device registered by now, which the message has to say.
+      if (!setUiToken(outcome.token, { neverExpires })) setError({ field: 'code', message: t('tokenGate.pairing.registeredNotStored') });
       else onRegistered?.();
     } else setError({ field: 'code', message: t(`tokenGate.pairing.${outcome.reason}`, outcome.reason === 'tooManyAttempts' ? { minutes: outcome.minutes } : undefined) });
   };
@@ -80,7 +88,17 @@ export default function PairingForm({ initialCode, onRegistered, onCancel, onSen
         aria-invalid={error?.field === 'name'}
         aria-describedby={error?.field === 'name' ? 'pairing-error' : undefined}
       />
-      {error && <p id="pairing-error" role="alert" className="token-gate-error">{error.message}</p>}
+      <div className="token-gate-option">
+        <ToggleField
+          checked={neverExpires}
+          onChange={(next) => { setNeverExpires(next); setError(null); }}
+          error={error?.field === 'neverExpires' ? error.message : undefined}
+          disabled={sending}
+          label={t('tokenGate.pairing.neverExpires')}
+          description={t('tokenGate.pairing.neverExpiresHint')}
+        />
+      </div>
+      {error && error.field !== 'neverExpires' && <p id="pairing-error" role="alert" className="token-gate-error">{error.message}</p>}
       <div className="token-gate-actions">
         {onCancel && <Button type="button" onClick={onCancel} disabled={sending}>{t('actions.cancel')}</Button>}
         <Button variant="primary" type="submit" loading={sending} loadingLabel={t('tokenGate.pairing.registering')}>

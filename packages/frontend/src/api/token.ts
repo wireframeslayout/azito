@@ -1,6 +1,9 @@
 const STORAGE_KEY = 'azito_ui_token';
 const TTL_MS = 60 * 24 * 60 * 60 * 1000;
 const REFRESH_INTERVAL_MS = 60 * 60 * 1000;
+// A number, not null: a tab or a hub of an earlier version reads it as a valid entry, where null would be thrown away as broken
+// and sign the device out. It is also far enough ahead that the refresh below never pulls it back.
+export const NEVER_EXPIRES = Number.MAX_SAFE_INTEGER;
 
 interface StoredToken {
   token: string;
@@ -80,25 +83,41 @@ function write(entry: StoredToken): boolean {
 }
 
 /**
- * Moves the expiry of the token already kept. When localStorage refuses it, the entry there stays as it is: the other tabs
- * read it, and removing it would sign them out.
+ * Where an entry without an expiry goes: localStorage or nowhere, since sessionStorage is gone with the tab. False when it is
+ * refused; what was stored then stays, in either place.
  */
-function renew(entry: StoredToken): void {
-  if (localStorage.getItem(STORAGE_KEY) === null) {
-    write(entry);
-    return;
-  }
+function writeLasting(entry: StoredToken): boolean {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(entry));
   } catch {
-    // The token stays valid until the expiry it has; the next read tries again.
+    return false;
+  }
+  sessionStorage.removeItem(STORAGE_KEY);
+  return true;
+}
+
+/**
+ * Changes the expiry of the token already kept. When localStorage refuses it, the entry there stays as it is: the other tabs
+ * read it, and removing it would sign them out.
+ */
+function rewrite(entry: StoredToken): boolean {
+  if (localStorage.getItem(STORAGE_KEY) === null) return write(entry);
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(entry));
+    return true;
+  } catch {
+    // The token stays valid until the expiry it has.
+    return false;
   }
 }
 
-/** Whether a token could be kept here at all: asked before something is done that only makes sense if it can. */
-export function canStoreToken(): boolean {
+/**
+ * Whether a token could be kept here at all, or with `lasting` beyond this tab: asked before something is done that only makes
+ * sense if it can.
+ */
+export function canStoreToken({ lasting = false }: { lasting?: boolean } = {}): boolean {
   const probe = `${STORAGE_KEY}_probe`;
-  return [localStorage, sessionStorage].some((storage) => {
+  return (lasting ? [localStorage] : [localStorage, sessionStorage]).some((storage) => {
     try {
       storage.setItem(probe, probe);
     } catch {
@@ -130,15 +149,55 @@ export function getUiToken(now: number = Date.now()): string {
   const stored = readStored(now);
   if (stored === null) return '';
   if (stored.expiresAt - TTL_MS + REFRESH_INTERVAL_MS < now) {
-    renew({ token: stored.token, expiresAt: now + TTL_MS });
+    rewrite({ token: stored.token, expiresAt: now + TTL_MS });
   }
   return stored.token;
 }
 
-/** False when the token could not be saved: nothing has changed then. */
-export function setUiToken(token: string): boolean {
-  if (!write({ token, expiresAt: Date.now() + TTL_MS })) return false;
+/**
+ * False when the token could not be saved: nothing has changed then. Only a registered device's token can be kept without an
+ * expiry; asking that for another one saves nothing either.
+ */
+export function setUiToken(token: string, { neverExpires = false }: { neverExpires?: boolean } = {}): boolean {
+  if (neverExpires && !isClientToken(token)) return false;
+  const saved = neverExpires ? writeLasting({ token, expiresAt: NEVER_EXPIRES }) : write({ token, expiresAt: Date.now() + TTL_MS });
+  if (!saved) return false;
   window.dispatchEvent(new Event('azito:token-changed'));
+  return true;
+}
+
+export function isTokenNeverExpiring(): boolean {
+  return readStored(Date.now())?.expiresAt === NEVER_EXPIRES;
+}
+
+// The browser's `storage` event only reports other tabs, so a switch made in this one is told to the subscribers directly.
+const expiryListeners = new Set<() => void>();
+
+/** For `useSyncExternalStore` over `isTokenNeverExpiring`. Returns the unsubscribe. */
+export function subscribeTokenExpiry(onChange: () => void): () => void {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === STORAGE_KEY) onChange();
+  };
+  expiryListeners.add(onChange);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    expiryListeners.delete(onChange);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+/**
+ * Switches this device between no expiry and the usual 60 days. The sign-in stays the same, so nothing is announced. False
+ * when no device token is kept or the change could not be saved: what was stored then stays.
+ */
+export function setDeviceTokenExpiry(neverExpires: boolean): boolean {
+  const stored = readStored(Date.now());
+  if (stored === null || !isClientToken(stored.token)) return false;
+  const saved = neverExpires
+    ? writeLasting({ token: stored.token, expiresAt: NEVER_EXPIRES })
+    : rewrite({ token: stored.token, expiresAt: Date.now() + TTL_MS });
+  if (!saved) return false;
+  expiryListeners.forEach((listener) => listener());
   return true;
 }
 
