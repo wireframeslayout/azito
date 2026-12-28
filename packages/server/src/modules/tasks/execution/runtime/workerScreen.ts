@@ -246,6 +246,11 @@ function readClaudeInput(lines: string[]): InputBox {
   return UNKNOWN;
 }
 
+/** A choice of codex's picker screens as its `›` line reads without the mark: `2. GPT-6.1-Sol ...`. */
+const CODEX_NUMBERED_CHOICE = /^\d+\.\s/;
+/** The key hint at the bottom of codex's picker screens (0.164.0: `/model`, `/permissions`, the command approval). */
+const CODEX_PICKER_HINT = /^\s*(enter select · esc back|press enter to confirm or esc to cancel)$/i;
+
 /**
  * codex: the composer starts at the last line that begins with `›` and runs to the first blank line or footer line (a wrapped draft goes
  * on indented lines, without a blank). Its empty form is the placeholder "Ask Codex to do anything"; "Input disabled..." is its refusal of input.
@@ -254,6 +259,9 @@ function readCodexInput(lines: string[]): InputBox {
   const start = lines.map((line, i) => (line.startsWith('›') ? i : -1)).filter((i) => i >= 0).pop();
   if (start === undefined) return UNKNOWN;
   const composer = [lines[start].replace(/^›\s?/, '')];
+  const bottomLine = lines.filter((line) => line.trim() !== '').pop() ?? '';
+  // A picker's cursor is a `›` too, and its hint can pass for a footer row: what is under the cursor is a choice, not a draft.
+  if (CODEX_NUMBERED_CHOICE.test(composer[0]) && CODEX_PICKER_HINT.test(bottomLine)) return UNKNOWN;
   let end = start + 1;
   for (; end < lines.length; end++) {
     // (while a turn runs there is no blank line between the composer and the model line)

@@ -298,6 +298,18 @@ describe('readInputBox on the screens of real panes (#532)', () => {
   });
 });
 
+describe('codex picker screens', () => {
+  it.each(['model', 'permissions', 'approve'])('reads no draft on the 0.164.0 %s screen', (name) => {
+    const screen = fixture(`codex-0.164-linux-${name}.ansi`);
+    expect(readInputBox('codex', screen)).toEqual({ state: 'unknown' });
+    expect(readInputBox('codex', `? for shortcuts\n${screen}`)).toEqual({ state: 'unknown' });
+  });
+
+  it('still reads a numbered draft of the person as text, with no picker hint under it', () => {
+    expect(readInputBox('codex', '› 1. fix the tests\n\n? for shortcuts')).toEqual({ state: 'filled', text: '1. fix the tests' });
+  });
+});
+
 describe('a turn that is still running (#532)', () => {
   const LINE = 'AZITO prompt file. Read the file named at the end of this line and carry out every instruction in it exactly: /tmp/azr5/azito-prompt-9-83de1b3fccacce11.md';
 

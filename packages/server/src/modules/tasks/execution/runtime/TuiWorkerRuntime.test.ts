@@ -335,6 +335,13 @@ describe('TuiWorkerRuntime.sendPrompt — the worker has to be at an empty input
     expect(h.workerInput.typePrompt).not.toHaveBeenCalled();
   });
 
+  it.each(['model', 'permissions', 'approve'])('refuses the Codex %s screen under a leftover footer, nothing typed', async (name) => {
+    const h = sendHarness('codex', { idle: `? for shortcuts\n${fixture(`codex-0.164-linux-${name}.ansi`)}` });
+    expect(await h.send()).toMatchObject({ name: 'TuiNotReadyError', reason: 'not_ready' });
+    expect(h.promptFiles.stage).not.toHaveBeenCalled();
+    expect(h.workerInput.typePrompt).not.toHaveBeenCalled();
+  });
+
   it('stops after the ready grace when a busy Codex input is unreadable', async () => {
     const h = sendHarness('codex', { idle: `• Working (3s • esc to interrupt)
 

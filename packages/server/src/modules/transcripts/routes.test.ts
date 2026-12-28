@@ -1240,6 +1240,27 @@ describe('POST /api/transcripts/window-input', () => {
     await app.close();
   });
 
+  it('passes overInput to the service and returns the input of a refusal', async () => {
+    const rejection = { code: 'input_not_empty', error: 'Draft.', input: { text: 'draft', truncated: false, fingerprint: 'a'.repeat(64) } };
+    const sendInput = vi.fn(async () => rejection);
+    const app = buildApp([buildClaudeSource()], {}, { windowInputService: { sendInput } });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-input', payload: { windowId: 42, paneId: PANE_ID_WINDOW, text: 'hello', overInput: 'b'.repeat(64) } });
+    expect(sendInput).toHaveBeenCalledWith(42, PANE_ID_WINDOW, 'hello', 'b'.repeat(64));
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual(rejection);
+    await app.close();
+  });
+
+  it.each([null, 1, '', 'abc', 'A'.repeat(64)])('rejects overInput %j with 400', async (overInput) => {
+    const sendInput = vi.fn(async () => 'ok' as const);
+    const app = buildApp([buildClaudeSource()], {}, { windowInputService: { sendInput } });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-input', payload: { windowId: 42, paneId: PANE_ID_WINDOW, text: 'hello', overInput } });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: 'Invalid overInput' });
+    expect(sendInput).not.toHaveBeenCalled();
+    await app.close();
+  });
+
   it('rejects a non-numeric windowId with 400', async () => {
     const app = buildApp();
     const res = await app.inject({
@@ -1296,14 +1317,14 @@ describe('POST /api/transcripts/window-input', () => {
   });
 
   it('sends input and returns ok on success', async () => {
-    let received: { windowId: number; paneId: string; text: string } | null = null;
+    let received: { windowId: number; paneId: string; text: string; overInput: string | null } | null = null;
     const app = buildApp(
       [buildClaudeSource()],
       {},
       {
         windowInputService: {
-          sendInput: async (windowId: number, paneId: string, text: string) => {
-            received = { windowId, paneId, text };
+          sendInput: async (windowId: number, paneId: string, text: string, overInput: string | null) => {
+            received = { windowId, paneId, text, overInput };
             return 'ok';
           },
         },
@@ -1316,7 +1337,7 @@ describe('POST /api/transcripts/window-input', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ ok: true });
-    expect(received).toEqual({ windowId: 42, paneId: PANE_ID_WINDOW, text: 'echo hello' });
+    expect(received).toEqual({ windowId: 42, paneId: PANE_ID_WINDOW, text: 'echo hello', overInput: null });
     await app.close();
   });
 });
@@ -1731,7 +1752,7 @@ describe('window routes: pane handle format follows the window mux kind', () => 
     const app = buildApp([buildClaudeSource()], {}, { windowRepo: { findById: () => misaoWindow as never }, windowInputService: { sendInput } });
     const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-input', payload: { windowId: 42, paneId: MISAO_PANE, text: 'hi' } });
     expect(res.statusCode).toBe(200);
-    expect(sendInput).toHaveBeenCalledWith(42, MISAO_PANE, 'hi');
+    expect(sendInput).toHaveBeenCalledWith(42, MISAO_PANE, 'hi', null);
     await app.close();
   });
 
