@@ -413,50 +413,73 @@ function resolveProjectsDir(baseDir?: string): string {
   return baseDir ?? path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), 'projects');
 }
 
-/** projects 直下の各プロジェクトディレクトリ直下（maxdepth 1）の *.jsonl のみを列挙する。subagents/ 等の子ディレクトリは含めない。 */
-function listSessionFiles(projectsDir: string): { file: string; projectDir: string }[] {
-  let projectEntries: fs.Dirent[];
+/*
+ * How a conversation's file is found, for the list, for whether it is there and for reading it: `<projects>/<folder>/<id>.jsonl`
+ * (no deeper: subagents/ is not one), links followed as `claude --resume` does.
+ */
+
+/** Whether there is a conversation's file at `file`: false when there is nothing, rejects when that cannot be told. */
+function isSessionFile(file: string): boolean {
+  let stat: fs.Stats;
   try {
-    projectEntries = fs.readdirSync(projectsDir, { withFileTypes: true });
+    stat = fs.statSync(file);
+  } catch (err) {
+    // Only a missing entry (ENOENT: no such file, or a dangling link) is "not there". ENOTDIR here means projects/<entry> is
+    // something that is not a folder (e.g. a link to a file): the storage is not as expected, so it cannot be told.
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw err;
+  }
+  if (!stat.isFile()) throw new Error(`${file} is not a regular file`);
+  return true;
+}
+
+/** The entries of `projects` that may be a project's folder: a folder, or a link to one. */
+const projectFolders = (projects: fs.Dirent[]): fs.Dirent[] => projects.filter((entry) => !entry.isFile());
+
+/** Every conversation file, each folder once however many names lead to it. One that cannot be looked at is left out. */
+function listSessionFiles(projectsDir: string): { file: string; projectDir: string }[] {
+  let projects: fs.Dirent[];
+  try {
+    projects = fs.readdirSync(projectsDir, { withFileTypes: true });
   } catch {
     return [];
   }
 
+  const listed = new Set<string>();
   const results: { file: string; projectDir: string }[] = [];
-  for (const projectEntry of projectEntries) {
-    if (!projectEntry.isDirectory()) continue;
-    const projectPath = path.join(projectsDir, projectEntry.name);
-    let fileEntries: fs.Dirent[];
+  for (const project of projectFolders(projects)) {
+    const projectPath = path.join(projectsDir, project.name);
+    let names: string[];
     try {
-      fileEntries = fs.readdirSync(projectPath, { withFileTypes: true });
+      const real = fs.realpathSync(projectPath);
+      if (listed.has(real)) continue;
+      names = fs.readdirSync(real);
+      listed.add(real);
     } catch {
       continue;
     }
-    for (const fileEntry of fileEntries) {
-      if (!fileEntry.isFile() || !fileEntry.name.endsWith('.jsonl')) continue;
-      results.push({ file: path.join(projectPath, fileEntry.name), projectDir: projectEntry.name });
+    for (const name of names) {
+      if (!name.endsWith('.jsonl')) continue;
+      const file = path.join(projectPath, name);
+      try {
+        if (isSessionFile(file)) results.push({ file, projectDir: project.name });
+      } catch {
+        continue;
+      }
     }
   }
   return results;
 }
 
-/**
- * The one way a conversation's file is looked for by its ID: `<projects>/<any folder>/<id>.jsonl`, links followed as
- * `claude --resume` does. `failure`: the first thing that kept a folder from being looked into; it matters only when no
- * folder has the file.
- */
+/** The file of one conversation. `failure`: the first thing that kept a folder from being looked into; it matters only when no folder has the file. */
 function lookForSessionFile(projectsDir: string, projects: fs.Dirent[], sessionId: string): { file: string | null; failure: unknown } {
   let failure: unknown = null;
-  for (const project of projects) {
-    if (project.isFile()) continue;
+  for (const project of projectFolders(projects)) {
     const file = path.join(projectsDir, project.name, `${sessionId}.jsonl`);
     try {
-      if (fs.statSync(file).isFile()) return { file, failure: null };
-      failure ??= new Error(`${file} is not a regular file`);
+      if (isSessionFile(file)) return { file, failure: null };
     } catch (err) {
-      // Only a missing entry (ENOENT: no such file, or a dangling link) is "not there". ENOTDIR here means projects/<entry> is
-      // something that is not a folder (e.g. a link to a file): the storage is not as expected, so it cannot be told.
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') failure ??= err;
+      failure ??= err;
     }
   }
   return { file: null, failure };

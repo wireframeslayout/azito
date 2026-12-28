@@ -18,7 +18,7 @@ import {
 
 export const AGENT_TRANSCRIPT_API_PREFIX = '/api/transcripts';
 
-/** エージェント API の1回の一覧の上限件数。reader の既定（50）に任せる場合は指定しない。 */
+/** エージェント API の1回の一覧の上限件数（超える指定はここで切れる）。reader の既定（50）に任せる場合は指定しない。 */
 export const AGENT_LIST_MAX_LIMIT = 100;
 
 export function agentSessionsPath(agentType: string): string {

@@ -104,15 +104,16 @@ export class AgentTranscriptSource implements TranscriptSource {
     if (limit !== undefined) params.set('limit', String(limit));
     if (options.metadataOnly) params.set('metadata', '1');
     const query = params.size > 0 ? `?${params.toString()}` : '';
-    return this.summaries(`${agentSessionsPath(this.agentType)}${query}`);
+    return this.summaries(`${agentSessionsPath(this.agentType)}${query}`, this.createdMsBySession);
   }
 
-  private async summaries(path: string): Promise<SessionSummary[]> {
+  /** A list of the agent's; `createdMs` is left holding the creation time of each. */
+  private async summaries(path: string, createdMsOf: Map<string, number | null>): Promise<SessionSummary[]> {
     const body = await this.fetchOk(path, agentSessionsResponseSchema);
     // 要求した agentType 以外のセッションは受け付けない（ハブ側の agentType と取り違えない）。
     if (body.sessions.some((s) => s.agentType !== this.agentType)) throw new TranscriptAgentBadResponseError(this.serverName, path);
-    this.createdMsBySession.clear();
-    for (const { createdMs, sessionId } of body.sessions) this.createdMsBySession.set(sessionId, createdMs);
+    createdMsOf.clear();
+    for (const { createdMs, sessionId } of body.sessions) createdMsOf.set(sessionId, createdMs);
     return body.sessions.map(({ createdMs: _createdMs, ...summary }) => summary);
   }
 
@@ -129,14 +130,19 @@ export class AgentTranscriptSource implements TranscriptSource {
   inFolder(configDir: string): ConversationSource {
     const entries = (sessionId: string) => agentFolderSessionPath(sessionId, 'entries-in', configDir);
     const meta = (sessionId: string) => this.fetchOrNull(agentFolderSessionPath(sessionId, 'meta-in', configDir), agentSessionMetaSchema);
+    // Of the latest list of this folder, as `getSessionCreatedMs` keeps the default folder's: no request per candidate.
+    const createdMs = new Map<string, number | null>();
     return {
       readSession: (sessionId, offset) => this.fetchOrNull(offset === undefined ? entries(sessionId) : `${entries(sessionId)}&offset=${offset}`, readSessionResultSchema),
       readSessionBefore: (sessionId, before) => this.fetchOrNull(`${entries(sessionId)}&before=${before}`, readSessionBeforeResultSchema),
       sessionExists: async (sessionId) => (await this.fetchOrNull(agentFolderSessionPath(sessionId, 'exists-in', configDir), agentSessionExistsSchema)) !== null,
       getSessionMtimeMs: async (sessionId) => (await meta(sessionId))?.mtimeMs ?? null,
-      getSessionCreatedMs: async (sessionId) => (await meta(sessionId))?.createdMs ?? null,
+      getSessionCreatedMs: async (sessionId) => {
+        const listed = createdMs.get(sessionId);
+        return listed !== undefined ? listed : (await meta(sessionId))?.createdMs ?? null;
+      },
       // Always without previews, which only the list of a screen needs.
-      listSessions: async (limit) => this.summaries(agentFolderSessionsPath(configDir, limit)),
+      listSessions: async (limit) => this.summaries(agentFolderSessionsPath(configDir, limit), createdMs),
     };
   }
 
