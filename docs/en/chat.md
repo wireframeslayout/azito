@@ -56,12 +56,22 @@ After the UI token is changed, a running conversation keeps the old one until it
 ## Send, wait, stop
 
 - Send with Ctrl+Enter (⌘+Enter on a Mac) or the send button.
-- Attach files with the attach button or by dropping them. Type `@` to pick a file of the working folder too (see [Input suggestions](#input-suggestions)).
+- Attach files with the attach button, by dropping them or by pasting them (see [Attachments in the input](#attachments-in-the-input)). Type `@` to pick a file of the working folder too (see [Input suggestions](#input-suggestions)).
 - A message sent while Claude is working is **Queued** and handled after the current work. A single queued message cannot be cancelled.
 - **Stop** ends the current work. Background work may stop with it.
 - What you send appears in the conversation at once (marked **Sending** until it is accepted), and the input is free for the next one. A message the hub refused comes back into the input with the reason. When it cannot be told whether one arrived (a dropped connection, for example) it stays as **Not known whether it was sent**: choose **Send again** or **Remove**. Sending again never makes it run twice, and what you write afterwards waits for it. A message cut off by a reload is sent again by itself (one older than 10 minutes waits for your choice).
 - What you are writing stays when the page is reloaded.
 - In the Chat view of a terminal window, sent text stays in the input until the hub accepts it, and you can see it is being sent. Once accepted, the input clears and the same text appears at the end of the conversation as a provisional message marked **Sending**. When a message appears in the record, it replaces the provisional message without a duplicate (sending the same text twice replaces them one at a time, and an earlier message with the same text is not mistaken for it). A message the agent does not record, such as a slash command in Codex, loses the **Sending** mark after 30 seconds, and the provisional message disappears when the next message is recorded. If the pane refuses it (4xx), the text stays in the input and the reason is shown. When it cannot be told whether it arrived (a dropped connection, for example), the text stays in the input with **Could not confirm whether it arrived. Check the terminal.**, and nothing is sent again (nor is a provisional message shown). There is no action to put a provisional message back into the input. A window with no conversation yet shows no provisional message.
+
+### Attachments in the input
+
+- A picture you attach is a thumbnail under the input; other files are chips with their name and size. No path goes into the text. An upload shows its percentage, a failed one its reason. Each can be removed with "×" (removing one that is uploading stops it).
+- You cannot send until the uploads have finished (the reason is shown). A failed attachment is not sent and stays until you remove it. Attachments can be sent without any text.
+- The agent receives the text followed by the paths of the files.
+- Attachments stay as the text you are writing does: across a reload, a switch to another conversation, and in a second input of the same conversation. One still uploading is lost by a reload.
+- After a reload, or when taken back from the history, the hub is asked whether the file is still there; you cannot send meanwhile. One that is gone (expired, for example) says it cannot be shown and has to be removed. If it cannot be checked (the server cannot be reached), that is said and you can still send.
+- A message the hub did not take comes back with its attachments.
+- The conversation title never shows a path. A first message of attachments only is named after the files.
 
 ### Pictures and files
 

@@ -140,7 +140,9 @@ button.reference-token:active { background: var(--bg-hover); }
 
 /* Under the input: what goes with the message. Chips are those of the references; pictures are square thumbnails. */
 .attachment-list { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); margin: var(--space-2) 0 0; padding: 0; min-width: 0; list-style: none; }
-.attachment-chip.is-failed { flex-wrap: wrap; background: var(--warning-a08); color: var(--warning); }
+.attachment-chip.is-failed { flex-wrap: wrap; row-gap: 0; background: var(--warning-a08); color: var(--warning); }
+.attachment-chip.is-failed .reference-name { flex: 1; }
+.attachment-chip.is-failed .attachment-reason { order: 1; flex-basis: 100%; padding: 0 var(--space-2) var(--space-1) 0; }
 .attachment-reason { min-width: 0; overflow-wrap: anywhere; font-size: var(--font-2xs); color: var(--warning); }
 .attachment-retry { flex-shrink: 0; min-height: var(--space-6); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text); font: inherit; text-decoration: underline; cursor: pointer; }
 .attachment-retry:hover { background: var(--bg-hover); }
@@ -157,6 +159,10 @@ button.reference-token:active { background: var(--bg-hover); }
   .attachment-chip { min-height: var(--touch-target); }
   .attachment-retry { min-height: var(--touch-target); }
   .attachment-tile { width: calc(var(--touch-target) * 2); height: calc(var(--touch-target) * 2); }
+  /* The target stays 44px; what is drawn of it is the small button in the corner. */
+  .attachment-tile .reference-remove, .attachment-tile .reference-remove:hover:not(:disabled) { background: transparent; }
+  .attachment-tile .reference-remove { align-items: flex-start; justify-content: flex-end; padding: var(--space-1); }
+  .attachment-tile .reference-remove svg { box-sizing: content-box; padding: var(--space-1); border-radius: var(--radius-md); background: var(--bg-solid); }
 }
 
 /* Under a reply: what can be done from it, as quiet as the line with the time and the model, and starting where that starts.
