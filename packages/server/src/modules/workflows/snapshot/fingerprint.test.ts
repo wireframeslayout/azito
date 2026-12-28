@@ -1,0 +1,287 @@
+import { createHash } from 'crypto';
+import { describe, expect, it } from 'vitest';
+import { buildExecutionSnapshot } from '../../tasks/execution/ExecutionSnapshot';
+import type { ResolvedExecutionManifest } from '../../tasks/execution/ExecutionManifest';
+
+function legacyManifest(): ResolvedExecutionManifest {
+  return {
+    unit: null,
+    server: {
+      name: null,
+      workingDirectory: null,
+      branch: null,
+      type: null,
+      host: null,
+      agentPort: null,
+      sshHost: null,
+      isolationIntent: false,
+      distributeCode: false,
+      distributionRepositoryId: null,
+    },
+    branches: { base: null, target: '', work: '' },
+    task: {
+      title: 'legacy',
+      description: '',
+      workingDirectory: null,
+      skipPr: false,
+      selfReviewMaxAttempts: null,
+    },
+    subagent: { review: null, implement: null },
+    project: { sidekickPrompt: null },
+    repository: null,
+    secrets: { namesDigest: 'a'.repeat(64) },
+    sidekicks: [],
+    phases: [],
+    respawn: null,
+  };
+}
+import { canonicalJson, hashRunSnapshot, parseRunSnapshot } from './fingerprint';
+import type { RunTarget, SnapshotProfile, WorkflowRunSnapshot } from './RunSnapshotContent';
+
+function makeProfile(overrides: Partial<SnapshotProfile> = {}): SnapshotProfile {
+  return {
+    harness: 'claude',
+    model: 'claude-sonnet-5-6',
+    effort: 'medium',
+    permissionMode: 'bypassPermissions',
+    extraArgs: ['--settings', '/tmp/s.json'],
+    id: 1,
+    rev: 1,
+    ...overrides,
+  };
+}
+
+function makeTarget(): RunTarget {
+  return {
+    server: {
+      name: 'local',
+      workingDirectory: '/work',
+      branch: 'main',
+      type: 'local',
+      host: '127.0.0.1',
+      agentPort: 3002,
+      sshHost: null,
+      isolationIntent: false,
+      distributeCode: false,
+      distributionRepositoryId: null,
+    },
+    branches: { base: 'main', target: 'main', work: 'task/1' },
+    task: {
+      title: 'Title',
+      description: 'Description',
+      workingDirectory: null,
+      skipPr: false,
+      selfReviewMaxAttempts: null,
+    },
+    project: { sidekickPrompt: null },
+    repository: {
+      id: 1,
+      provider: 'github',
+      url: 'https://example.test/repo.git',
+      owner: 'owner',
+      repoName: 'repo',
+      tokenDigest: 'a'.repeat(64),
+    },
+    secrets: { namesDigest: 'b'.repeat(64) },
+  };
+}
+
+function makeSnapshot(): WorkflowRunSnapshot {
+  const script = '#!/bin/sh\necho hi\n';
+  return {
+    format: 'steps/1',
+    workflow: { name: 'dev-standard', layer: 'builtin', version: 'v1', label: '開発の標準' },
+    steps: [
+      {
+        id: 'plan',
+        label: '計画',
+        skill: 'planning-default',
+        after: [],
+        confirm: true,
+        writes: false,
+        conversation: 'run',
+        profiles: ['default'],
+      },
+      {
+        id: 'implement',
+        label: '実装',
+        skill: 'implementing-default',
+        after: ['plan'],
+        confirm: false,
+        writes: true,
+        conversation: 'run',
+        profiles: ['default'],
+        onFail: 'plan',
+        maxRetries: 2,
+      },
+    ],
+    profiles: {
+      default: makeProfile(),
+      review: makeProfile({ harness: 'codex', id: 2, rev: 4 }),
+    },
+    skills: {
+      'planning-default': { layer: 'builtin', body: 'Plan', files: [] },
+      'implementing-default': {
+        layer: 'builtin',
+        body: 'Implement',
+        files: [{
+          path: 'scripts/run.sh',
+          content: script,
+          executable: true,
+          sha256: createHash('sha256').update(script).digest('hex'),
+        }],
+      },
+    },
+    modules: {},
+    target: makeTarget(),
+  };
+}
+
+function mutated(edit: (snapshot: WorkflowRunSnapshot) => void): string {
+  const snapshot = makeSnapshot();
+  edit(snapshot);
+  return hashRunSnapshot(snapshot);
+}
+
+describe('canonicalJson', () => {
+  it('sorts object keys at every depth and preserves array order', () => {
+    expect(canonicalJson({ b: 1, a: { d: 2, c: 3 } })).toBe(canonicalJson({ a: { c: 3, d: 2 }, b: 1 }));
+    expect(canonicalJson([2, 1])).not.toBe(canonicalJson([1, 2]));
+    expect(canonicalJson({ b: undefined, a: null })).toBe('{"a":null}');
+    expect(canonicalJson([{ b: 1, a: 2 }])).toBe('[{"a":2,"b":1}]');
+  });
+});
+
+describe('hashRunSnapshot', () => {
+  it('is deterministic and changes when any content field changes', () => {
+    const base = makeSnapshot();
+    expect(hashRunSnapshot(base)).toBe(hashRunSnapshot(makeSnapshot()));
+    expect(hashRunSnapshot(base)).toMatch(/^[0-9a-f]{64}$/);
+
+    const changes: Array<[string, (s: WorkflowRunSnapshot) => void]> = [
+      ['step order', (s) => { s.steps.reverse(); }],
+      ['step connection', (s) => { s.steps[1].after = []; }],
+      ['step profiles', (s) => { s.steps[0].profiles = ['review']; }],
+      ['skill body', (s) => { s.skills['planning-default'].body = 'Plan changed'; }],
+      ['script one character', (s) => { s.skills['implementing-default'].files[0].content += ' '; }],
+      ['skill file sha', (s) => { s.skills['implementing-default'].files[0].sha256 = 'c'.repeat(64); }],
+      ['skill file executable', (s) => { s.skills['implementing-default'].files[0].executable = false; }],
+      ['profile harness', (s) => { s.profiles.default.harness = 'codex'; }],
+      ['profile model', (s) => { s.profiles.default.model = 'other-model'; }],
+      ['profile effort', (s) => { s.profiles.default.effort = 'high'; }],
+      ['profile permissionMode', (s) => { s.profiles.default.permissionMode = 'default'; }],
+      ['profile extraArgs', (s) => { s.profiles.default.extraArgs = ['--other']; }],
+      ['workflow name', (s) => { s.workflow.name = 'other'; }],
+      ['workflow version', (s) => { s.workflow.version = 'v2'; }],
+      ['workflow label', (s) => { s.workflow.label = 'Other'; }],
+      ['branch base', (s) => { s.target.branches.base = 'develop'; }],
+      ['branch target', (s) => { s.target.branches.target = 'develop'; }],
+      ['branch work', (s) => { s.target.branches.work = 'task/2'; }],
+      ['request text', (s) => { s.target.task.description = 'Changed request'; }],
+      ['task title', (s) => { s.target.task.title = 'Other'; }],
+      ['server host', (s) => { s.target.server.host = '10.0.0.2'; }],
+      ['server working directory', (s) => { s.target.server.workingDirectory = '/other'; }],
+      ['repository url', (s) => { s.target.repository = { ...s.target.repository!, url: 'https://example.test/other.git' }; }],
+      ['secret names digest', (s) => { s.target.secrets.namesDigest = 'd'.repeat(64); }],
+      ['project sidekick prompt', (s) => { s.target.project.sidekickPrompt = 'extra'; }],
+      ['module content', (s) => { s.modules.guide = 'body'; }],
+    ];
+    const hashes = new Map<string, string>([['base', hashRunSnapshot(base)]]);
+    for (const [name, edit] of changes) {
+      const hash = mutated(edit);
+      expect(hash, name).not.toBe(hashes.get('base'));
+      expect(hashes.has(hash), `${name} collided with ${hashes.get(hash)}`).toBe(false);
+      hashes.set(hash, name);
+    }
+  });
+
+  it('ignores where the workflow and skill were placed and profile id/rev', () => {
+    const base = hashRunSnapshot(makeSnapshot());
+    const snapshot = makeSnapshot();
+    snapshot.workflow.layer = 'project';
+    snapshot.skills['planning-default'].layer = 'user';
+    snapshot.skills['implementing-default'].layer = 'user';
+    snapshot.profiles.default.id = 99;
+    snapshot.profiles.default.rev = 42;
+    snapshot.profiles.review.id = 100;
+    snapshot.profiles.review.rev = 43;
+    expect(hashRunSnapshot(snapshot)).toBe(base);
+  });
+});
+
+describe('parseRunSnapshot', () => {
+  it('round-trips a snapshot and yields the same fingerprint', () => {
+    const snapshot = makeSnapshot();
+    const parsed = parseRunSnapshot(JSON.stringify(snapshot));
+    expect(parsed).toEqual(snapshot);
+    expect(hashRunSnapshot(parsed)).toBe(hashRunSnapshot(snapshot));
+  });
+
+  it('accepts optional step fields and step references', () => {
+    const snapshot = makeSnapshot();
+    snapshot.steps[0].onFail = undefined as never;
+    const parsed = parseRunSnapshot(JSON.stringify(snapshot));
+    expect(parsed.steps[1]).toMatchObject({ onFail: 'plan', maxRetries: 2 });
+  });
+
+  it('rejects other formats, malformed JSON, wrong shapes and unknown keys', () => {
+    const snapshot = makeSnapshot();
+    expect(() => parseRunSnapshot('{')).toThrow(/not valid JSON/);
+    expect(() => parseRunSnapshot('[]')).toThrow(/JSON object/);
+    expect(() => parseRunSnapshot(JSON.stringify({ ...snapshot, format: 'steps/2' }))).toThrow(/unsupported format/);
+    expect(() => parseRunSnapshot(JSON.stringify({ ...snapshot, format: undefined }))).toThrow(/format/);
+    expect(() => parseRunSnapshot(JSON.stringify({ ...snapshot, extra: true }))).toThrow(/\(root\)/);
+    expect(() => parseRunSnapshot(JSON.stringify({ ...snapshot, steps: [] }))).toThrow(/steps/);
+    expect(() => parseRunSnapshot(JSON.stringify({ ...snapshot, profiles: { ...snapshot.profiles, default: { ...snapshot.profiles.default, harness: 'generic' } } }))).toThrow(/harness/);
+  });
+
+  it('rejects the legacy execution manifest snapshot format', () => {
+    const legacy = buildExecutionSnapshot(legacyManifest(), null, { findByName: () => null });
+    expect(JSON.parse(legacy.content)).toHaveProperty('manifest');
+    expect(JSON.parse(legacy.content)).not.toHaveProperty('format');
+    expect(() => parseRunSnapshot(legacy.content)).toThrow(/legacy execution manifest/);
+  });
+
+  it('rejects broken references to profiles, skills, after, onFail and modules', () => {
+    const missingProfile = makeSnapshot();
+    missingProfile.steps[0].profiles = ['absent'];
+    expect(() => parseRunSnapshot(JSON.stringify(missingProfile))).toThrow(/profile "absent"/);
+
+    const missingSkill = makeSnapshot();
+    missingSkill.steps[0].skill = 'absent-skill';
+    expect(() => parseRunSnapshot(JSON.stringify(missingSkill))).toThrow(/skill "absent-skill"/);
+
+    const missingAfter = makeSnapshot();
+    missingAfter.steps[1].after = ['absent-step'];
+    expect(() => parseRunSnapshot(JSON.stringify(missingAfter))).toThrow(/waits for "absent-step"/);
+
+    const missingOnFail = makeSnapshot();
+    missingOnFail.steps[1].onFail = 'absent-step';
+    expect(() => parseRunSnapshot(JSON.stringify(missingOnFail))).toThrow(/fails back to "absent-step"/);
+
+    const missingModule = makeSnapshot();
+    missingModule.skills['planning-default'].body = 'Use {{module.absentModule}}';
+    expect(() => parseRunSnapshot(JSON.stringify(missingModule))).toThrow(/module "absentModule"/);
+  });
+
+  it('rejects a skill file whose sha256 does not match its content', () => {
+    const snapshot = makeSnapshot();
+    snapshot.skills['implementing-default'].files[0].content = 'changed content';
+    expect(() => parseRunSnapshot(JSON.stringify(snapshot))).toThrow(/sha256 does not match/);
+  });
+
+  it('does not echo extra argument values in parse errors', () => {
+    const snapshot = makeSnapshot();
+    snapshot.profiles.default.extraArgs = ['--api-key=sk-SENTINEL-PARSE-VALUE'];
+    snapshot.profiles.default.harness = 'generic' as never;
+    let message = '';
+    try {
+      parseRunSnapshot(JSON.stringify(snapshot));
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).not.toBe('');
+    expect(message).not.toContain('sk-SENTINEL-PARSE-VALUE');
+    expect(hashRunSnapshot(makeSnapshot())).not.toContain('sk-SENTINEL-PARSE-VALUE');
+  });
+});
