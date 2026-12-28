@@ -10,11 +10,20 @@ describe('withNoDaemonOnWindows', () => {
   it('starts the codex it asked, by its path, with the flag', async () => {
     const run = vi.fn((spec: CommandSpec) => windowsCodexHost(spec));
     expect(await withNoDaemonOnWindows(['codex', '--x'], run)).toEqual([CODEX, '--no-daemon', '--x']);
-    expect(run.mock.calls.map(([spec]) => [spec.file, ...spec.args])).toEqual([['where.exe', '$PATH:codex'], ['cmd.exe', '/d', '/c', CODEX, '--help']]);
+    const [[find], [help]] = run.mock.calls;
+    expect(find.file).toBe('powershell.exe');
+    expect(Buffer.from(find.args[find.args.length - 1], 'base64').toString('utf16le')).toContain("Get-Command -Name 'codex' -CommandType Application");
+    expect([help.file, ...help.args]).toEqual(['cmd.exe', '/d', '/c', CODEX, '--help']);
   });
 
   it('puts the flag after resume', async () => {
     expect(await withNoDaemonOnWindows(['codex', '--x', 'resume', 's-1'], windowsCodexHost)).toEqual([CODEX, '--x', 'resume', '--no-daemon', 's-1']);
+  });
+
+  it('keeps a path with non-ASCII characters as the host reports it', async () => {
+    const path = 'C:\\Users\\山田\\AppData\\Roaming\\npm\\codex.cmd';
+    const run: RunOnHost = async (spec) => (spec.file === 'powershell.exe' ? { exitCode: 0, signal: null, stdout: `${path}\r\n`, stderr: '' } : windowsCodexHost(spec));
+    expect(await withNoDaemonOnWindows(['codex'], run)).toEqual([path, '--no-daemon']);
   });
 
   it('asks a codex written with its path, without looking on PATH', async () => {
@@ -28,8 +37,8 @@ describe('withNoDaemonOnWindows', () => {
     ['whose help does not list the flag', (spec) => windowsCodexHost(spec, '  --model\r\n')],
     ['that is not found', result(1, '')],
     ['that cmd.exe would read again', result(0, 'C:\\Program Files (x86)\\codex.cmd\r\n')],
-    ['whose help fails', async (spec) => (spec.file === 'where.exe' ? windowsCodexHost(spec) : result(2, '--no-daemon')())],
-    ['on a host that cannot run it', async () => { throw new CommandSpawnError('ENOENT', 'no where.exe'); }],
+    ['whose help fails', async (spec) => (spec.file === 'powershell.exe' ? windowsCodexHost(spec) : result(2, '--no-daemon')())],
+    ['on a host that cannot run it', async () => { throw new CommandSpawnError('ENOENT', 'no powershell.exe'); }],
   ])('leaves the arguments as they were for a codex %s', async (_name, run) => {
     expect(await withNoDaemonOnWindows(['codex', '--x'], run)).toEqual(['codex', '--x']);
   });

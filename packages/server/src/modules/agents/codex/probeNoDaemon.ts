@@ -1,4 +1,5 @@
 import { buildCommandSpec, type CommandResult, type CommandSpec } from '../../../shared/exec/commandSpec';
+import { powershellDialect, powershellEncodedArgs } from '../../../shared/os/shellDialect';
 import { isSafeForCmd } from '../WorkerLaunch';
 import { CODEX_NO_DAEMON_FLAG, hasNoDaemonFlag, noDaemonWordIndex } from './noDaemon';
 
@@ -7,9 +8,14 @@ export type RunOnHost = (spec: CommandSpec) => Promise<CommandResult>;
 
 const PROBE_TIMEOUT_MS = 10_000;
 
-/** The codex a bare name means on the host's PATH: not npm's extensionless sh script, which Windows cannot start. */
+/**
+ * The codex a bare name means on the host's PATH: not npm's extensionless sh script, which Windows cannot start. Asked of
+ * PowerShell with UTF-8 output: `where.exe` writes in the OEM code page, which would break a path with non-ASCII characters.
+ */
 async function findOnPath(program: string, run: RunOnHost): Promise<string | null> {
-  const found = await run(buildCommandSpec('where.exe', [`$PATH:${program}`], { timeoutMs: PROBE_TIMEOUT_MS }));
+  const script = `[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+Get-Command -Name ${powershellDialect.quote(program)} -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source }`;
+  const found = await run(buildCommandSpec('powershell.exe', powershellEncodedArgs(script), { timeoutMs: PROBE_TIMEOUT_MS }));
   if (found.exitCode !== 0) return null;
   return found.stdout.split(/\r?\n/).map((line) => line.trim()).find((line) => /\.(?:exe|cmd|bat)$/i.test(line)) ?? null;
 }
