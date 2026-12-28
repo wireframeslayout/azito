@@ -215,7 +215,10 @@ function receive(line) {
     const text = m.message.content[0].text;
     log({ user: m.uuid, text });
     if (!fs.existsSync(transcript)) fs.writeFileSync(transcript, inherited);
-    record(m);
+    // A command is recorded as one (`<command-name>…`), under the ID it was sent with.
+    record(text === '/compact'
+      ? { ...m, message: { role: 'user', content: '<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>' } }
+      : m);
     lifecycle(m.uuid, 'queued');
     if (!current) return begin(m.uuid, text);
     lifecycle(m.uuid, 'started');

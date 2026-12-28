@@ -16,14 +16,19 @@ export interface ForkSource {
   entryUuid: string;
   title: string | null;
   number: number;
+  /** The name the request asked for: a request sent again has to ask for the same. */
+  requestedTitle: string | null;
   /** The ID the fork was given: after `/clear` the row has another one, which was not forked. */
   target: string;
   /** The first turn was seen to have gone on from that reply. */
   verified: boolean;
 }
 
-/** `conversation_conflict`: an ID another row has. `fork_point_missing`: the fork did not go on from the reply asked for. */
-export type SessionProblem = 'conversation_conflict' | 'fork_point_missing';
+/**
+ * `conversation_conflict`: an ID another row has. `fork_point_missing`: the fork did not go on from the reply asked for.
+ * `fork_incomplete`: it ended while what it takes over was still being copied.
+ */
+export type SessionProblem = 'conversation_conflict' | 'fork_point_missing' | 'fork_incomplete';
 
 export interface Session {
   id: number;
@@ -75,7 +80,7 @@ export interface Session {
 
 export type TurnState = 'accepted' | 'running' | 'completed' | 'interrupted' | 'broken' | 'failed';
 
-/** A turn in one of these states is over and never changes state again. */
+/** A turn in one of these states is over. It changes again only when its whole fork is found to have failed. */
 export const FINISHED_TURN_STATES: readonly TurnState[] = ['completed', 'interrupted', 'broken', 'failed'];
 
 /** Something that happened during or after a turn that the screen has to say. */

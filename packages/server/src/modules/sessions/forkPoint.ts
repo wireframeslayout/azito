@@ -1,7 +1,7 @@
 import type { IServerRepository, ServerConfig } from '../servers/Server';
 import type { TranscriptEntry, TranscriptSource } from '../transcripts/sources/TranscriptSource';
 import type { TranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
-import { FINISHED_TURN_STATES, type Session } from './Session';
+import { FINISHED_TURN_STATES, type Session, type SessionProblem } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
 import { forkOf } from './startMode';
@@ -46,39 +46,55 @@ async function readBack(source: TranscriptSource, harnessSessionId: string, uuid
 
 /** Whether a fork was made where it was asked for. */
 export class ForkPoints {
+  /** How many turns had ended when a fork was last read: its file is read once for each turn that ends. */
+  private readonly read = new Map<number, number>();
+
   constructor(private readonly deps: ForkPointsDeps) {}
 
-  /** Whether a fork has a turn that is over and has not been checked. Not before: the file is still being copied. */
+  /** Whether a fork has a turn that ended since it was last read, and is not checked. Not before one: it is still being copied. */
   isDue(sessionId: number): boolean {
     const session = this.deps.sessions.find(sessionId);
     if (!session || session.problem !== null || session.archivedAt !== null) return false;
     const fork = forkOf(session);
     if (!fork || fork.verified) return false;
-    return this.deps.turns.recent(sessionId, 100).some((turn) => FINISHED_TURN_STATES.includes(turn.state));
+    return this.endedTurns(sessionId) > (this.read.get(sessionId) ?? 0);
   }
 
   /**
    * Whether the fork went on from the reply asked for: that record is there and the next message of a person is one of this
    * conversation's own. A `claude` that did not cut there has the source's next message instead. Writes down the outcome;
-   * true when the conversation was stopped for it.
+   * the problem the conversation was stopped with, or null.
    */
-  async stopIfWrong(sessionId: number): Promise<boolean> {
-    if (!this.isDue(sessionId)) return false;
+  async stopIfWrong(sessionId: number): Promise<SessionProblem | null> {
+    if (!this.isDue(sessionId)) return null;
     const session = this.deps.sessions.find(sessionId)!;
     const server = this.deps.serverRepo.findByName(session.serverName);
-    if (!server) return false;
-    const read = await this.deps.read(server, session, session.forkSource!.entryUuid);
-    if (!read) return false;
-    if (read.at >= 0) {
-      const next = read.entries.slice(read.at + 1).find((entry) => entry.type === 'user');
-      // Nothing of a person after it yet (a command only): looked at again after the next turn.
-      if (!next) return false;
-      if (this.deps.turns.command(next.uuid)?.sessionId === sessionId) {
-        this.deps.sessions.markForkVerified(sessionId);
-        return false;
-      }
+    if (!server) return null;
+    const ended = this.endedTurns(sessionId);
+    const back = await this.deps.read(server, session, session.forkSource!.entryUuid);
+    this.read.set(sessionId, ended);
+    if (!back) return null;
+    const problem = this.judge(sessionId, back);
+    if (problem) this.deps.sessions.setProblem(sessionId, problem);
+    return problem;
+  }
+
+  private judge(sessionId: number, { entries, at }: ReadBack): SessionProblem | null {
+    if (at < 0) {
+      // No turn that went through: it ended while the copy was being written.
+      const completed = this.deps.turns.recent(sessionId, 100).some((turn) => turn.state === 'completed');
+      return completed ? 'fork_point_missing' : 'fork_incomplete';
     }
-    this.deps.sessions.setProblem(sessionId, 'fork_point_missing');
-    return true;
+    const after = entries.slice(at + 1);
+    const own = (uuid: string): boolean => this.deps.turns.command(uuid)?.sessionId === sessionId;
+    const next = after.find((entry) => entry.type === 'user');
+    if (next && !own(next.uuid)) return 'fork_point_missing';
+    // A command (`/compact`) is recorded as one: it says as much as a message does.
+    if (next || after.some((entry) => entry.type === 'command' && own(entry.uuid))) this.deps.sessions.markForkVerified(sessionId);
+    return null;
+  }
+
+  private endedTurns(sessionId: number): number {
+    return this.deps.turns.recent(sessionId, 100).filter((turn) => FINISHED_TURN_STATES.includes(turn.state)).length;
   }
 }

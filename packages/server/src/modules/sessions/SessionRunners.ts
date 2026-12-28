@@ -97,6 +97,7 @@ const launchOf = (session: Session, instance: number): string => `${session.gene
 const PROBLEM_MESSAGES: Record<SessionProblem, string> = {
   conversation_conflict: 'This conversation was given an ID that another one already has: it was stopped. Start a new conversation',
   fork_point_missing: 'This conversation was not forked from the reply asked for: it was stopped. Start a new conversation',
+  fork_incomplete: 'Taking over the conversation was cut off: this one was stopped. Fork from the same reply again',
 };
 
 /** A conversation the hub stopped following is not sent to or resumed. */

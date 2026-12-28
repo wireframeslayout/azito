@@ -37,10 +37,7 @@ export class SessionForks {
   create(sourceId: number, request: ForkRequest): Promise<Session> {
     return this.deps.delivery.exclusive(sourceId, async () => {
       const made = this.deps.sessions.findByForkRequest(request.requestId);
-      if (made) {
-        if (made.forkedFromSessionId === sourceId && made.forkSource?.entryUuid === request.entryUuid) return made;
-        throw new SessionError(409, 'id_reused', 'This request ID was used for another fork');
-      }
+      if (made) return this.madeBefore(sourceId, made, request);
       const source = this.requireForkable(sourceId);
       const location = await this.deps.locations.resolve(source.projectId, source.serverName, request.cwd ?? source.cwd);
       assertTrusted(this.deps.sessions, source.projectId, location.server.name, location.root);
@@ -76,6 +73,16 @@ export class SessionForks {
       this.deps.warn(`[sessions] conversation ${sourceId}: its uncommitted changes could not be counted: ${err instanceof Error ? err.message : String(err)}`);
       return { uncommitted: null };
     }
+  }
+
+  /** A request sent again gets the conversation it made; one that asks for something else is told which one that is. */
+  private async madeBefore(sourceId: number, made: Session, request: ForkRequest): Promise<Session> {
+    const fork = made.forkSource!;
+    if (made.forkedFromSessionId === sourceId && fork.entryUuid === request.entryUuid && fork.requestedTitle === request.title) {
+      const { cwd } = await this.deps.locations.resolve(made.projectId, made.serverName, request.cwd ?? this.require(sourceId).cwd);
+      if (cwd === made.cwd) return made;
+    }
+    throw new SessionError(409, 'id_reused', 'This request ID already made another fork', { sessionId: made.id });
   }
 
   private require(id: number): Session {

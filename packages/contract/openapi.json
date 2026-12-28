@@ -26338,7 +26338,8 @@
                             "type": "string",
                             "enum": [
                               "conversation_conflict",
-                              "fork_point_missing"
+                              "fork_point_missing",
+                              "fork_incomplete"
                             ]
                           },
                           {
@@ -26684,6 +26685,9 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -26817,6 +26821,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -26932,6 +26939,9 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -27027,6 +27037,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -27239,7 +27252,8 @@
                           "type": "string",
                           "enum": [
                             "conversation_conflict",
-                            "fork_point_missing"
+                            "fork_point_missing",
+                            "fork_incomplete"
                           ]
                         },
                         {
@@ -27584,6 +27598,9 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -27717,6 +27734,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -27832,6 +27852,9 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -27927,6 +27950,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -28098,7 +28124,8 @@
                               "type": "string",
                               "enum": [
                                 "conversation_conflict",
-                                "fork_point_missing"
+                                "fork_point_missing",
+                                "fork_incomplete"
                               ]
                             },
                             {
@@ -28837,6 +28864,9 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -28970,6 +29000,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -29085,6 +29118,9 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -29180,6 +29216,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -29404,7 +29443,8 @@
                           "type": "string",
                           "enum": [
                             "conversation_conflict",
-                            "fork_point_missing"
+                            "fork_point_missing",
+                            "fork_incomplete"
                           ]
                         },
                         {
@@ -29749,6 +29789,9 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -29882,6 +29925,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -29997,6 +30043,9 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -30092,6 +30141,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -30482,6 +30534,9 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -30615,6 +30670,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -30730,6 +30788,9 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -30825,6 +30886,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -31080,6 +31144,9 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -31213,6 +31280,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -31328,6 +31398,9 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -32185,6 +32258,9 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -32318,6 +32394,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -32433,6 +32512,9 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -57007,6 +57089,9 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -57140,6 +57225,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -57255,6 +57343,9 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -57350,6 +57441,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -57797,6 +57891,9 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -57930,6 +58027,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -58045,6 +58145,9 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -58140,6 +58243,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -58345,7 +58451,8 @@
                           "type": "string",
                           "enum": [
                             "conversation_conflict",
-                            "fork_point_missing"
+                            "fork_point_missing",
+                            "fork_incomplete"
                           ]
                         },
                         {
@@ -58690,6 +58797,9 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -58823,6 +58933,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -58938,6 +59051,9 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -59033,6 +59149,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -59272,6 +59391,9 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -59405,6 +59527,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -59520,6 +59645,9 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -59615,6 +59743,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -59818,7 +59949,8 @@
                           "type": "string",
                           "enum": [
                             "conversation_conflict",
-                            "fork_point_missing"
+                            "fork_point_missing",
+                            "fork_incomplete"
                           ]
                         },
                         {
@@ -60163,6 +60295,9 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -60296,6 +60431,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -60411,6 +60549,9 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -60506,6 +60647,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -60705,6 +60849,9 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -60838,6 +60985,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -60953,6 +61103,9 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -61048,6 +61201,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -61481,6 +61637,9 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -61614,6 +61773,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -61729,6 +61891,9 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -61824,6 +61989,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -62023,6 +62191,9 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -62156,6 +62327,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -62271,6 +62445,9 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -62366,6 +62543,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -62795,6 +62975,9 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -62928,6 +63111,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -63043,6 +63229,9 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -63138,6 +63327,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -63569,6 +63761,9 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -63702,6 +63897,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -63817,6 +64015,9 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -63912,6 +64113,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -64133,6 +64337,9 @@
                             },
                             "serverName": {
                               "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -64266,6 +64473,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -64381,6 +64591,9 @@
                         },
                         "serverName": {
                           "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -64476,6 +64689,9 @@
                     },
                     "serverName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [

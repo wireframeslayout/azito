@@ -38,7 +38,7 @@ const sessionSchema = z.object({
   runnerInstance: z.number(),
   title: z.string().nullable(),
   /** Why the conversation was stopped and takes no more messages. */
-  problem: z.enum(['conversation_conflict', 'fork_point_missing']).nullable(),
+  problem: z.enum(['conversation_conflict', 'fork_point_missing', 'fork_incomplete']).nullable(),
   /** Set for a conversation forked from a reply of another one. */
   forkedFrom: z.object({
     /** Null once the source's row is gone. */
@@ -142,6 +142,8 @@ const refusalSchema = apiErrorSchema.extend({ path: z.string().optional(), launc
   /** `conversation_changed` / `conversation_unknown`: what to give back with the choice. */
   seen: z.string().nullable().optional(),
   limit: z.number().int().optional(), serverName: z.string().optional(),
+  /** `id_reused` of a fork: the conversation that request made. */
+  sessionId: z.number().optional(),
 });
 const resourcesSchema = z.object({ error: z.literal('insufficient_resources'), resources: z.record(z.string(), z.unknown()) });
 

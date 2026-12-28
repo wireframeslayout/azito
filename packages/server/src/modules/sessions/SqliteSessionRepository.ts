@@ -18,7 +18,7 @@ export interface NewSession {
 export interface NewFork {
   forkedFromSessionId: number;
   requestId: string;
-  source: Omit<ForkSource, 'target' | 'verified'>;
+  source: Omit<ForkSource, 'target' | 'verified' | 'requestedTitle'>;
   /** The name chosen for it; null: the first message names it. */
   title: string | null;
 }
@@ -97,7 +97,7 @@ export class SqliteSessionRepository {
   createFork(data: NewSession, fork: NewFork): Session {
     return this.db.transaction(() => {
       const { id } = this.create(data);
-      const source: ForkSource = { ...fork.source, target: data.harnessSessionId, verified: false };
+      const source: ForkSource = { ...fork.source, requestedTitle: fork.title, target: data.harnessSessionId, verified: false };
       this.db.prepare(`
         UPDATE sessions SET forked_from_session_id = ?, fork_source = ?, fork_request_id = ?, title = ?, title_source = ?
         WHERE id = ?

@@ -113,7 +113,8 @@ export class SessionService {
       session: this.view(session),
       // The text of a message that is not answered yet, so that every screen can show what is waiting (it is dropped afterwards).
       turns: this.deps.turns.recent(id, TURNS_SHOWN).map((turn) => ({
-        ...turn, text: turn.state === 'accepted' || turn.state === 'running' ? this.deps.turns.command(turn.commandId)?.body ?? null : null,
+        // Also the message of a fork that was cut off before it could take it: it is shown to be sent again elsewhere.
+        ...turn, text: turn.state === 'accepted' || turn.state === 'running' || turn.reason === 'fork_incomplete' ? this.deps.turns.command(turn.commandId)?.body ?? null : null,
       })),
       requests: this.deps.requests.list(id),
       conversations: this.deps.sessions.conversations(id),

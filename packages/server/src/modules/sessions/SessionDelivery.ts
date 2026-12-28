@@ -5,7 +5,7 @@ import { AgentUnreachableError } from '../servers/transport/AgentUnreachableErro
 import { HubStoppingError } from './stopGate';
 import { RunnerUnreachableError, type Receipt } from './host/RunnerLink';
 import type { SessionRequests } from './requests/SessionRequests';
-import { SessionError, type Session, type SessionCommand } from './Session';
+import { SessionError, type Session, type SessionCommand, type SessionProblem } from './Session';
 import { RunnerBusyError, type LiveRunner, type SessionRunners } from './SessionRunners';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
@@ -127,15 +127,16 @@ export class SessionDelivery {
       if (await this.deps.runners.drainFile(session)) this.deps.changed(session.id);
       if (await this.settleOrphans(session)) this.deps.changed(session.id);
     }
-    if (await this.deps.forkPoints.stopIfWrong(session.id)) return this.endWrongFork(session.id);
+    const forkProblem = await this.deps.forkPoints.stopIfWrong(session.id);
+    if (forkProblem) return this.endWrongFork(session.id, forkProblem);
     if (this.deps.runners.isBlocked) return;
     this.deps.runners.flushAnswers(session.id);
     await this.pump(session.id);
   }
 
   /** A fork that did not go on from the reply asked for takes nothing more. */
-  private async endWrongFork(sessionId: number): Promise<void> {
-    for (const turn of this.deps.turns.unfinished(sessionId)) this.deps.turns.finish(turn.commandId, 'failed', 'fork_point_missing');
+  private async endWrongFork(sessionId: number, problem: SessionProblem): Promise<void> {
+    this.deps.turns.failFork(sessionId, problem);
     await this.deps.runners.retire(sessionId);
     this.deps.changed(sessionId);
   }

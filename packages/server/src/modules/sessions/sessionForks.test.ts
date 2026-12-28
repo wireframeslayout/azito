@@ -88,7 +88,11 @@ describe('forking a conversation', () => {
     const [a, b] = await Promise.all([fork(source, second, { requestId }), fork(source, second, { requestId })]);
     expect(b.id).toBe(a.id);
     expect(service().list({ archived: false })).toHaveLength(2);
-    await expect(fork(source, first, { requestId })).rejects.toMatchObject({ code: 'id_reused' });
+    await expect(fork(source, first, { requestId })).rejects.toMatchObject({ code: 'id_reused', details: { sessionId: a.id } });
+    await expect(fork(source, second, { requestId, title: 'another name' })).rejects.toMatchObject({ code: 'id_reused', details: { sessionId: a.id } });
+    fs.mkdirSync(path.join(fixture.project, 'sub'));
+    await expect(fork(source, second, { requestId, cwd: path.join(fixture.project, 'sub') })).rejects.toMatchObject({ code: 'id_reused' });
+    expect((await fork(source, second, { requestId, cwd: fixture.project })).id).toBe(a.id);
   });
 
   it('refuses what is not a finished reply of the conversation', async () => {
@@ -203,6 +207,29 @@ describe('forking a conversation', () => {
     expect(fs.existsSync(fileOf(id))).toBe(false);
   });
 
+  it('says so when what it takes over was cut off while it was being copied, with the message that was sent', async () => {
+    const source = await spoken('one');
+    const { id } = await fork(source, replies(source)[0]);
+    const release = path.join(fixture.root, 'release');
+    await service().send(id, { id: randomUUID(), text: `hold:${release}`, kind: 'typed' });
+    await until(() => fs.existsSync(fileOf(id)) && said(id).length === 2, 'the file of the fork');
+    // What a copy cut short leaves: its first line only. Then the process is gone.
+    fs.writeFileSync(fileOf(id), `${fs.readFileSync(fileOf(id), 'utf8').split('\n')[0]}\n`);
+    process.kill(Number(fakeLog(fixture).filter((entry) => entry.start).at(-1)!.pid), 'SIGKILL');
+    await until(() => view(id).problem !== null, 'the fork to be stopped');
+    expect(view(id).problem).toBe('fork_incomplete');
+    await until(() => lastTurn(id).state === 'failed', 'its turn to say so');
+    expect(lastTurn(id)).toMatchObject({ reason: 'fork_incomplete', text: `hold:${release}` });
+  });
+
+  it('takes a command as the first message for checked, as a message is', async () => {
+    const source = await spoken('one');
+    const { id } = await fork(source, replies(source)[0]);
+    await send(id, '/compact');
+    await verified(id);
+    expect(view(id).problem).toBeNull();
+  });
+
   it('stops a fork that did not go on from the reply asked for', async () => {
     const source = await spoken('one', 'two');
     const { id } = await fork(source, replies(source)[0]);
@@ -210,6 +237,8 @@ describe('forking a conversation', () => {
     await send(id, 'three');
     await until(() => view(id).problem !== null, 'the fork to be stopped');
     expect(view(id).problem).toBe('fork_point_missing');
+    await until(() => lastTurn(id).state === 'failed', 'its turn to say so');
+    expect(lastTurn(id).reason).toBe('fork_point_missing');
     await expect(service().send(id, { id: randomUUID(), text: 'four', kind: 'typed' })).rejects.toMatchObject({ code: 'fork_point_missing' });
   });
 });
