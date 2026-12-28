@@ -1,0 +1,179 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import PromptInputBar from './PromptInputBar';
+import { loadDraft } from './transcriptDrafts';
+
+const { uploadFile, apiWithStatus } = vi.hoisted(() => ({ uploadFile: vi.fn(), apiWithStatus: vi.fn() }));
+vi.mock('../../api/client', () => ({ uploadFile, apiWithStatus }));
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-i18next')>(),
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+vi.mock('./useChatCommands', () => ({
+  useChatCommands: () => [{ name: 'model', type: 'select', description: '', output: '/model ${value}', options: [{ value: 'opus', label: 'Opus' }] }],
+}));
+
+const SEEN = { text: 'give another tip', truncated: false, fingerprint: 'a'.repeat(64) };
+const CHANGED = { text: 'run the tests', truncated: false, fingerprint: 'b'.repeat(64) };
+const refused = (input: typeof SEEN) => ({ status: 409, body: { error: 'x', code: 'input_not_empty', input } });
+const OK = { status: 200, body: { ok: true } };
+
+const onSent = vi.fn();
+const element = (props: Partial<React.ComponentProps<typeof PromptInputBar>> = {}) => (
+  <PromptInputBar windowId={5} paneId="pane" draftKey="k" agentDetected contextHistory={[]} onSent={onSent} {...props} />
+);
+
+function renderBar() {
+  const view = render(element());
+  return { ...view, textarea: screen.getByRole('textbox') as HTMLTextAreaElement };
+}
+
+const sentBodies = () => apiWithStatus.mock.calls.map(([, init]) => JSON.parse((init as { body: string }).body) as Record<string, unknown>);
+const anyway = () => screen.queryByRole('button', { name: 'promptBar.blocked.sendAnyway' });
+const send = () => fireEvent.click(screen.getByRole('button', { name: 'promptBar.sendWithShortcut' }));
+
+async function sendRefused(textarea: HTMLTextAreaElement, value = 'hello') {
+  apiWithStatus.mockResolvedValueOnce(refused(SEEN));
+  fireEvent.change(textarea, { target: { value } });
+  send();
+  await screen.findByRole('alert');
+}
+
+describe('PromptInputBar over text in the agent input', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
+  });
+  afterEach(cleanup);
+
+  it('shows the seen text and sends the refused message over it, then behaves like an ordinary send', async () => {
+    const { textarea } = renderBar();
+    await sendRefused(textarea);
+    expect(screen.getByTestId('blocked-input-text').textContent).toBe(SEEN.text);
+    expect(screen.getByRole('alert').textContent).toContain('promptBar.blocked.title');
+    expect(textarea.value).toBe('hello');
+
+    apiWithStatus.mockResolvedValueOnce(OK);
+    fireEvent.click(anyway()!);
+
+    await waitFor(() => expect(textarea.value).toBe(''));
+    expect(sentBodies()[1]).toEqual({ windowId: 5, paneId: 'pane', text: 'hello', overInput: SEEN.fingerprint });
+    expect(anyway()).toBeNull();
+    expect(onSent).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(textarea);
+    await waitFor(() => expect(loadDraft('k')).toBe(''));
+  });
+
+  it('keeps the notice with a loading button while sending', async () => {
+    const { textarea } = renderBar();
+    await sendRefused(textarea);
+    let resolve!: (value: unknown) => void;
+    apiWithStatus.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+    fireEvent.click(anyway()!);
+    const button = screen.getByRole('button', { name: 'actions.processing' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    await act(async () => { resolve(OK); });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows the new text when the input has changed', async () => {
+    const { textarea } = renderBar();
+    await sendRefused(textarea);
+    apiWithStatus.mockResolvedValueOnce(refused(CHANGED));
+    fireEvent.click(anyway()!);
+    await waitFor(() => expect(screen.getByTestId('blocked-input-text').textContent).toBe(CHANGED.text));
+    expect(screen.getByRole('alert').textContent).toContain('promptBar.blocked.changed');
+
+    apiWithStatus.mockResolvedValueOnce(OK);
+    fireEvent.click(anyway()!);
+    await waitFor(() => expect(textarea.value).toBe(''));
+    expect(sentBodies()[2]).toMatchObject({ text: 'hello', overInput: CHANGED.fingerprint });
+  });
+
+  it('marks a cut text', async () => {
+    const { textarea } = renderBar();
+    apiWithStatus.mockResolvedValueOnce(refused({ ...SEEN, truncated: true }));
+    fireEvent.change(textarea, { target: { value: 'hello' } });
+    send();
+    expect((await screen.findByTestId('blocked-input-text')).textContent).toBe(`${SEEN.text}…`);
+  });
+
+  it('drops the button and gives the reason when sending anyway is refused for another reason', async () => {
+    const { textarea } = renderBar();
+    await sendRefused(textarea);
+    apiWithStatus.mockResolvedValueOnce({ status: 409, body: { error: 'x', code: 'trust_dialog' } });
+    fireEvent.click(anyway()!);
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('promptBar.reject.trust_dialog'));
+    expect(anyway()).toBeNull();
+    expect(textarea.value).toBe('hello');
+  });
+
+  it.each([['input_unreadable'], ['input_not_empty']])('offers no button for %s without the seen text', async (code) => {
+    const { textarea } = renderBar();
+    apiWithStatus.mockResolvedValueOnce({ status: 409, body: { error: 'x', code } });
+    fireEvent.change(textarea, { target: { value: 'hello' } });
+    send();
+    expect((await screen.findByRole('alert')).textContent).toBe(`promptBar.reject.${code}`);
+    expect(anyway()).toBeNull();
+  });
+
+  it('does not retry when the connection is lost', async () => {
+    const { textarea } = renderBar();
+    await sendRefused(textarea);
+    apiWithStatus.mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(anyway()!);
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('offline'));
+    expect(anyway()).toBeNull();
+    expect(apiWithStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['the message', (view: ReturnType<typeof renderBar>) => fireEvent.change(view.textarea, { target: { value: 'hello!' } })],
+    ['the pane', (view: ReturnType<typeof renderBar>) => view.rerender(element({ paneId: 'other' }))],
+    ['the conversation', (view: ReturnType<typeof renderBar>) => view.rerender(element({ draftKey: 'other' }))],
+  ])('drops the button when %s changes', async (_name, change) => {
+    const view = renderBar();
+    await sendRefused(view.textarea);
+    act(() => { change(view); });
+    expect(anyway()).toBeNull();
+  });
+
+  it('drops the button when the path of an attachment that finished during the send is added', async () => {
+    const { textarea, container } = renderBar();
+    let resolveSend!: (value: unknown) => void;
+    let resolveUpload!: (value: unknown) => void;
+    apiWithStatus.mockReturnValueOnce(new Promise((r) => { resolveSend = r; }));
+    uploadFile.mockReturnValueOnce(new Promise((r) => { resolveUpload = r; }));
+    fireEvent.change(textarea, { target: { value: 'hello' } });
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(['x'], 'a.png')] } });
+    send();
+    await act(async () => { resolveUpload({ path: '/h/a.png', name: 'a.png', size: 1 }); });
+    await act(async () => { resolveSend(refused(SEEN)); });
+    expect(textarea.value).toContain('/h/a.png');
+    expect(anyway()).toBeNull();
+  });
+
+  it('never sends overInput on an ordinary send, also by Ctrl+Enter and after a refusal', async () => {
+    const { textarea } = renderBar();
+    await sendRefused(textarea);
+    apiWithStatus.mockResolvedValue(refused(SEEN));
+    await act(async () => { fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true }); });
+    await act(async () => { send(); });
+    expect(apiWithStatus).toHaveBeenCalledTimes(3);
+    for (const body of sentBodies()) expect(body).not.toHaveProperty('overInput');
+    expect(screen.getByRole('alert').textContent).toContain('promptBar.blocked.title');
+  });
+
+  it('sends the refused command option over the input, not the text in the bar', async () => {
+    const { textarea } = renderBar();
+    fireEvent.change(textarea, { target: { value: '/model' } });
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    apiWithStatus.mockResolvedValueOnce(refused(SEEN));
+    await act(async () => { fireEvent.keyDown(textarea, { key: 'Enter' }); });
+    apiWithStatus.mockResolvedValueOnce(OK);
+    await act(async () => { fireEvent.click(anyway()!); });
+    expect(sentBodies().map((body) => [body.text, body.overInput])).toEqual([['/model opus', undefined], ['/model opus', SEEN.fingerprint]]);
+    expect(textarea.value).toBe('');
+  });
+});
