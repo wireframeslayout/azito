@@ -96,7 +96,7 @@ function carrier(options: Partial<ConstructorParameters<typeof ClaudeTerminalCar
     platform: 'linux',
     uid: process.getuid?.() ?? null,
     warn: (m) => warnings.push(m),
-    commandState: () => null,
+    chatOutcome: () => null,
     timeoutMs: 200,
     readProcessStat: (pid) => stats.get(pid) ?? { kind: 'missing' },
     ...options,
@@ -283,11 +283,19 @@ describe('ClaudeTerminalCarrier delivery ledger and terminal rules', () => {
     let connects = 0;
     const commits: string[] = [];
     const m = message();
-    const c = carrier({ commandState: () => 'received', connect: () => { connects++; throw new Error('must not connect'); } });
+    const c = carrier({ chatOutcome: () => ({ outcome: 'delivered' }), connect: () => { connects++; throw new Error('must not connect'); } });
     expect(await c.carry(m, { commit: (via) => { commits.push(via); return true; } })).toEqual({ outcome: 'delivered' });
     expect(commits).toEqual(['chat']);
     expect(connects).toBe(0);
     expect(await c.carry(message(), { commit: () => false })).toEqual({ outcome: 'later', reason: 'ledger_error' });
+  });
+
+  it('keeps what became of a notice in the chat when that is unknown or still open, and writes nothing', async () => {
+    makeWindow();
+    const connect = () => { throw new Error('must not connect'); };
+    for (const chat of [{ outcome: 'failed', reason: 'delivery_unknown: runner_gone' }, { outcome: 'later', reason: 'not_delivered_yet' }] as const) {
+      expect(await carrier({ chatOutcome: () => chat, connect }).carry(message(), { commit: () => true })).toEqual(chat);
+    }
   });
 
   it('answers later session_ambiguous when another window row has the same Claude conversation', async () => {

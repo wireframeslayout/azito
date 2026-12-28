@@ -31,8 +31,8 @@ export interface ClaudeTerminalCarrierDeps {
   uid: number | null;
   /** Only IDs and numbers reach the log. */
   warn(message: string): void;
-  /** State of the command a chat notice was handed to its chat under (`received` means the chat already has it). */
-  commandState(noticeId: string): string | null;
+  /** What became of the notice in the chat it was handed to; null when it never was (see `chatNoticeOutcome`). */
+  chatOutcome(noticeId: string): CarryOutcome | null;
   /** The runnable read command for this hub, or null when its location is not known (the skill is named instead). */
   readCommand?(messageId: string): string | null;
   /** Total budget for one delivery (connect and write). */
@@ -82,7 +82,9 @@ export class ClaudeTerminalCarrier implements NoticeCarrier {
     const target = this.deps.conversations.resolveNumber(message.toNumber);
     if (!target) return { outcome: 'failed', reason: 'conversation_not_found' };
     // The chat may already have the notice (the hub stopped after claude took it and before the ledger was written).
-    if (this.deps.commandState(message.noticeId) === 'received') {
+    const inChat = this.deps.chatOutcome(message.noticeId);
+    if (inChat !== null && inChat.outcome !== 'delivered') return inChat;
+    if (inChat !== null) {
       if (!this.commit(message, ctx, 'chat')) return { outcome: 'later', reason: 'ledger_error' };
       this.warned.delete(message.toNumber);
       return { outcome: 'delivered' };

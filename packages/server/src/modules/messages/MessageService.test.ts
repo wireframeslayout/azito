@@ -22,7 +22,7 @@ beforeEach(() => {
   db = openDatabase(':memory:');
   db.prepare("INSERT INTO projects (id, name) VALUES (1, 'p'), (2, 'q')").run();
   repo = new SqliteMessageRepository(db);
-  conversations = new Conversations(db);
+  conversations = new Conversations(db, 'linux');
   sessionsRepo = new SqliteSessionRepository(db);
   nudges = 0;
   activity = new Map();
@@ -263,7 +263,8 @@ describe('numbers, windows and the operator view', () => {
     expect(conversations.resolveNumber(51)).toBeNull();
     expect(service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'via window number' })).toEqual({ id: viaWindowId, state: 'pending' });
     expect(errorOf(() => service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'different' }))).toMatchObject({ status: 409, code: 'id_reused' });
-    expect(service.setEnabled('W-50', true)).toEqual({ number: 'W-50', enabled: true, restartNeeded: true });
+    // No Claude Code in it: starting it again would change nothing.
+    expect(service.setEnabled('W-50', true)).toEqual({ number: 'W-50', enabled: true, restartNeeded: false });
     expect((db.prepare('SELECT messaging_enabled AS enabled FROM windows WHERE id = 50').get() as { enabled: number }).enabled).toBe(1);
   });
 

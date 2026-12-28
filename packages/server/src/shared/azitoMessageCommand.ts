@@ -7,11 +7,12 @@ export function localAzitoMessageScript(): string {
 }
 
 /**
- * The command a terminal notice tells Claude Code to run, ready to paste into a shell: `node "<script>" read <id>`.
- * Null when the script location is unknown or cannot be safely put in double quotes (the notice then names `/azt-message`).
+ * The command a terminal notice tells Claude Code to run, ready to paste into a shell: `"<node>" "<script>" read <id>`.
+ * `node` is the hub's own (a terminal notice goes to the hub's machine only): the pane's PATH may have none.
+ * Null when the script location is unknown or a path cannot be safely put in double quotes (the notice then names `/azt-message`).
  */
-export function azitoMessageReadCommand(scriptPath: string | null, messageId: string): string | null {
+export function azitoMessageReadCommand(nodePath: string, scriptPath: string | null, messageId: string): string | null {
   if (scriptPath === null || scriptPath === '') return null;
-  if (/["$`\\\r\n]/.test(scriptPath)) return null;
-  return `node "${scriptPath}" read ${messageId}`;
+  if ([nodePath, scriptPath].some((file) => /["$`\\\r\n]/.test(file))) return null;
+  return `"${nodePath}" "${scriptPath}" read ${messageId}`;
 }

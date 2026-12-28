@@ -14,6 +14,7 @@ import { getDistributionInfo } from '../shared/distributionInfo';
 import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
 import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
+import { chatNoticeOutcome } from '../modules/messages/chatNoticeOutcome';
 import { ClaudeTerminalCarrier } from '../modules/messages/ClaudeTerminalCarrier';
 import { Conversations } from '../modules/messages/Conversations';
 import { MessageDispatcher } from '../modules/messages/MessageDispatcher';
@@ -1092,8 +1093,11 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
         envConfigDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
         platform: hostEnv.platform,
         uid: typeof process.getuid === 'function' ? process.getuid() : null,
-        commandState: (noticeId) => sessions.service.commandState(noticeId),
-        readCommand: (messageId) => azitoMessageReadCommand(localAzitoMessageScript(), messageId),
+        chatOutcome: (noticeId) => {
+          const turn = sessions.service.turnOfCommand(noticeId);
+          return turn === null ? null : chatNoticeOutcome(turn, sessions.service.commandState(noticeId));
+        },
+        readCommand: (messageId) => azitoMessageReadCommand(process.execPath, localAzitoMessageScript(), messageId),
         warn: (message) => console.warn(message),
       }),
     }),

@@ -8,7 +8,7 @@
 //
 // The sender is whoever is at this pane (TMUX_PANE / MISAO_PANE_ID), resolved through GET /api/messages/whoami first.
 // AZITO_URL and AZITO_UI_TOKEN come from the environment and are required (the token is never put in an argument list or
-// in an error). The server name comes from AZITO_SERVER_NAME, or else from ~/.azito/azitoctl[-<AZITO_PREFIX>].env by
+// in an error). The server name comes from AZITO_PANE_SERVER_NAME (set by the hub), AZITO_SERVER_NAME, or else from ~/.azito/azitoctl[-<AZITO_PREFIX>].env by
 // the same rule the hooks use. With --stdin the text is read from stdin, never from an argument.
 //
 // Exit codes: 0 done, 1 refused / unavailable / missing configuration, 2 bad command line.
@@ -97,7 +97,7 @@ export function resolveConfig({ env, homeDir, readFile }) {
   if (!token) throw new CliError('azito-message: AZITO_UI_TOKEN is not set', 1);
   const prefix = env.AZITO_PREFIX ?? '';
   const envFile = path.join(homeDir, '.azito', `azitoctl${prefix ? `-${prefix}` : ''}.env`);
-  let serverName = env.AZITO_SERVER_NAME ?? '';
+  let serverName = env.AZITO_PANE_SERVER_NAME || env.AZITO_SERVER_NAME || '';
   if (!serverName) {
     try {
       serverName = parseEnvFile(readFile(envFile)).AZITO_SERVER_NAME ?? '';

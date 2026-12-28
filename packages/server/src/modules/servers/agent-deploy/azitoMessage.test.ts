@@ -195,8 +195,8 @@ describe('azito-message.mjs', () => {
     expect(refused.stderr).not.toContain('body-secret');
   });
 
-  it('sends the server name from AZITO_SERVER_NAME unchanged, including Japanese and spaces', async () => {
-    const ran = await run(['peers'], { AZITO_SERVER_NAME: '開発 サーバー 1' });
+  it('sends the server name the hub gave the pane, unchanged and before AZITO_SERVER_NAME', async () => {
+    const ran = await run(['peers'], { AZITO_PANE_SERVER_NAME: '開発 サーバー 1', AZITO_SERVER_NAME: 'other' });
     expect(ran.code).toBe(0);
     expect(received[0].query.server).toBe('開発 サーバー 1');
   });

@@ -40,9 +40,10 @@ export function hubPaneEnv(config: HubPaneEnvConfig, server: Pick<ServerConfig, 
   const env: Record<string, string> = {
     AZITO_URL: hubUrlForServer(config, server),
     AZITO_PREFIX: config.harnessPrefix,
-    // The CLI tools (`azito-message.mjs`, `azitoctl`) read the server from the environment first, so a pane works without
-    // a server-name entry in `~/.azito/azitoctl[-<prefix>].env`; names with spaces or non-ASCII reach them unchanged.
-    AZITO_SERVER_NAME: server.name,
+    // For `azito-message.mjs`, so that it works without a server name in `~/.azito/azitoctl[-<prefix>].env`. Not
+    // `AZITO_SERVER_NAME`: the hooks take URL, token and that name from the environment once all three are there, and
+    // would stop reading the env file of their own hub.
+    AZITO_PANE_SERVER_NAME: server.name,
   };
   if (!server.isolationIntent) env.AZITO_WEBHOOK_TOKEN = config.webhookToken;
   return env;

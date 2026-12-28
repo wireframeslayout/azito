@@ -92,7 +92,7 @@ export class MessageService {
     if (enabled) this.deps.nudge();
     // Only a terminal window or a chat opened in the CLI needs its running `claude` started again to read the setting.
     const isTerminalConversation = target.kind === 'window' || target.windowId !== null;
-    return { number: formatNumber(target.number), enabled, restartNeeded: enabled && !wasEnabled && isTerminalConversation };
+    return { number: formatNumber(target.number), enabled, restartNeeded: enabled && !wasEnabled && isTerminalConversation && target.deliverable };
   }
 
   /** The conversation at a window (a pane's window), as `whoami` names it. A CLI window maps to its chat. */

@@ -46,7 +46,7 @@ beforeEach(async () => {
   entries = [];
   activity = new Map();
   const repo = new SqliteMessageRepository(db);
-  const conversations = new Conversations(db);
+  const conversations = new Conversations(db, 'linux');
   service = new MessageService({
     repo, conversations, nudge: () => {}, listSessions: () => [...activity.keys()].map((id) => ({ id, activity: activity.get(id)! } as SessionView)),
   });

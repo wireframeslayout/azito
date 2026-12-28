@@ -277,7 +277,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('an agent server\'s misao, through th
 
     it('is the same rule the pane env composer states, for an isolated server of either type', () => {
       const env = composePaneEnv(HUB_ENV, { name: 'agent1', type: 'agent', isolationIntent: true }, undefined);
-      expect(env).toMatchObject({ AZITO_SERVER_NAME: 'agent1', AZITO_AGENT_TOKEN: '', AZITO_UI_TOKEN: '', AZITO_WEBHOOK_TOKEN: '', AZITO_URL: HUB_ENV.publicUrl });
+      expect(env).toMatchObject({ AZITO_PANE_SERVER_NAME: 'agent1', AZITO_AGENT_TOKEN: '', AZITO_UI_TOKEN: '', AZITO_WEBHOOK_TOKEN: '', AZITO_URL: HUB_ENV.publicUrl });
     });
 
     it('control: a non-isolated server\'s pane does get the webhook token (and shows the daemon\'s own env through)', async () => {

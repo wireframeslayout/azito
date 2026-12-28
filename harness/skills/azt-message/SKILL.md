@@ -16,7 +16,7 @@ AZITO のメッセージ機能で、別の会話と連絡を取り合う。届�
 
 `azito-message.mjs` は、このスキルの実体があるハーネスの `bin/` にある。インストール先の決め打ちはせず、
 このスキルの実体（`.claude/skills` などのリンク先）から `../../bin/azito-message.mjs` を求める。
-知らせに `node "<場所>/bin/azito-message.mjs" read <id>` と書かれていれば、その場所をそのまま使ってよい。
+知らせには、そのまま実行できるコマンドが書かれている。その場所をほかの操作に使ってもよい。
 
 ```bash
 AZITO_MESSAGE="$(node -e '
@@ -42,13 +42,13 @@ node "$AZITO_MESSAGE" read <id>
 ## 前提の環境
 
 - `AZITO_URL` と `AZITO_UI_TOKEN` はペインの環境に入っていること。無ければ理由が出て exit 1 になる。
-- サーバー名は、ハブがペインの環境に渡す `AZITO_SERVER_NAME`（日本語や空白を含む名前もそのまま読める）を使う。無いときだけ `~/.azito/azitoctl[-<AZITO_PREFIX>].env` の `AZITO_SERVER_NAME` を読む。
+- サーバー名は、ハブがペインの環境に渡す `AZITO_PANE_SERVER_NAME`（日本語や空白を含む名前もそのまま読める）を使う。無いときだけ `~/.azito/azitoctl[-<AZITO_PREFIX>].env` の `AZITO_SERVER_NAME` を読む。
 - 自分が誰かは、このペイン（`TMUX_PANE` / `MISAO_PANE_ID`）から `whoami` で引く。使えるのは 1 番目のペインだけで、分けたペインでは 404 `pane_has_no_number` になる。
 
 ## 知らせが届いたとき
 
 端末の Claude Code には、連絡の本文を含まない短い知らせが届く。知らせには、そのまま実行できる
-`node "<ハーネスの場所>/bin/azito-message.mjs" read <id>` が書かれている（場所が分からないときは `/azt-message` の名前になる）。
+`"<node の場所>" "<ハーネスの場所>/bin/azito-message.mjs" read <id>` が書かれている（場所が分からないときは `/azt-message` の名前になる）。
 知らせに書かれた id を `read` して本文を読み、必要なら `reply` で返事をする。
 知らせを無視しても、再び自動で知らせが届くことはない。
 
