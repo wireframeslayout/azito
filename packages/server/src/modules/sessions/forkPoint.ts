@@ -106,27 +106,32 @@ export class ForkPoints {
     // What stands before it may be Claude Code's own writing, or the source's next lines: only the source's record tells.
     const unknown = own < 0 ? added : added.slice(0, own);
     if (unknown.length > 0) {
-      const ofSource = await this.sourceAfterCut(server, session);
-      if (!ofSource) return null;
-      if (unknown.some((entry) => ofSource.has(entry.uuid))) return 'fork_point_missing';
+      const copied = await this.holdsAfterCut(server, session, unknown.map((entry) => entry.uuid));
+      if (copied === null) return null;
+      if (copied) return 'fork_point_missing';
     }
     // Without one of its own yet, it is looked at again after the next turn.
     if (own >= 0) this.deps.sessions.markForkVerified(session.id);
     return null;
   }
 
-  /** The IDs of what the source holds after the reply forked from; null when that cannot be told, which stops nothing. */
-  private async sourceAfterCut(server: ServerConfig, session: Session): Promise<ReadonlySet<string> | null> {
+  /** Whether the source holds one of `uuids` after the reply forked from; null when that cannot be told, which stops nothing. */
+  private async holdsAfterCut(server: ServerConfig, session: Session, uuids: readonly string[]): Promise<boolean | null> {
     const { harnessSessionId, configDir, entryUuid } = session.forkSource!;
     const unchecked = (reason: string): null => {
       this.deps.warn(`[sessions] conversation ${session.id}: the fork is left unchecked: ${reason}`);
       return null;
     };
     try {
-      const back = await this.deps.read(server, { ...session, harnessSessionId, configDir }, entryUuid);
+      const source = { ...session, harnessSessionId, configDir };
+      const holds = ({ entries, at }: ReadBack): boolean => entries.slice(at + 1).some((entry) => uuids.includes(entry.uuid));
+      const back = await this.deps.read(server, source, entryUuid);
       if (!back) return unchecked('the file of the conversation it was forked from was not found');
       if (back.at < 0) return unchecked('the reply is not in the conversation it was forked from');
-      return new Set(back.entries.slice(back.at + 1).map((entry) => entry.uuid));
+      if (holds(back) || !back.hasOlder) return holds(back);
+      // The reply may have been written again since (a compaction): what stood after it at first is further back.
+      const whole = await this.deps.read(server, source, entryUuid, true);
+      return whole ? holds(whole) : unchecked('the file of the conversation it was forked from was not found');
     } catch (err) {
       if (err instanceof HubStoppingError) throw err;
       // Thrown on, it would keep the next message of this conversation from being sent.

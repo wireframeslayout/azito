@@ -116,6 +116,15 @@ describe('forking a conversation', () => {
     await verified(id);
   });
 
+  it('says that a fork could not be checked when its turns went through', async () => {
+    const source = await spoken('one');
+    const { id } = await fork(source, replies(source)[0]);
+    await send(id, 'aside');
+    await verified(id);
+    hub.db.prepare("UPDATE sessions SET fork_source = json_set(fork_source, '$.verified', json('false')) WHERE id = ?").run(id);
+    await expect(hub.sessions.handoff.toTerminal(id)).rejects.toMatchObject({ code: 'fork_unchecked' });
+  });
+
   it('forks while the source is working, from the reply before', async () => {
     const source = await spoken('one');
     const [first] = replies(source);

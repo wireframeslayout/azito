@@ -93,6 +93,12 @@ describe('whether a fork went on from the reply asked for', () => {
     expect(await check([a1, sourceReply, ownMessage], { source, window: 3 })).toMatchObject(wrong);
   });
 
+  it('looks further back in a source that wrote the reply again after the lines that were copied', async () => {
+    const source = [a1, sourceReply, a1, entry('c', 'user'), entry('d', 'assistant')];
+    expect(await check([a1, sourceReply, ownMessage], { source, window: 3 })).toMatchObject(wrong);
+    expect(await check([a1, entry('x', 'assistant'), ownMessage], { source, window: 3 })).toMatchObject(right);
+  });
+
   it('is left unchecked, and not stopped, when the source cannot be told', async () => {
     const left = { ...unchecked, sourceRead: true, warned: true };
     for (const source of ['gone', 'unreadable', [sourceReply]] satisfies File[]) {
