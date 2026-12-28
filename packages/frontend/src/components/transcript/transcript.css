@@ -154,6 +154,8 @@ button.reference-token:active { background: var(--bg-hover); }
 .attachment-tile-progress { position: absolute; inset: auto 0 0 0; padding: 0 var(--space-1); background: var(--overlay); color: var(--text); font-size: var(--font-2xs); text-align: center; font-variant-numeric: tabular-nums; }
 .attachment-tile .reference-remove { position: absolute; top: 0; right: 0; background: var(--bg-solid); color: var(--text); }
 .attachment-tile .reference-remove:hover:not(:disabled) { background: var(--bg-elevated); }
+/* Inside the tile, which clips what stands outside. */
+.attachment-tile .reference-remove:focus-visible { outline-offset: -2px; }
 .attachment-note:not(:empty) { margin-top: var(--space-1); font-size: var(--font-2xs); color: var(--text-dim); }
 @media (max-width: 768px) {
   .attachment-chip { min-height: var(--touch-target); }

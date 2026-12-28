@@ -38,6 +38,14 @@ describe('AgentTranscriptSource', () => {
     expect(client.getJson).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the path of an agent's attachment", async () => {
+    const block = { kind: 'media', mediaId: 'att:g2-s1/1700000000000_0123abcd_a.png', name: 'a.png', mediaType: 'image/png', size: 1, state: 'ready', path: '/h/.azito/attachments/g2-s1/1700000000000_0123abcd_a.png' };
+    const entry = { uuid: 'u1', type: 'user', timestamp: null, blocks: [block] };
+    const page = { entries: [entry], nextOffset: 1, truncated: false, startOffset: 0, hasOlder: false };
+    const source = new AgentTranscriptSource('claude', 'srv', clientReturning({ [`/api/transcripts/claude/sessions/${SID}/entries?offset=0`]: { status: 200, body: page } }));
+    expect((await source.readSession(SID, 0))!.entries[0].blocks).toEqual([block]);
+  });
+
   it('passes offset and before to the agent so only the requested range is transferred', async () => {
     const entriesPath = `/api/transcripts/claude/sessions/${SID}/entries`;
     const client = clientReturning({

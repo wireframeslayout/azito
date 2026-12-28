@@ -276,7 +276,9 @@ export function removeAttachment(key: string, id: string): void {
 /** An upload that ended, stored or failed. Nothing happens for one that has been removed. */
 export function endUpload(key: string, id: string, end: (upload: UploadingAttachment) => ComposerAttachment): void {
   const entry = entryOf(key);
-  setAttachments(key, entry, entry.draft.attachments.map((item) => (item.id === id && item.status === 'uploading' ? end(item) : item)));
+  if (entry.draft.attachments.some((item) => item.id === id)) {
+    setAttachments(key, entry, entry.draft.attachments.map((item) => (item.id === id && item.status === 'uploading' ? end(item) : item)));
+  }
   releaseWhenIdle(key);
 }
 
