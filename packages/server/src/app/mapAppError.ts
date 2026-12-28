@@ -8,6 +8,7 @@ import { ConversationCheckError } from '../modules/agents/ConversationCheckError
 import { GitNotFoundError } from '../shared/exec/commandSpec';
 import { ExecutionBlockedError } from '../modules/system/generation/ExecutionBlockedError';
 import { WikiError } from '../modules/wiki/wikiTypes';
+import { ExecutionProfileError } from '../modules/profiles/ExecutionProfile';
 
 export interface AppErrorResponse {
   status: number;
@@ -44,5 +45,6 @@ export function mapAppError(err: unknown): AppErrorResponse | null {
     return { status: 501, body: { error: err.message, code: 'git_not_found' } };
   }
   if (err instanceof WikiError) return { status: err.status, body: { error: err.message, code: err.code } };
+  if (err instanceof ExecutionProfileError) return { status: err.status, body: { error: err.message, code: err.code, ...err.details } };
   return null;
 }
