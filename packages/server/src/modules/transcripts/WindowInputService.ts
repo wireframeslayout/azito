@@ -80,7 +80,7 @@ export class WindowInputService {
     private readonly wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   ) {}
 
-  async sendInput(windowId: number, handle: PaneHandle, text: string): Promise<WindowInputResult> {
+  async sendInput(windowId: number, handle: PaneHandle, text: string, overInput: string | null): Promise<WindowInputResult> {
     const window = this.windowRepo.findById(windowId);
     if (!window) return 'window_not_found';
 
@@ -93,7 +93,7 @@ export class WindowInputService {
 
     await this.preparePaneForInput(server, handle);
     const workerType = window.workerType ?? await this.detectWorkerType(driver, server, window);
-    const rejection = await guardChatInput(driver, server, handle, workerType, text);
+    const rejection = await guardChatInput(driver, server, handle, workerType, text, overInput);
     if (rejection) return rejection;
     await typeChatText(driver, server, handle, text);
     const submitDelayMs = this.resolveSubmitDelay(workerType);

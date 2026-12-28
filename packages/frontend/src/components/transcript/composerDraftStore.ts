@@ -11,6 +11,8 @@ const WRITE_DELAY_MS = 300;
 
 export interface ComposerDraft {
   text: string;
+  /** New with every change of the text and every send that starts, never repeated: what was seen under another one is out of date. */
+  revision: number;
   /** A send has no answer yet: no input of this key sends. */
   sending: boolean;
   sendError: string | null;
@@ -35,13 +37,15 @@ interface Entry {
 }
 
 const entries = new Map<string, Entry>();
+let lastRevision = 0;
+const nextRevision = (): number => ++lastRevision;
 
 function entryOf(key: string): Entry {
   const found = entries.get(key);
   if (found) return found;
   const text = loadDraft(key);
   const entry: Entry = {
-    draft: { text, sending: false, sendError: null, restored: text !== '' },
+    draft: { text, revision: nextRevision(), sending: false, sendError: null, restored: text !== '' },
     listeners: new Set(), unwritten: false, timer: null, sent: null, paths: [], uploads: 0, composing: 0, deferred: [],
   };
   entries.set(key, entry);
@@ -80,7 +84,7 @@ function setText(key: string, entry: Entry, text: string, replaced?: Span): void
   entry.unwritten = true;
   if (entry.timer !== null) clearTimeout(entry.timer);
   entry.timer = setTimeout(() => saveNow(key), WRITE_DELAY_MS);
-  update(entry, { text });
+  update(entry, { text, revision: nextRevision() });
 }
 
 /** Runs a change that no input asked for, after the conversion of an IME when one is going on. */
@@ -168,7 +172,7 @@ export function beginSend(key: string, option?: ChosenOption): { text: string; s
   saveNow(key);
   const sent = { span: { start: 0, end: entry.draft.text.length }, rest: taken.rest };
   entry.sent = sent;
-  update(entry, { sending: true, sendError: null });
+  update(entry, { sending: true, sendError: null, revision: nextRevision() });
   const settle = (refusal: string | null) => {
     update(entry, { sending: false, sendError: refusal });
     whenNotComposing(entry, () => {

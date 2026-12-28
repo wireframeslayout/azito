@@ -1,5 +1,11 @@
 import { SessionError } from './Session';
 
+export interface ScheduledConversation {
+  id: number;
+  number: number;
+  title: string | null;
+}
+
 export interface SlotChecks {
   /** The machine a conversation runs on: each has places of its own. */
   machineOf(sessionId: number): string;
@@ -14,6 +20,8 @@ export interface SlotChecks {
   endIdle(sessionId: number): Promise<boolean>;
   /** How many conversations `endIdle` could end right now on the machine of `sessionId` (not that of `sessionId`). */
   idleCandidates(sessionId: number): number;
+  /** Those on the machine of `sessionId` that are not ended to make a place because something is scheduled. */
+  scheduled(sessionId: number): ScheduledConversation[];
 }
 
 /**
@@ -47,6 +55,12 @@ export class RunnerSlots {
       await this.prune();
     }
     // Nothing is awaited between the last look and taking the place.
+    this.taken.add(sessionId);
+    this.starting.add(sessionId);
+  }
+
+  /** The runner is ended for a new start of the same conversation: its place is not given away meanwhile. */
+  keep(sessionId: number): void {
     this.taken.add(sessionId);
     this.starting.add(sessionId);
   }
@@ -87,7 +101,7 @@ export class RunnerSlots {
 
   private tooMany(sessionId: number, limit: number): SessionError {
     const serverName = this.checks.machineOf(sessionId);
-    return new SessionError(409, 'too_many_conversations', `${limit} conversations are running on that machine already (change the limit in the server's overview)`, { limit, serverName });
+    return new SessionError(409, 'too_many_conversations', `${limit} conversations are running on that machine already (change the limit in the server's overview)`, { limit, serverName, scheduled: this.checks.scheduled(sessionId) });
   }
 
   /**

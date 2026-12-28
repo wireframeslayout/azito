@@ -339,7 +339,7 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
   // （Issue #69 仕様調整3）。セッション JSONL の存在を前提としないため、resolve-window が
   // resolved:false でも paneId さえ得られていれば呼べる。ウィンドウ・pane の実在のみ検証する。
   registerRoute(fastify, 'POST /api/transcripts/window-input', async (request, reply) => {
-    const { windowId, paneId, text } = (request.body ?? {}) as Record<string, unknown>;
+    const { windowId, paneId, text, overInput } = (request.body ?? {}) as Record<string, unknown>;
 
     if (typeof windowId !== 'number' || !Number.isSafeInteger(windowId) || windowId <= 0) {
       return reply.status(400).send({ error: 'Invalid windowId' });
@@ -351,6 +351,9 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
     if (typeof text !== 'string' || text.length < INPUT_TEXT_MIN_LENGTH || text.length > INPUT_TEXT_MAX_LENGTH) {
       return reply.status(400).send({ error: 'Invalid text' });
     }
+    if (overInput !== undefined && (typeof overInput !== 'string' || !FINGERPRINT_RE.test(overInput))) {
+      return reply.status(400).send({ error: 'Invalid overInput' });
+    }
 
     const composed = composeReferences(text, windowId);
     if ('refusal' in composed) {
@@ -358,7 +361,7 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
       return reply.status(status).send(body);
     }
 
-    const result = await windowInputService.sendInput(windowId, asPaneHandle(paneId), composed.text);
+    const result = await windowInputService.sendInput(windowId, asPaneHandle(paneId), composed.text, overInput ?? null);
     if (result === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
     if (result === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
     if (typeof result === 'object') return reply.status(409).send(result);
@@ -528,7 +531,7 @@ function isInterruptKey(value: unknown): value is InterruptKey {
   return value === 'Escape' || value === 'C-c';
 }
 
-/** A picker's fingerprint (`pickerReader.ts`): a SHA-256 in hex. */
+/** A fingerprint of something read from a screen (a picker, the input box): a SHA-256 in hex. */
 const FINGERPRINT_RE = /^[0-9a-f]{64}$/;
 
 /**

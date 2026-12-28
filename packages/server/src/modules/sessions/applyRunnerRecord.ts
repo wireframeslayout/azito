@@ -52,6 +52,21 @@ function noteMaybeLeft(turns: SqliteTurnRepository, sessionId: number, data: Rec
   return latest !== null;
 }
 
+const SCHEDULE_RECORDS = ['schedules_lost', 'schedules_unreadable', 'schedules_unsaved', 'schedules_copied'] as const;
+
+function noteSchedules(turns: SqliteTurnRepository, sessionId: number, kind: (typeof SCHEDULE_RECORDS)[number], data: Record<string, unknown>): boolean {
+  const latest = turns.latest(sessionId);
+  if (!latest) return false;
+  turns.addNotice(latest.id, kind === 'schedules_lost' ? { kind, descriptions: (data.descriptions as unknown[]).map(String) } : { kind });
+  return true;
+}
+
+/** A scheduled turn is no turn of the hub's: the latest one says it, once. */
+function noteRefused(turns: SqliteTurnRepository, sessionId: number): void {
+  const latest = turns.latest(sessionId);
+  if (latest && !latest.notices.some((notice) => notice.kind === 'request_refused')) turns.addNotice(latest.id, { kind: 'request_refused', reason: 'no_hub' });
+}
+
 /** The turn a notice belongs to: the one being worked on, else the latest. */
 function currentTurnId(turns: SqliteTurnRepository, sessionId: number): number | null {
   const turn = turns.unfinished(sessionId).find((t) => t.state === 'running') ?? turns.latest(sessionId);
@@ -87,7 +102,11 @@ function applyTitle(sessions: SqliteSessionRepository, sessionId: number, data: 
 /** What the runner itself saw: claude ending, and what became of a request. */
 function applyRunnerData({ turns, requests }: RecordStores, sessionId: number, data: Record<string, unknown>): boolean {
   if (data.type === 'request_answered') return requests.delivered(sessionId, String(data.request_id));
-  if (data.type === 'request_gone') return requests.expire(sessionId, String(data.request_id), String(data.reason));
+  if (data.type === 'request_gone') {
+    const expired = requests.expire(sessionId, String(data.request_id), String(data.reason));
+    if (expired && data.reason === 'no_hub') noteRefused(turns, sessionId);
+    return expired;
+  }
   if (data.type !== 'claude_exit') return false;
   const expired = requests.expireAll(sessionId, 'claude_exited');
   return claudeGone(turns, sessionId, data) || expired;
@@ -97,6 +116,8 @@ function applyData(stores: RecordStores, sessionId: number, record: OutputRecord
   const { sessions, turns, requests } = stores;
   const { data } = record;
   if (record.source === 'runner' && data.type === 'processes_maybe_left') return noteMaybeLeft(turns, sessionId, data);
+  const schedules = record.source === 'runner' ? SCHEDULE_RECORDS.find((kind) => kind === data.type) : undefined;
+  if (schedules) return noteSchedules(turns, sessionId, schedules, data);
   if (record.source === 'runner') return applyRunnerData(stores, sessionId, data);
   // Claude gave the request up (the turn was stopped).
   if (data.type === 'control_cancel_request') return requests.expire(sessionId, String(data.request_id), 'cancelled');

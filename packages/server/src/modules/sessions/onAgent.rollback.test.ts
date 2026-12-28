@@ -58,7 +58,7 @@ describe('a rollback with conversations on an agent server', () => {
     stoppedHubDb();
     const runners = everywhere();
     expect(await findActiveWork([conversationWork(db, runners)])).toEqual([]);
-    await stopRunners(db, runners);
+    await stopRunners(db, runners, () => {});
     await until(() => !isAlive(record.pid) && !isAlive(record.claudePid), 'the runner to end');
   });
 
@@ -78,7 +78,7 @@ describe('a rollback with conversations on an agent server', () => {
     add.run('never', 'linux');
     add.run('windows', 'win32');
     expect(await findActiveWork([conversationWork(db, everywhere())])).toEqual([]);
-    await stopRunners(db, everywhere());
+    await stopRunners(db, everywhere(), () => {});
   });
 
   it('still refuses for a machine whose conversations are gone from the database, while it cannot be reached', async () => {

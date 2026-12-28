@@ -189,9 +189,17 @@ export interface ReadSessionBeforeResult {
   mediaUnsupported?: true;
 }
 
+/** What a send refused over the agent's input shows of it (server: `chatInputGuard.ts`). */
+export interface VisibleInput {
+  text: string;
+  truncated: boolean;
+  fingerprint: string;
+}
+
 export interface TranscriptErrorResponse {
   error: string;
   code?: string;
+  input?: VisibleInput;
   /** The `@W-` references that stopped the message. */
   numbers?: string[];
 }

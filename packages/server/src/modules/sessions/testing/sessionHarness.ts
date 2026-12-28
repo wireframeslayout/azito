@@ -156,7 +156,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     claudeCommand: [process.execPath, fixture.fakeClaude],
     mutex: options.mutex ?? new KeyedMutex(),
     terminal: (gate) => options.terminal?.(db, gate) ?? NO_TERMINAL,
-    timing: { idleMs: 60_000, hublessMs: 60_000, maxOutputBytes: 1024 * 1024, ...options.timing },
+    timing: { idleMs: 60_000, hublessMs: 60_000, hublessWorkMs: 120_000, maxOutputBytes: 1024 * 1024, ...options.timing },
     reconcileIntervalMs: 200,
     maxChatsOf: options.maxChatsOf ?? (() => options.maxRunners ?? 8),
     harnessPrefix: '',

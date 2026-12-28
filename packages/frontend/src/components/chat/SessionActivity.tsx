@@ -38,6 +38,11 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
   // The messages of a fork that was cut off before it could take them, in the order they were sent: the record has none.
   const unsent = session.problem === 'fork_incomplete' ? turns.filter((turn) => turn.text) : [];
   const text = streaming.text && !isWritten(streaming, entries) ? streaming.text : '';
+  const applied = inCli ? null : session.applied;
+  const permissionWaits = applied && applied.permissionMode !== session.permissionMode;
+  // The running agent is not started again while it holds something a new start would not have.
+  const settingsWait = applied && (applied.model !== session.model || applied.effort !== session.effort)
+    && session.schedules.some((schedule) => !schedule.survivesRestart);
 
   return (
     <div className="chat-activity">
@@ -86,6 +91,13 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
           </ul>
         </section>
       )}
+      {permissionWaits && (
+        <Notice tone="warning" role="status">
+          {/* A change to no prompts waits for the next start; a stricter one starts the agent again as soon as it is free. */}
+          {t(session.permissionMode === 'bypassPermissions' ? 'notices.permissionNextStart' : 'notices.permissionPending', { mode: t(`permission.${applied.permissionMode}`) })}
+        </Notice>
+      )}
+      {settingsWait && <Notice tone="info" role="status">{t('notices.settingsAfterSchedule')}</Notice>}
       {!inCli && broken && (
         <Notice
           tone="warning"
@@ -103,17 +115,28 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
       )}
       {last?.state === 'failed' && last.reason !== session.problem && <Notice tone="danger" role="alert" sub={last.reason ?? undefined}>{t('failed')}</Notice>}
       {last?.notices.map((notice, index) => {
-        if (notice.kind === 'conversation_reset') return null;
-        if (notice.kind === 'tools_unavailable') {
-          return <Notice key={index} tone="warning">{t(`notices.toolsUnavailable.${notice.reason}`)}</Notice>;
+        switch (notice.kind) {
+          case 'conversation_reset':
+            return null;
+          case 'tools_unavailable':
+            return <Notice key={index} tone="warning">{t(`notices.toolsUnavailable.${notice.reason}`)}</Notice>;
+          case 'processes_maybe_left':
+            return <Notice key={index} tone="info">{t('notices.processesMaybeLeft', { pids: notice.pids.join(', ') })}</Notice>;
+          case 'background_ended':
+            return <Notice key={index} tone="info">{t('notices.backgroundEnded', { tasks: notice.tasks.join(', ') })}</Notice>;
+          case 'schedules_lost':
+            return <Notice key={index} tone="warning">{t('notices.schedulesLost', { tasks: notice.descriptions.join(', ') })}</Notice>;
+          case 'schedules_unreadable':
+            return <Notice key={index} tone="warning">{t('notices.schedulesUnreadable')}</Notice>;
+          case 'schedules_copied':
+            return <Notice key={index} tone="warning">{t('notices.schedulesCopied')}</Notice>;
+          case 'schedules_unsaved':
+            return <Notice key={index} tone="warning">{t('notices.schedulesUnsaved')}</Notice>;
+          case 'schedules_stopped':
+            return <Notice key={index} tone="warning">{t('notices.schedulesStopped')}</Notice>;
+          case 'request_refused':
+            return <Notice key={index} tone="warning">{t('notices.requestRefused')}</Notice>;
         }
-        return (
-          <Notice key={index} tone="info">
-            {notice.kind === 'processes_maybe_left'
-              ? t('notices.processesMaybeLeft', { pids: notice.pids.join(', ') })
-              : t('notices.backgroundEnded', { tasks: notice.tasks.join(', ') })}
-          </Notice>
-        );
       })}
       {session.problem && (
         <Notice tone="danger" role="alert" sub={unsent.length > 0 && <>{t('fork.unsent')}{unsent.map((turn) => <span key={turn.id} className="fork-unsent">{turn.text}</span>)}</>}>

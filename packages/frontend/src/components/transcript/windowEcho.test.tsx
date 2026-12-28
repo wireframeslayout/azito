@@ -154,7 +154,7 @@ it('never renders an echo the record already has when the acceptance proper arri
   );
   rerender({ entries: [entry('user', 'もう記録にある文', 'u1')] });
   expect(result.current.recordOffset()).toBe(1);
-  act(() => { result.current.onAccepted('もう記録にある文', 0); });
+  act(() => { result.current.onAccepted('もう記録にある文', 0, false); });
   expect(result.current.provisional).toEqual([]);
   expect(seen.every((count) => count === 0)).toBe(true);
   expect(readNow).toHaveBeenCalledTimes(1);
@@ -172,7 +172,7 @@ it('shows no echo in any render when the record and the acceptance land together
     { initialProps: { entries: [] as TranscriptEntry[] }, wrapper: StrictMode },
   );
   act(() => {
-    result.current.onAccepted('同じ時に届く文', 0);
+    result.current.onAccepted('同じ時に届く文', 0, false);
     rerender({ entries: [entry('user', '同じ時に届く文', 'u1')] });
   });
   expect(result.current.provisional).toEqual([]);
@@ -187,16 +187,16 @@ it('drops an acceptance whose send started before a reset or before leaving and 
   );
   const beforeReset = result.current;
   act(() => { result.current.reset(); });
-  act(() => { beforeReset.onAccepted('リセット前の送信', 0); });
+  act(() => { beforeReset.onAccepted('リセット前の送信', 0, false); });
   expect(result.current.provisional).toEqual([]);
 
   const beforeLeaving = result.current;
   rerender({ conversationKey: 'b' });
   rerender({ conversationKey: 'a' });
-  act(() => { beforeLeaving.onAccepted('離れている間の返事', 0); });
+  act(() => { beforeLeaving.onAccepted('離れている間の返事', 0, false); });
   expect(result.current.provisional).toEqual([]);
 
-  act(() => { result.current.onAccepted('いまの送信', 0); });
+  act(() => { result.current.onAccepted('いまの送信', 0, false); });
   expect(result.current.provisional.map((message) => message.text)).toEqual(['いまの送信']);
 });
 

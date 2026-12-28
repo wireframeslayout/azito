@@ -89,6 +89,18 @@ export type TurnNotice =
   | { kind: 'conversation_reset'; previousSessionId: string }
   /** Background tasks that were still running when `claude` ended. */
   | { kind: 'background_ended'; tasks: string[] }
+  /** What `claude` had scheduled and will not run: the process that held it ended. */
+  | { kind: 'schedules_lost'; descriptions: string[] }
+  /** The list of schedules could not be read; there may be some. */
+  | { kind: 'schedules_unreadable' }
+  /** A fork was given what its source had scheduled: it runs in both. */
+  | { kind: 'schedules_copied' }
+  /** The list could not be written down: a later process may not know what is scheduled. */
+  | { kind: 'schedules_unsaved' }
+  /** The process was ended for a new start that failed: nothing scheduled runs until one succeeds. */
+  | { kind: 'schedules_stopped' }
+  /** A question or permission request was refused because no hub was connected. */
+  | { kind: 'request_refused'; reason: 'no_hub' }
   /** Processes that may have been left running and were not ended, because nothing says they are claude's. */
   | { kind: 'processes_maybe_left'; pids: number[] }
   /** The agent was started for this message without the hub's tools (the wiki). */
