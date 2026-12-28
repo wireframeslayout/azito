@@ -61,7 +61,7 @@ describe('chat input', () => {
     fireEvent.keyDown(box(), { key: 'Enter' });
     expect(mocks.apiWithStatus).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(screen.getByText('Opus')); });
-    expect(mocks.apiWithStatus).toHaveBeenCalledWith('/transcripts/window-input', { method: 'POST', body: JSON.stringify({ windowId: 5, paneId: '%1', text: '/model opus' }) });
+    expect(mocks.apiWithStatus).toHaveBeenCalledWith('/transcripts/window-input', { method: 'POST', body: JSON.stringify({ windowId: 5, paneId: '%1', text: '/model opus' }), signal: expect.any(AbortSignal) });
   });
 
   it('P0697: サブエージェントの会話は入力欄を押せなくして理由を出す', async () => {

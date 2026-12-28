@@ -40,9 +40,11 @@ interface ConversationViewProps {
   onChangeViewMode?: (mode: WindowViewMode) => void;
   subagentId?: string;
   onParentChanged?: () => void;
+  /** Whether this conversation is on screen; a hidden input bar takes no returned text. */
+  isVisible?: boolean;
 }
 
-export default function ConversationView({ windowId, sessionId, agentType, paneId, agentDetected, slashCommandsVisibleInLog, viewMode, onChangeViewMode, subagentId, onParentChanged }: ConversationViewProps) {
+export default function ConversationView({ windowId, sessionId, agentType, paneId, agentDetected, slashCommandsVisibleInLog, viewMode, onChangeViewMode, subagentId, onParentChanged, isVisible = true }: ConversationViewProps) {
   const { t } = useTranslation('transcript');
   // Memoized because its identity is the identity of the conversation: a new one reloads it.
   const source = useMemo((): TranscriptSource => {
@@ -167,6 +169,7 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
           onSent={() => requestAnimationFrame(() => logRef.current?.scrollToBottom('smooth'))}
           viewMode={viewMode}
           onChangeViewMode={onChangeViewMode}
+          isVisible={isVisible}
         />
       ) : undefined}
     />

@@ -2,6 +2,7 @@
 // セッション毎にキーを分け、300msデバウンス保存は呼び出し側（PromptInputBar）の責務とする。
 
 import { appendPaths } from '../../lib/windowAttachment';
+import { TEXT_SEPARATOR } from '../../lib/chatOutbox';
 
 const DRAFT_KEY_PREFIX = 'azito.transcript.draft.';
 
@@ -90,11 +91,14 @@ export function subscribeToDraftChanges(sessionId: string, listener: (change: Dr
 /** Changes what is being written for a conversation: in its input when one is mounted (which then saves it), else as stored. */
 export function changeDraft(sessionId: string, change: DraftChange): void {
   const listeners = changeListeners.get(sessionId);
+  const live = liveDrafts.get(sessionId);
+  const next = change(live?.value ?? loadDraft(sessionId));
+  if (live) live.value = next;
   if (listeners && listeners.size > 0) {
-    for (const listener of [...listeners]) listener(change);
+    for (const listener of [...listeners]) listener(() => next);
     return;
   }
-  saveDraft(sessionId, change(loadDraft(sessionId)));
+  saveDraft(sessionId, next);
 }
 
 export interface DebouncedDraftSaver {
@@ -102,6 +106,8 @@ export interface DebouncedDraftSaver {
   schedule(sessionId: string, text: string): void;
   /** 保留中の予約があれば、待たずに即座に保存して予約を消化する。無ければ何もしない。 */
   flush(): void;
+  /** 保留中の予約を保存せずに捨てる（下書きが別の会話へ移されたとき）。 */
+  cancel(): void;
 }
 
 /**
@@ -124,6 +130,14 @@ export function createDebouncedDraftSaver(delayMs: number): DebouncedDraftSaver 
     }
   }
 
+  function cancel(): void {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    pending = null;
+  }
+
   function schedule(sessionId: string, text: string): void {
     if (timer !== null) clearTimeout(timer);
     pending = { sessionId, text };
@@ -133,5 +147,69 @@ export function createDebouncedDraftSaver(delayMs: number): DebouncedDraftSaver 
     }, delayMs);
   }
 
-  return { schedule, flush };
+  return { schedule, flush, cancel };
+}
+
+
+interface LiveDraft {
+  value: string;
+  /** The mounted inputs that report this draft; it is gone when the last one leaves. */
+  owners: Set<object>;
+}
+
+/** What a mounted input holds now (newer than the saved draft, whose write waits for the debounce). */
+const liveDrafts = new Map<string, LiveDraft>();
+const moveListeners = new Map<string, Set<() => void>>();
+
+/** A mounted input for this conversation reports what it holds. */
+export function rememberLiveDraft(sessionId: string, owner: object, text: string): void {
+  const live = liveDrafts.get(sessionId);
+  if (live) {
+    live.value = text;
+    live.owners.add(owner);
+  } else {
+    liveDrafts.set(sessionId, { value: text, owners: new Set([owner]) });
+  }
+}
+
+/** One mounted input left; the text is kept while another one is still on this conversation. */
+export function forgetLiveDraft(sessionId: string, owner: object): void {
+  const live = liveDrafts.get(sessionId);
+  if (!live) return;
+  live.owners.delete(owner);
+  if (live.owners.size === 0) liveDrafts.delete(sessionId);
+}
+
+/** The newest text of a conversation, saved or still waiting for the input's debounce. */
+export function readLiveDraft(sessionId: string): string {
+  return liveDrafts.get(sessionId)?.value ?? loadDraft(sessionId);
+}
+
+/** An input whose draft key is being emptied by a move: it stops its pending save. */
+export function subscribeToDraftMoves(sessionId: string, listener: () => void): () => void {
+  const listeners = moveListeners.get(sessionId) ?? new Set<() => void>();
+  listeners.add(listener);
+  moveListeners.set(sessionId, listeners);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) moveListeners.delete(sessionId);
+  };
+}
+
+/**
+ * The conversation of a window is now known: what was written for `window-<id>` moves in front of the conversation's
+ * own draft, and the old key is removed. The live text is used when an input is still mounted, so a save that was
+ * still waiting for its debounce is not lost; that input cancels its pending save.
+ */
+export function moveWindowDraft(windowId: number, sessionId: string): void {
+  const fromKey = `window-${windowId}`;
+  if (fromKey === sessionId) return;
+  const moved = liveDrafts.get(fromKey)?.value ?? loadDraft(fromKey);
+  if (moved !== '') {
+    changeDraft(sessionId, (current) => (current.trim() ? `${moved}${TEXT_SEPARATOR}${current}` : moved));
+  }
+  clearDraft(fromKey);
+  liveDrafts.delete(fromKey);
+  const listeners = moveListeners.get(fromKey);
+  if (listeners) for (const listener of [...listeners]) listener();
 }

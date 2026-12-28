@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { ClientRefusedError } from '../../api/operatorRequired';
@@ -9,7 +9,9 @@ import ChatComposer from './ChatComposer';
 import { changeDraft } from './transcriptDrafts';
 import { isErrorResponse } from './transcriptFormat';
 import { useChatCommands } from './useChatCommands';
-import { submitWindowMessage, takeReturns, useWindowOutbox, type SendOutcome } from './windowOutbox';
+import { clearWindowOutboxRefusal, nextWindowOutboxInputId, registerWindowOutboxInput, submitWindowMessage, takeReturns, useWindowOutbox, type SendOutcome, type WindowOutboxInput } from './windowOutbox';
+
+export const WINDOW_INPUT_TIMEOUT_MS = 60_000;
 
 interface PromptInputBarProps {
   readOnlyReason?: string;
@@ -40,6 +42,8 @@ interface PromptInputBarProps {
   onSent: () => void;
   viewMode?: WindowViewMode;
   onChangeViewMode?: (mode: WindowViewMode) => void;
+  /** Whether this input bar is on screen; a hidden one takes no returned text. */
+  isVisible?: boolean;
 }
 
 /**
@@ -47,37 +51,52 @@ interface PromptInputBarProps {
  * ウィンドウのホストへの添付）を持つ（Issue #69 仕様調整3: ペイン選択 UI は無い）。
  * 送る列・仮の発言・戻された文は、この入力欄ではなくウィンドウの送信箱（windowOutbox）が持つ。
  */
-export default function PromptInputBar({ windowId, paneId, agentDetected, slashCommandsVisibleInLog, agentType, ...composer }: PromptInputBarProps) {
+export default function PromptInputBar({ windowId, paneId, agentDetected, slashCommandsVisibleInLog, agentType, isVisible = true, ...composer }: PromptInputBarProps) {
   const { t } = useTranslation('transcript');
   const commands = useChatCommands(agentType);
-  const { returns } = useWindowOutbox(windowId);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const { returns, refusal } = useWindowOutbox(windowId);
   const { draftKey, readOnlyReason } = composer;
+  const inputRef = useRef<WindowOutboxInput | null>(null);
+  if (inputRef.current === null) {
+    inputRef.current = { id: nextWindowOutboxInputId(), isVisible, isWritable: !readOnlyReason };
+  }
+  inputRef.current.isVisible = isVisible;
+  inputRef.current.isWritable = !readOnlyReason;
 
-  useEffect(() => {
-    setRefusal(null);
-  }, [windowId, draftKey]);
+  useLayoutEffect(() => {
+    const input = inputRef.current!;
+    return registerWindowOutboxInput(windowId, input);
+  }, [windowId]);
 
-  // The input on screen takes what could not be sent: in written order, in front of what is being written, with the reason.
+  // The visible input takes what could not be sent: in written order, in front of what is being written.
   useEffect(() => {
-    if (readOnlyReason || returns.length === 0) return;
-    const taken = takeReturns(windowId);
+    if (!isVisible || readOnlyReason || returns.length === 0) return;
+    const taken = takeReturns(windowId, inputRef.current!.id);
     if (taken.length === 0) return;
     const text = taken.map((item) => item.text).join(TEXT_SEPARATOR);
     changeDraft(draftKey, (current) => (current.trim() ? `${text}${TEXT_SEPARATOR}${current}` : text));
-    const reasons = [...new Set(taken.flatMap((item) => (item.error === null ? [] : [item.error])))];
-    if (reasons.length > 0) setRefusal(reasons.join('\n'));
-  }, [readOnlyReason, returns, windowId, draftKey]);
+  }, [isVisible, readOnlyReason, returns, windowId, draftKey]);
 
-  const submit = (text: string): Promise<Submitted> => {
-    setRefusal(null);
-    return submitWindowMessage(windowId, {
-      text,
-      blockedReason: t('promptBar.waitingNotSent'),
-      send: async (): Promise<SendOutcome> => {
-        let answer: { status: number; body: unknown };
+  const submit = (text: string): Promise<Submitted> => submitWindowMessage(windowId, {
+    text,
+    inputId: inputRef.current!.id,
+    blockedReason: t('promptBar.waitingNotSent'),
+    send: async (): Promise<SendOutcome> => {
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const timeout = new Promise<'timeout'>((resolve) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          resolve('timeout');
+        }, WINDOW_INPUT_TIMEOUT_MS);
+      });
+      try {
+        let answer: Awaited<ReturnType<typeof callApiWithStatus<'POST /api/transcripts/window-input'>>> | 'timeout';
         try {
-          answer = await callApiWithStatus('POST /api/transcripts/window-input', { body: { windowId, paneId, text } });
+          answer = await Promise.race([
+            callApiWithStatus('POST /api/transcripts/window-input', { body: { windowId, paneId, text } }, { signal: controller.signal }),
+            timeout,
+          ]);
         } catch (err) {
           // Refused before reaching the pane (the hub's or the screen's access refusal): put the text back.
           if (err instanceof ClientRefusedError) return { kind: 'refused', error: err.message };
@@ -87,6 +106,7 @@ export default function PromptInputBar({ windowId, paneId, agentDetected, slashC
           // The request may or may not have reached the pane: nothing is sent again, and the bubble says so.
           return { kind: 'unknown' };
         }
+        if (answer === 'timeout') return { kind: 'unknown' };
         const { status, body } = answer;
         if (status >= 200 && status < 300 && !isErrorResponse(body)) return { kind: 'accepted' };
         if (status >= 400 && status < 500) {
@@ -97,15 +117,19 @@ export default function PromptInputBar({ windowId, paneId, agentDetected, slashC
         }
         // 5xx (or a body that says it failed): the text may have reached the pane. Not resent; put back nowhere.
         return { kind: 'unknown' };
-      },
-    });
-  };
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+      }
+    },
+  });
 
   return (
     <ChatComposer
       {...composer}
+      isVisible={isVisible}
       submit={submit}
-      refusal={refusal}
+      refusal={isVisible && !readOnlyReason ? refusal : null}
+      onEdit={() => clearWindowOutboxRefusal(windowId)}
       upload={(file) => uploadWindowAttachment(windowId, file)}
       commands={commands}
       warning={agentDetected ? undefined : t('promptBar.agentNotDetectedWarning')}

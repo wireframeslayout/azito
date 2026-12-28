@@ -70,10 +70,11 @@ describe('echo state', () => {
     expect(markEchoUnknown(queued, 'a')).toEqual(queued);
   });
 
-  it('keeps queued messages on a conversation change and drops sent, unknown and sending ones', () => {
+  it('keeps queued and sending messages on a conversation change, and drops sent and unknown ones', () => {
     const queued = queuedEcho('q', 'later', 500);
-    const items = [queued, echo('s', 'a', new Set()), markEchoUnknown([echo('u', 'b', new Set())], 'u')[0]!];
-    expect(withoutConversationEchoes(items)).toEqual([queued]);
+    const sending = echo('s', 'a', new Set(['uuid:old']));
+    const items = [queued, sending, markEchoUnknown([echo('u', 'b', new Set())], 'u')[0]!];
+    expect(withoutConversationEchoes(items)).toEqual([queued, { ...sending, knownBefore: null }]);
     expect(withoutConversationEchoes([queued])).toEqual([queued]);
   });
 });

@@ -189,7 +189,7 @@ describe('the bubble of a message sent to a terminal window', () => {
     expect(screen.getByText('next message')).toBeInTheDocument();
   });
 
-  it('drops bubbles and pending answers when the conversation changes, and ignores the old answer', async () => {
+  it('keeps a sending bubble when the conversation changes, and drops it once the send is accepted', async () => {
     const answer = deferred<Response>();
     inputHandler = () => answer.promise;
     const view = terminal();
@@ -198,9 +198,9 @@ describe('the bubble of a message sent to a terminal window', () => {
     expect(screen.getByText('hello')).toBeInTheDocument();
 
     view.rerender(<ConversationView windowId={5} sessionId="s2" agentType="claude" paneId="%1" agentDetected />);
-    expect(screen.queryByText('hello')).toBeNull();
+    expect(await screen.findByText('hello')).toBeInTheDocument();
     await act(async () => { answer.resolve(json(200, { ok: true })); await Promise.resolve(); });
-    expect(screen.queryByText('hello')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('hello')).toBeNull());
     expect(Object.keys(localStorage).filter((key) => key.toLowerCase().includes('echo'))).toEqual([]);
   });
 
@@ -216,12 +216,13 @@ describe('the bubble of a message sent to a terminal window', () => {
 
     view.rerender(<ConversationView windowId={5} sessionId="s2" agentType="claude" paneId="%1" agentDetected />);
     expect(await screen.findByText('second')).toBeInTheDocument();
-    expect(screen.queryByText('first')).toBeNull();
+    expect(screen.getByText('first')).toBeInTheDocument();
     expect(screen.getByText('送信待ち')).toBeInTheDocument();
 
     await act(async () => { first.resolve(json(200, { ok: true })); await Promise.resolve(); });
     await waitFor(() => expect(inputCalls()).toHaveLength(2));
     expect((inputCalls()[1].body as { text: string }).text).toBe('second');
+    await waitFor(() => expect(screen.queryByText('first')).toBeNull());
     expect(screen.getByText('second')).toBeInTheDocument();
   });
 

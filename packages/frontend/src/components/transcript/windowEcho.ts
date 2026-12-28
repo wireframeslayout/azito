@@ -139,10 +139,28 @@ export function nextEchoQuietAt(echoes: readonly WindowEcho[]): number | null {
   return times.length > 0 ? Math.min(...times) : null;
 }
 
-/** Another conversation: sent and unknown bubbles (and one still sending to it) go with it; what is still queued goes to the same window, so it stays. */
+/**
+ * Another conversation: sent and unknown bubbles go with it. What is still queued or sending goes to the same window,
+ * so it stays; a sending bubble loses the previous conversation's known IDs and is matched by time instead.
+ */
 export function withoutConversationEchoes(echoes: readonly WindowEcho[]): readonly WindowEcho[] {
-  const next = echoes.filter((echo) => echo.state === 'queued');
-  return next.length === echoes.length ? echoes : next;
+  let changed = false;
+  const next: WindowEcho[] = [];
+  for (const echo of echoes) {
+    if (echo.state === 'queued') {
+      next.push(echo);
+    } else if (echo.state === 'sending') {
+      if (echo.knownBefore !== null) {
+        changed = true;
+        next.push({ ...echo, knownBefore: null });
+      } else {
+        next.push(echo);
+      }
+    } else {
+      changed = true;
+    }
+  }
+  return changed ? next : echoes;
 }
 
 export interface ReconcileResult {

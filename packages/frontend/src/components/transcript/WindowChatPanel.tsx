@@ -9,6 +9,7 @@ import PromptInputBar from './PromptInputBar';
 import { NO_OLDER_ENTRIES } from './TranscriptLog';
 import { echoProvisional } from './echoProvisional';
 import { useWindowOutbox } from './windowOutbox';
+import { moveWindowDraft } from './transcriptDrafts';
 import { hostUnavailableReason, type HostUnavailableReason } from './hostUnavailable';
 import type { ResolveWindowResult, TranscriptErrorResponse, UnresolvedReason } from './transcriptTypes';
 import type { WindowViewMode } from '../../lib/windowViewMode';
@@ -21,12 +22,14 @@ interface WindowChatPanelProps {
    * （デスクトップ、または viewMode が呼び出し元で管理されていない経路）。 */
   viewMode?: WindowViewMode;
   onChangeViewMode?: (mode: WindowViewMode) => void;
+  /** Whether this panel is on screen; a hidden input bar takes no returned text. */
+  isVisible?: boolean;
 }
 
 type ResolveState =
-  | { kind: 'loading' }
-  | { kind: 'error' }
-  | { kind: 'session'; sessionId: string; agentType: string; paneId: string; agentDetected: boolean; slashCommandsVisibleInLog?: boolean }
+  | { kind: 'loading'; windowId: number }
+  | { kind: 'error'; windowId: number }
+  | { kind: 'session'; windowId: number; sessionId: string; agentType: string; paneId: string; agentDetected: boolean; slashCommandsVisibleInLog?: boolean }
   // セッション JSONL がまだ無い（会話履歴が発生する前）が、送信先ペインだけは best-effort で
   // 解決できているケース（Issue #69 仕様調整3）。チャットは開始できる。agentType は resolver が
   // best-effort で判定できていれば含まれる（コマンドパレット、Issue #338 フェーズC codex レビュー
@@ -34,8 +37,8 @@ type ResolveState =
   // 不明な場合は undefined のまま — フォールバック値は作らずパレット非表示に倒す）。
   // hostUnavailable: エージェントサーバーに届かない／古い（会話ログだけが読めない）。pane は解決できて
   // いるので入力は続けられ、会話の表示だけが使えない旨を出す。
-  | { kind: 'pane-only'; paneId: string; agentType?: string; agentDetected: boolean; slashCommandsVisibleInLog?: boolean; hostUnavailable: HostUnavailableReason | null }
-  | { kind: 'unresolved'; reason: UnresolvedReason };
+  | { kind: 'pane-only'; windowId: number; paneId: string; agentType?: string; agentDetected: boolean; slashCommandsVisibleInLog?: boolean; hostUnavailable: HostUnavailableReason | null }
+  | { kind: 'unresolved'; windowId: number; reason: UnresolvedReason };
 
 const POST_SEND_POLL_INTERVAL_MS = 3000;
 const POST_SEND_POLL_MAX_ATTEMPTS = 10;
@@ -57,9 +60,9 @@ const POST_SEND_POLL_MAX_ATTEMPTS = 10;
 const askWindow = (windowId: number) => callApiWithStatus('GET /api/transcripts/resolve-window', { query: { windowId: String(windowId) } })
   .then(({ status, body }) => ({ status, body: body as ResolveWindowResult | TranscriptErrorResponse }));
 
-export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, onOpenTerminal }: WindowChatPanelProps) {
+export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, onOpenTerminal, isVisible = true }: WindowChatPanelProps) {
   const { t } = useTranslation('transcript');
-  const [state, setState] = useState<ResolveState>({ kind: 'loading' });
+  const [state, setState] = useState<ResolveState>(() => ({ kind: 'loading', windowId }));
   const [retryTick, setRetryTick] = useState(0);
   const outbox = useWindowOutbox(windowId);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -80,17 +83,19 @@ export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, 
   const resolve = useCallback(() => {
     generationRef.current += 1;
     const myGeneration = generationRef.current;
-    setState({ kind: 'loading' });
+    setState({ kind: 'loading', windowId });
     askWindow(windowId)
       .then(({ status, body }) => {
         if (generationRef.current !== myGeneration) return; // 別ウィンドウへ切替済み: 破棄
         if (status !== 200 || 'error' in body) {
-          setState({ kind: 'error' });
+          setState({ kind: 'error', windowId });
           return;
         }
         if (body.resolved) {
+          moveWindowDraft(windowId, body.sessionId);
           setState({
             kind: 'session',
+            windowId,
             sessionId: body.sessionId,
             agentType: body.agentType,
             paneId: body.paneId,
@@ -98,13 +103,13 @@ export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, 
             slashCommandsVisibleInLog: body.slashCommandsVisibleInLog,
           });
         } else if (body.paneId) {
-          setState({ kind: 'pane-only', paneId: body.paneId, agentType: body.agentType, agentDetected: body.agentDetected, slashCommandsVisibleInLog: body.slashCommandsVisibleInLog, hostUnavailable: hostUnavailableReason(body.reason) });
+          setState({ kind: 'pane-only', windowId, paneId: body.paneId, agentType: body.agentType, agentDetected: body.agentDetected, slashCommandsVisibleInLog: body.slashCommandsVisibleInLog, hostUnavailable: hostUnavailableReason(body.reason) });
         } else {
-          setState({ kind: 'unresolved', reason: body.reason });
+          setState({ kind: 'unresolved', windowId, reason: body.reason });
         }
       })
       .catch(() => {
-        if (generationRef.current === myGeneration) setState({ kind: 'error' });
+        if (generationRef.current === myGeneration) setState({ kind: 'error', windowId });
       });
   }, [windowId]);
 
@@ -125,8 +130,10 @@ export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, 
           if (generationRef.current !== myGeneration) return; // 別ウィンドウへ切替済み: 破棄
           if (status === 200 && !('error' in body) && body.resolved) {
             stopPolling();
+            moveWindowDraft(windowId, body.sessionId);
             setState({
               kind: 'session',
+              windowId,
               sessionId: body.sessionId,
               agentType: body.agentType,
               paneId: body.paneId,
@@ -153,7 +160,7 @@ export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, 
     pollTimerRef.current = setTimeout(tick, POST_SEND_POLL_INTERVAL_MS);
   }, [windowId, stopPolling]);
 
-  if (state.kind === 'loading') {
+  if (state.kind === 'loading' || state.windowId !== windowId) {
     return (
       <ChatSurface
         log={{
@@ -223,6 +230,7 @@ export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, 
             onSent={pollForSession}
             viewMode={viewMode}
             onChangeViewMode={onChangeViewMode}
+            isVisible={isVisible}
           />
         )}
       />
@@ -242,6 +250,7 @@ export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, 
       slashCommandsVisibleInLog={state.slashCommandsVisibleInLog}
       viewMode={viewMode}
       onChangeViewMode={onChangeViewMode}
+      isVisible={isVisible}
     />
   );
 }

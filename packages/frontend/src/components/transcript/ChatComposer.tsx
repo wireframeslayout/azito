@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
 import { FilePickButton } from '../ui/FilePickButton';
 import { TerminalChatToggle } from '../ui/TerminalChatToggle';
 import type { WindowViewMode } from '../../lib/windowViewMode';
-import { appendToDraft, createDebouncedDraftSaver, loadDraft, changeDraft, subscribeToDraftChanges, subscribeToDraftAppends } from './transcriptDrafts';
+import { appendToDraft, createDebouncedDraftSaver, loadDraft, changeDraft, subscribeToDraftChanges, subscribeToDraftAppends, rememberLiveDraft, forgetLiveDraft, subscribeToDraftMoves, readLiveDraft } from './transcriptDrafts';
 import { TEXT_SEPARATOR, type Submitted } from '../../lib/chatOutbox';
 import { loadHistory, pushHistory } from './inputHistory';
 import { HistoryPopover } from './HistoryPopover';
@@ -45,6 +45,10 @@ export interface ChatComposerProps {
   searchFiles?: (query: string) => Promise<string[]>;
   /** With `submit`: why a message that nobody waited for was given back to this input. */
   refusal?: string | null;
+  /** The person changed what is written (a refusal reason of an earlier send is no longer shown). */
+  onEdit?: () => void;
+  /** Whether this input is on screen; a hidden one takes no external draft changes and does not save its stale text. */
+  isVisible?: boolean;
   /** Under the input: where this conversation runs and how. */
   footer?: ReactNode;
   /** A caution above the input that does not stop sending. */
@@ -71,7 +75,7 @@ export interface ChatComposerProps {
  * 送信内容自体は会話の記録の読み取りで反映される。記録に現れる前の表示は、`submit` を渡す画面の側が持つ。
  * textarea＋履歴🕘＋送信↑ の1行構成（SP実機の高さ節約のため）。
  */
-export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, submit, refusal, upload, commands: availableCommands, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
+export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, submit, refusal, onEdit, isVisible = true, upload, commands: availableCommands, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
   const { t } = useTranslation('transcript');
   const [historyOpen, setHistoryOpen] = useState(false);
   // The draft from the start: a value that is not yet the draft must never be saved over it (StrictMode saves at once).
@@ -87,6 +91,21 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
   const [showRestoredHint, setShowRestoredHint] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const draftSaverRef = useRef(createDebouncedDraftSaver(DRAFT_SAVE_DEBOUNCE_MS));
+  const liveOwnerRef = useRef<object | null>(null);
+  if (liveOwnerRef.current === null) liveOwnerRef.current = {};
+  const liveOwner = liveOwnerRef.current;
+  const latestTextRef = useRef('');
+  latestTextRef.current = textKey === draftKey ? text : loadDraft(draftKey);
+
+  // What this input holds is known at once (the saved draft waits for the debounce), so it can move to a conversation.
+  useLayoutEffect(() => {
+    rememberLiveDraft(draftKey, liveOwner, latestTextRef.current);
+    return () => { forgetLiveDraft(draftKey, liveOwner); };
+  }, [draftKey, liveOwner]);
+  useLayoutEffect(() => {
+    rememberLiveDraft(draftKey, liveOwner, text);
+  }, [draftKey, liveOwner, text]);
+  useEffect(() => subscribeToDraftMoves(draftKey, () => { draftSaverRef.current.cancel(); }), [draftKey]);
 
   // ─── ファイル添付: ホストの利用者のホーム（~/.azito/attachments）へ置き、その絶対パスをカーソル位置へ差し込む ───
   const isMobile = useIsMobile();
@@ -119,6 +138,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       appendToDraft(draftKey, [path]);
       return;
     }
+    onEdit?.();
     const inserted = insertAtSelection(el.value, el.selectionStart, el.selectionEnd, path);
     // 同期で反映する: 続けて届く次のファイルのパスが、更新前の入力値へ差し込まれないようにする。
     flushSync(() => {
@@ -147,6 +167,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
   const selectFile = (path: string) => {
     if (!files.mention) return;
     const completed = completeMention(text, files.mention, path);
+    onEdit?.();
     flushSync(() => { setText(completed.text); setCaret(completed.caret); });
     textareaRef.current?.focus();
     textareaRef.current?.setSelectionRange(completed.caret, completed.caret);
@@ -176,10 +197,11 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       setHighlightIndex(0);
       return;
     }
+    onEdit?.();
     setText(textCommandInsertion(command));
     setHistoryIndex(-1);
     textareaRef.current?.focus();
-  }, []);
+  }, [onEdit]);
 
   // セッション切り替え時は前セッションの送信エラー表示を持ち越さない。パレットの開閉状態も引き継がない。
   useEffect(() => {
@@ -203,10 +225,17 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     return undefined;
   }, [draftKey]);
 
-  // 入力変更を300msデバウンスして下書き保存する（F2）。
+  // 入力変更を300msデバウンスして下書き保存する（F2）。隠れている間は保存も外部の変更も受けない
+  // （同じ会話を見えている入力欄が持つ下書きを、古い文字で上書きしないため）。
   useEffect(() => {
-    draftSaverRef.current.schedule(draftKey, text);
-  }, [draftKey, text]);
+    if (isVisible) draftSaverRef.current.schedule(draftKey, text);
+    else draftSaverRef.current.flush();
+  }, [draftKey, text, isVisible]);
+
+  useEffect(() => {
+    if (!isVisible) return;
+    setText(readLiveDraft(draftKey));
+  }, [isVisible, draftKey]);
 
   // アンマウント時・セッション切り替え時は、保留中の保存を cancel せず flush する
   // （300ms未満での離脱・切り替えによる最新下書きの取りこぼしを防ぐ）。
@@ -229,7 +258,10 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     };
   }, []);
 
-  useEffect(() => subscribeToDraftChanges(draftKey, (change) => setText(change)), [draftKey]);
+  useEffect(() => {
+    if (!isVisible) return undefined;
+    return subscribeToDraftChanges(draftKey, (change) => setText(change));
+  }, [draftKey, isVisible]);
 
   // テキスト内容に応じて textarea の高さを追従させる（ユーザー入力・履歴挿入・送信後クリアの全経路）。
   useEffect(() => {
@@ -290,11 +322,12 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
   );
 
   const insertFromHistory = useCallback((value: string) => {
+    onEdit?.();
     setText(value);
     setHistoryIndex(-1);
     setHistoryOpen(false);
     textareaRef.current?.focus();
-  }, []);
+  }, [onEdit]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     // IME変換中のキー（確定、矢印での候補選択）は変換の操作: 送信・履歴・パレットの対象外とする。
@@ -522,6 +555,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           ref={textareaRef}
           value={text}
           onChange={(e) => {
+            onEdit?.();
             setText(e.target.value);
             setCaret(e.target.selectionStart);
             setHistoryIndex(-1);
