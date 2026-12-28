@@ -1097,7 +1097,7 @@ button:focus-within .diff-open-btn {
   background: color-mix(in srgb, var(--bg-solid) 60%, transparent);
   pointer-events: none;
 }
-.browser-reconnect-pill {
+.browser-reconnect-pill.raised-surface {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
