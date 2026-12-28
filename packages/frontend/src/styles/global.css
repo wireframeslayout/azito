@@ -1685,10 +1685,35 @@ ul.storage-options:has(> li > .list-row) { box-shadow: none; }
 .token-gate-option { margin-top: var(--space-3); }
 .token-gate-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
 
-/* ---- @ file candidates above a chat input ---- */
-.file-mention-palette {
-  position: absolute; bottom: 100%; left: 0; right: 0; margin-bottom: var(--space-2); z-index: 100;
-  border: 1px solid var(--border); border-radius: var(--radius-md); max-height: 260px; overflow-y: auto; padding: var(--space-2); overflow-wrap: anywhere;
+/* ---- Suggestions above a chat input (/ commands, $ skills, @ agents and files) ---- */
+.input-suggest {
+  position: absolute; bottom: 100%; left: var(--space-6); right: var(--space-6); margin-bottom: var(--space-2); z-index: 100;
+  display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; max-height: 260px; font-family: var(--font-prose); overflow-y: auto;
+  padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--bg-elevated); color: var(--floating-text); box-shadow: var(--shadow-2); overflow-wrap: anywhere;
+}
+.input-suggest-title {
+  padding: 2px var(--space-2) var(--space-1); font-size: var(--font-2xs); line-height: 1.4; color: var(--text-dim);
+  letter-spacing: 0.04em; overflow-wrap: anywhere;
+}
+.input-suggest .option-section {
+  padding: var(--space-1) var(--space-2) 2px; font-size: var(--font-2xs); line-height: 1.4; font-weight: 600;
+  color: var(--text-dim); letter-spacing: 0.04em;
+}
+.input-suggest [role="group"] + [role="group"] .option-section { padding-top: var(--space-2); }
+.input-suggest .option-title > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.input-suggest .option-match { background: var(--accent-a15); color: var(--text); border-radius: var(--radius-sm); }
+.input-suggest .option-hint { font-family: var(--mono); overflow-wrap: anywhere; }
+/* Nothing is ever checked here, and a long description must not push the other candidates out of sight. */
+.input-suggest .option-marker { display: none; }
+.input-suggest .option-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.input-suggest-notice {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+  padding: var(--space-1) var(--space-2); font-size: var(--font-sm); line-height: 1.4; color: var(--text-dim);
+}
+@media (max-width: 768px) { .input-suggest { left: var(--space-4); right: var(--space-4); } }
+.input-suggest-error {
+  padding: var(--space-1) var(--space-2); font-size: var(--font-xs); line-height: 1.4; color: var(--danger);
 }
 
 /* ---- Sidebar entry to the project's chats ---- */

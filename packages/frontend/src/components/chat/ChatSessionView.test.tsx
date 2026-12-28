@@ -26,7 +26,6 @@ vi.mock('./useSessionStream', () => ({ useSessionStream: () => ({}) }));
 vi.mock('./useSessionComposer', () => ({ useSessionComposer: () => ({}) }));
 vi.mock('./useSessionControls', () => ({ useSessionControls: () => ({}) }));
 vi.mock('./useHandoff', () => ({ useHandoff: () => ({ openCli: vi.fn(), refusal: null, choosing: null }) }));
-vi.mock('../transcript/useChatCommands', () => ({ useChatCommands: () => [] }));
 vi.mock('../transcript/TranscriptLog', () => ({
   NO_OLDER_ENTRIES: {},
   default: (props: Record<string, unknown>) => { seen.log = props; return null; },

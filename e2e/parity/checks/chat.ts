@@ -6,7 +6,7 @@ import { READY_SCREEN } from '../seed';
 import { behavior, presence, see, type Check, type Ctx } from '../types';
 
 const log = ({ page }: Ctx) => page.getByRole('region', { name: '会話ログ' });
-const input = ({ page }: Ctx) => page.getByRole('textbox', { name: 'プロンプトを入力…' });
+const input = ({ page }: Ctx) => page.getByRole('combobox', { name: 'プロンプトを入力…' });
 const button = ({ page }: Ctx, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const tools = (ctx: Ctx) => log(ctx).locator('.tool-run > summary').filter({ hasText: /3 件の操作|ツール 3 件/ });
 
@@ -155,15 +155,17 @@ export const chatChecks: Check[] = [
   }),
   behavior('P0695', 'chat', async (ctx) => {
     await input(ctx).fill('/');
-    const palette = ctx.page.getByRole('menu', { name: 'コマンドパレット' });
+    const palette = ctx.page.getByRole('region', { name: '入力の候補' });
     await see(palette);
+    await see(ctx.page.getByRole('listbox', { name: '候補の一覧' }));
     await input(ctx).press('Escape');
     await expect(palette).toHaveCount(0);
   }),
   presence('P0696', 'chat', async (ctx) => {
     await input(ctx).fill('/model');
+    await see(ctx.page.getByRole('listbox', { name: '候補の一覧' }).getByRole('option').filter({ hasText: '/model' }));
     await input(ctx).press('Enter');
-    await see(ctx.page.getByRole('menu', { name: 'コマンドパレット' }).getByRole('option').filter({ hasText: /opus|sonnet/i }));
+    await see(ctx.page.getByRole('listbox', { name: '/model の選択肢' }).getByRole('option').filter({ hasText: /opus|sonnet/i }));
   }),
   presence('P0698', 'm-chat', async (ctx) => {
     await see(ctx.page.getByRole('tablist', { name: '表示モード' }));

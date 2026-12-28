@@ -3,7 +3,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import healthRoutes from '../modules/health/routes';
-import chatCommandsRoutes from '../modules/chat-commands/routes';
 import notificationRoutes, { type NotificationRouteOptions } from '../modules/notifications/routes';
 import resourceGuardRoutes, { type ResourceGuardRouteOptions } from '../modules/servers/resources/routes';
 import { DeployModeDetector } from '../modules/system/DeployModeDetector';
@@ -17,7 +16,6 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.close()));
 });
 
-const commands = [{ name: 'compact', description: 'compact', agentTypes: ['claude'], type: 'text', output: '/compact ${value}' }];
 const measurement = {
   memAvailablePercent: 50, loadPerCore: null, memTotalBytes: 2, memAvailableBytes: 1,
   diskUsedPercent: null, diskUsedBytes: null, diskTotalBytes: null,
@@ -29,9 +27,7 @@ async function buildApp() {
   apps.push(app);
   installContractCheck(app, (violation) => violations.push(violation));
   const created = vi.fn();
-  const listForAgentType = vi.fn(() => commands);
   await app.register(healthRoutes, { deployModeDetector: new DeployModeDetector('/home/test', false, 'x64'), scopedAuthEnabled: false });
-  await app.register(chatCommandsRoutes, { chatCommandLoader: { listForAgentType } as never });
   await app.register(notificationRoutes, { pushSubRepo: { create: created } } as unknown as NotificationRouteOptions);
   await app.register(resourceGuardRoutes, {
     settingsRepo: { get: () => settings },
@@ -40,7 +36,7 @@ async function buildApp() {
     transportFactory: { getTransport: () => { throw new Error('no transport'); } },
     muxDriverRegistry: {},
   } as unknown as ResourceGuardRouteOptions);
-  return { app, created, listForAgentType };
+  return { app, created };
 }
 
 describe('GET /api/health', () => {
@@ -56,27 +52,6 @@ describe('GET /api/health', () => {
     const { app } = await buildApp();
     const res = await app.inject({ method: 'GET', url: '/api/health' });
     expect(res.json()).toMatchObject({ apiVersion: 1, features: [] });
-  });
-});
-
-describe('GET /api/chat-commands', () => {
-  it('answers the commands, extra query keys ignored', async () => {
-    const { app } = await buildApp();
-    const res = await app.inject({ method: 'GET', url: '/api/chat-commands?worker_type=claude&x=1' });
-    expect([res.statusCode, res.json()]).toEqual([200, { commands }]);
-  });
-
-  it('passes a repeated worker_type through as it came', async () => {
-    const { app, listForAgentType } = await buildApp();
-    const res = await app.inject({ method: 'GET', url: '/api/chat-commands?worker_type=a&worker_type=b' });
-    expect(res.statusCode).toBe(200);
-    expect(listForAgentType).toHaveBeenCalledWith(['a', 'b']);
-  });
-
-  it('refuses a missing worker_type with the same body', async () => {
-    const { app } = await buildApp();
-    const res = await app.inject({ method: 'GET', url: '/api/chat-commands?worker_type=' });
-    expect([res.statusCode, res.json()]).toEqual([400, { error: 'worker_type is required' }]);
   });
 });
 

@@ -6,7 +6,6 @@ import type { WindowViewMode } from '../../lib/windowViewMode';
 import ChatComposer from './ChatComposer';
 import { isErrorResponse } from './transcriptFormat';
 import type { TranscriptErrorResponse } from './transcriptTypes';
-import { useChatCommands } from './useChatCommands';
 
 interface PromptInputBarProps {
   readOnlyReason?: string;
@@ -28,9 +27,9 @@ interface PromptInputBarProps {
    */
   slashCommandsVisibleInLog?: boolean;
   /**
-   * 設定駆動コマンドパレット（Issue #338 フェーズC）向けの workerType。判明している場合のみ
-   * GET /api/chat-commands を1回取得しパレット候補にする。未解決（pane-only 経路等）では
-   * undefined — パレットは出さないが送信機能自体は損なわれない。
+   * 入力の候補（ハーネス由来のコマンド・スキル・エージェント）を取るための workerType。
+   * 判明している場合のみ GET /api/input-candidates を1回取得する。未解決（pane-only 経路等）では
+   * undefined — 候補は出さないが送信機能自体は損なわれない。
    */
   agentType?: string;
   contextHistory: string[];
@@ -49,7 +48,6 @@ interface PromptInputBarProps {
  */
 export default function PromptInputBar({ windowId, paneId, agentDetected, slashCommandsVisibleInLog, agentType, recordOffset, onAccepted, ...composer }: PromptInputBarProps) {
   const { t } = useTranslation('transcript');
-  const commands = useChatCommands(agentType);
 
   const send = async (text: string): Promise<string | null> => {
     const afterOffset = recordOffset ? recordOffset() : null;
@@ -68,7 +66,7 @@ export default function PromptInputBar({ windowId, paneId, agentDetected, slashC
       {...composer}
       send={send}
       upload={(file) => uploadWindowAttachment(windowId, file)}
-      commands={commands}
+      inputTarget={agentType ? { windowId } : undefined}
       warning={agentDetected ? undefined : t('promptBar.agentNotDetectedWarning')}
       slashCommandsUnseen={slashCommandsVisibleInLog === false}
     />
