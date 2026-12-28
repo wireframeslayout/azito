@@ -102,8 +102,18 @@ describe('the list of what claude has scheduled', () => {
     if (ticked) list.expire(NOW + HOUR + 500);
     announce(list, 'schedule_wakeup', NOW + HOUR + 1000);
     expect(ids(list)).toEqual(['r', 'soon']);
-    announce(list, 'schedule_wakeup', NOW + HOUR + 60_000);
+    announce(list, 'schedule_wakeup', NOW + HOUR + 61_000);
     expect(ids(list)).toEqual(['r']);
+  });
+
+  it('keeps a later one-shot through every run of a recurring one whose next time is not known', () => {
+    const list = tracker();
+    recurring(list, 'minutely', NOW + 60_000);
+    once(list, 'later', NOW + 5 * 60_000);
+    for (const minute of [1, 2, 3, 4]) announce(list, 'schedule_wakeup', NOW + minute * 60_000);
+    expect(ids(list)).toEqual(['minutely', 'later']);
+    announce(list, 'schedule_wakeup', NOW + 5 * 60_000 + 1000);
+    expect(ids(list)).toEqual(['minutely']);
   });
 
   it('guesses nothing from a turn that begins once claude has said what runs', () => {

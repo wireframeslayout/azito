@@ -72,8 +72,6 @@ export class ScheduleTracker {
   private current: ScheduleState;
   /** This `claude` has said what a turn of a schedule is: nothing is guessed from a turn that begins any more. */
   private announces = false;
-  /** The time of a recurring one passed since the last turn of a job was told (its time is forgotten as it passes). */
-  private recurringDue = false;
 
   constructor(initial: ScheduleState) {
     this.current = initial;
@@ -109,10 +107,9 @@ export class ScheduleTracker {
     this.forgetPassedTimes(now);
   }
 
-  /** The time of a recurring one that has passed is not known any more; that it passed is kept for the line that tells its turn. */
+  /** The time of a recurring one that has passed is not known any more. */
   private forgetPassedTimes(now: number): void {
     const passed = (schedule: RunnerSchedule): boolean => schedule.recurring && schedule.nextFireAt !== null && schedule.nextFireAt <= now;
-    this.recurringDue ||= this.current.schedules.some(passed);
     this.current = {
       ...this.current,
       schedules: this.current.schedules.map((schedule) => (passed(schedule) ? { ...schedule, nextFireAt: null } : schedule)),
@@ -133,12 +130,13 @@ export class ScheduleTracker {
 
   /**
    * Which job it is is not said, and one line is one job: the one-shot with the earliest time that is due (or all but) is
-   * taken to be it. While a recurring one is due, only a one-shot whose time has come can be.
+   * taken to be it. With a recurring one whose next time is not known, only a one-shot whose time has come can be: the
+   * line may be about the recurring one, again and again.
    */
   private takeFired(now: number): void {
     this.forgetPassedTimes(now);
-    const latest = this.recurringDue ? now : now + EARLY_FIRE_MS;
-    this.recurringDue = false;
+    const untimed = this.current.schedules.some((schedule) => schedule.recurring && schedule.nextFireAt === null);
+    const latest = untimed ? now : now + EARLY_FIRE_MS;
     let fired: { id: string; at: number } | null = null;
     for (const { id, recurring, nextFireAt } of this.current.schedules) {
       if (id === WAKEUP_ID || recurring || nextFireAt === null || nextFireAt > latest) continue;

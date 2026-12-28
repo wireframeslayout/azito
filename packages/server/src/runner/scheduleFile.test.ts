@@ -88,21 +88,25 @@ describe('the schedules a fork is given', () => {
   });
 
   it.each([
-    ['has one', [schedule('a')], false, true],
-    ['has a list that is not known', [], true, true],
-    ['has none', [], false, false],
-    ['has only what a resume does not bring back', [schedule('w', { survivesRestart: false })], false, false],
-  ])('when the source %s', (_name, schedules, unknown, copied) => {
+    ['has one', [schedule('a')], false, { copied: true, unknown: true }],
+    ['has a list that is not known', [], true, { copied: false, unknown: true }],
+    ['has none', [], false, { copied: false, unknown: false }],
+    ['has only what a resume does not bring back', [schedule('w', { survivesRestart: false })], false, { copied: false, unknown: false }],
+  ])('when the source %s', (_name, schedules, unknown, expected) => {
     source(schedules, unknown);
     const opened = forkOf('c1');
-    expect(opened.copied).toBe(copied);
-    expect(opened.tracker.state).toMatchObject({ unknown: copied, schedules: [] });
+    expect(opened.copied).toBe(expected.copied);
+    expect(opened.tracker.state).toMatchObject({ unknown: expected.unknown, schedules: [] });
   });
 
-  it('are none when the source has no list, as one last run before there was one', () => {
-    source([schedule('a')]);
-    const opened = forkOf('c0');
+  it.each([
+    ['no list, as one archived or cleared since', null],
+    ['a list that is not understood', JSON.stringify({ conversationId: 'c1', schedules: 'other' })],
+    ['a list that is no JSON', '{'],
+  ])('are not known, and not said to be there, when the source has %s', (_name, content) => {
+    if (content !== null) fs.writeFileSync(fileOf('source'), content);
+    const opened = forkOf('c1');
     expect(opened.copied).toBe(false);
-    expect(opened.tracker.state).toMatchObject({ unknown: false, schedules: [] });
+    expect(opened.tracker.state).toMatchObject({ unknown: true, schedules: [] });
   });
 });

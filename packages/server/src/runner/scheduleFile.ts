@@ -12,13 +12,15 @@ const fileSchema = z.object({
   schedules: z.array(scheduleSchema),
 });
 
+const ownerSchema = fileSchema.pick({ conversationId: true });
+
 export interface OpenedSchedules {
   tracker: ScheduleTracker;
   /** What the earlier process had scheduled and this one will not run, by description. */
   lost: string[];
   /** Why the file could not be read; null when it was, or when there is none. */
   unreadable: string | null;
-  /** A fork: `claude` gives it what the source conversation had scheduled, or may have. */
+  /** A fork of a conversation known to have something scheduled, which `claude` gives the fork too. */
   copied: boolean;
 }
 
@@ -47,8 +49,8 @@ export class ScheduleFile {
       { tracker: new ScheduleTracker(state), lost, unreadable, copied }
     );
     if (start.forkedFrom !== null) {
-      const copied = this.mayHaveSchedules(start.forkedFrom, now);
-      return opened({ ...empty, unknown: copied }, [], null, copied);
+      const copied = this.hasSchedules(start.forkedFrom, now);
+      return opened({ ...empty, unknown: copied !== false }, [], null, copied === true);
     }
     if (!start.resumed) return opened(empty);
     let saved: z.infer<typeof fileSchema>;
@@ -101,22 +103,22 @@ export class ScheduleFile {
   }
 
   /**
-   * Whether a conversation of this machine has, or may have, something a resume of it brings back. Looked for in the files
-   * of the other conversations (`<root>/<conversation>/schedules.json`). None there is none scheduled, as when it is resumed.
+   * Whether a conversation of this machine has something a resume of it brings back; null when that cannot be told. Looked
+   * for in the files of the other conversations (`<root>/<conversation>/schedules.json`). None there tells nothing: the
+   * source may have been archived or cleared since, while `claude` still has what was scheduled in it.
    */
-  private mayHaveSchedules(conversationId: string, now: number): boolean {
+  private hasSchedules(conversationId: string, now: number): boolean | null {
     const root = path.dirname(path.dirname(this.file));
     const found = fs.readdirSync(root).flatMap((entry) => {
       try {
-        const saved = fileSchema.parse(JSON.parse(fs.readFileSync(path.join(root, entry, path.basename(this.file)), 'utf8')));
-        return saved.conversationId === conversationId ? [saved] : [];
+        const saved: unknown = JSON.parse(fs.readFileSync(path.join(root, entry, path.basename(this.file)), 'utf8'));
+        return ownerSchema.safeParse(saved).data?.conversationId === conversationId ? [fileSchema.safeParse(saved).data] : [];
       } catch {
-        return []; // no list there, or one that cannot be read: it does not say there is none
+        return []; // no list there, or one that does not say whose it is
       }
     });
-    return found.some((saved) => (
-      saved.unknown || saved.schedules.some((schedule) => schedule.survivesRestart && now < schedule.expiresAt)
-    ));
+    if (found.some((saved) => saved?.schedules.some((schedule) => schedule.survivesRestart && now < schedule.expiresAt))) return true;
+    return found.length > 0 && found.every((saved) => saved?.unknown === false) ? false : null;
   }
 
   private report(err: unknown): void {
