@@ -141,7 +141,7 @@ function makeOpts(existingTask: Task | null): WithTaskKeyedRepo<TasksRouteOption
     })) } as unknown as TasksRouteOptions['muxDriverRegistry'],
     serverRepo: {
       findAll: vi.fn(() => []),
-      findByName: vi.fn(() => ({ name: 'test-server', type: 'local' as const, host: '', agentPort: null, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '' })),
+      findByName: vi.fn(() => ({ name: 'test-server', type: 'local' as const, host: '', agentPort: null, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '' })),
       create: vi.fn(),
       update: vi.fn(),
       updateAgentVersion: vi.fn(), updateHostProfile: vi.fn(),
@@ -150,6 +150,7 @@ function makeOpts(existingTask: Task | null): WithTaskKeyedRepo<TasksRouteOption
       updateIsolationIntent: vi.fn(),
       findMetaByNames: vi.fn(() => []),
       delete: vi.fn(),
+      setMaxChats: vi.fn(),
     },
     worktreeServiceFactory: { create: vi.fn() } as unknown as TasksRouteOptions['worktreeServiceFactory'],
     transportFactory: { getTransport: vi.fn(() => ({})) } as unknown as TasksRouteOptions['transportFactory'],
@@ -364,7 +365,7 @@ describe('GET /api/tasks/:id/execution-approval (Issue #51)', () => {
       // isolationReport (Issue #29 review Step 3a, Critical finding 1
       // follow-up defense-in-depth check in resolveEffectiveInputPolicy).
       isolationReport: JSON.stringify({ kind: 'verification', verified: true, checks: [], probedAt: new Date().toISOString() }),
-      isolationCleanupReport: null, createdAt: '',
+      isolationCleanupReport: null, maxChats: 8, createdAt: '',
     }));
     opts.scopedAuthEnabled = true;
     const app = Fastify();
@@ -1214,7 +1215,7 @@ describe('GET fingerprint satisfies POST (Issue #328 fourteenth-round review —
     // Distribution required (isolated server) so `resolveExecutionRepositoryEntry`
     // (current config) and `resolveRecordedDistributionRepositoryEntry`
     // (task's recorded value) can actually disagree.
-    opts.serverRepo.findByName = vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '' }));
+    opts.serverRepo.findByName = vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '' }));
     // The project server has since been re-pointed at repository B —
     // task.distributionRepositoryId (above) still names A.
     const projectServerAtB = { projectId: 10, serverName: 'test-server', workingDirectory: '/work', branch: 'main', tmuxSession: 'azito', inputPolicy: 'manual-approval' as const, distributeCode: true, distributionRepositoryId: 2 };

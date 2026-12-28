@@ -8,7 +8,7 @@ import type { ServerConfig } from '../../servers/Server';
 const SESSION_ID = '14b46fcb-1234-4def-8abc-000000000001';
 
 function serverConfig(): ServerConfig {
-  return { name: 'local-server', type: 'local', host: null, agentPort: null, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, defaultMux: 'tmux' as const, muxRuntime: 'system', createdAt: '2026-01-01T00:00:00Z' };
+  return { name: 'local-server', type: 'local', host: null, agentPort: null, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, defaultMux: 'tmux' as const, muxRuntime: 'system', createdAt: '2026-01-01T00:00:00Z' };
 }
 
 function transportFactoryWith(run: IServerTransport['run']): TransportFactory {
