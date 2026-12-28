@@ -90,6 +90,18 @@ Work that goes on after the answer, such as a development server, is listed unde
 - `/clear` starts a new conversation. Earlier ones can be read from the list at the top (read only).
 - Put away a finished chat with **Chat actions → Archive**. An archived chat takes no more messages. A chat in use in the CLI cannot be archived.
 
+## Subagents
+
+When a conversation uses subagents, its heading (for a window's chat, the toolbar above it) shows a "Subagents 12" button. The list opens under the button, or as a sheet from the bottom on a phone. With none, there is no button.
+
+- The list shows those not seen to have ended first, then the finished ones, each newest first. From 8 on, it can be narrowed by name, type or task
+- Press a row, or "Open this subagent" under the call that started it, to read that conversation (view only). The button under a call appears where Claude Code records which call started the subagent
+- The row at the top goes back to the parent conversation or to the previous or next subagent. The parent is where you left it
+- In a headless chat, if the parent starts waiting for an answer or a permission while you read a subagent, "The parent conversation is waiting for your answer" appears; press it to go back
+- In a window's chat the parent is not read while you read a subagent: its question appears when you go back
+- A headless chat that shows an earlier conversation has no list
+- If the list cannot be read, the button is marked, and the list says why and offers "Retry"
+
 ## Open in CLI, and back to chat
 
 You can continue the same conversation in Claude Code in a terminal. Only one of the chat and the CLI can write to it at a time.

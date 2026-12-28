@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { callApiWithStatus } from '../../api/contractClient';
 import { useConfirm } from '../../hooks/useConfirm';
 import { Button } from '../ui';
 import ChatComposer from '../transcript/ChatComposer';
@@ -10,6 +11,11 @@ import { NO_OLDER_ENTRIES } from '../transcript/TranscriptLog';
 import type { ProvisionalMessage } from '../transcript/SendingBubble';
 import type { TranscriptEntry } from '../transcript/transcriptTypes';
 import { useChatCommands } from '../transcript/useChatCommands';
+import { readSessionSubagent } from '../transcript/readTranscript';
+import { SubagentLinkContext } from '../transcript/subagentLink';
+import { useSubagents } from '../transcript/useSubagents';
+import { useSubagentView } from '../transcript/useSubagentView';
+import type { TranscriptSource } from '../transcript/useTranscriptFeed';
 import { ConversationChoice } from './ConversationChoice';
 import HandoffRefusal from './HandoffRefusal';
 import SessionActivity from './SessionActivity';
@@ -74,13 +80,17 @@ function pendingText(entry: TranscriptEntry): string {
 
 function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () => void }) {
   const { t } = useTranslation('chat');
+  const { t: tTranscript } = useTranslation('transcript');
   const { session } = detail;
   const confirm = useConfirm();
   const capabilities = headlessCapabilities(session.owner);
   const [earlier, setEarlier] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const shown = earlier ?? session.harnessSessionId;
-  const { logRef, feed } = useSessionTranscript(shown);
+  const fetchSubagents = useCallback(() => callApiWithStatus('GET /api/sessions/:id/subagents', { params: { id: String(session.id) } }), [session.id]);
+  // The hub reads the subagents of the current conversation only: an earlier one shows none.
+  const subagents = useSubagents({ fetchList: fetchSubagents, sessionId: session.harnessSessionId, enabled: earlier === null, onParentChanged: refresh });
+  const { logRef, feed } = useSessionTranscript(shown, subagents.selected !== null);
   // A turn that waits for an answer is still going on.
   const running = session.activity === 'running' || session.activity === 'waiting';
   const stream = useSessionStream(session.id, running, refresh);
@@ -118,64 +128,89 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
           : session.activity === 'needs_resolution' ? t('readOnly.needsResolution')
             : session.activity === 'unreachable' ? t('readOnly.unreachable') : undefined;
 
+  // Made anew when `/clear` gives the conversation another one: the path is the same, what is read is not.
+  const sourceFor = useCallback((agentId: string): TranscriptSource => ({
+    read: <T,>(query: string) => readSessionSubagent<T>(`/sessions/${session.id}/subagents/${encodeURIComponent(agentId)}/entries?${query}`),
+  }), [session.id, session.harnessSessionId]);
+  const subagentView = useSubagentView({
+    subagents,
+    sourceFor,
+    waiting: session.activity === 'waiting',
+    composer: (draftKey) => (
+      <ChatComposer
+        readOnlyReason={tTranscript('subagents.readOnly')}
+        draftKey={`session-${session.id}-${draftKey}`}
+        submit={composer.submit}
+        upload={composer.upload}
+        commands={commands}
+        contextHistory={[]}
+        onSent={() => {}}
+      />
+    ),
+  });
+
   // So that a question of the conversation in front of the person is not notified as well.
-  const rootRef = useRef<HTMLDivElement>(null);
-  useEffect(() => watchChat(session.id, rootRef.current!), [session.id]);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => watchChat(session.id, bodyRef.current!), [session.id]);
 
   return (
-    <ChatSurface
-      rootRef={rootRef}
-      header={(
-        <SessionHeader
-          detail={detail}
-          shown={shown}
-          onShow={(id) => setEarlier(id === session.harnessSessionId ? null : id)}
-          onSettings={() => setSettingsOpen(true)}
-          onArchive={() => void archive()}
-          onOpenCli={inCli || session.problem ? undefined : () => void handoff.openCli()}
-          capabilities={capabilities}
-        />
-      )}
-      notice={<HandoffRefusal handoff={handoff} />}
-      log={{
-        ref: logRef,
-        entries,
-        loading: feed.loading && entries.length === 0 && provisional.length === 0,
-        notFound: feed.notFound,
-        error: feed.error,
-        errorDescription: null,
-        onRetry: feed.retry,
-        older: feed.older,
-        agentLabel: 'CLAUDE',
-        provisional,
-        followFooter: [running, session.activity === 'waiting', pending.sending],
-        footer: activity,
-        emptyState: activity,
-      }}
-      afterLog={<ConversationChoice handoff={handoff} />}
-      composer={(
-        <ChatComposer
-          readOnlyReason={readOnlyReason}
-          readOnlyActions={inCli && !session.archivedAt && earlier === null ? (
-            <>
-              <Button size="sm" onClick={() => void handoff.openCli()} disabled={handoff.busy}>{t('cli.show')}</Button>
-              <Button size="sm" variant="primary" onClick={() => void handoff.backToChat()} loading={handoff.busy}>{t('cli.back')}</Button>
-            </>
-          ) : undefined}
-          draftKey={`session-${session.id}`}
-          submit={composer.submit}
-          refusal={composer.refusal}
-          upload={composer.upload}
-          searchFiles={composer.searchFiles}
-          commands={commands}
-          contextHistory={contextHistory}
-          // After the message is drawn.
-          onSent={() => requestAnimationFrame(() => logRef.current?.scrollToBottom('smooth'))}
-          footer={<SessionStatusLine session={session} onOpenSettings={session.archivedAt ? undefined : () => setSettingsOpen(true)} />}
-        />
-      )}
-    >
-      {settingsOpen && <SessionSettingsDialog session={session} onClose={() => setSettingsOpen(false)} onSaved={() => { setSettingsOpen(false); refresh(); }} />}
-    </ChatSurface>
+    <SubagentLinkContext value={subagentView.openerFor}>
+      <ChatSurface
+        bodyRef={bodyRef}
+        cover={subagentView.cover}
+        header={(
+          <SessionHeader
+            detail={detail}
+            shown={shown}
+            onShow={(id) => setEarlier(id === session.harnessSessionId ? null : id)}
+            onSettings={() => setSettingsOpen(true)}
+            onArchive={() => void archive()}
+            onOpenCli={inCli || session.problem ? undefined : () => void handoff.openCli()}
+            capabilities={capabilities}
+            subagents={subagentView.menu}
+          />
+        )}
+        notice={<HandoffRefusal handoff={handoff} />}
+        log={{
+          ref: logRef,
+          entries,
+          loading: feed.loading && entries.length === 0 && provisional.length === 0,
+          notFound: feed.notFound,
+          error: feed.error,
+          errorDescription: null,
+          onRetry: feed.retry,
+          older: feed.older,
+          agentLabel: 'CLAUDE',
+          provisional,
+          followFooter: [running, session.activity === 'waiting', pending.sending],
+          footer: activity,
+          emptyState: activity,
+        }}
+        afterLog={<ConversationChoice handoff={handoff} />}
+        composer={(
+          <ChatComposer
+            readOnlyReason={readOnlyReason}
+            readOnlyActions={inCli && !session.archivedAt && earlier === null ? (
+              <>
+                <Button size="sm" onClick={() => void handoff.openCli()} disabled={handoff.busy}>{t('cli.show')}</Button>
+                <Button size="sm" variant="primary" onClick={() => void handoff.backToChat()} loading={handoff.busy}>{t('cli.back')}</Button>
+              </>
+            ) : undefined}
+            draftKey={`session-${session.id}`}
+            submit={composer.submit}
+            refusal={composer.refusal}
+            upload={composer.upload}
+            searchFiles={composer.searchFiles}
+            commands={commands}
+            contextHistory={contextHistory}
+            // After the message is drawn.
+            onSent={() => requestAnimationFrame(() => logRef.current?.scrollToBottom('smooth'))}
+            footer={<SessionStatusLine session={session} onOpenSettings={session.archivedAt ? undefined : () => setSettingsOpen(true)} />}
+          />
+        )}
+      >
+        {settingsOpen && <SessionSettingsDialog session={session} onClose={() => setSettingsOpen(false)} onSaved={() => { setSettingsOpen(false); refresh(); }} />}
+      </ChatSurface>
+    </SubagentLinkContext>
   );
 }

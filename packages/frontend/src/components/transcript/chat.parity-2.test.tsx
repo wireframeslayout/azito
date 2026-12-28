@@ -74,7 +74,7 @@ it('P0717: 質問の内容が取れないときは、待っていることと理
   expect(onChangeViewMode).toHaveBeenCalledWith('terminal');
 });
 
-const panel = () => <WindowChatPanel windowId={5} onOpenTerminal={onOpenTerminal} />;
+const panel = () => <WindowChatPanel subagentSlot={null} windowId={5} onOpenTerminal={onOpenTerminal} />;
 const onOpenTerminal = vi.fn();
 
 it('P0663: 会話がまだ無くても入力欄を出し、送ったら自動で会話に切り替わる', async () => {

@@ -2,6 +2,7 @@
 // What the chat of a window sends, to the letter: the URL (with the order of its query), the method and the body.
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { HotkeyProvider } from '../../hooks/useHotkeys';
 import '../../i18n';
 import ConversationView from './ConversationView';
 import PromptInputBar from './PromptInputBar';
@@ -37,11 +38,17 @@ afterEach(() => {
 
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
+const child = { id: 'a/1', name: 'worker', description: 'task', agentType: 'Explore', model: null, status: 'unknown', toolUseId: null, startedAtMs: 1 };
+
 it("reads a subagent's entries", async () => {
-  render(<ConversationView windowId={5} sessionId="s 1" agentType="claude" paneId="%1" agentDetected subagentId="a/1" />);
+  answer = (url) => (url.includes('/subagents?') ? { sessionId: 's 1', subagents: [child] } : { entries: [], nextOffset: 7, truncated: false, startOffset: 3, hasOlder: false });
+  render(<SubagentChat windowId={5} sessionId="s 1" agentType="claude" paneId="%1" agentDetected onParentChanged={() => {}} headerSlot={document.body} />, { wrapper: HotkeyProvider });
+  await pass(50);
+  fireEvent.click(screen.getByRole('button', { name: /Subagents 1|サブエージェント 1/ }));
+  fireEvent.click(screen.getByRole('button', { name: /worker/ }));
   await pass(2100);
   await pass(2100);
-  expect(sent.slice(0, 2)).toEqual([
+  expect(sent.filter(([url]) => url.includes('/entries')).slice(0, 2)).toEqual([
     ['/api/transcripts/windows/5/subagents/a%2F1/entries?sessionId=s%201&', undefined, undefined],
     ['/api/transcripts/windows/5/subagents/a%2F1/entries?sessionId=s%201&offset=7', undefined, undefined],
   ]);
@@ -49,14 +56,14 @@ it("reads a subagent's entries", async () => {
 
 it('lists the subagents', async () => {
   answer = (url) => (url.includes('/subagents?') ? { sessionId: 's 1', subagents: [] } : { entries: [], nextOffset: 7, truncated: false, startOffset: 3, hasOlder: false });
-  render(<SubagentChat windowId={5} sessionId="s 1" agentType="claude" paneId="%1" agentDetected onParentChanged={() => {}} />);
+  render(<SubagentChat windowId={5} sessionId="s 1" agentType="claude" paneId="%1" agentDetected onParentChanged={() => {}} headerSlot={document.body} />, { wrapper: HotkeyProvider });
   await pass(50);
   expect(sent).toContainEqual(['/api/transcripts/windows/5/subagents?sessionId=s%201', undefined, undefined]);
 });
 
 it('asks which conversation a window is in', async () => {
   answer = () => ({ resolved: false, agentDetected: false, reason: 'no_recent_session' });
-  render(<WindowChatPanel windowId={5} onOpenTerminal={() => {}} />);
+  render(<WindowChatPanel subagentSlot={null} windowId={5} onOpenTerminal={() => {}} />);
   await pass(50);
   expect(sent).toEqual([['/api/transcripts/resolve-window?windowId=5', undefined, undefined]]);
 });

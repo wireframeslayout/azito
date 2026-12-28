@@ -182,14 +182,20 @@
   },
   "subagents": {
     "title": "Subagents",
+    "button": "Subagents {{count}}",
+    "buttonWithError": "{{label}} (the list cannot be read)",
+    "filter": "Filter by name, type or task",
+    "noMatch": "No subagent matches.",
+    "groups": {
+      "unknown": "Not seen to have ended",
+      "finished": "Finished"
+    },
     "parent": "Parent conversation",
-    "loading": "Loading subagents…",
-    "empty": "No subagents found.",
+    "previous": "Previous subagent",
+    "next": "Next subagent",
+    "waiting": "The parent conversation is waiting for your answer",
+    "openFromCall": "Open this subagent",
     "error": "Could not load subagents.",
-    "readOnly": "This conversation is read-only. Return to the parent conversation to send a message.",
-    "status": {
-      "finished": "Finished",
-      "unknown": "Unknown"
-    }
+    "readOnly": "View only. Return to the parent conversation to send a message."
   }
 }

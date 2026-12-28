@@ -286,6 +286,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
 
   /** Between the header and the body: where the header's chat button says why it was refused. */
   const [noticeSlot, setNoticeSlot] = useState<HTMLDivElement | null>(null);
+  const [subagentSlot, setSubagentSlot] = useState<HTMLDivElement | null>(null);
   const sessionsUpdateCount = useRef(0);
   const everSeen = useRef(false);
   useEffect(() => {
@@ -360,6 +361,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
         )}
         <div style={{ marginLeft: (activePaneName && !isMobile) ? undefined : 'auto', display: 'flex', alignItems: 'center', gap: 8, paddingRight: 4, minWidth: 0 }}>
           {isTaskOwnedPane && <TaskOwnedPaneBadge />}
+          <div ref={setSubagentSlot} style={{ display: 'contents' }} />
           {windowId !== null && <ChatReturnButton windowId={windowId} noticeSlot={noticeSlot} />}
           {!isMobile && windowId !== null && viewModeProp === undefined && (
             <SegmentedToggle
@@ -392,6 +394,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
         {viewMode === 'chat' && windowId !== null ? (
           <WindowChatPanel
             windowId={windowId}
+            subagentSlot={subagentSlot}
             viewMode={isMobile ? viewMode : undefined}
             onChangeViewMode={isMobile ? changeViewMode : undefined}
             onOpenTerminal={() => changeViewMode('terminal')}
