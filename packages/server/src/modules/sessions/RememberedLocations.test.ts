@@ -51,6 +51,7 @@ function host() {
   vi.spyOn(files, 'walk').mockImplementation((root, options) => { counts.walk++; return walk(root, options); });
 
   const record = { folder: project, isolated: false };
+  let whileGit = (): void => {};
   let transport = { files: () => files, run: async () => { counts.git++; return { exitCode: 0, signal: null, stdout: '\n', stderr: '' }; } };
   const transportFactory = { hostProfileFor: () => undefined, getTransport: () => transport } as unknown as TransportFactory;
   const policy = new StartLocationPolicy({
@@ -58,7 +59,7 @@ function host() {
     projectServerRepo: { find: () => ({ workingDirectory: record.folder }) },
     transportFactory,
     worktreeServiceFactory: {
-      create: () => ({ list: async () => { counts.git++; return [{ path: project, isMain: true }, ...tops.map((top) => ({ path: top, isMain: false }))]; } }),
+      create: () => ({ list: async () => { counts.git++; whileGit(); return [{ path: project, isMain: true }, ...tops.map((top) => ({ path: top, isMain: false }))]; } }),
     },
   } as unknown as StartLocationDeps);
   const locations = new RememberedLocations(policy);
@@ -69,19 +70,21 @@ function host() {
   };
   const reset = (): void => { Object.assign(counts, { git: 0, realpath: 0, walk: 0 }); };
   const editServer = (): void => { transport = { ...transport }; };
-  return { counts, record, locations, find, reset, editServer };
+  const duringGit = (act: () => void): void => { whileGit = act; };
+  return { counts, record, locations, find, reset, editServer, duringGit };
 }
 
 describe('RememberedLocations: what a search costs', () => {
-  it('verifies once, then asks the host for two realpaths and one walk', async () => {
+  it('verifies once, then asks the host for three realpaths and one walk', async () => {
     const box = host();
     await box.find();
     expect(box.counts).toMatchObject({ git: 2, walk: 1 });
-    // Each path once: the folder and every worktree, however often the check names them.
-    expect(box.counts.realpath).toBe(WORKTREES + 1);
+    // Each path once (the folder and every worktree, however often the check names them), then the folder asked for and the two
+    // paths it ends with.
+    expect(box.counts.realpath).toBe(WORKTREES + 1 + 3);
     box.reset();
     expect(await box.find()).toEqual(['alpha.ts']);
-    expect(box.counts).toMatchObject({ git: 0, realpath: 2, walk: 1 });
+    expect(box.counts).toMatchObject({ git: 0, realpath: 3, walk: 1 });
   });
 
   it('has a bounded number of realpaths under way', async () => {
@@ -126,6 +129,38 @@ describe('RememberedLocations: what changes while a folder is kept', () => {
     fs.rmdirSync(sub);
     fs.symlinkSync(path.join(base, 'outside'), sub, 'junction');
     await expect(box.find(sub)).rejects.toMatchObject({ code: 'outside_project' });
+  });
+
+  it('follows a link to another folder of the project at once', async () => {
+    const box = host();
+    for (const name of ['a', 'b']) {
+      fs.mkdirSync(path.join(project, name));
+      fs.writeFileSync(path.join(project, name, `alpha-${name}.ts`), '');
+    }
+    const link = path.join(project, 'link');
+    fs.symlinkSync(path.join(project, 'a'), link, 'junction');
+    expect(await box.find(link)).toEqual(['alpha-a.ts']);
+    fs.unlinkSync(link);
+    fs.symlinkSync(path.join(project, 'b'), link, 'junction');
+    expect(await box.find(link)).toEqual(['alpha-b.ts']);
+  });
+
+  it.each([
+    ['the search that verifies it', 0],
+    ['a search that joins the verification', 1],
+  ])('does not give a folder swapped for a link to outside during the verification to %s', async (_name, which) => {
+    const box = host();
+    const sub = path.join(project, 'sub');
+    fs.mkdirSync(sub);
+    let swapped = false;
+    box.duringGit(() => {
+      if (swapped) return;
+      swapped = true;
+      fs.rmdirSync(sub);
+      fs.symlinkSync(path.join(base, 'outside'), sub, 'junction');
+    });
+    const results = await Promise.allSettled([box.find(sub), box.find(sub)]);
+    expect(results[which]).toMatchObject({ status: 'rejected', reason: { code: 'outside_project' } });
   });
 
   it('takes a changed folder record at once', async () => {

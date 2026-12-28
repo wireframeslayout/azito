@@ -66,7 +66,11 @@ export class StartLocationPolicy {
     for (const allowedRoot of [root, ...places.map((place) => place.folder)]) {
       const cwd = await assertPathContained(files, { target, allowedRoot }, 'The folder').catch(() => null);
       // A worktree git still lists but that is gone resolves to nothing; the next one is tried.
-      if (cwd !== null) return { server, root, cwd };
+      if (cwd === null) continue;
+      // The check asked for each path once, at different moments: what it ends with is looked at again, on its own.
+      const [rootNow, cwdNow] = await Promise.all([folder, cwd].map((path) => transport.files().realpath(path).catch(() => null)));
+      if (rootNow === root && cwdNow === cwd) return { server, root, cwd };
+      break;
     }
     throw new SessionError(409, 'outside_project', 'A conversation starts only in the project folder or the same folder of a git worktree');
   }
