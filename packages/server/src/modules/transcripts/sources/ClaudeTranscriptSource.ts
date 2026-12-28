@@ -4,6 +4,9 @@ import os from 'os';
 import { stripReferenceBlock } from '@azito/shared';
 import { isRecord, truncateText, scanSessionTailState, withoutReferences, TOOL_USE_INPUT_LIMIT, TOOL_RESULT_TEXT_LIMIT } from './entryHelpers';
 import { readAskUserQuestionTail } from './askUserQuestionTail';
+import { withAttachments } from '../media/attachmentMedia';
+import { imageMediaId, parseMediaId, type ImageLine } from '../media/mediaId';
+import { imageAt, imageBlock, imageData, readLineAt } from '../media/transcriptImage';
 import { readChunk, readInitialWindow, readIncrementalWindow, readBeforeWindow } from './jsonlWindowReader';
 import type {
   ReadSessionBeforeResult,
@@ -408,6 +411,8 @@ export interface ClaudeTranscriptSourceOptions {
   incrementalReadMaxBytes?: number;
   /** 一覧 preview 生成のためにファイル先頭から読むバイト数（テスト用に上書き可能）。既定値は DEFAULT_PREVIEW_SCAN_BYTES。 */
   previewScanBytes?: number;
+  /** 添付フォルダーのあるホーム（テスト用に上書き可能）。既定値は os.homedir()。 */
+  homeDir?: string;
 }
 
 // ─── Helpers ───
@@ -619,6 +624,8 @@ function stringifyToolResultContent(content: unknown): string {
   if (Array.isArray(content)) {
     const parts: string[] = [];
     for (const block of content) {
+      // Shown as a picture of its own; its base64 is not text of the result.
+      if (imageData(block) !== null) continue;
       if (isRecord(block) && block.type === 'text' && typeof block.text === 'string') {
         parts.push(block.text);
       } else {
@@ -637,7 +644,9 @@ function stringifyToolResultContent(content: unknown): string {
  */
 function normalizeEntryType(rawType: unknown, blocks: TranscriptBlock[]): TranscriptEntryType {
   if (rawType === 'user') {
-    const isToolResultOnly = blocks.every((block) => block.kind === 'tool_result');
+    // A picture a tool gave back stands beside its result; a picture alone is what the user sent.
+    const isToolResultOnly = blocks.some((block) => block.kind === 'tool_result')
+      && blocks.every((block) => block.kind === 'tool_result' || block.kind === 'media');
     return isToolResultOnly ? 'tool' : 'user';
   }
   if (rawType === 'assistant' || rawType === 'system') return rawType;
@@ -648,15 +657,20 @@ function normalizeEntryType(rawType: unknown, blocks: TranscriptBlock[]): Transc
 const SUBAGENT_TOOL_NAMES: ReadonlySet<string> = new Set(['Agent', 'Task']);
 
 /** message.content の各ブロックを TranscriptBlock に変換する。未知の type はスキップする。 */
-function normalizeBlocks(content: unknown): TranscriptBlock[] {
+function normalizeBlocks(content: unknown, line: ImageLine): TranscriptBlock[] {
   if (typeof content === 'string') {
     return content.length > 0 ? [{ kind: 'text', text: content }] : [];
   }
   if (!Array.isArray(content)) return [];
 
   const blocks: TranscriptBlock[] = [];
-  for (const raw of content) {
+  for (const [index, raw] of content.entries()) {
     if (!isRecord(raw)) continue;
+    const data = imageData(raw);
+    if (data !== null) {
+      blocks.push(imageBlock(data, imageMediaId(line, index, null)));
+      continue;
+    }
     switch (raw.type) {
       case 'text': {
         if (typeof raw.text === 'string') blocks.push({ kind: 'text', text: raw.text });
@@ -681,6 +695,11 @@ function normalizeBlocks(content: unknown): TranscriptBlock[] {
         const block: TranscriptBlock = { kind: 'tool_result', text, truncated };
         if (typeof raw.is_error === 'boolean') block.isError = raw.is_error;
         blocks.push(block);
+        if (!Array.isArray(raw.content)) break;
+        for (const [inner, item] of raw.content.entries()) {
+          const image = imageData(item);
+          if (image !== null) blocks.push(imageBlock(image, imageMediaId(line, index, inner)));
+        }
         break;
       }
       default:
@@ -706,6 +725,7 @@ function normalizeEntry(
   askUserQuestionCache: Map<string, AskUserQuestionItem[]>,
   allowCacheWrite: boolean,
   keepAskUserQuestionBlocks: boolean,
+  place: RecordPlace,
 ): TranscriptEntry | null {
   if (!isRecord(record)) return null;
   if (record.isSidechain === true) return null;
@@ -719,7 +739,7 @@ function normalizeEntry(
     record.type === 'assistant' ? extractAskUserQuestionToolUse(message.content, askUserQuestionCache, allowCacheWrite) : message.content;
   const content = keepAskUserQuestionBlocks && record.type === 'assistant' ? message.content : strippedContent;
 
-  const blocks = normalizeBlocks(content);
+  const blocks = normalizeBlocks(content, { ...place, key: record.uuid });
   if (blocks.length === 0) return null;
 
   const timestamp = typeof record.timestamp === 'string' ? record.timestamp : null;
@@ -822,7 +842,7 @@ function tryHandleLocalCommandRecord(
  * of another session that arrived meanwhile (`origin.kind` `peer`) is shown as one (as where it is a record of its own, see
  * `markInserted`). What else the harness queued (task notifications) is not shown.
  */
-function tryHandleQueuedPromptRecord(record: Record<string, unknown>): TranscriptEntry | null {
+function tryHandleQueuedPromptRecord(record: Record<string, unknown>, place: RecordPlace): TranscriptEntry | null {
   if (record.type !== 'attachment' || record.isSidechain === true || !isRecord(record.attachment)) return null;
   const { type, commandMode, source_uuid: sourceUuid, prompt, origin, isMeta } = record.attachment;
   const peer = isRecord(origin) && origin.kind === 'peer' ? origin : null;
@@ -830,8 +850,10 @@ function tryHandleQueuedPromptRecord(record: Record<string, unknown>): Transcrip
   if (type !== 'queued_command' || commandMode !== 'prompt' || typeof sourceUuid !== 'string' || (!byPerson && !peer)) return null;
   const blocks = typeof prompt === 'string' ? [{ type: 'text', text: prompt }] : Array.isArray(prompt) ? prompt : [];
   const text = blocks.flatMap((block) => (isRecord(block) && block.type === 'text' && typeof block.text === 'string' ? [block.text] : [])).join('\n');
-  if (text.length === 0) return null;
-  const entry: TranscriptEntry = { uuid: sourceUuid, type: 'user', timestamp: typeof record.timestamp === 'string' ? record.timestamp : null, blocks: [{ kind: 'text', text }] };
+  const images = normalizeBlocks(blocks, { ...place, key: sourceUuid }).filter((block) => block.kind === 'media');
+  if (text.length === 0 && images.length === 0) return null;
+  const shown: TranscriptBlock[] = [...(text.length === 0 ? [] : [{ kind: 'text' as const, text }]), ...images];
+  const entry: TranscriptEntry = { uuid: sourceUuid, type: 'user', timestamp: typeof record.timestamp === 'string' ? record.timestamp : null, blocks: shown };
   return peer ? peerMessage(entry, peer) : entry;
 }
 
@@ -854,6 +876,7 @@ function tryHandleQueuedPromptRecord(record: Record<string, unknown>): Transcrip
  */
 function buildParseLine(
   askUserQuestionCache: Map<string, AskUserQuestionItem[]>,
+  source: Pick<ImageLine, 'conversation' | 'subagent'>,
   options: { io?: { fd: number; size: number }; allowCacheWrite?: boolean; keepAskUserQuestionBlocks?: boolean; includeSidechain?: boolean; keepSubagentHandBack?: boolean } = {},
 ): (line: string, lineStart: number) => TranscriptEntry | null {
   const allowCacheWrite = options.allowCacheWrite ?? true;
@@ -888,15 +911,41 @@ function buildParseLine(
     if (taskNotificationEntry) return taskNotificationEntry;
 
     // Not where the end of the conversation is judged: a queued message does not change what the agent is doing.
-    const queuedEntry = options.keepSubagentHandBack ? null : tryHandleQueuedPromptRecord(entryRecord);
+    const queuedEntry = options.keepSubagentHandBack ? null : tryHandleQueuedPromptRecord(entryRecord, { ...source, offset: lineStart });
     if (queuedEntry) return withoutReferences(queuedEntry);
 
     const interactionEntry = tryHandleAskUserQuestionResult(entryRecord, askUserQuestionCache, lineStart, options.io);
     if (interactionEntry) return interactionEntry;
 
-    const entry = normalizeEntry(entryRecord, askUserQuestionCache, allowCacheWrite, keepAskUserQuestionBlocks);
+    const entry = normalizeEntry(entryRecord, askUserQuestionCache, allowCacheWrite, keepAskUserQuestionBlocks, { ...source, offset: lineStart });
     return entry && withoutReferences(markInserted(entryRecord, entry));
   };
+}
+
+/** Where the record being read stands: what the IDs of its images are made of, besides its own key. */
+type RecordPlace = Omit<ImageLine, 'key'>;
+
+/** What a screen is shown of a message: the block of references is taken off where the line is parsed, then the attached paths here. */
+function asShown(
+  parseLine: (line: string, lineStart: number) => TranscriptEntry | null,
+  attachmentFolders: readonly string[] | undefined,
+  homeDir: string | undefined,
+): (line: string, lineStart: number) => TranscriptEntry | null {
+  if (!attachmentFolders) return parseLine;
+  return (line, lineStart) => {
+    const entry = parseLine(line, lineStart);
+    return entry && withAttachments(entry, attachmentFolders, homeDir);
+  };
+}
+
+/** The record's content that holds images, and the key its image IDs carry. */
+function imageContentOf(record: unknown): { key: string; content: unknown } | null {
+  if (!isRecord(record)) return null;
+  if (record.type === 'attachment' && isRecord(record.attachment)) {
+    const { source_uuid: key, prompt } = record.attachment;
+    return typeof key === 'string' ? { key, content: prompt } : null;
+  }
+  return typeof record.uuid === 'string' && isRecord(record.message) ? { key: record.uuid, content: record.message.content } : null;
 }
 
 // ─── Source ───
@@ -907,6 +956,7 @@ export class ClaudeTranscriptSource implements TranscriptReader {
   private readonly initialReadMaxBytes: number;
   private readonly incrementalReadMaxBytes: number;
   private readonly previewScanBytes: number;
+  private readonly homeDir: string | undefined;
 
   constructor(
     private readonly projectsDirOverride?: string,
@@ -915,6 +965,7 @@ export class ClaudeTranscriptSource implements TranscriptReader {
     this.initialReadMaxBytes = options.initialReadMaxBytes ?? DEFAULT_INITIAL_READ_MAX_BYTES;
     this.incrementalReadMaxBytes = options.incrementalReadMaxBytes ?? DEFAULT_INCREMENTAL_READ_MAX_BYTES;
     this.previewScanBytes = options.previewScanBytes ?? DEFAULT_PREVIEW_SCAN_BYTES;
+    this.homeDir = options.homeDir;
   }
 
   /**
@@ -1026,13 +1077,13 @@ export class ClaudeTranscriptSource implements TranscriptReader {
     }
     try {
       const size = fs.fstatSync(fd).size;
-      const parseLine = buildParseLine(this.getAskUserQuestionCache(`${sessionId}/${agentId}`), {
+      const parseLine = buildParseLine(this.getAskUserQuestionCache(`${sessionId}/${agentId}`), { conversation: sessionId, subagent: agentId }, {
         io: { fd, size }, includeSidechain: true, allowCacheWrite: before === undefined,
       });
       if (before !== undefined) return readBeforeWindow(fd, size, before, this.incrementalReadMaxBytes, parseLine, budget);
       return offset === undefined
         ? readInitialWindow(fd, size, this.initialReadMaxBytes, parseLine, TAIL_ENTRY_LIMIT)
-        : readIncrementalWindow(fd, size, offset, this.incrementalReadMaxBytes, parseLine);
+        : readIncrementalWindow(fd, size, offset, this.incrementalReadMaxBytes, parseLine, budget);
     } finally { fs.closeSync(fd); }
   }
 
@@ -1169,29 +1220,42 @@ export class ClaudeTranscriptSource implements TranscriptReader {
     return createdMsOf(file, stat);
   }
 
-  readSession(sessionId: string, offset?: number): ReadSessionResult | null {
-    const file = this.findSessionFile(sessionId);
+  readImage(mediaId: string): Buffer | null {
+    const ref = parseMediaId(mediaId);
+    if (ref?.kind !== 'image' || !SESSION_ID_PATTERN.test(ref.conversation)) return null;
+    let file: string | null;
+    if (ref.subagent === null) file = this.findSessionFile(ref.conversation);
+    else {
+      const dir = this.subagentDirectory(ref.conversation);
+      file = dir && path.join(dir, `agent-${ref.subagent}.jsonl`);
+    }
     if (!file) return null;
-
     let fd: number;
     try {
+      // A subagent's file is a plain file of its conversation's folder, never a way out of it.
+      if (ref.subagent !== null && !fs.lstatSync(file).isFile()) return null;
       fd = fs.openSync(file, 'r');
-    } catch {
-      return null;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw error;
     }
-
     try {
-      const size = fs.fstatSync(fd).size;
-      const parseLine = buildParseLine(this.getAskUserQuestionCache(sessionId), { io: { fd, size } });
-      return offset === undefined
-        ? readInitialWindow(fd, size, this.initialReadMaxBytes, parseLine, TAIL_ENTRY_LIMIT)
-        : readIncrementalWindow(fd, size, offset, this.incrementalReadMaxBytes, parseLine);
+      const line = readLineAt(fd, fs.fstatSync(fd).size, ref.offset);
+      if (line === null) return null;
+      let record: unknown;
+      try {
+        record = JSON.parse(line);
+      } catch {
+        return null;
+      }
+      const holder = imageContentOf(record);
+      return holder?.key === ref.key ? imageAt(holder.content, ref.index, ref.inner) : null;
     } finally {
       fs.closeSync(fd);
     }
   }
 
-  readSessionBefore(sessionId: string, before: number, budget: ReadBudget = {}): ReadSessionBeforeResult | null {
+  readSession(sessionId: string, offset?: number, budget: ReadBudget = {}, attachmentFolders?: readonly string[]): ReadSessionResult | null {
     const file = this.findSessionFile(sessionId);
     if (!file) return null;
 
@@ -1204,7 +1268,35 @@ export class ClaudeTranscriptSource implements TranscriptReader {
 
     try {
       const size = fs.fstatSync(fd).size;
-      const parseLine = buildParseLine(this.getAskUserQuestionCache(sessionId), { io: { fd, size }, allowCacheWrite: false });
+      const parseLine = asShown(
+        buildParseLine(this.getAskUserQuestionCache(sessionId), { conversation: sessionId, subagent: null }, { io: { fd, size } }),
+        attachmentFolders, this.homeDir,
+      );
+      return offset === undefined
+        ? readInitialWindow(fd, size, this.initialReadMaxBytes, parseLine, TAIL_ENTRY_LIMIT)
+        : readIncrementalWindow(fd, size, offset, this.incrementalReadMaxBytes, parseLine, budget);
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
+  readSessionBefore(sessionId: string, before: number, budget: ReadBudget = {}, attachmentFolders?: readonly string[]): ReadSessionBeforeResult | null {
+    const file = this.findSessionFile(sessionId);
+    if (!file) return null;
+
+    let fd: number;
+    try {
+      fd = fs.openSync(file, 'r');
+    } catch {
+      return null;
+    }
+
+    try {
+      const size = fs.fstatSync(fd).size;
+      const parseLine = asShown(
+        buildParseLine(this.getAskUserQuestionCache(sessionId), { conversation: sessionId, subagent: null }, { io: { fd, size }, allowCacheWrite: false }),
+        attachmentFolders, this.homeDir,
+      );
       return readBeforeWindow(fd, size, before, this.incrementalReadMaxBytes, parseLine, budget);
     } finally {
       fs.closeSync(fd);
@@ -1229,7 +1321,7 @@ export class ClaudeTranscriptSource implements TranscriptReader {
         // 稼働判定への影響はない（余分な読みを避ける）。allowCacheWrite も既定のまま。
         // keepAskUserQuestionBlocks: 未回答の AskUserQuestion を除去すると直前の text が末尾とみなされ
         // terminal_final になり質問カードが出ないため、tool_use を残して in_progress と分類させる。
-        const parseLine = buildParseLine(this.getAskUserQuestionCache(sessionId), { keepAskUserQuestionBlocks: true, keepSubagentHandBack: true });
+        const parseLine = buildParseLine(this.getAskUserQuestionCache(sessionId), { conversation: sessionId, subagent: null }, { keepAskUserQuestionBlocks: true, keepSubagentHandBack: true });
         return { ...scanSessionTailState(fd, size, parseLine), askUserQuestions: readAskUserQuestionTail(fd, size, heldToolUseId) };
       } finally {
         fs.closeSync(fd);

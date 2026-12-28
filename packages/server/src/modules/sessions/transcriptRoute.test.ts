@@ -79,7 +79,7 @@ beforeEach(async () => {
     { getAgentTransport: () => transport },
   );
   const transcript = new SessionTranscript({
-    sessions, turns, transcriptSourceProvider: provider,
+    sessions, turns, attachmentFolders: { ofSession: () => [] }, transcriptSourceProvider: provider,
     server: (name) => (serverType === null ? null : { name, type: serverType } as ServerConfig),
   });
   hub = Fastify();

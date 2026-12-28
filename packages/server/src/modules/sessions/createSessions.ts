@@ -3,6 +3,7 @@ import { KeyedMutex } from '../../shared/keyedMutex';
 import { conversationFiles } from './conversationExists';
 import { AdoptWindow } from './AdoptWindow';
 import { SessionTranscript } from './SessionTranscript';
+import { AttachmentFolders } from './attachmentFolders';
 import { cliCertainty, type CliCertainty } from './unreportedConversation';
 import type { IWindowRepository } from '../windows/Window';
 import { claudeFolders } from './claudeFolder';
@@ -110,6 +111,8 @@ export interface Sessions {
   service: SessionService;
   forks: SessionForks;
   transcript: SessionTranscript;
+  /** The attachment folders a conversation or a window's chat may read. */
+  attachmentFolders: AttachmentFolders;
   /** Between the chat and a terminal. */
   handoff: SessionHandoff;
   /** The conversation of a terminal window, taken into a chat. */
@@ -297,11 +300,13 @@ export function createSessions(deps: SessionsDeps): Sessions {
     storedOn: listed, released: (name) => records.forget(name), log: deps.warn,
   });
   let timer: ReturnType<typeof setInterval> | null = null;
+  const attachmentFolders = new AttachmentFolders(sessions);
   return {
     service,
     forks,
+    attachmentFolders,
     transcript: new SessionTranscript({
-      sessions, turns, transcriptSourceProvider: deps.transcriptSourceProvider, server: (name) => deps.serverRepo.findByName(name) ?? null,
+      sessions, turns, attachmentFolders, transcriptSourceProvider: deps.transcriptSourceProvider, server: (name) => deps.serverRepo.findByName(name) ?? null,
     }),
     handoff,
     adoption,

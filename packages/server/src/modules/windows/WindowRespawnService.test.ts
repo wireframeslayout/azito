@@ -369,6 +369,9 @@ function buildService(opts: {
   return { service, windowRepo, tmux, muxDriverRegistry, sessionStrategyFactory, sentCommands, clearExitMarker, taskRepo, logRepo, serverRepo, projectSecretRepo, events, paneEnvService, daemonChecker };
 }
 
+/** The conversation checks ask for no file. */
+const noBytes = { getBytes: async () => ({ status: 404, bytes: null }) };
+
 describe('WindowRespawnService.respawn — pane labels (misao)', () => {
   const layout = {
     layout: '',
@@ -2775,7 +2778,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
 
   /** The production probe over the hub's own conversation logs (a Claude reader on `projects`), or over whatever source is given. */
   function probeOver(source: TranscriptSource = new LocalTranscriptSource(new ClaudeTranscriptSource(projects))): ConversationProbe {
-    return new TranscriptConversationProbe({ forServer: () => [source], forConversation: () => null });
+    return new TranscriptConversationProbe({ forServer: () => [source], forConversation: () => null, readAttachment: async () => null });
   }
 
   async function respawnWith(window: Window, probe: ConversationProbe, transportFactory?: Pick<TransportFactory, 'getTransport' | 'getFileOps' | 'hostProfileFor'>) {
@@ -2944,7 +2947,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
   });
 
   it('puts the reason the agent gave into the message of the stopped respawn', async () => {
-    const agent = new AgentTranscriptSource('claude', 'srv', { getJson: async () => ({ status: 500, body: { error: 'exists_failed', message: "EACCES: permission denied, scandir '/home/u/.claude/projects'" } }) });
+    const agent = new AgentTranscriptSource('claude', 'srv', { ...noBytes, getJson: async () => ({ status: 500, body: { error: 'exists_failed', message: "EACCES: permission denied, scandir '/home/u/.claude/projects'" } }) });
     const built = await respawnWith(makeWindow({ agentSessionId: SESSION }), probeOver(agent));
     expect(built.outcome).toBeInstanceOf(ConversationCheckError);
     expect((built.outcome as Error).message).toContain('EACCES: permission denied');
@@ -2952,14 +2955,14 @@ describe('WindowRespawnService.respawn — a conversation that was never written
   });
 
   it('starts fresh when the agent answers that the conversation is not there', async () => {
-    const agent = new AgentTranscriptSource('claude', 'srv', { getJson: async () => ({ status: 404, body: { error: AGENT_SESSION_NOT_FOUND } }) });
+    const agent = new AgentTranscriptSource('claude', 'srv', { ...noBytes, getJson: async () => ({ status: 404, body: { error: AGENT_SESSION_NOT_FOUND } }) });
     const { sentCommands, outcome } = await respawnWith(makeWindow({ agentSessionId: SESSION }), probeOver(agent));
     expect(outcome).toBeNull();
     expect(sentCommands.join('\n')).toContain(`claude --session-id ${SESSION}`);
   });
 
   it('keeps --resume when the agent answers that the conversation is there', async () => {
-    const agent = new AgentTranscriptSource('claude', 'srv', { getJson: async () => ({ status: 200, body: { exists: true } }) });
+    const agent = new AgentTranscriptSource('claude', 'srv', { ...noBytes, getJson: async () => ({ status: 200, body: { exists: true } }) });
     const { sentCommands } = await respawnWith(makeWindow({ agentSessionId: SESSION }), probeOver(agent));
     expect(sentCommands.join('\n')).toContain(`claude --resume ${SESSION}`);
   });
@@ -2970,7 +2973,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
     ['the agent fails to read its logs', async () => ({ status: 500, body: { error: 'EACCES' } }), /failed \(500\)/],
     ['the agent answers something that is not an answer', async () => ({ status: 200, body: { exists: false } }), /invalid response/],
   ])('stops before the window is touched when %s', async (_name, getJson, reason) => {
-    const agent = new AgentTranscriptSource('claude', 'srv', { getJson });
+    const agent = new AgentTranscriptSource('claude', 'srv', { ...noBytes, getJson });
     const built = await respawnWith(makeWindow({ agentSessionId: SESSION }), probeOver(agent));
     expect(built.outcome).toBeInstanceOf(ConversationCheckError);
     expect((built.outcome as Error).message).toMatch(reason);
@@ -2978,7 +2981,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
   });
 
   it('stops when the server kind has no readable conversation logs (ssh)', async () => {
-    const built = await respawnWith(makeWindow({ agentSessionId: SESSION }), new TranscriptConversationProbe({ forServer: () => null, forConversation: () => null }));
+    const built = await respawnWith(makeWindow({ agentSessionId: SESSION }), new TranscriptConversationProbe({ forServer: () => null, forConversation: () => null, readAttachment: async () => null }));
     expect(built.outcome).toBeInstanceOf(ConversationCheckError);
     untouched(built);
   });
@@ -3030,7 +3033,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
     });
 
     it('stops before the window is closed or opened when the agent cannot be reached', async () => {
-      const agent = new AgentTranscriptSource('claude', 'srv', { getJson: async () => { throw new Error('connect ECONNREFUSED'); } });
+      const agent = new AgentTranscriptSource('claude', 'srv', { ...noBytes, getJson: async () => { throw new Error('connect ECONNREFUSED'); } });
       const built = await respawnWin(probeOver(agent));
       expect(built.outcome).toBeInstanceOf(ConversationCheckError);
       expect(built.tmux.closeWindow).not.toHaveBeenCalled();

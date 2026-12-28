@@ -12,6 +12,7 @@ GET /api/sessions preHandler=1
 GET /api/sessions/:id preHandler=1
 GET /api/sessions/:id/files preHandler=1
 GET /api/sessions/:id/fork-preview preHandler=1
+GET /api/sessions/:id/media-url preHandler=1
 GET /api/sessions/:id/subagents preHandler=1
 GET /api/sessions/:id/subagents/:agentId/entries preHandler=1
 GET /api/sessions/:id/transcript preHandler=1

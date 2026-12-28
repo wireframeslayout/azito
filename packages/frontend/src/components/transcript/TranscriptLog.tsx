@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, EmptyState, LoadingState } from '../ui';
+import { Button, EmptyState, LoadingState, Notice } from '../ui';
+import { MediaScopeContext, type MediaScope } from './mediaScope';
 import { Icon } from '../ui/Icon';
 import { DateDivider } from './DateDivider';
 import { groupEntries, isInserted, type EntryGroup } from './groupEntries';
@@ -36,6 +37,8 @@ export interface TranscriptFork {
     /** `entries` are being read, after `onOpen`. */
     loading?: boolean;
     onOpen?: () => void;
+    /** Whose pictures `entries` hold, when that is not the conversation on screen. */
+    mediaScope?: MediaScope;
   } | null;
 }
 
@@ -79,6 +82,8 @@ export interface TranscriptLogProps {
   fork?: TranscriptFork;
   /** What can be done from a reply that ended a turn. Must keep its identity while it answers the same. */
   replyActions?: (uuid: string) => ReplyActionsModel;
+  /** Pictures and files were left out: the agent of the server is too old to tell them. */
+  mediaUnsupported?: boolean;
 }
 
 /** The entries of a conversation, scrolled like a chat: it follows the end while the person is there, and holds still while they read. */
@@ -107,6 +112,7 @@ export default function TranscriptLog({
   emptyState,
   fork,
   replyActions,
+  mediaUnsupported,
 }: TranscriptLogProps) {
   const { t, i18n } = useTranslation('transcript');
   const [newCount, setNewCount] = useState(0);
@@ -340,7 +346,10 @@ export default function TranscriptLog({
                 </div>
               )}
               {showInherited && folded?.loading && <LoadingState message={t('conversation.loadingOlder')} />}
-              {inheritedDays}
+              {mediaUnsupported && <div className="chat-refusal"><Notice tone="warning">{t('media.agentOutdated')}</Notice></div>}
+              {folded?.mediaScope && inheritedDays
+                ? <MediaScopeContext value={folded.mediaScope}>{inheritedDays}</MediaScopeContext>
+                : inheritedDays}
               {fork?.divider}
               {days}
               {provisional.map((message) => (

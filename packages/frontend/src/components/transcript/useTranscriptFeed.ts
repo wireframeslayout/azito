@@ -65,6 +65,8 @@ export interface TranscriptFeed {
   pendingQuestion: PendingQuestion | null;
   pendingContentIssue: PendingContentIssue | null;
   setPendingQuestion: (question: PendingQuestion) => void;
+  /** Some page left pictures and files out: the agent of the server is too old to tell them. */
+  mediaUnsupported: boolean;
 }
 
 /** A conversation's entries: the end of it first, then what follows (every 2 s while visible) and, on demand, what came before. */
@@ -80,6 +82,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
   const [pendingInteraction, setPendingInteraction] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<PendingQuestion | null>(null);
   const [pendingContentIssue, setPendingContentIssue] = useState<PendingContentIssue | null>(null);
+  const [mediaUnsupported, setMediaUnsupported] = useState(false);
   const nextOffsetRef = useRef<number | null>(null);
   const readNowRef = useRef<() => Promise<boolean>>(async () => false);
 
@@ -109,6 +112,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
       const { status, body } = await source.read<ReadSessionBeforeResult | TranscriptErrorResponse>(`before=${startOffsetRef.current}`);
       if (generationRef.current !== myGeneration) return; // 別セッションへ切替済み: 破棄
       if (status !== 200 || isErrorResponse(body)) return; // 一時的なエラー: 次回のスクロール到達で再試行
+      if (body.mediaUnsupported) setMediaUnsupported(true);
       if (body.entries.length > 0) {
         view.current?.keepPlace();
         setEntries((prev) => [...body.entries, ...prev]);
@@ -148,6 +152,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     setPendingInteraction(false);
     setPendingQuestion(null);
     setPendingContentIssue(null);
+    setMediaUnsupported(false);
     onReset();
     setLoadingOlder(false);
     nextOffsetRef.current = null;
@@ -192,6 +197,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
         setPendingInteraction(body.pendingInteraction ?? false);
         setPendingQuestion(body.pendingQuestion ?? null);
         setPendingContentIssue(body.pendingContentIssue ?? null);
+        setMediaUnsupported(body.mediaUnsupported === true);
         setLoading(false);
         view.current?.showEnd();
       })
@@ -253,6 +259,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
         setPendingInteraction(body.pendingInteraction ?? false);
         setPendingQuestion(body.pendingQuestion ?? null);
         setPendingContentIssue(body.pendingContentIssue ?? null);
+        if (body.mediaUnsupported) setMediaUnsupported(true);
         if (body.entries.length > 0) {
           setEntries((prev) => [...prev, ...body.entries]);
           view.current?.appended(body.entries.length);
@@ -317,5 +324,6 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     pendingQuestion,
     pendingContentIssue,
     setPendingQuestion,
+    mediaUnsupported,
   };
 }
