@@ -383,6 +383,11 @@ export const routeAccess = {
   'POST /api/wiki/operations/:id/revert': operatorAlways,
   'GET /api/wiki/settings': operatorAlways,
   'PUT /api/wiki/settings': operatorAlways,
+  // execution-profiles
+  'GET /api/execution-profiles': operatorAlways,
+  'POST /api/execution-profiles': operatorAlways,
+  'PUT /api/execution-profiles/:name': operatorAlways,
+  'DELETE /api/execution-profiles/:name': operatorAlways,
   // workflows
   'GET /api/workflows': operatorAlways,
   'GET /api/workflows/:name': operatorAlways,

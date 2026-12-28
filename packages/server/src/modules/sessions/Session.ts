@@ -1,5 +1,6 @@
-export type PermissionMode = 'bypassPermissions' | 'default';
-export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+import type { Effort, PermissionMode } from '@azito/contract';
+
+export type { Effort, PermissionMode };
 export type SessionOwner = 'chat' | 'cli' | 'none';
 
 export type WindowState = 'cli_opening' | 'cli_window_gone' | null;
