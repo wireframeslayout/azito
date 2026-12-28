@@ -68,6 +68,16 @@ export class SqliteMessageRepository {
     this.db.prepare("UPDATE conversation_messages SET state = 'read', reason = NULL, read_at = datetime('now') WHERE id = ? AND state IN ('pending', 'notified', 'failed')").run(id);
   }
 
+  /** Notified messages that still carry no reason, oldest first (the unread watch looks at these). */
+  notifiedUnread(): ConversationMessage[] {
+    return (this.db.prepare("SELECT * FROM conversation_messages WHERE state = 'notified' AND reason IS NULL ORDER BY notified_at, rowid").all() as MessageRow[]).map(toMessage);
+  }
+
+  /** Marks a still-notified message unread for 60 s in the terminal; never touches a read, failed or already explained row. */
+  markUnreadInTerminal(id: string): void {
+    this.db.prepare("UPDATE conversation_messages SET reason = 'unread_in_terminal' WHERE id = ? AND state = 'notified' AND reason IS NULL").run(id);
+  }
+
   /** The latest messages sent to or by a number, newest first. */
   listForNumber(number: number, limit: number): ConversationMessage[] {
     const rows = this.db.prepare(`

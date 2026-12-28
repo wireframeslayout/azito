@@ -4,7 +4,8 @@ import type { SqliteMessageRepository } from './SqliteMessageRepository';
 
 /** What became of one attempt to deliver a notice to its conversation. */
 export type CarryOutcome =
-  | { outcome: 'delivered' }
+  /** `terminal`: written to a terminal Claude Code's messaging socket (watched for 60 s if unread). */
+  | { outcome: 'delivered'; terminal?: boolean }
   /** The conversation cannot take it now; try the same message again later. */
   | { outcome: 'later'; reason: string }
   /** It will not become possible by trying again. */
@@ -14,10 +15,21 @@ export interface NoticeCarrier {
   carry(message: ConversationMessage): Promise<CarryOutcome>;
 }
 
+/** The SQLite `datetime('now')` form (UTC, `YYYY-MM-DD HH:MM:SS`) as epoch milliseconds; null when unreadable. */
+export function parseDbTime(value: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?$/.exec(value);
+  if (!match) return null;
+  const millis = match[7] === undefined ? 0 : Math.round(Number(`0.${match[7]}`) * 1000);
+  return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5]), Number(match[6]), millis);
+}
+
 /** After `later`, the same target is not tried again before this long; whatever happens in between waits for the next try. */
 export const LATER_RETRY_MS = 5000;
 /** How often the ledger is looked at when nothing else prompts it. */
 export const DISPATCH_INTERVAL_MS = 30_000;
+/** A message delivered to a terminal conversation and still unread after this long gets reason `unread_in_terminal`. */
+export const UNREAD_IN_TERMINAL_MS = 60_000;
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 export interface MessageDispatcherDeps {
   repo: SqliteMessageRepository;
@@ -48,6 +60,7 @@ export class MessageDispatcher {
   private readonly retryAfter = new Map<number, number>();
   private readonly wakeTimers = new Map<number, ReturnType<typeof setTimeout>>();
   private timer: ReturnType<typeof setInterval> | null = null;
+  private unreadTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly retryMs: number;
   private stopped = false;
 
@@ -81,6 +94,7 @@ export class MessageDispatcher {
       this.warnDispatchError(err);
       return Promise.resolve();
     }
+    this.rescheduleUnread();
     const numbers = new Set<number>();
     for (const message of pending) numbers.add(message.toNumber);
     const runs: Promise<void>[] = [];
@@ -107,12 +121,15 @@ export class MessageDispatcher {
     this.timer = setInterval(() => { void this.kick(); }, this.deps.intervalMs ?? DISPATCH_INTERVAL_MS);
     this.timer.unref?.();
     void this.kick();
+    this.rescheduleUnread();
   }
 
   stop(): void {
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    if (this.unreadTimer) clearTimeout(this.unreadTimer);
+    this.unreadTimer = null;
     for (const timer of this.wakeTimers.values()) clearTimeout(timer);
     this.wakeTimers.clear();
   }
@@ -186,6 +203,7 @@ export class MessageDispatcher {
         const outcome = await this.carry(message, number);
         if (outcome.outcome === 'delivered') {
           this.deps.repo.markNotified(message.id);
+          this.rescheduleUnread();
           continue;
         }
         if (outcome.outcome === 'failed') {
@@ -209,6 +227,55 @@ export class MessageDispatcher {
       this.deps.warn(`[messages] delivery of message ${message.id} to W-${number} failed: ${reason}`);
       return { outcome: 'later', reason };
     }
+  }
+
+  /**
+   * Marks terminal-bound notified messages unread in the terminal after 60 s (state stays `notified`; never sent
+   * again) and keeps one unref'd timer for the next due time. The time read is the DB's `notified_at`, so a hub
+   * restart continues where the previous run left off, and nothing is lost when the timer is gone.
+   */
+  private rescheduleUnread(): void {
+    if (this.stopped) return;
+    if (this.unreadTimer) {
+      clearTimeout(this.unreadTimer);
+      this.unreadTimer = null;
+    }
+    let now: number;
+    let rows: ConversationMessage[];
+    try {
+      now = this.now();
+      rows = this.deps.repo.notifiedUnread();
+    } catch (err) {
+      this.warnDispatchError(err);
+      return;
+    }
+    let earliest: number | null = null;
+    for (const row of rows) {
+      const target = this.deps.conversations.resolveNumber(row.toNumber);
+      const isTerminal = target !== null && (target.kind === 'window' || target.windowId !== null);
+      if (!isTerminal) continue;
+      const notifiedAt = row.notifiedAt === null ? null : parseDbTime(row.notifiedAt);
+      if (notifiedAt === null) continue;
+      const due = notifiedAt + UNREAD_IN_TERMINAL_MS;
+      if (due <= now) {
+        try {
+          this.deps.repo.markUnreadInTerminal(row.id);
+        } catch (err) {
+          this.warnDispatchError(err);
+        }
+        continue;
+      }
+      if (earliest === null || due < earliest) earliest = due;
+    }
+    if (earliest === null || this.stopped) return;
+    const delay = Math.min(MAX_TIMEOUT_MS, Math.max(0, earliest - now));
+    const timer = setTimeout(() => {
+      if (this.unreadTimer !== timer) return;
+      this.unreadTimer = null;
+      this.rescheduleUnread();
+    }, delay);
+    timer.unref?.();
+    this.unreadTimer = timer;
   }
 
   private warnDispatchError(err: unknown): void {

@@ -12,7 +12,7 @@ import { createFixture, deliveries, destroyFixture, newConversation, startHarnes
 import { ChatNoticeCarrier } from './ChatNoticeCarrier';
 import { noticeText, type ConversationMessage } from './ConversationMessage';
 import { Conversations, type ConversationTarget } from './Conversations';
-import { MessageDispatcher, type CarryOutcome, type NoticeCarrier } from './MessageDispatcher';
+import { MessageDispatcher, parseDbTime, UNREAD_IN_TERMINAL_MS, type CarryOutcome, type NoticeCarrier } from './MessageDispatcher';
 import { MessageService } from './MessageService';
 import { SqliteMessageRepository } from './SqliteMessageRepository';
 
@@ -411,6 +411,86 @@ describe('MessageDispatcher', () => {
       await vi.advanceTimersByTimeAsync(60_000);
       expect(calls).toEqual([sent.id]);
       d.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('marks a terminal window notice unread_in_terminal after 60 s without sending it again, and reading clears the reason', async () => {
+    db.prepare(`INSERT INTO windows (id, owner_type, project_id, server_name, tmux_target, label, window_type, worker_type, messaging_enabled)
+      VALUES (50, 'project', 1, 'local', 'm:50', 'Term', 'agent', 'claude', 1)`).run();
+    const a = makeSession();
+    const calls: string[] = [];
+    const d = dispatcher({ carry: async (m) => { calls.push(m.id); return { outcome: 'delivered', terminal: true }; } });
+    const sent = messages.send(a.id, { to: 'W-50', text: 'for the terminal' });
+    await d.kick();
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', reason: null });
+    const at = parseDbTime(repo.findById(sent.id)!.notifiedAt!)!;
+    clock = at + UNREAD_IN_TERMINAL_MS - 1;
+    await d.kick();
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', reason: null });
+    clock = at + UNREAD_IN_TERMINAL_MS;
+    await d.kick();
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', reason: 'unread_in_terminal' });
+    expect(calls).toEqual([sent.id]);
+    clock += 120_000;
+    await d.kick();
+    expect(calls).toEqual([sent.id]);
+    messages.readByNumber('W-50', sent.id);
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'read', reason: null });
+    d.stop();
+  });
+
+  it('does not mark a headless chat as unread_in_terminal', async () => {
+    const a = makeSession();
+    const b = makeSession(2);
+    const d = dispatcher({ carry: async () => ({ outcome: 'delivered' }) });
+    const sent = messages.send(a.id, { to: `W-${b.number}`, text: 'for a chat' });
+    await d.kick();
+    const at = parseDbTime(repo.findById(sent.id)!.notifiedAt!)!;
+    clock = at + UNREAD_IN_TERMINAL_MS + 1_000;
+    await d.kick();
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', reason: null });
+    d.stop();
+  });
+
+  it('keeps the 60 s watch across a restart, schedules it from the DB time and clears it on stop', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(Date.parse('2026-01-01T00:00:30Z'));
+      db.prepare(`INSERT INTO windows (id, owner_type, project_id, server_name, tmux_target, label, window_type, worker_type, messaging_enabled)
+        VALUES (50, 'project', 1, 'local', 'm:50', 'Term', 'agent', 'claude', 1)`).run();
+      const a = makeSession();
+      const insertNotified = (notifiedAt: string): string => {
+        const id = randomUUID();
+        repo.insert({
+          id, threadId: id, replyTo: null, fromNumber: a.number, toNumber: 50, requestedToNumber: 50, fromName: 'W-1',
+          body: 'x', noticeId: randomUUID(), state: 'notified', reason: null,
+        });
+        db.prepare('UPDATE conversation_messages SET notified_at = ? WHERE id = ?').run(notifiedAt, id);
+        return id;
+      };
+      const first = insertNotified('2026-01-01 00:00:00');
+      const d = new MessageDispatcher({
+        repo, conversations, carrier: { carry: async () => ({ outcome: 'delivered' }) },
+        warn: (m) => warnings.push(m), now: () => Date.now(),
+      });
+      d.start();
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(repo.findById(first)).toMatchObject({ state: 'notified', reason: null });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(repo.findById(first)).toMatchObject({ state: 'notified', reason: 'unread_in_terminal' });
+      d.stop();
+
+      const second = insertNotified('2026-01-01 00:01:00');
+      const stopped = new MessageDispatcher({
+        repo, conversations, carrier: { carry: async () => ({ outcome: 'delivered' }) },
+        warn: (m) => warnings.push(m), now: () => Date.now(),
+      });
+      stopped.start();
+      stopped.stop();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(repo.findById(second)).toMatchObject({ state: 'notified', reason: null });
     } finally {
       vi.useRealTimers();
     }

@@ -126,7 +126,7 @@ describe('ClaudeTerminalCarrier delivery', () => {
     const { socketPath, received } = await listen(101);
     register(101, { messagingSocketPath: socketPath });
     const m = message({ toNumber: 50, fromNumber: 999 });
-    expect(await carrier().carry(m)).toEqual({ outcome: 'delivered' });
+    expect(await carrier().carry(m)).toEqual({ outcome: 'delivered', terminal: true });
     await waitFor(() => received.length === 1);
     const raw = received[0];
     expect(raw.endsWith('\n')).toBe(true);
@@ -153,7 +153,7 @@ describe('ClaudeTerminalCarrier delivery', () => {
     const { socketPath, received } = await listen(102);
     register(102, { sessionId: 'cli-id', messagingSocketPath: socketPath });
     const m = message({ toNumber: session.number });
-    expect(await carrier().carry(m)).toEqual({ outcome: 'delivered' });
+    expect(await carrier().carry(m)).toEqual({ outcome: 'delivered', terminal: true });
     await waitFor(() => received.length === 1);
     expect(JSON.parse(received[0]).message.content).toBe(noticeText(999, m.id));
     expect(received[0]).not.toContain('azito-message.mjs');
@@ -289,7 +289,7 @@ describe('ClaudeTerminalCarrier write failures', () => {
     await waitFor(() => fakes[1].listenerCount('error') > 0);
     fakes[1].emit('connect');
     fakes[1].emit('error', Object.assign(new Error('reset'), { code: 'ECONNRESET' }));
-    expect(await second).toEqual({ outcome: 'delivered' });
+    expect(await second).toEqual({ outcome: 'delivered', terminal: true });
   });
 
   it('times out as later before connect and as delivered after writing started', async () => {
@@ -305,7 +305,7 @@ describe('ClaudeTerminalCarrier write failures', () => {
     const second = carrier({ timeoutMs: 20, connect }).carry(message());
     await waitFor(() => fakes[1].listenerCount('error') > 0);
     fakes[1].emit('connect');
-    expect(await second).toEqual({ outcome: 'delivered' });
+    expect(await second).toEqual({ outcome: 'delivered', terminal: true });
   });
 });
 

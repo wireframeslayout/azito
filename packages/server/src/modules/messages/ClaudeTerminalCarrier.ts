@@ -206,7 +206,7 @@ export class ClaudeTerminalCarrier implements NoticeCarrier {
       let writeStarted = false;
       const socket = (this.deps.connect ?? net.createConnection)(socketPath);
       const timer = setTimeout(() => {
-        finish(writeStarted ? { outcome: 'delivered' } : { outcome: 'later', reason: 'timeout' });
+        finish(writeStarted ? { outcome: 'delivered', terminal: true } : { outcome: 'later', reason: 'timeout' });
       }, this.deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);
       timer.unref?.();
       const finish = (outcome: CarryOutcome): void => {
@@ -219,12 +219,12 @@ export class ClaudeTerminalCarrier implements NoticeCarrier {
       socket.once('connect', () => {
         if (settled) return;
         writeStarted = true;
-        socket.end(payload, () => { finish({ outcome: 'delivered' }); });
+        socket.end(payload, () => { finish({ outcome: 'delivered', terminal: true }); });
       });
       socket.on('error', (err: NodeJS.ErrnoException) => {
         if (writeStarted) {
           // The line may have been taken by Claude; sending it again could deliver it twice.
-          finish({ outcome: 'delivered' });
+          finish({ outcome: 'delivered', terminal: true });
           return;
         }
         const reason = typeof err.code === 'string' ? err.code : 'socket_error';
@@ -233,7 +233,7 @@ export class ClaudeTerminalCarrier implements NoticeCarrier {
       });
       socket.once('close', () => {
         if (settled) return;
-        finish(writeStarted ? { outcome: 'delivered' } : { outcome: 'later', reason: 'socket_closed' });
+        finish(writeStarted ? { outcome: 'delivered', terminal: true } : { outcome: 'later', reason: 'socket_closed' });
       });
     });
   }
