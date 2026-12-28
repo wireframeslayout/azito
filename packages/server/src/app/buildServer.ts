@@ -837,12 +837,13 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         const groupId = rawGroupId && /^[A-Za-z0-9_-]{1,64}$/.test(rawGroupId) ? rawGroupId : 'default';
         const rawTabId = wsUrl.searchParams.get('page');
         const tabId = rawTabId && /^[A-Za-z0-9_-]{1,64}$/.test(rawTabId) ? rawTabId : 't1';
+        const resume = wsUrl.searchParams.get('resume') === '1';
         if (srv.type === 'agent') {
-          proxyBrowserToAgent(socket, srv, 'browser', `page=${encodeURIComponent(tabId)}&group=${encodeURIComponent(groupId)}`);
+          proxyBrowserToAgent(socket, srv, 'browser', `page=${encodeURIComponent(tabId)}&group=${encodeURIComponent(groupId)}${resume ? '&resume=1' : ''}`);
           return;
         }
         const hubOrigin = `http://localhost:${port}`;
-        handleBrowserConnection(socket, browserSessionManager, serverName, groupId, tabId, hubOrigin);
+        handleBrowserConnection(socket, browserSessionManager, serverName, groupId, tabId, hubOrigin, resume);
         return;
       }
 

@@ -71,6 +71,9 @@ export class BrowserPage {
   private _mainFrameId: string | null = null;
   private _loading = false;
   private _title: string | null = null;
+  private _pendingDialog: BrowserDialogInfo | null = null;
+  private _pendingFileChooser: FileChooserInfo | null = null;
+  private _pendingAuth: BrowserAuthInfo | null = null;
 
   constructor(private page: Page) {}
 
@@ -80,6 +83,10 @@ export class BrowserPage {
   get targetId(): string | null { return this._targetId; }
   get loading(): boolean { return this._loading; }
   get title(): string | null { return this._title; }
+  /** Prompts still waiting for an answer; replayed to a connection that (re)joins. */
+  get pendingDialog(): BrowserDialogInfo | null { return this._pendingDialog; }
+  get pendingFileChooser(): FileChooserInfo | null { return this._pendingFileChooser; }
+  get pendingAuth(): BrowserAuthInfo | null { return this._pendingAuth; }
 
   incrementClient(): void { this._clientCount++; }
   decrementClient(): void {
@@ -112,6 +119,7 @@ export class BrowserPage {
         message: dialog.message(),
         defaultValue: dialog.defaultValue(),
       };
+      this._pendingDialog = info;
       this.emitter.emit('dialog', info);
 
       const timeoutMs = this._clientCount > 0 ? DIALOG_TIMEOUT_MS : 0;
@@ -127,6 +135,7 @@ export class BrowserPage {
           if (timer) clearTimeout(timer);
           this.emitter.off('dialog-response', onResponse);
           this.emitter.off('all-clients-left', settle);
+          this._pendingDialog = null;
           resolve({ accept: defaultAccept });
         };
 
@@ -135,6 +144,7 @@ export class BrowserPage {
           settled = true;
           if (timer) clearTimeout(timer);
           this.emitter.off('all-clients-left', settle);
+          this._pendingDialog = null;
           resolve(res);
         };
 
@@ -159,6 +169,7 @@ export class BrowserPage {
 
     page.on('filechooser', async (chooser) => {
       const info: FileChooserInfo = { multiple: chooser.isMultiple() };
+      this._pendingFileChooser = info;
       this.emitter.emit('filechooser', info);
 
       const timeoutMs = this._clientCount > 0 ? FILECHOOSER_TIMEOUT_MS : 0;
@@ -173,6 +184,7 @@ export class BrowserPage {
           if (timer) clearTimeout(timer);
           this.emitter.off('filechooser-response', onResponse);
           this.emitter.off('all-clients-left', settle);
+          this._pendingFileChooser = null;
           resolve({ files: [] });
         };
 
@@ -181,6 +193,7 @@ export class BrowserPage {
           settled = true;
           if (timer) clearTimeout(timer);
           this.emitter.off('all-clients-left', settle);
+          this._pendingFileChooser = null;
           resolve(res);
         };
 
@@ -357,6 +370,7 @@ export class BrowserPage {
     const { requestId } = params;
     const origin = params.authChallenge?.origin ?? '';
     const info: BrowserAuthInfo = { origin };
+    this._pendingAuth = info;
     this.emitter.emit('auth', info);
 
     const timeoutMs = this._clientCount > 0 ? DIALOG_TIMEOUT_MS : 0;
@@ -371,6 +385,7 @@ export class BrowserPage {
         if (timer) clearTimeout(timer);
         this.emitter.off('auth-response', onResponse);
         this.emitter.off('all-clients-left', settle);
+        this._pendingAuth = null;
         resolve({ cancel: true });
       };
 
@@ -379,6 +394,7 @@ export class BrowserPage {
         settled = true;
         if (timer) clearTimeout(timer);
         this.emitter.off('all-clients-left', settle);
+        this._pendingAuth = null;
         resolve(res);
       };
 
@@ -415,6 +431,9 @@ export class BrowserPage {
     this._lastFrame = null;
     this._loading = false;
     this._title = null;
+    this._pendingDialog = null;
+    this._pendingFileChooser = null;
+    this._pendingAuth = null;
     this.emitter.removeAllListeners();
 
     if (this.cdp) {

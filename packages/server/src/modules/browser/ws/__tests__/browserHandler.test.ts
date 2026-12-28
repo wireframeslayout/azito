@@ -52,6 +52,9 @@ function makeFakePage() {
     onAuthDismissed: vi.fn(() => () => {}),
     respondToAuth: vi.fn(),
     cancelAuth: vi.fn(),
+    pendingDialog: null as { type: 'alert' | 'confirm' | 'prompt' | 'beforeunload'; message: string; defaultValue: string } | null,
+    pendingFileChooser: null as { multiple: boolean } | null,
+    pendingAuth: null as { origin: string } | null,
   };
 }
 
@@ -60,8 +63,9 @@ function makeFakeSession(page: ReturnType<typeof makeFakePage>) {
     checkGroupIdle: vi.fn(),
     incrementGroupClient: vi.fn(),
     decrementGroupClient: vi.fn(),
-    listGroupTabs: vi.fn(() => []),
+    listGroupTabs: vi.fn((): { tabId: string; url: string | null; loading: boolean; title: string | null }[] => []),
     onGroupTabsChanged: vi.fn(() => () => {}),
+    getPage: vi.fn(() => undefined),
     getOrCreatePage: vi.fn(async () => page),
     closePage: vi.fn(async () => {}),
   };
@@ -485,5 +489,157 @@ describe('handleBrowserConnection — filechooser forwarding', () => {
     await vi.waitFor(() => {
       expect(page.respondToFileChooser).toHaveBeenCalledWith([]);
     });
+  });
+});
+
+describe('handleBrowserConnection — resume for a tab closed while disconnected', () => {
+  it('sends only the remaining tabs and does not create the page when resume=1 and the tab is gone', async () => {
+    const page = makeFakePage();
+    const session = makeFakeSession(page);
+    const remaining = [{ tabId: 't2', url: 'https://t2.test/', loading: false, title: null }];
+    session.getPage.mockReturnValue(undefined);
+    session.listGroupTabs.mockReturnValue(remaining);
+
+    const manager = {
+      getOrCreate: vi.fn(async () => session),
+      restoreGroupIfEmpty: vi.fn(async () => {}),
+      checkIdle: vi.fn(),
+    };
+    const ws = new FakeWebSocket();
+
+    handleBrowserConnection(
+      ws as unknown as WebSocket,
+      manager as unknown as BrowserSessionManager,
+      'test-server',
+      'group-a',
+      'tab-a',
+      undefined,
+      true,
+    );
+
+    await vi.waitFor(() => expect(ws.sent.length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(session.getOrCreatePage).not.toHaveBeenCalled();
+    expect(page.incrementClient).not.toHaveBeenCalled();
+    expect(ws.sent.map((s) => JSON.parse(s))).toEqual([{ type: 'tabs', tabs: remaining }]);
+  });
+
+  it('still creates the page on resume=1 when no tab is left in the group', async () => {
+    const page = makeFakePage();
+    const session = makeFakeSession(page);
+    session.getPage.mockReturnValue(undefined);
+    session.listGroupTabs.mockReturnValue([]);
+
+    const manager = {
+      getOrCreate: vi.fn(async () => session),
+      restoreGroupIfEmpty: vi.fn(async () => {}),
+      checkIdle: vi.fn(),
+    };
+    const ws = new FakeWebSocket();
+
+    handleBrowserConnection(
+      ws as unknown as WebSocket,
+      manager as unknown as BrowserSessionManager,
+      'test-server',
+      'group-a',
+      'tab-a',
+      undefined,
+      true,
+    );
+
+    await vi.waitFor(() => expect(page.incrementClient).toHaveBeenCalled());
+    expect(session.getOrCreatePage).toHaveBeenCalledWith('group-a', 'tab-a');
+    expect(ws.sent.map((s) => JSON.parse(s)).some((m) => m.type === 'tabs')).toBe(true);
+  });
+
+  it('creates the page normally when resume is not set even if other tabs exist', async () => {
+    const page = makeFakePage();
+    const session = makeFakeSession(page);
+    session.getPage.mockReturnValue(undefined);
+    session.listGroupTabs.mockReturnValue([{ tabId: 't2', url: null, loading: false, title: null }]);
+
+    const manager = {
+      getOrCreate: vi.fn(async () => session),
+      restoreGroupIfEmpty: vi.fn(async () => {}),
+      checkIdle: vi.fn(),
+    };
+    const ws = new FakeWebSocket();
+
+    handleBrowserConnection(
+      ws as unknown as WebSocket,
+      manager as unknown as BrowserSessionManager,
+      'test-server',
+      'group-a',
+      'tab-a',
+    );
+
+    await vi.waitFor(() => expect(page.incrementClient).toHaveBeenCalled());
+    expect(session.getOrCreatePage).toHaveBeenCalledWith('group-a', 'tab-a');
+  });
+});
+
+describe('handleBrowserConnection — pending prompts replay', () => {
+  it('resends a dialog, auth and filechooser still waiting for an answer right after connecting', async () => {
+    const page = makeFakePage();
+    page.pendingDialog = { type: 'confirm', message: 'Leave?', defaultValue: '' };
+    page.pendingAuth = { origin: 'https://example.test' };
+    page.pendingFileChooser = { multiple: true };
+    const session = makeFakeSession(page);
+
+    const manager = {
+      getOrCreate: vi.fn(async () => session),
+      restoreGroupIfEmpty: vi.fn(async () => {}),
+      checkIdle: vi.fn(),
+    };
+    const ws = new FakeWebSocket();
+
+    handleBrowserConnection(
+      ws as unknown as WebSocket,
+      manager as unknown as BrowserSessionManager,
+      'test-server',
+      'group-a',
+      'tab-a',
+    );
+
+    await vi.waitFor(() => {
+      const types = ws.sent.map((s) => JSON.parse(s).type);
+      expect(types).toContain('dialog');
+    });
+    const messages = ws.sent.map((s) => JSON.parse(s));
+    expect(messages.find((m) => m.type === 'dialog')).toEqual({
+      type: 'dialog',
+      dialogType: 'confirm',
+      message: 'Leave?',
+      defaultValue: '',
+    });
+    expect(messages.find((m) => m.type === 'auth')).toEqual({ type: 'auth', origin: 'https://example.test' });
+    expect(messages.find((m) => m.type === 'filechooser')).toEqual({ type: 'filechooser', multiple: true });
+  });
+
+  it('sends no prompt messages when nothing is waiting', async () => {
+    const page = makeFakePage();
+    const session = makeFakeSession(page);
+
+    const manager = {
+      getOrCreate: vi.fn(async () => session),
+      restoreGroupIfEmpty: vi.fn(async () => {}),
+      checkIdle: vi.fn(),
+    };
+    const ws = new FakeWebSocket();
+
+    handleBrowserConnection(
+      ws as unknown as WebSocket,
+      manager as unknown as BrowserSessionManager,
+      'test-server',
+      'group-a',
+      'tab-a',
+    );
+
+    await vi.waitFor(() => expect(page.incrementClient).toHaveBeenCalled());
+    const types = ws.sent.map((s) => JSON.parse(s).type);
+    expect(types).not.toContain('dialog');
+    expect(types).not.toContain('auth');
+    expect(types).not.toContain('filechooser');
   });
 });

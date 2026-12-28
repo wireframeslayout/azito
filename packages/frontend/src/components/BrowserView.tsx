@@ -720,8 +720,9 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
 
   const handleUrlFocus = useCallback(() => {
     urlEditingRef.current = true;
-    urlEditedRef.current = false;
-  }, []);
+    // Keep a draft that differs from the confirmed URL so a reconnect does not overwrite it.
+    if (url === latestUrlRef.current) urlEditedRef.current = false;
+  }, [url]);
 
   const handleUrlBlur = useCallback(() => {
     urlEditingRef.current = false;
@@ -802,10 +803,11 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
       });
     };
 
+    // Detach the listeners without clearing input.value: clearing it also empties
+    // input.files, which onChange still has to read.
     const cancel = () => {
       input.removeEventListener('change', onChange);
       input.removeEventListener('cancel', onCancel);
-      input.value = '';
       if (cancelFileChooserRef.current === cancel) cancelFileChooserRef.current = null;
     };
 

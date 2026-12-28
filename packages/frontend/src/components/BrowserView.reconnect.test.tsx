@@ -130,6 +130,27 @@ const canvas = () => document.querySelector('canvas') as HTMLCanvasElement;
 const address = () => screen.getByLabelText('URL') as HTMLInputElement;
 const tab = (tabId: string, over: Record<string, unknown> = {}) => ({ tabId, url: `https://${tabId}.test/p`, title: null, loading: false, ...over });
 
+/** A file input whose files empty when value is cleared, like a real one. */
+function installFilePicker(input: HTMLInputElement) {
+  let value = '';
+  let files: File[] = [];
+  Object.defineProperty(input, 'value', {
+    configurable: true,
+    get: () => value,
+    set: (next: string) => {
+      value = next;
+      if (next === '') files = [];
+    },
+  });
+  Object.defineProperty(input, 'files', { configurable: true, get: () => files });
+  return {
+    select(...selected: File[]) {
+      files = selected;
+      value = `C:\\fakepath\\${selected[0]?.name ?? ''}`;
+    },
+  };
+}
+
 function setDocumentVisibility(state: 'visible' | 'hidden'): void {
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
 }
@@ -138,6 +159,7 @@ describe('共有ブラウザのつなぎ直し', () => {
   it('一時的に切れたら 1 秒後から間を延ばして試し、つながったら最初に戻す', () => {
     const s1 = openFirst();
     const params = mocks.opens[0].params;
+    expect(params).toEqual({ mode: 'browser', server: 'srv', group: 'g1', page: 't1' });
     drop(s1);
     expect(screen.getByRole('status')).toHaveTextContent('connection.reconnecting');
 
@@ -145,8 +167,7 @@ describe('共有ブラウザのつなぎ直し', () => {
     expect(mocks.opens).toHaveLength(1);
     advance(1);
     expect(mocks.opens).toHaveLength(2);
-    expect(mocks.opens[1].params).toEqual(params);
-    expect(mocks.opens[1].params).toMatchObject({ mode: 'browser', server: 'srv', group: 'g1', page: 't1' });
+    expect(mocks.opens[1].params).toEqual({ ...params, resume: '1' });
 
     // 切符は試すたびに取り直す（openSocket を毎回呼ぶ）。
     for (const delay of [2000, 4000, 8000, 15000, 15000]) {
@@ -267,17 +288,25 @@ describe('共有ブラウザのつなぎ直し', () => {
     expect(mocks.opens).toHaveLength(1);
   });
 
-  it('切れている間に見ていたタブがなくなったら、残っている最初のタブへ移る', () => {
+  it('切れている間に見ていたタブがなくなったら、resume=1 の問い合わせにサーバーが tabs だけを返し、残っている最初のタブへ移る', () => {
     const socket = openFirst();
     receive(socket, { type: 'tabs', tabs: [tab('t1'), tab('t2')] });
     drop(socket);
     advance(1000);
     expect(mocks.opens).toHaveLength(2);
+    expect(mocks.opens[1].params).toMatchObject({ page: 't1', resume: '1' });
+
     const reconnected = deliver();
     onOpen(reconnected);
+    // ページを作らず、tabs だけを返す（browserHandler.ts の実際の応答）。
     receive(reconnected, { type: 'tabs', tabs: [tab('t2')] });
+
     expect(mocks.opens).toHaveLength(3);
-    expect(mocks.opens[2].params.page).toBe('t2');
+    expect(mocks.opens[2].params).toMatchObject({ page: 't2' });
+    expect(mocks.opens[2].params.resume).toBeUndefined();
+    const switched = deliver();
+    onOpen(switched);
+    expect(reconnected.closed).toBe(true);
   });
 
   it('ダイアログは切れたら閉じ、再接続後はサーバーの今の状態に従う', () => {
@@ -297,12 +326,13 @@ describe('共有ブラウザのつなぎ直し', () => {
     const socket = openFirst();
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     const picker = vi.spyOn(input, 'click').mockImplementation(() => {});
+    const selection = installFilePicker(input);
     receive(socket, { type: 'filechooser', multiple: false });
     expect(picker).toHaveBeenCalledTimes(1);
 
     drop(socket);
     const sentBefore = socket.sent.length;
-    Object.defineProperty(input, 'files', { configurable: true, value: [new File(['hi'], 'a.txt', { type: 'text/plain' })] });
+    selection.select(new File(['hi'], 'a.txt', { type: 'text/plain' }));
     fireEvent.change(input);
     expect(socket.sent).toHaveLength(sentBefore);
 
@@ -312,6 +342,31 @@ describe('共有ブラウザのつなぎ直し', () => {
     receive(reconnected, { type: 'filechooser', multiple: true });
     expect(picker).toHaveBeenCalledTimes(2);
     expect(input.multiple).toBe(true);
+  });
+
+  it('選んだファイルの中身がファイル選択の応答として送られる', async () => {
+    vi.useRealTimers();
+    const socket = openFirst();
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const picker = vi.spyOn(input, 'click').mockImplementation(() => {});
+    const selection = installFilePicker(input);
+    receive(socket, { type: 'filechooser', multiple: false });
+    expect(picker).toHaveBeenCalledTimes(1);
+
+    selection.select(new File(['hello'], 'a.txt', { type: 'text/plain' }));
+    fireEvent.change(input);
+
+    await vi.waitFor(() => {
+      expect(socket.sent.some((m) => m.type === 'filechooser-response')).toBe(true);
+    });
+    const response = socket.sent.find((m) => m.type === 'filechooser-response');
+    expect(response.files).toEqual([{ name: 'a.txt', mimeType: 'text/plain', base64: btoa('hello') }]);
+
+    // 次に開くときに前の選択は消える。
+    expect(input.value).not.toBe('');
+    receive(socket, { type: 'filechooser', multiple: false });
+    expect(input.value).toBe('');
+    expect(Array.from(input.files ?? [])).toEqual([]);
   });
 
   it('隠れているタブでは試さず、見えたらすぐ試す（visibilitychange と MutationObserver が両方来ても 1 回）', async () => {
@@ -388,6 +443,21 @@ describe('共有ブラウザのつなぎ直し', () => {
     onOpen(reconnected);
     receive(reconnected, { type: 'url', url: 'https://b.test/' });
     expect(address().value).toBe('typing');
+  });
+
+  it('書きかけの URL は欄を離れて戻っても、つなぎ直しで消えない', () => {
+    const socket = openFirst();
+    receive(socket, { type: 'url', url: 'https://a.test/' });
+    fireEvent.focus(address());
+    fireEvent.change(address(), { target: { value: 'https://b.test/draft' } });
+    fireEvent.blur(address());
+    fireEvent.focus(address());
+    drop(socket);
+    advance(1000);
+    const reconnected = deliver();
+    onOpen(reconnected);
+    receive(reconnected, { type: 'url', url: 'https://a.test/' });
+    expect(address().value).toBe('https://b.test/draft');
   });
 
   it('つながっていない間は絵を薄くして重ね表示し、操作を送らない。つながったら最初の絵まで続け、絵が届いたら消す', () => {

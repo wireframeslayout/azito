@@ -554,6 +554,21 @@ describe('BrowserPage dialog handling', () => {
     expect(dialog.dismiss).not.toHaveBeenCalled();
   });
 
+  it('keeps pendingDialog while unanswered and clears it after the answer', async () => {
+    const { page, fireDialog } = createDialogPage();
+    await page.start();
+    page.incrementClient();
+
+    const dialog = makePlaywrightDialog('confirm', 'Leave?');
+    fireDialog(dialog);
+    await vi.waitFor(() => expect(page.pendingDialog).not.toBeNull());
+    expect(page.pendingDialog).toEqual({ type: 'confirm', message: 'Leave?', defaultValue: '' });
+
+    page.respondToDialog(true);
+    await vi.waitFor(() => expect(dialog.accept).toHaveBeenCalled());
+    expect(page.pendingDialog).toBeNull();
+  });
+
   it('calls dialog.dismiss when respondToDialog(false)', async () => {
     const { page, fireDialog } = createDialogPage();
     await page.start();
@@ -614,6 +629,7 @@ describe('BrowserPage dialog handling', () => {
 
       await vi.advanceTimersByTimeAsync(30_000);
       await vi.waitFor(() => expect(dialog.accept).toHaveBeenCalled());
+      expect(page.pendingDialog).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -697,6 +713,21 @@ describe('BrowserPage filechooser handling', () => {
     expect(Buffer.isBuffer(arg[0].buffer)).toBe(true);
   });
 
+  it('keeps pendingFileChooser while unanswered and clears it after the answer', async () => {
+    const { page, fireFileChooser } = createFileChooserPage();
+    await page.start();
+    page.incrementClient();
+
+    const chooser = makePlaywrightFileChooser(true);
+    fireFileChooser(chooser);
+    await vi.waitFor(() => expect(page.pendingFileChooser).not.toBeNull());
+    expect(page.pendingFileChooser).toEqual({ multiple: true });
+
+    page.respondToFileChooser([]);
+    await vi.waitFor(() => expect(chooser.setFiles).toHaveBeenCalled());
+    expect(page.pendingFileChooser).toBeNull();
+  });
+
   it('sets empty files immediately when no clients', async () => {
     const { page, fireFileChooser } = createFileChooserPage();
     await page.start();
@@ -721,6 +752,7 @@ describe('BrowserPage filechooser handling', () => {
       await vi.advanceTimersByTimeAsync(60_000);
       await vi.waitFor(() => expect(chooser.setFiles).toHaveBeenCalled());
       expect(chooser.setFiles).toHaveBeenCalledWith([]);
+      expect(page.pendingFileChooser).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -846,6 +878,22 @@ describe('BrowserPage auth handling', () => {
     });
   });
 
+  it('keeps pendingAuth while unanswered and clears it after the answer', async () => {
+    const { page, sendCalls, fireAuthRequired } = createAuthPage();
+    await page.start();
+    page.incrementClient();
+
+    fireAuthRequired('req-auth-pending', 'https://secure.example.com');
+    await vi.waitFor(() => expect(page.pendingAuth).not.toBeNull());
+    expect(page.pendingAuth).toEqual({ origin: 'https://secure.example.com' });
+
+    page.respondToAuth('admin', 's3cret');
+    await vi.waitFor(() => {
+      expect(sendCalls.find(c => c.method === 'Fetch.continueWithAuth')).toBeDefined();
+    });
+    expect(page.pendingAuth).toBeNull();
+  });
+
   it('sends CancelAuth when cancelAuth is called', async () => {
     const { page, sendCalls, fireAuthRequired } = createAuthPage();
     await page.start();
@@ -899,6 +947,7 @@ describe('BrowserPage auth handling', () => {
           authChallengeResponse: { response: 'CancelAuth' },
         });
       });
+      expect(page.pendingAuth).toBeNull();
     } finally {
       vi.useRealTimers();
     }

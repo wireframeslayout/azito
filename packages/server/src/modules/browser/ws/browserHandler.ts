@@ -1,5 +1,7 @@
 import type { WebSocket } from 'ws';
 import type { BrowserSessionManager } from '../BrowserSessionManager';
+import type { BrowserSession } from '../BrowserSession';
+import type { BrowserPage } from '../BrowserPage';
 import type { BrowserInput, BrowserTabInput, BrowserTabsMessage } from '../BrowserInput';
 import { createBufferedMessageRelay, messageByteSize } from '../../../shared/utils/BufferedMessageRelay';
 
@@ -69,6 +71,7 @@ export function handleBrowserConnection(
   groupId: string,
   tabId: string,
   hubOrigin?: string,
+  resume = false,
 ): void {
   const peerId = nextPeerId++;
   let closed = false;
@@ -104,11 +107,28 @@ export function handleBrowserConnection(
 
   browserSessionManager.getOrCreate(serverName, { hubOrigin })
     .then((session) => browserSessionManager.restoreGroupIfEmpty(session, serverName, groupId).then(() => session))
-    .then((session) => session.getOrCreatePage(groupId, tabId).then((page) => ({ session, page })))
+    .then((session): Promise<{ session: BrowserSession; page: BrowserPage | null }> => {
+      // A reconnect for a tab that was closed while disconnected: keep the
+      // remaining tabs instead of bringing the closed one back.
+      if (resume && !session.getPage(groupId, tabId) && session.listGroupTabs(groupId).length > 0) {
+        return Promise.resolve({ session, page: null });
+      }
+      return session.getOrCreatePage(groupId, tabId).then((page) => ({ session, page }));
+    })
     .then(({ session, page }) => {
       if (closed) {
         session.checkGroupIdle(groupId);
         browserSessionManager.checkIdle(serverName);
+        return;
+      }
+
+      if (page === null) {
+        session.checkGroupIdle(groupId);
+        browserSessionManager.checkIdle(serverName);
+        if (ws.readyState === ws.OPEN) {
+          const tabsMessage: BrowserTabsMessage = { type: 'tabs', tabs: session.listGroupTabs(groupId) };
+          ws.send(JSON.stringify(tabsMessage));
+        }
         return;
       }
 
@@ -209,6 +229,24 @@ export function handleBrowserConnection(
         ws.send(JSON.stringify(tabsMessage));
       };
       sendTabs();
+
+      const pendingDialog = page.pendingDialog;
+      if (pendingDialog && ws.readyState === ws.OPEN) {
+        ws.send(JSON.stringify({
+          type: 'dialog',
+          dialogType: pendingDialog.type,
+          message: pendingDialog.message,
+          defaultValue: pendingDialog.defaultValue,
+        }));
+      }
+      const pendingAuth = page.pendingAuth;
+      if (pendingAuth && ws.readyState === ws.OPEN) {
+        ws.send(JSON.stringify({ type: 'auth', origin: pendingAuth.origin }));
+      }
+      const pendingFileChooser = page.pendingFileChooser;
+      if (pendingFileChooser && ws.readyState === ws.OPEN) {
+        ws.send(JSON.stringify({ type: 'filechooser', multiple: pendingFileChooser.multiple }));
+      }
 
       const unsubscribeTabs = session.onGroupTabsChanged((changedGroupId) => {
         if (changedGroupId !== groupId) return;

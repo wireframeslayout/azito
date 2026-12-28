@@ -102,6 +102,7 @@ export function useBrowserSocket({
     let stopped = false;
     let stalePicture = false;
     let waitingHidden = false;
+    let firstAttempt = true;
     let endWatch: (() => void) | null = null;
 
     function isShown(): boolean {
@@ -177,9 +178,19 @@ export function useBrowserSocket({
       const id = ++attemptId;
       cancelOpening?.();
       cancelOpening = null;
+      // A reconnect must not recreate a tab that was closed while disconnected:
+      // the hub answers with the remaining tabs instead (or creates one when none are left).
+      const params: Record<string, string> = {
+        mode: 'browser',
+        server: serverName,
+        group: groupId,
+        page: pageId,
+      };
+      if (!firstAttempt) params.resume = '1';
+      firstAttempt = false;
       let answered = false;
       const cancel = openSocket(
-        { mode: 'browser', server: serverName, group: groupId, page: pageId },
+        params,
         {
           onSocket: (opened) => {
             answered = true;
