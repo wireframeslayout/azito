@@ -242,4 +242,47 @@ describe('jsonlWindowReader', () => {
       }
     });
   });
+
+  describe('readIncrementalWindow with a line larger than the window', () => {
+    const read = (offset: number, maxBytes: number) => {
+      const fd = fs.openSync(file, 'r');
+      try {
+        return readIncrementalWindow(fd, fs.fstatSync(fd).size, offset, maxBytes, parseLine);
+      } finally {
+        fs.closeSync(fd);
+      }
+    };
+
+    it('widens the window until the line ends, instead of staying where it is', () => {
+      const big = 'x'.repeat(100);
+      file = tmpFile([big, 'after']);
+      const first = read(0, 40);
+      expect(first.entries).toEqual([big, 'after']);
+      expect(first.nextOffset).toBe(107);
+    });
+
+    it('waits for a line that is still being written', () => {
+      file = tmpFile(['a']);
+      fs.appendFileSync(file, 'y'.repeat(100));
+      expect(read(2, 40)).toMatchObject({ entries: [], nextOffset: 2 });
+    });
+
+    it('moves past a line larger than the cap', () => {
+      file = tmpFile(['z'.repeat(100), 'after']);
+      let offset = 0;
+      const seen: string[] = [];
+      for (let i = 0; i < 5; i++) {
+        const result = read(offset, 10);
+        seen.push(...result.entries);
+        offset = result.nextOffset;
+      }
+      expect(offset).toBe(107);
+      expect(seen.at(-1)).toBe('after');
+    });
+
+    it('reads lines that fit as before: up to the last newline of one window', () => {
+      file = tmpFile(['one', 'two', 'three']);
+      expect(read(0, 10)).toMatchObject({ entries: ['one', 'two'], nextOffset: 8 });
+    });
+  });
 });

@@ -125,10 +125,16 @@ export function readInitialWindow<T>(
   };
 }
 
+/** 1行が窓より大きいときの窓の拡張上限（1回の呼び出しで読む最大バイト数 = maxBytes の何倍か）。 */
+const MAX_EXPAND_WINDOWS = 8;
+
 /**
  * 差分読み: offset 以降を最大 maxBytes バイトだけ位置指定で読み、
  * 読んだウィンドウ内の最後の改行位置までのみ消費する。ウィンドウを超える残りは
  * 次回のポーリング（返却された nextOffset を offset に指定した呼び出し）で取得される。
+ *
+ * 窓に改行が 1 つも無く、ファイルがその先に続く場合（1行が窓より大きい）は、窓を上限まで広げて
+ * 読み直す。上限でも改行が無ければ、その分を読み飛ばして先へ進む（同じ位置で止まり続けない）。
  */
 export function readIncrementalWindow<T>(
   fd: number,
@@ -138,11 +144,17 @@ export function readIncrementalWindow<T>(
   parseLine: (line: string, lineStart: number) => T | null,
 ): WindowReadResult<T> {
   const start = Math.min(Math.max(offset, 0), size);
-  const buf = readChunk(fd, size, start, maxBytes);
-  const lastNewline = findLastNewline(buf);
+  let buf = readChunk(fd, size, start, maxBytes);
+  let lastNewline = findLastNewline(buf);
+  for (let windows = 2; lastNewline === -1 && start + buf.length < size && windows <= MAX_EXPAND_WINDOWS; windows++) {
+    buf = readChunk(fd, size, start, maxBytes * windows);
+    lastNewline = findLastNewline(buf);
+  }
 
   if (lastNewline === -1) {
-    return { entries: [], nextOffset: start, truncated: false, startOffset: start, hasOlder: start > 0 };
+    // Still being written when it reaches the end of the file; past the cap it is given up.
+    const nextOffset = start + buf.length < size ? start + buf.length : start;
+    return { entries: [], nextOffset, truncated: false, startOffset: start, hasOlder: start > 0 };
   }
 
   const entries: T[] = [];
@@ -159,9 +171,6 @@ export function readIncrementalWindow<T>(
     hasOlder: start > 0,
   };
 }
-
-/** readBeforeWindow のウィンドウ拡張上限（1回の呼び出しで遡る最大バイト数 = maxBytes の何倍か）。 */
-const MAX_EXPAND_WINDOWS = 8;
 
 /**
  * 後方ページング: before（呼び出し側が既に把握している行境界 — readInitialWindow/
