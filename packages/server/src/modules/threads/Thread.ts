@@ -15,14 +15,11 @@ export interface NewThread {
   parentId?: number | null;
 }
 
-/**
- * Which threads to list. For both fields `undefined` means no condition, `null` means `IS NULL`, and a number means equality:
- * `projectId: null` lists only cross-project threads (`project_id IS NULL`), while `projectId: undefined` lists every project's
- * threads as well; `parentId: null` lists only threads with no parent (`parent_id IS NULL`), while `parentId: undefined` lists
- * children too.
- */
+/** Which threads to list. For both fields `undefined` means no condition, `null` means `IS NULL`, and a number means equality. */
 export interface ThreadFilter {
+  /** `undefined`: every thread, including cross-project ones; `null`: only cross-project threads (`project_id IS NULL`); number: that project. */
   projectId?: number | null;
+  /** `undefined`: every thread, including children; `null`: only threads with no parent (`parent_id IS NULL`); number: children of that thread. */
   parentId?: number | null;
 }
 
