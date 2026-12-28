@@ -285,3 +285,27 @@ test('shows a message from another conversation as a notice row, not as a bubble
   await expect(notice).toContainText('利用者の発言ではありません');
   await expect(log.locator('.thread-bubble').filter({ hasText: '利用者の発言ではありません' })).toHaveCount(0);
 });
+
+test('shows an attached picture in the conversation, without its path, and enlarges it', async ({ page }) => {
+  const chat = await hub.harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  await open(page, chat.id);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await page.locator('input[type="file"]').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png });
+  await expect(box(page)).toHaveValue(/attachments/);
+  // The path was put in first and the words after it: it stands at the start of what is sent.
+  await say(page, `${await box(page).inputValue()} を見て`);
+
+  const log = page.getByRole('region', { name: '会話ログ' });
+  await expect(log.getByRole('img', { name: 'shot.png' })).toBeVisible();
+  await expect(log.locator('.thread-bubble').filter({ hasText: 'を見て' }).first()).toBeVisible();
+  await expect(log.locator('.thread-bubble').filter({ hasText: 'attachments' })).toHaveCount(0);
+
+  await page.reload();
+  await log.getByRole('button', { name: 'shot.png を拡大' }).click();
+  const dialog = page.getByRole('dialog', { name: 'shot.png' });
+  await expect(dialog.getByRole('img', { name: 'shot.png' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '保存' })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
+
