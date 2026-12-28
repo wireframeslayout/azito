@@ -10,6 +10,7 @@ import { NO_OLDER_ENTRIES } from '../transcript/TranscriptLog';
 import type { ProvisionalMessage } from '../transcript/SendingBubble';
 import type { TranscriptEntry } from '../transcript/transcriptTypes';
 import { ConversationChoice } from './ConversationChoice';
+import ForkDialog from './ForkDialog';
 import HandoffRefusal from './HandoffRefusal';
 import SessionActivity from './SessionActivity';
 import SessionHeader from './SessionHeader';
@@ -17,6 +18,8 @@ import SessionSettingsDialog from './SessionSettingsDialog';
 import SessionStatusLine from './SessionStatusLine';
 import { sessionErrorText } from './sessionErrors';
 import type { SessionDetail } from './sessionTypes';
+import { useFork } from './useFork';
+import { useForkView } from './useForkView';
 import { useHandoff } from './useHandoff';
 import { useSessionComposer } from './useSessionComposer';
 import { useSessionControls } from './useSessionControls';
@@ -31,9 +34,11 @@ interface ChatSessionViewProps {
   sessionId: number;
   /** The conversation has a name now, or another one: its tab is named after it. */
   onTitle: (title: string) => void;
+  /** Opens another conversation: the source of a fork, or one forked from this one. */
+  onOpenSession: (sessionId: number, title: string | null) => void;
 }
 
-export default function ChatSessionView({ sessionId, onTitle }: ChatSessionViewProps) {
+export default function ChatSessionView({ sessionId, onTitle, onOpenSession }: ChatSessionViewProps) {
   const { t } = useTranslation('chat');
   const detail = useSessionDetail(sessionId);
   const tabTitle = detail.data ? detail.data.session.title ?? t('untitled', { number: detail.data.session.number }) : null;
@@ -41,7 +46,7 @@ export default function ChatSessionView({ sessionId, onTitle }: ChatSessionViewP
     if (tabTitle !== null) onTitle(tabTitle);
     // The callback is made anew at every render; the name is what changes.
   }, [tabTitle]);
-  if (detail.data) return <Conversation detail={detail.data} refresh={detail.refresh} />;
+  if (detail.data) return <Conversation detail={detail.data} refresh={detail.refresh} onOpen={onOpenSession} />;
   if (detail.loading) {
     return (
       <ChatSurface
@@ -71,7 +76,7 @@ function pendingText(entry: TranscriptEntry): string {
     .join('\n');
 }
 
-function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () => void }) {
+function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refresh: () => void; onOpen: ChatSessionViewProps['onOpenSession'] }) {
   const { t } = useTranslation('chat');
   const { session } = detail;
   const confirm = useConfirm();
@@ -93,7 +98,26 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
   const inCli = capabilities.handoff === 'to_chat';
   const contextHistory = useMemo(() => deriveContextHistory(feed.entries), [feed.entries]);
   const pending = usePendingMessages(session.id, detail.turns, feed.entries, feed.readNow);
-  const entries = withoutWaiting(feed.entries, earlier === null ? waitingTurns(detail.turns) : []);
+  const fork = useFork(session.id);
+  const forkView = useForkView({
+    detail,
+    shown,
+    entries: feed.entries,
+    logRef,
+    allowFork: capabilities.fork && !inCli && !session.archivedAt && !session.problem && earlier === null,
+    onFork: fork.open,
+    onOpen,
+  });
+  const entries = withoutWaiting(forkView.entries, earlier === null ? waitingTurns(detail.turns) : []);
+  const actions = capabilities.fork ? [{
+    name: 'fork',
+    description: t('fork.command'),
+    run: () => {
+      if (forkView.lastReply === null) return t('fork.noReply');
+      fork.open(forkView.lastReply);
+      return null;
+    },
+  }] : undefined;
   const provisional: readonly ProvisionalMessage[] = earlier === null
     ? pending.entries.map((entry) => ({
       key: entry.uuid,
@@ -139,6 +163,8 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
         ref: logRef,
         entries,
         loading: feed.loading && entries.length === 0 && provisional.length === 0,
+        fork: forkView.fork,
+        replyActions: forkView.replyActions,
         notFound: feed.notFound,
         error: feed.error,
         errorDescription: null,
@@ -161,6 +187,7 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
             </>
           ) : undefined}
           draftKey={`session-${session.id}`}
+          actions={actions}
           submit={composer.submit}
           refusal={composer.refusal}
           upload={composer.upload}
@@ -173,6 +200,15 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
         />
       )}
     >
+      {fork.target && (
+        <ForkDialog
+          session={session}
+          sending={fork.sending}
+          submit={fork.submit}
+          onClose={fork.close}
+          onForked={(made) => { fork.close(); refresh(); onOpen(made.id, made.title); }}
+        />
+      )}
       {settingsOpen && <SessionSettingsDialog session={session} onClose={() => setSettingsOpen(false)} onSaved={() => { setSettingsOpen(false); refresh(); }} />}
     </ChatSurface>
   );

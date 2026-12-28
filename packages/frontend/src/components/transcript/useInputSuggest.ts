@@ -15,9 +15,20 @@ const FILE_DEBOUNCE_MS = 150;
 const MAX_FILE_ROWS = 30;
 const MAX_CANDIDATE_ROWS = 50;
 
+const NO_ACTIONS: readonly ComposerAction[] = [];
+
 const KIND_ORDER = { command: 0, skill: 1, agent: 2 } as const;
 
-export type SuggestSection = 'command' | 'skill' | 'agent' | 'file';
+export type SuggestSection = 'azito' | 'command' | 'skill' | 'agent' | 'file';
+
+/** An operation of AZITO itself, written like a command of the agent and never sent to it. */
+export interface ComposerAction {
+  /** Without the `/`. */
+  name: string;
+  description: string;
+  /** Null when it was done; otherwise why not, and what was written stays. */
+  run: () => string | null;
+}
 
 export interface SuggestMatch {
   start: number;
@@ -27,6 +38,7 @@ export interface SuggestMatch {
 type RowAction =
   | { kind: 'candidate'; candidate: InputCandidate }
   | { kind: 'file'; path: string }
+  | { kind: 'azito'; composerAction: ComposerAction }
   | { kind: 'option'; option: InputCandidateOption };
 
 export interface SuggestRow {
@@ -48,6 +60,9 @@ export interface UseInputSuggestOptions {
   candidates: readonly InputCandidate[];
   status: 'loading' | 'ready' | 'unavailable';
   searchFiles?: (query: string) => Promise<string[]>;
+  actions?: readonly ComposerAction[];
+  /** An operation was chosen; `rest` is what else was written. */
+  onRunAction: (action: ComposerAction, rest: string) => void;
   onReplaceText: (next: TextReplacement) => void;
   /** Sends `text` by itself; `rest` is what else was written, which stays in the input. */
   onSendOption: (text: string, rest: string) => void;
@@ -113,7 +128,7 @@ function orderedCandidates(list: readonly InputCandidate[], trigger: SuggestTrig
  * keyboard handling and the `@` file search. It chooses what to offer; displaying it is InputSuggest's job.
  */
 export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestView {
-  const { text, caret, targetKey, enabled, candidates, status, searchFiles, onReplaceText, onSendOption, reload } = options;
+  const { text, caret, targetKey, enabled, candidates, status, searchFiles, actions = NO_ACTIONS, onRunAction, onReplaceText, onSendOption, reload } = options;
   const trigger = suggestTriggerAt(text, caret);
   const triggerKey = trigger ? `${trigger.trigger}:${trigger.start}:${trigger.query}` : '';
   const [activeCandidate, setActiveCandidate] = useState<InputCandidate | null>(null);
@@ -184,8 +199,22 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
       ...(option.description ? { description: option.description } : {}),
       action: { kind: 'option', option } as const,
     }));
-  } else if (enabledTrigger !== null && status !== 'loading') {
-    const harnessRows: SuggestRow[] = orderedCandidates(candidates, enabledTrigger.trigger, enabledTrigger.query).map((candidate) => ({
+  } else if (enabledTrigger !== null) {
+    // AZITO's own are there whether or not the agent's have been read; one of the same name replaces the agent's.
+    const azitoRows: SuggestRow[] = enabledTrigger.trigger !== '/' ? [] : rankCandidates(actions, enabledTrigger.query).map((composerAction) => {
+      const match = matchIn(composerAction.name, enabledTrigger.query, 1);
+      return {
+        value: `azito:${composerAction.name}`,
+        label: `/${composerAction.name}`,
+        description: composerAction.description,
+        ...(match ? { match } : {}),
+        section: 'azito' as const,
+        action: { kind: 'azito', composerAction } as const,
+      };
+    });
+    const offered = status === 'loading' ? [] : orderedCandidates(candidates, enabledTrigger.trigger, enabledTrigger.query)
+      .filter((candidate) => !(candidate.trigger === '/' && actions.some((action) => action.name === candidate.name)));
+    const harnessRows: SuggestRow[] = offered.map((candidate) => ({
       value: `candidate:${candidate.trigger}:${candidate.kind}:${candidate.name}`,
       label: displayName(candidate),
       ...(candidate.description ? { description: candidate.description } : {}),
@@ -207,7 +236,7 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
         action: { kind: 'file', path } as const,
       };
     }) : [];
-    rows = [...harnessRows, ...fileRows];
+    rows = [...azitoRows, ...harnessRows, ...fileRows];
   }
 
   const fileSearchFailed = enabledTrigger !== null && status !== 'loading' && searchFailed;
@@ -222,6 +251,11 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
       setActiveCandidate(null);
       setHighlight(0);
       onSendOption(row.action.option.insert, textWithoutWord(text, wordForChoice(text, enabledTrigger, activeCandidate?.name ?? '')));
+      return;
+    }
+    if (row.action.kind === 'azito') {
+      const { composerAction } = row.action;
+      onRunAction(composerAction, textWithoutWord(text, wordForChoice(text, enabledTrigger, composerAction.name)));
       return;
     }
     if (row.action.kind === 'candidate' && row.action.candidate.options && row.action.candidate.options.length > 0) {

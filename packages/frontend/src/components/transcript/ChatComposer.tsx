@@ -12,7 +12,7 @@ import { loadHistory, pushHistory } from './inputHistory';
 import { HistoryPopover } from './HistoryPopover';
 import InputSuggest, { inputSuggestListId, inputSuggestOptionId } from './InputSuggest';
 import { useInputCandidates, type InputCandidatesTarget } from './useInputCandidates';
-import { useInputSuggest } from './useInputSuggest';
+import { useInputSuggest, type ComposerAction } from './useInputSuggest';
 import type { TextReplacement } from './suggestWords';
 import { AttachmentStatus } from './AttachmentStatus';
 import { useFileDropTarget } from '../../hooks/useFileDropTarget';
@@ -33,6 +33,8 @@ export interface ChatComposerProps {
   readOnlyActions?: ReactNode;
   /** Which conversation the text being written belongs to (drafts and input history). */
   draftKey: string;
+  /** AZITO's own operations offered beside the agent's commands. */
+  actions?: readonly ComposerAction[];
   /** Sends one message: null when it was taken, otherwise why not (the text then stays). Not used where `submit` is set. */
   send?: (text: string) => Promise<string | null>;
   /**
@@ -74,7 +76,7 @@ export interface ChatComposerProps {
  * 送信内容自体は会話の記録の読み取りで反映される。記録に現れる前の表示は、`submit` を渡す画面の側が持つ。
  * textarea＋履歴🕘＋送信↑ の1行構成（SP実機の高さ節約のため）。
  */
-export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, send, submit, refusal, upload, inputTarget, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
+export default function ChatComposer({ actions, readOnlyReason, readOnlyActions, draftKey, send, submit, refusal, upload, inputTarget, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
   const { t } = useTranslation('transcript');
   const [historyOpen, setHistoryOpen] = useState(false);
   // The draft from the start: a value that is not yet the draft must never be saved over it (StrictMode saves at once).
@@ -272,11 +274,30 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     if (mountedRef.current && currentDraftKeyRef.current === draftKey) setSendError(error);
   };
 
+  /** AZITO の操作: claude には送らない。できたら入力欄には `rest` だけが残り、できなければ理由を出して文は残る。 */
+  const runAction = (action: ComposerAction, rest: string) => {
+    const refused = action.run();
+    setSendError(refused);
+    if (refused !== null) return;
+    suggestions.stayClosedFor(rest);
+    textRef.current = rest;
+    setText(rest);
+    setCaret(rest.length);
+    setHistoryIndex(-1);
+    draftSaverRef.current.schedule(draftKey, rest);
+    draftSaverRef.current.flush();
+  };
+
   // value を明示指定できる送信本体（候補の選択肢を選んだときは textarea の内容ではなく
   // 展開済みの送る文を直接送るため、text state 経由にしない）。
   const sendText = useCallback(async (value: string, rest = '') => {
     const trimmed = value.trim();
     if (!trimmed || sending || readOnlyReason) return;
+    const action = actions?.find((candidate) => trimmed === `/${candidate.name}`);
+    if (action) {
+      runAction(action, rest);
+      return;
+    }
     if (submit) {
       void detached(trimmed, rest, submit);
       return;
@@ -338,6 +359,8 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     candidates: inputCandidates.candidates,
     status: inputCandidates.status,
     searchFiles,
+    actions,
+    onRunAction: runAction,
     onReplaceText: replaceSuggestText,
     onSendOption: (value, rest) => {
       suggestions.stayClosedFor(rest);

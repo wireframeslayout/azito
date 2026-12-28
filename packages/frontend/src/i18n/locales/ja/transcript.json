@@ -138,7 +138,8 @@
         "command": "コマンド",
         "skill": "スキル",
         "agent": "エージェント",
-        "file": "ファイル"
+        "file": "ファイル",
+        "azito": "azito"
       }
     },
     "attach": {

@@ -113,7 +113,7 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
           </Notice>
         );
       })}
-      {session.problem === 'conversation_conflict' && <Notice tone="danger" role="alert">{t('problem.conversation_conflict')}</Notice>}
+      {session.problem && <Notice tone="danger" role="alert">{t(`problem.${session.problem}`)}</Notice>}
     </div>
   );
 }
