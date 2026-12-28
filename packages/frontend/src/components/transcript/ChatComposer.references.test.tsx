@@ -89,7 +89,7 @@ describe('naming a chat or window', () => {
     const user = userEvent.setup();
     render(
       <ConversationDirectoryContext.Provider value={directory()}>
-        <ChatComposer draftKey="a" self={{ sessionId: 1 }} send={async () => 'Not sent: W-9 was not found.'} upload={vi.fn()} contextHistory={[]} onSent={() => {}} />
+        <ChatComposer draftKey="a" self={{ sessionId: 1 }} send={async () => ({ message: 'Not sent: W-9 was not found.' })} upload={vi.fn()} contextHistory={[]} onSent={() => {}} />
       </ConversationDirectoryContext.Provider>,
     );
     await user.type(box(), 'to @W-9 ');
@@ -170,7 +170,7 @@ describe('naming a chat or window', () => {
 
   it('does not take a reference out while what was sent has no answer', async () => {
     const user = userEvent.setup();
-    let answer = (_refusal: string | null) => {};
+    let answer = (_refusal: null) => {};
     render(
       <ConversationDirectoryContext.Provider value={directory()}>
         <ChatComposer draftKey="a" self={{ sessionId: 1 }} send={() => new Promise((resolve) => { answer = resolve; })} upload={vi.fn()} contextHistory={[]} onSent={() => {}} />
