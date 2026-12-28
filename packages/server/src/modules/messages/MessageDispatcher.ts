@@ -4,7 +4,7 @@ import type { SqliteMessageRepository } from './SqliteMessageRepository';
 
 /** What became of one attempt to deliver a notice to its conversation. */
 export type CarryOutcome =
-  /** `terminal`: written to a terminal Claude Code's messaging socket (watched for 60 s if unread). */
+  /** `terminal`: handed to a terminal harness (Claude Code's messaging socket or `codex queue`; watched for 60 s if unread). */
   | { outcome: 'delivered'; terminal?: boolean }
   /** The conversation cannot take it now; try the same message again later. */
   | { outcome: 'later'; reason: string }

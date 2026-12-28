@@ -646,11 +646,11 @@ describe('ChatNoticeCarrier', () => {
   const sessionTarget = (id: number, archivedAt: string | null = null): ConversationTarget => ({
     kind: 'session', id, number: id, title: null, archivedAt, projectId: 1, project: 'p', serverName: 'local', owner: 'chat',
     harnessSessionId: '00000000-0000-0000-0000-000000000000', cliSessionId: null, configDir: null, cliConfigDir: null, windowId: null,
-    enabled: true, deliverable: true,
+    enabled: true, wakePath: 'claude_socket',
   });
   const windowTarget = (id: number): ConversationTarget => ({
     kind: 'window', id, number: id, label: null, project: 'p', serverName: 'local', windowType: 'agent', workerType: 'claude',
-    configDir: null, agentSessionId: null, enabled: true, deliverable: true,
+    configDir: null, agentSessionId: null, enabled: true, wakePath: 'claude_socket',
   });
   const ok = async () => ({ turn: { state: 'completed' } });
 

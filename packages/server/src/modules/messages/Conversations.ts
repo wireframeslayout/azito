@@ -1,7 +1,8 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
-import { isTerminalDeliverable } from '../../shared/terminalMessaging';
+import { wakePathOf, type WakePath } from '../../shared/terminalMessaging';
 import type { SessionOwner } from '../sessions/Session';
 import type { WindowType } from '../windows/Window';
+import { SqliteWindowRepository } from '../windows/SqliteWindowRepository';
 
 export type PeerKind = 'chat' | 'terminal';
 
@@ -22,8 +23,8 @@ export interface SessionTarget {
   cliConfigDir: string | null;
   windowId: number | null;
   enabled: boolean;
-  /** Whether a terminal notice can be delivered here: Claude Code on the hub's Linux machine (a chat opened in the CLI). */
-  deliverable: boolean;
+  /** How a terminal notice reaches this chat opened in the CLI; null when it cannot (Claude Code on the hub's Linux machine only). */
+  wakePath: WakePath | null;
 }
 
 export interface WindowTarget {
@@ -39,8 +40,8 @@ export interface WindowTarget {
   configDir: string | null;
   agentSessionId: string | null;
   enabled: boolean;
-  /** Whether this window has the conditions a terminal notice needs: Claude Code on the hub's Linux machine, not a task window. */
-  deliverable: boolean;
+  /** How a terminal notice reaches this window without typing into its pane; null when it cannot. */
+  wakePath: WakePath | null;
 }
 
 export type ConversationTarget = SessionTarget | WindowTarget;
@@ -123,7 +124,11 @@ const WINDOW_SELECT = `
 /** Turns W-numbers into the conversations they name. The numbers come from one sequence shared by chats and windows. */
 export class Conversations {
   /** `platform`: the hub's OS, for deciding whether a terminal window can be delivered to. */
-  constructor(private readonly db: SqliteDatabase, private readonly platform: NodeJS.Platform = process.platform) {}
+  constructor(
+    private readonly db: SqliteDatabase,
+    private readonly platform: NodeJS.Platform = process.platform,
+    private readonly windowRepo: Pick<SqliteWindowRepository, 'update'> = new SqliteWindowRepository(db),
+  ) {}
 
   /** The conversation a number names: a chat first, then a CLI window (its chat), then a terminal window. */
   resolveNumber(number: number): ConversationTarget | null {
@@ -192,16 +197,25 @@ export class Conversations {
         kind: 'chat', sessionId: row.id, windowId: null, number: row.number, title: row.title, project: row.project,
       })),
       ...windows
-        .filter((row) => isTerminalDeliverable({
+        .filter((row) => wakePathOf({
           platform: this.platform, serverType: row.server_type, workerType: row.worker_type, ownerType: row.owner_type,
-        }))
+        }) !== null)
         .map((row): EnabledPeerRow => ({
           kind: 'terminal', sessionId: null, windowId: row.id, number: row.id, title: row.title, project: row.project,
         })),
     ];
   }
 
-  /** Whether another window row claims the same Claude Code conversation (a duplicate record makes the target ambiguous). */
+  /**
+   * Records the conversation a window is actually running (Codex after `/new` or `/resume`, when the conversation's
+   * open rollout differs). Uses the window repository so the saved pane layout's first pane is aligned too, and
+   * reopening the window resumes the new conversation instead of the old one.
+   */
+  setWindowAgentSessionId(windowId: number, agentSessionId: string): void {
+    this.windowRepo.update(windowId, { agentSessionId });
+  }
+
+  /** Whether another window row claims the same agent conversation (a duplicate record makes the target ambiguous). */
   hasOtherWindowWithAgentSession(agentSessionId: string, excludingWindowId: number | null): boolean {
     const row = excludingWindowId === null
       ? this.db.prepare('SELECT 1 FROM windows WHERE agent_session_id = ? LIMIT 1').get(agentSessionId)
@@ -218,7 +232,7 @@ export class Conversations {
       harnessSessionId: row.harness_session_id, cliSessionId: row.cli_session_id,
       configDir: row.config_dir, cliConfigDir: row.cli_config_dir, windowId: row.window_id,
       enabled: row.messaging_enabled === 1,
-      deliverable: isTerminalDeliverable({ platform: this.platform, serverType: row.server_type, workerType: 'claude', ownerType: null }),
+      wakePath: wakePathOf({ platform: this.platform, serverType: row.server_type, workerType: 'claude', ownerType: null }),
     };
   }
 
@@ -227,7 +241,7 @@ export class Conversations {
       kind: 'window', id: row.id, number: row.id, label: row.label, project: row.project, serverName: row.server_name,
       windowType: row.window_type, workerType: row.worker_type, configDir: row.claude_config_dir,
       agentSessionId: row.agent_session_id, enabled: row.messaging_enabled === 1,
-      deliverable: isTerminalDeliverable({
+      wakePath: wakePathOf({
         platform: this.platform, serverType: row.server_type, workerType: row.worker_type, ownerType: row.owner_type,
       }),
     };

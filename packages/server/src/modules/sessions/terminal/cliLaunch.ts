@@ -1,5 +1,5 @@
 import { claudeMessagingArgs, hasClaudeSettingsArg } from '../../agents/claude/launchCommand';
-import { isTerminalDeliverable } from '../../../shared/terminalMessaging';
+import { wakePathOf } from '../../../shared/terminalMessaging';
 import { CLAUDE_LAUNCH_ENV } from '../../agents/claude/suggestionEnv';
 import { flag, value, type ProgramLaunch } from '../../agents/WorkerLaunch';
 import type { ClaudeFolder } from '../claudeFolder';
@@ -28,9 +28,9 @@ export function buildCliLaunch(
 ): ProgramLaunch {
   const [file, ...leading] = command;
   const configDir = session.configDir ?? folder.named;
-  const messagingEnabled = session.messagingEnabled && isTerminalDeliverable({
+  const messagingEnabled = session.messagingEnabled && wakePathOf({
     platform: target.platform, serverType: target.serverType, workerType: 'claude', ownerType: target.ownerType,
-  });
+  }) === 'claude_socket';
   if (configDir === null && folder.asProgram && folder.inherited !== null) {
     throw new SessionError(409, 'config_dir_differs', 'This conversation is kept in the default folder of Claude Code, but its CLI would get another one (CLAUDE_CONFIG_DIR, set as an environment variable of the user or the machine, or where the hub or agent was started): it is not opened');
   }

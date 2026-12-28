@@ -8,7 +8,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
 import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
 import { noticeText, terminalNoticeLine, terminalNoticeText, type ConversationMessage } from './ConversationMessage';
-import { ClaudeTerminalCarrier } from './ClaudeTerminalCarrier';
+import { ClaudeSocketWaker, type ClaudeSocketWakerDeps } from './ClaudeSocketWaker';
+import { TerminalCarrier, type TerminalWaker } from './TerminalCarrier';
+import type { CarryOutcome } from './MessageDispatcher';
 import { Conversations } from './Conversations';
 
 let db: SqliteDatabase;
@@ -88,18 +90,33 @@ function waitFor(check: () => boolean, ms = 1000): Promise<void> {
   });
 }
 
-function carrier(options: Partial<ConstructorParameters<typeof ClaudeTerminalCarrier>[0]> = {}): ClaudeTerminalCarrier {
-  return new ClaudeTerminalCarrier({
-    conversations: new Conversations(db, 'linux'),
-    homeDir: temp,
-    envConfigDir: null,
-    platform: 'linux',
-    uid: process.getuid?.() ?? null,
+type CarrierOptions = Partial<ClaudeSocketWakerDeps> & {
+  conversations?: Conversations;
+  chatOutcome?: (noticeId: string) => CarryOutcome | null;
+  readCommand?: (messageId: string) => string | null;
+  codexQueue?: TerminalWaker;
+};
+
+function carrier(options: CarrierOptions = {}): TerminalCarrier {
+  const { conversations, chatOutcome, readCommand, codexQueue, ...wakerOptions } = options;
+  const codexQueueWaker: TerminalWaker = codexQueue ?? { wake: async () => ({ outcome: 'later', reason: 'terminal_not_supported' }) };
+  return new TerminalCarrier({
+    conversations: conversations ?? new Conversations(db, 'linux'),
+    wakers: {
+      claude_socket: new ClaudeSocketWaker({
+        homeDir: temp,
+        envConfigDir: null,
+        platform: 'linux',
+        uid: process.getuid?.() ?? null,
+        timeoutMs: 200,
+        readProcessStat: (pid) => stats.get(pid) ?? { kind: 'missing' },
+        ...wakerOptions,
+      }),
+      codex_queue: codexQueueWaker,
+    },
     warn: (m) => warnings.push(m),
-    chatOutcome: () => null,
-    timeoutMs: 200,
-    readProcessStat: (pid) => stats.get(pid) ?? { kind: 'missing' },
-    ...options,
+    chatOutcome: chatOutcome ?? (() => null),
+    ...(readCommand ? { readCommand } : {}),
   });
 }
 
@@ -127,7 +144,7 @@ afterEach(async () => {
 /** These open the UNIX socket Claude Code listens on. On Windows the carrier refuses before it looks for one (`targets` below). */
 const describeWithSockets = describe.skipIf(process.platform === 'win32');
 
-describeWithSockets('ClaudeTerminalCarrier delivery', () => {
+describeWithSockets('TerminalCarrier delivery', () => {
   it('writes one JSON line with the terminal notice and never the body, then returns delivered', async () => {
     makeWindow();
     const { socketPath, received } = await listen(101);
@@ -168,7 +185,7 @@ describeWithSockets('ClaudeTerminalCarrier delivery', () => {
   });
 });
 
-describeWithSockets('ClaudeTerminalCarrier candidates', () => {
+describeWithSockets('TerminalCarrier candidates', () => {
   it('does not guess another conversation in the same folder; a different port or missing record stays claude_not_running', async () => {
     makeWindow();
     const { socketPath } = await listen(103);
@@ -240,7 +257,7 @@ describeWithSockets('ClaudeTerminalCarrier candidates', () => {
   });
 });
 
-describeWithSockets('ClaudeTerminalCarrier delivery ledger and terminal rules', () => {
+describeWithSockets('TerminalCarrier delivery ledger and terminal rules', () => {
   it('records the ledger before writing, and writes nothing when the record fails', async () => {
     makeWindow();
     const { socketPath } = await listen(123);
@@ -375,9 +392,9 @@ describeWithSockets('ClaudeTerminalCarrier delivery ledger and terminal rules', 
   });
 });
 
-describe('ClaudeTerminalCarrier targets', () => {
-  it('answers later terminal_not_supported for non-claude, remote, Windows and headless targets', async () => {
-    makeWindow({ id: 60, workerType: 'codex' });
+describe('TerminalCarrier targets', () => {
+  it('answers later terminal_not_supported for a harness with no wake path, remote and Windows targets', async () => {
+    makeWindow({ id: 60, workerType: 'generic' });
     db.prepare("INSERT OR IGNORE INTO servers (name, type) VALUES ('remote', 'agent')").run();
     makeWindow({ id: 61, server: 'remote' });
     makeWindow({ id: 50 });
@@ -404,6 +421,60 @@ describe('ClaudeTerminalCarrier targets', () => {
     expect(await carrier().carry(message({ toNumber: 63, fromNumber: sender.number }))).toEqual({ outcome: 'failed', reason: 'messaging_off' });
   });
 
+  it('sends a Codex window to the codex waker with the terminal notice and never the body', async () => {
+    const codexId = '11111111-1111-4111-8111-111111111111';
+    makeWindow({ id: 70, workerType: 'codex', sessionId: codexId, configDir: null });
+    const requests: Parameters<TerminalWaker['wake']>[0][] = [];
+    const waker: TerminalWaker = { wake: async (request) => { requests.push(request); return { outcome: 'delivered', terminal: true }; } };
+    const m = message({ toNumber: 70 });
+    expect(await carrier({ codexQueue: waker, readCommand: (id) => `node read ${id}` }).carry(m))
+      .toEqual({ outcome: 'delivered', terminal: true });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      conversationId: codexId, configDir: null, message: m,
+      text: terminalNoticeText(999, m.id, `node read ${m.id}`),
+      window: { id: 70 },
+    });
+    expect(requests[0].window).not.toBeNull();
+    expect(requests[0].text).not.toContain('private body');
+    // The Claude socket waker is not asked for a Codex window.
+    expect(requests[0].message.noticeId).toBe(m.noticeId);
+  });
+
+  it('answers later agent_not_running for a Codex window with no recorded conversation when its late recipient is resolved', async () => {
+    makeWindow({ id: 71, workerType: 'codex', sessionId: null });
+    const requests: Parameters<TerminalWaker['wake']>[0][] = [];
+    const waker: TerminalWaker = {
+      wake: async (request) => {
+        requests.push(request);
+        const resolution = request.window!.resolve(null);
+        return resolution.kind === 'refused' ? resolution.outcome : { outcome: 'delivered', terminal: true };
+      },
+    };
+    expect(await carrier({ codexQueue: waker }).carry(message({ toNumber: 71 }))).toEqual({ outcome: 'later', reason: 'agent_not_running' });
+    expect(requests).toHaveLength(1);
+  });
+
+  it('refuses a disabled Codex window before waking it and resolves an ambiguous Codex conversation late', async () => {
+    makeWindow({ id: 72, workerType: 'codex', enabled: false, sessionId: '11111111-1111-4111-8111-111111111111' });
+    let called = false;
+    const waker: TerminalWaker = { wake: async () => { called = true; return { outcome: 'delivered', terminal: true }; } };
+    expect(await carrier({ codexQueue: waker }).carry(message({ toNumber: 72 }))).toEqual({ outcome: 'failed', reason: 'messaging_off' });
+    expect(called).toBe(false);
+    makeWindow({ id: 73, workerType: 'codex', sessionId: '22222222-2222-4222-8222-222222222222' });
+    makeWindow({ id: 74, workerType: 'codex', sessionId: '22222222-2222-4222-8222-222222222222' });
+    const requests: Parameters<TerminalWaker['wake']>[0][] = [];
+    const lateWaker: TerminalWaker = {
+      wake: async (request) => {
+        requests.push(request);
+        const resolution = request.window!.resolve(null);
+        return resolution.kind === 'refused' ? resolution.outcome : { outcome: 'delivered', terminal: true };
+      },
+    };
+    expect(await carrier({ codexQueue: lateWaker }).carry(message({ toNumber: 73 }))).toEqual({ outcome: 'later', reason: 'session_ambiguous' });
+    expect(requests).toHaveLength(1);
+  });
+
   it.skipIf(process.platform === 'win32')('answers claude_not_running when the window has no recorded conversation or the sessions folder is missing', async () => {
     makeWindow({ id: 64, sessionId: null });
     expect(await carrier().carry(message({ toNumber: 64 }))).toEqual({ outcome: 'later', reason: 'claude_not_running' });
@@ -412,7 +483,7 @@ describe('ClaudeTerminalCarrier targets', () => {
   });
 });
 
-describeWithSockets('ClaudeTerminalCarrier write failures', () => {
+describeWithSockets('TerminalCarrier write failures', () => {
   it('returns later with the error code when connecting fails, and delivered once writing has started', async () => {
     makeWindow();
     const { socketPath } = await listen(110);
