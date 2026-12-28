@@ -10,6 +10,8 @@ import { hashRunSnapshot } from '../snapshot/fingerprint';
 import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { StepRequestOutdatedError } from './errors';
 import { SqliteRunStepRepository } from './SqliteRunStepRepository';
+import { recoverRuns } from './recovery/recoverRuns';
+import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 import { StepRunner } from './StepRunner';
 import { FakeStepRuntime } from './testing/fakeStepRuntime';
 import { step } from './testing/snapshotSteps';
@@ -548,5 +550,161 @@ describe('StepRunner', () => {
     expect(rows()).toEqual([]);
     expect(runRow(run)).toEqual(before);
     expect(runtime.starts).toEqual([]);
+  });
+});
+
+describe('StepRunner after a restart of the hub', () => {
+  /** A new hub over the same database: a new partner that has asked nothing, and a new runner. */
+  function restart(): void {
+    runner.close();
+    runtime = new FakeStepRuntime();
+    runner = new StepRunner(db, runtime);
+  }
+  const recoverAll = (warn: (message: string) => void = () => {}) => recoverRuns(runner, new SqliteStepsRunStore(db).recoverable(), warn);
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const rowIds = () => (db.prepare('SELECT id FROM run_steps ORDER BY id').all() as Array<{ id: number }>).map((row) => row.id);
+  const setOn = (column: 'state' | 'reason' | 'session_id', value: string | number) => {
+    for (const id of rowIds()) db.prepare(`UPDATE run_steps SET ${column} = ? WHERE id = ?`).run(value, id);
+  };
+
+  it('asks a row without a conversation again, once, with what it was first asked with', async () => {
+    const run = makeRun([step('a'), step('b', ['a'], { onFail: 'a', maxRetries: 1 })]);
+    await runner.begin(run);
+    await runner.onEnd(idOf('a'), done);
+    await runner.onEnd(idOf('b'), failed);
+    const asked = runtime.starts.at(-1)!;
+    expect(asked.retry).toHaveLength(1);
+    restart();
+    // As the real partner does: what it was asked has a conversation from then on.
+    runtime.onStart = async (start) => { runtime.facts.set(start.stepRowId, { sessionId: 1, commandId: 'c', recorded: true }); };
+    await Promise.all([recoverAll(), recoverAll()]);
+    await recoverAll();
+    await settled();
+    expect(runtime.starts).toEqual([asked]);
+    expect(rows()).toHaveLength(3);
+  });
+
+  it('keeps what a person wrote when sending the step back', async () => {
+    const run = makeRun([step('a', [], { confirm: true })]);
+    await runner.begin(run);
+    await runner.onEnd(idOf('a'), done);
+    await runner.confirm(run, shown('a', 1), { type: 'reject', comment: 'again' });
+    restart();
+    await recoverAll();
+    await settled();
+    expect(runtime.starts[0]).toMatchObject({ attempt: 2, comment: 'again', retry: [] });
+  });
+
+  it('asks nothing again that is still being asked', async () => {
+    const run = makeRun([step('a')]);
+    const held = gate();
+    runtime.onStart = () => held.wait;
+    const beginning = runner.begin(run);
+    await settled();
+    await recoverAll();
+    await settled();
+    expect(runtime.asked()).toEqual(['a#1.0']);
+    held.open();
+    await beginning;
+  });
+
+  it('goes on with a run whose rows are all done and whose next step has none', async () => {
+    const run = makeRun([step('a'), step('b', ['a'])]);
+    await runner.begin(run);
+    setOn('state', 'done');
+    restart();
+    await recoverAll();
+    await settled();
+    expect(runtime.asked()).toEqual(['b#1.0']);
+    expect(runRow(run).status).toBe('running');
+  });
+
+  it('gives up a row that was being given up', async () => {
+    const run = makeRun([step('a')]);
+    await runner.begin(run);
+    setOn('reason', 'start_failed: no');
+    restart();
+    await recoverAll();
+    await vi.waitFor(() => expect(states()).toEqual(['a#1.0:confirm']));
+    expect(runtime.cancels).toEqual(rowIds());
+    expect(runRow(run).status).toBe('phase_review');
+  });
+
+  it('makes no new request from a snapshot that cannot be trusted', async () => {
+    const run = makeRun([step('a')]);
+    await runner.begin(run);
+    // A later snapshot that does not match its fingerprint: none is ever rewritten.
+    db.prepare("INSERT INTO run_snapshots (run_id, kind, content, fingerprint) VALUES (?, 'execution', '{}', 'x')").run(run.runId);
+    restart();
+    await recoverAll();
+    await vi.waitFor(() => expect(rows()[0]).toMatchObject({ state: 'confirm', reason: 'snapshot_mismatch' }));
+    expect(runtime.starts).toEqual([]);
+  });
+
+  it('leaves a run that cannot be taken up to a person, and takes up the others', async () => {
+    const broken = makeRun([step('a')]);
+    await runner.begin(broken);
+    const [brokenRow] = rowIds();
+    const other = makeRun([step('a')]);
+    await runner.begin(other);
+    restart();
+    const inspect = runtime.inspect.bind(runtime);
+    runtime.inspect = (rowId) => {
+      if (rowId === brokenRow) throw new Error('unreadable');
+      return inspect(rowId);
+    };
+    const warnings: string[] = [];
+    await recoverAll((message) => warnings.push(message));
+    await settled();
+    expect(warnings[0]).toContain('could not be taken up: unreadable');
+    expect(rows()[0]).toMatchObject({ state: 'confirm', reason: 'recovery_failed: unreadable' });
+    expect(runtime.starts.map((start) => start.runId)).toEqual([other.runId]);
+  });
+
+  it('leaves a row to a person when its message cannot be sent again', async () => {
+    const run = makeRun([step('a')]);
+    await runner.begin(run);
+    restart();
+    runtime.facts.set(rowIds()[0], { sessionId: 1, commandId: 'c', hasText: true });
+    runtime.failResume = new Error('archived');
+    await recoverAll();
+    await vi.waitFor(() => expect(rows()[0]).toMatchObject({ state: 'confirm', reason: 'resume_failed: archived' }));
+    expect(runRow(run).status).toBe('phase_review');
+  });
+
+  it('stops the conversation of a stopped run that is still at work', async () => {
+    const run = makeRun([step('a')]);
+    await runner.begin(run);
+    await runner.stop(run);
+    restart();
+    runtime.facts.set(rowIds()[0], { sessionId: null, busy: true });
+    await recoverAll();
+    await settled();
+    expect(runtime.cancels).toEqual([]);
+    const session = db.prepare(`INSERT INTO sessions (number, project_id, server_name, harness, harness_session_id, cwd, permission_mode)
+      VALUES (1, 1, 'local', 'claude', 'h', '/w', 'default')`).run();
+    setOn('session_id', Number(session.lastInsertRowid));
+    await recoverAll();
+    await settled();
+    expect(runtime.cancels).toEqual(rowIds());
+  });
+
+  it('does not look at a legacy run', () => {
+    makeRun([step('a')], 'legacy');
+    expect(new SqliteStepsRunStore(db).recoverable()).toEqual([]);
+  });
+
+  it('writes and calls off nothing once closed, whatever fails because the hub stops', async () => {
+    const run = makeRun([step('a')]);
+    const held = gate();
+    runtime.onStart = () => held.wait;
+    runtime.failStart = () => new Error('the hub is stopping');
+    const beginning = runner.begin(run);
+    await settled();
+    runner.close();
+    held.open();
+    await beginning;
+    expect(rows()[0]).toMatchObject({ state: 'running', reason: null });
+    expect(runtime.cancels).toEqual([]);
   });
 });

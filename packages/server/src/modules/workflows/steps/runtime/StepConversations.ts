@@ -36,6 +36,8 @@ export class NoPlaceError extends Error {}
 /** What the steps need of the conversations that carry them out. */
 export interface StepConversations {
   create(input: NewStepConversation): Promise<{ sessionId: number }>;
+  /** Why the conversation cannot be gone on with at all, or null. */
+  absence(sessionId: number): 'gone' | 'archived' | 'in_terminal' | null;
   /** Whether a message can still go to the conversation. */
   usable(sessionId: number): boolean;
   /** Takes the settings for the messages that follow. */

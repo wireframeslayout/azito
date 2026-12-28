@@ -37,6 +37,18 @@ export class SqliteStepsRunStore {
     return row !== undefined && ACTIVE_STATUSES.includes(row.status) && !this.runs.isReplaced(run);
   }
 
+  /**
+   * The runs a restart of the hub has something to take up in: those going on that have asked for steps, and those with a
+   * called-off row whose conversation may still be at work.
+   */
+  recoverable(): RunRef[] {
+    const marks = ACTIVE_STATUSES.map(() => '?').join(', ');
+    return this.db.prepare(`SELECT r.task_id AS taskId, r.id AS runId FROM runs r WHERE r.engine = 'steps' AND (
+        (r.status IN (${marks}) AND EXISTS (SELECT 1 FROM run_steps s WHERE s.run_id = r.id))
+        OR EXISTS (SELECT 1 FROM run_steps s WHERE s.run_id = r.id AND s.state = 'cancelled' AND s.session_id IS NOT NULL)
+      ) ORDER BY r.id`).all(...ACTIVE_STATUSES) as RunRef[];
+  }
+
   /** Also records that the run has begun: a run that only ever waits for a person is never `running`. */
   setStatus(run: RunRef, status: TaskStatus): void {
     writeStepsRun(this.db, run, () => this.db.prepare(

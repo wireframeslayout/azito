@@ -19,7 +19,7 @@ async function endOf(
 ): Promise<StepEnd> {
   const row: StepSessionRow = {
     id: 1, run: { taskId: 1, runId: 1 }, state: 'running', reason: null, sessionId: 1, commandId: 'c', turnState: 'completed',
-    reportCode: 'k', report, reportTurn: 'c', toldQuestionId: null, askedAgain: false,
+    reportCode: 'k', report, reportTurn: 'c', toldQuestionId: null, askedAgain: false, commandText: null, deliveringAnswer: null, lastTurnKind: null,
   };
   const told = vi.fn(async (_rowId: number, _end: StepEnd) => undefined);
   const watcher = new StepEndWatcher({
@@ -61,7 +61,7 @@ describe('StepEndWatcher', () => {
   it('stops what asking again started when the row was called off while it was sent', async () => {
     const row: StepSessionRow = {
       id: 1, run: { taskId: 1, runId: 1 }, state: 'running', reason: null, sessionId: 1, commandId: 'c', turnState: 'completed',
-      reportCode: 'k', report: null, reportTurn: null, toldQuestionId: null, askedAgain: false,
+      reportCode: 'k', report: null, reportTurn: null, toldQuestionId: null, askedAgain: false, commandText: null, deliveringAnswer: null, lastTurnKind: null,
     };
     let sent = (): void => {};
     const stop = vi.fn(async () => undefined);

@@ -1,8 +1,9 @@
 import { randomBytes, randomUUID } from 'crypto';
 import type { SqliteDatabase } from '../../../../shared/db/Database';
 import type { RunRef } from '../../../runs/Run';
+import type { TurnKind } from '../../../sessions/Session';
 import type { ITaskRepository } from '../../../tasks/Task';
-import type { StepRuntime, StepStart } from '../StepRuntime';
+import type { RestoredStep, StepRecoveryFacts, StepRuntime, StepStart } from '../StepRuntime';
 import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { ConversationSettings, StepConversations } from './StepConversations';
 import type { StepEndWatcher } from './StepEndWatcher';
@@ -72,6 +73,46 @@ export class SessionStepRuntime implements StepRuntime {
     if (!this.deps.rows.nextCommand(row.run, stepRowId, commandId, false, text)) return;
     await this.deps.sender.send({ run: row.run, rowId: stepRowId, sessionId: row.sessionId, commandId, text });
     this.deps.watcher.watch(stepRowId, row.sessionId);
+  }
+
+  inspect(stepRowId: number): StepRecoveryFacts {
+    const row = this.deps.rows.get(stepRowId)!;
+    const { sessionId, commandId } = row;
+    const absence = sessionId === null ? null : this.deps.conversations.absence(sessionId);
+    return {
+      sessionId,
+      commandId,
+      hasText: row.commandText !== null,
+      recorded: row.turnState !== null,
+      toldQuestionId: row.toldQuestionId,
+      reportQuestionId: row.report?.questionId ?? null,
+      answer: row.deliveringAnswer === null ? null : (JSON.parse(row.deliveringAnswer) as { answer: string }).answer,
+      absence,
+      busy: sessionId !== null && commandId !== null && absence === null && this.atStepWork(sessionId, commandId, row.lastTurnKind),
+    };
+  }
+
+  async resume(stepRowId: number, { told, requestId, answer }: RestoredStep): Promise<void> {
+    const row = this.deps.rows.get(stepRowId);
+    // Its message is on its way already: whoever sends it goes on from there.
+    if (!row || row.state !== 'running' || this.deps.sender.isSending(stepRowId)) return;
+    const sessionId = row.sessionId!;
+    this.sessions.set(stepRowId, sessionId);
+    this.deps.watcher.restore(stepRowId, sessionId, { told, requestId });
+    if (answer) return this.answer(stepRowId, answer.questionId, answer.text);
+    if (row.turnState === null) {
+      await this.deps.sender.send({ run: row.run, rowId: stepRowId, sessionId, commandId: row.commandId!, text: row.commandText! });
+    } else {
+      this.deps.rows.clearRecordedText(row.run, stepRowId);
+    }
+    this.deps.watcher.watch(stepRowId, sessionId);
+  }
+
+  /** What a person typed into the conversation since is not the step's to stop. */
+  private atStepWork(sessionId: number, commandId: string, lastTurnKind: TurnKind | null): boolean {
+    if (lastTurnKind !== 'step') return false;
+    const { working, background, scheduled } = this.deps.conversations.look(sessionId, commandId);
+    return working || background || scheduled;
   }
 
   async cancel(stepRowId: number): Promise<void> {
