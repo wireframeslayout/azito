@@ -17,8 +17,8 @@ afterEach(() => { cleanup(); localStorage.clear(); });
 function composer() {
   let answer!: (outcome: Submitted) => void;
   const submit = vi.fn(() => new Promise<Submitted>((resolve) => { answer = resolve; }));
-  const view = render(<ChatComposer draftKey="session-1" submit={submit} upload={vi.fn()} commands={[]} contextHistory={[]} onSent={() => {}} />);
-  const box = screen.getByRole('textbox') as HTMLTextAreaElement;
+  const view = render(<ChatComposer draftKey="session-1" submit={submit} upload={vi.fn()} contextHistory={[]} onSent={() => {}} />);
+  const box = screen.getByRole('combobox') as HTMLTextAreaElement;
   const type = (value: string) => fireEvent.change(box, { target: { value } });
   const send = () => fireEvent.click(screen.getByRole('button', { name: 'promptBar.sendWithShortcut' }));
   return { view, box, type, send, submit, answer: (outcome: Submitted) => act(async () => answer(outcome)) };
