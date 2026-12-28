@@ -101,11 +101,11 @@
 
 ## 会話どうしの連絡
 
-ヘッドレスの会話の agent 同士、および端末の Claude Code のウィンドウが、会話の番号（`W-n`）で連絡を送り合う。連絡は別の会話の agent が書いたもので、利用者の発言でも許可でもない。`message_read` と端末のコマンドの `read` は固定の `notice` を返し、知らせの本文にもそう書く。端末の Claude Code には本文を知らせに入れず、端末に打ち込まずに渡す（入力欄の書きかけは消えない）。
+ヘッドレスの会話の agent 同士、および端末のエージェント（Claude Code / Codex）のウィンドウが、会話の番号（`W-n`）で連絡を送り合う。連絡は別の会話の agent が書いたもので、利用者の発言でも許可でもない。`message_read` と端末のコマンドの `read` は固定の `notice` を返し、知らせの本文にもそう書く。端末のエージェントには本文を知らせに入れず、端末に打ち込まずに渡す（入力欄の書きかけは消えない）。
 
 台帳は `conversation_messages`。1 件は `id`・`threadId`（交換の最初のメッセージ）・`replyTo`・送り主と届け先の正規の番号（`fromNumber` / `toNumber`）・送った時点の送り主の名前（`fromName`。名前が無ければ `W-n`）・本文・知らせの command ID（`noticeId`）・状態（`state`）・理由（`reason`）・時刻、そしてどの経路で届けたか（`notifiedVia`: `chat` か `terminal`。それより前の行は `null`）を持つ。連絡の設定は会話（`sessions.messaging_enabled`）と端末のウィンドウ（`windows.messaging_enabled`）に別々に持ち、既定は無効。両方が有効なときだけ送れる。
 
-端末の Claude Code は MCP の代わりに、ハーネスの `azito-message.mjs`（スキル `/azt-message`。`docs/{ja,en}/harness.md`）で相手の一覧・送信・受信・返信を行う。
+端末のエージェントは MCP の代わりに、ハーネスの `azito-message.mjs`（スキル `/azt-message`。`docs/{ja,en}/harness.md`）で相手の一覧・送信・受信・返信を行う。
 
 ### 番号
 
@@ -116,11 +116,11 @@
 
 ### 相手の一覧
 
-連絡を受け付けられるほかの会話を、番号・`kind`・名前・プロジェクト・活動で返す。`kind` は `chat`（ヘッドレス。CLI で開いた会話も chat として 1 回だけ）か `terminal`（端末の Claude Code のウィンドウ）。端末のウィンドウは、ハブが届けられるもの（後述の条件）だけを返し、`activity` は `null`。自分の番号は含めず、連絡の設定が無効な自分には空を返す。MCP の `message_peers` と API の `peers` は同じ一覧を返す。
+連絡を受け付けられるほかの会話を、番号・`kind`・名前・プロジェクト・活動で返す。`kind` は `chat`（ヘッドレス。CLI で開いた会話も chat として 1 回だけ）か `terminal`（端末の Claude Code / Codex のウィンドウ）。端末のウィンドウは、ハブが届けられるもの（`wakePathOf`: 後述）だけを返し、`activity` は `null`。自分の番号は含めず、連絡の設定が無効な自分には空を返す。MCP の `message_peers` と API の `peers` は同じ一覧を返す。
 
 ### MCP の 4 つの道具
 
-送り主と読み手は鍵の会話（`access.sessionId`）で決まり、引数では受け取らない。チャットと CLI のウィンドウの `claude` に、ほかのハブの道具（`wiki_*`）と同じ MCP の鍵で渡す。端末の Claude Code はこれらではなく `azito-message.mjs` を使う。
+送り主と読み手は鍵の会話（`access.sessionId`）で決まり、引数では受け取らない。チャットと CLI のウィンドウの `claude` に、ほかのハブの道具（`wiki_*`）と同じ MCP の鍵で渡す。端末のエージェントはこれらではなく `azito-message.mjs` を使う。
 
 | 道具 | 引数 | すること |
 |---|---|---|
@@ -134,41 +134,69 @@
 - 相手がアーカイブ済み・無いときは `conversation_not_found`、どちらかの会話が無効なら 409 `messaging_off`、別の内容に同じ `id` を使えば 409 `id_reused`。届いた連絡を読めるのは受け取った会話だけで、ほかは `message_not_found`
 - `message_read` は、読み手が連絡を初めて読んだときに `pending`・`notified`・`failed` のいずれでも `read` にする
 
-### 端末の Claude Code の起動と有効化
+### 端末のエージェントの起動と有効化
 
-端末のウィンドウの Claude Code は、連絡を有効にして起動すると、起動引数に `--settings '{"crossSessionInbound":"accept"}'` を 1 つ受け取る（この設定が既にある起動には重ねない）。これは届けられる相手（`isTerminalDeliverable`: ハブと同じホストの Linux の server（`local`）で動く `claude` のウィンドウ。タスクのウィンドウは除く）のときだけで、Windows・macOS・エージェントのサーバーでは付けない（Windows で CLI から開く・復元することが壊れないようにするため）。判定は `cliLaunch`・`buildRespawnLaunch`・`launch-agent` で同じものを使う。`--settings` が既にあるかは、引数の配列なら各要素を直接見て、文字列なら `splitCommandLine` と同じ分け方で語に分けて見る。引用符付きの `'--settings'` も見つけ、語に分けられない文字列のときは重ねて付けない。無効なウィンドウの起動引数は変わらない。動いている Claude Code は起動時にしか設定を受け取らないため、`PUT /api/messages/enabled` の `restartNeeded` は、端末のウィンドウまたは CLI で開いているチャットで、無効から有効に変わったときだけ `true` になる（ヘッドレスの会話や、すでに有効なものへの操作では `false`）。無効にすると `restartNeeded: false`（その場で配達を止める）。
+届けられる端末のウィンドウは `wakePathOf` で決める: ハブと同じホストの Linux の server（`local`）で、タスクのウィンドウ（`owner_type = 'task'`）でないもの。`workerType` が `claude` なら `claude_socket`、`codex` なら `codex_queue`、それ以外（`generic` や `null` を含む）は `null`（届けない）。Windows・macOS・エージェント / SSH サーバーのウィンドウも `null`。`peers`、`TerminalCarrier`、起動引数の判定はどれもこの 1 つの判定を使う。
+
+端末のウィンドウの Claude Code は、連絡を有効にして起動すると、起動引数に `--settings '{"crossSessionInbound":"accept"}'` を 1 つ受け取る（この設定が既にある起動には重ねない）。付けるのは `wakePathOf` が `claude_socket` のときだけで、Windows・macOS・エージェントのサーバーでは付けない（Windows で CLI から開く・復元することが壊れないようにするため）。判定は `cliLaunch`・`buildRespawnLaunch`・`launch-agent` で同じものを使う。`--settings` が既にあるかは、引数の配列なら各要素を直接見て、文字列なら `splitCommandLine` と同じ分け方で語に分けて見る。引用符付きの `'--settings'` も見つけ、語に分けられない文字列のときは重ねて付けない。無効なウィンドウの起動引数は変わらない。動いている Claude Code は起動時にしか設定を受け取らないため、`PUT /api/messages/enabled` の `restartNeeded` は、`wakePath === 'claude_socket'` の端末のウィンドウまたは CLI で開いているチャットで、無効から有効に変わったときだけ `true` になる（ヘッドレスの会話・Codex のウィンドウ・すでに有効なものへの操作では `false`）。無効にすると `restartNeeded: false`（その場で配達を止める）。
+
+Codex のウィンドウには起動引数を足さない（`codex queue` で動いている会話に外から渡せる）。有効にすると `restartNeeded: false` で、配達待ちがあればすぐに配達を試みる。
 
 **注意**: この設定を付けた Claude Code は、同じ OS ユーザーのほかの Claude Code セッションから、確認を取らずに inbound の連絡を受け取る。連絡を有効にするウィンドウは、同じユーザーの端末で動く Claude Code を信頼できるものだけにする。
 
 ### 配達
 
-1. `message_send` / `message_reply` は台帳に `pending` で書くだけで、配達は dispatcher が行う。`NoticeRouter` が、端末のウィンドウと CLI で開いた会話を端末向けの配達（`ClaudeTerminalCarrier`）へ、それ以外のヘッドレスの会話をチャット向けの配達（`ChatNoticeCarrier`）へ振り分ける
+1. `message_send` / `message_reply` は台帳に `pending` で書くだけで、配達は dispatcher が行う。`NoticeRouter` が、端末のウィンドウと CLI で開いた会話を端末向けの配達（`TerminalCarrier`。`wakePath` で `ClaudeSocketWaker` / `CodexQueueWaker` を選ぶ）へ、それ以外のヘッドレスの会話をチャット向けの配達（`ChatNoticeCarrier`）へ振り分ける
 2. ヘッドレスの会話: dispatcher は受け取る会話ごとに古い順に連絡を取り出し、知らせの固定文（送り主の `W-n` とメッセージの `id` だけで、本文は入れない）を、その会話の `SessionService.send` へ `kind: 'notice'`、command ID に `noticeId` で渡す。利用者の発言と同じ記録・受領の経路なので、ハブが途中で落ちても同じ知らせを 2 度渡さない
 3. 起動のきっかけは、会話が変わった知らせ（`SessionEvents`。ただしその会話宛ての `pending` があるときだけ）と、30 秒ごとの確認。`later` を返した相手には少なくとも 5 秒空けてから次を試し、その間の変化はまとめて次の 1 回で見る（落とさない）。`terminal_not_supported` は再試行の対象にしない
 4. ヘッドレスの相手が回の途中でも、発言と同じ経路で受け付ける。今は受け付けない事情（`earlier_pending`・`open_elsewhere`・`trust_required` など）は `later`、もう届かない事情は `failed`
 
-#### 端末の Claude Code への配達
+#### 端末のエージェントへの配達
 
-- 対象: ハブと同じホストの Linux の server（`local`）で、`workerType` が `claude` のウィンドウ。タスクのウィンドウ（`owner_type = 'task'`）は除き、`peers` にも出さない。これに当たらない端末のウィンドウ（agent / SSH サーバー、Windows、macOS、Codex など、タスクのウィンドウ）は `later`（`terminal_not_supported`）のまま台帳に残る
-- 同じ `agent_session_id` を持つウィンドウの行がほかにもあるときは、書き込まずに `later`（`session_ambiguous`）にする（CLI で開いた会話では、そのウィンドウの `harness_session_id` と、使う会話の ID のどちらかを持つ別の行を見る）
-- CLI で開いた会話は、その会話の CLI 側の ID（`cli_session_id`、無ければ `harness_session_id`）と設定フォルダー（`cli_config_dir`、無ければ `config_dir`、無ければ `~/.claude`）を使う。知らせの文は MCP の `message_read` を案内する（CLI の Claude Code には MCP がある）。端末のウィンドウは `agent_session_id` と `claude_config_dir`（無ければ `~/.claude`）を使い、知らせには、ハブが知っている `azito-message.mjs` の場所（`local` は配布物・チェックアウトの `harness/bin/azito-message.mjs`）を採った、そのまま実行できる `node "<その場所>" read <id>` を書く。場所が分からないときや引用符で安全に書けないときは `/azt-message` スキルの名前を書く
-- 書く前に、チャットに渡し済みか（`commandState(noticeId)` が `received`。ハブが `claude` に渡したあと台帳を書く前に止まった場合）を見る。渡し済みならソケットには書かず、`notified`・`notified_via = 'chat'` にする（台帳に書けなければ `later` の `ledger_error`）
+ハーネスごとの届け方:
+
+| ハーネス | `wakePath` | 届け方 | 起動引数 |
+|---|---|---|---|
+| Claude Code | `claude_socket` | Claude Code の messaging socket に 1 行の JSON を書く | 連絡を有効なら `--settings '{"crossSessionInbound":"accept"}'` を足す |
+| Codex | `codex_queue` | `codex queue --thread <会話の ID> --message <知らせ>` を起動する（シェルなしの引数配列） | 足さない |
+
+共通の確認（`TerminalCarrier`）:
+
+- 対象は `wakePathOf` が `claude_socket` か `codex_queue` のウィンドウ。これに当たらない端末のウィンドウ（agent / SSH サーバー、Windows、macOS、`generic` など、タスクのウィンドウ）は `later`（`terminal_not_supported`）のまま台帳に残る
+- 同じ `agent_session_id` を持つウィンドウの行がほかにもあるときは、渡さずに `later`（`session_ambiguous`）にする（CLI で開いた会話では、そのウィンドウの `harness_session_id` と、使う会話の ID のどちらかを持つ別の行を見る）
+- 会話の ID が無いウィンドウは、`claude_socket` なら `later`（`claude_not_running`）、`codex_queue` なら `later`（`agent_not_running`）
+- 書く・起動する前に、チャットに渡し済みか（`commandState(noticeId)` が `received`。ハブが `claude` に渡したあと台帳を書く前に止まった場合）を見る。渡し済みならソケットには書かず、`notified`・`notified_via = 'chat'` にする（台帳に書けなければ `later` の `ledger_error`）
+- CLI で開いた会話は、その会話の CLI 側の ID（`cli_session_id`、無ければ `harness_session_id`）と設定フォルダー（`cli_config_dir`、無ければ `config_dir`、無ければ `~/.claude`）を使う。知らせの文は MCP の `message_read` を案内する（CLI の Claude Code には MCP がある）。端末の Claude Code のウィンドウは `agent_session_id` と `claude_config_dir`（無ければ `~/.claude`）を使う。端末のウィンドウへの知らせには、ハブが知っている `azito-message.mjs` の場所（`local` は配布物・チェックアウトの `harness/bin/azito-message.mjs`）を採った、そのまま実行できる `node "<その場所>" read <id>` を書く。場所が分からないときや引用符で安全に書けないときは `/azt-message` スキルの名前を書く
+- 届けられないときの警告は、相手ごとに理由が変わったときだけ出す（同じ相手・同じ理由を再試行のたびに出さない）。届いたら解除する
+
+##### Claude Code への配達（messaging socket）
+
 - Claude Code が `<設定フォルダー>/sessions/<pid>.json` に書くセッションの記録を読み、`sessionId` が会話の ID と一致する候補だけを見る。読めない・途中の JSON、64 KiB を超えるファイル、シンボリックリンクは読まずに飛ばす。フォルダーの一覧から名前で推測はしない
 - 候補は、プロセスが生きていること（`/proc/<pid>/stat` の状態が `T` や `Z` でない）、その記録の `procStart` が `/proc/<pid>/stat` の 22 番目（開始時刻）と一致することを確かめる。確かめられない候補（`procStart` や `/proc` が読めない）は使わず、ほかに有効な候補が無ければ `later`（`claude_not_verified`）。Linux 以外のハブも `claude_not_verified` で後回しにする
 - ソケットの親フォルダーがシンボリックリンクでないディレクトリで、このハブの利用者（同じ uid）のものであること、ソケットがシンボリックリンクでないソケットで、同じ uid のものであることを `lstat` で確かめる。ソケットは Claude Code の記録にある絶対パスだけを使う
 - 有効な候補がちょうど 1 つなら、つないでから、書く前に台帳を `notified`・`notified_via = 'terminal'` に確定する。確定できなければ（例外や 0 件更新）ソケットには何も書かずに `later`（`ledger_error`）にする。確定できたら、そこへ 1 行の JSON（`{"type":"user","msg_id":<noticeId>,"uuid":<noticeId>,"priority":"next","message":{"role":"user","content":<知らせの文>}}`）を書く。本文は含めない。`CLAUDE_CODE_MESSAGING_TOKEN` は使わない。接続から書き終わりまで 5 秒で打ち切る
 - 候補が 0 なら `later`（`claude_not_running`）、2 つ以上なら `later`（`session_ambiguous`）。接続や書き込みが始まる前の失敗は `later`（OS のエラーコード、または `socket_error` / `socket_closed` / `timeout`）にして、あとで試す。確定したあとの失敗・タイムアウト・切断は、書き始めたかどうかにかかわらず届いたものとして扱い、`pending` には戻さない（読まれなければ 60 秒で `unread_in_terminal` が付く）。同じ知らせを 2 度書かない
-- 届けられないときの警告は、相手ごとに理由が変わったときだけ出す（同じ相手・同じ理由を再試行のたびに出さない）
 - 検証してから接続するまでの間にソケットが差し替えられる隙間は残る（Node に `connectat` が無い）。持ち主の確認で狭め、知らせに本文を入れないことで、差し替えられても本文は渡らない。別の会話のソケットへは書かない
+
+##### Codex への配達（`codex queue`）
+
+- 会話の ID は、配達のたびにウィンドウの今の `agent_session_id` を読む（Codex の会話の ID は起動のあとに決まり、`/new` で替わるので、古い ID を覚えない）
+- 会話の ID が UUID でないとき、または rollout ファイルが見つからないときは `later`（`agent_not_running`）にして、台帳を確定しない（`pending` のまま残る）。rollout はトランスクリプトと同じ `CodexTranscriptSource.findSessionFile` で `<CODEX_HOME か ~/.codex>/sessions` から探す。ハブの環境の `CODEX_HOME`（無ければ `~/.codex`）を正とし、ウィンドウの Codex が見る場所とそろえる。ずれると `agent_not_running` のまま残るので、シェルのプロファイルだけで設定している場合はハブの環境にも渡す
+- `codex` の実行ファイルは、ウィンドウの起動と同じ最小環境（`CodexExecClient` と共有する `buildCodexEnv` の許可キーだけ。`CODEX_HOME` はハブのローカル設定から決め、`AZITO_*` やハブの鍵は渡さない）の `PATH` から探す。シンボリックリンクはたどった先（`realpath`）と、その更新時刻で覚えるので、nvm やパッケージの更新でリンクの先だけが替わったときも確かめ直す。見つからなければ `later`（OS のエラーコード。例: `ENOENT`）
+- `codex queue --help` を 5 秒・出力 64 KiB の上限で 1 回だけ確かめ、結果（使える / 使えない）を実行ファイルの `realpath` と更新時刻の組で覚える。同じ組の確認が重なったときは 1 回の確認にまとめる。非ゼロ終了なら `queue` の無い版として `later`（`agent_outdated`）にし、覚える。起動できない・時間切れなどの一時的な失敗は覚えずに `later`（OS のエラーコードや `timeout`）にし、次の配達で確かめ直す。`--help` の確認は配達ごとに独立しているので、長引いてもほかの相手への配達は待たない（1 つのウィンドウへの配達は従来どおり 1 件ずつ順番）
+- 台帳を `notified`・`notified_via = 'terminal'` に確定できなければ（例外や 0 件更新）、`codex` を起動せずに `later`（`ledger_error`）にする。確定できたら `codex queue --thread <会話の ID> --message <知らせ>` を、シェルを通さない引数配列・最小環境で、15 秒・出力 64 KiB の上限で起動する
+- 終了コード 0 なら `delivered`（`terminal: true`）。確定したあとの非ゼロ終了・起動の失敗・時間切れ・シグナル終了は、いずれも `delivered`（`terminal: true`）として扱い、`pending` には戻さず送り直さない（読まれなければ 60 秒で `unread_in_terminal` が付く）。ハブのログにはメッセージの id と終了コード（またはシグナル）だけを残し、stderr・知らせ・本文は出さない
+- 知らせの文は端末のウィンドウと同じ（送り主の `W-n`・メッセージの id・そのまま実行できる `azito-message.mjs read <id>` の案内・利用者の発言ではないこと）。本文は含まない。知らせの文は `codex` のプロセスの引数に現れる（同じユーザーはプロセス一覧で見られる。本文とハブの秘密は渡さない）
+- Codex を `workspace-write` などネットワークを使えないサンドボックスで動かしていると、知らせを受けて `read`（ハブへの HTTP）を実行するのに人の許可が要る
 
 #### 読まれないとき（60 秒）
 
-`notified_via = 'terminal'` の連絡が `notified` のまま 60 秒読まれないと、`reason` に `unread_in_terminal` を付ける。見張るのは台帳の `notified_via` と `notified_at` だけで、いまの `windowId` も、ウィンドウの行がまだあるかどうかも見ない。そのため CLI からチャットに戻したあとも、ウィンドウの行を消したあとも、時間が来れば理由が付く。`state` は `notified` のままで、知らせをもう一度送ることはない。チャットに渡したもの（`notified_via = 'chat'`）は数えない。時刻は台帳の `notified_at`（DB の時刻）から計算するので、ハブを再起動しても続きから数え直す。誰かが `read` すると `reason` は消える。タイマーは unref し、dispatcher の停止時に片付ける。
+`notified_via = 'terminal'` の連絡が `notified` のまま 60 秒読まれないと、`reason` に `unread_in_terminal` を付ける。`unread_in_terminal` は、知らせを渡したが、まだ読まれていない（渡せなかった場合もある）という意味の印で、台帳を確定したあとのソケットや `codex queue` の失敗・時間切れも含む。見張るのは台帳の `notified_via` と `notified_at` だけで、いまの `windowId` も、ウィンドウの行がまだあるかどうかも見ない。そのため CLI からチャットに戻したあとも、ウィンドウの行を消したあとも、時間が来れば理由が付く。`state` は `notified` のままで、知らせをもう一度送ることはない。チャットに渡したもの（`notified_via = 'chat'`）は数えない。時刻は台帳の `notified_at`（DB の時刻）から計算するので、ハブを再起動しても続きから数え直す。誰かが `read` すると `reason` は消える。タイマーは unref し、dispatcher の停止時に片付ける。
 
 | 状態 | 意味 |
 |---|---|
 | `pending` | 台帳に書いたが、まだ受け側に渡していない。`reason` に最後の `later` の理由を持つ |
-| `notified` | 受け側に知らせを渡した（ヘッドレスの会話は知らせの回として記録し、端末は書く前に台帳を確定してからソケットへ書いた）。`notifiedVia` に `chat` か `terminal` が入る。端末で 60 秒読まれなければ `reason` が `unread_in_terminal` |
+| `notified` | 受け側に知らせを渡した（ヘッドレスの会話は知らせの回として記録し、端末は渡す前に台帳を確定してからソケットへ書くか `codex queue` を起動した）。`notifiedVia` に `chat` か `terminal` が入る。端末で 60 秒読まれなければ `reason` が `unread_in_terminal`（知らせを渡したが、まだ読まれていない（渡せなかった場合もある）） |
 | `read` | 受け側が `message_read` または `azito-message.mjs read` で読んだ |
 | `failed` | 再試行しても届かない。`reason`: `archived`・`messaging_off`・`conversation_not_found`・発言の失敗の理由 |
 
@@ -182,10 +210,10 @@
 
 ### API
 
-すべて operator だけ（`messages.manage`。task token では呼べない）。`from` と `as` は呼び出し元が名乗る番号で、証明ではない（operator のトークンを持つ者が別の番号を名乗れる）。端末の Claude Code は、ペインの環境にある `AZITO_URL` と `AZITO_UI_TOKEN` で自分のペインから `whoami` を引いて自分の番号を知り、残りを呼ぶ。
+すべて operator だけ（`messages.manage`。task token では呼べない）。`from` と `as` は呼び出し元が名乗る番号で、証明ではない（operator のトークンを持つ者が別の番号を名乗れる）。端末のエージェントは、ペインの環境にある `AZITO_URL` と `AZITO_UI_TOKEN` で自分のペインから `whoami` を引いて自分の番号を知り、残りを呼ぶ。
 
 - `GET /api/messages?number=W-41`: その番号の会話が送った・受け取った連絡を新しい順に最大 100 件（本文・状態・理由・時刻を含む）
-- `PUT /api/messages/enabled` に `{ number, enabled }`: 連絡の設定を変える。`{ number, enabled, restartNeeded }` を返す（`restartNeeded: true` は、端末のウィンドウまたは CLI で開いているチャットで、無効から有効に変わったときだけ。無効にしたときやヘッドレスの会話では `false`）。有効にすると届け待ちの配達を促す
+- `PUT /api/messages/enabled` に `{ number, enabled }`: 連絡の設定を変える。`{ number, enabled, restartNeeded }` を返す（`restartNeeded: true` は、`wakePath === 'claude_socket'` の端末のウィンドウまたは CLI で開いているチャットで、無効から有効に変わったときだけ。無効にしたときやヘッドレスの会話・Codex のウィンドウでは `false`）。有効にすると届け待ちの配達を促す
 - `GET /api/messages/whoami?server=<名前>&pane=<ペインの番号>`: そのペインのウィンドウの会話を `{ number, kind, name, project, enabled }` で返す。`server` はフックと同じく別名（`server_aliases`）を通してから引く。ペインは tmux の `%N`（`TMUX_PANE`）か misao の `p_<ULID>`（`MISAO_PANE_ID`）。無ければ 404。番号を持つのは 1 番目のペインだけなので、分けたペインは 404 `pane_has_no_number`（「分けたペインからは使えません」）にする
 - `GET /api/messages/peers?as=W-41`: その番号から連絡できる相手の一覧（`message_peers` と同じ形）
 - `POST /api/messages` に `{ from, to, text, id? }`: 連絡を送る。`{ id, state }` を返す。`id` は冪等
@@ -194,16 +222,17 @@
 
 ### 端末への配達の手動確認
 
-自動試験は一時フォルダーに作った偽のソケットで行い、本物の Claude Code の設定フォルダーやソケットには触れない。本物の Claude Code で確かめるときは、専用のテスト用ハブと同じ Linux ホストで、次の手順を人が行う。
+自動試験は一時フォルダーに作った偽のソケットと偽の `codex` で行い、本物の Claude Code / Codex の設定フォルダーやソケットには触れない。本物のエージェントで確かめる手順は次のとおりで、実施は W-977 が、専用のテスト用ハブ（常用のハブ・`~/.azito`・既定の tmux ソケットに触れない）と同じ Linux ホストで行う。
 
-1. 端末の Claude Code のウィンドウを 2 つ用意する（片方は `bypassPermissions`（承認を聞かない）、もう片方は既定の `default` 権限モード）。それぞれ `PUT /api/messages/enabled` で `{ number, enabled: true }` にして、`restartNeeded: true` を確かめてから Claude Code を起動し直す（起動し直す前に有効にすれば、起動引数に `--settings '{"crossSessionInbound":"accept"}'` が付く）
-2. 両方の入力欄に、送信しない書きかけの文を入れておく
-3. スキルの実体（インストール先のリンクをたどった先）の `../../bin/azito-message.mjs` を使う。たとえば `AZITO_MESSAGE="$(dirname "$(realpath ~/.claude/skills/azt-message/SKILL.md)")/../../bin/azito-message.mjs"`（`CLAUDE_CONFIG_DIR` を使うときはその下）。片方で `node "$AZITO_MESSAGE" send --to W-<もう片方> --stdin` を実行する。もう片方に打ち込まずに知らせが届き、知らせに本文が含まれないこと、知らせにそのまま実行できる `node "<場所>/bin/azito-message.mjs" read <id>` が書かれていること、入力欄の書きかけが残っていることを確かめる
-4. 知らせの id で `node "$AZITO_MESSAGE" read <id>` を実行し、本文が読めて `GET /api/messages?number=...` の状態が `read` になることを確かめる。`reply` で返すと、相手にも知らせが届く
-5. もう 1 件送って 60 秒読まずに置き、状態が `notified` のまま `reason: unread_in_terminal` が付くこと、知らせが 2 度届かないことを確かめる。ハブを再起動しても、台帳の時刻から続きを数える
-6. 既定の権限モードのウィンドウでも知らせが受け取られ、利用者がクリックや文字入力をしなくても Claude Code が動き出すことを確かめる
+1. 端末の Claude Code のウィンドウを 2 つ用意する（片方は `bypassPermissions`（承認を聞かない）、もう片方は既定の `default` 権限モード）。それぞれ `PUT /api/messages/enabled` で `{ number, enabled: true }` にして、`restartNeeded: true` を確かめてから Claude Code を起動し直す（起動し直す前に有効にすれば、起動引数に `--settings '{"crossSessionInbound":"accept"}'` が付く）。Codex のウィンドウも用意し、`{ number, enabled: true }` にすると `restartNeeded: false` で、起動し直さずに配達できることを確かめる（ハブの `CODEX_HOME` と rollout の場所をそろえる）
+2. 各ウィンドウの入力欄に、送信しない書きかけの文を入れておく
+3. スキルの実体（インストール先のリンクをたどった先）の `../../bin/azito-message.mjs` を使う。たとえば `AZITO_MESSAGE="$(dirname "$(realpath ~/.claude/skills/azt-message/SKILL.md)")/../../bin/azito-message.mjs"`（`.codex/skills` や `CODEX_HOME` を使うときはその下）。片方で `node "$AZITO_MESSAGE" send --to W-<もう片方> --stdin` を実行する。待機中・作業中・書きかけの文がある状態のそれぞれで、Claude Code ↔ Claude Code、Codex ↔ Claude Code、Claude Code ↔ Codex、Codex ↔ Codex の組を確かめる。もう片方に打ち込まずに知らせが届き、知らせに本文が含まれないこと、知らせにそのまま実行できる `node "<場所>/bin/azito-message.mjs" read <id>` が書かれていること、入力欄の書きかけが残っていることを確かめる
+4. 知らせの id で `node "$AZITO_MESSAGE" read <id>` を実行し、本文が読めて `GET /api/messages?number=...` の状態が `read` になることを確かめる。`reply` で返すと、相手にも知らせが届く。Codex を `workspace-write` などネットワークを使えない設定で動かしているときは、`read` に人の許可が要ることを確かめる
+5. 会話を閉じた状態で送ったときは、台帳に `pending` のまま残り、理由（`agent_not_running` など）が付くことを確かめる
+6. もう 1 件送って 60 秒読まずに置き、状態が `notified` のまま `reason: unread_in_terminal` が付くこと、知らせが 2 度届かないことを確かめる。ハブを再起動しても、台帳の時刻から続きを数える
+7. 既定の権限モードの Claude Code のウィンドウでも知らせが受け取られ、利用者がクリックや文字入力をしなくても Claude Code が動き出すことを確かめる
 
-スコープ外: 設定・状態の画面、端末の Windows / Codex / agent サーバーのウィンドウへの配達（`terminal_not_supported` のまま残る）、別のハブの会話との連絡。
+スコープ外: 設定・状態の画面、端末の Claude Code / Codex 以外のハーネスのウィンドウ（`generic` など）や Windows / macOS / agent サーバーのウィンドウへの配達（`terminal_not_supported` のまま残る）、別のハブの会話との連絡。
 
 ## ランナー
 
