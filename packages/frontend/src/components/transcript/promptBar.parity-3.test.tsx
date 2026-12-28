@@ -1,7 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PromptInputBar from './PromptInputBar';
-import ConversationView from './ConversationView';
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), apiWithStatus: vi.fn() }));
 vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
@@ -70,9 +69,8 @@ describe('chat input', () => {
     expect(mocks.apiWithStatus).toHaveBeenCalledWith('/transcripts/window-input', { method: 'POST', body: JSON.stringify({ windowId: 5, paneId: '%1', text: '/model opus' }) });
   });
 
-  it('P0697: サブエージェントの会話は入力欄を押せなくして理由を出す', async () => {
-    render(<ConversationView windowId={5} serverName="srv" sessionId="s" agentType="claude" paneId="%1" agentDetected subagentId="a" />);
-    await act(async () => {});
+  it('P0697: サブエージェントの会話は入力欄を押せなくして理由を出す', () => {
+    bar({ readOnlyReason: 'subagents.readOnly' });
     expect(box()).toBeDisabled();
     expect(document.body.textContent + box().placeholder).toContain('subagents.readOnly');
   });

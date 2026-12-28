@@ -18,7 +18,7 @@ const page = (ids: string[], nextOffset: number) => ({ status: 200, body: { entr
 const unreachable = { status: 503, body: { error: 'agent_unreachable' } };
 
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-const open = (conversation = 'a') => renderHook((id: string) => useSessionTranscript(1, id), { initialProps: conversation });
+const open = (conversation = 'a') => renderHook((id: string) => useSessionTranscript(1, id, false), { initialProps: conversation });
 const ids = (hook: ReturnType<typeof open>) => hook.result.current.feed.entries.map((e) => e.uuid);
 
 beforeEach(() => {

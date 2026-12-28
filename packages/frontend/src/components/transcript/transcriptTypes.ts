@@ -15,7 +15,7 @@ export interface SessionSummary {
 export type TranscriptBlock =
   | { kind: 'text'; text: string }
   | { kind: 'thinking'; text: string }
-  | { kind: 'tool_use'; name: string; input: string; truncated: boolean }
+  | { kind: 'tool_use'; name: string; input: string; truncated: boolean; toolUseId?: string }
   | { kind: 'tool_result'; text: string; truncated: boolean; isError?: boolean };
 
 export type TranscriptEntryType = 'user' | 'assistant' | 'system' | 'tool' | 'other' | 'interrupted' | 'command' | 'interaction';

@@ -20,3 +20,8 @@ export function readSessionTranscript<T>(path: `/sessions/${number}/transcript?$
 export function readSubagent<T>(path: `/transcripts/windows/${number}/subagents/${string}/entries?${string}`): Page<T> {
   return callApiWithStatusAt('GET /api/transcripts/windows/:windowId/subagents/:agentId/entries', path) as unknown as Page<T>;
 }
+
+/** A subagent's transcript, within a headless conversation. */
+export function readSessionSubagent<T>(path: `/sessions/${number}/subagents/${string}/entries?${string}`): Page<T> {
+  return callApiWithStatusAt('GET /api/sessions/:id/subagents/:agentId/entries', path) as unknown as Page<T>;
+}

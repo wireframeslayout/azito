@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { apiErrorSchema, invalidRequestSchema } from '../common';
 import type { RouteDefinition } from '../route';
-import { olderSchema, readSchema } from './transcripts';
+import { olderSchema, readSchema, subagentSchema } from './transcripts';
 
 // Headless conversations (chat with an agent that has no terminal). All operator only. The text of a conversation is not
 // in the hub's data: `GET /api/sessions/:id/transcript` reads it from the harness's own transcript on the conversation's server.
@@ -140,6 +140,7 @@ const errors = {
 };
 
 const params = z.object({ id: numberText });
+const byteOffset = z.string().regex(/^(0|[1-9][0-9]{0,14})$/);
 
 export const agentSessionRouteContract = {
   'GET /api/sessions': {
@@ -170,6 +171,21 @@ export const agentSessionRouteContract = {
     body: z.object({ projectId: z.number().int().positive(), serverName, path: z.string().min(1) }),
     response: z.object({ trusted: z.literal(true) }),
     errors,
+    validateInput: true,
+  },
+  'GET /api/sessions/:id/subagents': {
+    summary: "The subagents of the conversation's current conversation (`sessionId`, from the hub's own record).",
+    params,
+    response: z.object({ sessionId: z.string(), subagents: z.array(subagentSchema) }),
+    errors: { ...errors, 501: apiErrorSchema, 502: apiErrorSchema, 503: apiErrorSchema },
+    validateInput: true,
+  },
+  'GET /api/sessions/:id/subagents/:agentId/entries': {
+    summary: "A subagent's conversation.",
+    params: z.object({ id: numberText, agentId: z.string().regex(/^[a-zA-Z0-9_-]+$/) }),
+    query: z.object({ offset: byteOffset.optional(), before: byteOffset.optional() }),
+    response: z.union([readSchema, olderSchema]),
+    errors: { ...errors, 501: apiErrorSchema, 502: apiErrorSchema, 503: apiErrorSchema },
     validateInput: true,
   },
   'GET /api/sessions/:id': {

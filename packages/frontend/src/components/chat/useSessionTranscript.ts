@@ -18,7 +18,7 @@ function retryAfter({ error, code }: { error: string; code?: string }, failures:
 }
 
 /** The entries of a headless conversation, read through the hub from the harness's transcript on the conversation's server. */
-export function useSessionTranscript(sessionId: number, harnessSessionId: string) {
+export function useSessionTranscript(sessionId: number, harnessSessionId: string, paused: boolean) {
   const logRef = useRef<TranscriptLogHandle>(null);
   const reloadRef = useRef(noop);
   // Kept with the conversation it is about: what an earlier one answers late is not said of this one.
@@ -43,7 +43,7 @@ export function useSessionTranscript(sessionId: number, harnessSessionId: string
     return self;
   }, [sessionId, harnessSessionId]);
   currentRef.current = source;
-  const feed = useTranscriptFeed(source, logRef, noop);
+  const feed = useTranscriptFeed(source, logRef, noop, paused);
   reloadRef.current = feed.retry;
   return { logRef, feed, failure: failed?.source === source ? failed.code : null };
 }

@@ -1957,7 +1957,7 @@ describe('window subagent API', () => {
   it('reads only the resolved parent and rejects stale parent selections', async () => {
     const readSubagent = vi.fn(() => ({ entries: [], nextOffset: 0, truncated: false, startOffset: 0, hasOlder: false }));
     const source = buildClaudeSource({
-      listSubagents: () => [{ id: 'a123', name: 'worker', description: 'test', agentType: 'Explore', model: null, status: 'unknown' }],
+      listSubagents: () => [{ id: 'a123', name: 'worker', description: 'test', agentType: 'Explore', model: null, status: 'unknown', toolUseId: null, startedAtMs: null }],
       readSubagent,
     });
     const app = buildApp([source], {}, { windowSessionResolver: { resolve: async () => ({ resolved: true, agentType: 'claude', sessionId: SID, paneId: PANE_ID, agentDetected: true }) } });
