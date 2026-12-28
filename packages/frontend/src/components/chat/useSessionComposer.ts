@@ -84,6 +84,14 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
     return outbox.submit(session.id, text, t('errors.cannot_keep'));
   };
 
+  /** A message that was not written in the input; one that is not sent goes there, with the reason. */
+  const send = async (text: string): Promise<void> => {
+    const outcome = await submit(text);
+    if (outcome === null || outcome === 'returned') return;
+    giveBack(`session-${session.id}`, outcome.restore);
+    setRefusal(outcome.error);
+  };
+
   const upload = async (file: File): Promise<{ path: string }> => {
     const body = await uploadFile<{ path?: string; error?: string; maxBytes?: number; problem?: string }>(
       contractPath('POST /api/sessions/:id/attachments', { params }), file,
@@ -101,5 +109,5 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
     return toHostFilePaths(pathApi, files);
   };
 
-  return { submit, upload, searchFiles, refusal };
+  return { submit, send, upload, searchFiles, refusal };
 }

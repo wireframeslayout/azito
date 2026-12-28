@@ -21,6 +21,7 @@ export interface NewFork {
   source: Omit<ForkSource, 'target' | 'verified' | 'requestedTitle'>;
   /** The name chosen for it; null: the first message names it. */
   title: string | null;
+  schedulesUnknown: boolean;
 }
 
 export interface SessionSettings {
@@ -51,6 +52,8 @@ interface SessionRow {
   cli_config_dir: string | null;
   cli_window: string | null;
   cli_opened: number;
+  cli_record_offset: number | null;
+  schedules_unknown: number;
   switching: string | null;
   seen_conversations: string | null;
   title: string | null;
@@ -70,7 +73,7 @@ function toSession(row: SessionRow): Session {
     id: row.id, number: row.number, taskId: row.task_id, projectId: row.project_id, serverName: row.server_name, harness: row.harness,
     harnessSessionId: row.harness_session_id, cwd: row.cwd, configDir: row.config_dir, model: row.model, effort: row.effort,
     permissionMode: row.permission_mode, owner: row.owner, generation: row.generation, runnerInstance: row.runner_instance,
-    windowId: row.window_id, cliSessionId: row.cli_session_id, cliConfigDir: row.cli_config_dir, cliWindow: row.cli_window, cliOpened: row.cli_opened === 1, windowState: row.switching as WindowState, seenConversations: row.seen_conversations ? (JSON.parse(row.seen_conversations) as string[]) : [],
+    windowId: row.window_id, cliSessionId: row.cli_session_id, cliConfigDir: row.cli_config_dir, cliWindow: row.cli_window, cliOpened: row.cli_opened === 1, cliRecordOffset: row.cli_record_offset, schedulesUnknown: row.schedules_unknown === 1, windowState: row.switching as WindowState, seenConversations: row.seen_conversations ? (JSON.parse(row.seen_conversations) as string[]) : [],
     title: row.title, titleSource: row.title_source, problem: row.problem, forkedFromSessionId: row.forked_from_session_id, forkSource: row.fork_source ? (JSON.parse(row.fork_source) as ForkSource) : null, messagingEnabled: row.messaging_enabled === 1, createdAt: row.created_at, updatedAt: row.updated_at, archivedAt: row.archived_at,
   };
 }
@@ -99,9 +102,10 @@ export class SqliteSessionRepository {
       const { id } = this.create(data);
       const source: ForkSource = { ...fork.source, requestedTitle: fork.title, target: data.harnessSessionId, verified: false };
       this.db.prepare(`
-        UPDATE sessions SET forked_from_session_id = ?, fork_source = ?, fork_request_id = ?, title = ?, title_source = ?
+        UPDATE sessions SET forked_from_session_id = ?, fork_source = ?, fork_request_id = ?, title = ?, title_source = ?,
+          schedules_unknown = ?
         WHERE id = ?
-      `).run(fork.forkedFromSessionId, JSON.stringify(source), fork.requestId, fork.title, fork.title === null ? null : 'user', id);
+      `).run(fork.forkedFromSessionId, JSON.stringify(source), fork.requestId, fork.title, fork.title === null ? null : 'user', Number(fork.schedulesUnknown), id);
       return this.find(id)!;
     })();
   }
@@ -156,6 +160,14 @@ export class SqliteSessionRepository {
         cli_session_id = NULL, cli_config_dir = NULL, updated_at = datetime('now')
       WHERE id = ?
     `).run(owner, cliWindow, id);
+  }
+
+  setCliRecordOffset(id: number, offset: number | null): void {
+    this.db.prepare('UPDATE sessions SET cli_record_offset = ? WHERE id = ?').run(offset, id);
+  }
+
+  setSchedulesUnknown(id: number, unknown: boolean): void {
+    this.db.prepare('UPDATE sessions SET schedules_unknown = ? WHERE id = ?').run(Number(unknown), id);
   }
 
   /** Kept in the column `switching`. */
@@ -236,7 +248,8 @@ export class SqliteSessionRepository {
 
   /**
    * The conversation goes on under another ID (and, from a terminal, maybe in another configuration folder): the row follows
-   * it and the old pair is kept. False: another row has it.
+   * it and the old pair is kept. False: another row has it. `cli_record_offset` was of the record left behind: it goes
+   * back to 0 in the same write.
    */
   changeConversation(id: number, previous: string, next: string, configDir?: string | null): boolean {
     try {
@@ -246,7 +259,7 @@ export class SqliteSessionRepository {
           INSERT INTO session_conversations (session_id, harness_session_id, config_dir) SELECT id, ?, config_dir FROM sessions WHERE id = ?
           ON CONFLICT (session_id, harness_session_id) DO UPDATE SET config_dir = excluded.config_dir, ended_at = excluded.ended_at
         `).run(previous, id);
-        this.db.prepare("UPDATE sessions SET harness_session_id = ?, config_dir = IIF(?, ?, config_dir), updated_at = datetime('now') WHERE id = ?")
+        this.db.prepare("UPDATE sessions SET harness_session_id = ?, config_dir = IIF(?, ?, config_dir), cli_record_offset = 0, updated_at = datetime('now') WHERE id = ?")
           .run(next, configDir === undefined ? 0 : 1, configDir ?? null, id);
       })();
       return true;
@@ -259,7 +272,7 @@ export class SqliteSessionRepository {
   /** The same conversation is kept in another configuration folder now. False: another row has that pair. */
   moveConfigDir(id: number, configDir: string | null): boolean {
     try {
-      this.db.prepare("UPDATE sessions SET config_dir = ?, updated_at = datetime('now') WHERE id = ?").run(configDir, id);
+      this.db.prepare("UPDATE sessions SET config_dir = ?, cli_record_offset = 0, updated_at = datetime('now') WHERE id = ?").run(configDir, id);
       return true;
     } catch (err) {
       if ((err as { code?: string }).code !== 'SQLITE_CONSTRAINT_UNIQUE') throw err;

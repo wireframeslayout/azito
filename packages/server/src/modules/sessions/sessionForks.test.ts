@@ -124,7 +124,7 @@ describe('forking a conversation', () => {
     await expect(fork(source, randomUUID())).rejects.toMatchObject({ code: 'reply_not_found', status: 404 });
     const unstarted = await fork(source, replies(source)[0]);
     await expect(fork(unstarted.id, replies(source)[0])).rejects.toMatchObject({ code: 'fork_not_started' });
-    await expect(hub.sessions.handoff.toTerminal(unstarted.id)).rejects.toMatchObject({ code: 'fork_not_started' });
+    await expect(hub.sessions.handoff.toTerminal(unstarted.id, false)).rejects.toMatchObject({ code: 'fork_not_started' });
   });
 
   it('is not opened in a CLI before it was seen to go on from the reply', async () => {
@@ -133,7 +133,7 @@ describe('forking a conversation', () => {
     const release = path.join(fixture.root, 'release');
     await service().send(id, { id: randomUUID(), text: `hold:${release}`, kind: 'typed' });
     await until(() => fs.existsSync(fileOf(id)), 'the file of the fork');
-    await expect(hub.sessions.handoff.toTerminal(id)).rejects.toMatchObject({ code: expect.stringMatching(/^(busy|fork_not_started)$/) });
+    await expect(hub.sessions.handoff.toTerminal(id, false)).rejects.toMatchObject({ code: expect.stringMatching(/^(busy|fork_not_started)$/) });
     fs.writeFileSync(release, '');
     await verified(id);
   });
@@ -144,7 +144,7 @@ describe('forking a conversation', () => {
     await send(id, 'aside');
     await verified(id);
     hub.db.prepare("UPDATE sessions SET fork_source = json_set(fork_source, '$.verified', json('false')) WHERE id = ?").run(id);
-    await expect(hub.sessions.handoff.toTerminal(id)).rejects.toMatchObject({ code: 'fork_unchecked' });
+    await expect(hub.sessions.handoff.toTerminal(id, false)).rejects.toMatchObject({ code: 'fork_unchecked' });
   });
 
   it('forks while the source is working, from the reply before', async () => {
@@ -203,7 +203,7 @@ describe('forking a conversation', () => {
   it('can still be used when the source is archived, and says so', async () => {
     const source = await spoken('one');
     const { id } = await fork(source, replies(source)[0]);
-    await service().archive(source);
+    await service().archive(source, false);
     expect(view(id).forkedFrom).toMatchObject({ sessionId: source, state: 'archived' });
     await send(id, 'alone');
     expect(said(id)).toEqual(['one', 'alone']);
