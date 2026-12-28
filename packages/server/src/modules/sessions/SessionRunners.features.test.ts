@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SessionRunners, type SessionRunnersDeps } from './SessionRunners';
 
-async function attachWith(welcome: Record<string, unknown>) {
+async function attachWith(welcome: Record<string, unknown>, schedulesUnknown = false) {
   let connected!: () => void;
   const link = { close: vi.fn(), ack: vi.fn(), respond: vi.fn() };
-  const session = { id: 1, generation: 1, runnerInstance: 1, updatedAt: '2026-01-01 00:00:00', problem: null, serverName: 'local' };
+  const session = { id: 1, generation: 1, runnerInstance: 1, updatedAt: '2026-01-01 00:00:00', problem: null, serverName: 'local', schedulesUnknown };
+  const marked = vi.fn();
+  const noticed = vi.fn();
   const deps = {
     maxChatsOf: () => 1,
     host: {
@@ -12,8 +14,8 @@ async function attachWith(welcome: Record<string, unknown>) {
         connected = () => resolve({ link, welcome: { work: {}, launchSignature: '', openRequests: [], ...welcome } });
       }),
     },
-    sessions: { find: () => session },
-    turns: { cursor: () => 0, unfinished: () => [] },
+    sessions: { find: () => session, setSchedulesUnknown: marked },
+    turns: { cursor: () => 0, unfinished: () => [], latest: () => ({ id: 9, notices: [] }), addNotice: noticed },
     requests: { unsent: () => [] },
     tools: { runnerAlive: vi.fn() },
     machineOf: () => 'box',
@@ -23,7 +25,7 @@ async function attachWith(welcome: Record<string, unknown>) {
   const runners = new SessionRunners(deps);
   const attached = runners.attach(session as never);
   connected();
-  return Object.assign((await attached)!, { runners });
+  return Object.assign((await attached)!, { runners, marked, noticed });
 }
 
 describe('SessionRunners features', () => {
@@ -45,6 +47,20 @@ describe('SessionRunners work', () => {
   it('takes a runner from before schedules to have none', async () => {
     const work = { selfTurn: null, background: [] };
     expect((await attachWith({ work })).work).toEqual({ ...work, schedules: [], schedulesUnknown: false });
+  });
+});
+
+describe('the doubt about the schedules of a conversation', () => {
+  it('is the runner\'s once one that was told of it is there, whatever it says of them by then', async () => {
+    const { marked, noticed } = await attachWith({ features: ['schedules_unknown'], work: { schedules: [], schedulesUnknown: false } }, true);
+    expect(marked).toHaveBeenCalledWith(1, false);
+    expect(noticed).not.toHaveBeenCalled();
+  });
+
+  it('stays with the hub with a runner from before it, and what that means is said', async () => {
+    const { marked, noticed } = await attachWith({ features: ['title'] }, true);
+    expect(marked).not.toHaveBeenCalled();
+    expect(noticed).toHaveBeenCalledWith(9, { kind: 'schedules_uncounted' });
   });
 });
 

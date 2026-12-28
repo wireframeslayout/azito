@@ -63,6 +63,18 @@ After the UI token is changed, a running conversation keeps the old one until it
 - What you are writing stays when the page is reloaded.
 - In the Chat view of a terminal window, sent text stays in the input until the hub accepts it, and you can see it is being sent. Once accepted, the input clears and the same text appears at the end of the conversation as a provisional message marked **Sending**. When a message appears in the record, it replaces the provisional message without a duplicate (sending the same text twice replaces them one at a time, and an earlier message with the same text is not mistaken for it). A message the agent does not record, such as a slash command in Codex, loses the **Sending** mark after 30 seconds, and the provisional message disappears when the next message is recorded. If the pane refuses it (4xx), the text stays in the input and the reason is shown. When it cannot be told whether it arrived (a dropped connection, for example), the text stays in the input with **Could not confirm whether it arrived. Check the terminal.**, and nothing is sent again (nor is a provisional message shown). There is no action to put a provisional message back into the input. A window with no conversation yet shows no provisional message.
 
+### Pictures and files
+
+Pictures and attached files appear in the conversation, both in a chat and in the Chat view of a terminal window.
+
+- Pictures you sent and pictures the agent read are shown as thumbnails. With three or more, two are shown and the rest are counted as **+N**. Press one to enlarge it, move between the pictures of the same message with **Previous** and **Next** (← →), and **Save** it.
+- Other attachments are chips with their name and size. PDF, Word (docx), PowerPoint (pptx), audio, video and text files (csv included) open in a read-only preview; others (xlsx, for example) can only be saved. SVG and HTML are never opened, only saved.
+- The path of an attached file at the start or end of a message is taken out of the text and shown as the picture or chip. A path written inside a sentence stays, as does any other path you wrote yourself.
+- Attachments older than 7 days are removed at the next upload. One whose file is gone or cannot be read says why it cannot be shown.
+- Only the attachments of this conversation can be read (including those of the windows it was open in and of the conversations it was forked from). What was attached in a window closed before this version stays as a path once the conversation is back in the chat.
+- If a conversation on an agent server says that the agent needs an update, update the agent. The text reads as before.
+- A device registered as read-only cannot see them, as it cannot see the conversation.
+
 ### Input suggestions
 
 Type `/`, `$` or `@` in the input to see suggestions from the harness. They are loaded once when a conversation opens, and again only with **Try again**.
@@ -126,8 +138,9 @@ A chat in which Claude has scheduled work for a time or an interval (a periodic 
 - Settings such as the model can be changed while something is scheduled. The next message starts the process again, and the schedule stays. When it cannot be started again (not enough memory, say), the running process is not ended.
 - While there is a schedule a new start would lose (a one-off time Claude set to go on later, or one made before `/clear`), the process is not started again. The message goes with the current settings, and the chat says **The settings take effect after the scheduled task has run.**
 - A chat with something scheduled is not ended to make room under the limit of chats running at once.
-- Nothing scheduled runs while the process is ended. **Open in CLI** and archiving lose some schedules.
-- After a chat with schedules was opened in the CLI and taken back, they may have changed, so it is kept for 24 hours from the next start (the list is exact again once Claude lists it). In a chat that had none, what was scheduled in the CLI is not counted.
+- Nothing scheduled runs while the process is ended.
+- After a chat with schedules was opened in the CLI and taken back, they may have changed, so it is kept for 24 hours from the next start (the list is exact again once Claude lists it). When something may have been scheduled in the CLI (also when the conversation's record cannot be read), the chat says **The state of scheduled tasks cannot be checked** and is kept until Claude lists them. They run again once the next message has started the process. When the server's agent is too old for this, the chat says so (update the agent).
+- When the process ends unexpectedly while something is scheduled, the chat also says **The state of scheduled tasks cannot be checked**.
 - After a subagent made or deleted a schedule, the list is taken to be incomplete until Claude lists it.
 - A forked conversation is given what the original had scheduled, and it runs in both (the fork's first turn says so). If you do not need it, ask for it to be cancelled in one of them.
 - When a change of permission is refused and there is not enough memory to start again, the chat goes on with the earlier permission and is started again once there is.
@@ -135,6 +148,15 @@ A chat in which Claude has scheduled work for a time or an interval (a periodic 
 - A recurring one with no known end stops counting after 30 days, a one-off with no known time after 24 hours.
 - A question or permission request refused while the hub was away is shown in the chat once it is back.
 - When the list of scheduled tasks cannot be read, the chat is not taken to have none: it is kept for 24 hours from its last activity.
+
+## See and stop what is scheduled
+
+A chat with something scheduled lists it under its header (**Scheduled**: what it does, the next time, the interval), and the list of chats marks it **Scheduled**.
+
+- **Stop all**, once confirmed, sends a message to the chat asking to cancel everything scheduled. It stays in the conversation like any message, and waits its turn while Claude is responding. What is cancelled leaves the list; what is left stays.
+- **Stop all** works too when the chat says **The state of scheduled tasks cannot be checked** (the state is known once Claude lists them).
+- Archiving a chat with something scheduled asks first: what is scheduled no longer runs.
+- **Open in CLI** asks first too: what is scheduled runs on the CLI side, except a wakeup (one Claude set to go on later), which is not carried over.
 
 ## Cut off messages, and new conversations
 

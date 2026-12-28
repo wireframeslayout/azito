@@ -134,7 +134,7 @@ describe('a claude that outlives its runner', () => {
 
   it('keeps the conversation from being archived, and can be stopped', async () => {
     const claude = await orphanClaude();
-    await expect(service().archive(session)).rejects.toMatchObject({ code: expect.stringMatching(/^(busy|runner_still_running)$/) });
+    await expect(service().archive(session, false)).rejects.toMatchObject({ code: expect.stringMatching(/^(busy|runner_still_running)$/) });
     expect(fs.existsSync(path.join(fixture.dataDir, 'sessions', `g2-${session}`))).toBe(true);
     await expect(service().interrupt(session)).resolves.toEqual({ interrupted: true });
     await until(() => !isAlive(claude), 'claude to end');
@@ -425,7 +425,7 @@ describe('work that goes on after a turn', () => {
     await pause(1200);
     expect(liveClaudes(fixture)).toHaveLength(1);
     expect(detail().session).toMatchObject({ activity: 'background', background: [{ id: 'bg1', description: 'task bg1' }] });
-    await expect(service().archive(session)).rejects.toMatchObject({ code: 'background_running' });
+    await expect(service().archive(session, false)).rejects.toMatchObject({ code: 'background_running' });
     await expect(service().stopBackground(session, 'bg1')).resolves.toEqual({ stopped: true });
     await until(() => activity() === 'idle', 'idle');
     await until(() => liveClaudes(fixture).length === 0, 'the idle runner to end');
@@ -772,5 +772,40 @@ describe('the start of a runner', () => {
     const environ = fs.readFileSync(`/proc/${runnerRecord(fixture, session).pid}/environ`, 'utf8').split('\0');
     expect(environ.filter((entry) => /^(AZITO_|CLAUDE)/.test(entry))).toEqual([]);
     touch('release');
+  });
+});
+
+describe('archiving a conversation with something scheduled', () => {
+  const say = async (text: string) => {
+    await send(text);
+    await finished();
+  };
+
+  it('asks first, and ends it once agreed', async () => {
+    await say('cron:3600000');
+    await expect(service().archive(session, false)).rejects.toMatchObject({ code: 'schedules_active', details: { schedules: ['job 3600000'] } });
+    expect(detail(session).session.archivedAt).toBeNull();
+    await service().archive(session, true);
+    expect(detail(session).session.archivedAt).not.toBeNull();
+    expect(liveClaudes(fixture)).toHaveLength(0);
+  });
+
+  it('is still refused for background work', async () => {
+    await say('cron:3600000');
+    await say(`bg:${file('never')}`);
+    await expect(service().archive(session, true)).rejects.toMatchObject({ code: 'background_running' });
+  });
+});
+
+describe('a process that ends by itself with something scheduled', () => {
+  const view = () => detail(session).session;
+
+  it.each(['pid', 'claudePid'] as const)('leaves it listed as not known (%s is killed)', async (which) => {
+    await send('cron:3600000');
+    await finished();
+    expect(view().schedulesUnknown).toBe(false);
+    process.kill(runnerRecord(fixture, session)[which], 'SIGKILL');
+    await until(() => view().schedulesUnknown, 'the doubt');
+    await expect(service().archive(session, false)).rejects.toMatchObject({ code: 'schedules_active' });
   });
 });

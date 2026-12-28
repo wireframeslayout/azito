@@ -67,7 +67,7 @@ describe('peers', () => {
     db.prepare("UPDATE sessions SET archived_at = datetime('now') WHERE id = ?").run(archived.id);
     activity.set(b.id, 'running');
     expect(service.peers(a.id)).toEqual([
-      { number: formatNumber(b.number), kind: 'chat', name: 'Beta', project: 'q', activity: 'running' },
+      { number: formatNumber(b.number), kind: 'chat', name: 'Beta', project: 'q', activity: 'running', harness: 'claude', wakes: true },
     ]);
     expect(off.id).toBeGreaterThan(0);
   });
@@ -87,7 +87,7 @@ describe('peers', () => {
     enable(a.id, b.id);
     activity.set(b.id, 'idle');
     expect(service.peers(a.id)).toEqual([
-      { number: formatNumber(b.number), kind: 'chat', name: formatNumber(b.number), project: 'q', activity: 'idle' },
+      { number: formatNumber(b.number), kind: 'chat', name: formatNumber(b.number), project: 'q', activity: 'idle', harness: 'claude', wakes: true },
     ]);
     db.prepare('UPDATE sessions SET messaging_enabled = 0 WHERE id = ?').run(a.id);
     expect(service.peers(a.id)).toEqual([]);
@@ -101,7 +101,7 @@ describe('send', () => {
     enable(a.id, b.id);
     const id = randomUUID();
     const sent = service.send(a.id, { id, to: `W-${b.number}`, text: 'hello' });
-    expect(sent).toEqual({ id, state: 'pending' });
+    expect(sent).toEqual({ id, state: 'pending', wakes: true });
     expect(nudges).toBe(1);
     expect(repo.findById(id)).toMatchObject({
       id, threadId: id, replyTo: null, fromNumber: a.number, toNumber: b.number, requestedToNumber: b.number, fromName: 'Alpha', body: 'hello', state: 'pending', reason: null, notifiedAt: null, readAt: null,
@@ -147,9 +147,9 @@ describe('send', () => {
     const b = makeSession(2, 'Beta');
     enable(a.id, b.id);
     const id = randomUUID();
-    expect(service.send(a.id, { id, to: `W-${b.number}`, text: 'first' })).toEqual({ id, state: 'pending' });
+    expect(service.send(a.id, { id, to: `W-${b.number}`, text: 'first' })).toEqual({ id, state: 'pending', wakes: true });
     repo.markNotified(id, 'chat');
-    expect(service.send(a.id, { id, to: `W-${b.number}`, text: 'first' })).toEqual({ id, state: 'notified' });
+    expect(service.send(a.id, { id, to: `W-${b.number}`, text: 'first' })).toEqual({ id, state: 'notified', wakes: true });
     expect(errorOf(() => service.send(a.id, { id, to: `W-${b.number}`, text: 'second' }))).toMatchObject({ status: 409, code: 'id_reused' });
     expect((db.prepare('SELECT COUNT(*) AS n FROM conversation_messages').get() as { n: number }).n).toBe(1);
     expect(nudges).toBe(1);
@@ -160,16 +160,16 @@ describe('send', () => {
     const b = makeSession(2, 'Beta');
     enable(a.id, b.id);
     const sendId = randomUUID();
-    expect(service.send(a.id, { id: sendId, to: `W-${b.number}`, text: 'first' })).toEqual({ id: sendId, state: 'pending' });
+    expect(service.send(a.id, { id: sendId, to: `W-${b.number}`, text: 'first' })).toEqual({ id: sendId, state: 'pending', wakes: true });
     repo.markNotified(sendId, 'chat');
     db.prepare('UPDATE sessions SET messaging_enabled = 0 WHERE id = ?').run(b.id);
-    expect(service.send(a.id, { id: sendId, to: `W-${b.number}`, text: 'first' })).toEqual({ id: sendId, state: 'notified' });
+    expect(service.send(a.id, { id: sendId, to: `W-${b.number}`, text: 'first' })).toEqual({ id: sendId, state: 'notified', wakes: true });
     expect(errorOf(() => service.send(a.id, { id: sendId, to: `W-${b.number}`, text: 'other' }))).toMatchObject({ status: 409, code: 'id_reused' });
     enable(b.id);
     db.prepare("UPDATE sessions SET archived_at = datetime('now') WHERE id = ?").run(b.id);
-    expect(service.send(a.id, { id: sendId, to: `W-${b.number}`, text: 'first' })).toEqual({ id: sendId, state: 'notified' });
+    expect(service.send(a.id, { id: sendId, to: `W-${b.number}`, text: 'first' })).toEqual({ id: sendId, state: 'notified', wakes: true });
     db.prepare("UPDATE sessions SET archived_at = datetime('now') WHERE id = ?").run(a.id);
-    expect(service.send(a.id, { id: sendId, to: `W-${b.number}`, text: 'first' })).toEqual({ id: sendId, state: 'notified' });
+    expect(service.send(a.id, { id: sendId, to: `W-${b.number}`, text: 'first' })).toEqual({ id: sendId, state: 'notified', wakes: true });
     expect(errorOf(() => service.send(a.id, { to: `W-${b.number}`, text: 'after archive' }))).toMatchObject({ status: 404, code: 'conversation_not_found' });
 
     db.prepare('UPDATE sessions SET archived_at = NULL WHERE id = ?').run(b.id);
@@ -180,10 +180,10 @@ describe('send', () => {
       id: randomUUID(), threadId: randomUUID(), replyTo: null, fromNumber: b.number, toNumber: c.number,
       requestedToNumber: c.number, fromName: 'Beta', body: 'question', noticeId: randomUUID(), state: 'notified', reason: null,
     });
-    expect(service.reply(c.id, incoming.id, { id: replyId, text: 'answer' })).toEqual({ id: replyId, state: 'pending' });
+    expect(service.reply(c.id, incoming.id, { id: replyId, text: 'answer' })).toEqual({ id: replyId, state: 'pending', wakes: true });
     repo.markNotified(replyId, 'chat');
     db.prepare('UPDATE sessions SET messaging_enabled = 0 WHERE id = ?').run(b.id);
-    expect(service.reply(c.id, incoming.id, { id: replyId, text: 'answer' })).toEqual({ id: replyId, state: 'notified' });
+    expect(service.reply(c.id, incoming.id, { id: replyId, text: 'answer' })).toEqual({ id: replyId, state: 'notified', wakes: true });
     expect(errorOf(() => service.reply(c.id, incoming.id, { id: replyId, text: 'other' }))).toMatchObject({ status: 409, code: 'id_reused' });
   });
 });
@@ -260,7 +260,7 @@ describe('numbers, windows and the operator view', () => {
     // A message to the CLI window number is addressed to the chat's canonical number.
     const viaWindowId = randomUUID();
     service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'via window number' });
-    expect(service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'via window number' })).toEqual({ id: viaWindowId, state: 'pending' });
+    expect(service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'via window number' })).toEqual({ id: viaWindowId, state: 'pending', wakes: true });
     expect(repo.findById(viaWindowId)).toMatchObject({ toNumber: chat.number, requestedToNumber: 51 });
     expect(errorOf(() => service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'different' }))).toMatchObject({ status: 409, code: 'id_reused' });
     const list = service.list('W-51');
@@ -270,7 +270,7 @@ describe('numbers, windows and the operator view', () => {
     db.prepare('DELETE FROM windows WHERE id = 51').run();
     db.prepare('UPDATE sessions SET window_id = NULL WHERE id = ?').run(chat.id);
     expect(conversations.resolveNumber(51)).toBeNull();
-    expect(service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'via window number' })).toEqual({ id: viaWindowId, state: 'pending' });
+    expect(service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'via window number' })).toEqual({ id: viaWindowId, state: 'pending', wakes: true });
     expect(errorOf(() => service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'different' }))).toMatchObject({ status: 409, code: 'id_reused' });
     // No Claude Code in it: starting it again would change nothing.
     expect(service.setEnabled('W-50', true)).toEqual({ number: 'W-50', enabled: true, restartNeeded: false });
@@ -349,6 +349,7 @@ describe('terminal windows as peers and senders', () => {
     makeWindow(60, { label: 'Term' });
     makeWindow(61, { workerType: 'codex' });
     makeWindow(66, { workerType: 'generic' });
+    makeWindow(67, { workerType: null });
     makeWindow(62, { enabled: false });
     insertServer('remote', 'agent');
     makeWindow(63, { serverName: 'remote' });
@@ -358,9 +359,10 @@ describe('terminal windows as peers and senders', () => {
       repo, conversations: new Conversations(db, 'win32'), nudge: () => {}, listSessions: () => [view(a.id)],
     });
     expect(service.peers(a.id)).toEqual([
-      { number: 'W-60', kind: 'terminal', name: 'Term', project: 'p', activity: null },
-      { number: 'W-61', kind: 'terminal', name: 'W-61', project: 'p', activity: null },
-      { number: 'W-64', kind: 'terminal', name: 'W-64', project: 'q', activity: null },
+      { number: 'W-60', kind: 'terminal', name: 'Term', project: 'p', activity: null, harness: 'claude', wakes: true },
+      { number: 'W-61', kind: 'terminal', name: 'W-61', project: 'p', activity: null, harness: 'codex', wakes: true },
+      { number: 'W-64', kind: 'terminal', name: 'W-64', project: 'q', activity: null, harness: 'claude', wakes: true },
+      { number: 'W-66', kind: 'terminal', name: 'W-66', project: 'p', activity: null, harness: 'generic', wakes: false },
     ]);
     expect(windowsService.peers(a.id)).toEqual([]);
     // macOS has no /proc for the start-time check and no `codex queue` target, so no terminal window is deliverable either.
@@ -386,8 +388,28 @@ describe('terminal windows as peers and senders', () => {
     db.prepare('UPDATE sessions SET window_id = 70 WHERE id = ?').run(chat.id);
     activity.set(chat.id, 'idle');
     expect(service.peers(a.id)).toEqual([
-      { number: formatNumber(chat.number), kind: 'chat', name: 'CLI chat', project: 'q', activity: 'idle' },
+      { number: formatNumber(chat.number), kind: 'chat', name: 'CLI chat', project: 'q', activity: 'idle', harness: 'claude', wakes: true },
     ]);
+  });
+
+  it('reports wakes false for a chat opened in the CLI where no terminal wake path exists, but true for a headless chat', () => {
+    const a = makeSession(1, 'Alpha');
+    const headless = makeSession(2, 'Headless');
+    const cli = makeSession(2, 'CLI chat');
+    enable(a.id, headless.id, cli.id);
+    makeWindow(71, { enabled: false, label: 'CLI window' });
+    db.prepare('UPDATE sessions SET window_id = 71 WHERE id = ?').run(cli.id);
+    activity.set(headless.id, 'idle');
+    activity.set(cli.id, 'idle');
+    const macService = new MessageService({
+      repo, conversations: new Conversations(db, 'darwin'), nudge: () => {}, listSessions: () => [view(a.id), view(headless.id), view(cli.id)],
+    });
+    expect(macService.peers(a.id)).toEqual([
+      { number: formatNumber(headless.number), kind: 'chat', name: 'Headless', project: 'q', activity: 'idle', harness: 'claude', wakes: true },
+      { number: formatNumber(cli.number), kind: 'chat', name: 'CLI chat', project: 'q', activity: 'idle', harness: 'claude', wakes: false },
+    ]);
+    expect(macService.send(a.id, { to: formatNumber(cli.number), text: 'hello' }).wakes).toBe(false);
+    expect(macService.send(a.id, { to: formatNumber(headless.number), text: 'hello' }).wakes).toBe(true);
   });
 
   it('lets a terminal window send, read and reply through its number, and refuses messaging itself', () => {
@@ -396,20 +418,20 @@ describe('terminal windows as peers and senders', () => {
     activity.set(b.id, 'idle');
     makeWindow(80, { label: 'Term' });
     expect(service.peersByNumber('W-80')).toEqual([
-      { number: formatNumber(b.number), kind: 'chat', name: 'Beta', project: 'p', activity: 'idle' },
+      { number: formatNumber(b.number), kind: 'chat', name: 'Beta', project: 'p', activity: 'idle', harness: 'claude', wakes: true },
     ]);
     const sent = service.sendByNumber('W-80', { to: `W-${b.number}`, text: 'from terminal' });
-    expect(sent).toMatchObject({ state: 'pending', fromNumber: 80, toNumber: b.number, textLength: 13, created: true });
+    expect(sent).toMatchObject({ state: 'pending', fromNumber: 80, toNumber: b.number, textLength: 13, created: true, wakes: true });
     expect(repo.findById(sent.id)).toMatchObject({ fromNumber: 80, toNumber: b.number, fromName: 'Term' });
     // The same id returns the earlier result and writes nothing new.
     expect(service.sendByNumber('W-80', { id: sent.id, to: `W-${b.number}`, text: 'from terminal' })).toMatchObject({
-      id: sent.id, state: 'pending', created: false,
+      id: sent.id, state: 'pending', created: false, wakes: true,
     });
     // The receiving chat reads it, then replies to the window.
     const read = service.read(b.id, sent.id);
     expect(read).toMatchObject({ from: { number: 'W-80', name: 'Term' }, text: 'from terminal' });
     const back = service.replyByNumber(`W-${b.number}`, sent.id, { text: 'back' });
-    expect(back).toMatchObject({ fromNumber: b.number, toNumber: 80, textLength: 4, created: true });
+    expect(back).toMatchObject({ fromNumber: b.number, toNumber: 80, textLength: 4, created: true, wakes: true });
     expect(service.readByNumber('W-80', back.id)).toMatchObject({ from: { number: `W-${b.number}`, name: 'Beta' }, text: 'back' });
     expect(errorOf(() => service.sendByNumber('W-80', { to: 'W-80', text: 'self' }))).toMatchObject({ status: 400, code: 'to_self' });
   });
@@ -421,6 +443,99 @@ describe('terminal windows as peers and senders', () => {
     makeWindow(81);
     db.prepare('UPDATE sessions SET window_id = 81 WHERE id = ?').run(chat.id);
     expect(errorOf(() => service.sendByNumber(`W-${chat.number}`, { to: 'W-81', text: 'self' }))).toMatchObject({ status: 400, code: 'to_self' });
+  });
+});
+
+describe('inbox and harnesses with no wake path', () => {
+  it('lists unread messages newest first with id, sender and time only, and drops them once read', () => {
+    const a = makeSession(1, 'Alpha');
+    const b = makeSession(2, 'Beta');
+    enable(a.id, b.id);
+    const first = service.send(a.id, { to: `W-${b.number}`, text: 'first secret body' });
+    const second = service.send(a.id, { to: `W-${b.number}`, text: 'second secret body' });
+    const items = service.inbox(`W-${b.number}`);
+    expect(items).toEqual([
+      { id: second.id, from: { number: `W-${a.number}`, name: 'Alpha' }, sentAt: expect.any(String) },
+      { id: first.id, from: { number: `W-${a.number}`, name: 'Alpha' }, sentAt: expect.any(String) },
+    ]);
+    expect(JSON.stringify(items)).not.toContain('secret body');
+    expect(Object.keys(items[0]).sort()).toEqual(['from', 'id', 'sentAt']);
+    service.read(b.id, first.id);
+    expect(service.inbox(`W-${b.number}`).map((item) => item.id)).toEqual([second.id]);
+    // A failed but unread message is still listed and can be read.
+    service.read(b.id, second.id);
+    const failed = service.send(a.id, { to: `W-${b.number}`, text: 'failed body' });
+    repo.markFailed(failed.id, 'delivery_unknown: claude exited');
+    expect(service.inbox(`W-${b.number}`).map((item) => item.id)).toEqual([failed.id]);
+  });
+
+  it('returns the newest 50 unread and leaves the rest pending, not failed', () => {
+    const a = makeSession(1, 'Alpha');
+    const b = makeSession(2, 'Beta');
+    enable(a.id, b.id);
+    const ids: string[] = [];
+    for (let i = 0; i < 55; i++) ids.push(randomUUID());
+    for (const [i, id] of ids.entries()) service.send(a.id, { id, to: `W-${b.number}`, text: `body ${i}` });
+    const items = service.inbox(`W-${b.number}`);
+    expect(items).toHaveLength(50);
+    expect(items[0].id).toBe(ids[54]);
+    expect(items[49].id).toBe(ids[5]);
+    expect(repo.pending()).toHaveLength(55);
+    expect(repo.pending().every((row) => row.state === 'pending')).toBe(true);
+  });
+
+  it('answers conversation_not_found for an unknown or archived inbox target', () => {
+    const a = makeSession(1, 'Alpha');
+    enable(a.id);
+    db.prepare("UPDATE sessions SET archived_at = datetime('now') WHERE id = ?").run(a.id);
+    expect(errorOf(() => service.inbox(`W-${a.number}`))).toMatchObject({ status: 404, code: 'conversation_not_found' });
+    expect(errorOf(() => service.inbox('W-9999'))).toMatchObject({ status: 404, code: 'conversation_not_found' });
+  });
+
+  it('sends to a generic window, reports wakes false, and lets it read from its inbox and reply', () => {
+    const a = makeSession(1, 'Alpha');
+    enable(a.id);
+    activity.set(a.id, 'idle');
+    makeWindow(100, { workerType: 'generic', label: 'Generic' });
+    expect(service.peers(a.id)).toEqual([
+      { number: 'W-100', kind: 'terminal', name: 'Generic', project: 'p', activity: null, harness: 'generic', wakes: false },
+    ]);
+    const id = randomUUID();
+    const sent = service.send(a.id, { id, to: 'W-100', text: 'read me from inbox' });
+    expect(sent).toEqual({ id, state: 'pending', wakes: false });
+    expect(service.send(a.id, { id, to: 'W-100', text: 'read me from inbox' })).toEqual({ id, state: 'pending', wakes: false });
+    repo.setReason(id, 'no_wake_path');
+    expect(repo.findById(id)).toMatchObject({ state: 'pending', reason: 'no_wake_path' });
+    const inbox = service.inbox('W-100');
+    expect(inbox).toEqual([{ id, from: { number: `W-${a.number}`, name: 'Alpha' }, sentAt: expect.any(String) }]);
+    expect(JSON.stringify(inbox)).not.toContain('read me from inbox');
+    expect(service.readByNumber('W-100', id)).toMatchObject({
+      id, from: { number: `W-${a.number}`, name: 'Alpha' }, text: 'read me from inbox', notice: MESSAGE_NOTICE_TEXT,
+    });
+    expect(repo.findById(id)).toMatchObject({ state: 'read', reason: null });
+    expect(service.inbox('W-100')).toEqual([]);
+    const back = service.replyByNumber('W-100', id, { text: 'answer' });
+    expect(back).toMatchObject({ state: 'pending', fromNumber: 100, toNumber: a.number, wakes: true, created: true });
+    expect(service.read(a.id, back.id).text).toBe('answer');
+  });
+
+  it('reports wakes true for chats and windows with a wake path, and false when replying to a window with none', () => {
+    const a = makeSession(1, 'Alpha');
+    const b = makeSession(2, 'Beta');
+    enable(a.id, b.id);
+    makeWindow(101, { workerType: 'claude' });
+    makeWindow(102, { workerType: 'codex' });
+    makeWindow(103, { workerType: 'generic' });
+    expect(service.send(a.id, { to: `W-${b.number}`, text: 'chat' }).wakes).toBe(true);
+    expect(service.send(a.id, { to: 'W-101', text: 'claude' }).wakes).toBe(true);
+    expect(service.send(a.id, { to: 'W-102', text: 'codex' }).wakes).toBe(true);
+    const toGeneric = service.send(a.id, { to: 'W-103', text: 'generic' });
+    expect(toGeneric.wakes).toBe(false);
+    const incoming = repo.insert({
+      id: randomUUID(), threadId: randomUUID(), replyTo: null, fromNumber: 103, toNumber: a.number,
+      requestedToNumber: a.number, fromName: 'W-103', body: 'from generic', noticeId: randomUUID(), state: 'pending', reason: 'no_wake_path',
+    });
+    expect(service.reply(a.id, incoming.id, { text: 'reply to generic' }).wakes).toBe(false);
   });
 });
 

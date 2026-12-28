@@ -286,6 +286,29 @@ test('shows a message from another conversation as a notice row, not as a bubble
   await expect(log.locator('.thread-bubble').filter({ hasText: '利用者の発言ではありません' })).toHaveCount(0);
 });
 
+test('shows an attached picture in the conversation, without its path, and enlarges it', async ({ page }) => {
+  const chat = await hub.harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  await open(page, chat.id);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await page.locator('input[type="file"]').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png });
+  await expect(box(page)).toHaveValue(/attachments/);
+  // The path was put in first and the words after it: it stands at the start of what is sent.
+  await say(page, `${await box(page).inputValue()} を見て`);
+
+  const log = page.getByRole('region', { name: '会話ログ' });
+  await expect(log.getByRole('img', { name: 'shot.png' })).toBeVisible();
+  await expect(log.locator('.thread-bubble').filter({ hasText: 'を見て' }).first()).toBeVisible();
+  await expect(log.locator('.thread-bubble').filter({ hasText: 'attachments' })).toHaveCount(0);
+
+  await page.reload();
+  await log.getByRole('button', { name: 'shot.png を拡大' }).click();
+  const dialog = page.getByRole('dialog', { name: 'shot.png' });
+  await expect(dialog.getByRole('img', { name: 'shot.png' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '保存' })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
+
 test('names another chat with @, sends its number and draws it as a token, also at 320px', async ({ page }) => {
   test.setTimeout(90_000);
   await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
@@ -313,4 +336,39 @@ test('names another chat with @, sends its number and draws it as a token, also 
   const log = page.getByRole('region', { name: '会話ログ' });
   await expect(log.getByRole('button', { name: new RegExp(`@W-${other.number}`) })).toBeVisible({ timeout: 30_000 });
   await expect(log).not.toContainText('azito-references');
+});
+
+test('lists what is scheduled, asks to stop it, and asks before archiving, also at 320px', async ({ page }) => {
+  test.setTimeout(90_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  const chat = await hub.harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await open(page, chat.id);
+  const session = page.locator('.chat-session:visible');
+  const scheduled = session.getByRole('region', { name: '予約' });
+  await say(page, 'cron:3600000');
+  await expect(scheduled.getByRole('listitem')).toContainText(['job 3600000']);
+  await expect(scheduled.getByRole('listitem')).toContainText(['次回']);
+  const beyond = () => page.evaluate(() => [...document.querySelectorAll('.chat-schedules, .chat-schedules *')]
+    .filter((element) => element.getBoundingClientRect().right > 320.5).length);
+  expect(await beyond()).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  // By keyboard: asked about, then sent as an ordinary message.
+  await scheduled.getByRole('button', { name: 'すべて止める' }).press('Enter');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'すべて止める' }).press('Enter');
+  const log = page.getByRole('region', { name: '会話ログ' });
+  await expect(log.getByText('このチャットの予約をすべて取り消してください', { exact: false })).toBeVisible();
+  // This `claude` does not cancel for it: what is left stays on the list, and can be asked for again.
+  await expect(scheduled.getByRole('button', { name: 'すべて止める' })).toBeEnabled();
+  await expect(scheduled.getByRole('listitem')).toHaveCount(1);
+
+  await session.getByRole('button', { name: 'チャットの操作' }).click();
+  await page.getByRole('menuitem', { name: 'アーカイブ' }).click();
+  const archive = page.getByRole('alertdialog');
+  await expect(archive).toContainText('アーカイブすると、このチャットの予約は動かなくなります。');
+  await archive.getByRole('button', { name: 'キャンセル' }).click();
+
+  await say(page, 'cron-delete');
+  await expect(scheduled).toHaveCount(0);
 });

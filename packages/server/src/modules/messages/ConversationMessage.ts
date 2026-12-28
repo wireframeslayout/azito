@@ -1,3 +1,4 @@
+import type { AgentHarness } from '../../shared/terminalMessaging';
 import type { SessionActivity } from '../sessions/SessionService';
 import type { PeerKind } from './Conversations';
 
@@ -54,12 +55,24 @@ export class MessageError extends Error {
 export interface MessagePeer {
   /** `W-n`: the form `message_send` takes. */
   number: string;
-  /** A headless chat (including one opened in the CLI), or a terminal window running Claude Code. */
+  /** A headless chat (including one opened in the CLI), or a terminal window running an agent. */
   kind: PeerKind;
   name: string;
   project: string;
   /** The chat's activity; null for a terminal window. */
   activity: SessionActivity | null;
+  /** The harness the peer runs (`claude` for chats, the window's worker type for terminals). */
+  harness: AgentHarness;
+  /** Whether a notice reaches the peer by itself; false when the peer has to read its inbox. */
+  wakes: boolean;
+}
+
+/** One unread message of this conversation: who sent it and when, never its body. */
+export interface MessageInboxItem {
+  /** The message id `read` takes. */
+  id: string;
+  from: { number: string; name: string };
+  sentAt: string;
 }
 
 /** A conversation at a pane, as `whoami` names it. */
@@ -74,6 +87,8 @@ export interface ConversationIdentity {
 export interface MessageSent {
   id: string;
   state: MessageState;
+  /** Whether a notice reaches the receiver by itself; false when it will read the message from its inbox. */
+  wakes: boolean;
 }
 
 /** A send or reply result with what an audit record needs: canonical numbers and the text length only, never the body. */

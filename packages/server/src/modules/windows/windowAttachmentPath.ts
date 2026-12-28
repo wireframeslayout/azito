@@ -66,13 +66,22 @@ export function attachmentRoot(platform: HostPlatform, home: string): string {
   return pathApiFor(platform).join(home, '.azito', 'attachments');
 }
 
-/** The folder of one headless conversation's attachments, beside the windows' (named by generation like them). */
+/** The name of the folder of one headless conversation's attachments. Numbers are issued by both database generations, like task numbers (see `resourceNames`). */
+export function sessionAttachmentFolderName(sessionId: number): string {
+  return `g${CURRENT_GENERATION}-s${sessionId}`;
+}
+
+/** The name of the folder of one window's attachments. */
+export function windowAttachmentFolderName(windowId: number): string {
+  return `g${CURRENT_GENERATION}-w${windowId}`;
+}
+
+/** The folder of one headless conversation's attachments, beside the windows'. */
 export function sessionAttachmentDir(platform: HostPlatform, root: string, sessionId: number): string {
-  return pathApiFor(platform).join(root, `g${CURRENT_GENERATION}-s${sessionId}`);
+  return pathApiFor(platform).join(root, sessionAttachmentFolderName(sessionId));
 }
 
 /** The folder of one window's attachments, directly under {@link attachmentRoot}. */
 export function windowAttachmentDir(platform: HostPlatform, root: string, windowId: number): string {
-  // Window numbers are issued by both database generations, like task numbers (see `resourceNames`).
-  return pathApiFor(platform).join(root, `g${CURRENT_GENERATION}-w${windowId}`);
+  return pathApiFor(platform).join(root, windowAttachmentFolderName(windowId));
 }

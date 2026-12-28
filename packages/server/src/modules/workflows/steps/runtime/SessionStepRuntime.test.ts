@@ -300,7 +300,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     report(a);
     release('a');
     await stateIs('a', 'confirm');
-    await harness.sessions.service.archive(a.sessionId!);
+    await harness.sessions.service.archive(a.sessionId!, false);
     void execution.runner.confirm(run, { stepId: 'a', attempt: 1, rowIds: [a.id] }, { type: 'approve' });
     const b = await handedOver('b');
     expect(b.sessionId).not.toBe(a.sessionId);

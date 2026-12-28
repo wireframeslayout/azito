@@ -1,6 +1,7 @@
 import type { ServerConfig } from '../../servers/Server';
 import type { AgentTransport } from '../../servers/transport/AgentTransport';
-import { AgentTranscriptSource } from './AgentTranscriptSource';
+import { AgentTranscriptSource, fetchAgentAttachment } from './AgentTranscriptSource';
+import { readAttachment } from '../media/attachmentMedia';
 import type { ConversationSource, TranscriptSource } from './TranscriptSource';
 import { ClaudeTranscriptSource } from './ClaudeTranscriptSource';
 import { LocalTranscriptSource } from './LocalTranscriptSource';
@@ -24,6 +25,12 @@ export interface TranscriptSourceProvider {
    * too. Null for a server whose conversations cannot be read.
    */
   forConversation(server: TranscriptServer, configDir: string | null): ConversationSource | null;
+
+  /**
+   * The bytes of an attachment in one of `folders` on the server's machine; null when there is none that may be read, or
+   * the server's files cannot be read.
+   */
+  readAttachment(server: TranscriptServer, mediaId: string, folders: readonly string[]): Promise<Buffer | null>;
 }
 
 /** AgentTransport を引く口（TransportFactory.getAgentTransport）。 */
@@ -54,6 +61,12 @@ export class HostTranscriptSourceProvider implements TranscriptSourceProvider {
       return new AgentTranscriptSource('claude', server.name, this.transports.getAgentTransport(server)).inFolder(configDir);
     }
     return this.forServer(server, configDir)?.find((source) => source.agentType === 'claude') ?? null;
+  }
+
+  async readAttachment(server: TranscriptServer, mediaId: string, folders: readonly string[]): Promise<Buffer | null> {
+    if (server.type === 'local') return readAttachment(mediaId, folders);
+    if (server.type !== 'agent') return null;
+    return fetchAgentAttachment(this.transports.getAgentTransport(server), server.name, mediaId, folders);
   }
 
   forServer(server: TranscriptServer, claudeConfigDir?: string | null): TranscriptSource[] | null {

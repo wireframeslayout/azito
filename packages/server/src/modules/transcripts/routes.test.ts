@@ -119,7 +119,7 @@ function buildApp(
   } as unknown as IServerRepository;
 
   const app = Fastify();
-  app.register(transcriptsRoutes, { sources, sourceProvider: new HostTranscriptSourceProvider(sources, noAgentTransports), serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor, isNotice, composeReferences });
+  app.register(transcriptsRoutes, { sources, sourceProvider: new HostTranscriptSourceProvider(sources, noAgentTransports), serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor, isNotice, attachmentFoldersOfWindow: () => [], composeReferences });
   return app;
 }
 
@@ -1893,6 +1893,7 @@ describe('GET /api/transcripts/:agent/:id for a window on another server', () =>
       windowRepo: { findById: (id: number) => windows[id] } as unknown as IWindowRepository,
       interactionMonitor: { getPendingSnapshot: () => undefined, clear: () => {} } as unknown as InteractionMonitor,
       isNotice: () => false,
+      attachmentFoldersOfWindow: () => [],
       composeReferences: (text: string) => ({ text }),
     });
     return app;
@@ -1909,6 +1910,7 @@ describe('GET /api/transcripts/:agent/:id for a window on another server', () =>
   const providerFor = (sources: TranscriptSource[] | null): TranscriptSourceProvider => ({
     forServer: (server) => (server.name === 'agent1' ? sources : null),
     forConversation: () => null,
+    readAttachment: async () => null,
   });
 
   it('reads from the window\'s server (the agent), not from the hub', async () => {
@@ -1926,7 +1928,7 @@ describe('GET /api/transcripts/:agent/:id for a window on another server', () =>
   });
 
   it('answers 501 unsupported_server when the window\'s server has no readable conversation logs', async () => {
-    const app = appFor({ forServer: () => null, forConversation: () => null });
+    const app = appFor({ forServer: () => null, forConversation: () => null, readAttachment: async () => null });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=11` });
     expect(res.statusCode).toBe(501);
     expect(res.json()).toEqual({ error: 'unsupported_server' });
@@ -1966,6 +1968,7 @@ describe('GET /api/transcripts/:agent/:id for a window on another server', () =>
       windowRepo: { findById: () => windowOnGoneServer } as unknown as IWindowRepository,
       interactionMonitor: {} as unknown as InteractionMonitor,
       isNotice: () => false,
+      attachmentFoldersOfWindow: () => [],
       composeReferences: (text: string) => ({ text }),
     });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=12` });

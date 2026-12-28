@@ -12,6 +12,7 @@ import { NO_OLDER_ENTRIES } from '../transcript/TranscriptLog';
 import type { ProvisionalMessage } from '../transcript/SendingBubble';
 import type { TranscriptEntry } from '../transcript/transcriptTypes';
 import { readSessionSubagent } from '../transcript/readTranscript';
+import { MediaScopeContext } from '../transcript/mediaScope';
 import { SubagentLinkContext } from '../transcript/subagentLink';
 import { useSubagents } from '../transcript/useSubagents';
 import { useSubagentView } from '../transcript/useSubagentView';
@@ -22,6 +23,7 @@ import ForkDialog from './ForkDialog';
 import HandoffRefusal from './HandoffRefusal';
 import SessionActivity from './SessionActivity';
 import SessionHeader from './SessionHeader';
+import SessionSchedules from './SessionSchedules';
 import SessionSettingsDialog from './SessionSettingsDialog';
 import SessionStatusLine from './SessionStatusLine';
 import { sessionErrorText } from './sessionErrors';
@@ -34,6 +36,8 @@ import { useSessionControls } from './useSessionControls';
 import { useSessionDetail } from './useSessions';
 import { useSessionStream } from './useSessionStream';
 import { useSessionTranscript } from './useSessionTranscript';
+import { useStopSchedules } from './useStopSchedules';
+import { scheduleName, scheduleWarning } from './scheduleWarning';
 import { usePendingMessages } from './usePendingMessages';
 import { watchChat } from '../../lib/watchedChats';
 import { waitingTurns, withoutWaiting } from './waitingTurns';
@@ -146,12 +150,15 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
   // Worded here; any other refusal is shown in the hub's own sentence.
   const failureText = failure !== null && WORDED_FAILURES.has(failure) ? t(`transcriptFailure.${failure}`, { server: session.serverName }) : null;
   const missing = failure === 'conversation_missing';
-  const activity = earlier === null
-    ? <SessionActivity detail={detail} entries={feed.entries} pending={pending} stream={stream} controls={controls} onSettled={refresh} capabilities={capabilities} />
-    : undefined;
 
   const archive = async () => {
-    if (await confirm({ title: t('archive'), message: t('archiveMessage'), confirmLabel: t('archive') })) await controls.archive();
+    const scheduled = session.schedules.length > 0 || session.schedulesUnknown;
+    const names = session.schedules.map(scheduleName);
+    const ask = (message: string) => confirm({ title: t('archive'), message, confirmLabel: t('archive') });
+    const message = scheduled ? `${t('archiveMessage')}\n\n${scheduleWarning(t, 'archive', names)}` : t('archiveMessage');
+    if (!await ask(message)) return;
+    // The hub refuses when something was scheduled since the screen was drawn.
+    await controls.archive(scheduled, (now) => ask(scheduleWarning(t, 'archive', now)));
   };
 
   const readOnlyReason = session.archivedAt ? t('readOnly.archived')
@@ -160,6 +167,15 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
         : session.problem ? t(`problem.${session.problem}`)
           : session.activity === 'needs_resolution' ? t('readOnly.needsResolution')
             : session.activity === 'unreachable' ? t('readOnly.unreachable') : undefined;
+  const stopSchedules = useStopSchedules(detail, pending, Boolean(readOnlyReason), composer.send);
+  const activity = earlier === null
+    ? (
+      <SessionActivity
+        detail={detail} entries={feed.entries} pending={pending} stream={stream} controls={controls} onSettled={refresh}
+        capabilities={capabilities} stopSchedules={stopSchedules}
+      />
+    )
+    : undefined;
 
   // Made anew when `/clear` gives the conversation another one: the path is the same, what is read is not.
   const sourceFor = useCallback((agentId: string): TranscriptSource => ({
@@ -185,94 +201,100 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
   const bodyRef = useRef<HTMLDivElement>(null);
   useEffect(() => watchChat(session.id, bodyRef.current!), [session.id]);
 
+  const mediaScope = useMemo(() => ({ scope: 'session' as const, id: session.id }), [session.id]);
+
   return (
-    <SubagentLinkContext value={subagentView.openerFor}>
-      <ChatSurface
-        bodyRef={bodyRef}
-        cover={subagentView.cover}
-        header={(
-          <SessionHeader
-            detail={detail}
-            shown={shown}
-            onShow={(id) => setEarlier(id === session.harnessSessionId ? null : id)}
-            onSettings={() => setSettingsOpen(true)}
-            onArchive={() => void archive()}
-            onOpenCli={inCli || session.problem ? undefined : () => void handoff.openCli()}
-            capabilities={capabilities}
-            subagents={subagentView.menu}
-          />
-        )}
-        notice={(
-          <>
-            <HandoffRefusal handoff={handoff} />
-            {/* What is on screen stays; only what follows it cannot be read. */}
-            {failureText && !feed.loading && !feed.error && !feed.notFound && (
-              <div className="chat-refusal"><Notice tone="warning">{failureText}</Notice></div>
-            )}
-          </>
-        )}
-        log={{
-          ref: logRef,
-          entries,
-          loading: feed.loading && entries.length === 0 && provisional.length === 0,
-          fork: forkView.fork,
-          replyActions: forkView.replyActions,
-          notFound: feed.notFound,
-          notFoundTitle: missing ? t('transcriptMissing.title') : undefined,
-          notFoundDescription: missing ? t('transcriptMissing.description') : undefined,
-          notFoundAction: missing ? <Button size="sm" onClick={feed.retry}>{t('retry')}</Button> : undefined,
-          error: feed.error,
-          errorDescription: failureText,
-          onRetry: feed.retry,
-          older: feed.older,
-          agentLabel: 'CLAUDE',
-          provisional,
-          followFooter: [running, session.activity === 'waiting', pending.sending],
-          footer: activity,
-          emptyState: activity,
-        }}
-        afterLog={<ConversationChoice handoff={handoff} />}
-        composer={(
-          <ChatComposer
-            readOnlyReason={readOnlyReason}
-            readOnlyActions={inCli && !session.archivedAt && earlier === null ? (
-              <>
-                <Button size="sm" onClick={() => void handoff.openCli()} disabled={handoff.busy}>{t('cli.show')}</Button>
-                <Button size="sm" variant="primary" onClick={() => void handoff.backToChat()} loading={handoff.busy}>{t('cli.back')}</Button>
-              </>
-            ) : undefined}
-            draftKey={draftKey}
-            actions={actions}
-            self={{ sessionId: session.id }}
-            submit={composer.submit}
-            refusal={composer.refusal}
-            upload={composer.upload}
-            searchFiles={composer.searchFiles}
-            inputTarget={{ sessionId: session.id }}
-            contextHistory={contextHistory}
-            // After the message is drawn.
-            onSent={() => requestAnimationFrame(() => logRef.current?.scrollToBottom('smooth'))}
-            footer={<SessionStatusLine session={session} onOpenSettings={session.archivedAt ? undefined : () => setSettingsOpen(true)} />}
-          />
-        )}
-      >
-        {fork.target && (
-          <ForkDialog
-            session={session}
-            name={fork.target.name}
-            sending={fork.sending}
-            submit={fork.submit}
-            onClose={() => {
-              // What was written to ask for this goes back into the input, in front of what was written since.
-              if (fork.target?.name) giveBack(draftKey, `/fork ${fork.target.name}`);
-              fork.close();
-            }}
-            onForked={(made) => { fork.close(); refresh(); onOpen(made.id, made.title); }}
-            onOpenMade={(made) => { fork.close(); refresh(); onOpen(made, null); }}
-          />
-        )}
-        {settingsOpen && <SessionSettingsDialog session={session} onClose={() => setSettingsOpen(false)} onSaved={() => { setSettingsOpen(false); refresh(); }} />}
-      </ChatSurface>
-    </SubagentLinkContext>
+    <MediaScopeContext value={mediaScope}>
+      <SubagentLinkContext value={subagentView.openerFor}>
+        <ChatSurface
+          bodyRef={bodyRef}
+          cover={subagentView.cover}
+          header={(
+            <SessionHeader
+              detail={detail}
+              shown={shown}
+              onShow={(id) => setEarlier(id === session.harnessSessionId ? null : id)}
+              onSettings={() => setSettingsOpen(true)}
+              onArchive={() => void archive()}
+              onOpenCli={inCli || session.problem ? undefined : () => void handoff.openCli()}
+              capabilities={capabilities}
+              subagents={subagentView.menu}
+            />
+          )}
+          notice={(
+            <>
+              <HandoffRefusal handoff={handoff} />
+              {!inCli && !session.archivedAt && <SessionSchedules session={session} stop={stopSchedules} />}
+              {/* What is on screen stays; only what follows it cannot be read. */}
+              {failureText && !feed.loading && !feed.error && !feed.notFound && (
+                <div className="chat-refusal"><Notice tone="warning">{failureText}</Notice></div>
+              )}
+            </>
+          )}
+          log={{
+            ref: logRef,
+            entries,
+            loading: feed.loading && entries.length === 0 && provisional.length === 0,
+            fork: forkView.fork,
+            replyActions: forkView.replyActions,
+            notFound: feed.notFound,
+            notFoundTitle: missing ? t('transcriptMissing.title') : undefined,
+            notFoundDescription: missing ? t('transcriptMissing.description') : undefined,
+            notFoundAction: missing ? <Button size="sm" onClick={feed.retry}>{t('retry')}</Button> : undefined,
+            error: feed.error,
+            errorDescription: failureText,
+            onRetry: feed.retry,
+            older: feed.older,
+            agentLabel: 'CLAUDE',
+            mediaUnsupported: feed.mediaUnsupported,
+            provisional,
+            followFooter: [running, session.activity === 'waiting', pending.sending],
+            footer: activity,
+            emptyState: activity,
+          }}
+          afterLog={<ConversationChoice handoff={handoff} />}
+          composer={(
+            <ChatComposer
+              readOnlyReason={readOnlyReason}
+              readOnlyActions={inCli && !session.archivedAt && earlier === null ? (
+                <>
+                  <Button size="sm" onClick={() => void handoff.openCli()} disabled={handoff.busy}>{t('cli.show')}</Button>
+                  <Button size="sm" variant="primary" onClick={() => void handoff.backToChat()} loading={handoff.busy}>{t('cli.back')}</Button>
+                </>
+              ) : undefined}
+              draftKey={draftKey}
+              actions={actions}
+              self={{ sessionId: session.id }}
+              submit={composer.submit}
+              refusal={composer.refusal}
+              upload={composer.upload}
+              searchFiles={composer.searchFiles}
+              inputTarget={{ sessionId: session.id }}
+              contextHistory={contextHistory}
+              // After the message is drawn.
+              onSent={() => requestAnimationFrame(() => logRef.current?.scrollToBottom('smooth'))}
+              footer={<SessionStatusLine session={session} onOpenSettings={session.archivedAt ? undefined : () => setSettingsOpen(true)} />}
+            />
+          )}
+        >
+          {fork.target && (
+            <ForkDialog
+              session={session}
+              name={fork.target.name}
+              sending={fork.sending}
+              submit={fork.submit}
+              onClose={() => {
+                // What was written to ask for this goes back into the input, in front of what was written since.
+                if (fork.target?.name) giveBack(draftKey, `/fork ${fork.target.name}`);
+                fork.close();
+              }}
+              onForked={(made) => { fork.close(); refresh(); onOpen(made.id, made.title); }}
+              onOpenMade={(made) => { fork.close(); refresh(); onOpen(made, null); }}
+            />
+          )}
+          {settingsOpen && <SessionSettingsDialog session={session} onClose={() => setSettingsOpen(false)} onSaved={() => { setSettingsOpen(false); refresh(); }} />}
+        </ChatSurface>
+      </SubagentLinkContext>
+    </MediaScopeContext>
   );
 }

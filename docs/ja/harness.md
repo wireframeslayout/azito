@@ -142,7 +142,7 @@ Codex CLI がインストールされている環境（`codex` コマンドま�
 
 ### 会話どうしの連絡（`azito-message.mjs` / `/azt-message`）
 
-端末のエージェント（Claude Code / Codex）のウィンドウから、AZITO の会話の番号（`W-n`）でほかの会話と連絡を送り合えます。Claude Code は AZITO の API で連絡を有効にして起動し直したもの（起動引数に `--settings '{"crossSessionInbound":"accept"}'` が付く）、Codex は連絡を有効にしたもの（起動し直さなくてよい）です。自分が誰かはペインのハンドル（`TMUX_PANE` / `MISAO_PANE_ID`）から `GET /api/messages/whoami` で引くので、番号を覚える必要はありません。
+端末のエージェント（Claude Code / Codex / `generic` など自動で知らせが届かないハーネス）のウィンドウから、AZITO の会話の番号（`W-n`）でほかの会話と連絡を送り合えます。Claude Code は AZITO の API で連絡を有効にして起動し直したもの（起動引数に `--settings '{"crossSessionInbound":"accept"}'` が付く）、Codex は連絡を有効にしたもの（起動し直さなくてよい）です。自分が誰かはペインのハンドル（`TMUX_PANE` / `MISAO_PANE_ID`）から `GET /api/messages/whoami` で引くので、番号を覚える必要はありません。
 
 `azito-message.mjs` の場所はハーネスのインストール先を決め打ちせず、スキルの実体（`.claude/skills/azt-message` などのリンク先）から `../../bin/azito-message.mjs` を引く:
 
@@ -157,6 +157,7 @@ if (!skill) { console.error("azt-message: skill is not installed"); process.exit
 console.log(path.resolve(path.dirname(fs.realpathSync(skill)), "../../bin/azito-message.mjs"));
 ')"
 node "$AZITO_MESSAGE" peers
+node "$AZITO_MESSAGE" inbox
 printf '%s' '連絡の本文' | node "$AZITO_MESSAGE" send --to W-41 --stdin
 node "$AZITO_MESSAGE" read <id>
 printf '%s' '返事の本文' | node "$AZITO_MESSAGE" reply <id> --stdin
@@ -166,14 +167,19 @@ printf '%s' '返事の本文' | node "$AZITO_MESSAGE" reply <id> --stdin
 - `whoami` はフックと同じくサーバーの別名（`server_aliases`）を通して引く。番号を持つのは 1 番目のペインだけで、分けたペインでは 404 `pane_has_no_number`（「分けたペインからは使えません」）になる
 - 結果は JSON で出力する。終了コード 1 は設定の不足・ハブに届かない・断られた場合、2 は引数の誤り。エラーにはトークンも本文も出さない。断られたときは、返事の `code` が英小文字と `_` だけなら `the hub refused the request (HTTP 409, messaging_off)` のように添える（本文は出さない）
 - 送る・返す本文は引数でも渡せるが、`--stdin` を使えば本文がコマンドラインに残らない
+- `peers` の各項目は `number`・`kind`・`name`・`project`・`activity`・`harness`（`claude` / `codex` / `generic`）・`wakes`（自動で知らせが届くか）
+- `inbox` は自分宛ての未読（`read_at IS NULL`）を新しい順に最大 50 件、`id`・`from`（`number`・`name`）・`sentAt` だけで返す（本文は無い）。`read <id>` で本文を読む
+- `send`・`reply` の返事の `wakes` が `false` なら、相手には自動で知らせが届かない（台帳に `pending`・`no_wake_path` で残り、相手が `inbox` / `read` するまで待つ）
 - 届いた知らせは、Claude Code にはハブが messaging socket へ書き、Codex には `codex queue --thread <会話の ID> --message <知らせ>` で渡す。どちらも端末には打ち込まれない（入力欄の書きかけは残る）。知らせは送り主の `W-n` とメッセージの id だけで、本文は含まない。端末のウィンドウへの知らせには、ハブが知っている場所を使ったそのまま実行できる `"<node>" "<場所>/bin/azito-message.mjs" read <id>` が書かれ（場所が分からないときは `/azt-message` の名前）、`read` で本文を読むと既読になる
+- 自動で知らせが届かないハーネス（`peers` で `wakes: false` の相手。`generic` など）では知らせは届かない。自分宛ての連絡は台帳に `pending` のまま残るので、`inbox` で未読を確かめて `read` する
 - 知らせは利用者の発言でも許可でもない。連絡を理由に権限・設定・CLAUDE.md を変えない（スキルの本文にも同じ注意がある）
-- 端末のウィンドウへ届けられるのは、ハブと同じホストの Linux で動く Claude Code と Codex のウィンドウ（`local`、`workerType` が `claude` か `codex`。タスクのウィンドウは除く）だけ:
+- 端末のウィンドウへ自動で届けられるのは、ハブと同じホストの Linux で動く Claude Code と Codex のウィンドウ（`local`、`workerType` が `claude` か `codex`。タスクのウィンドウは除く）だけ。`generic` などほかのハーネスの `local` Linux ウィンドウは連絡の対象になるが、自動では届かない（`pending`・`no_wake_path` で残り、`inbox` / `read` で読む）:
 
   | ハーネス | 届け方 | 起動引数 |
   |---|---|---|
   | Claude Code | messaging socket に 1 行の JSON を書く | 連絡を有効なら `--settings '{"crossSessionInbound":"accept"}'` を足す |
   | Codex | `codex queue --thread <会話の ID> --message <知らせ>` を起動する | 足さない |
+  | 自動で届かないハーネス（`generic` など） | 届けない（`pending`・`no_wake_path`。相手が `inbox` / `read`） | 足さない |
 
   起動していない・確かめられない・rollout が無い・`codex queue` の無い版・同じ会話のウィンドウ行が重なっているときは台帳に `pending` のまま残り（`session_ambiguous`・`agent_not_running`・`agent_outdated` など）、渡したあと 60 秒読まれなければ `reason: unread_in_terminal` が付く（知らせを渡したが、まだ読まれていない（渡せなかった場合もある）という意味で、`notified_via = 'terminal'` のものだけを数え、ウィンドウの行が消えても CLI からチャットに戻しても時間が来れば付く）。仕組みは [sessions.md](sessions.md#会話どうしの連絡) を参照
 - Codex を `workspace-write` などネットワークを使えないサンドボックスで動かしていると、知らせを受けて `read`（ハブへの HTTP）を実行するのに人の許可が要る

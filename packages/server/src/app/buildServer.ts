@@ -36,6 +36,7 @@ import phasePromptsRoutes from '../modules/prompt/routes';
 import storageRoutes, { fileBrowseRoutes } from '../modules/files/routes';
 import { fileUploadRoutes } from '../modules/files/upload/fileUploadRoutes';
 import { MediaService } from '../modules/files/mediaService';
+import { ConversationMedia } from '../modules/sessions/ConversationMedia';
 import { registerMediaRoutes } from '../modules/files/mediaRoutes';
 import { FileSearchService } from '../modules/files/FileSearchService';
 import notificationRoutes from '../modules/notifications/routes';
@@ -166,7 +167,11 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   // ─── UI token (resolved by main.ts, passed through wiring) ───
 
   const verifyUiToken = createTokenVerifier(wiring.uiToken);
-  const mediaService = new MediaService({ projectRepo, projectServerRepo, serverRepo, transportFactory, storageSettingsRepo, storageClient, key: wiring.mediaSigningKey });
+  const mediaService = new MediaService({ projectRepo, projectServerRepo, serverRepo, transportFactory, storageSettingsRepo, storageClient, key: wiring.mediaSigningKey,
+    conversationMedia: new ConversationMedia({
+      sessions: wiring.headlessConversations, windowRepo, serverRepo, attachmentFolders: wiring.sessions.attachmentFolders, sourceProvider: transcriptSourceProvider,
+    }),
+  });
 
   const { harnessPrefix } = wiring;
 
@@ -763,6 +768,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     windowInputService: new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportFactory),
     windowRepo,
     interactionMonitor,
+    attachmentFoldersOfWindow: (windowId) => wiring.sessions.attachmentFolders.ofWindow(windowId),
     composeReferences: (text, windowId) => wiring.composeReferences(text, { windowId }),
     isNotice: (commandId) => wiring.sessions.service.isNoticeTurn(commandId),
   });

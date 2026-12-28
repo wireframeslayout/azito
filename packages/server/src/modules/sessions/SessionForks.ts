@@ -48,6 +48,8 @@ export class SessionForks {
         permissionMode: source.permissionMode,
       }, {
         forkedFromSessionId: source.id,
+        // `claude` gives a fork what its source has.
+        schedulesUnknown: source.schedulesUnknown,
         requestId: request.requestId,
         title: request.title,
         source: {
