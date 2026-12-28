@@ -13,30 +13,30 @@ function build(answer: unknown, status = 200) {
   app = Fastify();
   const violations: ContractViolation[] = [];
   installContractCheck(app, (violation) => violations.push(violation));
-  registerRoute(app, 'GET /api/chat-commands', async (_request, reply) => reply.status(status).send(answer));
+  registerRoute(app, 'GET /api/transcripts/resolve-window', async (_request, reply) => reply.status(status).send(answer));
   return violations;
 }
-const get = (url = '/api/chat-commands?worker_type=claude') => app.inject({ method: 'GET', url });
+const get = (url = '/api/transcripts/resolve-window?windowId=w1') => app.inject({ method: 'GET', url });
 
 describe('installContractCheck', () => {
   it('is silent for an answer the contract describes, an extra query key included', async () => {
-    const violations = build({ commands: [] });
-    await get('/api/chat-commands?worker_type=claude&other=1');
+    const violations = build({ resolved: false, agentDetected: false });
+    await get('/api/transcripts/resolve-window?windowId=w1&other=1');
     expect(violations).toEqual([]);
   });
 
   it('reports a response that differs, without changing it or quoting values', async () => {
-    const violations = build({ commands: 'secret-value' });
+    const violations = build({ resolved: 'secret-value', agentDetected: false });
     const res = await get();
-    expect([res.statusCode, res.json()]).toEqual([200, { commands: 'secret-value' }]);
-    expect(violations).toEqual([{ route: 'GET /api/chat-commands', part: 'response', status: 200, issues: ['commands: invalid_type'] }]);
+    expect([res.statusCode, res.json()]).toEqual([200, { resolved: 'secret-value', agentDetected: false }]);
+    expect(violations).toEqual([{ route: 'GET /api/transcripts/resolve-window', part: 'response', status: 200, issues: ['resolved: invalid_type'] }]);
   });
 
   it('reports the fields the contract forgot, once per path, without their values', async () => {
-    const command = { name: 'a', description: 'd', agentTypes: ['claude'], type: 'text' };
-    const violations = build({ commands: [{ ...command, hidden: 1 }, { ...command, hidden: 2 }], extra: 'v' });
+    const answer = { resolved: false, agentDetected: false };
+    const violations = build({ ...answer, hidden: 1, extra: 'v' });
     await get();
-    expect(violations.map((v) => v.issues)).toEqual([['commands.*.hidden: undocumented', 'extra: undocumented']]);
+    expect(violations.map((v) => v.issues)).toEqual([['hidden: undocumented', 'extra: undocumented']]);
   });
 
   it('is silent for a refused permission', async () => {
@@ -56,8 +56,8 @@ describe('installContractCheck', () => {
 
   it.each([
     ['a string', 'oops'],
-    ['a string of JSON sent as text', '{"commands":[]}'],
-    ['a Buffer', Buffer.from('{"commands":[]}')],
+    ['a string of JSON sent as text', '{"resolved":false,"agentDetected":false}'],
+    ['a Buffer', Buffer.from('{"resolved":false,"agentDetected":false}')],
   ])('reports %s sent where JSON is promised', async (_name, answer) => {
     const violations = build(answer);
     await get();
@@ -65,20 +65,20 @@ describe('installContractCheck', () => {
   });
 
   it('reports a success status the contract does not declare', async () => {
-    const violations = build({ commands: [] }, 201);
+    const violations = build({ resolved: false, agentDetected: false }, 201);
     await get();
     expect(violations.map((v) => v.issues)).toEqual([['undeclared_status']]);
   });
 
   it('reports an accepted input the contract does not describe', async () => {
-    const violations = build({ commands: [] });
-    await get('/api/chat-commands');
+    const violations = build({ resolved: false, agentDetected: false });
+    await get('/api/transcripts/resolve-window');
     expect(violations.map((v) => v.part)).toEqual(['query']);
   });
 
   it('holds an error answer against the declared errors and ignores what was sent', async () => {
     const violations = build({ error: 'no' }, 400);
-    await get('/api/chat-commands');
+    await get('/api/transcripts/resolve-window');
     expect(violations).toEqual([]);
   });
 
