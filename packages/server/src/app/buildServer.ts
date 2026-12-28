@@ -718,7 +718,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     resolveAssignedSidekickNames: resolveAssignedSidekickNamesForTask,
     scopedAuthEnabled,
   });
-  await app.register(sessionRoutes, { sessionService: wiring.sessions.service, handoff: wiring.sessions.handoff });
+  await app.register(sessionRoutes, { sessionService: wiring.sessions.service, handoff: wiring.sessions.handoff, forks: wiring.sessions.forks });
   await app.register(sessionBrowseRoutes, {
     sessionService: wiring.sessions.service,
     searchService: fileSearchService,

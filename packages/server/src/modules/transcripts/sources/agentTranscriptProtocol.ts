@@ -81,6 +81,7 @@ const entrySchema = z.object({
   systemKind: z.enum(['task_notification', 'peer_message', 'compact_summary', 'inserted']).optional(),
   peerName: z.string().optional(),
   messageId: z.string().optional(),
+  turnEnd: z.literal(true).optional(),
 });
 
 /** pendingInteraction / pendingQuestion はハブが InteractionMonitor から付けるもので、エージェントからは受け取らない（除かれる）。 */

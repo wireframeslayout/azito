@@ -3,7 +3,7 @@ import { HubStoppingError } from './stopGate';
 import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import { chatWindowName } from '../../shared/resourceNames';
 import type { CliCertainty } from './unreportedConversation';
-import { asRecorded, conversationKey, resumesConversation } from './startMode';
+import { asRecorded, conversationKey, forkOf, resumesConversation } from './startMode';
 import type { ClaudeFolderOf } from './claudeFolder';
 import { SessionError, type Session } from './Session';
 import type { ConversationTools } from './ConversationTools';
@@ -106,6 +106,7 @@ export class SessionHandoff {
       } else {
         await this.deps.delivery.catchUp(session);
         this.assertNothingLeft(this.require(sessionId));
+        await this.assertForkStarted(server, this.require(sessionId));
       }
       await this.deps.runners.assertMayRun(this.require(sessionId));
       await this.endChatProcess(sessionId);
@@ -192,6 +193,12 @@ export class SessionHandoff {
       throw err;
     }
     await this.deps.runners.assertNoOtherProcess(sessionId);
+  }
+
+  /** The CLI would start a fork that has no file yet as a new, empty conversation. */
+  private async assertForkStarted(server: ServerConfig, session: Session): Promise<void> {
+    if (!forkOf(session) || resumesConversation(session, await this.deps.conversationExists(server, session))) return;
+    throw new SessionError(409, 'fork_not_started', 'Send a message first: this fork has not taken over the conversation yet');
   }
 
   private async open(sessionId: number, server: ServerConfig): Promise<{ windowId: number }> {

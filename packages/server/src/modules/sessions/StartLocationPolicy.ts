@@ -10,6 +10,7 @@ import type { IServerTransport } from '../servers/transport/ServerTransport';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
 import { SessionError } from './Session';
+import type { SqliteSessionRepository } from './SqliteSessionRepository';
 
 export interface StartLocation {
   server: ServerConfig;
@@ -24,6 +25,12 @@ export interface StartLocationDeps {
   projectServerRepo: IProjectServerRepository;
   transportFactory: TransportFactory;
   worktreeServiceFactory: WorktreeServiceFactory;
+}
+
+/** The user has accepted the project folder: without that, nothing of a conversation is made or started there. */
+export function assertTrusted(sessions: Pick<SqliteSessionRepository, 'isTrusted'>, projectId: number, serverName: string, root: string): void {
+  if (sessions.isTrusted(projectId, serverName, root)) return;
+  throw new SessionError(409, 'trust_required', 'The project folder has not been trusted yet', { path: root });
 }
 
 /**

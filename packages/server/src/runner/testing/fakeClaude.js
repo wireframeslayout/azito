@@ -14,7 +14,9 @@
 //                how generate_session_title is answered (by default `{ title: null }`)
 // A message that arrives while it works joins that work: one result for both, the later one completed first.
 // Every message it is handed is appended to $FAKE_CLAUDE_LOG (the proof of "given once"); the conversation is a file
-// under $FAKE_CLAUDE_STORE, so --session-id / --resume behave like the real ones.
+// under $FAKE_CLAUDE_STORE, so --session-id / --resume behave like the real ones. So do --fork-session and
+// --resume-session-at: the new file is written only once a message arrives, with the lines up to that record under the
+// same uuids. While `ignore-resume-at` is in the store, the whole conversation is copied (a claude that ignores the flag).
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -23,21 +25,32 @@ const { randomUUID } = require('crypto');
 
 const argv = process.argv.slice(2);
 const flag = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+const forking = argv.includes('--fork-session');
 const resume = flag('--resume');
-let sessionId = resume || flag('--session-id');
+let sessionId = forking ? flag('--session-id') : resume || flag('--session-id');
 const store = process.env.FAKE_CLAUDE_STORE;
 let transcript = path.join(store, `${sessionId}.jsonl`);
 const log = (entry) => fs.appendFileSync(process.env.FAKE_CLAUDE_LOG, `${JSON.stringify({ pid: process.pid, ...entry })}\n`);
 const out = (line) => process.stdout.write(`${JSON.stringify({ ...line, session_id: sessionId })}\n`);
 
-if (resume && !fs.existsSync(transcript)) {
-  process.stderr.write(`No conversation found with session ID: ${resume}\n`);
+function refuse(reason) {
+  process.stderr.write(`${reason}\n`);
   process.exit(1);
 }
-if (!resume && fs.existsSync(transcript)) {
-  process.stderr.write(`Error: Session ID ${sessionId} is already in use.\n`);
-  process.exit(1);
+if (resume && !fs.existsSync(path.join(store, `${resume}.jsonl`))) refuse(`No conversation found with session ID: ${resume}`);
+if ((!resume || forking) && fs.existsSync(transcript)) refuse(`Error: Session ID ${sessionId} is already in use.`);
+
+/** What a fork's file starts with: the source's lines up to and including the record asked for. */
+function takenOver() {
+  const lines = fs.readFileSync(path.join(store, `${resume}.jsonl`), 'utf8').split('\n').filter(Boolean);
+  const at = flag('--resume-session-at');
+  const end = at === undefined ? lines.length - 1 : lines.findIndex((line) => JSON.parse(line).uuid === at);
+  if (end < 0) refuse(`No message found with message.uuid of: ${at}`);
+  const kept = fs.existsSync(path.join(store, 'ignore-resume-at')) ? lines : lines.slice(0, end + 1);
+  return [JSON.stringify({ type: 'derived-from', sessionId: resume }), ...kept].map((line) => `${line}\n`).join('');
 }
+const inherited = forking ? takenOver() : '';
+const record = (line) => fs.appendFileSync(transcript, `${JSON.stringify({ ...line, cwd: process.cwd(), timestamp: new Date().toISOString() })}\n`);
 // The key is logged for the tests of the hub's tools, which call the hub with what claude was given.
 log({ start: argv, env: Object.keys(process.env).sort(), cwd: process.cwd(), key: process.env.AZITO_SESSION_TOKEN, url: process.env.AZITO_URL, uiHash: process.env.AZITO_UI_TOKEN && require('crypto').createHash('sha256').update(process.env.AZITO_UI_TOKEN).digest('hex') });
 
@@ -78,7 +91,9 @@ function finish(extra, state) {
 
 const succeed = (text) => {
   out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } });
-  out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
+  const reply = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }], stop_reason: 'end_turn' } };
+  out(reply);
+  record({ ...reply, uuid: randomUUID() });
   finish({ subtype: 'success', is_error: false, result: text, terminal_reason: 'completed' }, 'completed');
 };
 
@@ -199,8 +214,8 @@ function receive(line) {
   if (m.type === 'user') {
     const text = m.message.content[0].text;
     log({ user: m.uuid, text });
-    if (!fs.existsSync(transcript)) fs.writeFileSync(transcript, '');
-    fs.appendFileSync(transcript, `${JSON.stringify(m)}\n`);
+    if (!fs.existsSync(transcript)) fs.writeFileSync(transcript, inherited);
+    record(m);
     lifecycle(m.uuid, 'queued');
     if (!current) return begin(m.uuid, text);
     lifecycle(m.uuid, 'started');

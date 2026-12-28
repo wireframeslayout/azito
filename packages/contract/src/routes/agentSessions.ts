@@ -36,8 +36,23 @@ const sessionSchema = z.object({
   cliSessionId: z.string().nullable(),
   runnerInstance: z.number(),
   title: z.string().nullable(),
-  /** `conversation_conflict`: the conversation was stopped and takes no more messages. */
-  problem: z.literal('conversation_conflict').nullable(),
+  /** Why the conversation was stopped and takes no more messages. */
+  problem: z.enum(['conversation_conflict', 'fork_point_missing']).nullable(),
+  /** Set for a conversation forked from a reply of another one. */
+  forkedFrom: z.object({
+    /** Null once the source's row is gone. */
+    sessionId: z.number().nullable(),
+    number: z.number().int().positive(),
+    title: z.string().nullable(),
+    state: z.enum(['open', 'archived', 'deleted']),
+    /** The reply it was forked from: the same ID in both conversations. */
+    entryUuid: z.string(),
+    sourceConversationId: z.string(),
+    /** The conversation that was forked: another than `harnessSessionId` after `/clear`. */
+    conversationId: z.string(),
+    /** Not yet seen to have gone on from that reply: its file may not hold what was taken over. */
+    pending: z.boolean(),
+  }).nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
   archivedAt: z.string().nullable(),
@@ -178,6 +193,8 @@ export const agentSessionRouteContract = {
       requests: z.array(sessionRequestSchema),
       /** IDs the conversation had before: their text is read like the current one's. */
       conversations: z.array(z.object({ harnessSessionId: z.string(), endedAt: z.string() })),
+      /** The conversations forked from replies of this one. */
+      forks: z.array(z.object({ sessionId: z.number(), number: z.number(), title: z.string().nullable(), entryUuid: z.string(), archived: z.boolean() })),
     }),
     errors,
     validateInput: true,
@@ -192,6 +209,27 @@ export const agentSessionRouteContract = {
       permissionMode: permissionMode.optional(),
     }),
     response: sessionSchema,
+    errors,
+    validateInput: true,
+  },
+  'POST /api/sessions/:id/forks': {
+    summary: 'A new conversation that takes over this one up to a finished reply. Nothing runs until a message is sent. `requestId`: the same one makes one.',
+    params,
+    body: z.object({
+      requestId: uuid,
+      entryUuid: z.string().min(1).max(200),
+      title: z.string().min(1).max(200).optional(),
+      cwd: z.string().min(1).optional(),
+    }),
+    status: 201,
+    response: sessionSchema,
+    errors,
+    validateInput: true,
+  },
+  'GET /api/sessions/:id/fork-preview': {
+    summary: 'The uncommitted changes of the folder of a conversation, told before forking into another one. Null: they could not be counted.',
+    params,
+    response: z.object({ uncommitted: z.number().int().nonnegative().nullable() }),
     errors,
     validateInput: true,
   },

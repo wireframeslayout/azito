@@ -7,6 +7,24 @@ export type WindowState = 'cli_opening' | 'cli_window_gone' | null;
 /** Where `title` came from: the first line of the first message, a title Claude made, or the user. Null is as `user`. */
 export type TitleSource = 'first_message' | 'generated' | 'user';
 
+/** What a forked conversation was made from. It stays when the source's row is gone. */
+export interface ForkSource {
+  /** The conversation it was forked from, and the folder of Claude Code that one is kept in. */
+  harnessSessionId: string;
+  configDir: string | null;
+  /** The last record taken over: the reply it was forked from. */
+  entryUuid: string;
+  title: string | null;
+  number: number;
+  /** The ID the fork was given: after `/clear` the row has another one, which was not forked. */
+  target: string;
+  /** The first turn was seen to have gone on from that reply. */
+  verified: boolean;
+}
+
+/** `conversation_conflict`: an ID another row has. `fork_point_missing`: the fork did not go on from the reply asked for. */
+export type SessionProblem = 'conversation_conflict' | 'fork_point_missing';
+
 export interface Session {
   id: number;
   /** The W-number shared with windows; never changed or reused. */
@@ -45,7 +63,9 @@ export interface Session {
   title: string | null;
   titleSource: TitleSource | null;
   /** Why the conversation was stopped for good; null normally. */
-  problem: 'conversation_conflict' | null;
+  problem: SessionProblem | null;
+  forkedFromSessionId: number | null;
+  forkSource: ForkSource | null;
   /** Whether its Claude Code accepts notices from other conversations. */
   messagingEnabled: boolean;
   createdAt: string;

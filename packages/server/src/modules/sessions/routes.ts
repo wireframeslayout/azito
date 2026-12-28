@@ -3,12 +3,14 @@ import { requireOperator } from '../../shared/auth/requireOperator';
 import { registerRoute } from '../../shared/http/registerRoute';
 import { ResourceExhaustedError, resourceCheckBody } from '../servers/resources/ResourceGuard';
 import { SessionError } from './Session';
+import type { SessionForks } from './SessionForks';
 import type { SessionHandoff } from './SessionHandoff';
 import type { SessionService } from './SessionService';
 
 export interface SessionRouteOptions {
   sessionService: SessionService;
   handoff: SessionHandoff;
+  forks: SessionForks;
 }
 
 type Answered<T> = T | FastifyReply;
@@ -25,7 +27,7 @@ async function answer<T>(reply: FastifyReply, work: () => T | Promise<T>): Promi
   }
 }
 
-const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { sessionService, handoff }, done) => {
+const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { sessionService, handoff, forks }, done) => {
   // A conversation runs an agent with no permission prompts on the hub's machine: a task token is refused in compat mode too.
   const options = { preHandler: requireOperator('sessions.manage') };
 
@@ -53,6 +55,17 @@ const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { se
   registerRoute(fastify, 'GET /api/sessions/:id', async (request, reply) => answer(reply, () => sessionService.detail(Number(request.params.id))), options);
 
   registerRoute(fastify, 'PATCH /api/sessions/:id', async (request, reply) => answer(reply, () => sessionService.update(Number(request.params.id), request.body)), options);
+
+  registerRoute(fastify, 'POST /api/sessions/:id/forks', async (request, reply) => answer(reply, async () => {
+    const { requestId, entryUuid, title, cwd } = request.body;
+    const fork = await forks.create(Number(request.params.id), { requestId, entryUuid, title: title ?? null, cwd: cwd ?? null });
+    void reply.status(201);
+    return sessionService.summary(fork.id);
+  }), options);
+
+  registerRoute(fastify, 'GET /api/sessions/:id/fork-preview', async (request, reply) => answer(reply, () => (
+    forks.preview(Number(request.params.id))
+  )), options);
 
   registerRoute(fastify, 'POST /api/sessions/:id/terminal', async (request, reply) => answer(reply, () => (
     handoff.toTerminal(Number(request.params.id))

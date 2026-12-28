@@ -14,11 +14,11 @@ import type { ConversationTools, ToolsGrant } from './ConversationTools';
 import type { RemoteHub, ToolsUnavailableReason } from './remoteTools';
 import { RunnerSlots } from './RunnerSlots';
 import type { SessionRequests } from './requests/SessionRequests';
-import { resumesConversation } from './startMode';
-import { SessionError, type Session } from './Session';
+import { startModeOf, type StartMode } from './startMode';
+import { SessionError, type Session, type SessionProblem } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
-import type { StartLocation, StartLocationPolicy } from './StartLocationPolicy';
+import { assertTrusted, type StartLocation, type StartLocationPolicy } from './StartLocationPolicy';
 
 export const MAX_RUNNERS = 8;
 const CONNECT_TIMEOUT_MS = 30_000;
@@ -92,10 +92,15 @@ export class RunnerBusyError extends SessionError {
 
 const launchOf = (session: Session, instance: number): string => `${session.generation}/${instance}`;
 
+const PROBLEM_MESSAGES: Record<SessionProblem, string> = {
+  conversation_conflict: 'This conversation was given an ID that another one already has: it was stopped. Start a new conversation',
+  fork_point_missing: 'This conversation was not forked from the reply asked for: it was stopped. Start a new conversation',
+};
+
 /** A conversation the hub stopped following is not sent to or resumed. */
 export function assertNoProblem(session: Session): void {
   if (session.problem === null) return;
-  throw new SessionError(409, session.problem, 'This conversation was given an ID that another one already has: it was stopped. Start a new conversation');
+  throw new SessionError(409, session.problem, PROBLEM_MESSAGES[session.problem]);
 }
 
 /** While a terminal has the conversation, nothing of the chat writes to it. */
@@ -279,9 +284,7 @@ export class SessionRunners {
   /** The machine and folder of a conversation, as far as they are accepted now. */
   async locate(session: Session): Promise<StartLocation> {
     const location = await this.deps.locations.resolve(session.projectId, session.serverName, session.cwd);
-    if (!this.deps.sessions.isTrusted(session.projectId, location.server.name, location.root)) {
-      throw new SessionError(409, 'trust_required', 'The project folder has not been trusted yet', { path: location.root });
-    }
+    assertTrusted(this.deps.sessions, session.projectId, location.server.name, location.root);
     if (location.cwd !== session.cwd) throw new SessionError(409, 'folder_moved', 'The folder of this conversation now resolves to another place');
     return location;
   }
@@ -383,18 +386,25 @@ export class SessionRunners {
     await this.drainFile(session);
     // What was just read may have moved the conversation to another ID.
     const current = this.deps.sessions.find(session.id)!;
-    const resume = resumesConversation(current, await this.deps.conversationExists(server, current));
-    if (resume) this.deps.sessions.markSeen(current.id, current);
+    const mode = startModeOf(current, await this.deps.conversationExists(server, current));
+    if (mode.kind === 'resume') this.deps.sessions.markSeen(current.id, current);
+    if (mode.kind === 'fork') await this.assertForkSource(server, current, mode.from);
     const hub = server.type === 'agent' ? await this.deps.remoteHub(server) : null;
     try {
-      const instance = await this.deps.underServerLock(server, () => this.launch(server, current, resume, hub));
+      const instance = await this.deps.underServerLock(server, () => this.launch(server, current, mode, hub));
       return await this.connectStarted(current, instance);
     } finally {
       this.starting.delete(session.id);
     }
   }
 
-  private async launch(server: ServerConfig, current: Session, resume: boolean, hub: RemoteHub | null): Promise<number> {
+  private async assertForkSource(server: ServerConfig, session: Session, from: string): Promise<void> {
+    const source = { ...session, harnessSessionId: from, configDir: session.forkSource!.configDir };
+    if (await this.deps.conversationExists(server, source)) return;
+    throw new SessionError(409, 'fork_source_missing', 'The file of the conversation this one was forked from was not found: it was not started');
+  }
+
+  private async launch(server: ServerConfig, current: Session, mode: StartMode, hub: RemoteHub | null): Promise<number> {
     const instance = this.deps.sessions.nextRunnerInstance(current.id);
     // Every earlier start has been seen to end before this one.
     this.deps.requests.forgetLaunches(current.id);
@@ -423,7 +433,7 @@ export class SessionRunners {
         ref: ref(current),
         instance,
         cwd: current.cwd,
-        args: buildClaudeArgs(current, resume, grant?.allowedTools ?? []),
+        args: buildClaudeArgs(current, mode, grant?.allowedTools ?? []),
         configDir: current.configDir,
         env: this.deps.claudeEnv(server),
         launchSignature: launchSignature(current),

@@ -107,6 +107,8 @@ export interface TranscriptEntry {
   peerName?: string;
   /** type === 'assistant' のみ: この行が属する API のメッセージ ID。流れてきた文と記録の対応に使う。 */
   messageId?: string;
+  /** 返事の本文の行で、そこで回が終わったもの（Claude Code の `stop_reason`）。ここから会話をフォークできる。 */
+  turnEnd?: true;
 }
 
 export interface ReadSessionResult {
