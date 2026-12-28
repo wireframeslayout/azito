@@ -63,6 +63,7 @@ function makeWindow(overrides: Partial<Window> = {}): Window {
     workingDirectory: null,
     paneLayout: null,
     sleeping: false,
+    messagingEnabled: false,
     createdAt: '2026-01-01T00:00:00Z',
     ...overrides,
   };
@@ -509,6 +510,18 @@ describe('WindowRespawnService.respawn — supervisor wrap', () => {
 
     expect(sentCommands).toHaveLength(0);
     expect(clearExitMarker).not.toHaveBeenCalled();
+  });
+
+  it('passes the window messaging setting to the respawn launch', async () => {
+    const on = buildService({ window: makeWindow({ messagingEnabled: true }) });
+    await on.service.respawn(1, makeServer());
+    const onBuild = on.sessionStrategyFactory.create.mock.results[0].value.buildRespawnLaunch as ReturnType<typeof vi.fn>;
+    expect(onBuild.mock.calls[0][4]).toBe(true);
+
+    const off = buildService({ window: makeWindow({ messagingEnabled: false }) });
+    await off.service.respawn(1, makeServer());
+    const offBuild = off.sessionStrategyFactory.create.mock.results[0].value.buildRespawnLaunch as ReturnType<typeof vi.fn>;
+    expect(offBuild.mock.calls[0][4]).toBe(false);
   });
 
   it('wraps agent windows without taskId (manually-created)', async () => {

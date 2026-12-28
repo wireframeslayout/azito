@@ -954,6 +954,9 @@
                           "sleeping": {
                             "type": "boolean"
                           },
+                          "messagingEnabled": {
+                            "type": "boolean"
+                          },
                           "createdAt": {
                             "type": "string"
                           }
@@ -976,6 +979,7 @@
                           "workingDirectory",
                           "paneLayout",
                           "sleeping",
+                          "messagingEnabled",
                           "createdAt"
                         ]
                       }
@@ -6378,6 +6382,9 @@
                           "sleeping": {
                             "type": "boolean"
                           },
+                          "messagingEnabled": {
+                            "type": "boolean"
+                          },
                           "createdAt": {
                             "type": "string"
                           }
@@ -6400,6 +6407,7 @@
                           "workingDirectory",
                           "paneLayout",
                           "sleeping",
+                          "messagingEnabled",
                           "createdAt"
                         ]
                       }
@@ -12184,6 +12192,9 @@
                             "sleeping": {
                               "type": "boolean"
                             },
+                            "messagingEnabled": {
+                              "type": "boolean"
+                            },
                             "createdAt": {
                               "type": "string"
                             }
@@ -12206,6 +12217,7 @@
                             "workingDirectory",
                             "paneLayout",
                             "sleeping",
+                            "messagingEnabled",
                             "createdAt"
                           ]
                         }
@@ -17541,6 +17553,9 @@
                       "sleeping": {
                         "type": "boolean"
                       },
+                      "messagingEnabled": {
+                        "type": "boolean"
+                      },
                       "createdAt": {
                         "type": "string"
                       }
@@ -17563,6 +17578,7 @@
                       "workingDirectory",
                       "paneLayout",
                       "sleeping",
+                      "messagingEnabled",
                       "createdAt"
                     ]
                   }
@@ -31329,6 +31345,9 @@
                             "sleeping": {
                               "type": "boolean"
                             },
+                            "messagingEnabled": {
+                              "type": "boolean"
+                            },
                             "createdAt": {
                               "type": "string"
                             }
@@ -31351,6 +31370,7 @@
                             "workingDirectory",
                             "paneLayout",
                             "sleeping",
+                            "messagingEnabled",
                             "createdAt"
                           ]
                         }
@@ -32831,6 +32851,9 @@
                       "sleeping": {
                         "type": "boolean"
                       },
+                      "messagingEnabled": {
+                        "type": "boolean"
+                      },
                       "createdAt": {
                         "type": "string"
                       }
@@ -32853,6 +32876,7 @@
                       "workingDirectory",
                       "paneLayout",
                       "sleeping",
+                      "messagingEnabled",
                       "createdAt"
                     ]
                   }

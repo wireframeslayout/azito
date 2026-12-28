@@ -32,7 +32,7 @@ const PANE = '%3';
 const WINDOW: Window = {
   id: 7, ownerType: 'project', projectId: 1, taskId: null, serverName: 'local', tmuxTarget: 'azito:agent-1.1', label: 'agent-1', labelSource: 'auto',
   isPrimary: false, windowType: 'agent', workerType: 'claude', workerModel: null, agentSessionId: null, launchCommand: null, workingDirectory: null,
-  paneLayout: null, sleeping: false, createdAt: '2026-01-01T00:00:00Z',
+  paneLayout: null, sleeping: false, messagingEnabled: false, createdAt: '2026-01-01T00:00:00Z',
 };
 const HOOK_TARGET = { serverName: 'local', sessionName: 'azito', windowIndex: 1, windowName: 'agent-1', paneIndex: 1 };
 const questions = [{ question: 'どれ?', multiSelect: false, options: [{ label: 'はい', description: '進める' }, { label: 'いいえ' }] }];

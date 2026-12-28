@@ -47,6 +47,7 @@ interface SessionRow {
   seen_conversations: string | null;
   title: string | null;
   problem: Session['problem'];
+  messaging_enabled: number;
   created_at: string;
   updated_at: string;
   archived_at: string | null;
@@ -59,7 +60,7 @@ function toSession(row: SessionRow): Session {
     harnessSessionId: row.harness_session_id, cwd: row.cwd, configDir: row.config_dir, model: row.model, effort: row.effort,
     permissionMode: row.permission_mode, owner: row.owner, generation: row.generation, runnerInstance: row.runner_instance,
     windowId: row.window_id, cliSessionId: row.cli_session_id, cliConfigDir: row.cli_config_dir, cliWindow: row.cli_window, cliOpened: row.cli_opened === 1, windowState: row.switching as WindowState, seenConversations: row.seen_conversations ? (JSON.parse(row.seen_conversations) as string[]) : [],
-    title: row.title, problem: row.problem, createdAt: row.created_at, updatedAt: row.updated_at, archivedAt: row.archived_at,
+    title: row.title, problem: row.problem, messagingEnabled: row.messaging_enabled === 1, createdAt: row.created_at, updatedAt: row.updated_at, archivedAt: row.archived_at,
   };
 }
 

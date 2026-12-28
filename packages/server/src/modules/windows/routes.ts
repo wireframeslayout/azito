@@ -30,6 +30,7 @@ import { shouldSupervise, wrapWithSupervisor } from '../supervisors/SupervisorLa
 import { replyToExecutionGateError } from '../tasks/execution/ExecutionGate';
 import { shouldBlockMcp, ensureMcpBlockByCommand } from '../agents/shouldBlockMcp';
 import { CLAUDE_LAUNCH_ENV, isClaudeCommand } from '../agents/claude/suggestionEnv';
+import { withClaudeMessagingSettings } from '../agents/claude/launchCommand';
 import { DuplicateAgentSessionError } from './DuplicateAgentSessionError';
 import { isSameWindowTarget, isValidModelId } from '@azito/shared';
 import { muxRefFromTmuxTarget, parseMuxRef, type MuxRef, type PaneOrdinal, type MuxDriverKind } from '@azito/shared';
@@ -507,6 +508,11 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
               windowRepo.updateAgentSessionIdByWindow(win.serverName, win.tmuxTarget, sessionId);
             }
           }
+        }
+
+        // A conversation opened in the window accepts notices from other conversations when messaging is on here.
+        if (!held && isClaudeCommand(command)) {
+          effectiveCommand = withClaudeMessagingSettings(effectiveCommand, win.messagingEnabled === true);
         }
 
         // MCP flag injection last (just before supervisor wrapping) so it

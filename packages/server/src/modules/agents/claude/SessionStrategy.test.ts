@@ -112,7 +112,7 @@ describe('ClaudeSessionStrategy.scanSessionId', () => {
 
 /** The line the respawn launch is typed as. */
 function respawnLine(strategy: ClaudeSessionStrategy, sessionId: string | null, model: string | null, extraArgs: string | null, blockMcp = true): string {
-  return renderLaunchLine(strategy.buildRespawnLaunch(sessionId, model, extraArgs, blockMcp), posixDialect);
+  return renderLaunchLine(strategy.buildRespawnLaunch(sessionId, model, extraArgs, blockMcp, false), posixDialect);
 }
 
 describe('ClaudeSessionStrategy', () => {
@@ -144,7 +144,7 @@ describe('ClaudeSessionStrategy', () => {
       "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION='false' claude --dangerously-skip-permissions --strict-mcp-config --model 'sonnet' '--verbose' '--x'",
     );
     // For a host that starts the program itself, the same text is split into words.
-    expect(launchArgv(strategy.buildRespawnLaunch(SESSION_ID, null, '--verbose --x'))).toEqual(
+    expect(launchArgv(strategy.buildRespawnLaunch(SESSION_ID, null, '--verbose --x', true, false))).toEqual(
       ['claude', '--resume', SESSION_ID, '--dangerously-skip-permissions', '--strict-mcp-config', '--verbose', '--x'],
     );
   });
@@ -168,17 +168,24 @@ describe('ClaudeSessionStrategy', () => {
   });
 
   it('builds the attach command as the daemon client, bare (Issue #639)', () => {
-    const cmd = renderLaunchLine(strategy.buildRespawnLaunch(SESSION_ID, 'sonnet', null, true, 'attach', '71f25140'), posixDialect);
+    const cmd = renderLaunchLine(strategy.buildRespawnLaunch(SESSION_ID, 'sonnet', null, true, false, 'attach', '71f25140'), posixDialect);
     expect(cmd).toBe("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION='false' claude attach 71f25140");
   });
 
   it('the attach launch falls back to the first 8 characters of the session id when no attach id was printed', () => {
-    const argv = launchArgv(strategy.buildRespawnLaunch(SESSION_ID, null, null, true, 'attach', null));
+    const argv = launchArgv(strategy.buildRespawnLaunch(SESSION_ID, null, null, true, false, 'attach', null));
     expect(argv).toEqual(['claude', 'attach', SESSION_ID.slice(0, 8)]);
   });
 
   it('the attach launch never carries the flags of a new claude process', () => {
-    const argv = launchArgv(strategy.buildRespawnLaunch(SESSION_ID, 'sonnet', null, true, 'attach', '71f25140'));
+    const argv = launchArgv(strategy.buildRespawnLaunch(SESSION_ID, 'sonnet', null, true, false, 'attach', '71f25140'));
     expect(argv).toEqual(['claude', 'attach', '71f25140']);
+  });
+
+  it('adds the messaging setting to a respawned conversation when messaging is on for the window', () => {
+    const on = renderLaunchLine(strategy.buildRespawnLaunch(SESSION_ID, null, null, true, true), posixDialect);
+    expect(on).toContain(`--settings '{"crossSessionInbound":"accept"}'`);
+    const off = renderLaunchLine(strategy.buildRespawnLaunch(SESSION_ID, null, null, true, false), posixDialect);
+    expect(off).not.toContain('--settings');
   });
 });

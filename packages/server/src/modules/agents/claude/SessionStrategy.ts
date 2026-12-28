@@ -32,12 +32,12 @@ export class ClaudeSessionStrategy implements ISessionStrategy {
     return ['--resume', sessionId];
   }
 
-  buildRespawnLaunch(agentSessionId: string | null, model: string | null, extraArgs: string | null, blockMcp = true, conversation: RespawnConversation = 'resume', attachId: string | null = null): WorkerLaunch {
+  buildRespawnLaunch(agentSessionId: string | null, model: string | null, extraArgs: string | null, blockMcp: boolean, messagingEnabled: boolean, conversation: RespawnConversation = 'resume', attachId: string | null = null): WorkerLaunch {
     // `attach`: the daemon holds the conversation, so the launch is its client — no flags of a new claude process.
     if (conversation === 'attach' && (attachId || agentSessionId)) {
       return buildClaudeAttachLaunch(attachId || agentSessionId!.slice(0, 8));
     }
-    return buildClaudeLaunch({ model, extraArgs, blockMcp }, agentSessionId, conversation === 'new');
+    return buildClaudeLaunch({ model, extraArgs, blockMcp, messagingEnabled }, agentSessionId, conversation === 'new');
   }
 
   async scanSessionId(server: ServerConfig, workingDirectory: string | null, afterTimestamp?: Date): Promise<string | null> {

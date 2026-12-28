@@ -5,7 +5,7 @@ import { buildClaudeEnv } from '../host/runnerEnv';
 import type { Session } from '../Session';
 import { buildCliLaunch } from './cliLaunch';
 
-const session = { harnessSessionId: 'h', configDir: null, permissionMode: 'default', model: null, effort: null } as Session;
+const session = { harnessSessionId: 'h', configDir: null, permissionMode: 'default', model: null, effort: null, messagingEnabled: false } as Session;
 const launch = (folder: { named: string | null; inherited: string | null; asProgram: boolean }) => buildCliLaunch(session, true, ['claude'], null, folder);
 
 describe('the configuration folder of a CLI', () => {
@@ -29,5 +29,15 @@ describe('the configuration folder of a CLI', () => {
 
   it('is not carried into the chat\'s claude from the environment it is started from', () => {
     expect(buildClaudeEnv('linux', { CLAUDE_CONFIG_DIR: '/elsewhere', HOME: '/h' }, null)).not.toHaveProperty('CLAUDE_CONFIG_DIR');
+  });
+
+  it('adds the messaging setting only when the conversation accepts notices', () => {
+    const off = launch({ named: null, inherited: null, asProgram: false });
+    expect(off.args.some((arg) => arg.text === '--settings')).toBe(false);
+    const on = buildCliLaunch({ ...session, messagingEnabled: true }, true, ['claude'], null, { named: null, inherited: null, asProgram: false });
+    expect(on.args.slice(-2)).toEqual([
+      { text: '--settings', kind: 'flag' },
+      { text: '{"crossSessionInbound":"accept"}', kind: 'value' },
+    ]);
   });
 });

@@ -53,6 +53,7 @@ interface WindowRow {
   working_directory: string | null;
   pane_layout: string | null;
   sleeping: number;
+  messaging_enabled: number;
   created_at: string;
 }
 
@@ -101,7 +102,7 @@ export class SqliteWindowRepository implements IWindowRepository {
     return (this.nowStmt.get() as { ts: string }).ts;
   }
 
-  add(input: Omit<Window, 'id' | 'createdAt' | 'labelSource'>): number {
+  add(input: Omit<Window, 'id' | 'createdAt' | 'labelSource' | 'messagingEnabled'>): number {
     const window = { ...input, tmuxTarget: storedTarget(input.tmuxTarget, input.muxRef) };
     if (window.tmuxTarget && /\.\d+$/.test(window.tmuxTarget)) {
       throw new Error(`tmuxTarget must not contain pane suffix: ${window.tmuxTarget}`);
@@ -384,6 +385,7 @@ export class SqliteWindowRepository implements IWindowRepository {
       workingDirectory: row.working_directory,
       paneLayout,
       sleeping: row.sleeping === 1,
+      messagingEnabled: row.messaging_enabled === 1,
       createdAt: row.created_at,
     };
   }
