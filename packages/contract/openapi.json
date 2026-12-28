@@ -6852,7 +6852,12 @@
                       "type": "string"
                     },
                     "code": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "parent_archived",
+                        "thread_archived",
+                        "has_active_subthreads"
+                      ]
                     },
                     "operation": {
                       "type": "string"
@@ -60661,7 +60666,12 @@
                       "type": "string"
                     },
                     "code": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "parent_archived",
+                        "thread_archived",
+                        "has_active_subthreads"
+                      ]
                     },
                     "operation": {
                       "type": "string"
@@ -62496,7 +62506,12 @@
                       "type": "string"
                     },
                     "code": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "parent_archived",
+                        "thread_archived",
+                        "has_active_subthreads"
+                      ]
                     },
                     "operation": {
                       "type": "string"
@@ -62764,7 +62779,12 @@
                       "type": "string"
                     },
                     "code": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "parent_archived",
+                        "thread_archived",
+                        "has_active_subthreads"
+                      ]
                     },
                     "operation": {
                       "type": "string"

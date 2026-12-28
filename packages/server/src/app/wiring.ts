@@ -106,6 +106,7 @@ import { TaskCleanupService } from '../modules/tasks/TaskCleanupService';
 import { TaskThreadRunCloser } from '../modules/tasks/TaskThreadRunCloser';
 import { SqliteThreadRepository } from '../modules/threads/SqliteThreadRepository';
 import { ThreadArchiveService } from '../modules/threads/ThreadArchiveService';
+import { ThreadGate } from '../modules/threads/ThreadGate';
 import { SqliteRunRepository } from '../modules/runs/SqliteRunRepository';
 import { SqliteTaskTokenRepository } from '../modules/tasks/tokens/SqliteTaskTokenRepository';
 import { SqliteExecutionLogRepository } from '../modules/tasks/SqliteExecutionLogRepository';
@@ -296,6 +297,8 @@ export interface ApplicationServices {
   wsTickets: WsTicketStore;
   /** Issue #28 Phase A後半: the sole task-pane env builder — see TaskPaneEnvironmentService's own doc comment. */
   taskPaneEnvironmentService: TaskPaneEnvironmentService;
+  /** The one thread lock shared by every operation that starts work or changes a thread's archive state. */
+  threadGate: ThreadGate;
 }
 
 export interface SystemUpdateModule {
@@ -621,7 +624,8 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   // and the follow-up restarts (ExecuteTaskUseCase). Task restore does not need it: restore only restarts the worker
   // on a program host (win32), where the check is skipped deliberately.
   const daemonSessionChecker = new DaemonSessionChecker(infra.transportFactory);
-  const windowRespawnService = new WindowRespawnService(repos.windowRepo, infra.muxDriverRegistry, sessionStrategyFactory, repos.taskRepo, repos.unitRepo, infra.supervisorRegistry, repos.projectServerRepo, repos.projectRepo, infra.transportFactory, repos.logRepo, infra.unitTypeLoader, infra.sidekickPackageLoader, repos.serverRepo, repos.projectSecretRepo, taskEvents, taskPaneEnvironmentService, infra.serverIsolationMutex, scopedAuthEnabled, uiTokenEnvFn, harnessPrefix, new TranscriptConversationProbe(transcriptSourceProvider), daemonSessionChecker, sessionCaptureService);
+  const threadGate = new ThreadGate(repos.threadRepo, new KeyedMutex());
+  const windowRespawnService = new WindowRespawnService(repos.windowRepo, infra.muxDriverRegistry, sessionStrategyFactory, repos.taskRepo, repos.unitRepo, infra.supervisorRegistry, repos.projectServerRepo, repos.projectRepo, infra.transportFactory, repos.logRepo, infra.unitTypeLoader, infra.sidekickPackageLoader, repos.serverRepo, repos.projectSecretRepo, taskEvents, taskPaneEnvironmentService, infra.serverIsolationMutex, scopedAuthEnabled, uiTokenEnvFn, harnessPrefix, new TranscriptConversationProbe(transcriptSourceProvider), daemonSessionChecker, threadGate, sessionCaptureService);
   const windowSleepService = new WindowSleepService(repos.windowRepo, infra.muxDriverRegistry, sessionStrategyFactory, repos.serverRepo);
   const taskRestoreService = new TaskRestoreService({
     taskRepo: repos.taskRepo,
@@ -646,6 +650,7 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
     fetchDistributionService,
     distributionStateRepo,
     hubGitIdentity,
+    threadGate,
   });
   // windowSessionResolver / windowActivityStatusService: shared by transcriptsRoutes
   // (session resolution), windowsRoutes (GET /api/windows/activity-status, diagnostics)
@@ -659,6 +664,7 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
     sessionStrategyFactory, sessionCaptureService, daemonSessionChecker, transcriptSourceProvider, windowSessionResolver, windowActivityStatusService,
     windowRespawnService, windowSleepService, taskRestoreService, usageService, agentSignalService, taskEvents,
     originationService, taskPaneEnvironmentService, clientService, clientConnections, pairingService, wsTickets,
+    threadGate,
   };
 }
 
@@ -728,6 +734,7 @@ function buildExecuteTaskUseCase(
     hubGitIdentity,
     localAgentHomesFromEnv(process.env),
     appServices.daemonSessionChecker,
+    appServices.threadGate,
   );
 }
 
@@ -1076,7 +1083,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     auditLog: repos.auditLogService,
     log: { warn: (message) => console.warn(message) },
   });
-  const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, new KeyedMutex());
+  const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, appServices.threadGate);
   const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 
   return {

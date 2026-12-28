@@ -7,6 +7,7 @@ import type { UnitsRouteOptions } from './routes';
 import type { Task } from '../tasks/Task';
 import type { Unit } from './Unit';
 import { ExecutionGatePendingApprovalError } from '../tasks/execution/ExecutionGate';
+import { ThreadError } from '../threads/Thread';
 
 // POST /api/units/:id/approve-plan — Issue #328 sixth-round review finding 1:
 // the "rejected with feedback" and "approved" branches used to mutate
@@ -157,7 +158,6 @@ function makeOpts(task: Task, unit: Unit, opts: { gateAllows: boolean }): { opts
     sidekickLoader: {} as unknown as UnitsRouteOptions['sidekickLoader'],
     unitTypeLoader: { get: vi.fn(() => null) } as unknown as UnitsRouteOptions['unitTypeLoader'],
     muxDriverRegistry: { resolve: vi.fn(), has: vi.fn(() => true), register: vi.fn() } as unknown as UnitsRouteOptions['muxDriverRegistry'],
-    threadArchiveService: { whileActive: async (_id: number, work: () => Promise<unknown> | unknown) => work() } as unknown as UnitsRouteOptions['threadArchiveService'],
   };
   return { opts: routeOpts, currentTask: () => currentTask };
 }
@@ -308,5 +308,41 @@ describe('POST /api/units/:id/approve-plan — untrusted-input execution gate (I
     expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'command', expect.objectContaining({ type: 'approved_operation_failed', operation: 'resume' }));
     expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'status_change', expect.objectContaining({ status: 'failed', operation: 'resume' }));
     expect(opts.executeTaskUseCase.events.emit).toHaveBeenCalledWith('log', expect.objectContaining({ taskId: 1, unitId: 20, type: 'status_change', content: expect.objectContaining({ status: 'failed' }) }));
+  });
+
+  it('keeps the archived status and records the refusal when an approved resume finds the thread archived', async () => {
+    const task = makeTask({ status: 'phase_review', currentPhase: 'planning' });
+    const { opts, currentTask } = makeOpts(task, makeUnit(), { gateAllows: true });
+    (opts.executeTaskUseCase.resumeStateMachine as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+      (opts.taskRepo.updateStatus as unknown as (id: number, status: string) => void)(1, 'archived');
+      throw new ThreadError('thread_archived', 'Thread 1 is archived; restore the thread first');
+    });
+    const app = Fastify();
+    await app.register(unitsRoutes, withRunKeys(opts));
+    await app.ready();
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/units/20/approve-plan',
+      payload: { taskId: 1, approved: true },
+    });
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+
+    expect(res.statusCode).toBe(200);
+    expect(currentTask().status).toBe('archived');
+    expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'command', expect.objectContaining({ type: 'approved_operation_failed' }));
+    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'status_change', {
+      status: 'archived',
+      operation: 'resume',
+      reason: 'thread_archived',
+      message: 'Thread 1 is archived; restore the thread first',
+    });
+    expect(opts.executeTaskUseCase.events.emit).toHaveBeenCalledWith('log', expect.objectContaining({
+      taskId: 1,
+      unitId: 20,
+      type: 'status_change',
+      content: expect.objectContaining({ status: 'archived', operation: 'resume', reason: 'thread_archived' }),
+    }));
   });
 });

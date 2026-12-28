@@ -6,19 +6,25 @@ import { SqliteTaskRepository } from '../tasks/SqliteTaskRepository';
 import { SqliteTaskTokenRepository } from '../tasks/tokens/SqliteTaskTokenRepository';
 import { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
 import { ThreadArchiveService, type ThreadRunCloser } from '../threads/ThreadArchiveService';
+import { ThreadGate } from '../threads/ThreadGate';
 import unitsRoutes, { type UnitsRouteOptions } from './routes';
 
 let db: SqliteDatabase;
 let taskRepo: SqliteTaskRepository;
 let threadRepo: SqliteThreadRepository;
 let threadArchiveService: ThreadArchiveService;
+let gate: ThreadGate;
 let execute: ReturnType<typeof vi.fn>;
 let followUp: ReturnType<typeof vi.fn>;
+let executeStarted: ReturnType<typeof vi.fn<() => void>>;
+let followUpStarted: ReturnType<typeof vi.fn<() => void>>;
 
 function makeOptions(): UnitsRouteOptions {
   const unit = { id: 1, unitType: 'devops', phaseConfig: null };
-  execute = vi.fn(async () => undefined);
-  followUp = vi.fn(async () => undefined);
+  executeStarted = vi.fn<() => void>();
+  followUpStarted = vi.fn<() => void>();
+  execute = vi.fn(async (_unitId: number, taskId: number) => gate.withActive(taskId, () => { executeStarted(); }));
+  followUp = vi.fn(async (_unitId: number, taskId: number) => gate.withActive(taskId, () => { followUpStarted(); }));
   return {
     unitRepo: {
       findAll: () => [],
@@ -33,7 +39,6 @@ function makeOptions(): UnitsRouteOptions {
     sidekickLoader: { findByName: () => null } as unknown as UnitsRouteOptions['sidekickLoader'],
     unitTypeLoader: { get: () => undefined } as unknown as UnitsRouteOptions['unitTypeLoader'],
     muxDriverRegistry: { resolve: vi.fn() } as unknown as UnitsRouteOptions['muxDriverRegistry'],
-    threadArchiveService,
   };
 }
 
@@ -46,7 +51,8 @@ beforeEach(() => {
     close: vi.fn(async () => undefined),
     reopen: vi.fn(),
   };
-  threadArchiveService = new ThreadArchiveService(threadRepo, closer, new KeyedMutex());
+  gate = new ThreadGate(threadRepo, new KeyedMutex());
+  threadArchiveService = new ThreadArchiveService(threadRepo, closer, gate);
   db.prepare("INSERT INTO projects (id, name, slug, default_branch) VALUES (1, 'P', 'p', 'main')").run();
 });
 
@@ -72,7 +78,7 @@ describe('unit execution of a child whose parent thread is archived', () => {
       error: `Parent thread ${root.id} is archived; restore the parent thread first`,
       code: 'parent_archived',
     });
-    expect(execute).not.toHaveBeenCalled();
+    expect(executeStarted).not.toHaveBeenCalled();
 
     const followUpRes = await app.inject({
       method: 'POST', url: '/api/units/1/follow-up', payload: { taskId: child.id, comment: 'go on' },
@@ -82,18 +88,20 @@ describe('unit execution of a child whose parent thread is archived', () => {
       error: `Parent thread ${root.id} is archived; restore the parent thread first`,
       code: 'parent_archived',
     });
-    expect(followUp).not.toHaveBeenCalled();
+    expect(followUpStarted).not.toHaveBeenCalled();
 
     const rootExecute = await app.inject({
       method: 'POST', url: '/api/units/1/execute', payload: { taskId: root.id },
     });
     expect(rootExecute.statusCode).toBe(200);
     expect(execute).toHaveBeenCalledWith(1, root.id, { force: false });
+    expect(executeStarted).toHaveBeenCalledTimes(1);
 
     const rootFollowUp = await app.inject({
       method: 'POST', url: '/api/units/1/follow-up', payload: { taskId: root.id, comment: 'go on' },
     });
     expect(rootFollowUp.statusCode).toBe(200);
     expect(followUp).toHaveBeenCalledWith(1, root.id, 'go on', { phaseNames: [] });
+    expect(followUpStarted).toHaveBeenCalledTimes(1);
   });
 });

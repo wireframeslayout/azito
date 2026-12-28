@@ -42,6 +42,7 @@ import type { EventEmitter } from 'events';
 import { type MuxRef } from '@azito/shared';
 import { muxWindowTarget } from '../tmux/muxWindowTarget';
 import { labelAddedWindowOrRemove } from '../tmux/labelRegisteredWindow';
+import type { ThreadGate } from '../threads/ThreadGate';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -116,6 +117,8 @@ export interface TaskRestoreDeps {
   // rationale.
   distributionStateRepo: IDistributionStateRepository | null;
   hubGitIdentity: GitIdentity | null;
+  /** Serializes the start against archiving of the same thread. */
+  threadGate: ThreadGate;
 }
 
 export class TaskRestoreService {
@@ -130,7 +133,12 @@ export class TaskRestoreService {
     return this.deps.muxDriverRegistry.resolve(server);
   }
 
-  async restore(task: Task, log: { warn: (msg: string) => void }): Promise<{ tmuxTarget: string; worktreePath: string | null }> {
+  async restore(task: Task, log: { warn: (msg: string) => void }, opts?: { threadGateHeld?: boolean }): Promise<{ tmuxTarget: string; worktreePath: string | null }> {
+    if (opts?.threadGateHeld) return this.restoreLocked(task, log);
+    return this.deps.threadGate.withActive(task.id, () => this.restoreLocked(task, log));
+  }
+
+  private async restoreLocked(task: Task, log: { warn: (msg: string) => void }): Promise<{ tmuxTarget: string; worktreePath: string | null }> {
     const { taskRepo, serverRepo, projectRepo, projectServerRepo, unitRepo, windowRepo, worktreeServiceFactory, transportFactory, contentExtractor, logRepo, unitTypeLoader, sidekickLoader, projectSecretRepo, events, paneEnvService, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, hubGitIdentity } = this.deps;
     // A restore continues the run the task was archived with.
     const run = taskRepo.continueRun(task.id);

@@ -9,6 +9,7 @@ import { SqliteTaskTokenRepository } from './tokens/SqliteTaskTokenRepository';
 import { SqliteWindowRepository } from '../windows/SqliteWindowRepository';
 import { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
 import { ThreadArchiveService } from '../threads/ThreadArchiveService';
+import { ThreadGate } from '../threads/ThreadGate';
 import { TaskThreadRunCloser } from './TaskThreadRunCloser';
 import { TaskCleanupService, type TaskCleanupDeps } from './TaskCleanupService';
 import { TaskRestoreService, type TaskRestoreDeps } from './TaskRestoreService';
@@ -25,6 +26,7 @@ let taskRepo: SqliteTaskRepository;
 let threadRepo: SqliteThreadRepository;
 let windowRepo: SqliteWindowRepository;
 let archiveService: ThreadArchiveService;
+let gate: ThreadGate;
 let logRepo: { append: ReturnType<typeof vi.fn>; findByTask: () => []; findByRun: () => []; findByUnit: () => [] };
 let auditLog: { record: ReturnType<typeof vi.fn> };
 let events: EventEmitter;
@@ -82,7 +84,7 @@ function makeArchiveService(cleanup: TaskCleanupService = makeCleanup()): Thread
     auditLog: auditLog as unknown as AuditLogService,
     log: { warn: noop },
   });
-  return new ThreadArchiveService(threadRepo, closer, new KeyedMutex());
+  return new ThreadArchiveService(threadRepo, closer, gate);
 }
 
 function makeRestore(serverPresent: boolean): TaskRestoreService {
@@ -126,6 +128,7 @@ function makeRestore(serverPresent: boolean): TaskRestoreService {
     fetchDistributionService: null,
     distributionStateRepo: null,
     hubGitIdentity: null,
+    threadGate: gate,
   };
   return new TaskRestoreService(deps as unknown as TaskRestoreDeps);
 }
@@ -147,6 +150,7 @@ beforeEach(() => {
   const tokens = new SqliteTaskTokenRepository(db);
   taskRepo = new SqliteTaskRepository(db, tokens);
   threadRepo = new SqliteThreadRepository(db);
+  gate = new ThreadGate(threadRepo, new KeyedMutex());
   windowRepo = new SqliteWindowRepository(db);
   logRepo = { append: vi.fn(() => true), findByTask: () => [], findByRun: () => [], findByUnit: () => [] };
   auditLog = { record: vi.fn() };

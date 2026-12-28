@@ -15,6 +15,7 @@ import { checkExecutionGate } from './execution/ExecutionGate';
 import { resolveInputPolicy } from '../projects/ProjectServer';
 import { buildRespawnManifestInput } from '../windows/WindowRespawnService';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
+import { ThreadError } from '../threads/Thread';
 
 // GET /api/tasks/:id/execution-approval (Issue #51) — the browser-facing
 // read API for what the untrusted-input execution gate blocked and what a
@@ -211,6 +212,7 @@ function makeOpts(existingTask: Task | null): WithTaskKeyedRepo<TasksRouteOption
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
     threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
+    threadGate: {} as TasksRouteOptions['threadGate'],
   };
 }
 
@@ -568,15 +570,20 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
       find: vi.fn((id: number) => (id === 1 ? thread(1, 2, null) : id === 2 ? thread(2, null, '2026-01-01T00:00:00Z') : null)),
     } as unknown as NonNullable<Parameters<typeof withThreadArchive>[1]>;
     const fingerprint = currentFingerprint(opts, task);
+    const wired = withThreadArchive(withRunKeys(opts), threadRepo);
+    // The gate now lives in TaskRestoreService.restore itself; this mock stands in for that gate.
+    const restoreInner = vi.fn(async () => ({ tmuxTarget: 'azito:task-1.1', worktreePath: null }));
+    (wired.taskRestoreService as unknown as { restore: (t: Task) => Promise<unknown> }).restore = (t: Task) =>
+      wired.threadGate.withActive(t.id, () => restoreInner());
     const app = Fastify();
-    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts), threadRepo));
+    await app.register(tasksRoutes, wired);
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
     await new Promise((r) => setImmediate(r));
 
     expect(res.statusCode).toBe(200);
-    expect(opts.taskRestoreService.restore).not.toHaveBeenCalled();
+    expect(restoreInner).not.toHaveBeenCalled();
     expect(getTask().status).toBe('archived');
     expect(getTask().pendingOperation).toBeNull();
   });
@@ -920,6 +927,39 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'status_change', expect.objectContaining({ status: 'failed', operation: 'execute' }));
     expect(opts.executeTaskUseCase.events.emit).toHaveBeenCalledWith('log', expect.objectContaining({
       taskId: 1, unitId: 20, type: 'status_change', content: expect.objectContaining({ status: 'failed', operation: 'execute' }),
+    }));
+  });
+
+  it('keeps the archived status and records the refusal when an approved execute() finds the thread archived', async () => {
+    const task = makeTask({ pendingOperation: 'execute' });
+    const { opts, getTask } = makeStatefulOpts(task);
+    const fingerprint = currentFingerprint(opts, task);
+    (opts.executeTaskUseCase.execute as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+      (opts.taskRepo.updateStatus as unknown as (id: number, status: string) => void)(1, 'archived');
+      throw new ThreadError('thread_archived', 'Thread 1 is archived; restore the thread first');
+    });
+    const app = Fastify();
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
+    await app.ready();
+
+    const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
+    await new Promise((r) => setImmediate(r));
+
+    expect(res.statusCode).toBe(200);
+    expect(getTask().status).toBe('archived');
+    expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'command', expect.objectContaining({ type: 'approved_operation_failed' }));
+    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'status_change', {
+      status: 'archived',
+      operation: 'execute',
+      reason: 'thread_archived',
+      message: 'Thread 1 is archived; restore the thread first',
+    });
+    expect(opts.executeTaskUseCase.events.emit).toHaveBeenCalledWith('log', expect.objectContaining({
+      taskId: 1,
+      unitId: 20,
+      type: 'status_change',
+      content: expect.objectContaining({ status: 'archived', operation: 'execute', reason: 'thread_archived' }),
     }));
   });
 

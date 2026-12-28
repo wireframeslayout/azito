@@ -356,6 +356,7 @@ function buildService(opts: {
     '',
     conversationProbe,
     daemonChecker as any,
+    { withActive: async <T>(_id: number, work: () => Promise<T> | T) => work() } as any,
     undefined,
     // The post-launch verification waits (~3s twice): tests pass an immediate sleep unless one is injected.
     opts.verifySleep ?? (async () => {}),
@@ -1941,6 +1942,7 @@ describe('WindowRespawnService.respawn — concurrent respawns for the same task
       '',
       { exists: vi.fn(async () => true) },
       { check: vi.fn(async () => ({ status: 'resume' })) } as any,
+      { withActive: async <T>(_id: number, work: () => Promise<T> | T) => work() } as any,
       undefined,
       async () => {},
     );

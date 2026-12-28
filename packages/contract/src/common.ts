@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+/** Refusals about a thread's archive state: parent archived, thread archived while waiting, or active subthreads on archive. */
+export const threadArchiveErrorCodeSchema = z.enum(['parent_archived', 'thread_archived', 'has_active_subthreads']);
+
 /** The error body most routes answer with. Some add a `code`; a refused permission names its `operation`; Fastify's own errors also carry `statusCode` and `message`. */
 export const apiErrorSchema = z.object({
   error: z.string(),

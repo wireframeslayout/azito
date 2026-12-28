@@ -1,7 +1,7 @@
 import type { Principal } from '../../shared/auth/Principal';
-import type { KeyedMutex } from '../../shared/keyedMutex';
 import { ThreadError, type NewThread, type Thread } from './Thread';
 import type { SqliteThreadRepository } from './SqliteThreadRepository';
+import type { ThreadGate } from './ThreadGate';
 
 /** What archiving a thread needs from its run: the task side of it, which this module does not import. */
 export interface ThreadRunCloser {
@@ -22,7 +22,7 @@ export class ThreadArchiveService {
   constructor(
     private readonly threads: SqliteThreadRepository,
     private readonly runs: ThreadRunCloser,
-    private readonly mutex: KeyedMutex,
+    private readonly gate: ThreadGate,
   ) {}
 
   /**
@@ -32,7 +32,7 @@ export class ThreadArchiveService {
   async create(input: NewThread): Promise<Thread> {
     const parentId = input.parentId ?? null;
     if (parentId === null) return this.threads.create(input);
-    return this.mutex.withLock(String(parentId), async () => {
+    return this.gate.withKeyLock(String(parentId), async () => {
       const parent = this.threads.find(parentId);
       if (!parent) throw new ThreadError('parent_not_found', `Parent thread ${parentId} does not exist`);
       if (parent.archivedAt !== null) {
@@ -42,31 +42,8 @@ export class ThreadArchiveService {
     });
   }
 
-  /**
-   * Runs `work` in the lock of the thread's parent (the thread's own lock for a thread without a parent), after refusing a
-   * thread whose parent is archived. Archiving and unarchiving a parent use the same lock, so an operation cannot interleave
-   * with them.
-   */
-  async whileActive<T>(threadId: number, work: () => Promise<T> | T): Promise<T> {
-    const thread = this.threads.find(threadId);
-    if (!thread) return work();
-    const key = String(thread.parentId ?? thread.id);
-    return this.mutex.withLock(key, async () => {
-      const current = this.threads.find(threadId);
-      if (!current) return work();
-      if (current.parentId !== null) {
-        const parent = this.threads.find(current.parentId);
-        if (parent && parent.archivedAt !== null) {
-          throw new ThreadError('parent_archived', `Parent thread ${parent.id} is archived; restore the parent thread first`);
-        }
-      }
-      return work();
-    });
-  }
-
   async archive(id: number, principal: Principal): Promise<void> {
-    const key = this.lockKey(id);
-    await this.mutex.withLock(key, async () => {
+    await this.gate.withThreadLock(id, async () => {
       const thread = this.threads.find(id);
       if (!thread) return;
       if (thread.archivedAt !== null) {
@@ -80,8 +57,7 @@ export class ThreadArchiveService {
   }
 
   async unarchive(id: number): Promise<void> {
-    const key = this.lockKey(id);
-    await this.mutex.withLock(key, async () => {
+    await this.gate.withThreadLock(id, async () => {
       const thread = this.require(id);
       if (thread.parentId !== null) {
         const parent = this.threads.find(thread.parentId);
@@ -93,11 +69,6 @@ export class ThreadArchiveService {
       }
       this.unarchiveRoot(thread);
     });
-  }
-
-  private lockKey(id: number): string {
-    const thread = this.require(id);
-    return String(thread.parentId ?? id);
   }
 
   private require(id: number): Thread {

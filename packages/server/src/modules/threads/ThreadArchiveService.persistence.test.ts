@@ -12,6 +12,7 @@ import { TaskCleanupService, type TaskCleanupDeps } from '../tasks/TaskCleanupSe
 import { TaskThreadRunCloser } from '../tasks/TaskThreadRunCloser';
 import { SqliteThreadRepository } from './SqliteThreadRepository';
 import { ThreadArchiveService } from './ThreadArchiveService';
+import { ThreadGate } from './ThreadGate';
 import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import type { IExecutionLogRepository } from '../tasks/ExecutionLog';
 import type { AuditLogService } from '../../shared/audit/AuditLogService';
@@ -28,6 +29,7 @@ let events: EventEmitter;
 let closeWindow: ReturnType<typeof vi.fn>;
 let removeWorktree: ReturnType<typeof vi.fn>;
 let archiveService: ThreadArchiveService;
+let gate: ThreadGate;
 
 const noop = (): void => undefined;
 
@@ -121,7 +123,7 @@ function makeArchiveService(): ThreadArchiveService {
     auditLog: auditLog as unknown as AuditLogService,
     log: { warn: noop },
   });
-  return new ThreadArchiveService(threadRepo, closer, new KeyedMutex());
+  return new ThreadArchiveService(threadRepo, closer, gate);
 }
 
 beforeEach(() => {
@@ -129,6 +131,7 @@ beforeEach(() => {
   const tokens = new SqliteTaskTokenRepository(db);
   taskRepo = new SqliteTaskRepository(db, tokens);
   threadRepo = new SqliteThreadRepository(db);
+  gate = new ThreadGate(threadRepo, new KeyedMutex());
   windowRepo = new SqliteWindowRepository(db);
   logRepo = { append: vi.fn(() => true), findByTask: () => [], findByRun: () => [], findByUnit: () => [] };
   auditLog = { record: vi.fn() };
@@ -169,7 +172,7 @@ describe('ThreadArchiveService archives a pending approval once, after cleanup s
       expect.objectContaining({ taskId: id }),
       7,
       'status_change',
-      { status: 'archived', reason: 'execution_denied' },
+      { status: 'failed', reason: 'execution_denied', message: expect.any(String) },
     );
 
     await archiveService.archive(id, OPERATOR_PRINCIPAL);

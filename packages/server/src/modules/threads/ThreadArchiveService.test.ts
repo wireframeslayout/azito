@@ -5,6 +5,7 @@ import { KeyedMutex } from '../../shared/keyedMutex';
 import { SqliteThreadRepository } from './SqliteThreadRepository';
 import type { Thread } from './Thread';
 import { ThreadArchiveService, type ThreadRunCloser } from './ThreadArchiveService';
+import { ThreadGate } from './ThreadGate';
 
 let db: SqliteDatabase;
 let repo: SqliteThreadRepository;
@@ -13,6 +14,7 @@ let close: ReturnType<typeof vi.fn<(threadId: number, principal: Principal) => P
 let reopen: ReturnType<typeof vi.fn<(threadId: number) => void>>;
 let closer: ThreadRunCloser;
 let service: ThreadArchiveService;
+let gate: ThreadGate;
 
 beforeEach(() => {
   db = openDatabase(':memory:');
@@ -22,7 +24,8 @@ beforeEach(() => {
   close = vi.fn(async (_threadId: number, _principal: Principal): Promise<void> => {});
   reopen = vi.fn((_threadId: number): void => {});
   closer = { assertCloseable, close, reopen };
-  service = new ThreadArchiveService(repo, closer, new KeyedMutex());
+  gate = new ThreadGate(repo, new KeyedMutex());
+  service = new ThreadArchiveService(repo, closer, gate);
 });
 
 afterEach(() => db.close());
@@ -355,51 +358,6 @@ describe('ThreadArchiveService.create', () => {
 
     await expect(creating).rejects.toMatchObject({ code: 'parent_archived' });
     expect(repo.list({ parentId: root.id })).toEqual([]);
-  });
-});
-
-describe('ThreadArchiveService.whileActive', () => {
-  it('runs work for an active child while holding the parent lock, so an archive waits for it', async () => {
-    const root = parent();
-    const only = child(root.id);
-    let release!: () => void;
-    let entered!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    const started = new Promise<void>((resolve) => { entered = resolve; });
-    const working = service.whileActive(only.id, async () => {
-      entered();
-      await gate;
-      return 'done';
-    });
-    await started;
-
-    const archiving = service.archive(root.id, OPERATOR_PRINCIPAL);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(close).not.toHaveBeenCalled();
-    release();
-    await expect(working).resolves.toBe('done');
-    await archiving;
-
-    expect(repo.find(root.id)?.archivedAt).not.toBeNull();
-    expect(repo.find(only.id)?.archivedAt).not.toBeNull();
-  });
-
-  it('refuses work for a child whose parent is archived, and does not run it', async () => {
-    const root = parent();
-    const only = child(root.id);
-    await service.archive(root.id, OPERATOR_PRINCIPAL);
-    const work = vi.fn(() => 'done');
-
-    await expect(service.whileActive(only.id, work)).rejects.toMatchObject({ code: 'parent_archived' });
-    expect(work).not.toHaveBeenCalled();
-  });
-
-  it('runs work for a missing thread and for a root thread', async () => {
-    const root = parent();
-    await service.archive(root.id, OPERATOR_PRINCIPAL);
-    expect(await service.whileActive(9999, () => 'missing')).toBe('missing');
-    expect(await service.whileActive(root.id, () => 'root')).toBe('root');
   });
 });
 

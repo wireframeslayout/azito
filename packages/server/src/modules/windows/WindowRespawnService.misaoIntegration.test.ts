@@ -118,6 +118,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('WindowRespawnService against a real 
       '',
       { exists: async () => true },
       { check: async () => ({ status: 'resume' }) } as never,
+      { withActive: async <T>(_id: number, work: () => Promise<T> | T) => work() } as never,
     );
   });
 

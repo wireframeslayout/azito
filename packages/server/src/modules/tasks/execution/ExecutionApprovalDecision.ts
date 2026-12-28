@@ -14,7 +14,6 @@ import type { SidekickPackageLoader } from '../../sidekicks/SidekickPackageLoade
 import type { UnitTypeLoader } from '../../sidekicks/UnitTypeLoader';
 import type { TaskRestoreService } from '../TaskRestoreService';
 import type { ThreadArchiveService } from '../../threads/ThreadArchiveService';
-import { ThreadError } from '../../threads/Thread';
 import { resolveExecutionManifest, hashExecutionManifest, type ExecutionManifestResolution } from './ExecutionManifest';
 import { resolveTaskServerName, resolveAndDetectBaseBranch } from './TaskExecutionEnv';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
@@ -357,6 +356,8 @@ export function denyPendingApproval(
   targetStatus?: TaskStatus,
   actor: Principal = OPERATOR_PRINCIPAL,
   storedStatus?: TaskStatus,
+  /** False when the caller emits the status_change itself after its own cleanup. */
+  notify = true,
 ): { consumed: boolean; status: TaskStatus } {
   const { taskRepo, logRepo, executeTaskUseCase, auditLog } = deps;
   const operation = task.pendingOperation as NonNullable<Task['pendingOperation']>;
@@ -375,7 +376,7 @@ export function denyPendingApproval(
   // status. The audit context (that this was a denial, not just any
   // transition to denyStatus) lives in `reason`, a field those bridges don't
   // read.
-  if (unitId !== null) {
+  if (notify && unitId !== null) {
     appendLogAndEmit(logRepo, executeTaskUseCase.events, run, unitId, 'status_change', { status: denyStatus, reason: 'execution_denied' });
   }
   // Best-effort (see recordAuditBestEffort's doc comment) — a write failure
@@ -438,6 +439,7 @@ export async function decideExecutionApproval(
     if (!outcome.consumed) {
       return { status: 409, body: { error: `Task ${taskId}'s pending approval was already resolved by a concurrent request` } };
     }
+    if (operation === 'restore') await threadArchiveService.archive(taskId, actor);
     return { status: 200, body: { ok: true } };
   }
 
@@ -586,13 +588,9 @@ export async function decideExecutionApproval(
     if (!approvedTask) {
       failApprovedOperation('restore', new Error(`Task ${taskId} disappeared after approval`));
     } else {
-      threadArchiveService.whileActive(taskId, () => taskRestoreService.restore(approvedTask, log))
+      taskRestoreService.restore(approvedTask, log)
         .then(() => emitCurrentStatus('restore'))
-        .catch((err: unknown) => {
-          // Its parent is archived: the thread stays archived, not failed.
-          if (err instanceof ThreadError && err.code === 'parent_archived') return;
-          failApprovedOperation('restore', err);
-        });
+        .catch((err: unknown) => failApprovedOperation('restore', err));
     }
   } else if (operation === 'follow_up') {
     // Issue #276: re-execute followUp() with the saved body text. `task` was

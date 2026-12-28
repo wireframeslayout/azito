@@ -6,6 +6,7 @@ import tasksRoutes from './routes';
 import type { TasksRouteOptions } from './routes';
 import type { Task } from './Task';
 import { ExecutionGatePendingApprovalError } from './execution/ExecutionGate';
+import { ThreadError } from '../threads/Thread';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 
 // POST /api/tasks/:id/answer — Issue #328 sixth-round review finding 1:
@@ -199,6 +200,7 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Wi
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
     threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
+    threadGate: {} as TasksRouteOptions['threadGate'],
   };
   return { opts: routeOpts, task };
 }
@@ -286,5 +288,41 @@ describe('POST /api/tasks/:id/answer — untrusted-input execution gate (Issue #
     expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'command', expect.objectContaining({ type: 'approved_operation_failed', operation: 'answer_followup' }));
     expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'status_change', expect.objectContaining({ status: 'failed', operation: 'answer_followup' }));
     expect(opts.executeTaskUseCase.events.emit).toHaveBeenCalledWith('log', expect.objectContaining({ taskId: 1, unitId: 20, type: 'status_change', content: expect.objectContaining({ status: 'failed' }) }));
+  });
+
+  it('keeps the archived status and records the refusal when follow-up start finds the thread archived', async () => {
+    const originalTask = makeTask({ executionApprovedFingerprintHash: 'matching-hash' });
+    const { opts, task } = makeOpts(originalTask, { gateAllows: true });
+    (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+      task.status = 'archived';
+      throw new ThreadError('thread_archived', 'Thread 1 is archived; restore the thread first');
+    });
+    const app = Fastify();
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
+    await app.ready();
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/tasks/1/answer',
+      payload: { answers: [{ index: 0, value: 'Option A' }] },
+    });
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+
+    expect(res.statusCode).toBe(200);
+    expect(task.status).toBe('archived');
+    expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'command', expect.objectContaining({ type: 'approved_operation_failed' }));
+    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'status_change', {
+      status: 'archived',
+      operation: 'answer_followup',
+      reason: 'thread_archived',
+      message: 'Thread 1 is archived; restore the thread first',
+    });
+    expect(opts.executeTaskUseCase.events.emit).toHaveBeenCalledWith('log', expect.objectContaining({
+      taskId: 1,
+      unitId: 20,
+      type: 'status_change',
+      content: expect.objectContaining({ status: 'archived', operation: 'answer_followup', reason: 'thread_archived' }),
+    }));
   });
 });

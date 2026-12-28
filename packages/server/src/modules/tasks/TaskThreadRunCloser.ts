@@ -9,7 +9,9 @@ import type { ITaskRepository, Task, ThreadTask } from './Task';
 import { resolveUnitId } from './execution/TaskExecutionEnv';
 import type { ExecuteTaskUseCase } from './execution/ExecuteTaskUseCase';
 import { denyPendingApproval } from './execution/ExecutionApprovalDecision';
+import { appendLogAndEmit } from './execution/AppendLog';
 import type { TaskCleanupService } from './TaskCleanupService';
+import type { RunRef } from '../runs/Run';
 
 export interface TaskThreadRunCloserDeps {
   taskRepo: ITaskRepository;
@@ -40,8 +42,20 @@ export class TaskThreadRunCloser implements ThreadRunCloser {
       return;
     }
     if (task.status === 'archived') return;
-    if (task.status === ('pending_approval' as Task['status'])) await this.denyPendingApproval(task, threadId, principal);
-    await this.closeTask(task, threadId);
+    if (task.status !== ('pending_approval' as Task['status'])) {
+      await this.closeTask(task, threadId);
+      return;
+    }
+    const run = this.deps.taskRepo.currentRun(threadId);
+    const unitId = await this.denyPendingApproval(task, threadId, principal);
+    try {
+      await this.closeTask(task, threadId);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.emitStatusChange(run, unitId, { status: 'failed', reason: 'execution_denied', message });
+      throw err;
+    }
+    this.emitStatusChange(run, unitId, { status: 'archived', reason: 'execution_denied' });
   }
 
   reopen(threadId: number): void {
@@ -53,7 +67,12 @@ export class TaskThreadRunCloser implements ThreadRunCloser {
     return row && row.projectId !== null ? { ...row, projectId: row.projectId } : null;
   }
 
-  private async denyPendingApproval(task: Task, threadId: number, principal: Principal): Promise<void> {
+  private emitStatusChange(run: RunRef, unitId: number | null, content: unknown): void {
+    if (unitId === null) return;
+    appendLogAndEmit(this.deps.logRepo, this.deps.executeTaskUseCase.events, run, unitId, 'status_change', content);
+  }
+
+  private async denyPendingApproval(task: Task, threadId: number, principal: Principal): Promise<number | null> {
     const project = this.deps.projectRepo.findById(task.projectId);
     const unitId = resolveUnitId(task, project);
     const outcome = denyPendingApproval(
@@ -68,10 +87,12 @@ export class TaskThreadRunCloser implements ThreadRunCloser {
       'archived',
       principal,
       'failed',
+      false,
     );
     if (!outcome.consumed) {
       throw new ThreadError('approval_conflict', `Task ${threadId}'s pending approval was already resolved by a concurrent request`);
     }
+    return unitId;
   }
 
   private async closeTask(task: Task, threadId: number): Promise<void> {

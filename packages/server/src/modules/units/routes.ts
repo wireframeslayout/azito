@@ -19,7 +19,6 @@ import { resolveTaskServerName } from '../tasks/execution/TaskExecutionEnv';
 import { failAsyncTaskOperation } from '../tasks/execution/AppendLog';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
-import type { ThreadArchiveService } from '../threads/ThreadArchiveService';
 import { ThreadError } from '../threads/Thread';
 import { registerRoute } from '../../shared/http/registerRoute';
 
@@ -36,7 +35,6 @@ export interface UnitsRouteOptions {
   sidekickLoader: SidekickPackageLoader;
   unitTypeLoader: UnitTypeLoader;
   muxDriverRegistry: MuxDriverRegistry;
-  threadArchiveService: ThreadArchiveService;
 }
 
 // ─── Helpers ───
@@ -101,7 +99,7 @@ function parseWorkerRuntimeInput(raw: unknown): WorkerRuntime | undefined {
 // ─── Plugin ───
 
 const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, done) => {
-  const { unitRepo, taskRepo, logRepo, executeTaskUseCase, projectRepo, projectServerRepo, serverRepo, sidekickLoader, unitTypeLoader, muxDriverRegistry, threadArchiveService } = opts;
+  const { unitRepo, taskRepo, logRepo, executeTaskUseCase, projectRepo, projectServerRepo, serverRepo, sidekickLoader, unitTypeLoader, muxDriverRegistry } = opts;
 
   // ── GET /api/units ──
   registerRoute(fastify, 'GET /api/units', async () => {
@@ -267,23 +265,21 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       const { taskId, force } = request.body as { taskId?: number; force?: boolean };
       if (!taskId) return reply.status(400).send({ error: 'taskId required' });
       try {
-        await threadArchiveService.whileActive(taskId, async () => {
-          const task = taskRepo.findById(taskId);
-          if (task) {
-            const sn = resolveTaskServerName(task, projectServerRepo);
-            if (sn) {
-              const srv = serverRepo.findByName(sn);
-              if (srv) {
-                muxDriverRegistry.resolve(srv);
-              }
+        const task = taskRepo.findById(taskId);
+        if (task) {
+          const sn = resolveTaskServerName(task, projectServerRepo);
+          if (sn) {
+            const srv = serverRepo.findByName(sn);
+            if (srv) {
+              muxDriverRegistry.resolve(srv);
             }
           }
-          await executeTaskUseCase.execute(id, taskId, { force: force === true });
-        });
+        }
+        await executeTaskUseCase.execute(id, taskId, { force: force === true });
         return { ok: true as const };
       } catch (err: unknown) {
-        if (err instanceof ThreadError && err.code === 'parent_archived')
-          return reply.status(409).send({ error: err.message, code: 'parent_archived' });
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived'))
+          return reply.status(409).send({ error: err.message, code: err.code });
         if (err instanceof MuxDriverUnavailableError)
           return reply.status(503).send({ error: 'mux_driver_unavailable', kind: err.kind });
         if (err instanceof ResourceExhaustedError)
@@ -337,11 +333,11 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       }
 
       try {
-        await threadArchiveService.whileActive(taskId, () => executeTaskUseCase.followUp(id, taskId, finalComment, { phaseNames: phases }));
+        await executeTaskUseCase.followUp(id, taskId, finalComment, { phaseNames: phases });
         return { ok: true as const };
       } catch (err: unknown) {
-        if (err instanceof ThreadError && err.code === 'parent_archived')
-          return reply.status(409).send({ error: err.message, code: 'parent_archived' });
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived'))
+          return reply.status(409).send({ error: err.message, code: err.code });
         if (replyToExecutionGateError(err, reply)) return reply;
         // Same answer as mapAppError gives (the reason in `error`, `unsupported_os` in `code`), as the execute route does.
         if (err instanceof HostProfileError)

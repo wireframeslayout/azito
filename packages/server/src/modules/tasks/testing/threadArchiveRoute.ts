@@ -2,6 +2,7 @@ import { KeyedMutex } from '../../../shared/keyedMutex';
 import type { SqliteThreadRepository } from '../../threads/SqliteThreadRepository';
 import { ThreadError, type Thread, type ThreadFilter } from '../../threads/Thread';
 import { ThreadArchiveService } from '../../threads/ThreadArchiveService';
+import { ThreadGate } from '../../threads/ThreadGate';
 import { TaskCleanupService } from '../TaskCleanupService';
 import { TaskThreadRunCloser } from '../TaskThreadRunCloser';
 import type { TasksRouteOptions } from '../routes';
@@ -107,7 +108,7 @@ class TaskBackedThreadRepo {
 export function withThreadArchive<T extends ArchiveDeps>(
   options: T,
   threadRepo: SqliteThreadRepository = new TaskBackedThreadRepo(options.taskRepo) as unknown as SqliteThreadRepository,
-): T & { threadRepo: SqliteThreadRepository; threadArchiveService: ThreadArchiveService } {
+): T & { threadRepo: SqliteThreadRepository; threadArchiveService: ThreadArchiveService; threadGate: ThreadGate } {
   const taskCleanupService = new TaskCleanupService({
     serverRepo: options.serverRepo,
     worktreeServiceFactory: options.worktreeServiceFactory,
@@ -129,6 +130,7 @@ export function withThreadArchive<T extends ArchiveDeps>(
     auditLog: options.auditLogService,
     log: { warn: () => {} },
   });
-  const threadArchiveService = new ThreadArchiveService(threadRepo, closer, new KeyedMutex());
-  return { ...options, threadRepo, threadArchiveService };
+  const threadGate = new ThreadGate(threadRepo, new KeyedMutex());
+  const threadArchiveService = new ThreadArchiveService(threadRepo, closer, threadGate);
+  return { ...options, threadRepo, threadArchiveService, threadGate };
 }

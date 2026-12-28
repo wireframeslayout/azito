@@ -45,6 +45,7 @@ import type { LocalAgentHomes } from '../../agents/agentHomes';
 import { createTaskWorktree, TaskWorktreeError, type TaskWorktreeDeps } from './TaskWorktreeSetup';
 import { planNewWorkerLaunch, planResumeWorkerLaunch, planResumeWorkerLaunchDaemonAware, type ResumeWorkerLaunchPlan } from './WorkerLaunchPlan';
 import type { DaemonSessionChecker } from '../../agents/claude/DaemonSessionChecker';
+import type { ThreadGate } from '../../threads/ThreadGate';
 import { shellDialectFor, type ShellDialect } from '../../../shared/os/shellDialect';
 import { expandTemplate } from './PromptExpander';
 import type { UnitTypeLoader } from '../../sidekicks/UnitTypeLoader';
@@ -213,6 +214,8 @@ export class ExecuteTaskUseCase {
     // Issue #639: asked before a follow-up restarts a Claude worker whether the daemon holds the conversation (an
     // attach launch then, instead of a --resume the CLI would refuse). Same singleton the respawn path uses.
     private daemonSessionChecker: DaemonSessionChecker,
+    // Serializes every start of a thread with archiving it; one instance for the whole hub.
+    private threadGate: ThreadGate,
   ) {
     this.gitInfoCollector = new GitInfoCollector(this.transportFactory);
     this.pushVerifier = new PushVerifier(this.transportFactory, this.gitProvider);
@@ -839,6 +842,10 @@ export class ExecuteTaskUseCase {
    * a caller writing to the run it knew would leave the new one working for ever.
    */
   async execute(unitId: number, taskId: number, options?: { force?: boolean }): Promise<void> {
+    return this.threadGate.withActive(taskId, () => this.executeLocked(unitId, taskId, options));
+  }
+
+  private async executeLocked(unitId: number, taskId: number, options?: { force?: boolean }): Promise<void> {
     const attempt: ExecutionAttempt = { pending: null, started: null };
     try {
       await this.runExecution(unitId, taskId, attempt, options);
@@ -1671,6 +1678,10 @@ export class ExecuteTaskUseCase {
 
   /** `answersQuestion`: the comment answers what the agent asked, so the same run goes on (its count of self-reviews is kept). */
   async followUp(unitId: number, taskId: number, comment: string, opts?: { phaseNames?: string[]; answersQuestion?: boolean }): Promise<void> {
+    return this.threadGate.withActive(taskId, () => this.followUpLocked(unitId, taskId, comment, opts));
+  }
+
+  private async followUpLocked(unitId: number, taskId: number, comment: string, opts?: { phaseNames?: string[]; answersQuestion?: boolean }): Promise<void> {
     const unitForRun = this.unitRepo.findById(unitId);
     if (!unitForRun) throw new Error('Unit not found');
 
@@ -2345,8 +2356,12 @@ export class ExecuteTaskUseCase {
   }
 
   async resumeStateMachine(unitId: number, run: RunRef): Promise<void> {
-    const { taskId } = run;
     if (this.cannotResume(run)) return;
+    return this.threadGate.withActive(run.taskId, () => this.resumeStateMachineLocked(unitId, run));
+  }
+
+  private async resumeStateMachineLocked(unitId: number, run: RunRef): Promise<void> {
+    const { taskId } = run;
     const unitForRun = this.unitRepo.findById(unitId);
     if (!unitForRun) throw new Error('Unit not found');
 

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { apiErrorSchema, okSchema } from '../common';
+import { apiErrorSchema, okSchema, threadArchiveErrorCodeSchema } from '../common';
 import type { RouteDefinition } from '../route';
 
 const subagentSchema = z.object({ enabled: z.boolean(), provider: z.string(), model: z.string() });
@@ -79,8 +79,8 @@ export const unitRouteContract = {
       400: apiErrorSchema,
       403: z.object({ error: z.string(), message: z.string().optional(), operation: z.string().optional() }),
       404: apiErrorSchema,
-      /** `parent_archived`, `insufficient_resources` (with the measurement) or `execution_pending_approval` (with a message). */
-      409: apiErrorSchema.extend({ resources: z.unknown().optional() }),
+      /** `parent_archived`, `thread_archived`, `insufficient_resources` (with the measurement) or `execution_pending_approval` (with a message). */
+      409: apiErrorSchema.extend({ code: threadArchiveErrorCodeSchema.optional(), resources: z.unknown().optional() }),
       501: apiErrorSchema,
       503: z.object({ error: z.literal('mux_driver_unavailable'), kind: z.string() }),
     },
@@ -90,7 +90,7 @@ export const unitRouteContract = {
     params: id,
     body: z.object({ taskId: z.number(), comment: z.string(), phaseNames: z.array(z.string()).optional() }),
     response: okSchema,
-    errors: { 400: apiErrorSchema, 403: apiErrorSchema, 404: apiErrorSchema, 409: apiErrorSchema, 501: apiErrorSchema },
+    errors: { 400: apiErrorSchema, 403: apiErrorSchema, 404: apiErrorSchema, 409: apiErrorSchema.extend({ code: threadArchiveErrorCodeSchema.optional() }), 501: apiErrorSchema },
   },
   'POST /api/units/:id/stop': {
     summary: "Stop the Unit's runs (of one task, with `taskId`).",

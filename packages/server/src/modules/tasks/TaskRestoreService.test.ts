@@ -265,6 +265,7 @@ function makeDeps(overrides: Partial<WithTaskKeyedRepo<TaskRestoreDeps>> = {}): 
     // real/mocked repo via `overrides`.
     distributionStateRepo: null,
     hubGitIdentity: null,
+    threadGate: { withActive: async (_id: number, work: () => unknown) => work() } as unknown as TaskRestoreDeps['threadGate'],
     ...overrides,
   };
 }

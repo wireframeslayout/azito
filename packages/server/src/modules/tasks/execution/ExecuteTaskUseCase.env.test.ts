@@ -527,6 +527,7 @@ function buildUseCase(opts: {
     { claudeConfigDir: null, codexHome: null },
     // Issue #639: the default answers that no daemon holds any conversation, so follow-ups keep the plain resume launch.
     (opts.daemonChecker as any) ?? { check: vi.fn(async () => ({ status: 'resume' })) } as any,
+    { withActive: (_id: number, work: () => unknown) => work() } as any,
   );
 
   return { useCase, primaryWindowWaker, sessionStrategyFactory, taskRepo, windowRepo, logRepo, tmux, supervisorRegistry, worktreeServiceFactory, transportFactory, unitRepo, projectRepo, projectServerRepo, serverRepo, projectSecretRepo, unitTypeLoader, sidekickLoader, paneEnvService, gitProvider, daemonChecker: opts.daemonChecker };
@@ -1935,6 +1936,7 @@ describe('ExecuteTaskUseCase.followUp http-signal execution mode (Issue: AZITOç›
     null,
     { claudeConfigDir: null, codexHome: null },
     { check: vi.fn(async () => ({ status: 'resume' })) } as any,
+    { withActive: (_id: number, work: () => unknown) => work() } as any,
     );
 
     await useCase.followUp(42, 1, 'please continue');
@@ -3181,6 +3183,7 @@ describe('ExecuteTaskUseCase.execute() execution-gate self-invalidation regressi
     null,
     { claudeConfigDir: null, codexHome: null },
     { check: vi.fn(async () => ({ status: 'resume' })) } as any,
+    { withActive: (_id: number, work: () => unknown) => work() } as any,
     );
 
     // execute() itself resolves once setup (session/window/worktree

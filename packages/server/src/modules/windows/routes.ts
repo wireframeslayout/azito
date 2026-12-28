@@ -28,6 +28,7 @@ import type { SupervisorRegistry } from '../supervisors/SupervisorRegistry';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import { shouldSupervise, wrapWithSupervisor } from '../supervisors/SupervisorLaunch';
 import { replyToExecutionGateError } from '../tasks/execution/ExecutionGate';
+import { ThreadError } from '../threads/Thread';
 import { shouldBlockMcp, ensureMcpBlockByCommand } from '../agents/shouldBlockMcp';
 import { CLAUDE_LAUNCH_ENV, isClaudeCommand } from '../agents/claude/suggestionEnv';
 import { DuplicateAgentSessionError } from './DuplicateAgentSessionError';
@@ -569,6 +570,9 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
       try {
         result = await respawnService.respawn(id, srv);
       } catch (err) {
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived')) {
+          return reply.status(409).send({ error: err.message, code: err.code });
+        }
         if (replyToExecutionGateError(err, reply)) return reply;
         if (err instanceof DuplicateAgentSessionError) {
           return reply.status(409).send({ error: 'session_already_running', windowId: err.windowId, sessionId: err.sessionId, message: err.message });

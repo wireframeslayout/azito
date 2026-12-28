@@ -36,6 +36,7 @@ export type ThreadErrorCode =
   | 'session_not_found'
   | 'session_not_in_thread'
   | 'parent_archived'
+  | 'thread_archived'
   | 'approval_conflict';
 
 export class ThreadError extends Error {

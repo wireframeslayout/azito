@@ -125,6 +125,55 @@ describe('TaskThreadRunCloser', () => {
     expect(executeTaskUseCase.stopByTaskId).toHaveBeenCalledWith(id);
   });
 
+  it('emits the archived status_change once, after the archived status is written', async () => {
+    const id = addRow(1);
+    const run = taskRepo.currentRun(id);
+    taskRepo.updateStatus(run, 'review');
+    expect(taskRepo.recordExecutionGateBlock(run, { pendingOperation: 'execute', priorStatus: 'review', manifestHash: 'h' })).toBe(true);
+    const { closer, logRepo, executeTaskUseCase } = makeCloser();
+    const observed: Array<{ status: string | null; archivedAt: string | null }> = [];
+    const emitted: unknown[] = [];
+    executeTaskUseCase.events.on('log', (entry: { type: string; content: unknown }) => {
+      if (entry.type === 'status_change') emitted.push(entry.content);
+    });
+    const append = vi.fn((...args: unknown[]) => {
+      if (args[2] === 'status_change' && (args[0] as { runId?: number }).runId === run.runId) {
+        const current = taskRepo.findById(id);
+        observed.push({ status: current?.status ?? null, archivedAt: archiveColumns(id).archived_at });
+      }
+      return true;
+    });
+    (logRepo.append as ReturnType<typeof vi.fn>).mockImplementation(append);
+
+    await closer.close(id, OPERATOR_PRINCIPAL);
+
+    const statusChanges = (logRepo.append as ReturnType<typeof vi.fn>).mock.calls.filter((call) => call[2] === 'status_change');
+    expect(statusChanges).toEqual([[run, 7, 'status_change', { status: 'archived', reason: 'execution_denied' }]]);
+    expect(observed).toEqual([{ status: 'archived', archivedAt: expect.any(String) }]);
+    expect(emitted).toEqual([{ status: 'archived', reason: 'execution_denied' }]);
+  });
+
+  it('records the failed status and reason when cleanup fails after denying the pending approval', async () => {
+    const id = addRow(1);
+    const run = taskRepo.currentRun(id);
+    taskRepo.updateStatus(run, 'review');
+    expect(taskRepo.recordExecutionGateBlock(run, { pendingOperation: 'execute', priorStatus: 'review', manifestHash: 'h' })).toBe(true);
+    const { closer, cleanup, logRepo, executeTaskUseCase } = makeCloser();
+    const emitted: unknown[] = [];
+    executeTaskUseCase.events.on('log', (entry: { type: string; content: unknown }) => {
+      if (entry.type === 'status_change') emitted.push(entry.content);
+    });
+    (cleanup.closeWindow as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('daemon gone'));
+
+    await expect(closer.close(id, OPERATOR_PRINCIPAL)).rejects.toThrow('daemon gone');
+
+    expect(taskRepo.findById(id)?.status).toBe('failed');
+    expect(archiveColumns(id).archived_at).toBeNull();
+    const statusChanges = (logRepo.append as ReturnType<typeof vi.fn>).mock.calls.filter((call) => call[2] === 'status_change');
+    expect(statusChanges).toEqual([[run, 7, 'status_change', { status: 'failed', reason: 'execution_denied', message: 'daemon gone' }]]);
+    expect(emitted).toEqual([{ status: 'failed', reason: 'execution_denied', message: 'daemon gone' }]);
+  });
+
   it('throws approval_conflict and changes nothing when the pending approval was already consumed', async () => {
     const id = addRow(1);
     const run = taskRepo.currentRun(id);
