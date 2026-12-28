@@ -470,6 +470,7 @@ describe('MessageDispatcher', () => {
         VALUES (61, 'project', 1, 'local', 'm:61', 'Changing', 'agent', 'claude', 1)`).run();
       const a = makeSession();
       const calls: string[] = [];
+      let clock = 20_000;
       const d = new MessageDispatcher({
         repo, conversations,
         carrier: {
@@ -480,7 +481,7 @@ describe('MessageDispatcher', () => {
           },
         },
         warn: (m) => warnings.push(m),
-        now: () => Date.now(),
+        now: () => clock,
       });
       const sent = messages.send(a.id, { to: 'W-61', text: 'waiting for claude' });
       await d.kick();
