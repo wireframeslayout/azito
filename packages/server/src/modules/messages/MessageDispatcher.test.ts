@@ -546,7 +546,8 @@ describe('ChatNoticeCarrier', () => {
   });
 });
 
-describe('delivery through sessions (hub restarts)', () => {
+// Starts runners the POSIX way and ends a hub role with SIGKILL, like sessionFaults.test.ts (left out on Windows by vitest.windowsExclude.ts).
+describe.skipIf(process.platform === 'win32')('delivery through sessions (hub restarts)', () => {
   let fixture: Fixture;
   let hub: Harness | null;
 
