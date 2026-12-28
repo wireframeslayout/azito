@@ -462,8 +462,8 @@ describe.each(entries.map((entry) => [entry.name, entry] as const))('six entry p
 });
 
 it('does not resume a run that a later one replaced while the resume waited', async () => {
-  const id = world.createTask('t', null);
-  const run = world.seedActive(id);
+  const id = world.createTask('t');
+  const run = world.seedActive(id, 'w1');
   let release!: () => void;
   const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
   await microtasks();
