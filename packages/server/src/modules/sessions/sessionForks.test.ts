@@ -23,6 +23,8 @@ afterEach(async () => {
 });
 
 const service = () => hub.sessions.service;
+// As the hub resolves a folder: Windows's temporary folder has a short name that only the native call spells out.
+const real = (folder: string) => fs.realpathSync.native(folder);
 const create = () => service().create({ projectId: 1, serverName: 'local', cwd: null, taskId: null, model: 'opus', effort: 'high', permissionMode: 'default' });
 const view = (id: number) => service().summary(id);
 const lastTurn = (id: number) => service().detail(id).turns.at(-1)!;
@@ -60,7 +62,7 @@ describe('forking a conversation', () => {
     const { id } = await fork(source, first, { title: 'another way' });
     expect(starts()).toHaveLength(1);
     expect(view(id)).toMatchObject({
-      title: 'another way', model: 'opus', effort: 'high', permissionMode: 'default', cwd: fixture.project,
+      title: 'another way', model: 'opus', effort: 'high', permissionMode: 'default', cwd: real(fixture.project),
       forkedFrom: { sessionId: source, state: 'open', entryUuid: first, pending: true },
     });
     expect(service().detail(source).forks).toEqual([{ sessionId: id, number: view(id).number, title: 'another way', entryUuid: first, archived: false }]);
@@ -140,7 +142,7 @@ describe('forking a conversation', () => {
 
     const { id } = await fork(source, first, { cwd: worktree });
     await send(id, 'there');
-    expect(fakeLog(fixture).filter((entry) => entry.start).at(-1)!.cwd).toBe(worktree);
+    expect(fakeLog(fixture).filter((entry) => entry.start).at(-1)!.cwd).toBe(real(worktree));
     expect(fs.existsSync(path.join(worktree, 'draft'))).toBe(false);
   });
 
