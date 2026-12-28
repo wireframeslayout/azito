@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { uploadFile } from '../../api/client';
 import { callApiWithStatus, contractPath } from '../../api/contractClient';
 import { useServerPath } from '../../hooks/useServerPath';
-import { toHostFilePaths } from '../../lib/chatFileSearch';
+import { MAX_FILE_QUERY_LENGTH, toHostFilePaths } from '../../lib/chatFileSearch';
 import * as outbox from '../../lib/chatOutbox';
 import type { Posted } from '../../lib/chatOutbox';
 import { WindowAttachmentError } from '../../lib/windowAttachment';
@@ -88,6 +88,7 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
 
   /** Rejects when the search could not be made, which is not the same as finding nothing. */
   const searchFiles = async (query: string): Promise<string[]> => {
+    if (query.length > MAX_FILE_QUERY_LENGTH) return [];
     const { status, body } = await callApiWithStatus('GET /api/sessions/:id/files', { params, query: { q: query } });
     if (status !== 200) throw new Error(`HTTP ${status}`);
     const { files } = body as { files: string[] };

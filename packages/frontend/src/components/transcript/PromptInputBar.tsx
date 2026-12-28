@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useServerPath } from '../../hooks/useServerPath';
-import { toHostFilePaths } from '../../lib/chatFileSearch';
+import { MAX_FILE_QUERY_LENGTH, toHostFilePaths } from '../../lib/chatFileSearch';
 import { uploadWindowAttachment } from '../../lib/windowAttachment';
 import { outcomeOf } from '../../lib/requestOutcome';
 import type { WindowViewMode } from '../../lib/windowViewMode';
@@ -56,6 +56,7 @@ export default function PromptInputBar({ windowId, serverName, paneId, agentDete
 
   /** A window whose folder cannot be checked (409) has no files to offer: the `@` stays a plain character. */
   const searchFiles = async (query: string): Promise<string[]> => {
+    if (query.length > MAX_FILE_QUERY_LENGTH) return [];
     const { status, body } = await callApiWithStatus('GET /api/windows/:id/files', { params: { id: String(windowId) }, query: { q: query } });
     if (status === 409) return [];
     if (status !== 200) throw new Error(`HTTP ${status}`);

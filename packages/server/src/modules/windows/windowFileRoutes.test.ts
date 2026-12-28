@@ -8,6 +8,7 @@ import type { Window } from './Window';
 import { mapAppError } from '../../app/mapAppError';
 import { evaluateRouteAuth } from '../../shared/auth/routeAuth';
 import type { Principal } from '../../shared/auth/Principal';
+import { GitNotFoundError } from '../../shared/exec/commandSpec';
 import { LocalFileOps, localFileOpsHost } from '../../shared/fs/LocalFileOps';
 import type { IFileOps } from '../../shared/fs/fileOps';
 import { FileSearchService } from '../files/FileSearchService';
@@ -46,10 +47,12 @@ interface Setup {
   projectFolder?: string | null;
   files?: IFileOps;
   scoped?: boolean;
+  /** Listing the worktrees fails with this. */
+  worktreeError?: Error;
 }
 
 /** The real route, folder policy and file search on this host's files; only the records are given. */
-async function build({ window = {}, projectFolder = project, files = new LocalFileOps(localFileOpsHost({ platform: process.platform, homeDir: base })), scoped = false }: Setup = {}): Promise<void> {
+async function build({ window = {}, projectFolder = project, files = new LocalFileOps(localFileOpsHost({ platform: process.platform, homeDir: base })), scoped = false, worktreeError }: Setup = {}): Promise<void> {
   const transportFactory = {
     hostProfileFor: () => undefined,
     getTransport: () => ({ files: () => files }),
@@ -59,7 +62,7 @@ async function build({ window = {}, projectFolder = project, files = new LocalFi
     serverRepo: { findByName: () => ({ name: 'local', type: 'local' }) },
     projectServerRepo,
     transportFactory,
-    worktreeServiceFactory: { create: () => ({ list: async () => [] }) },
+    worktreeServiceFactory: { create: () => ({ list: async () => { if (worktreeError) throw worktreeError; return []; } }) },
   } as unknown as StartLocationDeps);
   const record = { id: 3, projectId: 7, taskId: null, serverName: 'local', workingDirectory: project, ...window } as Window;
 
@@ -135,6 +138,18 @@ describe('GET /api/windows/:id/files: which files', () => {
     const response = await get('/api/windows/99/files?q=alpha');
     expect(response.statusCode).toBe(404);
     expect(response.json()).toMatchObject({ code: 'window_not_found' });
+  });
+
+  it.each([
+    ['git is not there', new GitNotFoundError('no git')],
+    ['git refuses the repository', new Error('fatal: detected dubious ownership')],
+  ])('refuses a folder that cannot be checked because %s', async (_name, worktreeError) => {
+    const elsewhere = path.join(base, 'outside');
+    await build({ window: { workingDirectory: elsewhere }, worktreeError });
+    const response = await get();
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ code: 'folder_check_failed' });
+    expect(response.body).not.toContain('dubious');
   });
 
   it('answers 503 for an agent that cannot be reached', async () => {

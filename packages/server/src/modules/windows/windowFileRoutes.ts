@@ -2,6 +2,7 @@ import type { FastifyPluginCallback } from 'fastify';
 import { requireOperator } from '../../shared/auth/requireOperator';
 import { registerRoute } from '../../shared/http/registerRoute';
 import type { FileSearchService } from '../files/FileSearchService';
+import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
 import { SessionError } from '../sessions/Session';
 import type { StartLocation } from '../sessions/StartLocationPolicy';
 import type { IWindowRepository } from './Window';
@@ -26,8 +27,11 @@ const windowFileRoutes: FastifyPluginCallback<WindowFileRouteOptions> = (fastify
     try {
       location = await locateWindowFolder(opts.folders, win, projectId);
     } catch (err) {
-      if (!(err instanceof SessionError)) throw err;
-      return reply.status(err.status).send({ error: err.message, code: err.code });
+      if (err instanceof SessionError) return reply.status(err.status).send({ error: err.message, code: err.code });
+      if (err instanceof AgentUnreachableError) throw err;
+      // No git, or a repository git refuses to read: the folder is not one that could be checked, as for the input candidates.
+      request.log.warn({ err }, 'window folder check failed');
+      return reply.status(409).send({ error: 'The folder of the window could not be checked', code: 'folder_check_failed' });
     }
     return { files: await opts.searchService.searchNames(location.server, request.query.q, location.cwd) };
   }, options);

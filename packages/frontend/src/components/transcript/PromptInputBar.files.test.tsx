@@ -80,6 +80,14 @@ describe('PromptInputBar: @ files', () => {
     expect(box().value).toBe('');
   });
 
+  it('does not search for a sentence written after an @ with no space', async () => {
+    answer({ files: { status: 400, body: { error: 'invalid' } } });
+    await renderBar();
+    await search(`@${'あ'.repeat(201)}`);
+    expect(fileRequests()).toEqual([]);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('reports a search that could not be made', async () => {
     answer({ files: { status: 503, body: { error: 'agent_unreachable' } } });
     await renderBar();
