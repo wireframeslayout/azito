@@ -250,3 +250,24 @@ test('shows a message from another conversation as a notice row, not as a bubble
   await expect(notice).toContainText('利用者の発言ではありません');
   await expect(log.locator('.thread-bubble').filter({ hasText: '利用者の発言ではありません' })).toHaveCount(0);
 });
+
+test('names another chat with @, sends its number and draws it as a token, also at 320px', async ({ page }) => {
+  test.setTimeout(90_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  type Chat = { id: number; number: number };
+  const create = () => hub.harness.api<Chat>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  const other = await create();
+  const writer = await create();
+  await open(page, writer.id);
+  await box(page).pressSequentially(`相手は @${other.number}`);
+  await page.getByRole('option', { name: new RegExp(`W-${other.number}`) }).click();
+  await expect(box(page)).toHaveValue(`相手は @W-${other.number} `);
+  const chips = page.getByRole('list', { name: 'この発言の相手' });
+  await expect(chips).toContainText(`W-${other.number}`);
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByRole('button', { name: '送信（Ctrl/Cmd+Enter）' }).click();
+  const log = page.getByRole('region', { name: '会話ログ' });
+  await expect(log.getByRole('button', { name: new RegExp(`@W-${other.number}`) })).toBeVisible({ timeout: 30_000 });
+  await expect(log).not.toContainText('azito-references');
+});
