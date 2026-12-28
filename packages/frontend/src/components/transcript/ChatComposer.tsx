@@ -11,8 +11,8 @@ import { Spinner } from '../ui/Spinner';
 import { TerminalChatToggle } from '../ui/TerminalChatToggle';
 import type { WindowViewMode } from '../../lib/windowViewMode';
 import {
-  addPath, beginSend, canInsertPath, dismissRestored, endComposing, getDraft, giveBack, holdForUpload, saveNow,
-  setSendError, startComposing, takeForSubmit, useComposerDraft, writeDraft, type ChosenOption,
+  beginSend, dismissRestored, endComposing, getDraft, giveBack, recallAttachments, removeAttachment, saveNow,
+  setAttachmentCheck, setSendError, startComposing, takeForSubmit, useComposerDraft, writeDraft, type ChosenOption,
 } from './composerDraftStore';
 import { textWithoutWord } from './suggestWords';
 import type { Submitted } from '../../lib/chatOutbox';
@@ -25,11 +25,12 @@ import InputSuggest, { inputSuggestListId, inputSuggestOptionId } from './InputS
 import { useInputCandidates, type InputCandidatesTarget } from './useInputCandidates';
 import { MAX_CONVERSATION_ROWS, useInputSuggest, type ComposerAction } from './useInputSuggest';
 import type { TextReplacement } from './suggestWords';
-import { AttachmentStatus } from './AttachmentStatus';
+import { ComposerAttachmentRow } from './ComposerAttachmentRow';
+import { sendBlockOf, storedOf } from './composerAttachments';
+import { isAttachedIn } from '../../lib/messageAttachments';
+import { attachFiles, type UploadAttachment } from './composerUploads';
 import { useFileDropTarget } from '../../hooks/useFileDropTarget';
 import { useIsMobile } from '../../hooks/useIsMobile';
-import { useAttachments } from '../../hooks/useAttachments';
-import { insertAtSelection } from '../../lib/windowAttachment';
 import { isImeKey } from '../../lib/ime';
 
 const THREAD_BUTTON_SIZE = 32;
@@ -66,7 +67,7 @@ export interface ChatComposerProps {
    */
   submit?: (text: string) => Promise<Submitted>;
   /** Stores an attached file where the agent can read it. */
-  upload: (file: File) => Promise<{ path: string }>;
+  upload: UploadAttachment;
   /** What the suggestions are fetched for: the conversation or the window. */
   inputTarget?: InputCandidatesTarget;
   /** Finds files of the conversation's folder for `@…`. Not set: `@` is ordinary text. */
@@ -103,13 +104,18 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
   const { t } = useTranslation('transcript');
   const [historyOpen, setHistoryOpen] = useState(false);
   const draft = useComposerDraft(draftKey);
-  const { text } = draft;
+  const { text, attachments } = draft;
   // The cursor counts only for the text it was seen in: a change from elsewhere opens no suggestions.
   const [cursor, setCursor] = useState({ caret: 0, text });
   const caret = cursor.text === text ? cursor.caret : 0;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const keyRef = useRef(draftKey);
   keyRef.current = draftKey;
+  // Seen from the conversation the input shows now: an upload goes on for the one it was attached in.
+  const attach = (files: File[]) => {
+    setHistoryIndex(-1);
+    void attachFiles(draftKey, files, upload);
+  };
   const composingRef = useRef<string | null>(null);
   const [historyIndex, setHistoryIndex] = useState(-1); // -1 = 履歴を辿っていない
   /** The key this input sent for and has no answer to: it is disabled until then. */
@@ -124,53 +130,22 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
   /** What was selected just before an edit of the input. */
   const replacedRef = useRef<{ start: number; end: number } | undefined>(undefined);
 
-  // ─── ファイル添付: ホストの利用者のホーム（~/.azito/attachments）へ置き、その絶対パスをカーソル位置へ差し込む ───
+  // ─── ファイル添付: ホストの利用者のホーム（~/.azito/attachments）へ置き、入力欄の下に並べる。パスは送るときに文の後ろへ足す ───
   const isMobile = useIsMobile();
-  // The keys of the files being uploaded, in the order they are sent: each path goes to the text it was attached to.
-  const uploadsRef = useRef<{ key: string; done: () => void }[]>([]);
-  const attachments = useAttachments({
-    upload: async (file) => {
-      const held = { key: draftKey, done: holdForUpload(draftKey) };
-      try {
-        const stored = await upload(file);
-        uploadsRef.current.push(held);
-        return stored;
-      } catch (err) {
-        held.done();
-        throw err;
-      }
-    },
-    onStored: (path) => {
-      const { key, done } = uploadsRef.current.shift()!;
-      const el = keyRef.current === key ? inputRef.current : null;
-      if (el && canInsertPath(key)) {
-        const selected = { start: el.selectionStart, end: el.selectionEnd };
-        const inserted = insertAtSelection(getDraft(key).text, selected.start, selected.end, path);
-        // At once: the path of the next file must not be put into the text from before this one.
-        flushSync(() => write(inserted.text, inserted.caret, selected));
-        el.focus();
-        el.setSelectionRange(inserted.caret, inserted.caret);
-      } else {
-        addPath(key, path);
-      }
-      done();
-      setHistoryIndex(-1);
-    },
-  });
   // スマホではドロップを無効にする（ボタンと貼り付けのみ）。FileDropZone 側も mobile では何もしない。
-  const dropTarget = useFileDropTarget({ enabled: !isMobile && !readOnlyReason, onFiles: (files) => { void attachments.attach(files); } });
+  const dropTarget = useFileDropTarget({ enabled: !isMobile && !readOnlyReason, onFiles: attach });
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const files = Array.from(e.clipboardData.files);
     if (files.length === 0) return; // テキストの貼り付けは既定の動きのまま
     e.preventDefault();
-    void attachments.attach(files);
+    attach(files);
   };
 
   // ─── 入力の候補（`/`・`$`・`@`）───
   const inputCandidates = useInputCandidates(inputTarget);
 
   useLayoutEffect(() => {
-    // An input drawn with text has its cursor in front of it: an attached path would go there.
+    // An input drawn with text has its cursor in front of it: what is typed would go there.
     const el = inputRef.current!;
     el.setSelectionRange(el.value.length, el.value.length);
     // The browser's own event, which every kind of edit sends before changing the text.
@@ -224,7 +199,7 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
     try {
       outcome = await taking;
     } catch (err) {
-      outcome = { error: err instanceof Error ? err.message : t('promptBar.sendError'), restore: value };
+      outcome = { error: err instanceof Error ? err.message : t('promptBar.sendError'), restore: [value] };
     }
     if (outcome === null) { pushHistory(value); return; }
     if (outcome === 'returned') return;
@@ -274,7 +249,7 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
       blocked.setBlocked(null);
       return;
     }
-    const written = getDraft(draftKey).text;
+    const { revision } = getDraft(draftKey);
     // The notice stays, with its button busy, over the send it started itself.
     if (resend) {
       blocked.focusAfterSend();
@@ -294,9 +269,9 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
     // An answer that arrives under another conversation leaves that one's notice alone.
     if (keyRef.current === draftKey) {
       const after = getDraft(draftKey);
-      // Not offered when the text changed during the send: only the reason is shown.
-      blocked.setBlocked(refusal?.input && after.text === written
-        ? { value: started.text, option, draft: written, revision: after.revision, target: sendTarget, draftKey, input: refusal.input, changed: resend !== undefined }
+      // Not offered when the text or what is attached changed during the send: only the reason is shown.
+      blocked.setBlocked(refusal?.input && after.revision === revision
+        ? { value: started.text, option, draft: after.text, revision, target: sendTarget, draftKey, input: refusal.input, changed: resend !== undefined }
         : null);
     }
     if (refusal !== null) return;
@@ -377,9 +352,16 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
     [contextHistory],
   );
 
-  const insertFromHistory = (value: string) => {
+  /** An earlier message in place of what is written: its text, and its attachments as attachments. */
+  const recall = (message: string) => {
+    // The history spans other conversations too: only what was attached in this one becomes an attachment again.
+    const value = recallAttachments(draftKey, message, self ? isAttachedIn(self) : () => false);
     suggestions.stayClosedFor(value);
     replaceAll(value);
+  };
+
+  const insertFromHistory = (message: string) => {
+    recall(message);
     setHistoryIndex(-1);
     setHistoryOpen(false);
     inputRef.current?.focus();
@@ -400,16 +382,15 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
     // 候補が開いているときだけ ↑↓/Enter/Tab/Esc を候補の操作に使う。閉じているときは履歴や既定の動きに任せる。
     if (suggestions.onKeyDown(e)) return;
 
-    if (e.key === 'ArrowUp' && (text.length === 0 || historyIndex !== -1)) {
+    // Not over files attached here: the message recalled would take their place.
+    if (e.key === 'ArrowUp' && ((text.length === 0 && attachments.length === 0) || historyIndex !== -1)) {
       const history = activeHistory();
       if (history.length === 0) return;
       const nextIndex = Math.min(historyIndex + 1, history.length - 1);
       if (nextIndex === historyIndex) return;
       e.preventDefault();
       setHistoryIndex(nextIndex);
-      const next = history[nextIndex];
-      suggestions.stayClosedFor(next);
-      replaceAll(next);
+      recall(history[nextIndex]);
       return;
     }
     if (e.key === 'ArrowDown' && historyIndex !== -1) {
@@ -417,18 +398,20 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
       const nextIndex = historyIndex - 1;
       if (nextIndex < 0) {
         setHistoryIndex(-1);
-        replaceAll('');
+        recall('');
         return;
       }
-      const history = activeHistory();
       setHistoryIndex(nextIndex);
-      const next = history[nextIndex] ?? '';
-      suggestions.stayClosedFor(next);
-      replaceAll(next);
+      recall(activeHistory()[nextIndex] ?? '');
     }
   };
 
-  const canSend = text.trim().length > 0 && !busy && !readOnlyReason;
+  const sendBlock = sendBlockOf(attachments);
+  const sendBlockId = useId();
+  const canSend = (text.trim().length > 0 || storedOf(attachments).length > 0) && sendBlock === null && !busy && !readOnlyReason;
+  // A file whose presence could not be asked about does not stop the send, and that is said.
+  const sendNote = sendBlock ? t(`promptBar.attach.blocked.${sendBlock}`)
+    : storedOf(attachments).some((item) => item.check !== 'ok') ? t('promptBar.attach.blocked.unconfirmed') : null;
   // 「/」誘導ヒント（実装C、Issue #338 followup）: 送信はブロックしない非ブロッキング注記。
   // slashCommandsUnseen（例: codex）のときのみ、入力が「/」で始まる間だけ表示する。
   // 候補が表示されている間は候補を優先し、ヒントは出さない。
@@ -548,9 +531,9 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
       <div className="thread-input">
         <FilePickButton
           label={t('promptBar.attach.label')}
-          onFiles={(files) => { void attachments.attach(files); }}
+          onFiles={attach}
           disabledReason={readOnlyReason}
-          busy={attachments.progress.total > 0}
+          busy={sendBlock === 'uploading'}
           icon="plus"
           size={THREAD_BUTTON_SIZE}
         />
@@ -602,6 +585,7 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
           onClick={handleSend}
           disabled={!canSend}
           aria-label={t('promptBar.sendWithShortcut')}
+          aria-describedby={sendBlock ? sendBlockId : undefined}
           title={t('promptBar.sendWithShortcut')}
           className="thread-send"
         >
@@ -613,7 +597,13 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
         <ReferenceRow numbers={referencedNumbers(text)} directory={references.directory} onRemove={removeReference} disabled={busy} />
       )}
 
-      <AttachmentStatus progress={attachments.progress} failures={attachments.failures} onDismissFailures={attachments.dismissFailures} />
+      <ComposerAttachmentRow
+        attachments={attachments}
+        onRemove={(id) => { setHistoryIndex(-1); removeAttachment(draftKey, id); inputRef.current?.focus(); }}
+        onChecked={(id, check, size) => setAttachmentCheck(draftKey, id, check, size)}
+        disabled={busy}
+      />
+      <div id={sendBlockId} className="attachment-note" role="status">{sendNote}</div>
 
       {shownBlocked && (
         <InputBlockedNotice

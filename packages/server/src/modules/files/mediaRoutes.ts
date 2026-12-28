@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Readable } from 'node:stream';
+import { SHOWN_IMAGE_TYPES } from '@azito/shared';
 import { requireOperator } from '../../shared/auth/requireOperator';
-import { sniffMediaType, SHOWN_IMAGE_TYPES } from '../transcripts/media/sniffMediaType';
+import { sniffMediaType } from '../transcripts/media/sniffMediaType';
 import { attachmentDisposition } from './attachmentDisposition';
 import { MediaService, mediaType, type ConversationMediaPort } from './mediaService';
 import { parseMediaRange } from './mediaRange';

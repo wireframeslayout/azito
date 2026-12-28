@@ -34,3 +34,62 @@ export function saveDraft(sessionId: string, text: string): boolean {
 export function clearDraft(sessionId: string): boolean {
   return saveDraft(sessionId, '');
 }
+
+const ATTACHMENTS_KEY_PREFIX = 'azito.transcript.attachments.';
+
+/** An uploaded file as the backup keeps it. `size` is null for one taken out of a sent message. */
+export interface DraftAttachment {
+  path: string;
+  name: string;
+  size: number | null;
+  mediaType: string;
+}
+
+function isDraftAttachment(value: unknown): value is DraftAttachment {
+  const item = value as Partial<DraftAttachment> | null;
+  return typeof item?.path === 'string' && typeof item.name === 'string' && typeof item.mediaType === 'string'
+    && (item.size === null || typeof item.size === 'number');
+}
+
+/** Kept under a key of its own: the text's copy stays plain text, as earlier versions wrote and read it. */
+export function loadAttachments(sessionId: string): DraftAttachment[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(`${ATTACHMENTS_KEY_PREFIX}${sessionId}`) ?? '[]');
+    return Array.isArray(parsed) ? parsed.filter(isDraftAttachment) : [];
+  } catch {
+    // 下書きの文と同じく補助機能: 読めない控えは無いものとして扱う。
+    return [];
+  }
+}
+
+export function saveAttachments(sessionId: string, attachments: DraftAttachment[]): boolean {
+  try {
+    if (attachments.length === 0) localStorage.removeItem(`${ATTACHMENTS_KEY_PREFIX}${sessionId}`);
+    else localStorage.setItem(`${ATTACHMENTS_KEY_PREFIX}${sessionId}`, JSON.stringify(attachments));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const SENT_KEY_PREFIX = 'azito.transcript.sentAttachments.';
+const MAX_SENT_PATHS = 100;
+
+/** The paths that have gone out as attachments from this key, latest last: a message given back is taken apart by them. */
+export function loadSentPaths(sessionId: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(`${SENT_KEY_PREFIX}${sessionId}`) ?? '[]');
+    return Array.isArray(parsed) ? parsed.filter((path): path is string => typeof path === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveSentPaths(sessionId: string, paths: readonly string[]): void {
+  if (paths.length === 0) return;
+  try {
+    localStorage.setItem(`${SENT_KEY_PREFIX}${sessionId}`, JSON.stringify([...loadSentPaths(sessionId), ...paths].slice(-MAX_SENT_PATHS)));
+  } catch {
+    // 保存できないときは、戻した文にパスが文字のまま残る（送る内容は変わらない）。
+  }
+}

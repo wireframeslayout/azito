@@ -33,12 +33,12 @@ export interface Outgoing {
 export type Posted = { accepted: true } | { refused: string; unrecorded?: boolean } | { unknown: string };
 
 /** Null: accepted. `returned`: nothing to do here (kept in the list, or given back with an earlier one). */
-export type Submitted = null | 'returned' | { error: string; restore: string };
+export type Submitted = null | 'returned' | { error: string; restore: readonly string[] };
 
 export interface OutboxHandlers {
   post: (message: { id: string; text: string }) => Promise<Posted>;
   /** A refusal nobody waits for (sent after a reload, or on a press): the text goes back to the input. */
-  refused: (error: string, restore: string) => void;
+  refused: (error: string, restore: readonly string[]) => void;
 }
 
 export const TEXT_SEPARATOR = '\n\n';
@@ -176,7 +176,8 @@ function refuse(sessionId: number, id: string, error: string, unrecorded = false
   }
   const back = items.filter((item, index) => index === at || (index > at && !item.accepted && item.attempts === 0));
   remove(sessionId, back);
-  const restore = back.map((item) => item.text).join(TEXT_SEPARATOR);
+  // One by one: each has its own attached paths behind it.
+  const restore = back.map((item) => item.text);
   const waiter = box.waiters.get(id);
   if (waiter) settle(box, id, { error, restore });
   else box.handlers?.refused(error, restore);
@@ -252,7 +253,7 @@ export function connectOutbox(sessionId: number, handlers: OutboxHandlers): void
 /** `cannotKeep`: said when this browser cannot keep it, and then it is not sent (a reload would lose its ID). */
 export function submit(sessionId: number, text: string, cannotKeep: string): Promise<Submitted> {
   const id = randomUuid();
-  if (!add(sessionId, { id, text })) return Promise.resolve({ error: cannotKeep, restore: text });
+  if (!add(sessionId, { id, text })) return Promise.resolve({ error: cannotKeep, restore: [text] });
   const outcome = new Promise<Submitted>((resolve) => boxOf(sessionId).waiters.set(id, resolve));
   void pump(sessionId);
   return outcome;

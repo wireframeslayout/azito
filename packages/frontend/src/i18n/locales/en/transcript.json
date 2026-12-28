@@ -154,10 +154,8 @@
     },
     "attach": {
       "label": "Attach file",
-      "uploading": "Uploading {{done}} / {{total}}",
       "dropHint": "Drop to attach",
-      "dismiss": "Dismiss errors",
-      "failed": "{{name}}: {{reason}}",
+      "failed": "Will not be sent: {{reason}}",
       "error": {
         "too_large": "The file is too large (limit {{size}})",
         "empty": "An empty file cannot be attached",
@@ -173,7 +171,20 @@
         "unsafe_folder_outside": "The attachment folder (~/.azito/attachments)'s real location is outside the attachments folder, so it is not used. Remove the link or the extra mount",
         "network": "Upload failed ({{message}})",
         "unsafe_folder_permission_denied": "You do not have permission to create the attachment folder (~/.azito/attachments). Check the write permission of the home folder",
-        "unsafe_folder_cannot_create": "The attachment folder (~/.azito/attachments) could not be created. Check the write permission of the home folder and the free disk space"
+        "unsafe_folder_cannot_create": "The attachment folder (~/.azito/attachments) could not be created. Check the write permission of the home folder and the free disk space",
+        "bad_path": "The stored path is not in a usable form"
+      },
+      "list": "Attachments",
+      "remove": "Remove {{name}}",
+      "uploadingName": "Uploading {{name}}",
+      "checking": "Checking…",
+      "unavailable": "Cannot be shown. Remove it to send",
+      "unconfirmed": "Could not check the file. You can still send it",
+      "blocked": {
+        "uploading": "You can send when the uploads have finished",
+        "checking": "Checking the attachments. You can send when that is done",
+        "unavailable": "Remove the attachment that cannot be shown to send",
+        "unconfirmed": "An attachment could not be checked; you can still send"
       }
     },
     "fileSearchFailed": "Could not search the files."

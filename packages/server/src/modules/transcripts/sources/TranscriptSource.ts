@@ -35,7 +35,7 @@ export type TranscriptBlock =
   | { kind: 'tool_use'; name: string; input: string; truncated: boolean; toolUseId?: string }
   | { kind: 'tool_result'; text: string; truncated: boolean; isError?: boolean }
   /** 画像とファイル。中身は持たない（`mediaId` で取りに行く。transcripts/media）。 */
-  | { kind: 'media'; mediaId: string; name: string; mediaType: string; size: number | null; state: 'ready' | 'expired' | 'unsupported' | 'unreadable' };
+  | { kind: 'media'; mediaId: string; name: string; mediaType: string; size: number | null; state: 'ready' | 'expired' | 'unsupported' | 'unreadable'; path?: string };
 
 export type TranscriptEntryType = 'user' | 'assistant' | 'system' | 'tool' | 'other' | 'interrupted' | 'command' | 'interaction';
 

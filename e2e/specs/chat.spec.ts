@@ -291,9 +291,14 @@ test('shows an attached picture in the conversation, without its path, and enlar
   await open(page, chat.id);
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   await page.locator('input[type="file"]').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png });
-  await expect(box(page)).toHaveValue(/attachments/);
-  // The path was put in first and the words after it: it stands at the start of what is sent.
-  await say(page, `${await box(page).inputValue()} を見て`);
+  const attached = page.getByRole('list', { name: '添付' });
+  await expect(attached.getByRole('img', { name: 'shot.png' })).toBeVisible();
+  await expect(box(page)).toHaveValue('');
+  // Kept across a reload, and read back from the hub.
+  await page.reload();
+  await expect(attached.getByRole('img', { name: 'shot.png' })).toBeVisible();
+  await say(page, 'を見て');
+  await expect(attached).toHaveCount(0);
 
   const log = page.getByRole('region', { name: '会話ログ' });
   await expect(log.getByRole('img', { name: 'shot.png' })).toBeVisible();
@@ -373,6 +378,20 @@ test('moves a conversation a user started in a terminal window into a chat by pr
   await expect.poll(async () => (await harness.tmux(['list-windows', '-a', '-F', '#{window_name}'])).stdout).not.toContain('mine');
   await say(page, '続き');
   await expect(page.getByText('done', { exact: true })).toBeVisible();
+});
+
+test('sends a file with no words, and names the chat after it', async ({ page }) => {
+  const chat = await hub.harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  await open(page, chat.id);
+  await page.locator('input[type="file"]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') });
+  const send = page.getByRole('button', { name: '送信（Ctrl/Cmd+Enter）' });
+  await expect(send).toBeEnabled();
+  await send.click();
+
+  const log = page.getByRole('region', { name: '会話ログ' });
+  await expect(log.getByRole('button', { name: /notes\.txt/ })).toBeVisible();
+  await expect(log.locator('.thread-bubble').filter({ hasText: 'attachments' })).toHaveCount(0);
+  await expect.poll(async () => (await hub.harness.api<{ session: { title: string | null } }>(`/sessions/${chat.id}`)).session.title).toBe('notes.txt');
 });
 
 test('lists what is scheduled, asks to stop it, and asks before archiving, also at 320px', async ({ page }) => {
