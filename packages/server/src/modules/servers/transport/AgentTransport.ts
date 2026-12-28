@@ -211,7 +211,7 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
   files(): IFileOps {
     if (this.hostProfile === null) return (this.fileOps ??= new ShellFileOps(this));
     const platform = this.hostProfile.platform;
-    return (this.fileOps ??= new RemoteFileOps(platform, (request, workBytes) => this.sendFileOp(request, workBytes)));
+    return (this.fileOps ??= new RemoteFileOps(platform, (request, workBytes, signal) => this.sendFileOp(request, workBytes, signal)));
   }
 
   /**
@@ -247,13 +247,13 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
   }
 
   /** Performs one file operation on the agent's host (`POST /api/fileops`) and returns the response body, which says how it ended (see `RemoteFileOps`). */
-  private async sendFileOp(request: FileOpRequest, workBytes?: number): Promise<unknown> {
+  private async sendFileOp(request: FileOpRequest, workBytes?: number, cancel?: AbortSignal): Promise<unknown> {
     this.assertCircuitClosed();
     const { status, text } = await this.send(AGENT_FILE_OPS_PATH, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: this.authHeader },
       body: JSON.stringify(request),
-    }, fileOpDeadlineMs(workBytes), { isSlowWork: workBytes !== undefined });
+    }, fileOpDeadlineMs(workBytes), { isSlowWork: workBytes !== undefined, cancel });
     // An agent that has /api/fileops but not this operation rejects the request because its schema has no such `op`; any other 400 is a request it understood and refused.
     if (status === 400 && FILE_OPS_ADDED_LATER.has(request.op) && rejectsOperationName(text)) throw new AgentFileOpOutdatedError(this.serverName, request.op);
     // No such route: an agent from before the file operations, on a host recorded by a later one.
@@ -612,10 +612,11 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
    * or failure, whatever the breaker state) updates the breaker only if it is newer than the last applied outcome,
    * so a late result of an older request never overrides a newer one.
    */
-  private async send(path: string, init: RequestInit, deadlineMs: number, { isSlowWork = false } = {}): Promise<{ status: number; text: string }> {
+  private async send(path: string, init: RequestInit, deadlineMs: number, { isSlowWork = false, cancel }: { isSlowWork?: boolean; cancel?: AbortSignal } = {}): Promise<{ status: number; text: string }> {
     const seq = ++this.nextSeq;
     try {
-      const res = await fetch(`${this.baseUrl}${path}`, { ...init, signal: AbortSignal.timeout(deadlineMs) });
+      const deadline = AbortSignal.timeout(deadlineMs);
+      const res = await fetch(`${this.baseUrl}${path}`, { ...init, signal: cancel ? AbortSignal.any([deadline, cancel]) : deadline });
       const text = await res.text();
       if (seq > this.appliedSeq) {
         this.appliedSeq = seq;
@@ -624,6 +625,8 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
       }
       return { status: res.status, text };
     } catch (err) {
+      // Given up by the caller: it says nothing about the agent, and closing the connection is what stops its work.
+      cancel?.throwIfAborted();
       const reason = classifyFetchError(err);
       if (!reason) throw err;
       // A deadline passed on work that grows with a file says nothing about the agent: the breaker stays closed.
