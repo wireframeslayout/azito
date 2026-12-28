@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import ForkDivider from '../transcript/ForkDivider';
 import type { ReplyActionsModel } from '../transcript/ReplyActions';
-import { readConversation } from '../transcript/readTranscript';
+import { readSessionTranscript } from '../transcript/readTranscript';
 import type { TranscriptFork, TranscriptLogHandle } from '../transcript/TranscriptLog';
 import type { ReadSessionBeforeResult, ReadSessionResult, TranscriptEntry } from '../transcript/transcriptTypes';
 import { useTranscriptFeed, type TranscriptSource, type TranscriptViewHandle } from '../transcript/useTranscriptFeed';
@@ -11,9 +11,17 @@ import type { SessionDetail } from './sessionTypes';
 const NOTHING: ReadSessionResult = { entries: [], nextOffset: 0, truncated: false, startOffset: 0, hasOlder: false };
 const noop = () => {};
 
+/** The conversation a fork was made from, as it is asked for. */
+interface ForkOrigin {
+  sessionId: number;
+  conversationId: string;
+}
+
 /** The source conversation up to the reply a fork was made from: the end of the source is cut there. */
-function historySource(conversationId: string | null, entryUuid: string): TranscriptSource {
-  const read = <T,>(query: string) => readConversation<T>(`/transcripts/claude/${encodeURIComponent(conversationId!)}?${query}`);
+function historySource(origin: ForkOrigin | null, entryUuid: string): TranscriptSource {
+  const read = <T,>(query: string) => readSessionTranscript<T>(
+    `/sessions/${origin!.sessionId}/transcript?conversation=${encodeURIComponent(origin!.conversationId)}${query && `&${query}`}`,
+  );
   const upTo = async (): Promise<{ status: number; body: unknown }> => {
     let { status, body } = await read<ReadSessionResult>('');
     if (status !== 200) return { status, body };
@@ -31,7 +39,7 @@ function historySource(conversationId: string | null, entryUuid: string): Transc
   };
   return {
     read: async <T,>(query: string) => {
-      if (conversationId === null || query.startsWith('offset=')) return { status: 200, body: NOTHING as T };
+      if (origin === null || query.startsWith('offset=')) return { status: 200, body: NOTHING as T };
       return (query === '' ? await upTo() : await read<T>(query)) as { status: number; body: T };
     },
   };
@@ -63,9 +71,11 @@ export function useForkView({ detail, shown, entries, logRef, allowFork, onFork,
   const [opened, setOpened] = useState(false);
   // Read when it is unfolded. Also as soon as the file holds something: what of it was taken over is told apart by the source.
   const needsSource = unwritten && (opened || entries.length > 0);
+  // With the source's row gone there is nothing to ask for: what it said is shown once the fork has its own file.
+  const originId = needsSource ? from.sessionId : null;
   const source = useMemo(
-    () => historySource(needsSource ? from.sourceConversationId : null, from?.entryUuid ?? ''),
-    [needsSource, from?.sourceConversationId, from?.entryUuid],
+    () => historySource(originId === null ? null : { sessionId: originId, conversationId: from!.sourceConversationId }, from?.entryUuid ?? ''),
+    [originId, from?.sourceConversationId, from?.entryUuid],
   );
   // The log keeps its place when older entries of the source are put in front; nothing else of this feed moves it.
   const historyView = useRef<TranscriptViewHandle>({ reset: noop, showEnd: noop, appended: noop, keepPlace: () => logRef.current?.keepPlace() });

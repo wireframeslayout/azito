@@ -1,6 +1,7 @@
 import path from 'path';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { conversationFiles } from './conversationExists';
+import { SessionTranscript } from './SessionTranscript';
 import { cliCertainty, type CliCertainty } from './unreportedConversation';
 import type { IWindowRepository } from '../windows/Window';
 import { claudeFolders } from './claudeFolder';
@@ -103,6 +104,7 @@ export interface SessionsDeps {
 export interface Sessions {
   service: SessionService;
   forks: SessionForks;
+  transcript: SessionTranscript;
   /** Between the chat and a terminal. */
   handoff: SessionHandoff;
   events: SessionEvents;
@@ -273,6 +275,9 @@ export function createSessions(deps: SessionsDeps): Sessions {
   return {
     service,
     forks,
+    transcript: new SessionTranscript({
+      sessions, turns, transcriptSourceProvider: deps.transcriptSourceProvider, server: (name) => deps.serverRepo.findByName(name) ?? null,
+    }),
     handoff,
     cliCertain,
     events,

@@ -1,5 +1,5 @@
 import type { IServerRepository, ServerConfig } from '../servers/Server';
-import type { TranscriptEntry, TranscriptSource } from '../transcripts/sources/TranscriptSource';
+import type { ConversationSource, TranscriptEntry } from '../transcripts/sources/TranscriptSource';
 import type { TranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
 import { FINISHED_TURN_STATES, type Session, type SessionProblem } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
@@ -18,7 +18,7 @@ export type ReadFork = (server: ServerConfig, session: Session, uuid: string) =>
 
 export function forkRecords(transcriptSourceProvider: TranscriptSourceProvider): ReadFork {
   return async (server, session, uuid) => {
-    const source = transcriptSourceProvider.forServer(server, session.configDir)?.find((s) => s.agentType === 'claude');
+    const source = transcriptSourceProvider.forConversation(server, session.configDir);
     if (!source) throw new Error(`The conversation files of ${server.name} cannot be read`);
     return readBack(source, session.harnessSessionId, uuid);
   };
@@ -30,7 +30,7 @@ export interface ReadBack {
   at: number;
 }
 
-async function readBack(source: TranscriptSource, harnessSessionId: string, uuid: string): Promise<ReadBack | null> {
+async function readBack(source: ConversationSource, harnessSessionId: string, uuid: string): Promise<ReadBack | null> {
   const end = await source.readSession(harnessSessionId);
   if (!end) return null;
   let { entries, startOffset, hasOlder } = end;

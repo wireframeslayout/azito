@@ -119,7 +119,7 @@ export class SessionService {
         ...turn, text: turn.state === 'accepted' || turn.state === 'running' || turn.reason === 'fork_incomplete' ? this.deps.turns.command(turn.commandId)?.body ?? null : null,
       })),
       requests: this.deps.requests.list(id),
-      conversations: this.deps.sessions.conversations(id),
+      conversations: this.deps.sessions.conversations(id).map(({ harnessSessionId, endedAt }) => ({ harnessSessionId, endedAt })),
       forks: this.deps.sessions.forksOf(id).map((fork) => ({
         sessionId: fork.id, number: fork.number, title: fork.title, entryUuid: fork.forkSource!.entryUuid, archived: fork.archivedAt !== null,
       })),

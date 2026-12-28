@@ -70,7 +70,10 @@ export interface TranscriptLogProps {
   footer?: ReactNode;
   /** True while something in the footer that was not there before should be kept in view. */
   followFooter?: readonly boolean[];
-  /** Shown under "nothing yet": what is already going on before the first entry is written. */
+  /**
+   * Shown wherever there are no entries to draw (nothing yet, not found, cannot be read): what is going on in the
+   * conversation and waits for an answer does not depend on reading its record.
+   */
   emptyState?: ReactNode;
   /** `entries` are then what came after the fork. */
   fork?: TranscriptFork;
@@ -294,6 +297,7 @@ export default function TranscriptLog({
                   <SendingBubble message={message} />
                 </div>
               ))}
+              {emptyState}
             </>
           ) : error ? (
             <>
@@ -307,6 +311,7 @@ export default function TranscriptLog({
                   <SendingBubble message={message} />
                 </div>
               ))}
+              {emptyState}
             </>
           ) : showEmpty ? (
             <>

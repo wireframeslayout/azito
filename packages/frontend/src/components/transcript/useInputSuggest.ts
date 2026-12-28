@@ -4,12 +4,12 @@ import {
   rankCandidates,
   replaceSuggestWord,
   suggestTriggerAt,
-  textWithoutWord,
   wordForChoice,
   type InputCandidate,
   type InputCandidateOption,
   type SuggestTrigger,
   type TextReplacement,
+  textWithoutWord,
 } from './suggestWords';
 
 const FILE_DEBOUNCE_MS = 150;
@@ -65,8 +65,8 @@ export interface UseInputSuggestOptions {
   /** An operation was chosen; `rest` is what else was written. */
   onRunAction: (action: ComposerAction, argument: string, rest: string) => void;
   onReplaceText: (next: TextReplacement) => void;
-  /** Sends `text` by itself; `rest` is what else was written, which stays in the input. */
-  onSendOption: (text: string, rest: string) => void;
+  /** Sends `text` by itself for the word at `word`; what else is written stays in the input. */
+  onSendOption: (text: string, word: { start: number; end: number }) => void;
   reload: () => void;
 }
 
@@ -254,7 +254,7 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
     if (row.action.kind === 'option') {
       setActiveCandidate(null);
       setHighlight(0);
-      onSendOption(row.action.option.insert, textWithoutWord(text, wordForChoice(text, enabledTrigger, activeCandidate?.name ?? '')));
+      onSendOption(row.action.option.insert, wordForChoice(text, enabledTrigger, activeCandidate?.name ?? ''));
       return;
     }
     if (row.action.kind === 'azito') {

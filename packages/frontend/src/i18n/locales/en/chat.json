@@ -105,6 +105,18 @@
     "fork_point_missing": "The conversation was not forked from the chosen reply, so it was stopped. Start a new chat.",
     "fork_incomplete": "Taking over the conversation was cut off, so it was stopped. Fork again from the same reply of the original."
   },
+  "transcriptFailure": {
+    "conversation_missing": "The conversation's record is no longer found. What follows appears once it is back.",
+    "agent_unreachable": "Cannot reach {{server}}, so the conversation cannot be read. It appears by itself once the server is back.",
+    "agent_outdated": "The AZITO agent on {{server}} is too old to read the conversation. It appears by itself once the agent is updated.",
+    "agent_bad_response": "The answer of the AZITO agent on {{server}} could not be read. Update the agent.",
+    "transcript_unreadable": "The conversation's files on {{server}} may not be read. Check the permissions of the folder and the files.",
+    "unsupported_server": "Conversation files cannot be read on the kind of server {{server}} is."
+  },
+  "transcriptMissing": {
+    "title": "The conversation's record was not found",
+    "description": "It was moved or deleted, or it is in another configuration folder."
+  },
   "errors": {
     "insufficient_resources": "Not enough free resources on the server to start.",
     "too_many_conversations": "The limit of chats running at once ({{limit}}) is reached. Raise it under “Chats running at once” in the server's overview, or wait for a chat to finish.",

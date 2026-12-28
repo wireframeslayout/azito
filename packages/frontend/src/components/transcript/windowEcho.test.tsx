@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '../../i18n';
 import ConversationView from './ConversationView';
-import { loadDraft, saveDraft } from './transcriptDrafts';
+import { loadDraft } from './transcriptDrafts';
 import type { TranscriptEntry } from './transcriptTypes';
 import { useWindowEchoes } from './useWindowEchoes';
 
@@ -286,11 +286,10 @@ it('drops only the provisional bubble and keeps the draft when the view is unmou
   expect(screen.queryByText('送信中')).toBeNull();
   expect(userBubbles('外れて消える文')).toBe(0);
   expect(box().value).toBe('つぎの下書き');
-  expect(loadDraft('s1')).toBe('つぎの下書き');
+  expect(loadDraft('window-5')).toBe('つぎの下書き');
 });
 
-it('drops only the provisional bubble when the conversation changes, leaving each draft alone', async () => {
-  saveDraft('s2', 's2の下書き');
+it('drops only the provisional bubble when the conversation changes, leaving the input text as it was', async () => {
   const view = await show();
   await send('s1の文');
   expect(screen.getByText('送信中')).toBeInTheDocument();
@@ -306,8 +305,9 @@ it('drops only the provisional bubble when the conversation changes, leaving eac
   await pass(50);
   expect(screen.queryByText('送信中')).toBeNull();
   expect(userBubbles('s1の文')).toBe(0);
-  expect(box().value).toBe('s2の下書き');
-  expect(loadDraft('s1')).toBe('s1の下書き');
+  expect(box().value).toBe('s1の下書き');
+  await pass(400);
+  expect(loadDraft('window-5')).toBe('s1の下書き');
 });
 
 it('keeps the provisional bubble and the input text under a subagent view, and takes the record once it is back', async () => {

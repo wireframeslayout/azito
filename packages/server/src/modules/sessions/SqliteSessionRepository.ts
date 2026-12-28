@@ -228,8 +228,11 @@ export class SqliteSessionRepository {
   changeConversation(id: number, previous: string, next: string, configDir?: string | null): boolean {
     try {
       this.db.transaction(() => {
-        this.db.prepare('INSERT OR IGNORE INTO session_conversations (session_id, harness_session_id, config_dir) SELECT id, ?, config_dir FROM sessions WHERE id = ?')
-          .run(previous, id);
+        // Left a second time: it is where it was left this time.
+        this.db.prepare(`
+          INSERT INTO session_conversations (session_id, harness_session_id, config_dir) SELECT id, ?, config_dir FROM sessions WHERE id = ?
+          ON CONFLICT (session_id, harness_session_id) DO UPDATE SET config_dir = excluded.config_dir, ended_at = excluded.ended_at
+        `).run(previous, id);
         this.db.prepare("UPDATE sessions SET harness_session_id = ?, config_dir = IIF(?, ?, config_dir), updated_at = datetime('now') WHERE id = ?")
           .run(next, configDir === undefined ? 0 : 1, configDir ?? null, id);
       })();
@@ -279,9 +282,9 @@ export class SqliteSessionRepository {
     `).get({ id: harnessSessionId }) !== undefined;
   }
 
-  conversations(id: number): { harnessSessionId: string; endedAt: string }[] {
-    return this.db.prepare('SELECT harness_session_id AS harnessSessionId, ended_at AS endedAt FROM session_conversations WHERE session_id = ? ORDER BY rowid')
-      .all(id) as { harnessSessionId: string; endedAt: string }[];
+  conversations(id: number): { harnessSessionId: string; configDir: string | null; endedAt: string }[] {
+    return this.db.prepare('SELECT harness_session_id AS harnessSessionId, config_dir AS configDir, ended_at AS endedAt FROM session_conversations WHERE session_id = ? ORDER BY ended_at, rowid')
+      .all(id) as { harnessSessionId: string; configDir: string | null; endedAt: string }[];
   }
 
   /** The number of the next runner of this conversation, saved before it is started. */

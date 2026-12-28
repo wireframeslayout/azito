@@ -97,6 +97,8 @@ export interface HarnessOptions {
   /** Where an agent server reaches the hub. */
   publicHubEndpoint?: { url: string; host: string } | null;
   warn?: (message: string) => void;
+  /** Told of each look for a conversation's file, before it is answered; it may refuse. */
+  lookingIn?: (configDir: string | null) => void;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
 }
@@ -168,6 +170,16 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     resourceGuard: { check: async () => { options.duringStartCheck?.(); return { ok: true, skipped: null }; } } as unknown as ResourceGuard,
     transcriptSourceProvider: {
       forServer: () => [fakeTranscripts(fixture)],
+      forConversation: (_server: unknown, configDir: string | null) => {
+        const files = fakeTranscripts(fixture);
+        return {
+          ...files,
+          sessionExists: async (id: string) => {
+            options.lookingIn?.(configDir);
+            return files.sessionExists(id);
+          },
+        };
+      },
     } as unknown as TranscriptSourceProvider,
     windows: new SqliteWindowRepository(db),
     cliStarts: options.cliStarts?.(db) ?? { settle: async () => true },

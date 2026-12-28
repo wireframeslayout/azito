@@ -24,7 +24,7 @@ async function build(source: Partial<TranscriptSource> | null, over: Partial<Sub
   await app.register(subagentRoutes, {
     sessionService: { transcriptOf: () => RECORD },
     serverRepo: { findByName: (name) => (name === 'box' ? { name, type: 'agent' } as never : null) },
-    sourceProvider: { forServer },
+    sourceProvider: { forServer, forConversation: () => null },
     ...over,
   });
   return forServer;

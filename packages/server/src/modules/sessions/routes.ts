@@ -2,15 +2,18 @@ import type { FastifyPluginCallback, FastifyReply } from 'fastify';
 import { requireOperator } from '../../shared/auth/requireOperator';
 import { registerRoute } from '../../shared/http/registerRoute';
 import { ResourceExhaustedError, resourceCheckBody } from '../servers/resources/ResourceGuard';
+import { replyHostReadError } from '../transcripts/readResponse';
 import { SessionError } from './Session';
 import type { SessionForks } from './SessionForks';
 import type { SessionHandoff } from './SessionHandoff';
 import type { SessionService } from './SessionService';
+import type { SessionTranscript } from './SessionTranscript';
 
 export interface SessionRouteOptions {
   sessionService: SessionService;
   handoff: SessionHandoff;
   forks: SessionForks;
+  transcript: SessionTranscript;
 }
 
 type Answered<T> = T | FastifyReply;
@@ -27,7 +30,7 @@ async function answer<T>(reply: FastifyReply, work: () => T | Promise<T>): Promi
   }
 }
 
-const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { sessionService, handoff, forks }, done) => {
+const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { sessionService, handoff, transcript, forks }, done) => {
   // A conversation runs an agent with no permission prompts on the hub's machine: a task token is refused in compat mode too.
   const options = { preHandler: requireOperator('sessions.manage') };
 
@@ -53,6 +56,17 @@ const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { se
   }), options);
 
   registerRoute(fastify, 'GET /api/sessions/:id', async (request, reply) => answer(reply, () => sessionService.detail(Number(request.params.id))), options);
+
+  registerRoute(fastify, 'GET /api/sessions/:id/transcript', async (request, reply) => answer(reply, async () => {
+    const { conversation, offset, before } = request.query;
+    if (offset !== undefined && before !== undefined) throw new SessionError(400, 'invalid_request', 'Cannot specify both offset and before');
+    const paging = { offset: offset === undefined ? undefined : Number(offset), before: before === undefined ? undefined : Number(before) };
+    try {
+      return await transcript.read(Number(request.params.id), { conversation, ...paging });
+    } catch (err) {
+      return replyHostReadError(err, reply);
+    }
+  }), options);
 
   registerRoute(fastify, 'PATCH /api/sessions/:id', async (request, reply) => answer(reply, () => sessionService.update(Number(request.params.id), request.body)), options);
 
