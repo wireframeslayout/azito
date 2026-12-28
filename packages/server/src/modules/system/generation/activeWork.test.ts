@@ -46,6 +46,24 @@ describe('active work', () => {
     expect(found).toEqual(['task 6 (waiting_input): t', 'a turn of task 6 has not ended', 'task 6 has a question waiting for an answer']);
   });
 
+  it('keeps checking the joins with tasks when project-less thread rows exist and still reports the visible waiting work', async () => {
+    const db = new Database(':memory:');
+    applyMigrations(db, {});
+    db.prepare("INSERT INTO projects (id, name) VALUES (1, 'p')").run();
+    db.prepare("INSERT INTO tasks (id, project_id, title, status, pending_questions) VALUES (1, 1, 'visible', 'waiting_input', '[{\"q\":1}]')").run();
+    db.prepare("INSERT INTO runs (task_id, number, status, pending_questions) VALUES (1, 1, 'waiting_input', '[{\"q\":1}]')").run();
+    db.prepare("INSERT INTO agent_turns (task_id, kind, nonce) VALUES (1, 'phase', 'v')").run();
+    db.prepare("INSERT INTO tasks (id, project_id, title, status, pending_questions) VALUES (2, NULL, 'thread', 'waiting_input', '[{\"q\":1}]')").run();
+    db.prepare("INSERT INTO agent_turns (task_id, kind, nonce) VALUES (2, 'phase', 't')").run();
+
+    const found = await findActiveWork(databaseSources(db));
+    expect(found).toEqual([
+      'task 1 (waiting_input): visible',
+      'a turn of task 1 has not ended',
+      'task 1 has a question waiting for an answer',
+    ]);
+  });
+
   it('reports a source that fails instead of dropping it', async () => {
     expect(await findActiveWork(databaseSources(new Database(':memory:')))).toHaveLength(3);
   });

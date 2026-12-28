@@ -1,0 +1,106 @@
+import type { SqliteDatabase } from '../../shared/db/Database';
+import { ThreadError, type NewThread, type Thread, type ThreadFilter } from './Thread';
+
+interface ThreadRow {
+  id: number;
+  title: string;
+  project_id: number | null;
+  parent_id: number | null;
+  main_session_id: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const THREAD_COLUMNS = 'id, title, project_id, parent_id, main_session_id, created_at, updated_at';
+
+function toThread(row: ThreadRow): Thread {
+  return {
+    id: row.id,
+    title: row.title,
+    projectId: row.project_id,
+    parentId: row.parent_id,
+    mainSessionId: row.main_session_id,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+/** Threads live in `tasks`: a thread with a project is a task, one without is cross-project. */
+export class SqliteThreadRepository {
+  constructor(private readonly db: SqliteDatabase) {}
+
+  create(input: NewThread): Thread {
+    return this.db.transaction((): Thread => {
+      const parentId = input.parentId ?? null;
+      if (parentId !== null) {
+        const parent = this.db.prepare('SELECT id, parent_id FROM tasks WHERE id = ?').get(parentId) as
+          | { id: number; parent_id: number | null }
+          | undefined;
+        if (!parent) throw new ThreadError('parent_not_found', `Parent thread ${parentId} does not exist`);
+        if (parent.parent_id !== null) throw new ThreadError('too_deep', `Thread ${parentId} already has a parent`);
+        if (input.projectId === null) {
+          throw new ThreadError('project_required', 'A thread with a parent requires a project');
+        }
+      }
+      if (input.projectId !== null) {
+        const project = this.db.prepare('SELECT 1 FROM projects WHERE id = ?').get(input.projectId);
+        if (!project) throw new ThreadError('project_not_found', `Project ${input.projectId} does not exist`);
+      }
+      const made = this.db
+        .prepare('INSERT INTO tasks (project_id, parent_id, title) VALUES (?, ?, ?)')
+        .run(input.projectId, parentId, input.title);
+      const thread = this.find(Number(made.lastInsertRowid));
+      if (!thread) throw new Error('Inserted thread is missing');
+      return thread;
+    })();
+  }
+
+  find(id: number): Thread | null {
+    const row = this.db.prepare(`SELECT ${THREAD_COLUMNS} FROM tasks WHERE id = ?`).get(id) as ThreadRow | undefined;
+    return row ? toThread(row) : null;
+  }
+
+  list(filter: ThreadFilter = {}): Thread[] {
+    const conditions: string[] = [];
+    const params: Array<number | null> = [];
+    if (filter.projectId !== undefined) {
+      conditions.push(filter.projectId === null ? 'project_id IS NULL' : 'project_id = ?');
+      if (filter.projectId !== null) params.push(filter.projectId);
+    }
+    if (filter.parentId !== undefined) {
+      conditions.push(filter.parentId === null ? 'parent_id IS NULL' : 'parent_id = ?');
+      if (filter.parentId !== null) params.push(filter.parentId);
+    }
+    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const rows = this.db
+      .prepare(`SELECT ${THREAD_COLUMNS} FROM tasks ${where} ORDER BY updated_at DESC, id DESC`)
+      .all(...params) as ThreadRow[];
+    return rows.map(toThread);
+  }
+
+  rename(id: number, title: string): void {
+    const result = this.db
+      .prepare("UPDATE tasks SET title = ?, updated_at = datetime('now') WHERE id = ?")
+      .run(title, id);
+    if (result.changes === 0) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
+  }
+
+  setMainSession(id: number, sessionId: number | null): void {
+    this.db.transaction((): void => {
+      const thread = this.db.prepare('SELECT id FROM tasks WHERE id = ?').get(id);
+      if (!thread) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
+      if (sessionId !== null) {
+        const session = this.db.prepare('SELECT task_id FROM sessions WHERE id = ?').get(sessionId) as
+          | { task_id: number | null }
+          | undefined;
+        if (!session) throw new ThreadError('session_not_found', `Session ${sessionId} does not exist`);
+        if (session.task_id !== id) {
+          throw new ThreadError('session_not_in_thread', `Session ${sessionId} does not belong to thread ${id}`);
+        }
+      }
+      this.db
+        .prepare("UPDATE tasks SET main_session_id = ?, updated_at = datetime('now') WHERE id = ?")
+        .run(sessionId, id);
+    })();
+  }
+}
