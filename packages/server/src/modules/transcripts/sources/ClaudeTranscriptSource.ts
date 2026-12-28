@@ -1,7 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { isRecord, truncateText, scanSessionTailState, TOOL_USE_INPUT_LIMIT, TOOL_RESULT_TEXT_LIMIT } from './entryHelpers';
+import { stripReferenceBlock } from '@azito/shared';
+import { isRecord, truncateText, scanSessionTailState, withoutReferences, TOOL_USE_INPUT_LIMIT, TOOL_RESULT_TEXT_LIMIT } from './entryHelpers';
 import { readAskUserQuestionTail } from './askUserQuestionTail';
 import { withAttachments } from '../media/attachmentMedia';
 import { imageMediaId, parseMediaId, type ImageLine } from '../media/mediaId';
@@ -77,6 +78,8 @@ function isSubagentHandBack(content: string): boolean {
 
 const COMMAND_NAME_PATTERN =
   /^<command-name>([^<]*)<\/command-name>\s*<command-message>[^<]*<\/command-message>\s*<command-args>([^<]*)<\/command-args>\s*$/;
+/** The arguments of a command record, however they read. */
+const COMMAND_ARGS_PATTERN = /<command-args>([\s\S]*)<\/command-args>(\s*)$/;
 const LOCAL_COMMAND_STDOUT_PATTERN = /^<local-command-stdout>([\s\S]*)<\/local-command-stdout>\s*$/;
 const LOCAL_COMMAND_STDERR_PATTERN = /^<local-command-stderr>([\s\S]*)<\/local-command-stderr>\s*$/;
 /** SGR エスケープ（例: `\x1b[1m...\x1b[22m`）を除去する。local-command-stdout/stderr の装飾用。 */
@@ -564,7 +567,7 @@ function scanSessionMetaOnce(file: string, previewScanBytes: number, metadataOnl
       const message = record.message;
       if (isRecord(message)) {
         const previewText = extractPreviewText(message.content);
-        if (previewText) preview = previewText.slice(0, PREVIEW_LENGTH);
+        if (previewText) preview = stripReferenceBlock(previewText).slice(0, PREVIEW_LENGTH);
       }
     }
 
@@ -799,7 +802,9 @@ function tryHandleLocalCommandRecord(
     return { handled: true, entry: null, nextPending: null };
   }
 
-  const nameMatch = COMMAND_NAME_PATTERN.exec(content);
+  // The block of references is part of what was typed after the command, and its `<` would keep the record from matching.
+  const nameMatch = COMMAND_NAME_PATTERN.exec(content.replace(COMMAND_ARGS_PATTERN,
+    (_, args: string, tail: string) => `<command-args>${stripReferenceBlock(args)}</command-args>${tail}`));
   if (nameMatch) {
     const entry: TranscriptEntry = {
       uuid: record.uuid,
@@ -907,20 +912,20 @@ function buildParseLine(
 
     // Not where the end of the conversation is judged: a queued message does not change what the agent is doing.
     const queuedEntry = options.keepSubagentHandBack ? null : tryHandleQueuedPromptRecord(entryRecord, { ...source, offset: lineStart });
-    if (queuedEntry) return queuedEntry;
+    if (queuedEntry) return withoutReferences(queuedEntry);
 
     const interactionEntry = tryHandleAskUserQuestionResult(entryRecord, askUserQuestionCache, lineStart, options.io);
     if (interactionEntry) return interactionEntry;
 
     const entry = normalizeEntry(entryRecord, askUserQuestionCache, allowCacheWrite, keepAskUserQuestionBlocks, { ...source, offset: lineStart });
-    return entry && markInserted(entryRecord, entry);
+    return entry && withoutReferences(markInserted(entryRecord, entry));
   };
 }
 
 /** Where the record being read stands: what the IDs of its images are made of, besides its own key. */
 type RecordPlace = Omit<ImageLine, 'key'>;
 
-/** The one place where a read message is made into what is shown of it. */
+/** What a screen is shown of a message: the block of references is taken off where the line is parsed, then the attached paths here. */
 function asShown(
   parseLine: (line: string, lineStart: number) => TranscriptEntry | null,
   attachmentFolders: readonly string[] | undefined,

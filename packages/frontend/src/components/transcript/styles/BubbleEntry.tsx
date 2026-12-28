@@ -20,7 +20,7 @@ function GroupEntries({ entries, prevTimestamp, isUser }: {
 }) {
   const renderSegment = (segment: BlockSegment) => {
     if (segment.isMedia) return <MediaBlocks blocks={segment.blocks.flatMap(({ block }) => (block.kind === 'media' ? [block] : []))} />;
-    const content = segment.blocks.map((item) => <BlockList key={item.key} blocks={[item.block]} markdownText={item.markdownText} thinkingSeconds={item.thinkingSeconds} />);
+    const content = segment.blocks.map((item) => <BlockList key={item.key} blocks={[item.block]} markdownText={item.markdownText} thinkingSeconds={item.thinkingSeconds} references={isUser} />);
     if (segment.isToolRun) return <ToolRunGroup blocks={segment.blocks}>{content}</ToolRunGroup>;
     if (segment.entryType !== 'tool') return <div className={isUser ? 'thread-bubble' : 'thread-answer'}>{content}</div>;
     return content;

@@ -164,6 +164,8 @@
     "terminal_occupied": "Another claude runs in the CLI window. Show the CLI, end it, then go back.",
     "terminal_running": "Something is still running in the CLI.",
     "conversation_unknown": "The CLI’s conversation is not known. Go back with “This chat’s”.",
+    "reference_not_found": "Not sent: {{numbers}} was not found.",
+    "too_many_references": "A message can name 10 chats or windows at most. Remove some of {{numbers}}.",
     "reply_not_found": "That reply is not part of this conversation.",
     "not_a_finished_reply": "Only a finished reply can be forked from.",
     "fork_not_started": "This fork has not taken over the conversation yet. Send a message first.",

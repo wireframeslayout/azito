@@ -3,7 +3,7 @@ import type { PickerScreen } from '../notifications/pickerScreen';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
-import { asPaneHandle, type MuxPaneInfo } from '@azito/shared';
+import { appendReferenceBlock, asPaneHandle, type MuxPaneInfo } from '@azito/shared';
 import { WindowInputService } from './WindowInputService';
 import type { IWindowRepository, Window } from '../windows/Window';
 import type { IMuxClient } from '../tmux/IMuxClient';
@@ -121,6 +121,22 @@ describe('WindowInputService', () => {
       expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).sendInput(42, asPaneHandle('%1'), 'one\ntwo')).toBe('ok');
       expect(driver.pasteTextToHandle).toHaveBeenCalledWith(LOCAL_SERVER, '%1', 'one\ntwo');
       expect(driver.sendKeysToHandle).toHaveBeenCalledWith(LOCAL_SERVER, '%1', ['Enter']);
+    });
+
+    it.each([
+      ['claude', CLAUDE_SCREEN], ['codex', CODEX_SCREEN],
+    ])('types a message with its block of references as one paste for %s, and one without as before', async (workerType, screen) => {
+      const { windowRepo, muxDriverRegistry, serverRepo, wait } = buildDeps({ findById: () => buildWindow({ workerType }), screen });
+      const driver = muxDriverRegistry.resolve(LOCAL_SERVER);
+      driver.pasteTextToHandle = vi.fn(async () => {});
+      driver.sendTextToHandle = vi.fn(async () => {});
+      const service = new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub, wait);
+      const composed = appendReferenceBlock('tell @W-7', [{ number: 'W-7', kind: 'chat', name: 'x', project: 'p', server: 'local', state: 'idle' }]);
+      expect(await service.sendInput(42, asPaneHandle('%1'), composed)).toBe('ok');
+      expect(vi.mocked(driver.pasteTextToHandle).mock.calls).toEqual([[LOCAL_SERVER, '%1', composed]]);
+      expect(driver.sendTextToHandle).not.toHaveBeenCalled();
+      expect(await service.sendInput(42, asPaneHandle('%1'), 'plain')).toBe('ok');
+      expect(vi.mocked(driver.sendTextToHandle).mock.calls).toEqual([[LOCAL_SERVER, '%1', 'plain']]);
     });
 
     it('pastes a tab instead of typing it as a key', async () => {

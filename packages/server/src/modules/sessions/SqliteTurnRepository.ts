@@ -62,14 +62,18 @@ export class SqliteTurnRepository {
   /** Writes a command down, with its turn for a message. This is what "accepted" means: before anything is sent. */
   record(command: {
     id: string; sessionId: number; generation: number; kind: SessionCommand['kind']; body: string | null;
+    /** What the sender wrote, when `body` has more than that: the hash is of this. */
+    written?: string;
     turnKind?: TurnKind; targetCommandId?: string | null; runnerInstance?: number | null;
   }): void {
     this.transaction(() => {
+      const { written, ...row } = command;
+      const hashed = written ?? row.body;
       this.db.prepare(`
         INSERT INTO session_commands (id, session_id, generation, kind, body, body_hash, state, target_command_id, runner_instance)
         VALUES (@id, @sessionId, @generation, @kind, @body, @bodyHash, 'recorded', @targetCommandId, @runnerInstance)
       `).run({
-        targetCommandId: null, runnerInstance: null, ...command, bodyHash: command.body === null ? null : hashBody(command.body),
+        targetCommandId: null, runnerInstance: null, ...row, bodyHash: hashed === null ? null : hashBody(hashed),
       });
       if (command.kind === 'user') {
         this.db.prepare("INSERT INTO session_turns (session_id, command_id, turn_kind, state) VALUES (?, ?, ?, 'accepted')")

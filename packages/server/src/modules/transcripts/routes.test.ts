@@ -3,7 +3,7 @@ import Fastify from 'fastify';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import transcriptsRoutes from './routes';
+import transcriptsRoutes, { type TranscriptsRouteOptions } from './routes';
 import type { TranscriptEntry, TranscriptReader, TranscriptSource } from './sources/TranscriptSource';
 import { HostTranscriptSourceProvider, type TranscriptSourceProvider } from './sources/TranscriptSourceProvider';
 import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
@@ -71,6 +71,7 @@ function buildApp(
     interactionMonitor?: Partial<InteractionMonitor>;
   } = {},
   isNotice: (commandId: string) => boolean = () => false,
+  composeReferences: TranscriptsRouteOptions['composeReferences'] = (text) => ({ text }),
 ) {
   const transcriptPaneService = {
     listPaneCandidates: async () => ({ cwd: null, panes: [] }),
@@ -118,7 +119,7 @@ function buildApp(
   } as unknown as IServerRepository;
 
   const app = Fastify();
-  app.register(transcriptsRoutes, { sources, sourceProvider: new HostTranscriptSourceProvider(sources, noAgentTransports), serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor, isNotice, attachmentFoldersOfWindow: () => [] });
+  app.register(transcriptsRoutes, { sources, sourceProvider: new HostTranscriptSourceProvider(sources, noAgentTransports), serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor, isNotice, attachmentFoldersOfWindow: () => [], composeReferences });
   return app;
 }
 
@@ -1272,6 +1273,25 @@ describe('POST /api/transcripts/window-input', () => {
     await app.close();
   });
 
+  it('types what the hub composed from the references', async () => {
+    const sendInput = vi.fn(async () => 'ok' as const);
+    const app = buildApp([buildClaudeSource()], {}, { windowInputService: { sendInput } }, undefined, (text, windowId) => ({ text: `${text} [from ${windowId}]` }));
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-input', payload: { windowId: 42, paneId: PANE_ID_WINDOW, text: 'hello' } });
+    expect(res.statusCode).toBe(200);
+    expect(sendInput).toHaveBeenCalledWith(42, PANE_ID_WINDOW, 'hello [from 42]');
+    await app.close();
+  });
+
+  it.each([[409, 'reference_not_found'], [400, 'too_many_references']] as const)('refuses with %s %s before anything is typed', async (status, code) => {
+    const sendInput = vi.fn(async () => 'ok' as const);
+    const app = buildApp([buildClaudeSource()], {}, { windowInputService: { sendInput } }, undefined, () => ({ refusal: { status, code, error: 'no', numbers: ['W-9'] } }));
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-input', payload: { windowId: 42, paneId: PANE_ID_WINDOW, text: '@W-9' } });
+    expect(res.statusCode).toBe(status);
+    expect(res.json()).toEqual({ code, error: 'no', numbers: ['W-9'] });
+    expect(sendInput).not.toHaveBeenCalled();
+    await app.close();
+  });
+
   it('rejects a non-numeric windowId with 400', async () => {
     const app = buildApp();
     const res = await app.inject({
@@ -1853,6 +1873,7 @@ describe('GET /api/transcripts/:agent/:id for a window on another server', () =>
       interactionMonitor: { getPendingSnapshot: () => undefined, clear: () => {} } as unknown as InteractionMonitor,
       isNotice: () => false,
       attachmentFoldersOfWindow: () => [],
+      composeReferences: (text: string) => ({ text }),
     });
     return app;
   }
@@ -1927,6 +1948,7 @@ describe('GET /api/transcripts/:agent/:id for a window on another server', () =>
       interactionMonitor: {} as unknown as InteractionMonitor,
       isNotice: () => false,
       attachmentFoldersOfWindow: () => [],
+      composeReferences: (text: string) => ({ text }),
     });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=12` });
     expect(res.statusCode).toBe(501);

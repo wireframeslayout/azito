@@ -1,4 +1,4 @@
-import { takeAttachmentPaths } from '@azito/shared';
+import { stripReferenceBlock, takeAttachmentPaths } from '@azito/shared';
 import type { TranscriptBlock, TranscriptEntry } from './transcriptTypes';
 
 /** How long an accepted message may stay out of the record before its sending mark is dropped (a conversation may not log it). */
@@ -20,7 +20,7 @@ export interface AcceptedEcho {
 }
 
 export function normalizeEchoText(text: string): string {
-  return text.replace(/\r\n?/g, '\n').trim();
+  return stripReferenceBlock(text.replace(/\r\n?/g, '\n')).trim();
 }
 
 /** A message as the record has it: its text, and the attachments the record took out of that text. */

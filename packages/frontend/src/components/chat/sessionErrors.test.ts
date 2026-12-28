@@ -23,3 +23,8 @@ it('uses the hub sentence for a code without wording of its own', () => {
   const refusal = refusalOf({ error: 'Something else went wrong', code: 'not_worded' });
   expect(sessionErrorText(chat(), refusal!)).toBe('Something else went wrong');
 });
+
+it('says which numbers stopped a message with references', () => {
+  const refusal = refusalOf({ error: 'No conversation W-7, W-9', code: 'reference_not_found', numbers: ['W-7', 'W-9'] });
+  expect(sessionErrorText(chat(), refusal!)).toBe('W-7, W-9 の相手が見つからないため、送りませんでした。');
+});

@@ -164,6 +164,8 @@
     "terminal_occupied": "CLI のウィンドウで別の claude が動いています。CLI を開いて終了してから、戻ってください。",
     "terminal_running": "CLI で実行中のものがあります。",
     "conversation_unknown": "CLI の会話が分かりません。「このチャットの会話」で戻ってください。",
+    "reference_not_found": "{{numbers}} の相手が見つからないため、送りませんでした。",
+    "too_many_references": "相手は 1 つの発言に 10 件までです。{{numbers}} を減らしてください。",
     "reply_not_found": "その返事は、この会話にありません。",
     "not_a_finished_reply": "終わった返事からだけフォークできます。",
     "fork_not_started": "このフォークは、まだ会話を引き継いでいません。先に発言を送ってください。",

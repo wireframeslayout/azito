@@ -144,6 +144,8 @@ const refusalSchema = apiErrorSchema.extend({ path: z.string().optional(), launc
   /** `conversation_changed` / `conversation_unknown`: what to give back with the choice. */
   seen: z.string().nullable().optional(),
   limit: z.number().int().optional(), serverName: z.string().optional(),
+  /** `reference_not_found` / `too_many_references`: the `@W-` references of the message that stopped it. */
+  numbers: z.array(z.string()).optional(),
   /** `id_reused` of a fork: the conversation that request made. */
   sessionId: z.number().optional(),
 });

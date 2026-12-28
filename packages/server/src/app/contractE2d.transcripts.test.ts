@@ -80,6 +80,7 @@ beforeAll(async () => {
     },
     isNotice: () => false,
     attachmentFoldersOfWindow: () => [],
+    composeReferences: (text: string) => ({ text }),
   } as unknown as TranscriptsRouteOptions);
 });
 afterAll(() => app.close());

@@ -1237,6 +1237,7 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
   .chat-status-button:hover, .media-chip:hover:not(:disabled), .thread-tool:hover:not(:disabled), .thread-tool[aria-expanded="true"], .thread-send, .thread-send:hover:not(:disabled),
   .btn, .icon-btn:hover, .file-pick-btn:hover, .file-pick-btn:active, .kbd-key, .toolbar-btn[aria-expanded="true"],
   .toolbar-text-btn[aria-expanded="true"], .notification-bell-btn:hover, .notification-row:hover,
+  .reference-chip.is-missing, .reference-remove:hover, .reference-remove:active, .reference-token,
   .storage-row.is-drop-target, .storage-info-name, .cm-activeLineGutter, .wiki-card-head:hover, .wiki-diff-line.is-add, .wiki-diff-line.is-remove, .wiki-diff-note, .wiki-diff-gap:hover, .wiki-odd, .wiki-bar) { --text-dim: var(--floating-text); }
 
 /* Surfaces that stay dark whatever the theme: they keep the default text colors. */

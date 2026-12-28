@@ -472,7 +472,7 @@ packages/
   (`getActivityStatus`) stays local-only. Isolated servers are not special-cased: docs/{en,ja}/isolated-execution.md section 8
 
 ### Pictures and files of a conversation (#613)
-- A `media` block (`mediaId`, name, sniffed type, size, state) stands for an image of a record or an attached file; bytes are never in a list of entries. The readers make it (`transcripts/media/`): images by `img:<conversation>:<subagent>:<line offset>:<record key>:<position>`, attachments by `att:<folder>/<stored name>` in the one post-processing step of a read (`asShown`).
+- A `media` block (`mediaId`, name, sniffed type, size, state) stands for an image of a record or an attached file; bytes are never in a list of entries. The readers make it (`transcripts/media/`): images by `img:<conversation>:<subagent>:<line offset>:<record key>:<position>`, attachments by `att:<folder>/<stored name>` in `asShown`, after the block of references (`stripReferenceBlock`) has been taken off.
 - Which attachment folders may be read is decided by the hub (`sessions/attachmentFolders.ts`, `session_windows`) and only the names are sent (to an agent too: no path is ever accepted). Attached paths are taken out of the text only at the start or end (`@azito/shared` `attachmentText.ts`, shared with the screen).
 - Bytes: `GET /api/sessions/:id/media-url` / `windows/:id/media-url` -> `GET /api/media/*` (`sessions/ConversationMedia.ts`, looked up again at every read). Only PNG / JPEG / GIF / WebP by content are served as themselves; everything else is an attachment download, with CSP `sandbox`.
 

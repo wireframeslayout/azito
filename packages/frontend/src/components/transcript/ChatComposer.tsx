@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { referencedNumbers, referenceSpans } from '@azito/shared';
+import { useConversationDirectory } from '../../hooks/useConversationDirectory';
+import { suggestConversations, type ReferenceSender } from '../../lib/conversationDirectory';
+import { ReferenceRow } from './ReferenceRow';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
@@ -16,7 +20,7 @@ import { loadHistory, pushHistory } from './inputHistory';
 import { HistoryPopover } from './HistoryPopover';
 import InputSuggest, { inputSuggestListId, inputSuggestOptionId } from './InputSuggest';
 import { useInputCandidates, type InputCandidatesTarget } from './useInputCandidates';
-import { useInputSuggest, type ComposerAction } from './useInputSuggest';
+import { MAX_CONVERSATION_ROWS, useInputSuggest, type ComposerAction } from './useInputSuggest';
 import type { TextReplacement } from './suggestWords';
 import { AttachmentStatus } from './AttachmentStatus';
 import { useFileDropTarget } from '../../hooks/useFileDropTarget';
@@ -36,6 +40,8 @@ export interface ChatComposerProps {
   readOnlyActions?: ReactNode;
   /** Which text this input shows and writes; inputs with the same key show the same one (`composerDraftStore`). */
   draftKey: string;
+  /** The conversation this input writes in. Set: `@` also offers chats and windows. */
+  self?: ReferenceSender;
   /** AZITO's own operations offered beside the agent's commands. */
   actions?: readonly ComposerAction[];
   /** Sends one message: null when it was taken, otherwise why not (the text then stays). Not used where `submit` is set. */
@@ -79,7 +85,7 @@ export interface ChatComposerProps {
  * 送信内容自体は会話の記録の読み取りで反映される。記録に現れる前の表示は、`submit` を渡す画面の側が持つ。
  * textarea＋履歴🕘＋送信↑ の1行構成（SP実機の高さ節約のため）。
  */
-export default function ChatComposer({ actions, readOnlyReason, readOnlyActions, draftKey, send, submit, refusal, upload, inputTarget, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
+export default function ChatComposer({ actions, readOnlyReason, readOnlyActions, draftKey, self, send, submit, refusal, upload, inputTarget, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
   const { t } = useTranslation('transcript');
   const [historyOpen, setHistoryOpen] = useState(false);
   const draft = useComposerDraft(draftKey);
@@ -99,6 +105,8 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
     setCursor({ caret: nextCaret, text: next });
     writeDraft(draftKey, next, replaced);
   };
+  const writeRef = useRef(write);
+  writeRef.current = write;
   /** What was selected just before an edit of the input. */
   const replacedRef = useRef<{ start: number; end: number } | undefined>(undefined);
 
@@ -153,9 +161,25 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
     el.setSelectionRange(el.value.length, el.value.length);
     // The browser's own event, which every kind of edit sends before changing the text.
     const noteReplaced = () => { replacedRef.current = { start: el.selectionStart, end: el.selectionEnd }; };
+    // Backspace right behind a reference takes the whole of it. During a conversion it is the IME's.
+    const deleteReference = (event: InputEvent) => {
+      if (event.inputType !== 'deleteContentBackward' || event.isComposing || composingRef.current !== null) return;
+      if (el.selectionStart !== el.selectionEnd) return;
+      const span = referenceSpans(el.value).find((s) => s.end === el.selectionStart);
+      if (!span) return;
+      event.preventDefault();
+      replacedRef.current = { start: span.start, end: span.end };
+      el.setSelectionRange(span.start, span.end);
+      // The browser's own delete keeps Ctrl+Z working; where it cannot be used the text is written here.
+      if (document.execCommand?.('delete')) return;
+      flushSync(() => writeRef.current(el.value.slice(0, span.start) + el.value.slice(span.end), span.start, span));
+      el.setSelectionRange(span.start, span.start);
+    };
     el.addEventListener('beforeinput', noteReplaced);
+    el.addEventListener('beforeinput', deleteReference);
     return () => {
       el.removeEventListener('beforeinput', noteReplaced);
+      el.removeEventListener('beforeinput', deleteReference);
       // Drawn away while converting: no end of the conversion will come.
       if (composingRef.current !== null) endComposing(composingRef.current);
     };
@@ -256,6 +280,29 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
       el.setSelectionRange(next.caret, next.caret);
     }
   };
+  // ─── 相手（`@W-41`）───
+  const directory = useConversationDirectory();
+  const references = directory && self ? { directory, self } : null;
+  const isNaming = references !== null && text.includes('@');
+  useEffect(() => {
+    if (isNaming) return directory?.readTitles();
+  }, [isNaming]);
+  const findConversations = references ? (query: string) => suggestConversations(references.directory.entries, query, references.self, MAX_CONVERSATION_ROWS)
+    .map((entry) => ({
+      number: entry.number,
+      name: entry.name,
+      isNumbered: entry.item.untitled === true,
+      description: [t(`references.kinds.${entry.kind}`), entry.projectName, entry.serverName, t(`references.states.${entry.state}`)].join(' · '),
+    })) : undefined;
+  const removeReference = (number: number) => {
+    let next = text;
+    for (const span of referenceSpans(text).filter((s) => s.number === number).reverse()) {
+      next = next.slice(0, span.start) + next.slice(span.end).replace(/^ /, '');
+    }
+    write(next);
+    inputRef.current?.focus();
+  };
+
   const suggestions = useInputSuggest({
     text,
     caret,
@@ -264,6 +311,7 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
     candidates: inputCandidates.candidates,
     status: inputCandidates.status,
     searchFiles,
+    findConversations,
     actions,
     onRunAction: runAction,
     onReplaceText: replaceSuggestText,
@@ -482,7 +530,7 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
           aria-autocomplete="list"
           aria-expanded={suggestions.open}
           aria-controls={suggestions.open && suggestions.rows.length > 0 ? inputSuggestListId(suggestId) : undefined}
-          aria-activedescendant={suggestions.open && suggestions.rows.length > 0 ? inputSuggestOptionId(suggestId, suggestions.highlight) : undefined}
+          aria-activedescendant={suggestions.open && suggestions.highlight >= 0 ? inputSuggestOptionId(suggestId, suggestions.highlight) : undefined}
           className="thread-textarea"
         />
 
@@ -515,6 +563,10 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
           {busy ? <Spinner size={14} /> : <Icon name="arrow-up" size={16} />}
         </button>
       </div>
+
+      {references && !readOnlyReason && (
+        <ReferenceRow numbers={referencedNumbers(text)} directory={references.directory} onRemove={removeReference} disabled={busy} />
+      )}
 
       <AttachmentStatus progress={attachments.progress} failures={attachments.failures} onDismissFailures={attachments.dismissFailures} />
 

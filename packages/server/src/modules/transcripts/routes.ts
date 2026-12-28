@@ -1,5 +1,5 @@
 import type { FastifyPluginCallback, FastifyReply } from 'fastify';
-import { asPaneHandle, isPaneHandle, isPaneHandleLike } from '@azito/shared';
+import { asPaneHandle, isPaneHandle, isPaneHandleLike, type ComposedMessage } from '@azito/shared';
 import type { TranscriptSource } from './sources/TranscriptSource';
 import type { TranscriptSourceProvider } from './sources/TranscriptSourceProvider';
 import type { IServerRepository } from '../servers/Server';
@@ -31,6 +31,8 @@ export interface TranscriptsRouteOptions {
   windowInputService: WindowInputService;
   windowRepo: IWindowRepository;
   interactionMonitor: InteractionMonitor;
+  /** A message of a window's chat with what its `@W-` references name added, or why it cannot be typed. */
+  composeReferences(text: string, windowId: number): ComposedMessage;
   /** Whether a transcript entry's uuid is the notice of a message from another conversation (its text is then shown as `peer_message`). */
   isNotice(commandId: string): boolean;
   /** The attachment folders the chat of a window may read. */
@@ -194,7 +196,7 @@ function paneHandleMatchesWindow(windowRepo: IWindowRepository, windowId: number
 }
 
 const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fastify, opts, done) => {
-  const { sources, sourceProvider, serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor, isNotice, attachmentFoldersOfWindow } = opts;
+  const { sources, sourceProvider, serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor, isNotice, attachmentFoldersOfWindow, composeReferences } = opts;
   const parentSessions = new ParentSessionCache(PARENT_SESSION_TTLS);
   const questionSessions = new ParentSessionCache(PARENT_SESSION_TTLS);
   /** Windows whose conversation could not be resolved, and until when that is not asked again (the resolution is heavy and the question poll runs every 2 s). */
@@ -350,7 +352,13 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
       return reply.status(400).send({ error: 'Invalid text' });
     }
 
-    const result = await windowInputService.sendInput(windowId, asPaneHandle(paneId), text);
+    const composed = composeReferences(text, windowId);
+    if ('refusal' in composed) {
+      const { status, ...body } = composed.refusal;
+      return reply.status(status).send(body);
+    }
+
+    const result = await windowInputService.sendInput(windowId, asPaneHandle(paneId), composed.text);
     if (result === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
     if (result === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
     if (typeof result === 'object') return reply.status(409).send(result);

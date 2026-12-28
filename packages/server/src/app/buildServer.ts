@@ -764,6 +764,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     windowRepo,
     interactionMonitor,
     attachmentFoldersOfWindow: (windowId) => wiring.sessions.attachmentFolders.ofWindow(windowId),
+    composeReferences: (text, windowId) => wiring.composeReferences(text, { windowId }),
     isNotice: (commandId) => wiring.sessions.service.isNoticeTurn(commandId),
   });
   await app.register(systemRoutes, { systemUpdateService, channelResolver, misaoService: wiring.misaoService });
