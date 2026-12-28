@@ -66,7 +66,7 @@ beforeEach(async () => {
   });
   const transport = {
     getJson: async (url: string) => {
-      if (reach === 'down') throw new AgentUnreachableError('s', 'offline');
+      if (reach === 'down') throw new AgentUnreachableError('s', 'unreachable');
       if (reach === 'old') return { status: 404, body: { error: 'Not Found' } };
       const response = await agent.inject({ method: 'GET', url });
       return { status: response.statusCode, body: response.json() as unknown };
