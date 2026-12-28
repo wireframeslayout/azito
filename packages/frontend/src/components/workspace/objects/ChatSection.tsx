@@ -55,6 +55,7 @@ export default function ChatSection({ chats, activeTabId, onOpened }: ChatSectio
               </span>
             </span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)', flexShrink: 0, fontSize: 'var(--font-2xs)', color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>
+              {chat.schedules.length > 0 && <Badge>{t('schedules.badge')}</Badge>}
               {chat.owner === 'cli' && <Badge tone="accent">{t('cli.inUse')}</Badge>}
               {isWorking(mark) && <><BrailleSpinner />{t(`activity.${mark}`)}</>}
               {needsPerson(mark) && <><BlockedDot /><span style={{ color: mark === 'error' ? 'var(--danger)' : 'var(--warning)' }}>{t(`activity.${mark}`)}</span></>}

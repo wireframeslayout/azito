@@ -94,7 +94,7 @@ export async function runSession(specFile: string, steps: RunnerSteps = {}): Pro
     process.stderr.write(`The list of schedules could not be written (${schedulePath}): ${reason}\n`);
     conversation.note({ type: 'schedules_unsaved' });
   });
-  const { tracker, lost, unreadable, copied } = scheduleFile.open(conversationOf(spec.args), Date.now());
+  const { tracker, lost, unreadable, copied } = scheduleFile.open(conversationOf(spec.args), Date.now(), spec.schedulesUnknown);
   const conversation: Conversation = new Conversation(
     new CommandLedger(path.join(dir, RUNNER_FILES.ledger)), output, tracker, (state) => scheduleFile.save(state), steps,
   );

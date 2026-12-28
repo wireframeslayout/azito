@@ -4,7 +4,7 @@ import type { ResourceUnavailable } from '../servers/resources/ResourceGuard';
 import type { ServerConfig } from '../servers/Server';
 import type { Answer, RequestView } from './requests/PendingRequest';
 import type { SessionRequests } from './requests/SessionRequests';
-import { RUNNER_FEATURE_TITLE, hasSchedules, type RunnerWork } from '../../shared/sessionRunner/protocol';
+import { RUNNER_FEATURE_TITLE, hasSchedules, scheduleNames, type RunnerWork } from '../../shared/sessionRunner/protocol';
 import { launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
 import { titleFromMessage, titleSourceOf } from './conversationTitle';
@@ -42,7 +42,7 @@ export interface ForkedFrom {
   pending: boolean;
 }
 
-export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'seenConversations' | 'windowState' | 'titleSource' | 'forkedFromSessionId' | 'forkSource'> {
+export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'cliRecordOffset' | 'seenConversations' | 'windowState' | 'titleSource' | 'forkedFromSessionId' | 'forkSource'> {
   forkedFrom: ForkedFrom | null;
   activity: SessionActivity;
   applied: AppliedSettings | null;
@@ -53,6 +53,7 @@ export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' 
   lastTurnEndedAt: string | null;
   background: RunnerWork['background'];
   schedules: RunnerWork['schedules'];
+  schedulesUnknown: boolean;
 }
 
 export interface SessionDetail {
@@ -299,13 +300,17 @@ export class SessionService {
     });
   }
 
-  archive(sessionId: number): Promise<void> {
+  archive(sessionId: number, endSchedules: boolean): Promise<void> {
     return this.deps.delivery.exclusive(sessionId, async () => {
       const session = this.requireChat(sessionId);
       await this.deps.delivery.catchUp(session);
       const work = this.deps.runners.work(sessionId);
       if (this.deps.turns.unfinished(sessionId).length > 0 || work.selfTurn !== null) throw new SessionError(409, 'busy', 'Stop the conversation before archiving it');
       if (work.background.length > 0) throw new SessionError(409, 'background_running', 'Stop the background work before archiving');
+      const scheduled = this.deps.runners.schedulesOf(session);
+      if (!endSchedules && hasSchedules(scheduled)) {
+        throw new SessionError(409, 'schedules_active', 'Archiving stops what is scheduled: confirm with `endSchedules`', { schedules: scheduleNames(scheduled.schedules) });
+      }
       await this.deps.runners.retire(sessionId);
       await this.deps.runners.assertNoOtherProcess(sessionId);
       await this.deps.host.remove(sessionId);
@@ -458,16 +463,17 @@ export class SessionService {
   }
 
   private view(session: Session): SessionView {
-    const { selfTurn, background, schedules } = this.deps.runners.work(session.id);
+    const { selfTurn, background } = this.deps.runners.work(session.id);
+    const { schedules, schedulesUnknown } = this.deps.runners.schedulesOf(session);
     const activity: SessionActivity = this.deps.turns.unresolved(session.id) ? 'needs_resolution'
       : this.deps.isUnreachable(session.id) ? 'unreachable'
       : this.deps.requests.isWaitingForUser(session.id) ? 'waiting'
       : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
         : background.length > 0 ? 'background' : 'idle';
-    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, titleSource: _titleSource, forkedFromSessionId, forkSource, ...shown } = session;
+    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, titleSource: _titleSource, cliRecordOffset: _cliRecordOffset, forkedFromSessionId, forkSource, ...shown } = session;
         const runner = this.deps.runners.get(session.id);
     const applied = runner ? appliedSettings(runner.launchSignature) : null;
     const latest = this.deps.turns.latest(session.id);
-    return { ...shown, forkedFrom: this.forkedFrom(forkedFromSessionId, forkSource), activity, background, schedules, applied, lastTurn: latest?.state ?? null, lastTurnId: latest?.id ?? null, lastTurnEndedAt: latest?.endedAt ?? null };
+    return { ...shown, forkedFrom: this.forkedFrom(forkedFromSessionId, forkSource), activity, background, schedules, schedulesUnknown, applied, lastTurn: latest?.state ?? null, lastTurnId: latest?.id ?? null, lastTurnEndedAt: latest?.endedAt ?? null };
   }
 }

@@ -83,6 +83,14 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
     return outbox.submit(session.id, text, t('errors.cannot_keep'));
   };
 
+  /** A message that was not written in the input; one that is not sent goes there, with the reason. */
+  const send = async (text: string): Promise<void> => {
+    const outcome = await submit(text);
+    if (outcome === null || outcome === 'returned') return;
+    giveBack(`session-${session.id}`, outcome.restore);
+    setRefusal(outcome.error);
+  };
+
   const upload = (file: File, options: UploadOptions) => uploadSessionAttachment(session.id, file, options);
 
   /** Rejects when the search could not be made, which is not the same as finding nothing. */
@@ -94,5 +102,5 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
     return toHostFilePaths(pathApi, files);
   };
 
-  return { submit, upload, searchFiles, refusal };
+  return { submit, send, upload, searchFiles, refusal };
 }
