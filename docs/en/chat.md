@@ -53,6 +53,15 @@ After the UI token is changed, a running conversation keeps the old one until it
 - The text of a headless chat is Claude Code's record on the conversation's server, in the conversation's configuration folder. When it cannot be read, the reason is shown. If the server cannot be reached or its agent is too old, it is read again by itself and appears once the server is back (the agent is updated); text already on screen stays, with the reason below it. A record that was there and is not found is said as "The conversation's record was not found".
 - On an agent server, reading a conversation kept in a configuration folder other than the default needs an up-to-date agent.
 
+## Messages between conversations
+
+A message to or from another conversation is a row in the log, the same in a terminal window's chat and in a headless chat.
+
+- A received one reads "Message from <name>". Its body is open; past 800 characters, "Show more" shows the rest.
+- A sent one reads "Sent a message to <name>" and sits where it was sent. Its body is folded. Its state (Waiting, Delivered, Read, Not sent) is on the right, and while it has not arrived the reason and what to do are readable without opening it.
+- A sent message older than the records loaded is not shown; loading older records brings it in. Only the latest 100 messages of the conversation are read for sent rows.
+- A `read` device reads no messages: there are no sent rows, and a received one says its body could not be loaded. In a Codex window the notice stays as the message it was recorded as.
+
 ## Send, wait, stop
 
 - Send with Ctrl+Enter (⌘+Enter on a Mac) or the send button.
