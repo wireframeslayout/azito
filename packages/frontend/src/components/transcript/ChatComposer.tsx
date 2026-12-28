@@ -8,8 +8,9 @@ import { TerminalChatToggle } from '../ui/TerminalChatToggle';
 import type { WindowViewMode } from '../../lib/windowViewMode';
 import {
   addPath, beginSend, canInsertPath, dismissRestored, endComposing, getDraft, giveBack, holdForUpload, saveNow,
-  setSendError, startComposing, useComposerDraft, writeDraft,
+  setSendError, startComposing, takeForSubmit, useComposerDraft, writeDraft, type ChosenOption,
 } from './composerDraftStore';
+import { textWithoutWord } from './suggestWords';
 import type { Submitted } from '../../lib/chatOutbox';
 import { loadHistory, pushHistory } from './inputHistory';
 import { HistoryPopover } from './HistoryPopover';
@@ -174,13 +175,9 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     el.style.height = Math.min(el.scrollHeight, TEXTAREA_MAX_HEIGHT) + 'px';
   }, [text]);
 
-  /** `submit` の送信: 入力欄はすぐ空く（`rest` は送らずに残す分）。送れなかった文は、その後に書いた文の前へ戻す。 */
-  const detached = async (value: string, rest: string, take: (text: string) => Promise<Submitted>) => {
-    write(rest);
+  /** `submit` の送信: 送る文は置き場から外してある（入力欄はすぐ空く）。送れなかった文は、その後に書いた文の前へ戻す。 */
+  const detached = async (value: string, take: (text: string) => Promise<Submitted>) => {
     setHistoryIndex(-1);
-    setSendError(draftKey, null);
-    // At once: a reload right now must not bring the sent text back as a draft.
-    saveNow(draftKey);
     const taking = take(value);
     onSent();
     let outcome: Submitted;
@@ -197,34 +194,33 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     setSendError(draftKey, error);
   };
 
-  // value を明示指定できる送信本体（候補の選択肢を選んだときは textarea の内容ではなく
-  // 展開済みの送る文を直接送るため、text state 経由にしない）。
-  const sendText = async (value: string, rest = '') => {
-    const trimmed = value.trim();
-    // Asked of the store, not of this drawing: another input of this key may have just sent.
-    if (!trimmed || getDraft(draftKey).sending || readOnlyReason) return;
+  // 送る文は置き場が決める（`option` は候補の選択肢: その文だけを送る）。描画のときの `text` は送らない。
+  const sendText = async (option?: ChosenOption) => {
+    if (readOnlyReason) return;
     if (submit) {
-      void detached(trimmed, rest, submit);
+      const taken = takeForSubmit(draftKey, option);
+      if (taken !== null) void detached(taken, submit);
       return;
     }
 
+    const started = beginSend(draftKey, option);
+    if (!started) return;
     setSendingKey(draftKey);
-    const settle = beginSend(draftKey, rest);
     let refusal: string | null;
     try {
-      refusal = await send!(trimmed);
+      refusal = await send!(started.text);
     } catch (err) {
       refusal = err instanceof Error ? err.message : t('promptBar.sendError');
     }
     setSendingKey(null);
-    settle(refusal);
+    started.settle(refusal);
     if (refusal !== null) return;
     setHistoryIndex(-1);
-    pushHistory(trimmed);
+    pushHistory(started.text);
     onSent();
   };
 
-  const handleSend = () => sendText(text);
+  const handleSend = () => sendText();
 
   const busy = sending || draft.sending;
   const suggestId = useId();
@@ -249,11 +245,11 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     status: inputCandidates.status,
     searchFiles,
     onReplaceText: replaceSuggestText,
-    onSendOption: (value, rest) => {
+    onSendOption: (value, word) => {
       // Nothing can be sent while a send has no answer: what is written stays as it is.
       if (busy) return;
-      suggestions.stayClosedFor(rest);
-      void sendText(value, rest);
+      suggestions.stayClosedFor(textWithoutWord(text, word));
+      void sendText({ value, word, seen: text });
     },
     reload: () => { inputCandidates.reload(); inputRef.current?.focus(); },
   });

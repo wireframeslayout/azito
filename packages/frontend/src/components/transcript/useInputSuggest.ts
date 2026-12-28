@@ -3,7 +3,6 @@ import {
   rankCandidates,
   replaceSuggestWord,
   suggestTriggerAt,
-  textWithoutWord,
   wordForChoice,
   type InputCandidate,
   type InputCandidateOption,
@@ -49,8 +48,8 @@ export interface UseInputSuggestOptions {
   status: 'loading' | 'ready' | 'unavailable';
   searchFiles?: (query: string) => Promise<string[]>;
   onReplaceText: (next: TextReplacement) => void;
-  /** Sends `text` by itself; `rest` is what else was written, which stays in the input. */
-  onSendOption: (text: string, rest: string) => void;
+  /** Sends `text` by itself for the word at `word`; what else is written stays in the input. */
+  onSendOption: (text: string, word: { start: number; end: number }) => void;
   reload: () => void;
 }
 
@@ -222,7 +221,7 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
     if (row.action.kind === 'option') {
       setActiveCandidate(null);
       setHighlight(0);
-      onSendOption(row.action.option.insert, textWithoutWord(text, wordForChoice(text, enabledTrigger, activeCandidate?.name ?? '')));
+      onSendOption(row.action.option.insert, wordForChoice(text, enabledTrigger, activeCandidate?.name ?? ''));
       return;
     }
     if (row.action.kind === 'candidate' && row.action.candidate.options && row.action.candidate.options.length > 0) {

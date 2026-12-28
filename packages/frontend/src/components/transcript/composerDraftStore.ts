@@ -5,6 +5,7 @@ import { appendPaths } from '../../lib/windowAttachment';
 import { TEXT_SEPARATOR } from '../../lib/chatOutbox';
 import { clearDraft, loadDraft, saveDraft } from './transcriptDrafts';
 import { followSpan, withoutSpan, type Span } from './sentSpan';
+import { textWithoutWord } from './suggestWords';
 
 const WRITE_DELAY_MS = 300;
 
@@ -129,29 +130,69 @@ export function dismissRestored(key: string): void {
   update(entryOf(key), { restored: false });
 }
 
+/** An option chosen for a word of the text: its own text is sent, and what else is written stays. */
+export interface ChosenOption {
+  value: string;
+  /** Where the word it was chosen for stands in `seen`, the text at the time of the choice. */
+  word: Span;
+  seen: string;
+}
+
+interface Taken {
+  text: string;
+  rest: string;
+}
+
 /**
- * Starts a send of what is written now; call the result with the refusal, or null when it was taken. A taken send
- * leaves `rest` where the sent text was, and keeps what was written meanwhile.
+ * What a send takes, read after what waited for a conversion has been put in: a text decided from an earlier drawing of
+ * an input would leave out a path added here, or carry a message already sent. Null when there is nothing to send.
  */
-export function beginSend(key: string, rest: string): (refusal: string | null) => void {
+function takeText(entry: Entry, option?: ChosenOption): Taken | null {
+  if (entry.composing === 0) runDeferred(entry);
+  const current = entry.draft.text;
+  if (!option) return current.trim() ? { text: current.trim(), rest: '' } : null;
+  const word = followSpan(option.word, option.seen, current);
+  return word ? { text: option.value.trim(), rest: textWithoutWord(current, word) } : null;
+}
+
+/**
+ * Starts a send; `text` is what to send, and `settle` takes the refusal, or null when it was taken. A taken send removes
+ * what was written when it started, leaving what was written since. Null when nothing is to be sent, or another send of
+ * this key has no answer.
+ */
+export function beginSend(key: string, option?: ChosenOption): { text: string; settle: (refusal: string | null) => void } | null {
   const entry = entryOf(key);
-  // The answer of an earlier send that waited for a conversion comes first: it has its own sent text to take out.
-  runDeferred(entry);
+  if (entry.draft.sending) return null;
+  const taken = takeText(entry, option);
+  if (!taken) return null;
   saveNow(key);
-  const sent = { span: { start: 0, end: entry.draft.text.length }, rest };
+  const sent = { span: { start: 0, end: entry.draft.text.length }, rest: taken.rest };
   entry.sent = sent;
   update(entry, { sending: true, sendError: null });
-  return (refusal) => {
+  const settle = (refusal: string | null) => {
     update(entry, { sending: false, sendError: refusal });
     whenNotComposing(entry, () => {
       const span = entry.sent === sent ? entry.sent.span : null;
       if (entry.sent === sent) entry.sent = null;
-      if (refusal === null && span) setText(key, entry, withoutSpan(entry.draft.text, span, rest));
+      if (refusal === null && span) setText(key, entry, withoutSpan(entry.draft.text, span, sent.rest));
       addQueuedPaths(key, entry);
       saveNow(key);
     });
     releaseWhenIdle(key);
   };
+  return { text: taken.text, settle };
+}
+
+/** For a send that nobody waits on in the input: what it takes leaves the text at once. */
+export function takeForSubmit(key: string, option?: ChosenOption): string | null {
+  const entry = entryOf(key);
+  const taken = takeText(entry, option);
+  if (!taken) return null;
+  setText(key, entry, taken.rest);
+  update(entry, { sendError: null });
+  // At once: a reload right now must not bring the sent text back.
+  saveNow(key);
+  return taken.text;
 }
 
 /** Puts a message that was not sent back in front of what was written since. */
@@ -210,7 +251,11 @@ export function forgetDrafts(): void {
 }
 
 function saveAll(): void {
-  for (const key of entries.keys()) saveNow(key);
+  for (const key of entries.keys()) {
+    saveNow(key);
+    // One that could not be written while its inputs were closed has nothing else to let it go.
+    releaseWhenIdle(key);
+  }
 }
 
 // Before a reload or a closed tab; a phone may not send pagehide, so when the page is hidden too.

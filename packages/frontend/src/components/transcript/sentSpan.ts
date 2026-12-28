@@ -34,16 +34,10 @@ export function followSpan(span: Span, before: string, after: string, selected?:
   return null;
 }
 
-/** Whether whitespace stands between `before` and `after` where they meet. */
-const isApart = (before: string, after: string): boolean => before === '' || after === '' || /\s$/.test(before) || /^\s/.test(after);
-
 /** `text` with the sent span replaced by `rest`, keeping what was written around it. */
 export function withoutSpan(text: string, { start, end }: Span, rest: string): string {
   const before = text.slice(0, start);
-  const sent = text.slice(start, end);
   const after = text.slice(end);
-  // Made part of a longer word: not the text that was sent any more.
-  if (!isApart(before, sent) || !isApart(sent, after)) return text;
   if (rest) return `${before}${rest}${after}`;
   if (before === '') return after.trimStart();
   if (after === '') return before.trimEnd();

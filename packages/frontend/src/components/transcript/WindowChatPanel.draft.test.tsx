@@ -7,6 +7,7 @@ import i18n from '../../i18n';
 import WindowChatPanel from './WindowChatPanel';
 import { forgetDrafts } from './composerDraftStore';
 import { loadDraft, saveDraft } from './transcriptDrafts';
+import { HotkeyProvider } from '../../hooks/useHotkeys';
 
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
@@ -48,7 +49,7 @@ beforeEach(() => {
     if (url.includes('/attachments')) return json(await uploadAnswer());
     if (url.includes('/subagents/')) return json({ status: 200, body: { entries: [], nextOffset: 0, truncated: false, startOffset: 0, hasOlder: false } });
     if (url.includes('/subagents')) {
-      const agent = { id: 'sub', name: 'worker', description: '', agentType: 'general', model: null, status: 'finished' };
+      const agent = { id: 'sub', name: 'worker', description: '', agentType: 'general', model: null, status: 'finished', toolUseId: null, startedAtMs: 1 };
       return json({ status: 200, body: { sessionId: conversation, subagents: [agent] } });
     }
     if (url.includes('/api/transcripts/claude/')) return json({ status: 200, body: { entries: [], nextOffset: 0, truncated: false, startOffset: 0, hasOlder: false } });
@@ -75,7 +76,8 @@ function deferred<T>() {
 }
 
 async function open(windowId = 5) {
-  const element = (id: number) => <StrictMode><WindowChatPanel windowId={id} serverName="srv" onOpenTerminal={() => {}} /></StrictMode>;
+  const slot = document.body.appendChild(document.createElement('div'));
+  const element = (id: number) => <StrictMode><HotkeyProvider><WindowChatPanel windowId={id} serverName="srv" subagentSlot={slot} onOpenTerminal={() => {}} /></HotkeyProvider></StrictMode>;
   const view = render(element(windowId), { container: document.body.appendChild(document.createElement('div')) });
   await pass();
   const inside = within(view.container);
@@ -83,13 +85,26 @@ async function open(windowId = 5) {
   return {
     box,
     type: (value: string) => fireEvent.change(box(), { target: { value } }),
+    /** The send button, pressed as a touch device does it: right at the end of a conversion, before any timer. */
+    finishAndSend: async (how: 'button' | 'keys') => {
+      await act(async () => {
+        fireEvent.compositionEnd(box());
+        if (how === 'button') fireEvent.click(inside.getByRole('button', { name: i18n.t('transcript:promptBar.sendWithShortcut') }));
+        else fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true });
+      });
+      await pass();
+    },
     enter: async () => { fireEvent.keyDown(box(), { key: 'Enter' }); await pass(); },
     send: async () => { fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true }); await pass(); },
     paste: async () => { fireEvent.paste(box(), { clipboardData: { files: [new File(['x'], 'shot.png', { type: 'image/png' })] } }); await pass(); },
-    subagent: async () => { fireEvent.click(inside.getByRole('button', { name: /worker/ })); await pass(); },
+    subagent: async () => {
+      fireEvent.click(slot.querySelector('button[aria-haspopup="dialog"]')!);
+      fireEvent.click(within(document.body).getByRole('button', { name: /^worker/ }));
+      await pass();
+    },
     parent: async () => { fireEvent.click(inside.getByRole('button', { name: i18n.t('transcript:subagents.parent') })); await pass(); },
     goTo: async (id: number) => { view.rerender(element(id)); await pass(); },
-    close: async () => { await act(async () => view.unmount()); view.container.remove(); },
+    close: async () => { await act(async () => view.unmount()); view.container.remove(); slot.remove(); },
   };
 }
 
@@ -345,7 +360,7 @@ describe('what is sent is told from what is written by where it stands', () => {
 describe('two places showing one window', () => {
   /** One panel drawn in one of two places: the other is drawn away in the same render. */
   async function movable() {
-    const panel = <WindowChatPanel windowId={5} serverName="srv" onOpenTerminal={() => {}} />;
+    const panel = <WindowChatPanel windowId={5} serverName="srv" subagentSlot={null} onOpenTerminal={() => {}} />;
     const element = (place: 'left' | 'right') => (
       <StrictMode>
         <div>{place === 'left' && panel}</div>
@@ -533,4 +548,94 @@ describe('the one text of a key', () => {
     await answer.settle(ok);
     expect(again.box().value).toBe('');
   });
+});
+
+describe('sending right as a conversion ends', () => {
+  const sentTexts = () => vi.mocked(fetch).mock.calls
+    .filter(([url]) => String(url).includes('window-input'))
+    .map(([, options]) => JSON.parse(String(options?.body)).text as string);
+
+  it.each(['button', 'keys'] as const)('sends the path that waited for it (%s)', async (how) => {
+    const upload = deferred<Answer>();
+    uploadAnswer = () => upload.promise;
+    const panel = await open();
+    panel.type('look');
+    await panel.paste();
+    fireEvent.compositionStart(panel.box());
+    await upload.settle(stored);
+    await panel.finishAndSend(how);
+    expect(sentTexts()).toEqual(['look /p/shot.png']);
+    expect(panel.box().value).toBe('');
+  });
+
+  it.each(['button', 'keys'] as const)('does not send again what was taken meanwhile (%s)', async (how) => {
+    const answer = deferred<Answer>();
+    inputAnswer = () => answer.promise;
+    const sender = await open();
+    const other = await open();
+    sender.type('first ');
+    await sender.send();
+    fireEvent.compositionStart(other.box());
+    other.type('first second');
+    await answer.settle(ok);
+    inputAnswer = async () => ok;
+    await other.finishAndSend(how);
+    expect(sentTexts()).toEqual(['first', 'second']);
+    expect(other.box().value).toBe('');
+  });
+
+  it('keeps the path beside a chosen option', async () => {
+    conversation = 'a';
+    const upload = deferred<Answer>();
+    uploadAnswer = () => upload.promise;
+    const panel = await open();
+    fireEvent.change(panel.box(), { target: { value: '/model and the rest', selectionStart: 6, selectionEnd: 6 } });
+    await panel.paste();
+    await panel.enter();
+    fireEvent.compositionStart(panel.box());
+    await upload.settle(stored);
+    await act(async () => {
+      fireEvent.compositionEnd(panel.box());
+      fireEvent.keyDown(panel.box(), { key: 'Enter' });
+    });
+    await pass();
+    expect(sentTexts()).toEqual(['/model opus']);
+    expect(panel.box().value).toBe('and the rest /p/shot.png');
+  });
+});
+
+describe('a sent text with more written right after it', () => {
+  async function sendAndWrite(before: string, after: string, option = false) {
+    conversation = 'a';
+    const answer = deferred<Answer>();
+    inputAnswer = () => answer.promise;
+    const sender = await open();
+    const other = await open();
+    fireEvent.change(sender.box(), { target: { value: before, selectionStart: 6, selectionEnd: 6 } });
+    if (option) { await sender.enter(); await sender.enter(); } else await sender.send();
+    other.type(before + after);
+    await answer.settle(ok);
+    return other.box().value;
+  }
+
+  it('is taken out where no space was put between them', async () => {
+    expect(await sendAndWrite('確認してください。', '次もお願いします')).toBe('次もお願いします');
+  });
+
+  it('is replaced by what a chosen option left', async () => {
+    expect(await sendAndWrite('/model と残り', 'の続き', true)).toBe('と残りの続き');
+  });
+});
+
+it('lets go of a text that could only be written after its inputs were closed', async () => {
+  const panel = await open();
+  const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+  panel.type('mine');
+  await panel.close();
+  await pass();
+  full.mockRestore();
+  await act(async () => { window.dispatchEvent(new Event('pagehide')); });
+  expect(loadDraft('window-5')).toBe('mine');
+  saveDraft('window-5', 'of another tab');
+  expect((await open()).box().value).toBe('of another tab');
 });
