@@ -55,6 +55,7 @@ import { workerStartsAsProgram } from '../shared/os/hostFeature';
 import resourceGuardRoutes from '../modules/servers/resources/routes';
 import gitRoutes from '../modules/git/routes';
 import wikiRoutes from '../modules/wiki/routes';
+import workflowsRoutes from '../modules/workflows/routes';
 import sidekicksRoutes from '../modules/sidekicks/routes';
 import chatCommandsRoutes from '../modules/chat-commands/routes';
 import supervisorsRoutes from '../modules/supervisors/routes';
@@ -135,7 +136,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     sidekickSyncService, unitTypeLoader, chatCommandLoader, agentSignalService, supervisorRegistry, agentTurnRepo, turnSignalHub,
     browserSessionManager, browserGroupRepo, deployModeDetector, systemUpdateService, channelResolver, confirmationGate, auditLogService,
     originationService, scopedAuthEnabled, taskPaneEnvironmentService,
-    clientService, clientConnections, pairingService, wsTickets,
+    clientService, clientConnections, pairingService, wsTickets, workflowLoader,
   } = wiring;
 
   // ─── Webhook token ───
@@ -642,6 +643,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     attachmentService: new WindowAttachmentService(windowRepo, serverRepo, transportFactory, wiring.headlessConversations),
   });
   await app.register(wikiRoutes, { wiki: wiring.wiki });
+  await app.register(workflowsRoutes, { loader: workflowLoader });
   // Settles what the last run left unfinished; not awaited, so that the wiki never delays the start. It does not throw.
   void wiring.wiki.init();
   await app.register(providersRoutes, { providerRepo: wiring.providerRepo });

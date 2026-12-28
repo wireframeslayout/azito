@@ -46,7 +46,7 @@ function pathsOf(root: string): { paths: DataPaths; legacy: LegacyPaths } {
   return {
     paths: {
       dir: root, db, masterKey, vapidKeys, browserProfile, uiToken: other('ui-token'), webhookToken: other('webhook-token'),
-      sidekicks: other('sidekicks'), wiki: other('wiki'), updateState: other('update-state.json'), updateLog: other('update.log'), updateChannel: other('update-channel.json'),
+      sidekicks: other('sidekicks'), wiki: other('wiki'), workflows: other('workflows'), updateState: other('update-state.json'), updateLog: other('update.log'), updateChannel: other('update-channel.json'),
     },
     legacy: { db, masterKey, vapidKeys, browserProfile, wiki: other('wiki') },
   };

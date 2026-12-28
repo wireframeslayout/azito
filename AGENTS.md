@@ -228,6 +228,7 @@ packages/
         sidekicks/                # [mid] SidekickPackage (Claude Skill型パッケージ: SKILL.md+scripts/+references/),
                                   #       SidekickPackageLoader (builtin/user 2層マージ), SidekickPackageService, renderSidekickBody
         runs/                     # [upper] a task's executions (`runs`, `run_snapshots`): SqliteRunRepository, GET /api/tasks/:id/runs. A task's execution state is read from its newest run and written through a `RunRef` (which run an operation began with)
+        workflows/                # [mid] Workflow definitions (TOML in `harness/workflows/`, `<data dir>/workflows/`, `<data dir>/workflows/projects/<id>/`): Workflow の型と検査 (workflowSchema.ts)、3 層の読み込みと問題の報告 (WorkflowLoader.ts)、GET /api/workflows, GET /api/workflows/:name（operator のみ）
       tasks/                    # [upper] Task, TaskStatus, ExecutionLog, SqliteTaskRepository
           execution/               # ExecuteTaskUseCase, WorkerWaiter, PromptExpander, GitInfoCollector, PushVerifier
           recovery/                # RecoverStuckTasksUseCase (startup stuck-task recovery)

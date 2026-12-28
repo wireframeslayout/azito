@@ -40910,6 +40910,859 @@
         }
       }
     },
+    "/api/workflows": {
+      "get": {
+        "summary": "Workflow definitions of the builtin and global layers (and of one project with projectId), with the broken files and why.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,9}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "workflows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "workflow": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "input": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "request",
+                                      "pr",
+                                      "file",
+                                      "period",
+                                      "none"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "required": {
+                                    "type": "boolean"
+                                  },
+                                  "example": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "label",
+                                  "required"
+                                ]
+                              },
+                              "trigger": {
+                                "type": "object",
+                                "properties": {
+                                  "allow": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "now",
+                                        "schedule",
+                                        "event"
+                                      ]
+                                    }
+                                  },
+                                  "default": {
+                                    "type": "string",
+                                    "enum": [
+                                      "now",
+                                      "schedule",
+                                      "event"
+                                    ]
+                                  },
+                                  "events": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "issue.labeled",
+                                        "pr.merged",
+                                        "file.added"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "allow",
+                                  "default",
+                                  "events"
+                                ]
+                              },
+                              "target": {
+                                "type": "object",
+                                "properties": {
+                                  "many": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "many"
+                                ]
+                              },
+                              "run": {
+                                "type": "object",
+                                "properties": {
+                                  "each": {
+                                    "type": "string",
+                                    "enum": [
+                                      "subthread",
+                                      "same_thread"
+                                    ]
+                                  },
+                                  "whenWaiting": {
+                                    "type": "string",
+                                    "enum": [
+                                      "start_next",
+                                      "skip"
+                                    ]
+                                  },
+                                  "maxParallel": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "each",
+                                  "whenWaiting",
+                                  "maxParallel"
+                                ]
+                              },
+                              "steps": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "skill": {
+                                      "type": "string"
+                                    },
+                                    "after": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "confirm": {
+                                      "type": "boolean"
+                                    },
+                                    "writes": {
+                                      "type": "boolean"
+                                    },
+                                    "conversation": {
+                                      "type": "string",
+                                      "enum": [
+                                        "run",
+                                        "new"
+                                      ]
+                                    },
+                                    "profiles": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "onFail": {
+                                      "type": "string"
+                                    },
+                                    "maxRetries": {
+                                      "type": "number"
+                                    },
+                                    "verify": {
+                                      "type": "string",
+                                      "enum": [
+                                        "push"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "label",
+                                    "skill",
+                                    "after",
+                                    "confirm",
+                                    "writes",
+                                    "conversation"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "label",
+                              "input",
+                              "trigger",
+                              "target",
+                              "run",
+                              "steps"
+                            ]
+                          },
+                          "layer": {
+                            "type": "string",
+                            "enum": [
+                              "builtin",
+                              "global",
+                              "project"
+                            ]
+                          },
+                          "overrides": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "builtin",
+                                "global"
+                              ]
+                            }
+                          },
+                          "version": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "workflow",
+                          "layer",
+                          "overrides",
+                          "version",
+                          "source"
+                        ]
+                      }
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "layer": {
+                            "type": "string",
+                            "enum": [
+                              "builtin",
+                              "global",
+                              "project"
+                            ]
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "layer",
+                          "reason"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "workflows",
+                    "problems"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "Invalid request"
+                        },
+                        "code": {
+                          "type": "string",
+                          "const": "invalid_request"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "issues"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "Invalid request"
+                        },
+                        "code": {
+                          "type": "string",
+                          "const": "invalid_request"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "issues"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workflows/{name}": {
+      "get": {
+        "summary": "One workflow definition with its raw TOML text. 404 when no layer has the name; 409 with the reason when the file that decides the name is broken.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,9}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "workflow": {
+                      "type": "object",
+                      "properties": {
+                        "workflow": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "description": {
+                              "type": "string"
+                            },
+                            "input": {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "request",
+                                    "pr",
+                                    "file",
+                                    "period",
+                                    "none"
+                                  ]
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                },
+                                "example": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "label",
+                                "required"
+                              ]
+                            },
+                            "trigger": {
+                              "type": "object",
+                              "properties": {
+                                "allow": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "enum": [
+                                      "now",
+                                      "schedule",
+                                      "event"
+                                    ]
+                                  }
+                                },
+                                "default": {
+                                  "type": "string",
+                                  "enum": [
+                                    "now",
+                                    "schedule",
+                                    "event"
+                                  ]
+                                },
+                                "events": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "enum": [
+                                      "issue.labeled",
+                                      "pr.merged",
+                                      "file.added"
+                                    ]
+                                  }
+                                }
+                              },
+                              "required": [
+                                "allow",
+                                "default",
+                                "events"
+                              ]
+                            },
+                            "target": {
+                              "type": "object",
+                              "properties": {
+                                "many": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "many"
+                              ]
+                            },
+                            "run": {
+                              "type": "object",
+                              "properties": {
+                                "each": {
+                                  "type": "string",
+                                  "enum": [
+                                    "subthread",
+                                    "same_thread"
+                                  ]
+                                },
+                                "whenWaiting": {
+                                  "type": "string",
+                                  "enum": [
+                                    "start_next",
+                                    "skip"
+                                  ]
+                                },
+                                "maxParallel": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "each",
+                                "whenWaiting",
+                                "maxParallel"
+                              ]
+                            },
+                            "steps": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "skill": {
+                                    "type": "string"
+                                  },
+                                  "after": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "confirm": {
+                                    "type": "boolean"
+                                  },
+                                  "writes": {
+                                    "type": "boolean"
+                                  },
+                                  "conversation": {
+                                    "type": "string",
+                                    "enum": [
+                                      "run",
+                                      "new"
+                                    ]
+                                  },
+                                  "profiles": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "onFail": {
+                                    "type": "string"
+                                  },
+                                  "maxRetries": {
+                                    "type": "number"
+                                  },
+                                  "verify": {
+                                    "type": "string",
+                                    "enum": [
+                                      "push"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "skill",
+                                  "after",
+                                  "confirm",
+                                  "writes",
+                                  "conversation"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "label",
+                            "input",
+                            "trigger",
+                            "target",
+                            "run",
+                            "steps"
+                          ]
+                        },
+                        "layer": {
+                          "type": "string",
+                          "enum": [
+                            "builtin",
+                            "global",
+                            "project"
+                          ]
+                        },
+                        "overrides": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "builtin",
+                              "global"
+                            ]
+                          }
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "source": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "workflow",
+                        "layer",
+                        "overrides",
+                        "version",
+                        "source"
+                      ]
+                    },
+                    "raw": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "workflow",
+                    "raw"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "Invalid request"
+                        },
+                        "code": {
+                          "type": "string",
+                          "const": "invalid_request"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "issues"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "Invalid request"
+                        },
+                        "code": {
+                          "type": "string",
+                          "const": "invalid_request"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "issues"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/devtools-fe/{wildcard}": {
       "get": {
         "summary": "The DevTools frontend, fetched from the Chrome DevTools CDN (`@<revision>/<file>`).",

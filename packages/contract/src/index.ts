@@ -10,6 +10,7 @@ import { systemRouteContract } from './routes/system';
 import { taskRouteContract } from './routes/tasks';
 import { transcriptRouteContract } from './routes/transcripts';
 import { unitRouteContract } from './routes/units';
+import { workflowRouteContract } from './routes/workflows';
 import { usageRouteContract } from './routes/usage';
 import { webhookRouteContract } from './routes/webhooks';
 import { fileRouteContract } from './routes/files';
@@ -95,6 +96,7 @@ export const contract = {
   ...mcpRouteContract,
   ...windowAttachmentRouteContract,
   ...windowRouteContract,
+  ...workflowRouteContract,
 } satisfies Record<string, RouteDefinition>;
 
 /** Every `/ws` mode a client uses (`/ws/supervisor` and the agent's misao relay are not written). */

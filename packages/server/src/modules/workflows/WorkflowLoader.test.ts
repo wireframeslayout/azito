@@ -1,0 +1,272 @@
+import * as crypto from 'crypto';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { resolveRoot } from '../../shared/releaseInfo';
+import { MAX_WORKFLOW_FILE_BYTES, WorkflowLoader } from './WorkflowLoader';
+
+function validToml(name: string, label = name, extraSteps = ''): string {
+  return `name = "${name}"\nlabel = "${label}"\n\n[[steps]]\nid = "plan"\nskill = "s"\n${extraSteps}`;
+}
+
+describe('WorkflowLoader', () => {
+  let tmp: string;
+  let builtinDir: string;
+  let globalDir: string;
+
+  beforeEach(() => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'azito-workflows-test-'));
+    builtinDir = path.join(tmp, 'builtin');
+    globalDir = path.join(tmp, 'global');
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  function write(dir: string, fileName: string, content: string): string {
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, fileName);
+    fs.writeFileSync(file, content);
+    return file;
+  }
+
+  function projectDir(id: number): string {
+    return path.join(globalDir, 'projects', String(id));
+  }
+
+  function makeLoader(): WorkflowLoader {
+    return new WorkflowLoader({ builtin: builtinDir, global: globalDir });
+  }
+
+  it('lists the three layers with project > global > builtin, and says what each overrides', () => {
+    write(builtinDir, 'a.toml', validToml('a', 'builtin-a'));
+    write(builtinDir, 'b.toml', validToml('b', 'builtin-b'));
+    write(globalDir, 'a.toml', validToml('a', 'global-a'));
+    write(globalDir, 'c.toml', validToml('c', 'global-c'));
+    write(projectDir(1), 'a.toml', validToml('a', 'project-a'));
+    write(projectDir(1), 'c.toml', validToml('c', 'project-c'));
+    write(projectDir(1), 'd.toml', validToml('d', 'project-d'));
+
+    const loader = makeLoader();
+    const withProject = loader.list(1);
+    expect(withProject.problems).toEqual([]);
+    expect(withProject.workflows.map((w) => [w.workflow.name, w.workflow.label, w.layer, w.overrides])).toEqual([
+      ['a', 'project-a', 'project', ['global', 'builtin']],
+      ['b', 'builtin-b', 'builtin', []],
+      ['c', 'project-c', 'project', ['global']],
+      ['d', 'project-d', 'project', []],
+    ]);
+
+    const withoutProject = loader.list();
+    expect(withoutProject.workflows.map((w) => [w.workflow.name, w.workflow.label, w.layer, w.overrides])).toEqual([
+      ['a', 'global-a', 'global', ['builtin']],
+      ['b', 'builtin-b', 'builtin', []],
+      ['c', 'global-c', 'global', []],
+    ]);
+
+    const otherProject = loader.list(2);
+    expect(otherProject.workflows.map((w) => w.workflow.name)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('reports the source file and a content SHA-256 version, the same for equal bytes and different for changed ones', () => {
+    const content = validToml('a', 'label');
+    const source = write(globalDir, 'a.toml', content);
+    const loader = makeLoader();
+    const loaded = loader.list().workflows[0];
+    expect(loaded.source).toBe(source);
+    expect(loaded.version).toBe(crypto.createHash('sha256').update(content).digest('hex'));
+    expect(loaded.version).toMatch(/^[0-9a-f]{64}$/);
+
+    write(builtinDir, 'b.toml', validToml('b', 'label'));
+    write(globalDir, 'b.toml', validToml('b', 'label'));
+    const b = loader.list().workflows.find((w) => w.workflow.name === 'b')!;
+    const other = write(projectDir(1), 'b.toml', validToml('b', 'label'));
+    expect(b.version).toBe(loader.list(1).workflows.find((w) => w.workflow.name === 'b')!.version);
+
+    fs.writeFileSync(other, `${validToml('b', 'label')}\n# a changed byte`);
+    expect(loader.list(1).workflows.find((w) => w.workflow.name === 'b')!.version).not.toBe(b.version);
+  });
+
+  it('keeps broken files in problems with their reason and leaves the other definitions usable', () => {
+    write(globalDir, 'good.toml', validToml('good'));
+    write(globalDir, 'bad.toml', 'name = "bad"\nlabel = "x"\nnot = closed\n');
+    write(globalDir, 'invalid.toml', `name = "invalid"\nlabel = "x"\n\n[[steps]]\nid = "plan"\nskill = "s"\nmax_retries = 2\n`);
+
+    const list = makeLoader().list();
+    expect(list.workflows.map((w) => w.workflow.name)).toEqual(['good']);
+    expect(list.problems).toHaveLength(2);
+    const bad = list.problems.find((p) => p.name === 'bad')!;
+    expect(bad.layer).toBe('global');
+    expect(bad.reason).toContain('bad.toml');
+    const invalid = list.problems.find((p) => p.name === 'invalid')!;
+    expect(invalid.layer).toBe('global');
+    expect(invalid.reason).toContain('invalid.toml');
+    expect(invalid.reason).toContain('steps[0] (plan).max_retries');
+  });
+
+  it('does not fall back to a lower layer when the overriding file is broken', () => {
+    write(builtinDir, 'a.toml', validToml('a', 'builtin-a'));
+    write(globalDir, 'a.toml', 'this is not toml =');
+    const loader = makeLoader();
+
+    const list = loader.list();
+    expect(list.workflows).toEqual([]);
+    expect(list.problems).toHaveLength(1);
+    expect(list.problems[0]).toMatchObject({ name: 'a', layer: 'global' });
+    expect(list.problems[0].reason).toContain('a.toml');
+
+    const lookup = loader.get('a');
+    expect(lookup.kind).toBe('broken');
+    if (lookup.kind === 'broken') expect(lookup.problem).toMatchObject({ name: 'a', layer: 'global' });
+  });
+
+  it('does not fall back when the broken file is the project layer over a valid global one', () => {
+    write(globalDir, 'a.toml', validToml('a', 'global-a'));
+    write(projectDir(1), 'a.toml', `name = "a"\nlabel = "project-a"\n\n[[steps]]\nid = "plan"\nskill = "s"\nwrites = true\n`);
+    const loader = makeLoader();
+
+    const list = loader.list(1);
+    expect(list.workflows).toEqual([]);
+    expect(list.problems).toEqual([expect.objectContaining({ name: 'a', layer: 'project' })]);
+    expect(list.problems[0].reason).toContain('steps[0] (plan).writes');
+
+    expect(loader.get('a', 1)).toMatchObject({ kind: 'broken', problem: { name: 'a', layer: 'project' } });
+    expect(loader.get('a').kind).toBe('found');
+  });
+
+  it('still reports a broken lower file that a valid higher definition hides', () => {
+    write(builtinDir, 'a.toml', 'name = "a"\nlabel = 1\n');
+    write(projectDir(1), 'a.toml', validToml('a', 'project-a'));
+    const list = makeLoader().list(1);
+    expect(list.workflows.map((w) => [w.workflow.name, w.layer])).toEqual([['a', 'project']]);
+    expect(list.problems).toEqual([expect.objectContaining({ name: 'a', layer: 'builtin' })]);
+  });
+
+  it('treats a missing folder as an empty layer', () => {
+    const loader = new WorkflowLoader({ builtin: path.join(tmp, 'no-builtin'), global: path.join(tmp, 'no-global') });
+    expect(loader.list()).toEqual({ workflows: [], problems: [] });
+    expect(loader.list(9)).toEqual({ workflows: [], problems: [] });
+    expect(loader.get('nothing')).toEqual({ kind: 'not_found' });
+  });
+
+  it('reports a folder that cannot be read (not missing) as a problem of that layer', () => {
+    const notADir = path.join(tmp, 'global');
+    fs.writeFileSync(notADir, 'x');
+    const list = new WorkflowLoader({ builtin: path.join(tmp, 'no-builtin'), global: notADir }).list();
+    expect(list.workflows).toEqual([]);
+    expect(list.problems).toHaveLength(1);
+    expect(list.problems[0]).toMatchObject({ name: 'global', layer: 'global' });
+    expect(list.problems[0].reason).toContain('cannot read the folder');
+  });
+
+  it.skipIf(process.platform === 'win32')('reports a symbolic link as a problem and does not follow it', () => {
+    const target = write(path.join(tmp, 'outside'), 'real.toml', validToml('link'));
+    fs.mkdirSync(globalDir, { recursive: true });
+    fs.symlinkSync(target, path.join(globalDir, 'link.toml'));
+    const list = makeLoader().list();
+    expect(list.workflows).toEqual([]);
+    expect(list.problems).toEqual([expect.objectContaining({ name: 'link', layer: 'global' })]);
+    expect(list.problems[0].reason).toContain('symbolic link');
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('reports an unreadable file as a problem', () => {
+    const file = write(globalDir, 'locked.toml', validToml('locked'));
+    fs.chmodSync(file, 0o000);
+    try {
+      const list = makeLoader().list();
+      expect(list.workflows).toEqual([]);
+      expect(list.problems).toHaveLength(1);
+      expect(list.problems[0]).toMatchObject({ name: 'locked', layer: 'global' });
+      expect(list.problems[0].reason).toContain('locked.toml');
+    } finally {
+      fs.chmodSync(file, 0o644);
+    }
+  });
+
+  it('reports a file whose name differs from the TOML name', () => {
+    write(globalDir, 'actual.toml', validToml('other'));
+    const list = makeLoader().list();
+    expect(list.workflows).toEqual([]);
+    expect(list.problems).toHaveLength(1);
+    expect(list.problems[0]).toMatchObject({ name: 'actual', layer: 'global' });
+    expect(list.problems[0].reason).toContain('"other"');
+    expect(list.problems[0].reason).toContain('actual.toml');
+  });
+
+  it('reports a file over 256 KB without using it', () => {
+    const header = validToml('big');
+    const padding = `\n# ${'x'.repeat(1024)}\n`.repeat(Math.ceil(MAX_WORKFLOW_FILE_BYTES / 1030) + 1);
+    const content = `${header}${padding}`;
+    expect(Buffer.byteLength(content)).toBeGreaterThan(MAX_WORKFLOW_FILE_BYTES);
+    write(globalDir, 'big.toml', content);
+    const list = makeLoader().list();
+    expect(list.workflows).toEqual([]);
+    expect(list.problems).toHaveLength(1);
+    expect(list.problems[0]).toMatchObject({ name: 'big', layer: 'global' });
+    expect(list.problems[0].reason).toContain(String(MAX_WORKFLOW_FILE_BYTES));
+  });
+
+  it('lists a file again once it is fixed (no stale cache)', () => {
+    const file = write(globalDir, 'late.toml', 'name = "late"\nlabel = 1\n');
+    const loader = makeLoader();
+    expect(loader.list().problems).toEqual([expect.objectContaining({ name: 'late' })]);
+    expect(loader.get('late').kind).toBe('broken');
+
+    fs.writeFileSync(file, validToml('late', 'fixed'));
+    expect(loader.list()).toMatchObject({ workflows: [expect.objectContaining({ layer: 'global' })] });
+    expect(loader.list().problems).toEqual([]);
+    const lookup = loader.get('late');
+    expect(lookup.kind).toBe('found');
+    if (lookup.kind === 'found') {
+      expect(lookup.loaded.workflow.label).toBe('fixed');
+      expect(lookup.raw).toBe(validToml('late', 'fixed'));
+    }
+  });
+
+  it('finds one workflow with its raw text, or reports it is not found', () => {
+    const raw = validToml('one', 'one-label');
+    write(builtinDir, 'one.toml', validToml('one', 'builtin-one'));
+    write(globalDir, 'one.toml', raw);
+    const loader = makeLoader();
+    const lookup = loader.get('one');
+    expect(lookup.kind).toBe('found');
+    if (lookup.kind === 'found') {
+      expect(lookup.raw).toBe(raw);
+      expect(lookup.loaded).toMatchObject({ layer: 'global', overrides: ['builtin'], workflow: { name: 'one', label: 'one-label' } });
+    }
+    expect(loader.get('missing')).toEqual({ kind: 'not_found' });
+  });
+
+  it('reads only *.toml files directly in a layer, so projects/ is not a global workflow', () => {
+    write(globalDir, 'notes.txt', 'not a workflow');
+    write(projectDir(1), 'only1.toml', validToml('only1'));
+    fs.mkdirSync(path.join(globalDir, 'folder.toml'), { recursive: true });
+    const loader = makeLoader();
+    expect(loader.list().workflows).toEqual([]);
+    expect(loader.list().problems).toEqual([expect.objectContaining({ name: 'folder', layer: 'global' })]);
+    expect(loader.list(1).workflows.map((w) => w.workflow.name)).toEqual(['only1']);
+    expect(loader.list(2).workflows).toEqual([]);
+  });
+
+  it('sorts problems by name and then by layer (project, global, builtin)', () => {
+    write(builtinDir, 'z.toml', 'bad =');
+    write(globalDir, 'z.toml', 'bad =');
+    write(projectDir(1), 'z.toml', 'bad =');
+    write(globalDir, 'a.toml', 'bad =');
+    const problems = makeLoader().list(1).problems;
+    expect(problems.map((p) => [p.name, p.layer])).toEqual([
+      ['a', 'global'],
+      ['z', 'project'],
+      ['z', 'global'],
+      ['z', 'builtin'],
+    ]);
+  });
+
+  it('loads the builtin dev-standard workflow from the repository harness folder', () => {
+    const list = new WorkflowLoader({ builtin: path.join(resolveRoot(), 'harness', 'workflows'), global: path.join(tmp, 'none') }).list();
+    expect(list.problems).toEqual([]);
+    expect(list.workflows.map((w) => [w.workflow.name, w.layer])).toEqual([['dev-standard', 'builtin']]);
+  });
+});

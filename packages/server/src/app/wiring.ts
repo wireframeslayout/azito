@@ -25,7 +25,7 @@ import type { SecretFileGuard } from '../shared/os/secretFileGuard';
 import { HubGitSupport } from '../modules/git/HubGitSupport';
 import * as path from 'path';
 import type { SqliteDatabase } from '../shared/db/Database';
-import type { DataPaths } from '../shared/dataDir';
+import { resolveBuiltinWorkflowsDir, type DataPaths } from '../shared/dataDir';
 import type { ServerConfig } from '../modules/servers/Server';
 import { uiTokenEnvForServer } from '../shared/auth/uiTokenEnv';
 import { hubUrlForServer } from '../modules/tmux/hubPaneEnv';
@@ -136,6 +136,7 @@ import { SidekickPackageLoader } from '../modules/sidekicks/SidekickPackageLoade
 import { SidekickPackageService } from '../modules/sidekicks/SidekickPackageService';
 import { SidekickSyncService } from '../modules/sidekicks/SidekickSyncService';
 import { UnitTypeLoader } from '../modules/sidekicks/UnitTypeLoader';
+import { WorkflowLoader } from '../modules/workflows/WorkflowLoader';
 import { ChatCommandLoader } from '../modules/chat-commands/ChatCommandLoader';
 import { SupervisorRegistry } from '../modules/supervisors/SupervisorRegistry';
 import { SqliteSupervisorLaunchRepository } from '../modules/supervisors/SupervisorLaunchRepository';
@@ -205,6 +206,8 @@ export interface SharedInfra {
   sidekickPackageService: SidekickPackageService;
   sidekickSyncService: SidekickSyncService;
   unitTypeLoader: UnitTypeLoader;
+  /** Workflow definitions (TOML) of the builtin, global and project layers. */
+  workflowLoader: WorkflowLoader;
   chatCommandLoader: ChatCommandLoader;
   turnSignalHub: TurnSignalHub;
   supervisorRegistry: SupervisorRegistry;
@@ -379,6 +382,7 @@ function buildSharedInfra(agentBundler: AgentBundler, publicUrl: string, localUr
   const sidekickPackageService = new SidekickPackageService(sidekickPackageLoader, dataPaths.sidekicks);
   const sidekickSyncService = new SidekickSyncService();
   const unitTypeLoader = new UnitTypeLoader();
+  const workflowLoader = new WorkflowLoader({ builtin: resolveBuiltinWorkflowsDir(), global: dataPaths.workflows });
   // ユーザー層は sidekicks と同じ起点（AZITO_DATA_DIR/data ディレクトリ直下）に置く単一 JSON ファイル
   // （Issue #338 フェーズC、設定駆動コマンドパレット）。
   const chatCommandLoader = new ChatCommandLoader(undefined, path.join(dataPaths.dir, 'chat-commands.json'));
@@ -428,6 +432,7 @@ function buildSharedInfra(agentBundler: AgentBundler, publicUrl: string, localUr
     sidekickPackageService,
     sidekickSyncService,
     unitTypeLoader,
+    workflowLoader,
     chatCommandLoader,
     turnSignalHub,
     supervisorRegistry,

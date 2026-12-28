@@ -58,6 +58,7 @@ describe('SystemUpdateService', () => {
       browserProfile: path.join(tmpDir, 'browser-profile'),
       sidekicks: path.join(tmpDir, 'sidekicks'),
       wiki: path.join(tmpDir, 'wiki'),
+      workflows: path.join(tmpDir, 'workflows'),
       updateState: path.join(tmpDir, 'update-state.json'),
       updateLog: path.join(tmpDir, 'update.log'),
       updateChannel: path.join(tmpDir, 'update-channel.json'),
