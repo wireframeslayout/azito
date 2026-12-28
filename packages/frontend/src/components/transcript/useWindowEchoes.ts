@@ -6,6 +6,8 @@ import { isEchoQuiet, nextEchoQuietAt, reconcileEchoes, type AcceptedEcho } from
 
 interface EchoState {
   identity: string;
+  /** Bumped when the conversation changes or its feed is reset: a send accepted before that is dropped. */
+  generation: number;
   echoes: AcceptedEcho[];
 }
 
@@ -50,20 +52,27 @@ export function useWindowEchoes({ entries, prepended, conversationKey, enabled, 
     return () => { mountedRef.current = false; };
   }, []);
 
-  const [stored, setStored] = useState<EchoState>(() => ({ identity, echoes: NO_ECHOES }));
-  if (stored.identity !== identity) setStored({ identity, echoes: NO_ECHOES });
-  const echoes = stored.identity === identity ? stored.echoes : NO_ECHOES;
+  const [stored, setStored] = useState<EchoState>(() => ({ identity, generation: 0, echoes: NO_ECHOES }));
+  if (stored.identity !== identity) setStored({ identity, generation: stored.generation + 1, echoes: NO_ECHOES });
+  const active = stored.identity === identity;
+  const echoes = active ? stored.echoes : NO_ECHOES;
+  const generation = active ? stored.generation : stored.generation + 1;
+  const generationRef = useRef(generation);
+  generationRef.current = generation;
   const [now, setNow] = useState(() => Date.now());
+  // An echo the record already has is hidden even before the effect stores its removal: a poll and the acceptance
+  // answer can be applied in one render.
+  const visible = reconcileEchoes(echoes, entries, prepended, now);
 
   useLayoutEffect(() => {
     setStored((current) => {
       if (current.identity !== identity) return current;
       const next = reconcileEchoes(current.echoes, entries, prepended, now);
-      return next === current.echoes ? current : { identity: current.identity, echoes: next };
+      return next === current.echoes ? current : { identity: current.identity, generation: current.generation, echoes: next };
     });
   }, [entries, prepended, now, identity]);
 
-  const nextQuietAt = nextEchoQuietAt(echoes, now);
+  const nextQuietAt = nextEchoQuietAt(visible, now);
   useEffect(() => {
     if (nextQuietAt === null) return undefined;
     const timer = setTimeout(() => setNow(Date.now()), Math.max(0, nextQuietAt - Date.now()));
@@ -71,26 +80,26 @@ export function useWindowEchoes({ entries, prepended, conversationKey, enabled, 
   }, [nextQuietAt]);
 
   const reset = useCallback(() => {
-    setStored((current) => (current.echoes.length === 0 ? current : { identity: current.identity, echoes: NO_ECHOES }));
+    setStored((current) => ({ identity: current.identity, generation: current.generation + 1, echoes: NO_ECHOES }));
   }, []);
 
   const recordOffset = (): number => entriesRef.current.length - prependedRef.current;
 
   const onAccepted = (text: string, afterOffset: number): void => {
-    if (!mountedRef.current || !enabledRef.current || keyRef.current !== conversationKey) return;
+    if (!mountedRef.current || !enabledRef.current || keyRef.current !== conversationKey || generationRef.current !== generation) return;
     const acceptedAt = Date.now();
     const echo: AcceptedEcho = { localId: randomUuid(), text, afterOffset, acceptedAt };
     setStored((current) => {
-      if (current.identity !== identity) return current;
+      if (current.identity !== identity || current.generation !== generation) return current;
       // The record may already have it (read before this answer arrived): match now, so a bubble is never drawn twice.
       const next = reconcileEchoes([...current.echoes, echo], entriesRef.current, prependedRef.current, acceptedAt);
-      return { identity: current.identity, echoes: next };
+      return { identity: current.identity, generation: current.generation, echoes: next };
     });
     setNow(acceptedAt);
     void readNowRef.current();
   };
 
-  const provisional: ProvisionalMessage[] = echoes.map((echo) => ({
+  const provisional: ProvisionalMessage[] = visible.map((echo) => ({
     key: echo.localId,
     text: echo.text,
     quiet: isEchoQuiet(echo, now),

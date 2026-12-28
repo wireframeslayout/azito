@@ -159,6 +159,46 @@ it('never renders an echo the record already has when the acceptance proper arri
   expect(readNow).toHaveBeenCalledTimes(1);
 });
 
+it('shows no echo in any render when the record and the acceptance land together', () => {
+  const readNow = vi.fn(async () => true);
+  const seen: number[] = [];
+  const { result, rerender } = renderHook(
+    ({ entries }: { entries: TranscriptEntry[] }) => {
+      const echoes = useWindowEchoes({ entries, prepended: 0, conversationKey: 'w5:claude:s1:parent', enabled: true, readNow });
+      seen.push(echoes.provisional.length);
+      return echoes;
+    },
+    { initialProps: { entries: [] as TranscriptEntry[] }, wrapper: StrictMode },
+  );
+  act(() => {
+    result.current.onAccepted('同じ時に届く文', 0);
+    rerender({ entries: [entry('user', '同じ時に届く文', 'u1')] });
+  });
+  expect(result.current.provisional).toEqual([]);
+  expect(seen.every((count) => count === 0)).toBe(true);
+});
+
+it('drops an acceptance whose send started before a reset or before leaving and re-entering the conversation', () => {
+  const readNow = vi.fn(async () => true);
+  const { result, rerender } = renderHook(
+    ({ conversationKey }: { conversationKey: string }) => useWindowEchoes({ entries: [], prepended: 0, conversationKey, enabled: true, readNow }),
+    { initialProps: { conversationKey: 'a' }, wrapper: StrictMode },
+  );
+  const beforeReset = result.current;
+  act(() => { result.current.reset(); });
+  act(() => { beforeReset.onAccepted('リセット前の送信', 0); });
+  expect(result.current.provisional).toEqual([]);
+
+  const beforeLeaving = result.current;
+  rerender({ conversationKey: 'b' });
+  rerender({ conversationKey: 'a' });
+  act(() => { beforeLeaving.onAccepted('離れている間の返事', 0); });
+  expect(result.current.provisional).toEqual([]);
+
+  act(() => { result.current.onAccepted('いまの送信', 0); });
+  expect(result.current.provisional.map((message) => message.text)).toEqual(['いまの送信']);
+});
+
 it('keeps the text and shows the reason when refused, with no provisional bubble', async () => {
   inputAnswer = async () => ({ status: 409, body: { error: 'the pane is a shell' } });
   await show();
@@ -298,4 +338,32 @@ it('does not show a provisional bubble when the conversation changes while the s
   await pass(10);
   expect(screen.queryByText('送信中')).toBeNull();
   expect(userBubbles('送信中に切り替わる文')).toBe(0);
+});
+
+it('does not show a provisional bubble when the conversation changes away and back while the send is in flight', async () => {
+  let answer: (value: Answer) => void = () => {};
+  inputAnswer = () => new Promise<Answer>((resolve) => { answer = resolve; });
+  const view = await show();
+  fireEvent.change(box(), { target: { value: '離れて戻る間の文' } });
+  await act(async () => { fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true }); });
+  await act(async () => {
+    view.rerender(
+      <StrictMode>
+        <ConversationView windowId={5} sessionId="s2" agentType="claude" paneId="%1" agentDetected />
+      </StrictMode>,
+    );
+  });
+  await pass(50);
+  await act(async () => {
+    view.rerender(
+      <StrictMode>
+        <ConversationView windowId={5} sessionId="s1" agentType="claude" paneId="%1" agentDetected />
+      </StrictMode>,
+    );
+  });
+  await pass(50);
+  await act(async () => { answer({ status: 200, body: { ok: true } }); });
+  await pass(10);
+  expect(screen.queryByText('送信中')).toBeNull();
+  expect(userBubbles('離れて戻る間の文')).toBe(0);
 });
