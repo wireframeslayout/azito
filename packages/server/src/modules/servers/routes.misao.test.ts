@@ -13,7 +13,7 @@ function makeServer(overrides: Partial<ServerConfig> = {}): ServerConfig {
   return {
     name: 'srv', type: 'local', host: null, agentPort: null, agentToken: null, agentVersion: null, sshHost: null,
     hostProfile: null, sshHostFingerprint: null, isolationIntent: false, isolationVerifiedAt: null, isolationReport: null,
-    isolationCleanupReport: null, defaultMux: 'tmux', muxRuntime: 'system', createdAt: '2026-01-01T00:00:00Z', ...overrides,
+    isolationCleanupReport: null, maxChats: 8, defaultMux: 'tmux', muxRuntime: 'system', createdAt: '2026-01-01T00:00:00Z', ...overrides,
   };
 }
 
@@ -22,7 +22,7 @@ function makeOpts(stored: ServerConfig | null, registerMisao = false): ServersRo
     findAll: vi.fn(() => []), findByName: vi.fn(() => stored), create: vi.fn(), update: vi.fn(),
     updateAgentVersion: vi.fn(), updateHostProfile: vi.fn(), updateFingerprint: vi.fn(), clearFingerprint: vi.fn(), updateIsolationIntent: vi.fn(),
     findMetaByNames: vi.fn(() => []), updateIsolationReport: vi.fn(), updateIsolationCleanupReport: vi.fn(),
-    updateIsolationVerification: vi.fn(), updateIsolationFailure: vi.fn(), delete: vi.fn(),
+    updateIsolationVerification: vi.fn(), updateIsolationFailure: vi.fn(), delete: vi.fn(), setMaxChats: vi.fn(),
   } as IServerRepository;
   const muxDriverRegistry = new MuxDriverRegistry();
   muxDriverRegistry.register('tmux', { kind: 'tmux', caps: TMUX_CAPS } as unknown as IMuxClient);

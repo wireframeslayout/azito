@@ -106,7 +106,8 @@
   },
   "errors": {
     "insufficient_resources": "Not enough free resources on the server to start.",
-    "too_many_conversations": "The limit of chats running at once is reached. Wait for another to finish.",
+    "too_many_conversations": "The limit of chats running at once ({{limit}}) is reached. Raise it under “Chats running at once” in the server's overview, or wait for a chat to finish.",
+    "too_many_conversations_without_limit": "The limit of chats running at once is reached. Wait for another to finish.",
     "agent_outdated": "The AZITO agent on the server is too old. Update the agent.",
     "harness_outdated": "The harness on the server is too old. Update it in the server settings.",
     "server_unreachable": "The server cannot be reached. Check that it and its agent are running.",

@@ -12,7 +12,7 @@ import { checkTmuxStatus, describeDefaultMuxProblem, misaoStatusItem } from './m
 const local = (defaultMux: 'tmux' | 'misao'): ServerConfig => ({
   name: 'local', type: 'local', host: null, agentPort: null, agentToken: null, agentVersion: null, sshHost: null,
   hostProfile: null, sshHostFingerprint: null, isolationIntent: false, isolationVerifiedAt: null, isolationReport: null,
-  isolationCleanupReport: null, defaultMux, muxRuntime: 'system', createdAt: '2026-01-01T00:00:00Z',
+  isolationCleanupReport: null, maxChats: 8, defaultMux, muxRuntime: 'system', createdAt: '2026-01-01T00:00:00Z',
 });
 
 async function statusOf(server: ServerConfig, exec: () => Promise<{ stdout: string; stderr: string; code: number }>, misao: ServersRouteOptions['misaoDaemonStatus']) {

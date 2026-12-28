@@ -60,7 +60,7 @@ function makeServer(overrides: Partial<ServerConfig> = {}): ServerConfig {
     isolationIntent: false,
     isolationVerifiedAt: null,
     isolationReport: null,
-    isolationCleanupReport: null,
+    isolationCleanupReport: null, maxChats: 8,
     defaultMux: 'tmux' as const, muxRuntime: 'system',
     createdAt: '2026-01-01T00:00:00Z',
     ...overrides,
@@ -83,6 +83,7 @@ function makeOpts(overrides: Partial<ServersRouteOptions> = {}): ServersRouteOpt
     updateIsolationVerification: vi.fn(),
     updateIsolationFailure: vi.fn(),
     delete: vi.fn(),
+    setMaxChats: vi.fn(),
   };
   return {
     serverRepo,
@@ -527,7 +528,7 @@ describe('GET /api/servers — isolationReport exclusion', () => {
         isolationIntent: true,
         isolationVerifiedAt: '2026-08-15T00:00:00Z',
         isolationReport: '{"findings":[]}',
-        isolationCleanupReport: '{"kind":"cleanup","cleanup":"done"}',
+        isolationCleanupReport: '{"kind":"cleanup","cleanup":"done"}', maxChats: 8,
       }),
     ]);
     const app = await buildApp(opts);
@@ -574,7 +575,7 @@ describe('GET /api/servers/:name — isolationReport detail route (Issue #29 Imp
         isolationIntent: true,
         isolationVerifiedAt: null,
         isolationReport: '{"kind":"verification","verified":false,"checks":[]}',
-        isolationCleanupReport: '{"kind":"cleanup","cleanup":"failed","error":"ssh unreachable"}',
+        isolationCleanupReport: '{"kind":"cleanup","cleanup":"failed","error":"ssh unreachable"}', maxChats: 8,
       }),
     );
     const app = await buildApp(opts);

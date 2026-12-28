@@ -106,7 +106,8 @@
   },
   "errors": {
     "insufficient_resources": "サーバーの空きが足りないため始められません。",
-    "too_many_conversations": "同時に動かせる上限に達しました。ほかのチャットの終了を待ってください。",
+    "too_many_conversations": "同時に動かせるチャットの上限（{{limit}} 個）に達しているため始められません。サーバーの詳細の「同時に動かせるチャット」で上限を変更するか、動いているチャットが終わるのを待ってください。",
+    "too_many_conversations_without_limit": "同時に動かせる上限に達しました。ほかのチャットの終了を待ってください。",
     "agent_outdated": "サーバーの AZITO agent が古いため始められません。agent を更新してください。",
     "harness_outdated": "サーバーのハーネスが古いため始められません。サーバーの設定から更新してください。",
     "server_unreachable": "サーバーに接続できません。サーバーと agent が動いていることを確かめてください。",

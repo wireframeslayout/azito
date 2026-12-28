@@ -4,7 +4,7 @@ import type { TFunction } from 'i18next';
 const WORDED_CODES: ReadonlySet<string> = new Set([
   'agent_outdated', 'archived', 'background_running', 'busy', 'earlier_pending', 'folder_moved', 'folder_unavailable', 'harness_outdated', 'id_reused', 'isolated_server', 'linger_required',
   'needs_resolution', 'no_project_folder', 'outside_project', 'runner_still_running', 'runner_unreachable', 'server_unreachable', 'session_not_found',
-  'settings_pending', 'start_failed', 'too_many_conversations', 'trust_required', 'unconfirmed_processes', 'unsupported_server', 'terminal_failed', 'app_control_blocked', 'owned_by_terminal', 'open_elsewhere', 'conversation_taken', 'terminal_occupied', 'terminal_running',
+  'settings_pending', 'start_failed', 'trust_required', 'unconfirmed_processes', 'unsupported_server', 'terminal_failed', 'app_control_blocked', 'owned_by_terminal', 'open_elsewhere', 'conversation_taken', 'terminal_occupied', 'terminal_running',
   'conversation_unknown', 'conversation_missing', 'config_dir_differs',
   'waiting_input',
   'reply_not_found', 'not_a_finished_reply', 'fork_not_started', 'fork_source_missing', 'fork_point_missing',
@@ -27,6 +27,10 @@ export interface SessionRefusal {
   seen?: string | null;
   /** The CLI window that is still there (`terminal_failed`). */
   windowId?: number;
+  /** The server's limit when it refused because too many chats are running (`too_many_conversations`). */
+  limit?: number;
+  /** The server the limit belongs to (`too_many_conversations`). */
+  serverName?: string;
 }
 
 export function refusalOf(body: unknown): SessionRefusal | null {
@@ -38,6 +42,11 @@ export function refusalOf(body: unknown): SessionRefusal | null {
 export function sessionErrorText(t: TFunction<'chat'>, refusal: SessionRefusal): string {
   if (refusal.error === 'insufficient_resources') return t('errors.insufficient_resources');
   if (refusal.code === 'terminal_failed' && refusal.windowId !== undefined) return t('errors.terminal_failed_window');
+  if (refusal.code === 'too_many_conversations') {
+    return typeof refusal.limit === 'number'
+      ? t('errors.too_many_conversations', { limit: refusal.limit })
+      : t('errors.too_many_conversations_without_limit');
+  }
   if (refusal.code && WORDED_CODES.has(refusal.code)) return t(`errors.${refusal.code}`, { defaultValue: refusal.error });
   return refusal.error;
 }

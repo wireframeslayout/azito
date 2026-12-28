@@ -76,6 +76,8 @@ export interface HarnessOptions {
   /** Start runners that end themselves at the point named in the fixture's `crash-runner` file. */
   crashableRunner?: boolean;
   maxRunners?: number;
+  /** How many chats may run at once per server; read on every check (null = unlimited). Takes precedence over `maxRunners`. */
+  maxChatsOf?: (serverName: string) => number | null;
   /** False: the hub has started and has not picked anything up yet. */
   recover?: boolean;
   /** Told of each request that starts waiting for the user. */
@@ -153,7 +155,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     terminal: (gate) => options.terminal?.(db, gate) ?? NO_TERMINAL,
     timing: { idleMs: 60_000, hublessMs: 60_000, maxOutputBytes: 1024 * 1024, ...options.timing },
     reconcileIntervalMs: 200,
-    maxRunners: options.maxRunners ?? 8,
+    maxChatsOf: options.maxChatsOf ?? (() => options.maxRunners ?? 8),
     harnessPrefix: '',
     publicHubEndpoint: options.publicHubEndpoint ?? null,
     serverLock: options.serverLock ?? new KeyedMutex(),

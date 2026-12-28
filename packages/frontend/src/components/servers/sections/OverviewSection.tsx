@@ -7,6 +7,7 @@ import { getHealthLevel, useServerResourcesContext } from '../../../hooks/useSer
 import type { HealthLevel } from '../../../hooks/useServerResources';
 import { useIsolationDoctor } from '../../../hooks/useIsolationDoctor';
 import { useHealth } from '../../../hooks/useHealth';
+import { useServerStatuses } from '../../../hooks/useServerStatuses';
 import { computeIsolationDoctorState, computeIsolationRowState, isValidVerificationReport } from './isolationDoctorState';
 import type { IsolationRowState } from './isolationDoctorState';
 import { HealthDot, HEALTH_COLOR_VAR } from '../../statusbar/HealthDot';
@@ -15,6 +16,7 @@ import { healthReasonText, formatBytes } from '../../statusbar/ResourceDropdown'
 import { Chip, Button, Notice, DocsLink } from '../../ui';
 import type { MuxDriverStatus } from '../../../lib/muxDriverStatus';
 import { MuxDriverNotice } from './MuxDriverNotice';
+import MaxChatsField from './MaxChatsField';
 import { describeHostProfile } from '../../../lib/hostProfile';
 import { hostFeatureBlockReason } from '../../../lib/hostFeature';
 
@@ -155,6 +157,8 @@ export default function OverviewSection({
     scopedAuthEnabled,
   });
   const { running: isolationDoctorRunning, runDoctor } = useIsolationDoctor(server.type === 'agent' ? server.name : null, refresh);
+  // Only the server list is read again after a save: a full reload of the detail would replace this section (and its "Saved").
+  const { refresh: refreshServerList } = useServerStatuses();
 
   const resourceEntries = useServerResourcesContext();
   const resourceEntry = resourceEntries.find((s) => s.serverName === server.name);
@@ -467,6 +471,9 @@ export default function OverviewSection({
               {server.defaultMux === 'misao' && muxDriverStatus === 'unreachable' && <Chip tone="orange">{t('overview.misaoUnreachableChip')}</Chip>}
               {server.defaultMux === 'misao' && muxDriverStatus === 'incompatible' && <Chip tone="orange">{t('overview.misaoIncompatibleChip')}</Chip>}
             </span>
+          </KvRow>
+          <KvRow label={t('overview.maxChatsLabel')}>
+            <MaxChatsField key={server.name} serverName={server.name} value={server.maxChats} onSaved={() => { void refreshServerList().catch(() => {}); }} />
           </KvRow>
           <KvRow label={t('overview.muxRuntimeLabel')}>
             {tmuxBlockReason ? (
