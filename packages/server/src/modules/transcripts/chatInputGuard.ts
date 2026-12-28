@@ -4,6 +4,7 @@ import type { ServerConfig } from '../servers/Server';
 import type { IMuxClient } from '../tmux/IMuxClient';
 import { isBareShellCommand } from '../../shared/os/shellCommands';
 import { blockingWorkerDialog, isWorkerScreenReady, readInputBox, tuiAgentKindOfWorkerType } from '../tasks/execution/runtime/workerScreen';
+import { isCodexComposer } from './codexComposerFooter';
 
 const VISIBLE_INPUT_MAX_CHARS = 200;
 
@@ -36,7 +37,7 @@ export async function guardChatInput(driver: IMuxClient, server: ServerConfig, h
   const box = readInputBox(kind, screen.stdout);
   if (box.state === 'ambiguous' && box.text.startsWith('Press up to')) return { code: 'not_ready', error: 'The agent has a queued message. Check the terminal before trying again.' };
   if (box.state === 'empty') return null;
-  if (box.state === 'unknown' || box.state === 'disabled') return { code: 'input_unreadable', error: 'Cannot read the agent input. Check it in the terminal.' };
+  if (box.state === 'unknown' || box.state === 'disabled' || (kind === 'codex' && !isCodexComposer(screen.stdout))) return { code: 'input_unreadable', error: 'Cannot read the agent input. Check it in the terminal.' };
   const input = visibleInputOf(box.text);
   if (input.fingerprint === overInput) return null;
   return { code: 'input_not_empty', error: 'The input may contain a suggestion or a draft. Check it in the terminal and clear or submit it before trying again.', input };

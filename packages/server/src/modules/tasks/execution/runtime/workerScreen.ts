@@ -247,14 +247,6 @@ function readClaudeInput(lines: string[]): InputBox {
 }
 
 /**
- * The key hints of codex's pickers, by shape, not by sentence: there are many (`enter default · s session · esc back`,
- * `space/enter toggle · esc close`, ...). Either `esc` does something other than interrupt, or the line starts with a key and what it does
- * (`tab to queue message` is the composer's own footer). A draft line of this shape is refused too: the person can send it in the terminal.
- */
-const CODEX_ESC_HINT = /\besc\s+(?!to interrupt\b)[a-z]/i;
-const CODEX_KEY_HINT = /^\s*(?:press\s+)?(?:enter|return|space(?:\/enter)?|tab(?!\s+to queue message))\s+[a-z]/i;
-
-/**
  * codex: the composer starts at the last line that begins with `›` and runs to the first blank line or footer line (a wrapped draft goes
  * on indented lines, without a blank). Its empty form is the placeholder "Ask Codex to do anything"; "Input disabled..." is its refusal of input.
  */
@@ -274,11 +266,7 @@ function readCodexInput(lines: string[]): InputBox {
   if (below.length > 3 || !below.every((line) => CODEX_FOOTER_ROW.test(line))) return UNKNOWN;
   const text = composer.join(' ').trim();
   if (/^input disabled/i.test(text)) return { state: 'disabled' };
-  const box = boxOf(composer.join(''), (t) => t.toLowerCase() === 'ask codex to do anything');
-  // A picker's cursor is a `›` too, and the conversation above can leave it looking ready: with a key hint under it, what follows the
-  // mark is a choice, not a draft. An empty input is read as it is.
-  const hinted = lines.slice(start + 1).some((line) => CODEX_ESC_HINT.test(line) || CODEX_KEY_HINT.test(line));
-  return box.state === 'filled' && hinted ? UNKNOWN : box;
+  return boxOf(composer.join(''), (t) => t.toLowerCase() === 'ask codex to do anything');
 }
 
 /** What the input box of `kind`'s worker holds on this screen. */

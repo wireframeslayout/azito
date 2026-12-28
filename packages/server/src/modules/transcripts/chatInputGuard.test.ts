@@ -5,6 +5,7 @@ import { asPaneHandle } from '@azito/shared';
 import type { IMuxClient } from '../tmux/IMuxClient';
 import type { ServerConfig } from '../servers/Server';
 import { guardChatInput } from './chatInputGuard';
+import { isCodexComposer } from './codexComposerFooter';
 
 const server = {} as ServerConfig;
 const pane = asPaneHandle('%1');
@@ -145,5 +146,54 @@ describe('guardChatInput over the input the person saw', () => {
       expect(rejection).toMatchObject({ code });
       expect(rejection).not.toHaveProperty('input');
     }
+  });
+
+  // Synthetic screens: the rows and hints of codex 0.164.0's menus, cut to the lines that matter.
+  const menu = (choice: string, ...tail: string[]): string => [`  Menu`, '', `› ${choice}`, '  2. Other', '', ...tail].join('\n');
+  it.each([
+    ['the second step of /model', menu('1. High', '  enter default · s session · esc back')],
+    ['/skills', menu('[x] deploy', '  space/enter toggle · esc close')],
+    ['a list to open', menu('List skills', '  enter open · esc back')],
+    ['a screen to continue', menu('Continue', '  enter continue · esc back')],
+    ['an unnumbered choice', menu('Reset all memories', '  enter select · esc back')],
+    ['a question to the person', menu('1. Yes', '  tab to add notes | enter to submit answer | esc to interrupt')],
+    ['rebound keys', menu('1. High', '  f3 select · f2 back')],
+    ['a policy stop', menu('Continue in a new chat', '  Chat stopped as a precaution (misalignment_policy_violation)')],
+    ['a paused chat', menu('Wait', '  Chat paused as a precaution')],
+    ['the daemon recovery menu', menu('Restart the daemon', '  daemon_recovery_menu')],
+    ['a picker that lists folders', menu('yesterday · ~/work/app', '  enter resume · esc back')],
+  ])('refuses %s under a leftover footer, even with the matching fingerprint', async (_name, screen) => {
+    const [, after] = screen.split('› ');
+    const read = after.split('\n\n')[0].split('\n').map((line) => line.trim()).join('');
+    for (const leftover of ['? for shortcuts', '• Working (3s • esc to interrupt)']) {
+      const rejection = await guard(driver('codex', `${leftover}\n${screen}`), 'codex', fingerprintOf(read));
+      expect(rejection).toMatchObject({ code: 'input_unreadable' });
+      expect(rejection).not.toHaveProperty('input');
+    }
+  });
+
+  const composer = (draft: string, ...footer: string[]): string => [`• esc to interrupt`, '', `› ${draft}`, '', ...footer].join('\n');
+  it.each([
+    ['the model line', 'please check the logs', composer('please check the logs', '  GPT-6.1-Sol default · ~\\repo')],
+    ['a model whose name ends in a version', 'continue', composer('continue', '  GPT-5.5 default · ~/repo')],
+    ['a narrow footer', 'open the pull request', composer('open the pull request', '  tab to queue          98% context left')],
+    ['a scrolled history', 'close the issue', composer('close the issue', '  esc latest            ⚠ 1 warning · f2 to view')],
+    ['new activity below', 'select the branch', composer('select the branch', '  New activity · esc latest')],
+    ['a pane of 40 columns', 'run the tests and then tell me the result', composer('run the tests and then tell me the\n  result', '  gpt-6 high · /tmp/claud…')],
+  ])('passes a draft above %s with its fingerprint', async (_name, seen, screen) => {
+    const read = seen === 'run the tests and then tell me the result' ? 'run the tests and then tell me theresult' : seen;
+    expect(await guard(driver('codex', screen), 'codex', fingerprintOf(read))).toBeNull();
+    expect(await guard(driver('codex', screen), 'codex', null)).toMatchObject({ code: 'input_not_empty', input: { text: read } });
+  });
+
+  it.each([
+    'codex-0.163-linux-working-draft.txt', 'codex-0.163-linux-working-typed-line.txt', 'codex-0.164-win-draft.txt', 'codex-0.164-win-pending.txt',
+  ])('knows the composer of the captured draft %s', (name) => {
+    expect(isCodexComposer(fixture(name))).toBe(true);
+  });
+
+  it('does not ask about the footer for an empty input', async () => {
+    const screen = '• esc to interrupt\n\n› Ask Codex to do anything\n\n  enter select · esc back';
+    expect(await guard(driver('codex', screen), 'codex', null)).toBeNull();
   });
 });

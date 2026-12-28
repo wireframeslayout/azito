@@ -298,43 +298,6 @@ describe('readInputBox on the screens of real panes (#532)', () => {
   });
 });
 
-describe('codex picker screens', () => {
-  it.each(['model', 'permissions', 'approve'])('reads no draft on the 0.164.0 %s screen', (name) => {
-    const screen = fixture(`codex-0.164-linux-${name}.ansi`);
-    expect(readInputBox('codex', screen)).toEqual({ state: 'unknown' });
-    expect(readInputBox('codex', `? for shortcuts\n${screen}`)).toEqual({ state: 'unknown' });
-  });
-
-  it('still reads a numbered draft of the person as text, with no picker hint under it', () => {
-    expect(readInputBox('codex', '› 1. fix the tests\n\n? for shortcuts')).toEqual({ state: 'filled', text: '1. fix the tests' });
-  });
-
-  // Synthetic screens: the hint lines of codex 0.164.0 under a `›` choice, not captures of those screens.
-  const picker = (choice: string, hint: string): string => `  Select\n\n› ${choice}\n  2. Other\n\n  ${hint}`;
-  it.each([
-    ['the second step of /model', '1. High', 'enter default · s session · esc back'],
-    ['/skills', '[x] deploy', 'space/enter toggle · esc close'],
-    ['a list to open', 'List skills', 'enter open · esc back'],
-    ['a screen to continue', 'Continue', 'enter continue · esc back'],
-    ['an unnumbered choice', 'Reset all memories', 'enter select · esc back'],
-    ['a question to the person', '1. Yes', 'tab to add notes | enter to submit answer | esc to interrupt'],
-    ['a confirmation', 'Yes', 'Press enter to continue'],
-    ['a hint that starts elsewhere', 'Yes', '↑/↓ to move · esc to go back'],
-  ])('reads no draft on %s, also under a leftover footer', (_name, choice, hint) => {
-    for (const leftover of ['', '? for shortcuts\n', '• Working (3s • esc to interrupt)\n']) {
-      expect(readInputBox('codex', `${leftover}${picker(choice, hint)}`)).toEqual({ state: 'unknown' });
-    }
-  });
-
-  it.each(['tab to queue message                98% context left', '• Working (3s • esc to interrupt)', '? for shortcuts'])('reads a draft above the composer footer "%s"', (footer) => {
-    expect(readInputBox('codex', `› press the button\n\n  ${footer}`)).toEqual({ state: 'filled', text: 'press the button' });
-  });
-
-  it('reads an empty input as empty whatever is under it', () => {
-    expect(readInputBox('codex', '› Ask Codex to do anything\n\n  enter select · esc back')).toEqual({ state: 'empty' });
-  });
-});
-
 describe('a turn that is still running (#532)', () => {
   const LINE = 'AZITO prompt file. Read the file named at the end of this line and carry out every instruction in it exactly: /tmp/azr5/azito-prompt-9-83de1b3fccacce11.md';
 
