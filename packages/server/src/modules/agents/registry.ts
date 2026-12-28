@@ -3,7 +3,7 @@ import { claudeProvider } from './claude';
 import { codexProvider } from './codex';
 import { genericProvider } from './generic';
 import { posixDialect } from '../../shared/os/shellDialect';
-import { renderLaunchLine } from './WorkerLaunch';
+import { renderRecordedLine } from './WorkerLaunch';
 
 // ─── API-facing definition (definition + derived launch command) ───
 //
@@ -68,7 +68,7 @@ export const defaultRegistry = createDefaultRegistry();
 function catalogLine(provider: IAgentProvider): string | null {
   if (!provider.definition.launchable) return null;
   const launch = provider.buildLaunch({ model: null, extraArgs: null, blockMcp: false });
-  return launch ? renderLaunchLine({ ...launch, env: undefined }, posixDialect) : null;
+  return launch ? renderRecordedLine(launch, posixDialect) : null;
 }
 
 export function listAgentDefinitions(): AgentApiDefinition[] {

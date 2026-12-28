@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentRunners } from './agentRunners';
 
 const SCOPE = { hubId: '00000000-0000-4000-8000-000000000000', dbGeneration: 2 };
-const timing = { idleMs: 1000, hublessMs: 1000, maxOutputBytes: 1000 };
+const timing = { idleMs: 1000, hublessMs: 1000, hublessWorkMs: 120_000, maxOutputBytes: 1000 };
 
 let home: string;
 beforeEach(() => { home = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-win-')); });

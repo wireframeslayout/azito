@@ -17,6 +17,7 @@ import { cliToolsFiles, type CliToolsFor } from './terminal/cliTools';
 import type { ConversationTools } from './ConversationTools';
 import { ConversationGate } from './ConversationGate';
 import type { SessionError } from './Session';
+import { TranscriptAgentOutdatedError } from '../transcripts/sources/AgentTranscriptSource';
 import { seenToken } from './SessionHandoff';
 import { RunnerLink } from './host/RunnerLink';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
@@ -230,7 +231,8 @@ describe('handing a conversation to a terminal', () => {
     await run('one');
     const shutdown = vi.spyOn(RunnerLink.prototype, 'shutdown').mockImplementationOnce(() => {});
     await expect(handoff().toTerminal(session)).rejects.toMatchObject({ code: 'busy' });
-    expect(shutdown.mock.calls).toEqual([[true]]);
+    // Schedules do not keep the chat process from the CLI: only work does.
+    expect(shutdown.mock.calls).toEqual([[true, false]]);
     expect(view().owner).toBe('chat');
     shutdown.mockRestore();
   });
@@ -439,6 +441,31 @@ describe('going back to the chat', () => {
     await toChat(true, 'terminal');
     fs.rmSync(written);
     await expect(send('next')).rejects.toMatchObject({ code: 'conversation_missing' });
+  });
+
+  it('looks for the CLI\'s conversation in its own folder, and takes nothing over when that cannot be done', async () => {
+    let tooOld = false;
+    const folder = path.join(fixture.root, 'another-claude');
+    fs.mkdirSync(folder);
+    const looked: (string | null)[] = [];
+    hub.close();
+    hub = await startHarness(fixture, {
+      terminal: (db, gate) => terminal.build(db, gate),
+      lookingIn: (configDir) => {
+        looked.push(configDir);
+        if (tooOld && configDir === folder) throw new TranscriptAgentOutdatedError('local');
+      },
+    });
+    const windowId = await open();
+    const before = view().harnessSessionId;
+    windows().updateClaudeSessionByPane('local', windows().findById(windowId)!.tmuxTarget, null, randomUUID(), folder, true);
+    tooOld = true;
+    await expect(toChat(true, 'terminal')).rejects.toMatchObject({ code: 'agent_outdated' });
+    expect(looked).toContain(folder);
+    expect(view()).toMatchObject({ owner: 'cli', harnessSessionId: before, configDir: null });
+    tooOld = false;
+    await toChat(true, 'terminal');
+    expect(view()).toMatchObject({ owner: 'chat', configDir: folder });
   });
 
   it('takes the configuration folder along with a conversation from another one', async () => {

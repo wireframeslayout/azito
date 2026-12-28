@@ -12,6 +12,8 @@ import { DuplicateAgentSessionError } from './DuplicateAgentSessionError';
 import type { ConversationProbe } from './ConversationProbe';
 import { ConversationCheckError } from '../agents/ConversationCheckError';
 import { ClaudeSessionStrategy } from '../agents/claude/SessionStrategy';
+import { noDaemonShellWord } from '../agents/codex/noDaemon';
+import { WINDOWS_CODEX_PATH, windowsCodexHost } from '../agents/codex/testing/windowsCodexHost';
 import { CodexSessionStrategy } from '../agents/codex/SessionStrategy';
 import { TranscriptConversationProbe } from '../transcripts/TranscriptConversationProbe';
 import { ClaudeTranscriptSource } from '../transcripts/sources/ClaudeTranscriptSource';
@@ -364,6 +366,9 @@ function buildService(opts: {
 
   return { service, windowRepo, tmux, muxDriverRegistry, sessionStrategyFactory, sentCommands, clearExitMarker, taskRepo, logRepo, serverRepo, projectSecretRepo, events, paneEnvService, daemonChecker };
 }
+
+/** The conversation checks ask for no file. */
+const noBytes = { getBytes: async () => ({ status: 404, bytes: null }) };
 
 describe('WindowRespawnService.respawn — pane labels (misao)', () => {
   const layout = {
@@ -2653,6 +2658,21 @@ describe('WindowRespawnService.respawn — a host that starts a worker as a prog
     expect(tmux.resolvePane).not.toHaveBeenCalled();
   });
 
+  it('asks the host about --no-daemon before a Codex worker is recreated', async () => {
+    const codex = new CodexSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null });
+    const { service, tmux } = buildService({
+      window: makeWindow({ id: 7, workerType: 'codex', agentSessionId: 's-1', muxRef: { kind: 'misao', workspace: 'azito', window: 'w_01' } }),
+      transportFactory: { ...win32Factory(), getTransport: vi.fn(() => ({ run: windowsCodexHost })) } as unknown as ReturnType<typeof win32Factory>,
+      strategyFactory: { create: () => codex },
+    });
+    Object.assign(tmux, { windowExists: vi.fn(async () => false) });
+
+    await service.respawn(7, makeServer());
+
+    const created = tmux.openWindow.mock.calls[0] as unknown as [unknown, string, string, { program: { argv: string[] } }];
+    expect(created[3].program.argv.slice(0, 4)).toEqual([WINDOWS_CODEX_PATH, 'resume', '--no-daemon', 's-1']);
+  });
+
   it.each([
     ['with a working directory', 'C:\\work'],
     ['without one', null],
@@ -2754,7 +2774,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
 
   /** The production probe over the hub's own conversation logs (a Claude reader on `projects`), or over whatever source is given. */
   function probeOver(source: TranscriptSource = new LocalTranscriptSource(new ClaudeTranscriptSource(projects))): ConversationProbe {
-    return new TranscriptConversationProbe({ forServer: () => [source] });
+    return new TranscriptConversationProbe({ forServer: () => [source], forConversation: () => null, readAttachment: async () => null });
   }
 
   async function respawnWith(window: Window, probe: ConversationProbe, transportFactory?: Pick<TransportFactory, 'getTransport' | 'getFileOps' | 'hostProfileFor'>) {
@@ -2923,7 +2943,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
   });
 
   it('puts the reason the agent gave into the message of the stopped respawn', async () => {
-    const agent = new AgentTranscriptSource('claude', 'srv', { getJson: async () => ({ status: 500, body: { error: 'exists_failed', message: "EACCES: permission denied, scandir '/home/u/.claude/projects'" } }) });
+    const agent = new AgentTranscriptSource('claude', 'srv', { ...noBytes, getJson: async () => ({ status: 500, body: { error: 'exists_failed', message: "EACCES: permission denied, scandir '/home/u/.claude/projects'" } }) });
     const built = await respawnWith(makeWindow({ agentSessionId: SESSION }), probeOver(agent));
     expect(built.outcome).toBeInstanceOf(ConversationCheckError);
     expect((built.outcome as Error).message).toContain('EACCES: permission denied');
@@ -2931,14 +2951,14 @@ describe('WindowRespawnService.respawn — a conversation that was never written
   });
 
   it('starts fresh when the agent answers that the conversation is not there', async () => {
-    const agent = new AgentTranscriptSource('claude', 'srv', { getJson: async () => ({ status: 404, body: { error: AGENT_SESSION_NOT_FOUND } }) });
+    const agent = new AgentTranscriptSource('claude', 'srv', { ...noBytes, getJson: async () => ({ status: 404, body: { error: AGENT_SESSION_NOT_FOUND } }) });
     const { sentCommands, outcome } = await respawnWith(makeWindow({ agentSessionId: SESSION }), probeOver(agent));
     expect(outcome).toBeNull();
     expect(sentCommands.join('\n')).toContain(`claude --session-id ${SESSION}`);
   });
 
   it('keeps --resume when the agent answers that the conversation is there', async () => {
-    const agent = new AgentTranscriptSource('claude', 'srv', { getJson: async () => ({ status: 200, body: { exists: true } }) });
+    const agent = new AgentTranscriptSource('claude', 'srv', { ...noBytes, getJson: async () => ({ status: 200, body: { exists: true } }) });
     const { sentCommands } = await respawnWith(makeWindow({ agentSessionId: SESSION }), probeOver(agent));
     expect(sentCommands.join('\n')).toContain(`claude --resume ${SESSION}`);
   });
@@ -2949,7 +2969,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
     ['the agent fails to read its logs', async () => ({ status: 500, body: { error: 'EACCES' } }), /failed \(500\)/],
     ['the agent answers something that is not an answer', async () => ({ status: 200, body: { exists: false } }), /invalid response/],
   ])('stops before the window is touched when %s', async (_name, getJson, reason) => {
-    const agent = new AgentTranscriptSource('claude', 'srv', { getJson });
+    const agent = new AgentTranscriptSource('claude', 'srv', { ...noBytes, getJson });
     const built = await respawnWith(makeWindow({ agentSessionId: SESSION }), probeOver(agent));
     expect(built.outcome).toBeInstanceOf(ConversationCheckError);
     expect((built.outcome as Error).message).toMatch(reason);
@@ -2957,7 +2977,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
   });
 
   it('stops when the server kind has no readable conversation logs (ssh)', async () => {
-    const built = await respawnWith(makeWindow({ agentSessionId: SESSION }), new TranscriptConversationProbe({ forServer: () => null }));
+    const built = await respawnWith(makeWindow({ agentSessionId: SESSION }), new TranscriptConversationProbe({ forServer: () => null, forConversation: () => null, readAttachment: async () => null }));
     expect(built.outcome).toBeInstanceOf(ConversationCheckError);
     untouched(built);
   });
@@ -3009,7 +3029,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
     });
 
     it('stops before the window is closed or opened when the agent cannot be reached', async () => {
-      const agent = new AgentTranscriptSource('claude', 'srv', { getJson: async () => { throw new Error('connect ECONNREFUSED'); } });
+      const agent = new AgentTranscriptSource('claude', 'srv', { ...noBytes, getJson: async () => { throw new Error('connect ECONNREFUSED'); } });
       const built = await respawnWin(probeOver(agent));
       expect(built.outcome).toBeInstanceOf(ConversationCheckError);
       expect(built.tmux.closeWindow).not.toHaveBeenCalled();
@@ -3022,7 +3042,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
     const exists = vi.fn(async () => false);
     const { service, sentCommands } = buildService({ window: makeWindow({ workerType: 'codex', agentSessionId: SESSION, workingDirectory: '/work/app' }), strategyFactory: { create: () => codex }, conversationProbe: { exists } });
     await service.respawn(1, makeServer());
-    expect(sentCommands.join('\n')).toContain(`codex resume ${SESSION}`);
+    expect(sentCommands.join('\n')).toContain(`codex resume ${noDaemonShellWord('codex')} ${SESSION} `);
     expect(exists).not.toHaveBeenCalled();
   });
 });

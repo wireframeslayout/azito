@@ -98,10 +98,33 @@
       "failed": "Wiki を使わずに開始しました。理由はハブのログを確認してください。"
     },
     "backgroundEnded": "裏の作業が終了しました: {{tasks}}",
-    "processesMaybeLeft": "プロセスが残っている可能性があります（pid: {{pids}}）"
+    "processesMaybeLeft": "プロセスが残っている可能性があります（pid: {{pids}}）",
+    "schedulesLost": "プロセスが終了したため、次の予約は失われました: {{tasks}}",
+    "schedulesUnreadable": "予約の一覧を読めませんでした。予約が残っているかもしれないため、このチャットはしばらく終了しません。",
+    "requestRefused": "ハブにつながっていなかったため、質問または許可の求めが断られました。",
+    "settingsAfterSchedule": "設定は、予約が動いたあとに効きます。",
+    "permissionPending": "まだ前の許可（{{mode}}）で動いています。",
+    "schedulesUnsaved": "予約の一覧を保存できませんでした。このあと起動し直すと、予約が数えられないことがあります。",
+    "schedulesStopped": "予約が止まっています。起動し直せなかったため、次に起動できるまで予約は動きません。",
+    "permissionNextStart": "まだ前の許可（{{mode}}）で動いています。新しい許可は、次の起動から効きます。",
+    "schedulesCopied": "元の会話の予約も引き継がれ、両方で動きます。要らなければ、どちらかで取り消しを頼んでください。"
   },
   "problem": {
-    "conversation_conflict": "会話が別の会話と重なったため停止しました。新しいチャットを始めてください。"
+    "conversation_conflict": "会話が別の会話と重なったため停止しました。新しいチャットを始めてください。",
+    "fork_point_missing": "選んだ返事から分かれなかったため停止しました。新しいチャットを始めてください。",
+    "fork_incomplete": "会話の引き継ぎが途中で切れたため停止しました。元の会話の同じ返事から、もう一度フォークしてください。"
+  },
+  "transcriptFailure": {
+    "conversation_missing": "会話の記録が見つからなくなりました。戻ると、続きを表示します。",
+    "agent_unreachable": "{{server}} につながらないため、会話を読めません。つながると自動で表示します。",
+    "agent_outdated": "{{server}} の AZITO agent が古いため、会話を読めません。agent を更新すると自動で表示します。",
+    "agent_bad_response": "{{server}} の AZITO agent の応答を読めませんでした。agent を更新してください。",
+    "transcript_unreadable": "{{server}} で会話の記録を読む権限がありません。記録のフォルダーとファイルの権限を確かめてください。",
+    "unsupported_server": "{{server}} の種類では、会話の記録を読めません。"
+  },
+  "transcriptMissing": {
+    "title": "会話の記録が見つかりません",
+    "description": "移動または削除されたか、別の設定フォルダーにあります。"
   },
   "errors": {
     "insufficient_resources": "サーバーの空きが足りないため始められません。",
@@ -149,7 +172,19 @@
     "conversation_held_cli": "この会話は CLI で使用中です。",
     "terminal_occupied": "CLI のウィンドウで別の claude が動いています。CLI を開いて終了してから、戻ってください。",
     "terminal_running": "CLI で実行中のものがあります。",
-    "conversation_unknown": "CLI の会話が分かりません。「このチャットの会話」で戻ってください。"
+    "conversation_unknown": "CLI の会話が分かりません。「このチャットの会話」で戻ってください。",
+    "scheduledKept": "予約のあるチャットは終了しません: {{chats}}。",
+    "scheduledChat": "W-{{number}}「{{title}}」",
+    "listSeparator": "、",
+    "reference_not_found": "{{numbers}} の相手が見つからないため、送りませんでした。",
+    "too_many_references": "相手は 1 つの発言に 10 件までです。{{numbers}} を減らしてください。",
+    "reply_not_found": "その返事は、この会話にありません。",
+    "not_a_finished_reply": "終わった返事からだけフォークできます。",
+    "fork_not_started": "このフォークは、まだ会話を引き継いでいません。先に発言を送ってください。",
+    "fork_unchecked": "選んだ返事から分かれたことを、まだ確かめられていません（元の会話の記録を読めないことがあります）。チャットではこのまま続けられます。",
+    "fork_source_missing": "元の会話の記録が見つからないため、始められません。",
+    "fork_point_missing": "選んだ返事から分かれなかったため停止しました。",
+    "fork_incomplete": "会話の引き継ぎが途中で切れたため停止しました。"
   },
   "firstMessage": "最初の発言",
   "firstMessagePlaceholder": "空のまま始めることもできます",
@@ -210,5 +245,32 @@
     "openSetup": "サーバーのセットアップを開く",
     "unknownMessage": "CLI がどの会話にいるか分かりません。CLI で別の会話にした場合、その内容はチャットに引き継がれません。"
   },
-  "openChat": "チャットを開く"
+  "openChat": "チャットを開く",
+  "fork": {
+    "title": "会話をフォーク",
+    "defaultName": "{{name}}（フォーク）",
+    "sameFolder": "同じフォルダー（{{folder}}）",
+    "sharedFiles": "ファイルは共有します。同時に変えると、互いの変更が混ざります。",
+    "mayDiffer": "会話とファイルがずれることがあります。コミットしていない変更は写しません。",
+    "uncommitted_one": "元のフォルダーに、コミットしていない変更が {{count}} 件あります。",
+    "uncommitted_other": "元のフォルダーに、コミットしていない変更が {{count}} 件あります。",
+    "uncommittedUnknown": "元のフォルダーの、コミットしていない変更の件数は確かめられませんでした。",
+    "loadingFolders": "worktree の一覧を読み込んでいます…",
+    "noWorktrees": "選べる worktree はありません。",
+    "foldersFailed": "worktree の一覧を取れません: {{reason}}",
+    "folderGone": "選んだ worktree が使えなくなりました。同じフォルダーに戻しました。",
+    "submit": "フォーク",
+    "command": "最後の返事から会話をフォークする",
+    "noReply": "フォークできる返事がまだありません。",
+    "from": "「{{name}}」から分かれました",
+    "fromReply": "「{{name}}」の返事から",
+    "sourceArchived": "元の会話はアーカイブされています。",
+    "sourceDeleted": "元の会話は削除されています。",
+    "historyFailed": "引き継いだ会話を読めませんでした。",
+    "openSource": "元の会話へ",
+    "madeBefore": "このダイアログの前の要求で、別の内容のチャットが作られています。",
+    "openMade": "そのチャットを開く",
+    "unsent": "送った文（新しいフォークで送り直せます）",
+    "nameCut": "名前は {{max}} 文字までです。長い分は切りました。"
+  }
 }

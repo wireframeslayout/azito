@@ -216,6 +216,41 @@ test('has one tab send at a time, and another takes over under the same ID when 
   await expect(box(other)).toHaveValue('');
 });
 
+test('forks a chat from a finished reply: the fork takes over up to there, and both lead to each other', async ({ page }) => {
+  test.setTimeout(90_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  const source = await hub.harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  await open(page, source.id);
+  const log = page.getByRole('region', { name: '会話ログ' });
+  await say(page, '分かれる前の発言');
+  await expect(log.getByText('done', { exact: true })).toHaveCount(1);
+  await say(page, '分かれたあとの発言');
+  await expect(log.getByText('done', { exact: true })).toHaveCount(2);
+
+  await log.getByRole('button', { name: 'ここからフォーク' }).first().click();
+  const dialog = page.getByRole('dialog', { name: '会話をフォーク' });
+  await expect(dialog.getByText('ファイルは共有します', { exact: false })).toBeVisible();
+  await dialog.getByRole('textbox', { name: '名前' }).fill('別の案');
+  await dialog.getByRole('button', { name: 'フォーク', exact: true }).click();
+
+  // The new chat: what was taken over is folded, and ends at the reply it was forked from.
+  const fork = page.locator('.chat-session:visible');
+  await expect(fork.getByRole('button', { name: '引き継いだ会話を表示' })).toBeVisible();
+  await fork.getByRole('button', { name: '引き継いだ会話を表示' }).click();
+  await expect(fork.getByText('分かれる前の発言', { exact: true })).toBeVisible();
+  await expect(fork.getByText('分かれたあとの発言', { exact: true })).toHaveCount(0);
+  await say(page, '分かれた先の発言');
+  await expect(fork.getByText('分かれた先の発言', { exact: true })).toBeVisible();
+  await expect(fork.getByText('done', { exact: true })).toHaveCount(2);
+
+  // The same after a reload, and back to the source, which lists the fork under the reply.
+  await page.reload();
+  const again = page.locator('.chat-session:visible');
+  await expect(again.getByRole('button', { name: '引き継いだ会話を表示' })).toBeVisible();
+  await again.getByRole('button', { name: '元の会話へ' }).click();
+  await expect(page.locator('.chat-session:visible').getByRole('button', { name: 'ここから分かれた会話 1' })).toBeVisible();
+});
+
 test('shows a message from another conversation as a notice row, not as a bubble of the user', async ({ page }) => {
   test.setTimeout(90_000);
   await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
@@ -249,4 +284,56 @@ test('shows a message from another conversation as a notice row, not as a bubble
   await expect(notice).toHaveAttribute('open', '');
   await expect(notice).toContainText('利用者の発言ではありません');
   await expect(log.locator('.thread-bubble').filter({ hasText: '利用者の発言ではありません' })).toHaveCount(0);
+});
+
+test('shows an attached picture in the conversation, without its path, and enlarges it', async ({ page }) => {
+  const chat = await hub.harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  await open(page, chat.id);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await page.locator('input[type="file"]').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png });
+  await expect(box(page)).toHaveValue(/attachments/);
+  // The path was put in first and the words after it: it stands at the start of what is sent.
+  await say(page, `${await box(page).inputValue()} を見て`);
+
+  const log = page.getByRole('region', { name: '会話ログ' });
+  await expect(log.getByRole('img', { name: 'shot.png' })).toBeVisible();
+  await expect(log.locator('.thread-bubble').filter({ hasText: 'を見て' }).first()).toBeVisible();
+  await expect(log.locator('.thread-bubble').filter({ hasText: 'attachments' })).toHaveCount(0);
+
+  await page.reload();
+  await log.getByRole('button', { name: 'shot.png を拡大' }).click();
+  const dialog = page.getByRole('dialog', { name: 'shot.png' });
+  await expect(dialog.getByRole('img', { name: 'shot.png' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '保存' })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
+
+test('names another chat with @, sends its number and draws it as a token, also at 320px', async ({ page }) => {
+  test.setTimeout(90_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  type Chat = { id: number; number: number };
+  const create = () => hub.harness.api<Chat>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  const other = await create();
+  const writer = await create();
+  await open(page, writer.id);
+  await box(page).pressSequentially(`相手は @${other.number}`);
+  await page.getByRole('option', { name: new RegExp(`W-${other.number}`) }).click();
+  await expect(box(page)).toHaveValue(`相手は @W-${other.number} `);
+  const chips = page.getByRole('list', { name: 'この発言の相手' });
+  await expect(chips).toContainText(`W-${other.number}`);
+  // Backspace behind the number takes all of it, and the browser can undo that.
+  await box(page).press('Backspace');
+  await box(page).press('Backspace');
+  await expect(box(page)).toHaveValue('相手は ');
+  await box(page).press('ControlOrMeta+z');
+  await expect(box(page)).toHaveValue(`相手は @W-${other.number}`);
+  await box(page).press('End');
+  await box(page).pressSequentially(' ');
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByRole('button', { name: '送信（Ctrl/Cmd+Enter）' }).click();
+  const log = page.getByRole('region', { name: '会話ログ' });
+  await expect(log.getByRole('button', { name: new RegExp(`@W-${other.number}`) })).toBeVisible({ timeout: 30_000 });
+  await expect(log).not.toContainText('azito-references');
 });

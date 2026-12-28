@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '../../i18n';
 import ConversationView from './ConversationView';
-import { loadDraft, saveDraft } from './transcriptDrafts';
+import { loadDraft } from './transcriptDrafts';
 import type { TranscriptEntry } from './transcriptTypes';
 import { useWindowEchoes } from './useWindowEchoes';
 
@@ -154,7 +154,7 @@ it('never renders an echo the record already has when the acceptance proper arri
   );
   rerender({ entries: [entry('user', 'もう記録にある文', 'u1')] });
   expect(result.current.recordOffset()).toBe(1);
-  act(() => { result.current.onAccepted('もう記録にある文', 0); });
+  act(() => { result.current.onAccepted('もう記録にある文', 0, false); });
   expect(result.current.provisional).toEqual([]);
   expect(seen.every((count) => count === 0)).toBe(true);
   expect(readNow).toHaveBeenCalledTimes(1);
@@ -172,7 +172,7 @@ it('shows no echo in any render when the record and the acceptance land together
     { initialProps: { entries: [] as TranscriptEntry[] }, wrapper: StrictMode },
   );
   act(() => {
-    result.current.onAccepted('同じ時に届く文', 0);
+    result.current.onAccepted('同じ時に届く文', 0, false);
     rerender({ entries: [entry('user', '同じ時に届く文', 'u1')] });
   });
   expect(result.current.provisional).toEqual([]);
@@ -187,16 +187,16 @@ it('drops an acceptance whose send started before a reset or before leaving and 
   );
   const beforeReset = result.current;
   act(() => { result.current.reset(); });
-  act(() => { beforeReset.onAccepted('リセット前の送信', 0); });
+  act(() => { beforeReset.onAccepted('リセット前の送信', 0, false); });
   expect(result.current.provisional).toEqual([]);
 
   const beforeLeaving = result.current;
   rerender({ conversationKey: 'b' });
   rerender({ conversationKey: 'a' });
-  act(() => { beforeLeaving.onAccepted('離れている間の返事', 0); });
+  act(() => { beforeLeaving.onAccepted('離れている間の返事', 0, false); });
   expect(result.current.provisional).toEqual([]);
 
-  act(() => { result.current.onAccepted('いまの送信', 0); });
+  act(() => { result.current.onAccepted('いまの送信', 0, false); });
   expect(result.current.provisional.map((message) => message.text)).toEqual(['いまの送信']);
 });
 
@@ -286,11 +286,10 @@ it('drops only the provisional bubble and keeps the draft when the view is unmou
   expect(screen.queryByText('送信中')).toBeNull();
   expect(userBubbles('外れて消える文')).toBe(0);
   expect(box().value).toBe('つぎの下書き');
-  expect(loadDraft('s1')).toBe('つぎの下書き');
+  expect(loadDraft('window-5')).toBe('つぎの下書き');
 });
 
-it('drops only the provisional bubble when the conversation changes, leaving each draft alone', async () => {
-  saveDraft('s2', 's2の下書き');
+it('drops only the provisional bubble when the conversation changes, leaving the input text as it was', async () => {
   const view = await show();
   await send('s1の文');
   expect(screen.getByText('送信中')).toBeInTheDocument();
@@ -306,8 +305,9 @@ it('drops only the provisional bubble when the conversation changes, leaving eac
   await pass(50);
   expect(screen.queryByText('送信中')).toBeNull();
   expect(userBubbles('s1の文')).toBe(0);
-  expect(box().value).toBe('s2の下書き');
-  expect(loadDraft('s1')).toBe('s1の下書き');
+  expect(box().value).toBe('s1の下書き');
+  await pass(400);
+  expect(loadDraft('window-5')).toBe('s1の下書き');
 });
 
 it('keeps the provisional bubble and the input text under a subagent view, and takes the record once it is back', async () => {

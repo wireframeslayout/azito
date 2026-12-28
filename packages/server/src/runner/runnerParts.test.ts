@@ -9,11 +9,14 @@ import { Conversation } from './Conversation';
 import { runSession } from './runSession';
 import { RUNNER_PROTOCOL } from '../shared/sessionRunner/protocol';
 import { OutputLog } from './OutputLog';
+import { ScheduleTracker } from '../shared/sessionRunner/scheduleTracker';
 import { shortened } from './outputRecords';
 
 let dir: string;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azito-runner-')); });
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+const noSchedules = (): ScheduleTracker => new ScheduleTracker({ conversationId: 'c', schedules: [], unknown: false, unconfirmed: [] });
 
 describe('CommandLedger', () => {
   it('reads back what was recorded, past a line cut short by a crash', () => {
@@ -97,7 +100,7 @@ describe('a message that comes while claude is being ended', () => {
     let exited = (): void => {};
     const gone = new Promise<void>((resolve) => { exited = resolve; });
     const claude = new ClaudeProcess([process.execPath, '-e', lingering], [], dir, { PATH: process.env.PATH ?? '' }, { onLine: () => {}, onExit: () => exited() });
-    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0));
+    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0), noSchedules(), () => {});
     conversation.attach(claude);
     claude.end();
     await expect(conversation.take({ id: 'm1', kind: 'user', text: 'hi' })).resolves.toEqual({ outcome: 'rejected', reason: 'claude has ended' });
@@ -201,7 +204,7 @@ describe('a title request', () => {
   it('asks claude to name the conversation without making it work, and cuts a long description to 2000 characters', () => {
     const written: Record<string, unknown>[] = [];
     const claude = { takesInput: true, write: async (line: Record<string, unknown>) => { written.push(line); } } as unknown as ClaudeProcess;
-    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0));
+    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0), noSchedules(), () => {});
     conversation.attach(claude);
     conversation.lastActivity = 123;
     conversation.title('abc', 'あ'.repeat(2100));
@@ -218,7 +221,7 @@ describe('a title request', () => {
   });
 
   it('does not take the answer for activity, so that an idle runner still ends in time', () => {
-    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0));
+    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0), noSchedules(), () => {});
     conversation.lastActivity = 123;
     for (const answer of [
       { subtype: 'success', request_id: 'title:abc', response: { title: '題名' } },
@@ -232,9 +235,33 @@ describe('a title request', () => {
 
   it('writes nothing once claude takes no input', () => {
     const write = vi.fn(async () => undefined);
-    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0));
+    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0), noSchedules(), () => {});
     conversation.attach({ takesInput: false, write } as unknown as ClaudeProcess);
     conversation.title('abc', 'hi');
     expect(write).not.toHaveBeenCalled();
+  });
+});
+
+describe('what a conversation counts as going on', () => {
+  let dir: string;
+  beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azito-conversation-')); });
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const conversationWith = (tracker: ScheduleTracker) => new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0), tracker, () => {});
+
+  it('keeps it for what a CLI may have deleted only as long as for an unknown list', () => {
+    const job = { id: 'a', description: '', humanSchedule: '', recurring: true, nextFireAt: null, expiresAt: Date.now() + 1e9, survivesRestart: true };
+    const conversation = conversationWith(new ScheduleTracker({ conversationId: 'c', schedules: [job], unknown: true, unconfirmed: ['a'] }));
+    expect(conversation.hasWork(conversation.lastActivity + 999, 1000)).toBe(true);
+    // Not at the very end: adding to a fraction of a millisecond and taking it off again may round just short.
+    expect(conversation.hasWork(conversation.lastActivity + 1001, 1000)).toBe(false);
+    expect(conversation.work.schedules).toHaveLength(1);
+  });
+
+  it.each(['completed', 'cancelled'])('ends the turn of a schedule when it is %s without a result', (state) => {
+    const conversation = conversationWith(noSchedules());
+    conversation.onLine({ type: 'command_lifecycle', command_uuid: 'x', state: 'started', wakeup_source: 'schedule_wakeup' });
+    expect(conversation.working).toBe(true);
+    conversation.onLine({ type: 'command_lifecycle', command_uuid: 'x', state });
+    expect(conversation.working).toBe(false);
   });
 });

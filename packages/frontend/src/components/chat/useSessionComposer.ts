@@ -7,7 +7,7 @@ import { MAX_FILE_QUERY_LENGTH, toHostFilePaths } from '../../lib/chatFileSearch
 import * as outbox from '../../lib/chatOutbox';
 import type { Posted } from '../../lib/chatOutbox';
 import { WindowAttachmentError } from '../../lib/windowAttachment';
-import { changeDraft } from '../transcript/transcriptDrafts';
+import { giveBack } from '../transcript/composerDraftStore';
 import { refusalOf, sessionErrorText } from './sessionErrors';
 import { useConfirmStopped } from './useConfirmStopped';
 import type { SessionDetail } from './sessionTypes';
@@ -17,6 +17,9 @@ import type { SessionDetail } from './sessionTypes';
  * far, which says nothing about an earlier sending under the same ID.
  */
 const NOT_AN_ANSWER: ReadonlySet<number> = new Set([401, 403, 408, 429]);
+
+/** Said only after the hub has looked for the ID among what it recorded. */
+const SAID_AFTER_LOOKING_FOR_THE_ID: ReadonlySet<string> = new Set(['reference_not_found', 'too_many_references']);
 
 /** What the input of a conversation does: sending, attaching and finding files of its folder. */
 export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
@@ -51,8 +54,11 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
       return await listed(id) ? accepted() : { unknown: t('errors.outcome_unknown') };
     }
     if (answer.status === 202) return accepted();
-    const reason = sessionErrorText(t, refusalOf(answer.body) ?? { error: `HTTP ${answer.status}` });
-    if (answer.status >= 400 && answer.status < 500 && !NOT_AN_ANSWER.has(answer.status)) return { refused: reason };
+    const refusal = refusalOf(answer.body);
+    const reason = sessionErrorText(t, refusal ?? { error: `HTTP ${answer.status}` });
+    if (answer.status >= 400 && answer.status < 500 && !NOT_AN_ANSWER.has(answer.status)) {
+      return { refused: reason, unrecorded: SAID_AFTER_LOOKING_FOR_THE_ID.has(refusal?.code ?? '') };
+    }
     return await listed(id) ? accepted() : { unknown: reason };
   };
 
@@ -60,7 +66,7 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
     outbox.connectOutbox(session.id, {
       post,
       refused: (error, restore) => {
-        changeDraft(`session-${session.id}`, (current) => (current.trim() ? `${restore}${outbox.TEXT_SEPARATOR}${current}` : restore));
+        giveBack(`session-${session.id}`, restore);
         setRefusal(error);
       },
     });
@@ -87,9 +93,9 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
   };
 
   /** Rejects when the search could not be made, which is not the same as finding nothing. */
-  const searchFiles = async (query: string): Promise<string[]> => {
+  const searchFiles = async (query: string, signal: AbortSignal): Promise<string[]> => {
     if (query.length > MAX_FILE_QUERY_LENGTH) return [];
-    const { status, body } = await callApiWithStatus('GET /api/sessions/:id/files', { params, query: { q: query } });
+    const { status, body } = await callApiWithStatus('GET /api/sessions/:id/files', { params, query: { q: query } }, { signal });
     if (status !== 200) throw new Error(`HTTP ${status}`);
     const { files } = body as { files: string[] };
     return toHostFilePaths(pathApi, files);

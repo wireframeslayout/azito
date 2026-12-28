@@ -98,6 +98,8 @@ const SUBMIT_CONFIRM_POLL_MS = 300;
 /** Ctrl+U clears one display line of a wrapped input on some agents (Claude Code): it is sent up to this many times, until the input is empty. */
 const CLEAR_MAX_KEYS = 5;
 const CLEAR_POLL_MS = 200;
+/** A launch that asks the shell something first (`asksShellFirst`) is given this long to leave it. */
+const SHELL_QUESTION_GRACE_MS = 10_000;
 /** A turn that is still running when the next prompt is due is waited for this long. */
 const BUSY_WAIT_MS = 60_000;
 /** A screen on which no turn was seen has to be unchanged this long before it is taken as free (one with a `Worked for` line is free at once). */
@@ -124,7 +126,7 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
   async launch(ctx: WorkerLaunchContext): Promise<string> {
     if (ctx.startedAsProgram) {
       // The window was created with the worker as its pane: there is nothing to type, only the TUI to wait for.
-      await this.waitForTuiReady(ctx.driver, ctx.server, ctx.handle, ctx.agentKind);
+      await this.waitForTuiReady(ctx.driver, ctx.server, ctx.handle, ctx.agentKind, 0);
       return ctx.effectiveLaunchCommand;
     }
     const sendCommand = shouldSupervise(ctx.server.type, ctx.windowType, ctx.windowKind)
@@ -151,12 +153,16 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
         })
       : ctx.childEnv ? ctx.dialect.withEnv(ctx.childEnv, ctx.effectiveLaunchCommand) : ctx.effectiveLaunchCommand;
     await ctx.driver.sendKeysToHandle(ctx.server, ctx.handle, [sendCommand, 'Enter']);
-    await this.waitForTuiReady(ctx.driver, ctx.server, ctx.handle, ctx.agentKind);
+    await this.waitForTuiReady(ctx.driver, ctx.server, ctx.handle, ctx.agentKind, ctx.asksShellFirst ? SHELL_QUESTION_GRACE_MS : 0);
     return sendCommand;
   }
 
-  /** Waits until the agent's input screen is up; a dialog on it, or no sign of it within 30s, is a {@link TuiNotReadyError}. A generic worker has no screen to read. */
-  private async waitForTuiReady(driver: IMuxClient, server: ServerConfig, handle: PaneHandle, kind: TuiAgentKind | null): Promise<void> {
+  /**
+   * Waits until the agent's input screen is up; a dialog on it, or no sign of it within 30s, is a {@link TuiNotReadyError}. A generic worker has no screen to read.
+   * `shellGraceMs`: how long after the launch a pane still at its shell does not mean that the agent ended.
+   */
+  private async waitForTuiReady(driver: IMuxClient, server: ServerConfig, handle: PaneHandle, kind: TuiAgentKind | null, shellGraceMs: number): Promise<void> {
+    const shellIsEndFrom = Date.now() + shellGraceMs;
     await sleep(3000);
 
     if (kind === null) return;
@@ -171,7 +177,7 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
       if (dialog) throw new TuiNotReadyError(dialog, lastScreen);
       // The agent ended and left the pane at a shell: nothing will ever be ready, and a prompt typed now would be read by the shell.
       const foreground = await driver.paneCommandByHandle(server, handle);
-      if (foreground !== null && isBareShellCommand(foreground)) throw new TuiNotReadyError('worker_exited_to_shell', lastScreen);
+      if (foreground !== null && isBareShellCommand(foreground) && Date.now() >= shellIsEndFrom) throw new TuiNotReadyError('worker_exited_to_shell', lastScreen);
       await sleep(1000);
     }
 

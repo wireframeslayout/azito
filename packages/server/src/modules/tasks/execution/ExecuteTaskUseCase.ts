@@ -1148,7 +1148,7 @@ export class ExecuteTaskUseCase {
                     baseBranch: configuredBranch ? canonicalizeBaseBranch(configuredBranch) : detectedBaseBranch!, distStatus: null, slug: worktreeSlug,
                   }, async () => {});
                 }
-                if (launchPlan) program = await programFor(launchPlan.launch, prepared.worktree?.path ?? null, () => this.transportFactory.getFileOps(fs));
+                if (launchPlan) program = await programFor(launchPlan.launch, prepared.worktree?.path ?? null, () => this.transportFactory.getFileOps(fs), (spec) => this.transportFactory.getTransport(fs).run(spec));
               }
               // The worker is the window's first process: the host's Claude Code settings are prepared before the window exists.
               if (startedAsProgram) await this.prepareClaudeLaunchFor(fs, unit, prepared.run!, unitId);
@@ -1515,6 +1515,7 @@ export class ExecuteTaskUseCase {
           windowType,
           workerExecutionMode: unit.workerExecutionMode,
           effectiveLaunchCommand: renderLaunchLine({ ...effectiveLaunch, env: undefined }, this.dialectOf(server)),
+          asksShellFirst: effectiveLaunch.noDaemonIfSupported === true,
           childEnv: effectiveLaunch.env,
           dialect: this.dialectOf(server),
           agentKind: tuiAgentKindOfWorkerType(unit.workerType),
@@ -1933,7 +1934,7 @@ export class ExecuteTaskUseCase {
           const resumeLaunch = planResumeWorkerLaunch(unit, task.agentSessionId, this.sessionStrategyFactory);
           if (resumeLaunch) {
             const dir = await this.resolveFollowUpDirectory(server, task, serverName, unitId, run);
-            program = await programFor(resumeLaunch, dir, () => this.transportFactory.getFileOps(server));
+            program = await programFor(resumeLaunch, dir, () => this.transportFactory.getFileOps(server), (spec) => this.transportFactory.getTransport(server).run(spec));
           }
         }
         const created = await createRotatedWindow(this.paneEnvService, this.serverIsolationLock, server, currentTask, 'followup_create_failed', async (freshServer, env) => {
@@ -2066,6 +2067,7 @@ export class ExecuteTaskUseCase {
             windowType: followUpWindowType,
             workerExecutionMode: unit.workerExecutionMode,
             effectiveLaunchCommand: renderLaunchLine({ ...effectiveFollowUpLaunch, env: undefined }, this.dialectOf(server)),
+            asksShellFirst: effectiveFollowUpLaunch.noDaemonIfSupported === true,
             childEnv: effectiveFollowUpLaunch.env,
             dialect: this.dialectOf(server),
             agentKind: tuiAgentKindOfWorkerType(unit.workerType),

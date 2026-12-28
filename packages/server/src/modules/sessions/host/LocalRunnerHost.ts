@@ -15,10 +15,11 @@ import { runnerTaskName, startByTask, type WindowsTaskEnv } from './windowsLaunc
 export interface RunnerTiming {
   idleMs: number;
   hublessMs: number;
+  hublessWorkMs: number;
   maxOutputBytes: number;
 }
 
-export const DEFAULT_RUNNER_TIMING: RunnerTiming = { idleMs: 5 * 60_000, hublessMs: 10 * 60_000, maxOutputBytes: 20 * 1024 * 1024 };
+export const DEFAULT_RUNNER_TIMING: RunnerTiming = { idleMs: 5 * 60_000, hublessMs: 10 * 60_000, hublessWorkMs: 24 * 60 * 60_000, maxOutputBytes: 20 * 1024 * 1024 };
 
 export interface LocalRunnerHostOptions extends RunnerDirectoryOptions {
   env: Record<string, string | undefined>;

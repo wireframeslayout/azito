@@ -12,7 +12,7 @@ export function isEssential(source: OutputRecord['source'], data: Record<string,
 /** What the hub reads of a line: IDs, how it ended, whether it failed, usage. Text is cut, everything else left out. */
 const KEPT_FIELDS = [
   'type', 'subtype', 'uuid', 'session_id', 'request_id', 'command_uuid', 'state', 'user_message_uuid', 'user_message_uuids',
-  'is_error', 'terminal_reason', 'usage', 'code', 'signal', 'background', 'selfTurn', 'reason', 'instance', 'stderrTail',
+  'is_error', 'terminal_reason', 'usage', 'code', 'signal', 'background', 'selfTurn', 'reason', 'instance', 'stderrTail', 'descriptions',
 ];
 const MAX_TEXT = 2000;
 

@@ -135,6 +135,18 @@ function endWhenSilent(ws: WebSocket, everyMs: number): void {
   ws.once('close', () => clearInterval(timer));
 }
 
+/** The body of a response, or null as soon as it is longer than `maxBytes`. */
+async function readUpTo(res: Response, maxBytes: number): Promise<Buffer | null> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of res.body ?? []) {
+    size += chunk.length;
+    if (size > maxBytes) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 export class AgentTransport implements IServerTransport, IMuxTransport, IHostBoundTransport {
   private baseUrl: string;
   private wsBaseUrl: string;
@@ -211,7 +223,7 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
   files(): IFileOps {
     if (this.hostProfile === null) return (this.fileOps ??= new ShellFileOps(this));
     const platform = this.hostProfile.platform;
-    return (this.fileOps ??= new RemoteFileOps(platform, (request, workBytes) => this.sendFileOp(request, workBytes)));
+    return (this.fileOps ??= new RemoteFileOps(platform, (request, workBytes, signal) => this.sendFileOp(request, workBytes, signal)));
   }
 
   /**
@@ -247,13 +259,13 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
   }
 
   /** Performs one file operation on the agent's host (`POST /api/fileops`) and returns the response body, which says how it ended (see `RemoteFileOps`). */
-  private async sendFileOp(request: FileOpRequest, workBytes?: number): Promise<unknown> {
+  private async sendFileOp(request: FileOpRequest, workBytes?: number, cancel?: AbortSignal): Promise<unknown> {
     this.assertCircuitClosed();
     const { status, text } = await this.send(AGENT_FILE_OPS_PATH, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: this.authHeader },
       body: JSON.stringify(request),
-    }, fileOpDeadlineMs(workBytes), { isSlowWork: workBytes !== undefined });
+    }, fileOpDeadlineMs(workBytes), { isSlowWork: workBytes !== undefined, cancel });
     // An agent that has /api/fileops but not this operation rejects the request because its schema has no such `op`; any other 400 is a request it understood and refused.
     if (status === 400 && FILE_OPS_ADDED_LATER.has(request.op) && rejectsOperationName(text)) throw new AgentFileOpOutdatedError(this.serverName, request.op);
     // No such route: an agent from before the file operations, on a host recorded by a later one.
@@ -584,6 +596,16 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
     return { status, body };
   }
 
+  /**
+   * GET a file of the agent as it is. The agent's host is not trusted: more than `maxBytes` is given up (`bytes` null).
+   * A slow transfer does not open the breaker.
+   */
+  async getBytes(path: string, { maxBytes, timeoutMs }: { maxBytes: number; timeoutMs: number }): Promise<{ status: number; bytes: Buffer | null }> {
+    this.assertCircuitClosed();
+    const { status, bytes } = await this.send(path, { method: 'GET', headers: { authorization: this.authHeader } }, timeoutMs, { isSlowWork: true, maxBytes });
+    return { status, bytes };
+  }
+
   /** True while the breaker is open (fail-fast window), so callers can skip the network entirely. */
   isCircuitOpen(): boolean {
     return Date.now() < this.unreachableUntil;
@@ -612,18 +634,23 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
    * or failure, whatever the breaker state) updates the breaker only if it is newer than the last applied outcome,
    * so a late result of an older request never overrides a newer one.
    */
-  private async send(path: string, init: RequestInit, deadlineMs: number, { isSlowWork = false } = {}): Promise<{ status: number; text: string }> {
+  /** With `maxBytes` the body is read as bytes (`bytes`, null when it is longer) and `text` is empty. */
+  private async send(path: string, init: RequestInit, deadlineMs: number, { isSlowWork = false, cancel, maxBytes }: { isSlowWork?: boolean; cancel?: AbortSignal; maxBytes?: number } = {}): Promise<{ status: number; text: string; bytes: Buffer | null }> {
     const seq = ++this.nextSeq;
     try {
-      const res = await fetch(`${this.baseUrl}${path}`, { ...init, signal: AbortSignal.timeout(deadlineMs) });
-      const text = await res.text();
+      const deadline = AbortSignal.timeout(deadlineMs);
+      const res = await fetch(`${this.baseUrl}${path}`, { ...init, signal: cancel ? AbortSignal.any([deadline, cancel]) : deadline });
+      const text = maxBytes === undefined ? await res.text() : '';
+      const bytes = maxBytes === undefined ? null : await readUpTo(res, maxBytes);
       if (seq > this.appliedSeq) {
         this.appliedSeq = seq;
         this.unreachableUntil = 0;
         this.localNetworkDetail = undefined;
       }
-      return { status: res.status, text };
+      return { status: res.status, text, bytes };
     } catch (err) {
+      // Given up by the caller: it says nothing about the agent, and closing the connection is what stops its work.
+      cancel?.throwIfAborted();
       const reason = classifyFetchError(err);
       if (!reason) throw err;
       // A deadline passed on work that grows with a file says nothing about the agent: the breaker stays closed.

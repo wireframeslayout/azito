@@ -32,7 +32,7 @@ export const runnerRequests = {
     outputFrom: z.number().int().nonnegative(),
     /** The key is in `config`: nothing of the hub's tools is put into the environment of an agent's conversation. */
     mcp: z.object({ config: z.string().max(10_000), env: z.object({}).strict(), directHost: z.string() }).nullable(),
-    timing: z.object({ idleMs: z.number().positive(), hublessMs: z.number().positive(), maxOutputBytes: z.number().int().positive() }),
+    timing: z.object({ idleMs: z.number().positive(), hublessMs: z.number().positive(), hublessWorkMs: z.number().positive().optional(), maxOutputBytes: z.number().int().positive() }),
   }),
   key: z.object({ ...scope, ref }),
   'claude-home': z.object({}),

@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
-import { backgroundTasksOf, controlErrorLine, controlResponseLine, denyResponse, isTitleAnswer, isToolRequest, readClaudeEvent, requestIdOf, type ClaudeEvent } from '../shared/sessionRunner/records';
-import type { OutputRecord, ReceiptOutcome, RunnerCommand, RunnerWork } from '../shared/sessionRunner/protocol';
+import { backgroundTasksOf, controlErrorLine, controlResponseLine, denyResponse, isTitleAnswer, isToolRequest, readClaudeEvent, requestIdOf, wakeupSourceOf, type ClaudeEvent } from '../shared/sessionRunner/records';
+import { hasSchedules, type OutputRecord, type ReceiptOutcome, type RunnerCommand, type RunnerWork } from '../shared/sessionRunner/protocol';
+import type { ScheduleState, ScheduleTracker } from '../shared/sessionRunner/scheduleTracker';
 import type { CommandLedger } from './CommandLedger';
 import type { OutputLog } from './OutputLog';
 import type { ClaudeExit, ClaudeProcess } from './ClaudeProcess';
@@ -26,14 +27,18 @@ export interface ConversationListener {
   work(work: RunnerWork): void;
 }
 
-/** What one `claude` is doing: unfinished messages, unanswered requests, turns of its own and background tasks. */
+/** What one `claude` is doing: unfinished messages, unanswered requests, turns of its own, background tasks and schedules. */
 export class Conversation {
   private readonly openCommands = new Set<string>();
   /** The messages the turn being worked on has taken. None during a turn of its own. */
   private readonly started = new Set<string>();
   private selfTurn: string | null = null;
+  /** The ID `claude` announced the turn of a schedule under: its end ends that turn, also without a `result`. */
+  private scheduledTurn: string | null = null;
   private background: RunnerWork['background'] = [];
   private readonly openRequests = new Map<string, Record<string, unknown>>();
+  /** Changes of the permission mode `claude` has not answered yet: request ID to what is told why not (null: done). */
+  private readonly modeChanges = new Map<string, (refused: string | null) => void>();
   /** Requests whose answer is being written now. */
   private readonly responding = new Set<string>();
   private readonly inFlight = new Map<string, Promise<Receipt>>();
@@ -47,6 +52,8 @@ export class Conversation {
   constructor(
     private readonly ledger: CommandLedger,
     private readonly output: OutputLog,
+    private readonly schedules: ScheduleTracker,
+    private readonly saveSchedules: (state: ScheduleState) => void,
     private readonly steps: CommandSteps = {},
   ) {}
 
@@ -69,7 +76,29 @@ export class Conversation {
   }
 
   get work(): RunnerWork {
-    return { selfTurn: this.selfTurn, background: this.background };
+    const { schedules, unknown } = this.schedules.state;
+    return { selfTurn: this.selfTurn, background: this.background, schedules, schedulesUnknown: unknown };
+  }
+
+  get hasSchedules(): boolean {
+    return hasSchedules(this.work);
+  }
+
+  /**
+   * What keeps it from ending by itself when it is in no turn. A list of schedules that is not known counts for
+   * `unknownMs` after the last thing that happened. `now`: by `performance.now()`.
+   */
+  hasWork(now: number, unknownMs: number): boolean {
+    const { schedules, unknown, unconfirmed } = this.schedules.state;
+    return this.background.length > 0 || schedules.some((schedule) => !unconfirmed.includes(schedule.id))
+      || (unknown && now - this.lastActivity < unknownMs);
+  }
+
+  /** Time has passed. `now`: epoch ms. */
+  expireSchedules(now: number): void {
+    const before = JSON.stringify(this.work);
+    this.changeSchedules(() => this.schedules.expire(now));
+    if (JSON.stringify(this.work) !== before) this.listener?.work(this.work);
   }
 
   get requests(): Record<string, unknown>[] {
@@ -85,6 +114,8 @@ export class Conversation {
       return;
     }
     const before = JSON.stringify(this.work);
+    this.changeSchedules(() => this.schedules.read(data, Date.now()));
+    this.takeModeAnswer(data);
     this.track(data, readClaudeEvent(data));
     const requestId = requestIdOf(data);
     if (requestId && !isToolRequest(data)) return void this.claude?.write(controlErrorLine(requestId)).catch(() => undefined);
@@ -101,6 +132,22 @@ export class Conversation {
     void this.claude.write(titleRequestLine(requestId, text)).catch(() => undefined);
   }
 
+  /**
+   * Asks `claude` to follow another permission mode; resolves when it has answered, with why not, or null. A late answer
+   * still resolves it: what `claude` did is what counts.
+   */
+  setPermissionMode(id: string, mode: string): Promise<string | null> {
+    const claude = this.claude;
+    if (!claude?.takesInput) return Promise.resolve('claude has ended');
+    const requestId = `mode:${id}`;
+    this.lastActivity = performance.now();
+    return new Promise((resolve) => {
+      this.modeChanges.set(requestId, resolve);
+      claude.write({ type: 'control_request', request_id: requestId, request: { subtype: 'set_permission_mode', mode } })
+        .catch((err: unknown) => this.endModeChange(requestId, String(err)));
+    });
+  }
+
   /** Records something the runner saw, for the hub. */
   note(data: Record<string, unknown>): void {
     this.emit('runner', data);
@@ -114,6 +161,9 @@ export class Conversation {
     this.started.clear();
     this.selfTurn = null;
     this.background = [];
+    // Not saved: a later runner reads what was scheduled when it ended.
+    this.schedules.clear();
+    for (const requestId of [...this.modeChanges.keys()]) this.endModeChange(requestId, 'claude has ended');
     this.emit('runner', { type: 'claude_exit', ...exit, ...(cut.length > 0 ? { background: cut } : {}) });
     this.listener?.work(this.work);
   }
@@ -198,16 +248,41 @@ export class Conversation {
   }
 
   private track(data: Record<string, unknown>, event: ClaudeEvent): void {
+    // The turn of a schedule is announced under an ID of its own: no message of ours.
+    const scheduled = wakeupSourceOf(data) !== null;
     for (const id of event.commandIds) {
-      if (event.started) this.started.add(id);
+      if (event.started && !scheduled) this.started.add(id);
       if (!event.end) continue;
+      if (id === this.scheduledTurn) this.selfTurn = this.scheduledTurn = null;
       this.openCommands.delete(id);
       if (data.type === 'command_lifecycle') this.started.delete(id);
     }
     // A turn that begins with no message of ours is one the agent started by itself.
-    if (data.type === 'system' && data.subtype === 'init' && this.started.size === 0) this.selfTurn = `self-${randomUUID()}`;
+    if ((scheduled || (data.type === 'system' && data.subtype === 'init')) && this.started.size === 0) {
+      this.selfTurn ??= `self-${randomUUID()}`;
+      if (scheduled) this.scheduledTurn = event.commandIds[0] ?? null;
+      this.changeSchedules(() => this.schedules.selfTurnStarted(Date.now()));
+    }
     if (data.type === 'result') this.selfTurn = null;
     this.background = backgroundTasksOf(data) ?? this.background;
+  }
+
+  private takeModeAnswer(data: Record<string, unknown>): void {
+    if (data.type !== 'control_response') return;
+    const answer = data.response as { subtype?: unknown; request_id?: unknown; error?: unknown } | null | undefined;
+    if (typeof answer?.request_id !== 'string') return;
+    this.endModeChange(answer.request_id, answer.subtype === 'success' ? null : String(answer.error ?? 'refused'));
+  }
+
+  private endModeChange(requestId: string, refused: string | null): void {
+    this.modeChanges.get(requestId)?.(refused);
+    this.modeChanges.delete(requestId);
+  }
+
+  private changeSchedules(change: () => void): void {
+    const before = JSON.stringify(this.schedules.state);
+    change();
+    if (JSON.stringify(this.schedules.state) !== before) this.saveSchedules(this.schedules.state);
   }
 
   private emit(source: OutputRecord['source'], data: Record<string, unknown>): void {

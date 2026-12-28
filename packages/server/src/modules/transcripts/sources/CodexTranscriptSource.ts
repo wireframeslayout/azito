@@ -1,8 +1,12 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { isRecord, truncateText, scanSessionTailState, TOOL_USE_INPUT_LIMIT, TOOL_RESULT_TEXT_LIMIT } from './entryHelpers';
+import { stripReferenceBlock } from '@azito/shared';
+import { isRecord, truncateText, scanSessionTailState, withoutReferences, TOOL_USE_INPUT_LIMIT, TOOL_RESULT_TEXT_LIMIT } from './entryHelpers';
 import { readChunk, readInitialWindow, readIncrementalWindow, readBeforeWindow } from './jsonlWindowReader';
+import { withAttachments } from '../media/attachmentMedia';
+import { imageMediaId, parseMediaId, type ImageLine } from '../media/mediaId';
+import { imageAt, imageBlock, imageData, readLineAt } from '../media/transcriptImage';
 import type {
   ReadSessionBeforeResult,
   ReadSessionResult,
@@ -139,6 +143,7 @@ export interface CodexTranscriptSourceOptions {
   initialReadMaxBytes?: number;
   incrementalReadMaxBytes?: number;
   previewScanBytes?: number;
+  homeDir?: string;
 }
 
 // ─── File enumeration ───
@@ -266,7 +271,7 @@ function scanSessionMetaOnce(file: string, previewScanBytes: number, metadataOnl
       record.payload.role === 'user'
     ) {
       const text = extractUserPreviewText(record.payload.content);
-      if (text) preview = text.slice(0, PREVIEW_LENGTH);
+      if (text) preview = stripReferenceBlock(text).slice(0, PREVIEW_LENGTH);
     }
 
     if (metadataOnly ? cwd !== null : preview && cwd !== null) break;
@@ -281,11 +286,24 @@ function scanSessionMetaOnce(file: string, previewScanBytes: number, metadataOnl
  * 自動注入テキスト（recommended_plugins/AGENTS.md/environment_context）と実際のユーザー入力とを
  * 同じ content 配列に混在させて記録することがあるため、要素単位で合成テキストを除外する。
  */
-function normalizeMessageBlocks(content: unknown): TranscriptBlock[] {
+function imageBlocks(content: unknown, line: ImageLine): TranscriptBlock[] {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((item, index) => {
+    const data = imageData(item);
+    return data === null ? [] : [imageBlock(data, imageMediaId(line, index, null))];
+  });
+}
+
+function normalizeMessageBlocks(content: unknown, line: ImageLine): TranscriptBlock[] {
   if (!Array.isArray(content)) return [];
   const blocks: TranscriptBlock[] = [];
-  for (const item of content) {
+  for (const [index, item] of content.entries()) {
     if (!isRecord(item)) continue;
+    const data = imageData(item);
+    if (data !== null) {
+      blocks.push(imageBlock(data, imageMediaId(line, index, null)));
+      continue;
+    }
     if ((item.type === 'input_text' || item.type === 'output_text') && typeof item.text === 'string' && item.text.length > 0) {
       if (isSyntheticUserText(item.text)) continue;
       blocks.push({ kind: 'text', text: item.text });
@@ -329,6 +347,11 @@ function normalizeToolOutputText(output: unknown): string {
   return JSON.stringify(output ?? '');
 }
 
+/** An output's list without its pictures, which are shown as blocks of their own. */
+function withoutImages(output: unknown): unknown {
+  return Array.isArray(output) ? output.filter((item) => imageData(item) === null) : output;
+}
+
 /**
  * call_id を持つ response_item（function_call/function_call_output, custom_tool_call/
  * custom_tool_call_output）の uuid を生成する。呼び出しと結果は同じ call_id を共有するため、
@@ -338,7 +361,11 @@ function callUuid(callId: string, direction: 'call' | 'output'): string {
   return `${callId}:${direction}`;
 }
 
-function normalizeResponseItem(record: Record<string, unknown>, callId: string | null, fallbackUuid: string): TranscriptEntry | null {
+/** The key a record's image IDs carry: a call has an ID, a message of Codex has none. */
+const imageKeyOf = (callId: string | null): string => (callId !== null && /^[A-Za-z0-9_-]{1,200}$/.test(callId) ? callId : '-');
+
+function normalizeResponseItem(record: Record<string, unknown>, callId: string | null, fallbackUuid: string, place: Omit<ImageLine, 'key'>): TranscriptEntry | null {
+  const line: ImageLine = { ...place, key: imageKeyOf(callId) };
   const payload = record.payload;
   if (!isRecord(payload)) return null;
   const timestamp = typeof record.timestamp === 'string' ? record.timestamp : null;
@@ -347,9 +374,9 @@ function normalizeResponseItem(record: Record<string, unknown>, callId: string |
     case 'message': {
       const entryType = normalizeMessageEntryType(payload.role);
       if (entryType === null) return null;
-      const blocks = normalizeMessageBlocks(payload.content);
+      const blocks = normalizeMessageBlocks(payload.content, line);
       if (blocks.length === 0) return null;
-      return { uuid: fallbackUuid, type: entryType, timestamp, blocks };
+      return withoutReferences({ uuid: fallbackUuid, type: entryType, timestamp, blocks });
     }
     case 'reasoning': {
       const blocks = normalizeReasoningBlocks(payload.summary);
@@ -364,10 +391,10 @@ function normalizeResponseItem(record: Record<string, unknown>, callId: string |
       return { uuid, type: 'tool', timestamp, blocks: [{ kind: 'tool_use', name: payload.name, input: text, truncated }] };
     }
     case 'function_call_output': {
-      const rawOutput = typeof payload.output === 'string' ? payload.output : JSON.stringify(payload.output ?? '');
+      const rawOutput = typeof payload.output === 'string' ? payload.output : JSON.stringify(withoutImages(payload.output) ?? '');
       const { text, truncated } = truncateText(rawOutput, TOOL_RESULT_TEXT_LIMIT);
       const uuid = callId ? callUuid(callId, 'output') : fallbackUuid;
-      return { uuid, type: 'tool', timestamp, blocks: [{ kind: 'tool_result', text, truncated }] };
+      return { uuid, type: 'tool', timestamp, blocks: [{ kind: 'tool_result', text, truncated }, ...imageBlocks(payload.output, line)] };
     }
     case 'custom_tool_call': {
       // freeform ツール（apply_patch/exec 等）。input は実データ上つねに文字列（生スクリプト/パッチ本文）。
@@ -378,10 +405,10 @@ function normalizeResponseItem(record: Record<string, unknown>, callId: string |
       return { uuid, type: 'tool', timestamp, blocks: [{ kind: 'tool_use', name: payload.name, input: text, truncated }] };
     }
     case 'custom_tool_call_output': {
-      const rawOutput = normalizeToolOutputText(payload.output);
+      const rawOutput = normalizeToolOutputText(withoutImages(payload.output));
       const { text, truncated } = truncateText(rawOutput, TOOL_RESULT_TEXT_LIMIT);
       const uuid = callId ? callUuid(callId, 'output') : fallbackUuid;
-      return { uuid, type: 'tool', timestamp, blocks: [{ kind: 'tool_result', text, truncated }] };
+      return { uuid, type: 'tool', timestamp, blocks: [{ kind: 'tool_result', text, truncated }, ...imageBlocks(payload.output, line)] };
     }
     default:
       // local_shell_call 等、実データで未確認の type は変換不能としてスキップする（フォールバック合成禁止）
@@ -403,7 +430,7 @@ function normalizeEventMsg(record: Record<string, unknown>, fallbackUuid: string
 
 /** buildParseLine の戻り値。parseLine 本体に加え、この読み取りウィンドウ終了時点での最新モデル名を取得できる。 */
 interface ParseLineHandle {
-  parseLine: (line: string) => TranscriptEntry | null;
+  parseLine: (line: string, lineStart: number) => TranscriptEntry | null;
   /** このウィンドウ内で観測した turn_context.payload.model の最新値（seedModel 由来も含む）。1件も無ければ undefined。 */
   getCurrentModel: () => string | undefined;
 }
@@ -425,10 +452,10 @@ interface ParseLineHandle {
  * 後方ページング（readSessionBefore）は seedModel を渡さない — 直前の turn_context が本当に窓外の
  * ケースは model 無しのままでよい（フォールバック合成はしない）。
  */
-function buildParseLine(windowKey: string, seedModel?: string): ParseLineHandle {
+function buildParseLine(windowKey: string, conversation: string, seedModel?: string): ParseLineHandle {
   let index = 0;
   let currentModel: string | undefined = seedModel;
-  const parseLine = (line: string): TranscriptEntry | null => {
+  const parseLine = (line: string, lineStart: number): TranscriptEntry | null => {
     const currentIndex = index;
     index += 1;
     if (!line) return null;
@@ -452,11 +479,24 @@ function buildParseLine(windowKey: string, seedModel?: string): ParseLineHandle 
 
     const payload = record.payload;
     const callId = isRecord(payload) && typeof payload.call_id === 'string' ? payload.call_id : null;
-    const entry = normalizeResponseItem(record, callId, fallbackUuid);
+    const entry = normalizeResponseItem(record, callId, fallbackUuid, { conversation, subagent: null, offset: lineStart });
     if (entry && entry.type === 'assistant' && currentModel !== undefined) entry.model = currentModel;
     return entry;
   };
   return { parseLine, getCurrentModel: () => currentModel };
+}
+
+/** What a screen is shown of a message: the block of references is taken off where the line is parsed, then the attached paths here. */
+function asShown(
+  parseLine: ParseLineHandle['parseLine'],
+  attachmentFolders: readonly string[] | undefined,
+  homeDir: string | undefined,
+): ParseLineHandle['parseLine'] {
+  if (!attachmentFolders) return parseLine;
+  return (line, lineStart) => {
+    const entry = parseLine(line, lineStart);
+    return entry && withAttachments(entry, attachmentFolders, homeDir);
+  };
 }
 
 // ─── Source ───
@@ -467,6 +507,7 @@ export class CodexTranscriptSource implements TranscriptReader {
   private readonly initialReadMaxBytes: number;
   private readonly incrementalReadMaxBytes: number;
   private readonly previewScanBytes: number;
+  private readonly homeDir: string | undefined;
 
   constructor(
     private readonly sessionsDirOverride?: string,
@@ -475,6 +516,7 @@ export class CodexTranscriptSource implements TranscriptReader {
     this.initialReadMaxBytes = options.initialReadMaxBytes ?? DEFAULT_INITIAL_READ_MAX_BYTES;
     this.incrementalReadMaxBytes = options.incrementalReadMaxBytes ?? DEFAULT_INCREMENTAL_READ_MAX_BYTES;
     this.previewScanBytes = options.previewScanBytes ?? DEFAULT_PREVIEW_SCAN_BYTES;
+    this.homeDir = options.homeDir;
   }
 
   /**
@@ -586,7 +628,38 @@ export class CodexTranscriptSource implements TranscriptReader {
     return parseCreatedMsFromFilename(file);
   }
 
-  readSession(sessionId: string, offset?: number): ReadSessionResult | null {
+  readImage(mediaId: string): Buffer | null {
+    const ref = parseMediaId(mediaId);
+    if (ref?.kind !== 'image' || ref.subagent !== null) return null;
+    const file = this.findSessionFile(ref.conversation);
+    if (!file) return null;
+    let fd: number;
+    try {
+      fd = fs.openSync(file, 'r');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw error;
+    }
+    try {
+      const line = readLineAt(fd, fs.fstatSync(fd).size, ref.offset);
+      if (line === null) return null;
+      let record: unknown;
+      try {
+        record = JSON.parse(line);
+      } catch {
+        return null;
+      }
+      if (!isRecord(record) || record.type !== 'response_item' || !isRecord(record.payload)) return null;
+      const { payload } = record;
+      const callId = typeof payload.call_id === 'string' ? payload.call_id : null;
+      if (imageKeyOf(callId) !== ref.key) return null;
+      return imageAt(payload.type === 'message' ? payload.content : payload.output, ref.index, ref.inner);
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
+  readSession(sessionId: string, offset?: number, budget: ReadBudget = {}, attachmentFolders?: readonly string[]): ReadSessionResult | null {
     const file = this.findSessionFile(sessionId);
     if (!file) return null;
 
@@ -602,10 +675,12 @@ export class CodexTranscriptSource implements TranscriptReader {
       const windowKey = offset === undefined ? 'i' : String(offset);
       // 増分読み（offset 指定）のみキャッシュから seed する。初回読みは新規表示扱いで seed しない。
       const seedModel = offset !== undefined ? this.lastKnownModel.get(sessionId)?.model : undefined;
-      const { parseLine, getCurrentModel } = buildParseLine(windowKey, seedModel);
+      const handle = buildParseLine(windowKey, sessionId, seedModel);
+      const parseLine = asShown(handle.parseLine, attachmentFolders, this.homeDir);
+      const { getCurrentModel } = handle;
       const result = offset === undefined
         ? readInitialWindow(fd, size, this.initialReadMaxBytes, parseLine, TAIL_ENTRY_LIMIT)
-        : readIncrementalWindow(fd, size, offset, this.incrementalReadMaxBytes, parseLine);
+        : readIncrementalWindow(fd, size, offset, this.incrementalReadMaxBytes, parseLine, budget);
       this.rememberModel(sessionId, result.nextOffset, getCurrentModel());
       return result;
     } finally {
@@ -621,7 +696,7 @@ export class CodexTranscriptSource implements TranscriptReader {
     this.lastKnownModel.set(sessionId, { offset: nextOffset, model });
   }
 
-  readSessionBefore(sessionId: string, before: number, budget: ReadBudget = {}): ReadSessionBeforeResult | null {
+  readSessionBefore(sessionId: string, before: number, budget: ReadBudget = {}, attachmentFolders?: readonly string[]): ReadSessionBeforeResult | null {
     const file = this.findSessionFile(sessionId);
     if (!file) return null;
 
@@ -636,7 +711,7 @@ export class CodexTranscriptSource implements TranscriptReader {
       const size = fs.fstatSync(fd).size;
       // 後方ページングは lastKnownModel を seed も更新もしない（過去分の読み直しであり、直前の
       // turn_context が窓外なら model 無し表示のままでよい。フォールバック合成はしない）。
-      const { parseLine } = buildParseLine(`b${before}`);
+      const parseLine = asShown(buildParseLine(`b${before}`, sessionId).parseLine, attachmentFolders, this.homeDir);
       return readBeforeWindow(fd, size, before, this.incrementalReadMaxBytes, parseLine, budget);
     } finally {
       fs.closeSync(fd);
@@ -658,7 +733,7 @@ export class CodexTranscriptSource implements TranscriptReader {
       const fd = fs.openSync(file, 'r');
       try {
         const size = fs.fstatSync(fd).size;
-        const { parseLine } = buildParseLine('tail');
+        const { parseLine } = buildParseLine('tail', sessionId);
         return scanSessionTailState(fd, size, parseLine);
       } finally {
         fs.closeSync(fd);
