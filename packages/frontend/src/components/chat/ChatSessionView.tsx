@@ -37,7 +37,7 @@ import { useSessionDetail } from './useSessions';
 import { useSessionStream } from './useSessionStream';
 import { useSessionTranscript } from './useSessionTranscript';
 import { useStopSchedules } from './useStopSchedules';
-import { scheduleWarning } from './scheduleWarning';
+import { scheduleName, scheduleWarning } from './scheduleWarning';
 import { usePendingMessages } from './usePendingMessages';
 import { watchChat } from '../../lib/watchedChats';
 import { waitingTurns, withoutWaiting } from './waitingTurns';
@@ -153,7 +153,7 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
 
   const archive = async () => {
     const scheduled = session.schedules.length > 0 || session.schedulesUnknown;
-    const names = session.schedules.map((schedule) => schedule.description || schedule.id);
+    const names = session.schedules.map(scheduleName);
     const ask = (message: string) => confirm({ title: t('archive'), message, confirmLabel: t('archive') });
     const message = scheduled ? `${t('archiveMessage')}\n\n${scheduleWarning(t, 'archive', names)}` : t('archiveMessage');
     if (!await ask(message)) return;

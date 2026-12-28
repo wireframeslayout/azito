@@ -373,3 +373,38 @@ test('moves a conversation a user started in a terminal window into a chat by pr
   await say(page, '続き');
   await expect(page.getByText('done', { exact: true })).toBeVisible();
 });
+
+test('lists what is scheduled, asks to stop it, and asks before archiving, also at 320px', async ({ page }) => {
+  test.setTimeout(90_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  const chat = await hub.harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await open(page, chat.id);
+  const session = page.locator('.chat-session:visible');
+  const scheduled = session.getByRole('region', { name: '予約' });
+  await say(page, 'cron:3600000');
+  await expect(scheduled.getByRole('listitem')).toContainText(['job 3600000']);
+  await expect(scheduled.getByRole('listitem')).toContainText(['次回']);
+  const beyond = () => page.evaluate(() => [...document.querySelectorAll('.chat-schedules, .chat-schedules *')]
+    .filter((element) => element.getBoundingClientRect().right > 320.5).length);
+  expect(await beyond()).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  // By keyboard: asked about, then sent as an ordinary message.
+  await scheduled.getByRole('button', { name: 'すべて止める' }).press('Enter');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'すべて止める' }).press('Enter');
+  const log = page.getByRole('region', { name: '会話ログ' });
+  await expect(log.getByText('このチャットの予約をすべて取り消してください', { exact: false })).toBeVisible();
+  // This `claude` does not cancel for it: what is left stays on the list, and can be asked for again.
+  await expect(scheduled.getByRole('button', { name: 'すべて止める' })).toBeEnabled();
+  await expect(scheduled.getByRole('listitem')).toHaveCount(1);
+
+  await session.getByRole('button', { name: 'チャットの操作' }).click();
+  await page.getByRole('menuitem', { name: 'アーカイブ' }).click();
+  const archive = page.getByRole('alertdialog');
+  await expect(archive).toContainText('アーカイブすると、このチャットの予約は動かなくなります。');
+  await archive.getByRole('button', { name: 'キャンセル' }).click();
+
+  await say(page, 'cron-delete');
+  await expect(scheduled).toHaveCount(0);
+});

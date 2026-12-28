@@ -107,6 +107,7 @@ export class SessionHandoff {
       this.deps.runners.assertNotBlocked();
       const session = this.require(sessionId);
       const server = this.serverOf(session);
+      let scheduled = false;
       if (session.owner === 'cli') {
         const bound = await this.bind(session, server);
         const open = bound.windowId === null ? null : await this.deps.terminal.find(server, bound.windowId, this.idsOf(bound));
@@ -115,13 +116,15 @@ export class SessionHandoff {
         await this.deps.delivery.catchUp(session);
         this.assertNothingLeft(this.require(sessionId));
         this.assertForkChecked(this.require(sessionId));
-        if (!endSchedules) this.assertNothingScheduled(this.require(sessionId));
+        scheduled = this.assertSchedulesAgreed(this.require(sessionId), endSchedules);
       }
       await this.deps.runners.assertMayRun(this.require(sessionId));
       await this.endChatProcess(sessionId);
       // What the runner wrote on its way out; nothing may have begun while it ended.
       await this.deps.runners.drainFile(this.require(sessionId));
       if (session.owner === 'chat') this.assertNothingLeft(this.require(sessionId));
+      // What the CLI does with them is not seen: after the way back they are not known until a runner lists them.
+      if (scheduled) this.deps.sessions.setSchedulesUnknown(sessionId, true);
       return this.open(sessionId, server);
     });
   }
@@ -247,7 +250,8 @@ export class SessionHandoff {
         this.deps.warn(`[sessions] conversation ${sessionId}: its CLI could not be started and the window is still there: ${err.message}`);
         throw new SessionError(502, 'terminal_failed', 'The CLI could not be started and its window is still there: go back to the chat to clear it', windowId === null ? {} : { windowId });
       }
-      // No window is left: the chat has it again.
+      // No window is left: the chat has it again. A window made a second time had a CLI before it.
+      if (current.owner === 'cli') await this.noteSchedulesOfCli(server, current);
       this.deps.sessions.setOwner(sessionId, 'chat', null);
       this.deps.tools.handedBack(sessionId);
       this.deps.changed(sessionId);
@@ -364,10 +368,11 @@ export class SessionHandoff {
     }
   }
 
-  /** Asked last: the other refusals are not for the person to agree to. */
-  private assertNothingScheduled(session: Session): void {
+  /** Asked last: the other refusals are not for the person to agree to. Whether anything is scheduled. */
+  private assertSchedulesAgreed(session: Session, agreed: boolean): boolean {
     const scheduled = this.deps.runners.schedulesOf(session);
-    if (!hasSchedules(scheduled)) return;
+    if (!hasSchedules(scheduled)) return false;
+    if (agreed) return true;
     throw new SessionError(409, 'schedules_active', 'Something is scheduled: confirm with `endSchedules`', { schedules: scheduleNames(scheduled.schedules) });
   }
 
