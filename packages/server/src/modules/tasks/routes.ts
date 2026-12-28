@@ -636,9 +636,9 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       const { title, description, status, unit_id, server_name, priority, tmux_window, self_review_max_attempts, require_plan_approval, base_branch, target_branch, skip_pr, working_directory, branch, changed_files, pr_url, source, source_ref, review_subagent, implement_subagent, sleep_after_push, worktree_path, worktree_branch } =
         request.body as Record<string, unknown>;
       type PutResult = { ok: true } | { status: number; body: Record<string, unknown> };
-      const applyUpdate = async (): Promise<PutResult> => {
-        // Re-read inside the thread lock: everything below (the pending-approval and trust checks, the fields not sent) is about
-        // what the row holds now, not what it held when the request arrived.
+      const applyUpdate = (): PutResult => {
+        // Re-read here: a status change waited for the thread lock, and everything below (the pending-approval and trust checks) is
+        // about what the row holds now, not what it held when the request arrived.
         const existing = taskRepo.findById(id);
         if (!existing) return { status: 404, body: { error: 'Task not found' } };
         const gitError = validateGitFields(request.body as Record<string, unknown>, hostPlatformOfServer(server_name === undefined ? existing.serverName : server_name));
@@ -747,10 +747,13 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         return { ok: true };
       };
       try {
-        // A status change is a start of the thread (its children included); any other edit, and archiving itself, is not.
-        const result = status !== undefined && status !== 'archived'
-          ? await threadGate.withActive(id, applyUpdate)
-          : await threadGate.withThreadLock(id, applyUpdate);
+        // A status is written in the thread lock: a start or an archive in progress must not find it changed. Any other edit does
+        // not wait for one: it reads and writes the row without a gap in between.
+        const result = status === undefined
+          ? applyUpdate()
+          : status === 'archived'
+            ? await threadGate.withThreadLock(id, applyUpdate)
+            : await threadGate.withActive(id, applyUpdate);
         if (!('ok' in result)) return reply.status(result.status).send(result.body);
         return result;
       } catch (err: unknown) {

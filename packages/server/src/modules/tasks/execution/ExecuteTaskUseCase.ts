@@ -2356,12 +2356,13 @@ export class ExecuteTaskUseCase {
   }
 
   async resumeStateMachine(unitId: number, run: RunRef): Promise<void> {
-    if (this.cannotResume(run)) return;
     return this.threadGate.withActive(run.taskId, () => this.resumeStateMachineLocked(unitId, run));
   }
 
   private async resumeStateMachineLocked(unitId: number, run: RunRef): Promise<void> {
     const { taskId } = run;
+    // Looked at under the lock: another start may have taken the task while this one waited.
+    if (this.cannotResume(run)) return;
     const unitForRun = this.unitRepo.findById(unitId);
     if (!unitForRun) throw new Error('Unit not found');
 

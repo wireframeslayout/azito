@@ -460,3 +460,20 @@ describe.each(entries.map((entry) => [entry.name, entry] as const))('six entry p
     });
   });
 });
+
+it('does not resume a run that a later one replaced while the resume waited', async () => {
+  const id = world.createTask('t', null);
+  const run = world.seedActive(id);
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+  const resuming = world.executeUseCase.resumeStateMachine(10, run);
+  const later = world.taskRepo.startRun(id, { unitId: null, serverName: 'srv' });
+  const before = world.taskRepo.findByRun(later);
+  release();
+  await holding;
+  await resuming;
+
+  expect(vi.mocked(console.warn).mock.calls.flat().join('\n')).toContain(`run ${run.runId} of task ${id} is not resumed: it was replaced`);
+  expect(world.taskRepo.findByRun(later)).toEqual(before);
+});

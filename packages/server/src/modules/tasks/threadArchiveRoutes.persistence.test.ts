@@ -273,7 +273,7 @@ describe('PUT /api/tasks/:id re-reads under the thread lock (real DB and gate)',
         return found;
       });
     });
-    const put = app.inject({ method: 'PUT', url: `/api/tasks/${id}`, payload: { priority: 9 } });
+    const put = app.inject({ method: 'PUT', url: `/api/tasks/${id}`, payload: { priority: 9, status: 'in_progress' } });
     await firstRead;
 
     taskRepo.update(id, { title: 'changed while waiting', description: 'changed description' });
@@ -306,6 +306,23 @@ describe('PUT /api/tasks/:id re-reads under the thread lock (real DB and gate)',
     });
   });
 
+  it('does not wait for a start in progress when the status is not changed', async () => {
+    const id = createTask('original');
+    seedActive(id);
+    const app = Fastify();
+    await app.register(tasksRoutes, makeRouteOpts());
+    await app.ready();
+    let release!: () => void;
+    const holding = gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+
+    const res = await app.inject({ method: 'PUT', url: `/api/tasks/${id}`, payload: { title: 'renamed' } });
+
+    expect(res.statusCode).toBe(200);
+    expect(taskRepo.findById(id)?.title).toBe('renamed');
+    release();
+    await holding;
+  });
+
   it('checks inputTrust against the row re-read under the lock', async () => {
     const id = createTask('t');
     taskRepo.update(id, { inputTrust: 'trusted', requirePlanApproval: true });
@@ -334,7 +351,7 @@ describe('PUT /api/tasks/:id re-reads under the thread lock (real DB and gate)',
         return found;
       });
     });
-    const put = app.inject({ method: 'PUT', url: `/api/tasks/${id}`, payload: { require_plan_approval: false } });
+    const put = app.inject({ method: 'PUT', url: `/api/tasks/${id}`, payload: { require_plan_approval: false, status: 'in_progress' } });
     await firstRead;
     taskRepo.update(id, { inputTrust: 'untrusted' });
     release();
