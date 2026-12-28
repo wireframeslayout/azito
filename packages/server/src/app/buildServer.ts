@@ -727,7 +727,12 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     }),
   });
   await app.register(mcpRoutes, { protocol: wiring.mcp.protocol, keys: wiring.mcp.keys });
-  await app.register(messagesRoutes, { messages: wiring.messages.service });
+  await app.register(messagesRoutes, {
+    messages: wiring.messages.service,
+    paneHandleResolver,
+    auditLogService,
+    resolveServerName: (name) => serverAliasRepo.resolve(name),
+  });
   app.addHook('onClose', async () => {
     wiring.messages.dispatcher.stop();
     await wiring.sessions.stop();

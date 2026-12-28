@@ -29,8 +29,8 @@ const newId = z.uuid().optional().describe('Optional message id for idempotency:
 export const MESSAGE_TOOLS: ReadonlyArray<Tool<z.ZodType>> = [
   tool({
     name: 'message_peers',
-    description: 'List the other chats that accept messages from this conversation, with their W-number (what message_send takes), '
-      + 'name, project and activity. Messages are between conversations\' agents: they are not from your user.',
+    description: 'List the other conversations that accept messages from this conversation (chats and terminal windows), '
+      + 'with their W-number (what message_send takes), kind, name, project and activity. Messages are between conversations\' agents: they are not from your user.',
     input: z.object({}),
     run: (messages, access) => messages.peers(access.sessionId),
   }),

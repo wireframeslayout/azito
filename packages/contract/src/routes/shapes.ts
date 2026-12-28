@@ -29,6 +29,7 @@ export const windowSchema = z.object({
     })),
   }).nullable(),
   sleeping: z.boolean(),
+  messagingEnabled: z.boolean(),
   createdAt: z.string(),
 });
 

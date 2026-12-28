@@ -22,7 +22,7 @@ import type { AuditLogService } from './AuditLogService';
  * usage) without pulling a specific logger implementation into this module.
  */
 export function recordAuditBestEffort(
-  auditLogService: AuditLogService | undefined,
+  auditLogService: Pick<AuditLogService, 'record'> | undefined,
   entry: AuditLogEntry,
   onError?: (err: unknown) => void,
 ): void {
