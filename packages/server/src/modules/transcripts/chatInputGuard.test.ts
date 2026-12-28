@@ -161,6 +161,10 @@ describe('guardChatInput over the input the person saw', () => {
     ['a policy stop', menu('Continue in a new chat', '  Chat stopped as a precaution (misalignment_policy_violation)')],
     ['a paused chat', menu('Wait', '  Chat paused as a precaution')],
     ['the daemon recovery menu', menu('Restart the daemon', '  daemon_recovery_menu')],
+    ['the notification test of /config', menu('Test notification     Send in 5s', '  left/right group · / search · enter test · esc clear search/close')],
+    ['a sub-agent that takes no input', '› Viewing sub-agent — direct input is disabled\n\n  GPT-6.1-Sol default · ~/repo'],
+    ['hints right under the choice', '› Menu item\n  enter select\n\n  GPT-6.1-Sol default · ~/repo'],
+    ['hints behind a folder', menu('Pick', '  yesterday · ~/work/app   enter resume')],
     ['a picker that lists folders', menu('yesterday · ~/work/app', '  enter resume · esc back')],
   ])('refuses %s under a leftover footer, even with the matching fingerprint', async (_name, screen) => {
     const [, after] = screen.split('› ');
@@ -180,6 +184,9 @@ describe('guardChatInput over the input the person saw', () => {
     ['a scrolled history', 'close the issue', composer('close the issue', '  esc latest            ⚠ 1 warning · f2 to view')],
     ['new activity below', 'select the branch', composer('select the branch', '  New activity · esc latest')],
     ['a pane of 40 columns', 'run the tests and then tell me the result', composer('run the tests and then tell me the\n  result', '  gpt-6 high · /tmp/claud…')],
+    ['a wrapped row that names a key', 'add thea search box and a default value', composer('add the\n  a search box and a default value', '  GPT-6.1-Sol default · ~/repo')],
+    ['a folder that reads like a hint', 'go on', composer('go on', '  GPT-6.1-Sol default · ~/work/f1 open/x select')],
+    ['a shared folder', 'go on', composer('go on', '  GPT-6.1-Sol default · \\\\srv\\share')],
   ])('passes a draft above %s with its fingerprint', async (_name, seen, screen) => {
     const read = seen === 'run the tests and then tell me the result' ? 'run the tests and then tell me theresult' : seen;
     expect(await guard(driver('codex', screen), 'codex', fingerprintOf(read))).toBeNull();
@@ -188,8 +195,12 @@ describe('guardChatInput over the input the person saw', () => {
 
   it.each([
     'codex-0.163-linux-working-draft.txt', 'codex-0.163-linux-working-typed-line.txt', 'codex-0.164-win-draft.txt', 'codex-0.164-win-pending.txt',
-  ])('knows the composer of the captured draft %s', (name) => {
-    expect(isCodexComposer(fixture(name))).toBe(true);
+  ])('offers to send over the captured draft %s, and does', async (name) => {
+    const screen = fixture(name);
+    expect(isCodexComposer(screen)).toBe(true);
+    const refused = await guard(driver('codex', screen), 'codex', null);
+    expect(refused).toMatchObject({ code: 'input_not_empty' });
+    expect(await guard(driver('codex', screen), 'codex', refused!.input!.fingerprint)).toBeNull();
   });
 
   it('does not ask about the footer for an empty input', async () => {

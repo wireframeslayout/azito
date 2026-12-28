@@ -33,11 +33,13 @@ export async function guardChatInput(driver: IMuxClient, server: ServerConfig, h
   if (screen.code !== 0) return { code: 'screen_unavailable', error: 'Cannot read the pane screen.' };
   const dialog = blockingWorkerDialog(kind, screen.stdout);
   if (dialog) return { code: dialog, error: 'The agent is waiting for a dialog to be resolved.' };
-  if (!isWorkerScreenReady(kind, screen.stdout)) return { code: 'not_ready', error: 'The agent input is not ready.' };
   const box = readInputBox(kind, screen.stdout);
+  const isCodexDraft = kind === 'codex' && box.state === 'filled' && isCodexComposer(screen.stdout);
+  // Codex 0.164 drops every mark of a ready screen while its input holds text: the composer's own footer tells it then.
+  if (!isWorkerScreenReady(kind, screen.stdout) && !isCodexDraft) return { code: 'not_ready', error: 'The agent input is not ready.' };
   if (box.state === 'ambiguous' && box.text.startsWith('Press up to')) return { code: 'not_ready', error: 'The agent has a queued message. Check the terminal before trying again.' };
   if (box.state === 'empty') return null;
-  if (box.state === 'unknown' || box.state === 'disabled' || (kind === 'codex' && !isCodexComposer(screen.stdout))) return { code: 'input_unreadable', error: 'Cannot read the agent input. Check it in the terminal.' };
+  if (box.state === 'unknown' || box.state === 'disabled' || (kind === 'codex' && !isCodexDraft)) return { code: 'input_unreadable', error: 'Cannot read the agent input. Check it in the terminal.' };
   const input = visibleInputOf(box.text);
   if (input.fingerprint === overInput) return null;
   return { code: 'input_not_empty', error: 'The input may contain a suggestion or a draft. Check it in the terminal and clear or submit it before trying again.', input };
