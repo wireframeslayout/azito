@@ -569,13 +569,21 @@
                   "effort": {
                     "anyOf": [
                       {
-                        "type": "string",
-                        "enum": [
-                          "low",
-                          "medium",
-                          "high",
-                          "xhigh",
-                          "max"
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "low",
+                              "medium",
+                              "high",
+                              "xhigh",
+                              "max"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "const": ""
+                          }
                         ]
                       },
                       {
@@ -10777,13 +10785,21 @@
                   "effort": {
                     "anyOf": [
                       {
-                        "type": "string",
-                        "enum": [
-                          "low",
-                          "medium",
-                          "high",
-                          "xhigh",
-                          "max"
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "low",
+                              "medium",
+                              "high",
+                              "xhigh",
+                              "max"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "const": ""
+                          }
                         ]
                       },
                       {

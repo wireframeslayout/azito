@@ -18,6 +18,8 @@ const extraArgSchema = z.string()
 
 const extraArgsSchema = z.array(extraArgSchema).max(EXTRA_ARGS_MAX_COUNT);
 
+const effortInput = z.union([z.enum(EFFORTS), z.literal('')]);
+
 export const executionProfileSchema = z.object({
   id: z.number(),
   name: z.string(),
@@ -38,7 +40,7 @@ const createProfileBody = z.strictObject({
   label: z.string(),
   harness: z.enum(EXECUTION_HARNESSES),
   model: z.string().nullable().optional(),
-  effort: z.enum(EFFORTS).nullable().optional(),
+  effort: effortInput.nullable().optional(),
   permissionMode: z.enum(PERMISSION_MODES),
   extraArgs: extraArgsSchema.optional(),
 });
@@ -48,7 +50,7 @@ const updateProfileBody = z.strictObject({
   label: z.string().optional(),
   harness: z.enum(EXECUTION_HARNESSES).optional(),
   model: z.string().nullable().optional(),
-  effort: z.enum(EFFORTS).nullable().optional(),
+  effort: effortInput.nullable().optional(),
   permissionMode: z.enum(PERMISSION_MODES).optional(),
   extraArgs: extraArgsSchema.optional(),
 });
