@@ -4,6 +4,7 @@ import { HostedPromptInputBar as PromptInputBar } from './testing/draftHosts';
 import { loadDraft } from './transcriptDrafts';
 
 const { uploadFile, apiWithStatus } = vi.hoisted(() => ({ uploadFile: vi.fn(), apiWithStatus: vi.fn() }));
+vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
 vi.mock('../../api/client', () => ({ uploadFile, apiWithStatus }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-i18next')>(),
@@ -19,7 +20,7 @@ function renderBar(props: Partial<React.ComponentProps<typeof PromptInputBar>> =
   const onParentDrop = vi.fn();
   const view = render(
     <div onDrop={onParentDrop} onDragOver={vi.fn()}>
-      <PromptInputBar windowId={5} paneId="pane" agentDetected contextHistory={[]} onSent={vi.fn()} {...props} />
+      <PromptInputBar windowId={5} serverName="srv" paneId="pane" agentDetected contextHistory={[]} onSent={vi.fn()} {...props} />
     </div>,
   );
   const textarea = screen.getByRole('combobox') as HTMLTextAreaElement;
@@ -232,10 +233,10 @@ describe('PromptInputBar attachments', () => {
     it('does not put the path into the input of another window the bar moved to', async () => {
       let finish: (value: unknown) => void = () => {};
       uploadFile.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
-      const view = render(<PromptInputBar windowId={5} paneId="pane" agentDetected contextHistory={[]} onSent={vi.fn()} />);
+      const view = render(<PromptInputBar windowId={5} serverName="srv" paneId="pane" agentDetected contextHistory={[]} onSent={vi.fn()} />);
       const picker = view.container.querySelector('input[type="file"]') as HTMLInputElement;
       fireEvent.change(picker, { target: { files: [file('a.png')] } });
-      view.rerender(<PromptInputBar windowId={6} paneId="pane" agentDetected contextHistory={[]} onSent={vi.fn()} />);
+      view.rerender(<PromptInputBar windowId={6} serverName="srv" paneId="pane" agentDetected contextHistory={[]} onSent={vi.fn()} />);
       await act(async () => { finish(stored('/p/first.png')); });
       expect((screen.getByRole('combobox') as HTMLTextAreaElement).value).toBe('');
       expect(loadDraft('window-5')).toBe('/p/first.png');

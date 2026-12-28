@@ -18,6 +18,7 @@ interface Subagent {
 }
 interface Props {
   windowId: number;
+  serverName: string;
   sessionId: string;
   agentType: string;
   paneId: string;

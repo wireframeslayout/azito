@@ -9,6 +9,7 @@ import { loadDraft } from './transcriptDrafts';
 import type { TranscriptEntry } from './transcriptTypes';
 import { useWindowEchoes } from './useWindowEchoes';
 
+vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 
@@ -90,7 +91,7 @@ const userBubbles = (text: string) => screen.queryAllByText(text)
 const show = async (more: Partial<React.ComponentProps<typeof ConversationView>> = {}) => {
   const view = render(
     <StrictMode>
-      <ConversationView windowId={5} sessionId="s1" agentType="claude" paneId="%1" agentDetected {...more} />
+      <ConversationView windowId={5} serverName="srv" sessionId="s1" agentType="claude" paneId="%1" agentDetected {...more} />
     </StrictMode>,
   );
   await pass(50);
@@ -297,7 +298,7 @@ it('drops only the provisional bubble when the conversation changes, leaving the
   await act(async () => {
     view.rerender(
       <StrictMode>
-        <ConversationView windowId={5} sessionId="s2" agentType="claude" paneId="%1" agentDetected />
+        <ConversationView windowId={5} serverName="srv" sessionId="s2" agentType="claude" paneId="%1" agentDetected />
       </StrictMode>,
     );
   });
@@ -318,7 +319,7 @@ it('drops only the provisional bubble when moving to a subagent view, leaving th
   await act(async () => {
     view.rerender(
       <StrictMode>
-        <ConversationView windowId={5} sessionId="s1" agentType="claude" paneId="%1" agentDetected subagentId="agent-1" />
+        <ConversationView windowId={5} serverName="srv" sessionId="s1" agentType="claude" paneId="%1" agentDetected subagentId="agent-1" />
       </StrictMode>,
     );
   });
@@ -337,7 +338,7 @@ it('does not show a provisional bubble when the conversation changes while the s
   await act(async () => {
     view.rerender(
       <StrictMode>
-        <ConversationView windowId={5} sessionId="s2" agentType="claude" paneId="%1" agentDetected />
+        <ConversationView windowId={5} serverName="srv" sessionId="s2" agentType="claude" paneId="%1" agentDetected />
       </StrictMode>,
     );
   });
@@ -357,7 +358,7 @@ it('does not show a provisional bubble when the conversation changes away and ba
   await act(async () => {
     view.rerender(
       <StrictMode>
-        <ConversationView windowId={5} sessionId="s2" agentType="claude" paneId="%1" agentDetected />
+        <ConversationView windowId={5} serverName="srv" sessionId="s2" agentType="claude" paneId="%1" agentDetected />
       </StrictMode>,
     );
   });
@@ -365,7 +366,7 @@ it('does not show a provisional bubble when the conversation changes away and ba
   await act(async () => {
     view.rerender(
       <StrictMode>
-        <ConversationView windowId={5} sessionId="s1" agentType="claude" paneId="%1" agentDetected />
+        <ConversationView windowId={5} serverName="srv" sessionId="s1" agentType="claude" paneId="%1" agentDetected />
       </StrictMode>,
     );
   });

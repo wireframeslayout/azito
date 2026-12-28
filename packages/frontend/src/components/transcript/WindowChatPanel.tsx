@@ -14,6 +14,7 @@ import type { WindowViewMode } from '../../lib/windowViewMode';
 
 interface WindowChatPanelProps {
   windowId: number;
+  serverName: string;
   onOpenTerminal: () => void;
   /** SP 端末⇄チャットのミニトグル（PromptInputBar 左端、Issue #69 S8）へ渡す現在値。
    * SP・TaskPanel 配下からのみ渡される（TerminalContainer 参照）。省略時はトグル自体を出さない
@@ -61,7 +62,7 @@ export default function WindowChatPanel(props: WindowChatPanelProps) {
   return <Panel key={props.windowId} {...props} />;
 }
 
-function Panel({ windowId, viewMode, onChangeViewMode, onOpenTerminal }: WindowChatPanelProps) {
+function Panel({ windowId, serverName, viewMode, onChangeViewMode, onOpenTerminal }: WindowChatPanelProps) {
   // Held here so that the text stays while the conversation under it is found, replaced or looked away from.
   const draft = useComposerDraft(`window-${windowId}`);
   const { t } = useTranslation('transcript');
@@ -220,6 +221,7 @@ function Panel({ windowId, viewMode, onChangeViewMode, onOpenTerminal }: WindowC
         composer={(
           <PromptInputBar
             windowId={windowId}
+            serverName={serverName}
             paneId={state.paneId}
             draft={draft}
             agentDetected={state.agentDetected}
@@ -241,6 +243,7 @@ function Panel({ windowId, viewMode, onChangeViewMode, onOpenTerminal }: WindowC
       key={`${windowId}:${state.sessionId}`}
       onParentChanged={resolve}
       windowId={windowId}
+      serverName={serverName}
       sessionId={state.sessionId}
       agentType={state.agentType}
       paneId={state.paneId}

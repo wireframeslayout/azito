@@ -23,6 +23,7 @@ import ChatSurface from './ChatSurface';
 
 interface ConversationViewProps {
   windowId: number;
+  serverName: string;
   sessionId: string;
   agentType: string;
   /**
@@ -43,7 +44,7 @@ interface ConversationViewProps {
   draft: ComposerDraft;
 }
 
-export default function ConversationView({ windowId, sessionId, agentType, paneId, agentDetected, slashCommandsVisibleInLog, viewMode, onChangeViewMode, subagentId, onParentChanged, draft }: ConversationViewProps) {
+export default function ConversationView({ windowId, serverName, sessionId, agentType, paneId, agentDetected, slashCommandsVisibleInLog, viewMode, onChangeViewMode, subagentId, onParentChanged, draft }: ConversationViewProps) {
   const { t } = useTranslation('transcript');
   // Memoized because its identity is the identity of the conversation: a new one reloads it.
   const source = useMemo((): TranscriptSource => {
@@ -155,6 +156,7 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
         <PromptInputBar
           readOnlyReason={subagentId ? t('subagents.readOnly') : undefined}
           windowId={windowId}
+          serverName={serverName}
           paneId={paneId}
           draft={draft}
           agentDetected={agentDetected}

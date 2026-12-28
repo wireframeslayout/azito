@@ -8,6 +8,7 @@ import WindowChatPanel from './WindowChatPanel';
 import { loadDraft } from './transcriptDrafts';
 
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
+vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('../../hooks/useNotificationChannel', () => ({ useNotificationChannel: () => {} }));
 
@@ -72,7 +73,7 @@ function deferred<T>() {
 }
 
 async function open(windowId = 5) {
-  const element = (id: number) => <StrictMode><WindowChatPanel windowId={id} onOpenTerminal={() => {}} /></StrictMode>;
+  const element = (id: number) => <StrictMode><WindowChatPanel windowId={id} serverName="srv" onOpenTerminal={() => {}} /></StrictMode>;
   const view = render(element(windowId), { container: document.body.appendChild(document.createElement('div')) });
   await pass();
   const inside = within(view.container);
@@ -342,7 +343,7 @@ describe('what is sent is told from what is written by where it stands', () => {
 describe('two places showing one window', () => {
   /** One panel drawn in one of two places: the other is drawn away in the same render. */
   async function movable() {
-    const panel = <WindowChatPanel windowId={5} onOpenTerminal={() => {}} />;
+    const panel = <WindowChatPanel windowId={5} serverName="srv" onOpenTerminal={() => {}} />;
     const element = (place: 'left' | 'right') => (
       <StrictMode>
         <div>{place === 'left' && panel}</div>
