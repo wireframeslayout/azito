@@ -169,6 +169,7 @@
     "reply_not_found": "That reply is not part of this conversation.",
     "not_a_finished_reply": "Only a finished reply can be forked from.",
     "fork_not_started": "This fork has not taken over the conversation yet. Send a message first.",
+    "fork_unchecked": "It could not be checked yet that this fork went on from the reply you chose (the record of the original conversation may not be readable). You can go on in the chat.",
     "fork_source_missing": "The record of the original conversation was not found, so it was not started.",
     "fork_point_missing": "The conversation was not forked from the chosen reply, so it was stopped.",
     "fork_incomplete": "Taking over the conversation was cut off, so it was stopped."

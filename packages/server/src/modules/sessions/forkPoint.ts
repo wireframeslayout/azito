@@ -5,12 +5,14 @@ import { FINISHED_TURN_STATES, type Session, type SessionProblem } from './Sessi
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
 import { forkOf } from './startMode';
+import { HubStoppingError } from './stopGate';
 
 export interface ForkPointsDeps {
   sessions: SqliteSessionRepository;
   turns: SqliteTurnRepository;
   serverRepo: IServerRepository;
   read: ReadFork;
+  warn(message: string): void;
 }
 
 /** Reads back as far as `uuid`, or all of it (`whole`). Null: the conversation has no file. Rejects when the records cannot be read. */
@@ -66,8 +68,8 @@ export class ForkPoints {
   }
 
   /**
-   * Whether the fork went on from the reply asked for: that record is there, and after it nothing of the source comes before
-   * this conversation's own first message or command. A `claude` that did not cut there has the source's lines in between.
+   * Whether the fork went on from the reply asked for: that record is there, and after it no line the source has after it
+   * comes before this conversation's own first message or command. A `claude` that did not cut there copies those lines.
    * Writes down the outcome; the problem the conversation was stopped with, or null.
    */
   async stopIfWrong(sessionId: number): Promise<SessionProblem | null> {
@@ -78,11 +80,11 @@ export class ForkPoints {
     const ended = this.endedTurns(sessionId);
     const { entryUuid } = session.forkSource!;
     let back = await this.deps.read(server, session, entryUuid);
-    let problem = back && this.judge(sessionId, back);
+    let problem = back && await this.judge(server, session, back);
     // A line written again (after a compaction) is the source's only if it was not taken over: all that was is looked at.
     if (problem === 'fork_point_missing' && back!.at >= 0 && back!.hasOlder) {
       back = await this.deps.read(server, session, entryUuid, true);
-      problem = back && this.judge(sessionId, back);
+      problem = back && await this.judge(server, session, back);
     }
     this.read.set(sessionId, ended);
     if (!back) return null;
@@ -91,23 +93,50 @@ export class ForkPoints {
   }
 
   /** Marks the fork checked when it is shown to be right. */
-  private judge(sessionId: number, { entries, at }: ReadBack): SessionProblem | null {
+  private async judge(server: ServerConfig, session: Session, { entries, at }: ReadBack): Promise<SessionProblem | null> {
     if (at < 0) {
       // No turn that went through: it ended while the copy was being written.
-      const completed = this.deps.turns.recent(sessionId, 100).some((turn) => turn.state === 'completed');
+      const completed = this.deps.turns.recent(session.id, 100).some((turn) => turn.state === 'completed');
       return completed ? 'fork_point_missing' : 'fork_incomplete';
     }
     const takenOver = new Set(entries.slice(0, at + 1).map((entry) => entry.uuid));
-    for (const entry of entries.slice(at + 1)) {
-      if (!SPOKEN.has(entry.type) || takenOver.has(entry.uuid)) continue;
-      // The first line that is new: this conversation's own message or command (`/compact`), or the source's next one.
-      const own = (entry.type === 'user' || entry.type === 'command') && this.deps.turns.command(entry.uuid)?.sessionId === sessionId;
-      if (!own) return 'fork_point_missing';
-      this.deps.sessions.markForkVerified(sessionId);
-      return null;
+    const added = entries.slice(at + 1).filter((entry) => SPOKEN.has(entry.type) && !takenOver.has(entry.uuid));
+    // This conversation's own message or command (`/compact`).
+    const own = added.findIndex((entry) => (entry.type === 'user' || entry.type === 'command') && this.deps.turns.command(entry.uuid)?.sessionId === session.id);
+    // What stands before it may be Claude Code's own writing, or the source's next lines: only the source's record tells.
+    const unknown = own < 0 ? added : added.slice(0, own);
+    if (unknown.length > 0) {
+      const copied = await this.holdsAfterCut(server, session, unknown.map((entry) => entry.uuid));
+      if (copied === null) return null;
+      if (copied) return 'fork_point_missing';
     }
-    // Nothing of this conversation's yet: looked at again after the next turn.
+    // Without one of its own yet, it is looked at again after the next turn.
+    if (own >= 0) this.deps.sessions.markForkVerified(session.id);
     return null;
+  }
+
+  /** Whether the source holds one of `uuids` after the reply forked from; null when that cannot be told, which stops nothing. */
+  private async holdsAfterCut(server: ServerConfig, session: Session, uuids: readonly string[]): Promise<boolean | null> {
+    const { harnessSessionId, configDir, entryUuid } = session.forkSource!;
+    const unchecked = (reason: string): null => {
+      this.deps.warn(`[sessions] conversation ${session.id}: the fork is left unchecked: ${reason}`);
+      return null;
+    };
+    try {
+      const source = { ...session, harnessSessionId, configDir };
+      const holds = ({ entries, at }: ReadBack): boolean => entries.slice(at + 1).some((entry) => uuids.includes(entry.uuid));
+      const back = await this.deps.read(server, source, entryUuid);
+      if (!back) return unchecked('the file of the conversation it was forked from was not found');
+      if (back.at < 0) return unchecked('the reply is not in the conversation it was forked from');
+      if (holds(back) || !back.hasOlder) return holds(back);
+      // The reply may have been written again since (a compaction): what stood after it at first is further back.
+      const whole = await this.deps.read(server, source, entryUuid, true);
+      return whole ? holds(whole) : unchecked('the file of the conversation it was forked from was not found');
+    } catch (err) {
+      if (err instanceof HubStoppingError) throw err;
+      // Thrown on, it would keep the next message of this conversation from being sent.
+      return unchecked(`the conversation it was forked from could not be read: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   private endedTurns(sessionId: number): number {
