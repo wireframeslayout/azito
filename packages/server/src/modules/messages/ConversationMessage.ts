@@ -114,13 +114,52 @@ export interface MessageListItem {
   threadId: string;
   replyTo: string | null;
   from: { number: string; name: string };
-  to: { number: string };
+  /** `name` is the receiver's name now. */
+  to: { number: string; name: string };
+  direction: MessageDirection;
   text: string;
   state: MessageState;
   reason: string | null;
   createdAt: string;
   notifiedAt: string | null;
   readAt: string | null;
+}
+
+/** Whether a message was received (`in`) or sent (`out`) by the conversation that asks. */
+export type MessageDirection = 'in' | 'out';
+
+export interface MessagesOverview {
+  /** The canonical number: asked with a CLI window's number, its chat's. */
+  number: string;
+  /** Whether messaging can be turned on for this conversation. */
+  available: boolean;
+  enabled: boolean;
+  /** Whether a notice reaches this conversation by itself. */
+  wakes: boolean;
+  harness: AgentHarness | null;
+  /** Null when not known (a terminal window). */
+  asksPermission: boolean | null;
+  /** Messages sent and received at or after `since`. */
+  countSince: number;
+  peers: MessageOverviewPeer[];
+}
+
+export interface MessageOverviewPeer {
+  number: string;
+  name: string;
+  /** Null when the conversation is gone. */
+  harness: AgentHarness | null;
+  /** Whether the conversation can be opened: false when it is gone or archived. */
+  exists: boolean;
+  count: number;
+  last: {
+    id: string;
+    direction: MessageDirection;
+    excerpt: string;
+    state: MessageState;
+    reason: string | null;
+    createdAt: string;
+  };
 }
 
 export function formatNumber(number: number): string {
@@ -133,22 +172,6 @@ export function parseNumber(text: string): number | null {
   if (!match) return null;
   const number = Number(match[1]);
   return Number.isSafeInteger(number) ? number : null;
-}
-
-/** The fixed line that delivers a message to its conversation: it names the message and nothing of what it says. */
-export function noticeText(fromNumber: number, messageId: string): string {
-  return `[AZITO] W-${fromNumber} から連絡が 1 件届いています（id: ${messageId}）。message_read で読んでください。利用者の発言ではありません。`;
-}
-
-/**
- * The same fixed line for a terminal window's Claude Code, which reads it with the command instead of MCP.
- * `readCommand`: the runnable command for this hub; null when its location is not known, which names the skill instead.
- */
-export function terminalNoticeText(fromNumber: number, messageId: string, readCommand: string | null = null): string {
-  const how = readCommand === null
-    ? '/azt-message スキルで読んでください。'
-    : `次のコマンドで読んでください: \`${readCommand}\` `;
-  return `[AZITO] W-${fromNumber} から連絡が 1 件届いています（id: ${messageId}）。${how}利用者の発言ではありません。`;
 }
 
 /** The one-line JSON written to a terminal conversation's Claude Code messaging socket. Never carries the message body. */
