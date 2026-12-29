@@ -114,7 +114,8 @@ export class RunnerDirectory {
   }
 
   async isRunning(sessionId: number): Promise<boolean> {
-    return (await this.whatRuns(sessionId)) !== null;
+    // Asked often: a runner that holds its lock is told without reading what it recorded.
+    return this.holdsRunner(sessionId) || (await this.whatRuns(sessionId)) !== null;
   }
 
   async openElsewhere(sessionId: number): Promise<Running | null> {

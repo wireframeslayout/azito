@@ -118,6 +118,24 @@ describe('a runner that is not of the harness asked for', () => {
       expect(testAgentOf(fixture).launches).toBe(1);
     });
 
+  it('has the key of its tools taken back, also while it stays', async () => {
+    const runnerEnded = vi.fn();
+    hub.close();
+    hub = await startHarness(fixture, {
+      tools: () => ({
+        grant: () => ({ mcpConfig: '{"mcpServers":{}}', env: {}, allowedTools: [], directHost: '127.0.0.1' }),
+        cliGrant: () => ({ mcpConfig: '{"mcpServers":{}}', allowedTools: [], directHost: '127.0.0.1' }),
+        runnerEnded, archived: () => {}, runnerAlive: () => {}, cliAlive: () => {}, handedBack: () => {},
+      }),
+    });
+    const id = await newConversation(hub.sessions, fixture);
+    claudeHarness.everyAgentRunsIt = false;
+    foreignRunners('stubborn');
+    await expect(service().send(id, message())).rejects.toMatchObject({ code: 'harness_processes_left' });
+    expect(isAlive(runnerRecord(fixture, id).pid)).toBe(true);
+    expect(runnerEnded).toHaveBeenCalledWith(id, 1);
+  });
+
   it('is given nothing when the answer of its start was lost and the agent was put back meanwhile', async () => {
     const id = await newConversation(hub.sessions, fixture);
     claudeHarness.everyAgentRunsIt = false;

@@ -795,6 +795,8 @@ export class SessionRunners {
    * is refused again at the next connection, and what is left of it is named.
    */
   private async refuseRunner(session: Session, instance: number, link: RunnerLink, closed: Promise<void>, actual: string | undefined): Promise<never> {
+    // Also while it stays: what was started for this conversation's tools is not to be good any more.
+    this.deps.tools.runnerEnded(session.id, instance);
     link.shutdown();
     // One that does not let go of the connection is not spoken to again. What a runner that did left behind is ended
     // the usual way (the user's stop).
