@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import { renderHook } from '@testing-library/react';
 import i18n from 'i18next';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../i18n';
 import { listPanes } from '../../hooks/paneLayoutTree';
+import { useThreadTabsRetention } from '../frame/next/useThreadTabsRetention';
 import { listNames } from '../frame/unsavedWork';
 import { fits, paneView } from '../frame/next/tabs/paneView';
 import { activeKey, mergePanes, moveToSide, neighborPane, openTab, openTabBeside, splitWith } from '../frame/next/tabs/tabsState';
@@ -10,7 +12,7 @@ import { loadTabs, saveTabs } from '../frame/next/tabs/tabsStorage';
 import { UPPER_RULES } from '../frame/next/tabs/tabRules';
 import type { TabsState } from '../frame/next/tabs/tabTypes';
 import { threadRules } from './threadRules';
-import { keepThreadTabs, KEPT_THREADS, threadTabsKey } from './threadTabsStorage';
+import { keepThreadTabs, KEPT_THREADS, THREAD_TABS_INDEX_KEY, threadTabsKey } from './threadTabsStorage';
 
 const RULES = threadRules(612);
 const CHAT = 'conversations:612';
@@ -53,6 +55,15 @@ describe('the panes of a thread', () => {
     expect(neighborPane(state.layout.root, left.id, 'bottom')).toBeNull();
     expect(panes(moveToSide(state, 'chat:2', 'top', undefined, 3))).toEqual([[CHAT], ['chat:1', 'chat:2']]);
     expect(panes(mergePanes(state))).toEqual([[CHAT, 'chat:1', 'chat:2']]);
+  });
+
+  it('splits no more at the limit, also for a tab whose own pane would go', () => {
+    const [left] = listPanes(three().layout.root);
+    expect(splitWith(three(), 'chat:2', left.id, 'right', 3)).toBeNull();
+    // The screen's two panes: the only tab of one is not dropped on an edge of the other.
+    const two = openTabBeside(openTab(loadTabs('other').state, tab(1)), tab(2), 'right', 2);
+    const [first] = listPanes(two.layout.root);
+    expect(splitWith(two, 'chat:2', first.id, 'left', 2)).toBeNull();
   });
 
   it('fits only where every pane keeps 300px by 160px, and draws one row otherwise', () => {
@@ -116,6 +127,14 @@ describe('the saved tabs of a thread', () => {
     expect(localStorage.getItem(threadTabsKey(2))).toBeNull();
     expect(localStorage.getItem(`${threadTabsKey(2)}.broken`)).toBeNull();
     expect(localStorage.getItem(threadTabsKey(3))).toBe('saved');
+  });
+
+  it('are noted for the threads the screen shows, the one shown last first', () => {
+    const items = [1, 2].map((threadId) => ({ key: `thread:${threadId}`, tab: { status: 'ok', kind: 'thread', data: { threadId } } }));
+    const showing = (key: string) => ({ items, layout: { root: { type: 'pane', id: 'p', tabIds: ['thread:1', 'thread:2'], activeTabId: key }, focusedPaneId: 'p' } });
+    const { rerender } = renderHook((tabs) => useThreadTabsRetention(tabs as never), { initialProps: showing('thread:1') });
+    rerender(showing('thread:2'));
+    expect(localStorage.getItem(THREAD_TABS_INDEX_KEY)).toBe('[2,1]');
   });
 
   it('say nothing when the browser does not take the list', () => {

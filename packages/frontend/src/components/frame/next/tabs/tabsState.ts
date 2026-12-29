@@ -78,15 +78,14 @@ function withData(tab: KnownTab, data: KnownTab['data']): KnownTab {
 }
 
 /**
- * Splits `paneId` on that side and puts the tab in the new pane. Null when that would leave a pane empty or make more
- * than `maxPanes`.
+ * Splits `paneId` on that side and puts the tab in the new pane. Null when that would leave a pane empty, or there are
+ * `maxPanes` already: at that many, a tab goes into a pane that is there.
  */
 export function splitWith(state: TabsState, key: string, paneId: string, side: Side, maxPanes: number): TabsState | null {
   const { root } = state.layout;
   const from = findPaneByTab(root, key);
-  if (!from || (from.id === paneId && from.tabIds.length < 2)) return null;
+  if (!from || listPanes(root).length >= maxPanes || (from.id === paneId && from.tabIds.length < 2)) return null;
   const split = splitPane(root, paneId, side, key, from.id);
-  if (listPanes(split).length > maxPanes) return null;
   return arrange(state.tabs, split, findPaneByTab(split, key)!.id);
 }
 
