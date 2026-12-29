@@ -23,7 +23,8 @@ async function open(page: Page, url: string): Promise<void> {
 const saved = (page: Page) => page.evaluate(() => ['workspace-tabs', 'workspace-tabs-active', 'workspace-layout', 'workspace-sidebar-width', 'workspace-active-project']
   .map((key) => localStorage.getItem(key)));
 const screenButton = (page: Page, name: string) => page.getByRole('group', { name: '画面' }).getByRole('button', { name });
-const newScreen = (page: Page) => page.getByRole('heading', { name: '新しい画面（作成中）' });
+const sidebar = (page: Page) => page.getByRole('complementary', { name: 'サイドバー' });
+const newScreen = (page: Page) => sidebar(page).getByText('新しい画面（作成中）', { exact: true });
 const returnButton = (page: Page) => page.getByRole('button', { name: 'いまの画面に戻す' });
 const composer = (page: Page) => page.getByRole('combobox', { name: 'プロンプトを入力…' });
 
@@ -126,23 +127,51 @@ test('comes back to the same terminal, which takes input again', async ({ page }
   await agent.kill();
 });
 
-test('shows both buttons of the new screen at 320px, and switches with the keyboard', async ({ page }) => {
+test('keeps the sidebar over the global pages, and folded across a reload', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('azito.workspaceFrame', 'next'));
+  await open(page, '/settings/appearance');
+  const settings = sidebar(page).getByRole('button', { name: '設定', exact: true });
+  await expect(settings).toHaveAttribute('aria-current', 'page');
+  const environments = sidebar(page).getByRole('button', { name: '環境', exact: true });
+  await environments.click();
+  await expect(page).toHaveURL(/\/servers$/);
+  await expect(environments).toHaveAttribute('aria-current', 'page');
+  await page.goBack();
+  await expect(settings).toHaveAttribute('aria-current', 'page');
+
+  await sidebar(page).getByRole('button', { name: 'サイドバーを折りたたむ' }).click();
+  await page.reload();
+  await sidebar(page).getByRole('button', { name: 'サイドバーを開く' }).click();
+  await expect(environments).toBeVisible();
+
+  const handle = sidebar(page).getByRole('separator', { name: 'サイドバーの幅' });
+  await handle.focus();
+  await page.keyboard.press('ArrowRight');
+  await page.reload();
+  await expect(handle).toHaveAttribute('aria-valuenow', '336');
+});
+
+test('opens the sidebar in a sheet at 320px, and switches with the keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await open(page, '/settings/appearance');
   await screenButton(page, '新しい画面（作成中）').focus();
   await page.keyboard.press('Enter');
   await page.goto(`${hub.harness.baseUrl}/workspace/${hub.projectId}`);
 
-  await expect(newScreen(page)).toBeInViewport({ ratio: 1 });
-  const settings = page.getByRole('button', { name: '設定', exact: true });
-  for (const button of [settings, returnButton(page)]) await expect(button).toBeInViewport({ ratio: 1 });
+  const menu = page.getByRole('button', { name: 'メニュー', exact: true });
+  await expect(menu).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  const sheet = page.getByRole('dialog', { name: 'メニュー' });
+  await menu.click();
+  await sheet.getByRole('button', { name: 'プロジェクト', exact: true }).click();
+  await expect(page).toHaveURL(/\/projects$/);
+  await expect(sheet).toBeHidden();
 
-  await settings.focus();
-  await page.keyboard.press('Tab');
-  await expect(returnButton(page)).toBeFocused();
+  await menu.focus();
   await page.keyboard.press('Enter');
-  await expect(newScreen(page)).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'いまの画面に戻す' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveCount(0);
 });
 
 test('names an unsaved file before switching, and keeps the edit when cancelled', async ({ page }) => {

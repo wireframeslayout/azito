@@ -1,12 +1,21 @@
 import type { MuxDriverKind } from '@azito/shared';
 import type { Session } from '../pages/workspace/types';
-import { resolveTerminalRefFromTarget, type ConnectPaneFn, type TargetResolution, type TerminalRef } from './terminalRef';
+import { resolveTerminalRefFromTarget, resolveTerminalTarget, type ConnectPaneFn, type TargetResolution, type TerminalRef } from './terminalRef';
 
 /** A request to open a terminal from what a notification / activity row / URL carries: a windowId when known. */
 export interface TerminalOpenTarget {
   serverName: string;
   target: string;
   windowId?: number;
+}
+
+/** The other direction of `resolveTerminalOpen`, for an opener that takes a request instead of a ref. */
+export function openTargetOfRef(ref: TerminalRef): TerminalOpenTarget {
+  // With a windowId the window is opened by it; no target is read.
+  if (ref.kind === 'windowId') return { serverName: ref.serverName, windowId: ref.windowId, target: '' };
+  const target = resolveTerminalTarget(ref, undefined);
+  if (target === null) throw new Error(`No target can be derived from ${ref.ref}`);
+  return { serverName: ref.serverName, target };
 }
 
 export interface ServerMuxInfo {

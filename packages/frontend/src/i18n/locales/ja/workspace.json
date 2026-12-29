@@ -427,11 +427,19 @@
     "next": {
       "sidebar": "サイドバー",
       "title": "新しい画面（作成中）",
-      "project": "プロジェクト",
-      "noProject": "未選択",
-      "projectError": "読み込めませんでした",
       "settings": "設定",
       "back": "いまの画面に戻す",
+      "nav": {
+        "label": "行き先",
+        "projects": "プロジェクト",
+        "environments": "環境"
+      },
+      "addEnvironment": "環境を追加",
+      "search": "検索",
+      "collapse": "サイドバーを折りたたむ",
+      "expand": "サイドバーを開く",
+      "resize": "サイドバーの幅",
+      "menu": "メニュー",
       "emptyTitle": "ここには、まだ何もありません",
       "emptyDescription": "新しい画面は作成中です。作業は、いまの画面で続けられます。",
       "tabs": {

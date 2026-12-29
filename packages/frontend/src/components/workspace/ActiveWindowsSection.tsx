@@ -16,17 +16,17 @@ import type { TerminalRef } from '../../lib/terminalRef';
 const COLLAPSE_STORAGE_KEY = 'active-windows-collapsed';
 const HEADER_HEIGHT = 36;
 
-function loadUserCollapsed(): boolean {
+function loadUserCollapsed(storageKey: string): boolean {
   try {
-    return localStorage.getItem(COLLAPSE_STORAGE_KEY) === '1';
+    return localStorage.getItem(storageKey) === '1';
   } catch {
     return false;
   }
 }
 
-function saveUserCollapsed(value: boolean): void {
+function saveUserCollapsed(storageKey: string, value: boolean): void {
   try {
-    localStorage.setItem(COLLAPSE_STORAGE_KEY, value ? '1' : '0');
+    localStorage.setItem(storageKey, value ? '1' : '0');
   } catch {
     /* best-effort */
   }
@@ -37,9 +37,11 @@ export interface ActiveWindowsSectionProps {
   connectPane: (refOrServerName: TerminalRef | string, targetOrProjectId?: string | number, projectId?: number) => void;
   openTask: (taskId: number, title: string, projectId?: number) => void;
   taskWindows: Array<{ serverName: string; tmuxTarget: string; taskId: number }>;
+  /** Where the open / closed state is kept; a screen of its own gives its own. */
+  collapseStorageKey?: string;
 }
 
-export default function ActiveWindowsSection({ titleData, connectPane, openTask, taskWindows }: ActiveWindowsSectionProps) {
+export default function ActiveWindowsSection({ titleData, connectPane, openTask, taskWindows, collapseStorageKey = COLLAPSE_STORAGE_KEY }: ActiveWindowsSectionProps) {
   const openTerminal = useOpenTerminalTarget(connectPane);
   const { openChat } = useCrossProjectNavigation();
   const { t } = useTranslation(['workspace', 'tasks']);
@@ -47,16 +49,16 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
   const { rows, totalCount: count, historyCount } = useActiveWindowRows(titleData);
   const windowTaskMap = useMemo(() => buildWindowTaskMap(taskWindows), [taskWindows]);
 
-  const [userCollapsed, setUserCollapsed] = useState<boolean>(loadUserCollapsed);
+  const [userCollapsed, setUserCollapsed] = useState<boolean>(() => loadUserCollapsed(collapseStorageKey));
   const prevCountRef = useRef(count);
 
   useEffect(() => {
     if (prevCountRef.current === 0 && count > 0 && userCollapsed) {
       setUserCollapsed(false);
-      saveUserCollapsed(false);
+      saveUserCollapsed(collapseStorageKey, false);
     }
     prevCountRef.current = count;
-  }, [count, userCollapsed]);
+  }, [count, userCollapsed, collapseStorageKey]);
 
   const collapsed = rows.length === 0 ? true : userCollapsed;
 
@@ -64,7 +66,7 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
     if (rows.length === 0) return;
     setUserCollapsed((prev) => {
       const next = !prev;
-      saveUserCollapsed(next);
+      saveUserCollapsed(collapseStorageKey, next);
       return next;
     });
   };

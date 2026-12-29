@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useServerManagement } from '../../hooks/useServerManagement';
 import { useServerStatuses } from '../../hooks/useServerStatuses';
 import { Chip, Button, LoadingState, EmptyState } from '../ui';
-import { AddServerModal } from '../workspace/ServerModals';
+import ManagedAddServerModal from './ManagedAddServerModal';
 import TopologyView from './TopologyView';
 import ServerCardList from './ServerCardList';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -84,27 +84,7 @@ export default function ServersListPage() {
         )}
       </div>
 
-      <AddServerModal
-        open={mgmt.addServerModal}
-        onClose={() => mgmt.setAddServerModal(false)}
-        onSubmit={mgmt.handleAddServer}
-        loading={mgmt.addLoading}
-        name={mgmt.addName}
-        onNameChange={mgmt.setAddName}
-        autoInstall={mgmt.addAutoInstall}
-        onAutoInstallChange={mgmt.setAddAutoInstall}
-        type={mgmt.addType}
-        onTypeChange={mgmt.setAddType}
-        host={mgmt.addHost}
-        onHostChange={mgmt.setAddHost}
-        port={mgmt.addPort}
-        onPortChange={mgmt.setAddPort}
-        token={mgmt.addToken}
-        onTokenChange={mgmt.setAddToken}
-        muxRuntime={mgmt.addMuxRuntime}
-        onMuxRuntimeChange={mgmt.setAddMuxRuntime}
-        installSteps={mgmt.addInstallSteps}
-      />
+      <ManagedAddServerModal mgmt={mgmt} />
     </div>
   );
 }
