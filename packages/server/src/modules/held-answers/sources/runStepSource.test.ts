@@ -315,6 +315,29 @@ describe('a run that cannot be moved on, or is put away', () => {
     expect(runtime.answers).toEqual([]);
   });
 
+  it('refuses an answer for that reason also where the row that asked is not the one listed', async () => {
+    await begin([step('a'), step('b')]);
+    await runner.onEnd(rowId('a'), question('q1'));
+    const asked = only();
+    const id = held(asked, say);
+    db.prepare("INSERT INTO run_snapshots (run_id, kind, content, fingerprint) SELECT run_id, kind, content, 'other' FROM run_snapshots").run();
+    expect(only().itemId).not.toBe(asked.itemId);
+    await send();
+    expect(stateOf(id)).toEqual({ state: 'returned', code: 'snapshot_mismatch' });
+  });
+
+  it('warns once of a snapshot that cannot be read, however often the list is read', async () => {
+    await begin([step('a', [], { confirm: true })]);
+    await runner.onEnd(rowId('a'), done);
+    db.prepare("INSERT INTO run_snapshots (run_id, kind, content, fingerprint) SELECT run_id, kind, 'broken', 'other' FROM run_snapshots").run();
+    const warnings: string[] = [];
+    const waiting = new WaitingSteps(db, (message) => warnings.push(message));
+    waiting.list();
+    waiting.list();
+    expect(warnings).toHaveLength(1);
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
   it('leaves the list with its thread archived, and is closed to an answer', async () => {
     const run = await begin([step('a', [], { confirm: true })]);
     await runner.onEnd(rowId('a'), done);

@@ -1,5 +1,6 @@
 import { runReplacedSql } from '../../../shared/db/currentRun';
 import type { SqliteDatabase } from '../../../shared/db/Database';
+import type { Unreadable } from '../../../shared/readEach';
 import type { RunRef } from '../../runs/Run';
 import { SqliteRunRepository } from '../../runs/SqliteRunRepository';
 import { writeStepsRun } from '../../runs/runWrite';
@@ -108,25 +109,25 @@ export class SqliteStepsRunStore {
 
   /** The run's snapshot, or null when there is none that can be read and matches its fingerprint. */
   snapshot(run: RunRef): WorkflowRunSnapshot | null {
-    return this.snapshots([run.runId]).get(run.runId) ?? null;
+    return this.snapshots([run.runId], (runId, err) => {
+      console.warn(`[steps] the snapshot of run ${runId} cannot be read: ${err instanceof Error ? err.message : String(err)}`);
+    }).get(run.runId) ?? null;
   }
 
   /** As `snapshot`, of several runs in one query. */
-  snapshots(runIds: readonly number[]): Map<number, WorkflowRunSnapshot | null> {
+  snapshots(runIds: readonly number[], unreadable: Unreadable): Map<number, WorkflowRunSnapshot | null> {
     const rows = this.db.prepare(`
       SELECT run_id AS runId, content, fingerprint FROM run_snapshots WHERE id IN (
         SELECT MAX(id) FROM run_snapshots WHERE kind = 'execution' AND run_id IN (SELECT value FROM json_each(?)) GROUP BY run_id)
     `).all(JSON.stringify(runIds)) as Array<{ runId: number; content: string; fingerprint: string | null }>;
-    return new Map(rows.map(({ runId, content, fingerprint }) => [runId, trusted(runId, content, fingerprint)]));
-  }
-}
-
-function trusted(runId: number, content: string, fingerprint: string | null): WorkflowRunSnapshot | null {
-  try {
-    const snapshot = parseRunSnapshot(content);
-    return hashRunSnapshot(snapshot) === fingerprint ? snapshot : null;
-  } catch (err) {
-    console.warn(`[steps] the snapshot of run ${runId} cannot be read: ${err instanceof Error ? err.message : String(err)}`);
-    return null;
+    return new Map(rows.map(({ runId, content, fingerprint }) => {
+      try {
+        const snapshot = parseRunSnapshot(content);
+        return [runId, hashRunSnapshot(snapshot) === fingerprint ? snapshot : null];
+      } catch (err) {
+        unreadable(runId, err);
+        return [runId, null];
+      }
+    }));
   }
 }

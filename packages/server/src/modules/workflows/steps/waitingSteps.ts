@@ -177,13 +177,18 @@ export class WaitingSteps {
     const open = waiting && entriesOf(state).find((entry) => entry.rowId === rowId);
     if (open) return open;
     const row = state.rows.find((r) => r.id === rowId)!;
-    return entryOf(state, state.snapshot, 'closed', [row], { rev: confirmRev([row]), createdAt: row.endedAt ?? row.startedAt });
+    const createdAt = row.endedAt ?? row.startedAt;
+    // Of a run that cannot be moved on, a row the list may have shown before is held, not closed: an answer given to it
+    // is refused for that reason.
+    if (waiting && !state.snapshot && (row.state === 'running' || row.state === 'confirm')) {
+      return entryOf(state, null, 'held', [row], { rev: heldRev(row.id), createdAt });
+    }
+    return entryOf(state, state.snapshot, 'closed', [row], { rev: confirmRev([row]), createdAt });
   }
 
   detail(entry: WaitingStep): WaitingStepDetail {
-    const run = { taskId: entry.taskId, runId: entry.runId };
     const rows = this.rows.listWaiting([entry.runId]);
-    const snapshot = this.store.snapshot(run);
+    const snapshot = this.store.snapshots([entry.runId], this.unreadable).get(entry.runId) ?? null;
     const step = snapshot?.steps.find((s) => s.id === entry.stepId);
     const partners = rows.filter((row) => row.stepId === entry.stepId && row.attempt === entry.attempt);
     const reasons = partners.flatMap((row) => (row.reason === null ? [] : [row.reason]));
@@ -203,7 +208,7 @@ export class WaitingSteps {
   private read(runs: WaitingRun[]): RunState[] {
     const ids = runs.map((run) => run.runId);
     const rows = this.rows.listWaiting(ids);
-    const snapshots = this.store.snapshots(ids);
+    const snapshots = this.store.snapshots(ids, this.unreadable);
     return runs.map(({ questions, ...run }) => ({
       run,
       questions,
