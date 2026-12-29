@@ -6,7 +6,8 @@ import { RUNNER_FILES, ensurePrivateSocketDir, unixSocketDir } from '../../../sh
 import type { SecretFileGuard } from '../../../shared/os/secretFileGuard';
 import type { IRunnerHost, LaunchRequest } from './IRunnerHost';
 import { RunnerDirectory, type RunnerDirectoryOptions } from './RunnerDirectory';
-import { buildClaudeEnv, withDirectHost } from './runnerEnv';
+import type { HostHarness } from './harness/HostHarness';
+import { buildRunnerEnv, withDirectHost } from './runnerEnv';
 import { needsSystemdScope, scopeCommand, spawnDetached, userRuntimeEnv, type CgroupProbe } from './posixLaunch';
 import { SessionError } from '../Session';
 import { isSafeForCmd } from '../../agents/WorkerLaunch';
@@ -25,7 +26,8 @@ export interface LocalRunnerHostOptions extends RunnerDirectoryOptions {
   env: Record<string, string | undefined>;
   guard: SecretFileGuard;
   runnerCommand: string[];
-  claudeCommand: string[];
+  /** The harness a start of the conversation runs; rejects for one this version does not have. */
+  hostHarnessOf(sessionId: number): HostHarness;
   timing: RunnerTiming;
   /** Linux only: how to tell whether a restart of the hub would take the runner with it. */
   cgroup?: CgroupProbe;
@@ -41,6 +43,8 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
   }
 
   async launch(request: LaunchRequest): Promise<void> {
+    // Before anything is written.
+    const harness = this.options.hostHarnessOf(request.ref.sessionId);
     const dir = this.dir(request.ref);
     // Before anything is written below it, also where it was made before.
     if (this.options.platform === 'win32') this.options.guard.ensureProtectedDir(this.options.protectedRoot ?? this.options.root);
@@ -52,7 +56,7 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
     for (const name of fs.readdirSync(dir)) if (/^(spec-[0-9]+\.json|\.spec-[0-9]+\.json\..+\.tmp)$/.test(name)) fs.rmSync(path.join(dir, name), { force: true });
     const specFile = path.join(dir, RUNNER_FILES.spec(request.instance));
     const mcpFile = this.writeToolsConfig(dir, request);
-    this.options.guard.writeSecretFile(specFile, JSON.stringify(this.spec(request, mcpFile, dir, key, name)));
+    this.options.guard.writeSecretFile(specFile, JSON.stringify(this.spec(harness, request, mcpFile, dir, key, name)));
     this.options.guard.writeSecretFile(path.join(dir, RUNNER_FILES.instance), String(request.instance));
     // Until the runner replaces it, what this start did is not known.
     const record = path.join(dir, RUNNER_FILES.process(request.instance));
@@ -61,7 +65,7 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
     try {
       await this.start([...this.options.runnerCommand, specFile], request.cwd, name, path.join(dir, RUNNER_FILES.log));
     } catch (err) {
-      fs.rmSync(specFile, { force: true }); // it holds the environment of claude
+      fs.rmSync(specFile, { force: true }); // it holds the environment of the harness
       this.options.guard.writeSecretFile(record, JSON.stringify(none));
       throw err;
     }
@@ -117,10 +121,10 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
     return key;
   }
 
-  private spec(request: LaunchRequest, mcpFile: string | null, dir: string, key: string, taskName: string | null): RunnerSpec {
+  private spec(harness: HostHarness, request: LaunchRequest, mcpFile: string | null, dir: string, key: string, taskName: string | null): RunnerSpec {
     const { options } = this;
     if (options.platform !== 'win32') ensurePrivateSocketDir(unixSocketDir(options.uid), options.uid);
-    const own = { ...buildClaudeEnv(options.platform, options.env, request.configDir), ...request.env };
+    const own = { ...harness.env(options.platform, options.env, request.configDir), ...request.env };
     // What goes there carries the UI token: not through a proxy.
     const env = request.env.AZITO_URL ? withDirectHost(options.platform, own, new URL(request.env.AZITO_URL).hostname) : own;
     return {
@@ -131,8 +135,8 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
       instance: request.instance,
       endpoint: this.endpoint(dir, key, request.instance),
       cwd: request.cwd,
-      command: options.claudeCommand,
-      args: mcpFile === null ? request.args : [...request.args, '--mcp-config', mcpFile],
+      command: harness.command,
+      args: mcpFile === null ? request.args : [...request.args, ...harness.toolsArgs(mcpFile)],
       env: mcpFile === null || request.mcp === null ? env : { ...withDirectHost(options.platform, env, request.mcp.directHost), ...request.mcp.env },
       launchSignature: request.launchSignature,
       outputFrom: request.outputFrom,
@@ -152,7 +156,7 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
     }
     const decision = cgroup ? await needsSystemdScope(cgroup) : { scope: false as const };
     if ('refused' in decision) throw new SessionError(502, 'start_failed', decision.refused);
-    const env = buildClaudeEnv(platform, this.options.env, null);
+    const env = buildRunnerEnv(platform, this.options.env);
     if (!decision.scope) return spawnDetached(command, cwd, env, logFile);
     const scoped = decision.userManager ? { ...env, ...userRuntimeEnv(env, uid) } : env;
     return spawnDetached(scopeCommand(command, decision.userManager), cwd, scoped, logFile);

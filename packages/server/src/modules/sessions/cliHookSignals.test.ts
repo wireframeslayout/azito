@@ -45,7 +45,7 @@ describe.each(HOSTS.flatMap((on) => (['tmux', 'misao'] as const).map((mux) => ({
 
   function heldByCli(windowId: number | null): number {
     const { id } = sessions().create({
-      projectId: 1, taskId: null, serverName: on.serverName, harnessSessionId: randomUUID(), cwd: '/work', configDir: null,
+      projectId: 1, taskId: null, serverName: on.serverName, harness: 'claude', harnessSessionId: randomUUID(), cwd: '/work', configDir: null,
       model: null, effort: null, permissionMode: 'default',
     });
     sessions().setOwner(id, 'cli', 'w');

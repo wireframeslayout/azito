@@ -26,7 +26,7 @@ function addWindow(database: Database.Database): number {
 }
 
 function newSession(harnessSessionId: string): Parameters<SqliteSessionRepository['create']>[0] {
-  return { taskId: null, projectId: 1, serverName: 'local', harnessSessionId, cwd: '/tmp', configDir: null, model: null, effort: null, permissionMode: 'default' };
+  return { taskId: null, projectId: 1, serverName: 'local', harness: 'claude', harnessSessionId, cwd: '/tmp', configDir: null, model: null, effort: null, permissionMode: 'default' };
 }
 
 describe('SqliteSessionRepository numbers', () => {

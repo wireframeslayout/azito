@@ -24,7 +24,8 @@ const sessionSchema = z.object({
   taskId: z.number().nullable(),
   projectId: z.number(),
   serverName: z.string(),
-  harness: z.literal('claude'),
+  /** The program that runs the AI. A string: a row of one this version does not have is listed too. */
+  harness: z.string(),
   harnessSessionId: z.string(),
   cwd: z.string(),
   configDir: z.string().nullable(),

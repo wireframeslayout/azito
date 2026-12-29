@@ -16,7 +16,7 @@ beforeEach(() => {
   db.prepare("INSERT INTO projects (id, name) VALUES (1, 'p')").run();
   stores = { sessions: new SqliteSessionRepository(db), turns: new SqliteTurnRepository(db), requests: new SessionRequests(new SqliteRequestRepository(db)) };
   id = stores.sessions.create({
-    projectId: 1, serverName: 'local', taskId: null, harnessSessionId: 'h', cwd: '/w', configDir: null,
+    projectId: 1, serverName: 'local', taskId: null, harness: 'claude', harnessSessionId: 'h', cwd: '/w', configDir: null,
     model: null, effort: null, permissionMode: 'bypassPermissions',
   }).id;
   seq = 0;

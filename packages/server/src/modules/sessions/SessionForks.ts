@@ -3,6 +3,7 @@ import { runGit } from '../git/runGit';
 import type { ServerConfig } from '../servers/Server';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { ReadFork } from './forkPoint';
+import { conversationHarness } from './harness/conversationHarnesses';
 import { SessionError, type Session } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertChatHasIt, assertNoProblem } from './SessionRunners';
@@ -44,7 +45,7 @@ export class SessionForks {
       await this.assertFinishedReply(location.server, source, request.entryUuid);
       const fork = this.deps.sessions.createFork({
         projectId: source.projectId, taskId: source.taskId, serverName: location.server.name, cwd: location.cwd,
-        harnessSessionId: randomUUID(), configDir: source.configDir, model: source.model, effort: source.effort,
+        harness: source.harness, harnessSessionId: randomUUID(), configDir: source.configDir, model: source.model, effort: source.effort,
         permissionMode: source.permissionMode,
       }, {
         forkedFromSessionId: source.id,
@@ -98,6 +99,7 @@ export class SessionForks {
     if (session.archivedAt) throw new SessionError(409, 'archived', 'The conversation is archived');
     assertChatHasIt(session);
     assertNoProblem(session);
+    conversationHarness(session.harness);
     return session;
   }
 

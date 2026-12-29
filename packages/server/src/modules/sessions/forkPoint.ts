@@ -1,6 +1,7 @@
 import type { IServerRepository, ServerConfig } from '../servers/Server';
 import type { ConversationSource, TranscriptEntry } from '../transcripts/sources/TranscriptSource';
 import type { TranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
+import { conversationHarness } from './harness/conversationHarnesses';
 import { FINISHED_TURN_STATES, type Session, type SessionProblem } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
@@ -20,7 +21,7 @@ export type ReadFork = (server: ServerConfig, session: Session, uuid: string, wh
 
 export function forkRecords(transcriptSourceProvider: TranscriptSourceProvider): ReadFork {
   return async (server, session, uuid, whole = false) => {
-    const source = transcriptSourceProvider.forConversation(server, session.configDir);
+    const source = transcriptSourceProvider.forConversation(server, conversationHarness(session.harness).records.agent, session.configDir);
     if (!source) throw new Error(`The conversation files of ${server.name} cannot be read`);
     return readBack(source, session.harnessSessionId, uuid, whole);
   };

@@ -34,7 +34,7 @@ async function check(entries: TranscriptEntry[], options: { source?: File; windo
     readSession,
     readSessionBefore: async (id: string, before: number) => ({ entries: (files[id] as TranscriptEntry[]).slice(0, before), prevOffset: 0, hasOlder: false }),
   };
-  const session = { id: 1, problem: null, archivedAt: null, serverName: 's', harnessSessionId: 'new', configDir: null, forkSource: { harnessSessionId: 'old', configDir: null, target: 'new', entryUuid: 'a1', verified: false } };
+  const session = { id: 1, harness: 'claude', problem: null, archivedAt: null, serverName: 's', harnessSessionId: 'new', configDir: null, forkSource: { harnessSessionId: 'old', configDir: null, target: 'new', entryUuid: 'a1', verified: false } };
   const points = new ForkPoints({
     sessions: { find: () => session, markForkVerified, setProblem },
     turns: { recent: () => [{ state: 'completed' }], command: (uuid: string) => (uuid.startsWith('own') ? { sessionId: 1 } : null) },

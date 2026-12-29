@@ -6,10 +6,10 @@ import type { Answer, RequestView } from './requests/PendingRequest';
 import type { SessionRequests } from './requests/SessionRequests';
 import { RunnerUnreachableError } from './host/RunnerLink';
 import { RUNNER_FEATURE_TITLE, hasSchedules, scheduleNames, type RunnerWork } from '../../shared/sessionRunner/protocol';
-import { launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
 import { titleFromMessage, titleSourceOf } from './conversationTitle';
-import { appliedSettings, type AppliedSettings } from './appliedSettings';
+import type { AppliedSettings } from './appliedSettings';
+import { NEW_CONVERSATION_HARNESS, conversationHarness } from './harness/conversationHarnesses';
 import { SessionError, type CommandState, type Effort, type ForkSource, type LastResult, type PermissionMode, type Session, type SessionTurn, type TurnKind, type TurnState } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertChatHasIt, assertNoProblem, type SessionRunners } from './SessionRunners';
@@ -328,9 +328,9 @@ export class SessionService {
   }
 
   /** Which conversation's files are the conversation's now, and on which machine. */
-  transcriptOf(id: number): Pick<Session, 'harnessSessionId' | 'serverName' | 'configDir'> {
-    const { harnessSessionId, serverName, configDir } = this.require(id);
-    return { harnessSessionId, serverName, configDir };
+  transcriptOf(id: number): Pick<Session, 'harness' | 'harnessSessionId' | 'serverName' | 'configDir'> {
+    const { harness, harnessSessionId, serverName, configDir } = this.require(id);
+    return { harness, harnessSessionId, serverName, configDir };
   }
 
   /** The user's answer to a question or permission request. Taken once; sent until claude has it. */
@@ -357,6 +357,7 @@ export class SessionService {
       ...input,
       serverName: location.server.name,
       cwd: location.cwd,
+      harness: NEW_CONVERSATION_HARNESS.name,
       harnessSessionId: randomUUID(),
       // The hub's setting names a folder of the hub's machine only.
       configDir: location.server.type === 'local' ? this.deps.configDir : null,
@@ -487,7 +488,7 @@ export class SessionService {
       // The permission does not wait for a new start where the running `claude` can take it.
       await this.deps.runners.syncPermissionMode(updated);
       const runner = this.deps.runners.get(sessionId);
-      const stale = runner !== null && runner.launchSignature !== launchSignature(updated);
+      const stale = runner !== null && runner.launchSignature !== conversationHarness(updated.harness).settings.signature(updated);
       if (stale && !this.isBusy(sessionId) && !hasSchedules(this.deps.runners.work(sessionId))) await this.deps.runners.retire(sessionId);
       this.deps.changed(sessionId);
       return this.view(updated);
@@ -593,6 +594,7 @@ export class SessionService {
 
   /** Refuses before anything is written down, so that the sender still has the message. */
   private async assertSendable(session: Session): Promise<ResourceUnavailable | null> {
+    conversationHarness(session.harness);
     const runner = await this.deps.runners.attach(session);
     if (runner) {
       // A runner that is there says nothing about a `claude` a user started on the same conversation in a terminal.
@@ -666,7 +668,7 @@ export class SessionService {
         : background.length > 0 ? 'background' : 'idle';
     const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, titleSource: _titleSource, cliRecordOffset: _cliRecordOffset, forkedFromSessionId, forkSource, forStep: _forStep, lastResult: _lastResult, schedulesLeft: _schedulesLeft, ...shown } = session;
         const runner = this.deps.runners.get(session.id);
-    const applied = runner ? appliedSettings(runner.launchSignature) : null;
+    const applied = runner ? conversationHarness(session.harness).settings.applied(runner.launchSignature) : null;
     const latest = this.deps.turns.latest(session.id);
     return { ...shown, forkedFrom: this.forkedFrom(forkedFromSessionId, forkSource), activity, background, schedules, schedulesUnknown, applied, lastTurn: latest?.state ?? null, lastTurnId: latest?.id ?? null, lastTurnEndedAt: latest?.endedAt ?? null };
   }

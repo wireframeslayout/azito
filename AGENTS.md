@@ -457,6 +457,7 @@ packages/
 - Questions and permission requests (S2): `requests/` (`SessionRequests`, migration 092). Written down before shown, answered once, sent until the runner confirms (`request_answered`); `pickerReader` is for terminal windows only.
 - A message is recorded before it is sent and handed to `claude` at most once; when that cannot be told the turn is `broken` and is never re-sent by itself. The conversation text is not stored (the harness transcript is the record). Docs: `docs/{ja,en}/sessions.md`.
 - `claude` of a chat is given what a window the user opens is (`AZITO_URL`, `AZITO_PREFIX`, `uiTokenEnvForServer`; `SessionsDeps.claudeEnv` -> `LaunchRequest.env` -> the spec), never the webhook token or the hub's own environment (`runnerEnv.ts`).
+- Harness (the program that runs the AI; only Claude Code): what differs per harness is asked of it, never written into the common side (`harnessBoundary.test.ts`). The hub's part is `harness/` (arguments, launch signature, server readiness, transcript reader), the conversation machine's is `host/harness/` (process identification, program, environment; also in the agent bundle). `sessions.harness` with an unknown name is listed and opened; starting, sending, forking and opening in a CLI answer 409 `harness_unsupported`. The inside of the runner, the agent protocol and the CLI launch are still Claude Code's.
 
 ### Chat mode conversation logs (Issue #361)
 - `modules/transcripts/`: `TranscriptReader` (sync; Claude/Codex JSONL parsing, runs on the machine that owns the files) is

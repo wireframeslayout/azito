@@ -172,7 +172,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     resourceGuard: { check: async () => { await options.duringStartCheck?.(); return { ok: true, skipped: null }; } } as unknown as ResourceGuard,
     transcriptSourceProvider: {
       forServer: () => [fakeTranscripts(fixture)],
-      forConversation: (_server: unknown, configDir: string | null) => {
+      forConversation: (_server: unknown, _agent: string, configDir: string | null) => {
         const files = fakeTranscripts(fixture);
         return {
           ...files,

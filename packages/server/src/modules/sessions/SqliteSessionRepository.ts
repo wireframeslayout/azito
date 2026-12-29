@@ -7,6 +7,7 @@ export interface NewSession {
   taskId: number | null;
   projectId: number;
   serverName: string;
+  harness: string;
   harnessSessionId: string;
   cwd: string;
   configDir: string | null;
@@ -39,7 +40,7 @@ interface SessionRow {
   task_id: number | null;
   project_id: number;
   server_name: string;
-  harness: 'claude';
+  harness: string;
   harness_session_id: string;
   cwd: string;
   config_dir: string | null;
@@ -91,9 +92,9 @@ export class SqliteSessionRepository {
       const number = takeWindowNumber(this.db);
       const result = this.db.prepare(`
         INSERT INTO sessions (number, task_id, project_id, server_name, harness, harness_session_id, cwd, config_dir, model, effort, permission_mode, for_step, title)
-        VALUES (@number, @taskId, @projectId, @serverName, 'claude', @harnessSessionId, @cwd, @configDir, @model, @effort, @permissionMode, @forStep, @title)
+        VALUES (@number, @taskId, @projectId, @serverName, @harness, @harnessSessionId, @cwd, @configDir, @model, @effort, @permissionMode, @forStep, @title)
       `).run({
-        number, taskId: data.taskId, projectId: data.projectId, serverName: data.serverName,
+        number, taskId: data.taskId, projectId: data.projectId, serverName: data.serverName, harness: data.harness,
         harnessSessionId: data.harnessSessionId, cwd: data.cwd, configDir: data.configDir,
         model: data.model, effort: data.effort, permissionMode: data.permissionMode,
         forStep: data.step ? 1 : 0, title: data.step?.title ?? null,

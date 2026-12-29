@@ -54,7 +54,7 @@ describe('MessageDispatcher', () => {
 
   function makeSession(projectId = 1): { id: number; number: number } {
     const session = sessionsRepo.create({
-      projectId, serverName: 'local', taskId: null, harnessSessionId: randomUUID(), cwd: '/tmp', configDir: null,
+      projectId, serverName: 'local', taskId: null, harness: 'claude', harnessSessionId: randomUUID(), cwd: '/tmp', configDir: null,
       model: null, effort: null, permissionMode: 'bypassPermissions',
     });
     db.prepare('UPDATE sessions SET messaging_enabled = 1 WHERE id = ?').run(session.id);

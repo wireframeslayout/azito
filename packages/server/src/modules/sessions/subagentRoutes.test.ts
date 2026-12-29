@@ -8,7 +8,7 @@ import { SessionError } from './Session';
 import subagentRoutes, { type SubagentRouteOptions } from './subagentRoutes';
 
 const PRINCIPALS: Record<string, Principal> = { operator: { class: 'operator' }, task7: { class: 'task', id: 7 } };
-const RECORD = { harnessSessionId: '0f8fad5b-d9cb-469f-a165-70867728950e', serverName: 'box', configDir: '/cfg' };
+const RECORD = { harness: 'claude', harnessSessionId: '0f8fad5b-d9cb-469f-a165-70867728950e', serverName: 'box', configDir: '/cfg' };
 const EMPTY = { entries: [], nextOffset: 0, truncated: false, startOffset: 0, hasOlder: false };
 
 let app: FastifyInstance;

@@ -1,6 +1,7 @@
 import type { KeyedMutex } from '../../shared/keyedMutex';
 import { ConversationHeldError, type HeldConversation, type IConversationGate, type ResumeTarget } from '../agents/ConversationGate';
 import type { ClaudeFolder } from './claudeFolder';
+import { conversationHarness } from './harness/conversationHarnesses';
 import { SessionError, type Session } from './Session';
 import { asRecorded, resumesConversation } from './startMode';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
@@ -68,6 +69,8 @@ export class ConversationGate implements IConversationGate {
       // Looked at again now that nothing can change hands.
       this.assert(target);
       const [own] = this.named(target);
+      // Before anything of the window is touched: what a launch here starts is Claude Code.
+      if (own) conversationHarness(own.session.harness);
       if (!own || target.windowId === null) return run(own ? this.held(own) : null);
       return this.remaking(target.windowId, () => run(this.held(own)));
     };

@@ -31,7 +31,7 @@ function setup(max: number | null = 1) {
   } as unknown as SessionRunnersDeps;
   const runners = new SessionRunners(deps);
   const attach = async (id: number): Promise<void> => {
-    const session = { id, generation: 1, runnerInstance: 1, updatedAt: '2026-01-01 00:00:00', problem: null, serverName: 'box' };
+    const session = { id, harness: 'claude', generation: 1, runnerInstance: 1, updatedAt: '2026-01-01 00:00:00', problem: null, serverName: 'box' };
     sessions.set(id, session);
     running.add(id);
     expect(await runners.attach(session as never)).not.toBeNull();
