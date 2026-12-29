@@ -289,7 +289,7 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
               submit={fork.submit}
               onClose={() => {
                 // What was written to ask for this goes back into the input, in front of what was written since.
-                if (fork.target?.name) giveBack(draftKey, `/fork ${fork.target.name}`);
+                if (fork.target?.name) giveBack(draftKey, [`/fork ${fork.target.name}`]);
                 fork.close();
               }}
               onForked={(made) => { fork.close(); refresh(); onOpen(made.id, made.title); }}

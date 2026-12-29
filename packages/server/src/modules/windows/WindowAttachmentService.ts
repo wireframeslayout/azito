@@ -9,7 +9,7 @@ import type { IWindowRepository } from './Window';
 import { AttachmentError } from './AttachmentError';
 import { prepareAttachmentDir } from './windowAttachmentFolder';
 import {
-  attachmentDisplayName, buildAttachmentPath, isStoredAttachmentName, sessionAttachmentDir, windowAttachmentDir,
+  attachmentDisplayName, attachmentRoot, buildAttachmentPath, isStoredAttachmentName, sessionAttachmentDir, windowAttachmentDir,
 } from './windowAttachmentPath';
 import type { HostPlatform } from '../../shared/os/hostEnv';
 
@@ -77,7 +77,11 @@ export class WindowAttachmentService {
 
     const written = await files.write(path, data, { ownerOnly: true });
     await this.removeExpired(files, dir, written.mtimeMs, log);
-    return { path, name, size: data.length };
+    // Answered as it is named under the home, not where it really is (`~/.azito` may be a link): a chat tells an attachment by
+    // that form. The real path was for checking and writing.
+    const api = pathApiFor(files.platform);
+    const named = target.folderFor(files.platform, attachmentRoot(files.platform, home));
+    return { path: api.join(named, api.basename(path)), name, size: data.length };
   }
 
   /** An agent that has `/api/fileops` but not the owner-only create is older than this hub: say so, and make no folder that others could use. */

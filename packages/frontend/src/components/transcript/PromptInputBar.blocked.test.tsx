@@ -1,13 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ChatComposer from './ChatComposer';
-import { addPath, endComposing, forgetDrafts, startComposing } from './composerDraftStore';
+import { endComposing, forgetDrafts, giveBack, startComposing } from './composerDraftStore';
 import PromptInputBar from './PromptInputBar';
 import { loadDraft } from './transcriptDrafts';
 
-const { uploadFile, apiWithStatus } = vi.hoisted(() => ({ uploadFile: vi.fn(), apiWithStatus: vi.fn() }));
+const { postFormWithProgress, apiWithStatus } = vi.hoisted(() => ({ postFormWithProgress: vi.fn(), apiWithStatus: vi.fn() }));
 vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
-vi.mock('../../api/client', () => ({ uploadFile, apiWithStatus }));
+vi.mock('../../api/client', () => ({ postFormWithProgress, apiWithStatus }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-i18next')>(),
   useTranslation: () => ({ t: (key: string) => key }),
@@ -145,18 +145,21 @@ describe('PromptInputBar over text in the agent input', () => {
     expect(anyway()).toBeNull();
   });
 
-  it('gives only the reason when an attachment path is added during the send, until the next send', async () => {
+  it('gives only the reason when a file is attached during the send, until the next send', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:a');
+    URL.revokeObjectURL = vi.fn();
     const { textarea, container } = renderBar();
     let resolveSend!: (value: unknown) => void;
     let resolveUpload!: (value: unknown) => void;
     apiWithStatus.mockReturnValueOnce(new Promise((r) => { resolveSend = r; }));
-    uploadFile.mockReturnValueOnce(new Promise((r) => { resolveUpload = r; }));
+    postFormWithProgress.mockReturnValueOnce(new Promise((r) => { resolveUpload = r; }));
     fireEvent.change(textarea, { target: { value: 'hello' } });
-    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(['x'], 'a.png')] } });
     send();
-    await act(async () => { resolveUpload({ path: '/h/a.png', name: 'a.png', size: 1 }); });
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(['x'], 'a.png')] } });
+    await act(async () => { resolveUpload({ status: 200, body: { path: '/h/.azito/attachments/g2-w5/1700000000000_0123abcd_a.png', name: 'a.png', size: 1 } }); });
     await act(async () => { resolveSend(refused(SEEN)); });
-    expect(textarea.value).toContain('/h/a.png');
+    expect(textarea.value).toBe('hello');
+    expect(screen.getByRole('img', { name: 'a.png' })).toBeInTheDocument();
     expect(anyway()).toBeNull();
     expect(screen.getByRole('alert').textContent).toBe('promptBar.reject.input_not_empty');
 
@@ -246,15 +249,15 @@ describe('PromptInputBar over text in the agent input', () => {
   it('types nothing when a change that waited would alter the refused message', async () => {
     const { textarea } = renderBar();
     await sendRefused(textarea);
-    // A path held back during a conversion goes in as the send starts, before the button is gone.
+    // A message given back during a conversion goes in as the send starts, before the button is gone.
     act(() => {
       startComposing('k');
-      addPath('k', '/h/late.png');
+      giveBack('k', ['late']);
       endComposing('k');
     });
     fireEvent.click(anyway()!);
     expect(apiWithStatus).toHaveBeenCalledTimes(1);
-    expect(textarea.value).toBe('hello /h/late.png');
+    expect(textarea.value).toBe('late\n\nhello');
     expect(anyway()).toBeNull();
     expect(screen.getByRole('alert').textContent).toBe('promptBar.reject.input_not_empty');
   });
@@ -275,7 +278,7 @@ describe('PromptInputBar over text in the agent input', () => {
   });
 
   it('offers nothing where messages are submitted without waiting', async () => {
-    const submit = vi.fn(async () => ({ error: 'refused', restore: 'hello' }));
+    const submit = vi.fn(async () => ({ error: 'refused', restore: ['hello'] }));
     render(<ChatComposer draftKey="k" submit={submit} upload={vi.fn()} contextHistory={[]} onSent={onSent} />);
     const textarea = screen.getByRole('combobox') as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: 'hello' } });

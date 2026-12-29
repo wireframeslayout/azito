@@ -31,15 +31,30 @@ const messageSchema = z.object({
 
 const messagePeerSchema = z.object({
   number: numberText,
-  /** `chat`: a headless conversation (including one opened in the CLI); `terminal`: a terminal window with Claude Code. */
+  /** `chat`: a headless conversation (including one opened in the CLI); `terminal`: a terminal window running an agent. */
   kind: conversationKind,
   name: z.string(),
   project: z.string(),
   /** The chat's activity; null for a terminal window. */
   activity: sessionActivity.nullable(),
+  /** The harness the peer runs (`claude` for chats, the window's worker type for terminals). */
+  harness: z.enum(['claude', 'codex', 'generic']),
+  /** Whether a notice reaches the peer by itself; false when the peer reads its inbox. */
+  wakes: z.boolean(),
 });
 
-const messageSentSchema = z.object({ id: z.string(), state: messageState });
+const messageSentSchema = z.object({
+  id: z.string(),
+  state: messageState,
+  /** Whether a notice reaches the receiver by itself; false when it will read the message from its inbox. */
+  wakes: z.boolean(),
+});
+
+const messageInboxItemSchema = z.object({
+  id: uuid,
+  from: z.object({ number: numberText, name: z.string() }),
+  sentAt: z.string(),
+});
 
 const messageReadSchema = z.object({
   id: z.string(),
@@ -85,9 +100,16 @@ export const messageRouteContract = {
     validateInput: true,
   },
   'GET /api/messages/peers': {
-    summary: 'The other conversations that accept messages from this numbered conversation, including deliverable terminal windows.',
+    summary: 'The other conversations that accept messages from this numbered conversation, including messageable terminal windows.',
     query: z.object({ as: numberText }),
     response: z.array(messagePeerSchema),
+    errors,
+    validateInput: true,
+  },
+  'GET /api/messages/inbox': {
+    summary: 'The unread messages sent to a numbered conversation, newest first (up to 50). Never includes the body.',
+    query: z.object({ as: numberText }),
+    response: z.array(messageInboxItemSchema),
     errors,
     validateInput: true,
   },

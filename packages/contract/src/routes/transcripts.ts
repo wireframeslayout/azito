@@ -11,6 +11,8 @@ const blockSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('media'), mediaId: z.string(), name: z.string(), mediaType: z.string(),
     size: z.number().nullable(), state: z.enum(['ready', 'expired', 'unsupported', 'unreadable']),
+    /** Attachments only: the path the message had. Not sent by an agent from before it. */
+    path: z.string().optional(),
   }),
 ]);
 export type ContractTranscriptBlock = z.infer<typeof blockSchema>;

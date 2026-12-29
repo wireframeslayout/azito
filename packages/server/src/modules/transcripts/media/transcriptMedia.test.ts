@@ -57,7 +57,7 @@ describe('attached paths', () => {
     expect(entry.type).toBe('user');
     expect(entry.blocks).toEqual([
       { kind: 'text', text: 'look' },
-      { kind: 'media', mediaId: 'att:g2-s1/1700000000000_0123abcd_shot.png', name: 'shot.png', mediaType: 'image/png', size: PNG.length, state: 'ready' },
+      { kind: 'media', mediaId: 'att:g2-s1/1700000000000_0123abcd_shot.png', name: 'shot.png', mediaType: 'image/png', size: PNG.length, state: 'ready', path: file },
     ]);
     expect(readAttachment((entry.blocks[1] as { mediaId: string }).mediaId, ['g2-s1'], home)).toEqual(PNG);
   });

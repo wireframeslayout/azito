@@ -148,3 +148,18 @@ describe('deriveContextHistory', () => {
     expect(deriveContextHistory([])).toEqual([]);
   });
 });
+
+describe('deriveContextHistory: attachments', () => {
+  const path = '/h/.azito/attachments/g2-s1/1700000000000_0123abcd_a.png';
+  const media = { kind: 'media' as const, mediaId: 'att:g2-s1/1700000000000_0123abcd_a.png', name: 'a.png', mediaType: 'image/png', size: 1, state: 'ready' as const };
+  const said = (uuid: string, blocks: TranscriptEntry['blocks']): TranscriptEntry => ({ uuid, type: 'user', timestamp: null, blocks });
+
+  it('gives a message as it was sent, with the paths the record took off', () => {
+    expect(deriveContextHistory([said('1', [{ ...media, path }]), said('2', [{ kind: 'text', text: 'see' }, { ...media, path }])]))
+      .toEqual([`see ${path}`, path]);
+  });
+
+  it('has only the text where an older agent gave no path', () => {
+    expect(deriveContextHistory([said('1', [media]), said('2', [{ kind: 'text', text: 'see' }, media])])).toEqual(['see']);
+  });
+});

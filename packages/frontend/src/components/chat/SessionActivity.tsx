@@ -1,4 +1,6 @@
 import { useTranslation } from 'react-i18next';
+import { anyAttachment, mediaBlockOf, splitMessage } from '../../lib/messageAttachments';
+import MediaBlocks from '../transcript/MediaBlocks';
 import { discard, resend } from '../../lib/chatOutbox';
 import MarkdownRenderer from '../MarkdownRenderer';
 import { Badge, Button, Notice, Spinner } from '../ui';
@@ -23,6 +25,17 @@ interface SessionActivityProps {
   onSettled: () => void;
   capabilities: ChatCapabilities;
   stopSchedules: StopSchedules;
+}
+
+/** A message on its way, with what is attached to it. */
+function QueuedMessage({ message }: { message: string }) {
+  const { text, attachments } = splitMessage(message, anyAttachment);
+  return (
+    <>
+      {text !== '' && <p>{text}</p>}
+      {attachments.length > 0 && <MediaBlocks blocks={attachments.map(mediaBlockOf)} />}
+    </>
+  );
 }
 
 /** Below the last entry of a conversation: what is being written, what waits, what went wrong and what can be stopped. */
@@ -64,7 +77,7 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
               {message.state === 'sending' && <><Spinner size={12} /><Badge tone="neutral">{t('sending')}</Badge></>}
               {message.state === 'waiting' && <Badge tone="orange">{t('queued')}</Badge>}
               {message.state === 'unconfirmed' && <Badge tone="orange">{t('unconfirmed.title')}</Badge>}
-              <p>{message.text}</p>
+              <QueuedMessage message={message.text} />
               {message.state === 'unconfirmed' && message.id !== undefined && (
                 <>
                   {message.error && <p className="chat-hint">{message.error}</p>}

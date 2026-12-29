@@ -1,5 +1,5 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
-import { wakePathOf, type WakePath } from '../../shared/terminalMessaging';
+import { canMessage, harnessOf, wakePathOf, type AgentHarness, type WakePath } from '../../shared/terminalMessaging';
 import type { SessionOwner } from '../sessions/Session';
 import type { WindowType } from '../windows/Window';
 import { SqliteWindowRepository } from '../windows/SqliteWindowRepository';
@@ -42,6 +42,8 @@ export interface WindowTarget {
   enabled: boolean;
   /** How a terminal notice reaches this window without typing into its pane; null when it cannot. */
   wakePath: WakePath | null;
+  /** Whether this window can take part in messaging at all (an agent window on the hub's own Linux machine, not a task window). */
+  canMessage: boolean;
 }
 
 export type ConversationTarget = SessionTarget | WindowTarget;
@@ -55,6 +57,9 @@ export interface EnabledPeerRow {
   number: number;
   title: string | null;
   project: string;
+  harness: AgentHarness;
+  /** Whether a notice reaches this peer by itself; false for a window with no wake path (it reads its inbox). */
+  wakes: boolean;
 }
 
 interface SessionRow {
@@ -103,6 +108,8 @@ interface EnabledSessionRow {
   number: number;
   title: string | null;
   project: string;
+  window_id: number | null;
+  server_type: string | null;
 }
 
 const SESSION_SELECT = `
@@ -176,8 +183,9 @@ export class Conversations {
     const excludeSession = exclude?.kind === 'session' ? exclude.id : null;
     const excludeWindow = exclude?.kind === 'window' ? exclude.id : null;
     const sessions = this.db.prepare(`
-      SELECT s.id, s.number, s.title, COALESCE(p.name, '') AS project
+      SELECT s.id, s.number, s.title, COALESCE(p.name, '') AS project, s.window_id, COALESCE(srv.type, '') AS server_type
       FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
+      LEFT JOIN servers srv ON srv.name = s.server_name
       WHERE s.messaging_enabled = 1 AND s.archived_at IS NULL ${excludeSession !== null ? 'AND s.id != ?' : ''}
       ORDER BY s.number
     `).all(...(excludeSession !== null ? [excludeSession] : [])) as EnabledSessionRow[];
@@ -195,14 +203,20 @@ export class Conversations {
     return [
       ...sessions.map((row): EnabledPeerRow => ({
         kind: 'chat', sessionId: row.id, windowId: null, number: row.number, title: row.title, project: row.project,
+        harness: 'claude',
+        wakes: row.window_id === null || wakePathOf({ platform: this.platform, serverType: row.server_type, workerType: 'claude', ownerType: null }) !== null,
       })),
-      ...windows
-        .filter((row) => wakePathOf({
+      ...windows.flatMap((row): EnabledPeerRow[] => {
+        const target = {
           platform: this.platform, serverType: row.server_type, workerType: row.worker_type, ownerType: row.owner_type,
-        }) !== null)
-        .map((row): EnabledPeerRow => ({
+        };
+        const harness = harnessOf(row.worker_type);
+        if (harness === null || !canMessage(target)) return [];
+        return [{
           kind: 'terminal', sessionId: null, windowId: row.id, number: row.id, title: row.title, project: row.project,
-        })),
+          harness, wakes: wakePathOf(target) !== null,
+        }];
+      }),
     ];
   }
 
@@ -242,6 +256,9 @@ export class Conversations {
       windowType: row.window_type, workerType: row.worker_type, configDir: row.claude_config_dir,
       agentSessionId: row.agent_session_id, enabled: row.messaging_enabled === 1,
       wakePath: wakePathOf({
+        platform: this.platform, serverType: row.server_type, workerType: row.worker_type, ownerType: row.owner_type,
+      }),
+      canMessage: canMessage({
         platform: this.platform, serverType: row.server_type, workerType: row.worker_type, ownerType: row.owner_type,
       }),
     };
