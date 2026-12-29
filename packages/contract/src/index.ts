@@ -45,6 +45,8 @@ export { EFFORTS, EXECUTION_HARNESSES, MODEL_PATTERN, modelSchema, PERMISSION_MO
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
 import { windowFileRouteContract } from './routes/windowFiles';
 import { windowRouteContract } from './routes/windows';
+import { threadNoteRouteContract } from './routes/threadNotes';
+export { threadNoteBodySchema, threadNoteWriteSchema } from './routes/threadNotes';
 
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
 export { buildOpenApi, renderOpenApi } from './openapi';
@@ -111,6 +113,7 @@ export const contract = {
   ...windowRouteContract,
   ...workflowRouteContract,
   ...profileRouteContract,
+  ...threadNoteRouteContract,
 } satisfies Record<string, RouteDefinition>;
 
 /** Every `/ws` mode a client uses (`/ws/supervisor` and the agent's misao relay are not written). */
