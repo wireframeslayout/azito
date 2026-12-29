@@ -1,5 +1,6 @@
 import { SessionError } from '../Session';
-import type { Answer, PendingRequest, RequestView } from './PendingRequest';
+import type { Unreadable } from '../../../shared/readEach';
+import type { Answer, OpenRequest, PendingRequest, RequestView } from './PendingRequest';
 import { replyTo } from './answers';
 import { requestRev } from './requestRev';
 import { isGranted, sessionUpdates } from './permissionGrants';
@@ -109,8 +110,8 @@ export class SessionRequests {
   }
 
   /** What waits for the user in any conversation, oldest first. */
-  openAll(): PendingRequest[] {
-    return this.repo.openAll();
+  openAll(unreadable: Unreadable): OpenRequest[] {
+    return this.repo.openAll(unreadable);
   }
 
   /** The answers claude does not have yet. */

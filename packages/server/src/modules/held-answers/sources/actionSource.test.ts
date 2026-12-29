@@ -34,7 +34,7 @@ beforeEach(() => {
     evidence: [{ type: 'reason', text: 'because' }],
   }, { sessionId: null, runId: null });
   clock = new FakeClock();
-  source = actionSource({ actions, threads });
+  source = actionSource({ actions, threads, warn: () => {} });
   service = new HeldAnswerService({
     repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source }, blocked: () => null,
     clock, delayMs: 5000, changed: () => {}, warn: () => {},

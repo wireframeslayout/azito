@@ -3,6 +3,8 @@ import type { SqliteDatabase } from '../../shared/db/Database';
 import { takeWindowNumber } from '../../shared/db/windowNumber';
 import type { Effort, ForkSource, LastResult, PermissionMode, Session, SessionOwner, TitleSource, WindowState } from './Session';
 
+export type SessionPlace = Pick<Session, 'id' | 'taskId' | 'archivedAt'>;
+
 export interface NewSession {
   taskId: number | null;
   projectId: number;
@@ -133,6 +135,13 @@ export class SqliteSessionRepository {
   find(id: number): Session | null {
     const row = this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as SessionRow | undefined;
     return row ? toSession(row) : null;
+  }
+
+  /** Where each of these conversations is, in one query; one that is not there is left out. */
+  placesOf(ids: number[]): Map<number, SessionPlace> {
+    const rows = this.db.prepare('SELECT id, task_id, archived_at FROM sessions WHERE id IN (SELECT value FROM json_each(?))')
+      .all(JSON.stringify(ids)) as Array<{ id: number; task_id: number | null; archived_at: string | null }>;
+    return new Map(rows.map((row) => [row.id, { id: row.id, taskId: row.task_id, archivedAt: row.archived_at }]));
   }
 
   list(filter: { projectId?: number; archived: boolean }): Session[] {

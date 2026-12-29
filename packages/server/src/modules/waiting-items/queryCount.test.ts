@@ -1,0 +1,90 @@
+// The list is read again on every word of a conversation: how many queries it takes does not grow with what waits.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
+import { createSecretFileGuard } from '../../shared/os/secretFileGuard';
+import { ActionService } from '../actions/ActionService';
+import { SqliteActionRepository } from '../actions/SqliteActionRepository';
+import { actionSource } from '../held-answers/sources/actionSource';
+import { sessionRequestSource } from '../held-answers/sources/sessionRequestSource';
+import { wikiProposalSource } from '../held-answers/sources/wikiProposalSource';
+import { SessionRequests } from '../sessions/requests/SessionRequests';
+import { SqliteRequestRepository } from '../sessions/requests/SqliteRequestRepository';
+import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
+import { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
+import { createFixture, createPage, OPERATOR, proposal, type WikiFixture } from '../wiki/testing/wikiFixture';
+import { SqliteWaitingNamesRepository } from './SqliteWaitingNamesRepository';
+import { WaitingItems } from './WaitingItems';
+
+let fx: WikiFixture;
+let db: SqliteDatabase;
+
+beforeEach(() => {
+  fx = createFixture();
+  db = openDatabase(`${fx.dir}/data.db`, { secretFileGuard: createSecretFileGuard(process.platform, process.env) });
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  db.close();
+  await fx.dispose();
+});
+
+describe('reading the list', () => {
+  it('takes as many queries for three of each as for one', async () => {
+    db.prepare("INSERT INTO projects (id, name) VALUES (1, 'p')").run();
+    const threads = new SqliteThreadRepository(db);
+    const actions = new ActionService(new SqliteActionRepository(db), threads, () => {});
+    const requests = new SessionRequests(new SqliteRequestRepository(db));
+    const sessions = new SqliteSessionRepository(db);
+    const warn = (message: string): void => { throw new Error(message); };
+    const items = new WaitingItems({
+      sources: {
+        action: actionSource({ actions, threads, warn }),
+        session_request: sessionRequestSource({ requests, sessions, warn, service: { answer: async () => { throw new Error('not used'); } } }),
+        // The wiki keeps its own connection to the same file: its queries are counted all the same.
+        wiki_proposal: wikiProposalSource({ wiki: fx.wiki, sessions, warn }),
+      },
+      names: new SqliteWaitingNamesRepository(db), held: () => [], warn,
+    });
+    const pages: string[] = [];
+
+    /** One more of each kind, each with a thread, a conversation and (for the proposal) a page with an unseen update. */
+    const addOne = async (n: number): Promise<void> => {
+      const threadId = threads.create({ title: `t${n}`, projectId: 1 }).id;
+      const sessionId = Number(db.prepare(
+        "INSERT INTO sessions (number, task_id, project_id, server_name, harness, harness_session_id, cwd, permission_mode) VALUES (?, ?, 1, 'local', 'claude', ?, '/w', 'default')",
+      ).run(n, threadId, `h${n}`).lastInsertRowid);
+      actions.create(threadId, {
+        requestId: crypto.randomUUID(), kind: 'todo', title: 'do it', irreversible: false, evidence: [{ type: 'reason', text: 'why' }],
+      }, { sessionId: null, runId: null });
+      requests.receive({ sessionId, turnId: null, generation: 1, runnerInstance: 1 }, {
+        request_id: `r${n}`, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls' } },
+      });
+      const pageId = `p${n}`;
+      let { version } = await createPage(fx.wiki, { pageId, title: `Page ${n}`, body: 'a\n' });
+      await fx.wiki.changes.propose(OPERATOR, proposal({ pageId, baseVersion: version, body: 'a\nbad\n' }));
+      ({ version } = await fx.wiki.queries.readPage(OPERATOR, { type: 'project', projectId: 1 }, pageId));
+      await fx.wiki.changes.propose(OPERATOR, proposal({
+        pageId, baseVersion: version, body: 'b\nbad\n', conflict: 'unknown', provenance: { by: 'agent', source: 'chat', sessionId: String(sessionId) },
+      }));
+      pages.push(pageId);
+    };
+
+    const statement = Object.getPrototypeOf(db.prepare('SELECT 1')) as { all: () => unknown; get: () => unknown };
+    const queriesOfOneRead = (): number => {
+      const all = vi.spyOn(statement, 'all');
+      const get = vi.spyOn(statement, 'get');
+      expect(items.list().total).toBe(pages.length * 3);
+      const count = all.mock.calls.length + get.mock.calls.length;
+      vi.restoreAllMocks();
+      return count;
+    };
+
+    await addOne(1);
+    const one = queriesOfOneRead();
+    await addOne(2);
+    await addOne(3);
+    expect(queriesOfOneRead()).toBe(one);
+    expect(one).toBeGreaterThan(0);
+  }, 120_000);
+});

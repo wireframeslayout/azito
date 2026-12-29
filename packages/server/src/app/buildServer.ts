@@ -772,12 +772,15 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     auditLogService,
     resolveServerName: (name) => serverAliasRepo.resolve(name),
   });
+  // Before every `onClose` (they run last registered first, so the wiki's would come before one here): a held answer that
+  // fails because of the stop is not returned, but sent at the next start.
+  app.addHook('preClose', async () => {
+    wiring.heldAnswers.stop();
+  });
   app.addHook('onClose', async () => {
     wiring.messages.dispatcher.stop();
     // Before the conversations: what stopping them makes fail is not written on a step.
     wiring.stepExecution.close();
-    // Before them too: a held answer that fails because of the stop is not returned, but sent at the next start.
-    wiring.heldAnswers.stop();
     wiring.waitingItemsWatcher.stop();
     await wiring.sessions.stop();
   });

@@ -110,7 +110,7 @@ What was asked and answered is text of the conversation, so it is removed from t
 
 ### Held answers (sent 5 seconds later)
 
-An answer can be left with the hub for 5 seconds, during which it can be taken back. It covers the questions and permission requests of conversations (`session_request`) the confirmations and to-dos of threads (`action`), and proposals to the wiki (`wiki_proposal`). `POST /api/sessions/:id/requests/:requestId/answer` is a separate route and still sends at once. Operator only (no task key, conversation key or read-only device).
+An answer can be left with the hub for 5 seconds, during which it can be taken back. It covers the questions and permission requests of conversations (`session_request`), the confirmations and to-dos of threads (`action`), and proposals to the wiki (`wiki_proposal`). `POST /api/sessions/:id/requests/:requestId/answer` is a separate route and still sends at once. Operator only (no task key, conversation key or read-only device).
 
 | API | What it does |
 |---|---|

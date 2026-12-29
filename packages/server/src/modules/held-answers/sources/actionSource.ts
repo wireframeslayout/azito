@@ -1,3 +1,4 @@
+import { readEach, unreadableWarner } from '../../../shared/readEach';
 import { ActionError, type Action, type ActionAnswer } from '../../actions/Action';
 import type { ActionService } from '../../actions/ActionService';
 import type { SqliteThreadRepository } from '../../threads/SqliteThreadRepository';
@@ -6,6 +7,7 @@ import { itemNumber, SourceRefusal, type AnswerChoice, type AnswerSource, type S
 export interface ActionSourceDeps {
   actions: Pick<ActionService, 'openItems' | 'find' | 'checkAnswer' | 'answer'>;
   threads: Pick<SqliteThreadRepository, 'find'>;
+  warn: (message: string) => void;
 }
 
 const CODES: Record<string, string> = { action_changed: 'changed', action_not_found: 'not_found' };
@@ -30,7 +32,8 @@ function choicesOf({ kind, options, recommended }: Action): AnswerChoice[] {
 }
 
 /** The ledger of confirmations and to-dos. */
-export function actionSource({ actions, threads }: ActionSourceDeps): AnswerSource<ActionAnswer> {
+export function actionSource({ actions, threads, warn }: ActionSourceDeps): AnswerSource<ActionAnswer> {
+  const unreadable = unreadableWarner('[waiting-items] action', warn);
   const find = (itemId: string): Action | null => {
     const id = itemNumber(itemId);
     return id === null ? null : actions.find(id);
@@ -40,12 +43,11 @@ export function actionSource({ actions, threads }: ActionSourceDeps): AnswerSour
     if (!action) throw new SourceRefusal('not_found', 'No such action');
     return action;
   };
-  const itemOf = (action: Action): SourceItem => ({
+  const itemOf = (action: Action, projectId: number | null): SourceItem => ({
     source: 'action',
     itemId: String(action.id),
     threadId: action.threadId,
-    // An action goes with its thread, so the thread is there.
-    projectId: threads.find(action.threadId)!.projectId,
+    projectId,
     title: action.title,
     open: action.state === 'open',
     rev: String(action.rev),
@@ -58,10 +60,11 @@ export function actionSource({ actions, threads }: ActionSourceDeps): AnswerSour
   });
 
   return {
-    list: () => actions.openItems().map(itemOf),
+    list: () => readEach(actions.openItems(unreadable), (action) => itemOf(action, action.projectId), unreadable),
     read: (itemId) => {
       const action = find(itemId);
-      return action && itemOf(action);
+      // An action goes with its thread, so the thread is there.
+      return action && itemOf(action, threads.find(action.threadId)!.projectId);
     },
     detail: async (itemId) => find(itemId),
     check: (itemId, answer) => {

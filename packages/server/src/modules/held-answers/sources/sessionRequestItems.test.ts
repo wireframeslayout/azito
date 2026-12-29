@@ -14,6 +14,7 @@ let db: SqliteDatabase;
 let requests: SessionRequests;
 let source: ReturnType<typeof sessionRequestSource>;
 let sessionId: number;
+let warnings: string[];
 
 beforeEach(() => {
   db = openDatabase(':memory:');
@@ -23,7 +24,8 @@ beforeEach(() => {
     "INSERT INTO sessions (number, project_id, server_name, harness, harness_session_id, cwd, permission_mode, title) VALUES (1, 1, 'local', 'claude', 'h', '/w', 'default', 'Talk')",
   ).run().lastInsertRowid);
   requests = new SessionRequests(new SqliteRequestRepository(db));
-  source = sessionRequestSource({ requests, sessions, service: { answer: async () => { throw new Error('not used'); } } });
+  warnings = [];
+  source = sessionRequestSource({ requests, sessions, warn: (message) => warnings.push(message), service: { answer: async () => { throw new Error('not used'); } } });
 });
 
 afterEach(() => db.close());
@@ -68,5 +70,25 @@ describe('a request as an item', () => {
       request: { input: { command: 'ls' }, kind: 'permission' }, session: { id: sessionId, number: 1, title: 'Talk' },
     });
     expect(await source.detail('99')).toBeNull();
+  });
+});
+
+describe('a request that cannot be read', () => {
+  it('offers nothing when its options are not a list, and hides no permission request', () => {
+    ask('Bash', { command: 'ls' });
+    askOf(question({ options: 'secret-options' }));
+    expect(source.list().map((item) => [item.title, item.choices])).toEqual([['Bash', []], ['Color', []]]);
+  });
+
+  it.each([
+    ['its row', "UPDATE pending_requests SET input = 'secret-broken' WHERE id = ?"],
+    ['what it asks', `UPDATE pending_requests SET input = '{"questions":[null]}' WHERE id = ?`],
+  ])('is left out alone when %s is broken, and told of once', (_name, breakIt) => {
+    const broken = askOf(question());
+    ask('Bash', { command: 'ls' });
+    db.prepare(breakIt).run(Number(broken));
+    expect(source.list().map((item) => item.title)).toEqual(['Bash']);
+    expect(source.list()).toHaveLength(1);
+    expect(warnings).toEqual([expect.stringMatching(new RegExp(`^\\[waiting-items\\] session request ${broken} cannot be read \\(\\w+Error\\)$`))]);
   });
 });

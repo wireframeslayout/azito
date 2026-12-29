@@ -5,7 +5,7 @@ import { wikiProposalAnswerSchema } from '@azito/contract';
 import { openDatabase, type SqliteDatabase } from '../../../shared/db/Database';
 import { GitNotFoundError } from '../../../shared/exec/commandSpec';
 import { createSecretFileGuard } from '../../../shared/os/secretFileGuard';
-import type { Session } from '../../sessions/Session';
+import type { SessionPlace } from '../../sessions/SqliteSessionRepository';
 import { createFixture, createPage, OPERATOR, proposal, type WikiFixture } from '../../wiki/testing/wikiFixture';
 import type { WikiModule } from '../../wiki/createWikiModule';
 import type { ProposalInput } from '../../wiki/wikiTypes';
@@ -19,12 +19,16 @@ vi.setConfig({ testTimeout: 60_000 });
 let fx: WikiFixture;
 let db: SqliteDatabase;
 let clock: FakeClock;
-let conversations: Map<number, Partial<Session>>;
+let conversations: Map<number, SessionPlace>;
 let source: ReturnType<typeof wikiProposalSource>;
+let warnings: string[];
 let service: HeldAnswerService;
 
 function over(wiki: WikiModule): void {
-  source = wikiProposalSource({ wiki, sessions: { find: (id) => (conversations.get(id) as Session | undefined) ?? null } });
+  source = wikiProposalSource({
+    wiki, warn: (message) => warnings.push(message),
+    sessions: { placesOf: (ids) => new Map(ids.flatMap((id) => (conversations.has(id) ? [[id, conversations.get(id)!]] : []))) },
+  });
   service = new HeldAnswerService({
     repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source },
     blocked: () => null, clock, delayMs: 5000, changed: () => {}, warn: () => {},
@@ -36,6 +40,7 @@ beforeEach(() => {
   db = openDatabase(`${fx.dir}/data.db`, { secretFileGuard: createSecretFileGuard(process.platform, process.env) });
   clock = new FakeClock();
   conversations = new Map();
+  warnings = [];
   over(fx.wiki);
 });
 
@@ -184,5 +189,15 @@ describe('the proposals as a source', () => {
     expect(source.list()).toEqual([]);
     conversations.delete(7);
     expect(source.list()).toMatchObject([{ itemId: id, threadId: null, sessionId: null }]);
+  });
+
+  it.each(["content = '---'", "secret_findings = 'secret-broken'"])('is listed without the one whose %s, and tells of it once', async (broken) => {
+    await page('one\n\ntwo\n\nthree\n');
+    const first = await propose('ONE\n\ntwo\n\nthree\n');
+    const other = await propose('one\n\ntwo\n\nTHREE\n');
+    db.prepare(`UPDATE wiki_proposals SET ${broken} WHERE id = ?`).run(Number(first));
+    expect(source.list().map((item) => item.itemId)).toEqual([other]);
+    expect(source.list()).toHaveLength(1);
+    expect(warnings).toEqual([expect.stringMatching(new RegExp(`^\\[waiting-items\\] wiki proposal ${first} cannot be read \\(\\w*Error\\)$`))]);
   });
 });

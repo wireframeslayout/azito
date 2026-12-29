@@ -2,12 +2,14 @@
 import { annotatedDiff, changedLines } from './lineDiff';
 import { isValidPageId, parsePage, serializePage, versionOf } from './pageFormat';
 import { seenAfterPersonChange } from './pageSeen';
+import { readEach, type Unreadable } from '../../shared/readEach';
 import { isSentence, piecesOf, rankPartial } from './partialSearch';
 import type { IndexedPage, SqliteWikiIndexRepository } from './SqliteWikiIndexRepository';
 import type { SqliteWikiRepository } from './SqliteWikiRepository';
 import { normalizeText } from './textNormalize';
 import type { ProposalRecord } from './wikiRecords';
 import type { WikiRepositoryState } from './WikiRepositoryState';
+import { toProposal } from './wikiRows';
 import { assertOperator, GLOBAL_FOLDER, type WikiScopes } from './wikiScope';
 import { buildToc } from './wikiToc';
 import { WikiError, type PageContent, type ProposalStatus, type WikiAccess, type WikiScope, type WikiSettings, type WikiStatus } from './wikiTypes';
@@ -113,10 +115,15 @@ export class WikiQueryService {
   }
 
   /** The proposals that wait for a person, oldest first. Only the database is read, so that it can be asked at any time. */
-  pendingProposals(): Array<ProposalView & Pick<ProposalDetail, 'requiresUnseenConfirmation'>> {
+  pendingProposals(unreadable: Unreadable): Array<ProposalView & Pick<ProposalDetail, 'requiresUnseenConfirmation'>> {
     const scopes = this.scopes.scopesByFolder();
-    return this.store.pendingIn([...scopes.keys()])
-      .map((p) => ({ ...this.proposalView(p, scopes.get(p.folder)!), requiresUnseenConfirmation: this.requiresUnseenConfirmation(p) }));
+    // A folder has no `/`, so the two cannot run into each other.
+    const seen = new Map(this.store.seenOfUnreviewedPages().map((p) => [`${p.folder}/${p.pageId}`, p.seenContent]));
+    return readEach(this.store.pendingRowsIn([...scopes.keys()]), (row) => {
+      const p = toProposal(row);
+      const requiresUnseenConfirmation = this.requiresUnseenConfirmation(p, seen.get(`${p.folder}/${p.pageId}`) ?? null);
+      return { ...this.proposalView(p, scopes.get(p.folder)!), requiresUnseenConfirmation };
+    }, unreadable);
   }
 
   /** `getProposal` from the database alone; null when there is none, or its project is gone. */
@@ -127,11 +134,13 @@ export class WikiQueryService {
     return { ...this.proposalView(proposal, scope), ...this.proposalDiff(proposal) };
   }
 
-  /** Whether the change cannot be told apart from automatic updates nobody has looked at. */
-  private requiresUnseenConfirmation({ folder, pageId, status, baseContent, content }: ProposalRecord): boolean {
-    if (status !== 'pending' || baseContent === null || this.store.unreviewedAuto(folder, pageId).length === 0) return false;
-    const { seenContent } = this.store.pageState(folder, pageId);
-    return seenContent !== null && seenAfterPersonChange(seenContent, baseContent, content, true) === null;
+  /**
+   * Whether the change cannot be told apart from automatic updates nobody has looked at. `seenContent`: what a person last
+   * saw of the page, null when there are no such updates.
+   */
+  private requiresUnseenConfirmation({ status, baseContent, content }: ProposalRecord, seenContent: string | null): boolean {
+    if (status !== 'pending' || baseContent === null || seenContent === null) return false;
+    return seenAfterPersonChange(seenContent, baseContent, content, true) === null;
   }
 
   /**
@@ -140,15 +149,14 @@ export class WikiQueryService {
    */
   private proposalDiff(p: ProposalRecord): Pick<ProposalDetail, 'diff' | 'requiresUnseenConfirmation' | 'unseenChanges'> {
     const { folder, pageId, baseContent, content } = p;
-    if (this.requiresUnseenConfirmation(p)) {
-      // What the check above asks for is there.
-      const seenContent = this.store.pageState(folder, pageId).seenContent!;
+    const seenContent = this.store.unreviewedAuto(folder, pageId).length > 0 ? this.store.pageState(folder, pageId).seenContent : null;
+    if (this.requiresUnseenConfirmation(p, seenContent)) {
       // The mark of an unseen update is the hub's, not a change of the page.
       const unmarked = (text: string): string => serializePage({ ...parsePage(text), autoUpdated: false });
       return {
-        diff: annotatedDiff(unmarked(seenContent), unmarked(content)),
+        diff: annotatedDiff(unmarked(seenContent!), unmarked(content)),
         requiresUnseenConfirmation: true,
-        unseenChanges: annotatedDiff(unmarked(seenContent), unmarked(baseContent!)),
+        unseenChanges: annotatedDiff(unmarked(seenContent!), unmarked(baseContent!)),
       };
     }
     return { diff: annotatedDiff(baseContent ?? '', content), requiresUnseenConfirmation: false, unseenChanges: [] };

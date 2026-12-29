@@ -64,8 +64,8 @@ beforeEach(() => {
     "INSERT INTO sessions (number, task_id, project_id, server_name, harness, harness_session_id, cwd, permission_mode) VALUES (1, ?, 1, 'local', 'claude', 'h', '/w', 'default')",
   ).run(child).lastInsertRowid);
   sources = {
-    action: actionSource({ actions, threads }),
-    session_request: sessionRequestSource({ requests, sessions: new SqliteSessionRepository(db), service: { answer: async () => { throw new Error('not used'); } } }),
+    action: actionSource({ actions, threads, warn: () => {} }),
+    session_request: sessionRequestSource({ requests, warn: () => {}, sessions: new SqliteSessionRepository(db), service: { answer: async () => { throw new Error('not used'); } } }),
     wiki_proposal: stub(),
   };
   warnings = [];

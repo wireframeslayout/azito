@@ -33,7 +33,7 @@ beforeEach(async () => {
     requestId: '16fd2706-8baf-433b-82eb-8c7fada847da', kind: 'todo', title: 'do it', irreversible: false,
     evidence: [{ type: 'reason', text: 'because' }],
   }, { sessionId: null, runId: null });
-  const source = actionSource({ actions, threads });
+  const source = actionSource({ actions, threads, warn: () => {} });
   service = new HeldAnswerService({
     repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source }, blocked: () => null,
     clock: new FakeClock(), delayMs: 5000, changed: () => {}, warn: () => {},

@@ -1258,9 +1258,11 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   sessions.events.subscribe((sessionId) => messageDispatcherInstance.conversationChanged(sessionId));
 
   const answerSources = {
-    action: actionSource({ actions: actionService, threads: repos.threadRepo }),
-    session_request: sessionRequestSource({ requests: sessions.requests, service: sessions.service, sessions: repos.headlessConversations }),
-    wiki_proposal: wikiProposalSource({ wiki, sessions: repos.headlessConversations }),
+    action: actionSource({ actions: actionService, threads: repos.threadRepo, warn: (message) => console.warn(message) }),
+    session_request: sessionRequestSource({
+      requests: sessions.requests, service: sessions.service, sessions: repos.headlessConversations, warn: (message) => console.warn(message),
+    }),
+    wiki_proposal: wikiProposalSource({ wiki, sessions: repos.headlessConversations, warn: (message) => console.warn(message) }),
   };
   const heldAnswers = new HeldAnswerService({
     repo: new SqliteHeldAnswerRepository(db),

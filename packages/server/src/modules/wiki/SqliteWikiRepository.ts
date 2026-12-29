@@ -64,9 +64,20 @@ export class SqliteWikiRepository {
     return rows.map(toProposal);
   }
 
-  /** The waiting proposals of these folders, oldest first. */
-  pendingIn(folders: string[]): ProposalRecord[] {
-    return this.listProposals(folders, 'pending').reverse();
+  /** The waiting proposals of these folders, oldest first. Raw rows: the reader decides what one broken row costs. */
+  pendingRowsIn(folders: string[]): ProposalRow[] {
+    return this.db.prepare(
+      `SELECT * FROM wiki_proposals WHERE status = 'pending' AND folder IN (${folders.map(() => '?').join(', ')}) ORDER BY id`,
+    ).all(...folders) as ProposalRow[];
+  }
+
+  /** What a person last saw of each page that has automatic updates nobody has looked at (`unreviewedAuto`), in one query. */
+  seenOfUnreviewedPages(): Array<{ folder: string; pageId: string; seenContent: string | null }> {
+    return this.db.prepare(
+      `SELECT folder, page_id AS pageId, seen_content AS seenContent FROM wiki_page_state AS state WHERE EXISTS (
+         SELECT 1 FROM wiki_operations AS op WHERE op.folder = state.folder AND op.page_id = state.page_id
+           AND op.status = 'done' AND op.auto = 1 AND op.reviewed_at IS NULL AND op.reverted_at IS NULL)`,
+    ).all() as Array<{ folder: string; pageId: string; seenContent: string | null }>;
   }
 
   setAnswerId(id: number, answerId: string | null): void {

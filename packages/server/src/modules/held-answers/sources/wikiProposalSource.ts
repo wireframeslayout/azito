@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type { wikiProposalAnswerSchema } from '@azito/contract';
-import type { SqliteSessionRepository } from '../../sessions/SqliteSessionRepository';
+import { readEach, unreadableWarner } from '../../../shared/readEach';
+import type { SessionPlace, SqliteSessionRepository } from '../../sessions/SqliteSessionRepository';
 import type { WikiModule } from '../../wiki/createWikiModule';
 import { WikiError, type WikiAccess } from '../../wiki/wikiTypes';
 import type { ProposalView, ProposalDetail } from '../../wiki/wikiViews';
@@ -13,7 +14,8 @@ export interface WikiProposalSourceDeps {
     queries: Pick<WikiModule['queries'], 'pendingProposals' | 'proposalById'>;
     changes: Pick<WikiModule['changes'], 'apply' | 'reject'>;
   };
-  sessions: Pick<SqliteSessionRepository, 'find'>;
+  sessions: Pick<SqliteSessionRepository, 'placesOf'>;
+  warn: (message: string) => void;
 }
 
 type Listed = ProposalView & Pick<ProposalDetail, 'requiresUnseenConfirmation'>;
@@ -44,7 +46,8 @@ function choicesOf({ secretFindings, requiresUnseenConfirmation }: Listed): Answ
 }
 
 /** The proposals to the wiki that wait for a person. */
-export function wikiProposalSource({ wiki, sessions }: WikiProposalSourceDeps): AnswerSource<WikiProposalAnswer> {
+export function wikiProposalSource({ wiki, sessions, warn }: WikiProposalSourceDeps): AnswerSource<WikiProposalAnswer> {
+  const unreadable = unreadableWarner('[waiting-items] wiki proposal', warn);
   const find = (itemId: string): ProposalDetail | null => {
     const id = itemNumber(itemId);
     return id === null ? null : wiki.queries.proposalById(id);
@@ -55,12 +58,15 @@ export function wikiProposalSource({ wiki, sessions }: WikiProposalSourceDeps): 
     return proposal;
   };
   // A proposal outlives its conversation: one that is gone, or that was not named by a number, leaves it without one.
-  const conversationOf = ({ provenance }: ProposalView) => {
-    const id = provenance.sessionId === undefined ? null : itemNumber(provenance.sessionId);
-    return id === null ? null : sessions.find(id);
-  };
-  const itemOf = (proposal: Listed): SourceItem => {
-    const session = conversationOf(proposal);
+  const conversationId = ({ provenance }: ProposalView): number | null => (
+    provenance.sessionId === undefined ? null : itemNumber(provenance.sessionId)
+  );
+  const conversationsOf = (proposals: Listed[]): Map<number, SessionPlace> => (
+    sessions.placesOf(proposals.map(conversationId).filter((id): id is number => id !== null))
+  );
+  const itemOf = (proposal: Listed, conversations: Map<number, SessionPlace>): SourceItem => {
+    const id = conversationId(proposal);
+    const session = id === null ? undefined : conversations.get(id);
     return {
       source: 'wiki_proposal',
       itemId: String(proposal.id),
@@ -79,10 +85,15 @@ export function wikiProposalSource({ wiki, sessions }: WikiProposalSourceDeps): 
   };
 
   return {
-    list: () => wiki.queries.pendingProposals().filter((proposal) => !conversationOf(proposal)?.archivedAt).map(itemOf),
+    list: () => {
+      const proposals = wiki.queries.pendingProposals(unreadable);
+      const conversations = conversationsOf(proposals);
+      return readEach(proposals, (proposal) => itemOf(proposal, conversations), unreadable)
+        .filter(({ sessionId }) => sessionId === null || !conversations.get(sessionId)!.archivedAt);
+    },
     read: (itemId) => {
       const proposal = find(itemId);
-      return proposal && itemOf(proposal);
+      return proposal && itemOf(proposal, conversationsOf([proposal]));
     },
     detail: async (itemId) => find(itemId),
     check: (itemId, answer) => {

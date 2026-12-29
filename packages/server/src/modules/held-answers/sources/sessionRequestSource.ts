@@ -1,3 +1,4 @@
+import { readEach, unreadableWarner } from '../../../shared/readEach';
 import { AgentUnreachableError } from '../../servers/transport/AgentUnreachableError';
 import { RunnerUnreachableError } from '../../sessions/host/RunnerLink';
 import type { Answer, PendingRequest, Question } from '../../sessions/requests/PendingRequest';
@@ -12,6 +13,7 @@ export interface SessionRequestSourceDeps {
   requests: SessionRequests;
   service: Pick<SessionService, 'answer'>;
   sessions: Pick<SqliteSessionRepository, 'find'>;
+  warn: (message: string) => void;
 }
 
 /** A question is told by its first header or text; a permission request by the tool. */
@@ -25,7 +27,8 @@ function choicesOf({ kind, input }: PendingRequest): AnswerChoice[] {
   const questions = kind === 'question' ? (input?.questions as Question[] | undefined) : undefined;
   if (questions?.length !== 1) return [];
   const [{ multiSelect, options }] = questions;
-  if (multiSelect || options.some((option) => option.preview !== undefined)) return [];
+  // What claude sent is kept as it came.
+  if (!Array.isArray(options) || multiSelect || options.some((option) => option.preview !== undefined)) return [];
   return options.map(({ label }, index) => ({
     id: String(index), label, recommended: false, answer: { action: 'answer', answers: [{ selected: [label] }] },
   }));
@@ -44,7 +47,8 @@ function refusalOf(err: unknown): SourceRefusal {
 }
 
 /** The questions and permission requests of headless conversations. */
-export function sessionRequestSource({ requests, service, sessions }: SessionRequestSourceDeps): AnswerSource<Answer> {
+export function sessionRequestSource({ requests, service, sessions, warn }: SessionRequestSourceDeps): AnswerSource<Answer> {
+  const unreadable = unreadableWarner('[waiting-items] session request', warn);
   const find = (itemId: string): PendingRequest | null => {
     const id = itemNumber(itemId);
     return id === null ? null : requests.find(id);
@@ -54,32 +58,29 @@ export function sessionRequestSource({ requests, service, sessions }: SessionReq
     if (!request) throw new SourceRefusal('not_found', 'No such request');
     return request;
   };
-  const itemOf = (request: PendingRequest): SourceItem => {
-    // A request goes with its conversation, so the conversation is there.
-    const session = sessions.find(request.sessionId)!;
-    return {
-      source: 'session_request',
-      itemId: String(request.id),
-      threadId: session.taskId,
-      projectId: session.projectId,
-      title: titleOf(request),
-      open: request.state === 'open',
-      rev: requestRev(request),
-      // The hub cannot tell what a tool will do.
-      irreversible: request.kind === 'permission',
-      createdAt: request.createdAt,
-      kind: 'confirm',
-      openFirst: request.kind === 'permission',
-      choices: choicesOf(request),
-      sessionId: request.sessionId,
-    };
-  };
+  const itemOf = (request: PendingRequest, { taskId, projectId }: { taskId: number | null; projectId: number }): SourceItem => ({
+    source: 'session_request',
+    itemId: String(request.id),
+    threadId: taskId,
+    projectId,
+    title: titleOf(request),
+    open: request.state === 'open',
+    rev: requestRev(request),
+    // The hub cannot tell what a tool will do.
+    irreversible: request.kind === 'permission',
+    createdAt: request.createdAt,
+    kind: 'confirm',
+    openFirst: request.kind === 'permission',
+    choices: choicesOf(request),
+    sessionId: request.sessionId,
+  });
 
   return {
-    list: () => requests.openAll().map(itemOf),
+    list: () => readEach(requests.openAll(unreadable), (request) => itemOf(request, request), unreadable),
     read: (itemId) => {
       const request = find(itemId);
-      return request && itemOf(request);
+      // A request goes with its conversation, so the conversation is there.
+      return request && itemOf(request, sessions.find(request.sessionId)!);
     },
     detail: async (itemId) => {
       const request = find(itemId);
