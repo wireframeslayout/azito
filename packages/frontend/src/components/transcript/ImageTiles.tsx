@@ -70,7 +70,10 @@ export default function ImageTiles({ images, imageKeys }: { images: MediaBlock[]
   const lightbox = useMediaLightbox();
   const shown = images.slice(0, 2);
   const rest = images.length - shown.length;
-  useEffect(() => lightbox.register(imageKeys, images), [lightbox.register, imageKeys, images]);
+  const registrationKey = JSON.stringify(images.map((image, i) => [imageKeys[i], image.mediaId, image.name, image.mediaType, image.state, image.size]));
+  const registration = useRef({ imageKeys, images });
+  registration.current = { imageKeys, images };
+  useEffect(() => lightbox.register(registration.current.imageKeys, registration.current.images), [lightbox.register, registrationKey]);
   // The first of those without a tile that the record has bytes for; the first of them when it has none.
   const openRest = () => lightbox.open(
     imageKeys,

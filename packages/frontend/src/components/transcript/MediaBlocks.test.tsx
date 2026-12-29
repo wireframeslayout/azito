@@ -19,17 +19,17 @@ const image = (n: number, more: Partial<MediaBlock> = {}): MediaBlock => (
   { kind: 'media', mediaId: `m${n}`, name: `shot-${n}.png`, mediaType: 'image/png', size: 2048, state: 'ready', ...more }
 );
 
-function MediaHarness({ children, isVisible = true }: { children: ReactNode; isVisible?: boolean }) {
+function MediaSurface({ children, isVisible = true }: { children: ReactNode; isVisible?: boolean }) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   return (
-    <HotkeyProvider>
-      <MediaScopeContext value={{ scope: 'session', id: 3 }}>
-        <MediaLightboxProvider isVisible={isVisible} surfaceRef={surfaceRef}>
-          <div ref={surfaceRef}>{children}</div>
-        </MediaLightboxProvider>
-      </MediaScopeContext>
-    </HotkeyProvider>
+    <MediaLightboxProvider isVisible={isVisible} surfaceRef={surfaceRef}>
+      <div ref={surfaceRef}>{children}</div>
+    </MediaLightboxProvider>
   );
+}
+
+function MediaHarness({ children, isVisible = true }: { children: ReactNode; isVisible?: boolean }) {
+  return <HotkeyProvider><MediaScopeContext value={{ scope: 'session', id: 3 }}><MediaSurface isVisible={isVisible}>{children}</MediaSurface></MediaScopeContext></HotkeyProvider>;
 }
 
 const show = (blocks: MediaBlock[]) => render(<MediaHarness><MediaBlocks blocks={blocks} /></MediaHarness>);
@@ -88,6 +88,22 @@ describe('MediaBlocks', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'media.close' }));
     await waitFor(() => expect(document.activeElement).toHaveAttribute('data-media-image-key', 'same-message:0'));
+  });
+
+  it('returns focus to the owning conversation when another tab has the same image key', async () => {
+    render(
+      <HotkeyProvider>
+        <MediaScopeContext value={{ scope: 'session', id: 3 }}>
+          <MediaSurface><MediaBlocks blocks={[image(1)]} imageKeys={['same-message:0']} /></MediaSurface>
+          <MediaSurface><MediaBlocks blocks={[image(2)]} imageKeys={['same-message:0']} /></MediaSurface>
+        </MediaScopeContext>
+      </HotkeyProvider>,
+    );
+    const tiles = screen.getAllByRole('button', { name: /media\.open/ });
+    await waitFor(() => expect(tiles).toHaveLength(2));
+    fireEvent.click(tiles[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'media.close' }));
+    await waitFor(() => expect(document.activeElement).toBe(tiles[1]));
   });
 
   it('closes the image when its message disappears or its conversation becomes hidden', async () => {

@@ -20,8 +20,10 @@ function GroupEntries({ entries, prevTimestamp, isUser }: {
 }) {
   const imageKey = (entryKey: string, block: TranscriptEntry['blocks'][number]) => {
     const entry = entries.find((candidate) => candidate.uuid === entryKey);
-    const blockIndex = entry?.blocks.indexOf(block) ?? -1;
-    const imageIndex = blockIndex < 0 ? 0 : entry!.blocks.slice(0, blockIndex)
+    if (!entry) throw new Error(`Media entry ${entryKey} is not in this transcript group`);
+    const blockIndex = entry.blocks.indexOf(block);
+    if (blockIndex < 0) throw new Error(`Media block is not in transcript entry ${entryKey}`);
+    const imageIndex = entry.blocks.slice(0, blockIndex)
       .filter((candidate) => candidate.kind === 'media' && candidate.mediaType.startsWith('image/') && candidate.state !== 'unsupported').length;
     return `${entryKey}:${imageIndex}`;
   };

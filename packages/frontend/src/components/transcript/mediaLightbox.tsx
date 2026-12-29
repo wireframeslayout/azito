@@ -89,11 +89,11 @@ export function MediaLightboxProvider({ children, isVisible = true, surfaceRef }
     const key = current?.returnKey;
     setCurrent(null);
     requestAnimationFrame(() => {
-      const target = key === undefined ? null : [...document.querySelectorAll<HTMLElement>('[data-media-image-key]')]
+      const target = key === undefined ? null : [...(surfaceRef.current?.querySelectorAll<HTMLElement>('[data-media-image-key]') ?? [])]
         .find((element) => element.dataset.mediaImageKey === key);
       (target ?? focusFallback())?.focus();
     });
-  }, [current?.key, focusFallback]);
+  }, [current?.returnKey, focusFallback, surfaceRef]);
 
   useEffect(() => {
     if (!isVisible) setCurrent(null);
