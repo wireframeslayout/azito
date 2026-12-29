@@ -26,7 +26,7 @@ interface NextTabBarProps {
 }
 
 /**
- * A row of tabs: arrows move between them, Enter and ArrowDown go into the content, Delete closes, Alt+Shift+arrows
+ * A row of tabs: arrows move between them, Enter selects one, ArrowDown goes into its content, Delete closes, Alt+Shift+arrows
  * reorder, and Shift+F10 opens the menu. Dropping is left to the pane around the row.
  */
 export default function NextTabBar({
@@ -53,7 +53,7 @@ export default function NextTabBar({
       focusTab(items[(index + step + items.length) % items.length].key);
     } else if (event.key === 'Home' || event.key === 'End') {
       focusTab(items[event.key === 'Home' ? 0 : items.length - 1].key);
-    } else if (event.key === 'Enter' || event.key === 'ArrowDown') {
+    } else if (event.key === 'ArrowDown') {
       onEnter(key);
     } else if (event.key === 'Delete') {
       onClose(key);
@@ -94,7 +94,7 @@ export default function NextTabBar({
                 className="next-tab-select"
                 aria-selected={active}
                 aria-controls={active ? panelDomId(item.key) : undefined}
-                aria-keyshortcuts="Enter ArrowDown Delete Shift+F10 Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
+                aria-keyshortcuts="ArrowDown Delete Shift+F10 Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
                 tabIndex={active ? 0 : -1}
                 title={item.title}
                 onClick={() => onSelect(item.key)}

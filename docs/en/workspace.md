@@ -59,6 +59,18 @@ A thread opens in one tab. Its heading is the number and the title (with "Archiv
 - `/?thread=<number>` (add `&chat=<conversation id>` for one conversation) opens it. A conversation opened from search or a notification opens in its thread's tab. If the hub does not answer within 10 seconds, the conversation opens in a tab of its own (a link that names no project says it cannot be opened).
 - A read-only device is not shown the content, and the tab is named by the number alone.
 
+### Splitting the tabs (the new screen)
+
+"Split right" at the end of the tab row moves the selected tab to a pane on the right (with two or more tabs). There are at most two panes, left and right. Moving, splitting, merging and resizing keep what you had written, the attachments, unsaved edits and the scroll position.
+
+- Move a tab to the other pane by dragging it onto the row or the content, or with "Move right" / "Move left" in its menu (right-click, Shift+F10 or long press). While there is one pane, dropping onto the left or right edge of the content splits it on that side.
+- A pane with no tabs left goes away. "Stop splitting", at the end of the right row, puts the tabs into one row, left before right.
+- What you open goes to the pane you touched last; what is already open is selected where it is. Only the selected tab of the pane touched last counts as watched: a reply in a conversation shown in the other pane stays unconfirmed in Active Windows until you touch that pane.
+- Drag the divider, or move it with the left and right arrow keys. A pane is never narrower than 300px.
+- When the content is narrower than 604px (phones included), the tabs are shown in one row and cannot be split; the panes come back when it is wide again.
+- The panes, order, selections, divider and pane touched last are saved in this browser. A version without panes opens all the tabs in one row.
+- With the keyboard, ArrowDown on a tab goes into its content. No key goes straight back from the content to its row: Shift+Tab goes backwards (when split, the order is left row, divider, right row, left content, right content).
+
 ## Sidebar Modes
 
 Click icons in the Activity Bar to switch between sidebar modes.

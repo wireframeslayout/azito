@@ -186,7 +186,7 @@ describe('the keyboard alone', () => {
 
     await press(tab('b.md'), 'ArrowDown');
     expect(panel('b.md')).toHaveFocus();
-    await press(tab('a.md'), 'Enter');
+    await press(tab('a.md'), 'ArrowDown');
     expect(panel('a.md')).toHaveFocus();
 
     const divider = screen.getByRole('separator', { name: 'Pane divider' });
