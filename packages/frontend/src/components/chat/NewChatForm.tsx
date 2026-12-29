@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useConfirm } from '../../hooks/useConfirm';
 import { loadChatDefaults, saveChatDefaults } from '../../lib/chatDefaults';
 import { isImeKey } from '../../lib/ime';
+import { isHubRolledBack } from '../../api/hubVersion';
 import { enqueue } from '../../lib/chatOutbox';
 import { useAgentDefinitions } from '../../hooks/useAgentDefinitions';
 import { loadDraft, saveDraft } from '../transcript/transcriptDrafts';
@@ -75,7 +76,10 @@ export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatF
     saveChatDefaults(settings);
     const text = message.trim();
     // The conversation's view sends it as soon as it opens; it is kept with its ID until the hub has it.
-    if (text && !enqueue(session.id, text)) { setRefusal({ error: t('errors.cannot_keep') }); return; }
+    if (text && !enqueue(session.id, text)) {
+      setRefusal({ error: isHubRolledBack() ? t('common:hubVersion.refused') : t('errors.cannot_keep') });
+      return;
+    }
     saveDraft(draftKey, '');
     onCreated(session, session.title ?? (text.split('\n')[0] || null));
   };

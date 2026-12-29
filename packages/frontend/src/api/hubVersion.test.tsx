@@ -73,12 +73,12 @@ describe('a hub rolled back under an open screen', () => {
     await expect(uploadFile('/upload', new File(['a'], 'a'))).rejects.toBeInstanceOf(HubRolledBackError);
     await expect(postFormWithProgress('/upload', new FormData(), { onProgress: () => {}, signal: new AbortController().signal }))
       .rejects.toBeInstanceOf(HubRolledBackError);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.filter(([url]) => url !== '/api/health')).toEqual([]);
 
     // What the screen posts by itself neither fails nor opens the closed notice again.
     closeHubVersionDialog();
-    expect(await settled(apiWithStatus('/ws-ticket', { method: 'POST' }))).toBe(false);
-    expect(await settled(api('/browser/keepalive', { method: 'POST' }))).toBe(false);
+    await expect(apiWithStatus('/ws-ticket', { method: 'POST' })).rejects.toBeInstanceOf(HubRolledBackError);
+    await expect(api('/browser/keepalive', { method: 'POST' })).rejects.toBeInstanceOf(HubRolledBackError);
     expect(getHubVersionState().dialogOpen).toBe(false);
   });
 
@@ -117,6 +117,74 @@ describe('a hub rolled back under an open screen', () => {
   });
 });
 
+describe('a rolled-back hub that comes back', () => {
+  async function rolledBack() {
+    const loaded = await loadedAt('v0.15.0-rc.1');
+    rollBackTo(null);
+    const waiting = loaded.api('/sessions');
+    await vi.waitFor(() => expect(loaded.getHubVersionState().change).toBe('rolled_back'));
+    return { ...loaded, waiting };
+  }
+  const comeBack = (version = 'v0.15.0-rc.1') => {
+    health = { header: version, version };
+    other = () => answer(['back'], version);
+  };
+
+  it('is noticed when a save is pressed, which is then sent once, and answers the waiting reads', async () => {
+    const { api, waiting, getHubVersionState } = await rolledBack();
+    comeBack();
+    fetchMock.mockClear();
+    await expect(api('/files', { method: 'PUT', body: '{}' })).resolves.toEqual(['back']);
+    await expect(waiting).resolves.toEqual(['back']);
+    expect(getHubVersionState()).toMatchObject({ change: 'none', dialogOpen: false });
+    expect(fetchMock.mock.calls.map(([url]) => url).filter((url) => url !== '/api/health').sort()).toEqual(['/api/files', '/api/sessions']);
+  });
+
+  it('is noticed by itself every 30 seconds; reads made meanwhile are asked once', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const { api, waiting, getHubVersionState, RECHECK_MS } = await rolledBack();
+      const polls = [api('/tasks'), api('/tasks')];
+      fetchMock.mockClear();
+      await vi.advanceTimersByTimeAsync(RECHECK_MS);
+      expect(getHubVersionState().change).toBe('rolled_back');
+      comeBack('v0.15.0-rc.2');
+      await vi.advanceTimersByTimeAsync(RECHECK_MS);
+      await expect(Promise.all([waiting, ...polls])).resolves.toEqual([['back'], ['back'], ['back']]);
+      expect(getHubVersionState().change).toBe('newer');
+      expect(fetchMock.mock.calls.filter(([url]) => url === '/api/tasks')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives up a waiting read when its caller does', async () => {
+    const { api } = await rolledBack();
+    const request = new AbortController();
+    const read = api('/tasks', { signal: request.signal });
+    request.abort();
+    await expect(read).rejects.toBe(request.signal.reason);
+  });
+});
+
+describe('a hub whose header is dropped, or whose version cannot be compared', () => {
+  it('is not taken for an older one when /api/health says the version of the screen', async () => {
+    const { api, getHubVersionState } = await loadedAt('dev');
+    health = { header: null, version: 'dev' };
+    other = () => answer(['bare'], null);
+    await expect(api('/sessions')).resolves.toEqual(['bare']);
+    expect(getHubVersionState().change).toBe('none');
+  });
+
+  it('only says so for a version that cannot be compared', async () => {
+    const { api, getHubVersionState } = await loadedAt('v0.15.0-rc.1');
+    health = { header: null, version: 'dev' };
+    other = () => answer(['bare'], null);
+    await expect(api('/sessions')).resolves.toEqual(['bare']);
+    expect(getHubVersionState().change).toBe('newer');
+  });
+});
+
 describe('a hub updated under an open screen', () => {
   it.each(['v0.15.0-rc.2', 'v0.15.0', 'dev'])('keeps serving the screen after %s', async (version) => {
     const { api, getHubVersionState } = await loadedAt('v0.15.0-rc.1');
@@ -124,6 +192,17 @@ describe('a hub updated under an open screen', () => {
     await expect(api('/sessions')).resolves.toEqual(['new']);
     await expect(api('/files', { method: 'PUT', body: '{}' })).resolves.toEqual(['new']);
     expect(getHubVersionState()).toMatchObject({ change: 'newer', dialogOpen: false });
+  });
+});
+
+describe('back to the version of the screen after an update', () => {
+  it('takes the notice of a newer version away', async () => {
+    const { api, getHubVersionState } = await loadedAt('v0.15.0-rc.1');
+    other = () => answer([], 'v0.15.0-rc.2');
+    await api('/sessions');
+    other = () => answer([], 'v0.15.0-rc.1');
+    await api('/sessions');
+    expect(getHubVersionState().change).toBe('none');
   });
 });
 
