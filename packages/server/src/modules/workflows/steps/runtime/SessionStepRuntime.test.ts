@@ -9,7 +9,7 @@ import type { IContentExtractor } from '../../../llm/ContentExtractor';
 import type { RunRef } from '../../../runs/Run';
 import { SqliteRunRepository } from '../../../runs/SqliteRunRepository';
 import {
-  createFixture, deliveries, destroyFixture, fakeLog, runnerRecord, runningClaudes, startHarness, isAlive, liveClaudes, until, type Fixture, type Harness, type HarnessOptions,
+  createFixture, deliveries, destroyFixture, fakeLog, runnerRecord, runningClaudes, startHarness, isAlive, killRunnerAndClaude, liveClaudes, until, type Fixture, type Harness, type HarnessOptions,
 } from '../../../sessions/testing/sessionHarness';
 import { SqliteTaskRepository } from '../../../tasks/SqliteTaskRepository';
 import { hashRunSnapshot } from '../../snapshot/fingerprint';
@@ -413,9 +413,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     await beginOwnTurn(a);
     report(a);
     const { pid, claudePid } = runnerRecord(fixture, a.sessionId!);
-    process.kill(pid, 'SIGKILL');
-    // On Windows claude may be gone with its runner already.
-    if (isAlive(claudePid)) process.kill(claudePid, 'SIGKILL');
+    killRunnerAndClaude({ pid, claudePid });
     await stateIs('a', 'confirm');
     expect(rowOf('a')!.reason).toBe('error: broken: runner_lost');
   });
@@ -428,9 +426,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     const a = await handedOver('a');
     await until(() => harness.sessions.service.progress(a.sessionId!, a.commandId!).turn?.state === 'completed', 'the turn to end');
     const { pid, claudePid } = runnerRecord(fixture, a.sessionId!);
-    process.kill(pid, 'SIGKILL');
-    // On Windows claude may be gone with its runner already.
-    if (isAlive(claudePid)) process.kill(claudePid, 'SIGKILL');
+    killRunnerAndClaude({ pid, claudePid });
     await stateIs('a', 'confirm');
     expect(rowOf('a')).toMatchObject({ reason: 'error: broken: runner_lost', askedAgain: 0 });
   });

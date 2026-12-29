@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { claudeHarness } from './harness/claudeHarness';
 import {
-  createFixture, destroyFixture, fakeLog, isAlive, newConversation, runnerRecord, startHarness, testAgentOf, until, type Fixture, type Harness,
+  createFixture, destroyFixture, fakeLog, isAlive, killRunnerAndClaude, newConversation, runnerRecord, startHarness, testAgentOf, until, type Fixture, type Harness,
 } from './testing/sessionHarness';
 
 // Hoisted above the imports: the harness reads it while it is set up.
@@ -82,7 +82,7 @@ describe('a conversation of a harness the agent does not have (a hub put back to
     hub.db.prepare("UPDATE sessions SET harness = 'other' WHERE id = ?").run(id);
     hub.close();
     // Both are this test's own.
-    for (const target of [pid, claudePid]) process.kill(target, 'SIGKILL');
+    killRunnerAndClaude({ pid, claudePid });
     await until(() => !isAlive(pid) && !isAlive(claudePid), 'them to be gone');
     hub = await startHarness(fixture);
     await service().archive(id, false);

@@ -15,7 +15,7 @@ import { Conversations } from '../messages/Conversations';
 import { MessageService } from '../messages/MessageService';
 import { SqliteMessageRepository } from '../messages/SqliteMessageRepository';
 import { createSessions, type Sessions } from '../sessions/createSessions';
-import { createFixture, destroyFixture, fakeLog, newConversation, openDb, sessionsDeps, until, type Fixture } from '../sessions/testing/sessionHarness';
+import { createFixture, destroyFixture, fakeLog, killRunnerAndClaude, newConversation, openDb, sessionsDeps, until, type Fixture } from '../sessions/testing/sessionHarness';
 import { createWikiModule, type WikiModule } from '../wiki/createWikiModule';
 import { wikiGitRunner } from '../wiki/WikiGit';
 import { WikiFiles } from '../wiki/WikiFiles';
@@ -269,13 +269,7 @@ describe('when a key stops working', () => {
     const { key } = await running();
     const { pid } = starts()[0]!;
     const record = JSON.parse(fs.readFileSync(path.join(fixture.dataDir, 'sessions', 'g2-1', '1', 'runner-1.json'), 'utf8')) as { pid: number };
-    process.kill(record.pid, 'SIGKILL');
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch (err) {
-      // claude may have ended with its runner, whose pipe it reads.
-      if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
-    }
+    killRunnerAndClaude({ pid: record.pid, claudePid: pid });
     await until(() => !sessions.holdsRunner(1), 'the lock to be let go');
     expect(await statusOf(key)).toBe(401);
   });
