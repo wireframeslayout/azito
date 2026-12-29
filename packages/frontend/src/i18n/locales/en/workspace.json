@@ -416,5 +416,38 @@
     "message": "{{server}} has no misao yet. The hub sends the misao bundled with it to the server through its agent and starts it as a service (nothing is downloaded on the server). The window is created once it is running.",
     "confirm": "Install misao",
     "installing": "Installing misao on {{server}}…"
+  },
+  "frame": {
+    "confirm": {
+      "title": "Switch screens?",
+      "message": "Switching loses the following: {{names}}. Other half-typed input may be lost too.",
+      "confirm": "Discard and switch"
+    },
+    "saveFailed": "This browser cannot save the choice, so it lasts only until you reload.",
+    "next": {
+      "sidebar": "Sidebar",
+      "title": "New screen (in progress)",
+      "project": "Project",
+      "noProject": "None selected",
+      "projectError": "Could not load",
+      "settings": "Settings",
+      "back": "Back to the current screen",
+      "emptyTitle": "Nothing here yet",
+      "emptyDescription": "The new screen is still being built. You can go on working in the current screen."
+    },
+    "loadFailed": {
+      "title": "The screen cannot be loaded",
+      "description": "After AZITO has been updated, reloading fixes this."
+    },
+    "failed": {
+      "title": "The new screen cannot be shown",
+      "description": "It could not be loaded or drawn.",
+      "reload": "Reload"
+    },
+    "openElsewhere": {
+      "title": "The new screen cannot open this yet",
+      "message": "Switch to the current screen to open it.",
+      "open": "Open in the current screen"
+    }
   }
 }

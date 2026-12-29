@@ -14,6 +14,7 @@ import { LoadingState, TabBar, Button, EmptyState, IconButton } from '../compone
 import type { TabItem } from '../components/ui';
 import { Icon, type IconName } from '../components/ui/Icon';
 import { useTabPersistence, type PersistedTab } from '../hooks/useTabPersistence';
+import { useReportUnsavedWork } from '../components/frame/unsavedWork';
 import { useTerminalTargetOpener } from '../hooks/useTerminalTargetOpener';
 import { useServerPathApi } from '../hooks/useServerPath';
 import type { TerminalOpenTarget } from '../lib/terminalTargetOpen';
@@ -123,6 +124,8 @@ function WorkspaceInner() {
     danger: true,
   }), [confirm, t]);
   const { tabs, activeTabId, setActiveTabId, connectPane: connectPaneRaw, connectTarget: connectTargetRaw, migrateSavedTabs, closeTab, retargetTabs: retargetTabsRaw, retargetTabPane: retargetTabPaneRaw, openFile: openFileRaw, openUnit: openUnitRaw, openTask: openTaskRaw, openTaskForm: openTaskFormRaw, openUnitForm, openSidekickForm, openIssue: openIssueRaw, openIssueList: openIssueListRaw, openServer: _openServerTab, openBrowser, updateBrowserActiveTab, openStorageFile: openStorageFileRaw, openDiff: openDiffRaw, openProjectTasks, openChat, renameTab, openSettings: openSettingsRaw, togglePin, setTabDirty } = useTabPersistence(undefined, { confirmDiscard: confirmDiscardDirtyTabs });
+
+  useReportUnsavedWork(tabs);
 
   const openServer = useCallback((serverName: string) => {
     navigate(paths.server(serverName, 'overview'));

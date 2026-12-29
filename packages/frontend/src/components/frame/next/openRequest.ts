@@ -1,0 +1,51 @@
+import { paths } from '../../../paths';
+import type { TerminalOpenTarget } from '../../../lib/terminalTargetOpen';
+import type { FrameDestination } from '../FrameProvider';
+
+/** Something the new screen was asked to open, kept in the form the current screen reads (`location.state` or the URL). */
+export interface OpenRequest {
+  projectId?: number | string;
+  /** Lets the project be looked up when the request did not name one. */
+  taskId?: number;
+  search?: string;
+  state?: unknown;
+}
+
+interface LocationState {
+  openTaskId?: number;
+  openTaskTitle?: string;
+  from?: 'global' | 'workspace';
+  openChat?: { projectId: number; sessionId: number; title: string | null };
+}
+
+export function taskRequest(taskId: number, projectId?: number): OpenRequest {
+  return { projectId, taskId, state: { openTaskId: taskId } };
+}
+
+export function terminalRequest(req: TerminalOpenTarget, projectId?: string): OpenRequest {
+  const params: Record<string, string> = req.windowId != null
+    ? { windowId: String(req.windowId), server: req.serverName }
+    : { server: req.serverName, target: req.target };
+  return { projectId, search: `?${new URLSearchParams(params)}` };
+}
+
+/** What the location asks to open, in the order the current screen reads it. */
+export function requestFromLocation(search: string, state: unknown, projectId?: string): OpenRequest | null {
+  const asked = state as LocationState | null;
+  if (asked?.openChat) return { projectId: asked.openChat.projectId, state: { openChat: asked.openChat } };
+  if (asked?.openTaskId) {
+    const { openTaskId, openTaskTitle, from } = asked;
+    return { projectId, taskId: openTaskId, state: { openTaskId, openTaskTitle, from } };
+  }
+  const params = new URLSearchParams(search);
+  const task = params.get('task');
+  if (task) return { projectId, taskId: Number(task), search };
+  const isChat = Number(params.get('chat')) > 0 && projectId !== undefined;
+  const isTerminal = !!params.get('server') && !!(params.get('windowId') || params.get('target'));
+  return isChat || isTerminal ? { projectId, search } : null;
+}
+
+export function destinationFor(request: OpenRequest, projectId: number | string | null): FrameDestination {
+  const path = projectId === null ? paths.root() : paths.workspace(projectId);
+  return { to: `${path}${request.search ?? ''}`, state: request.state };
+}

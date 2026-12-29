@@ -22,7 +22,7 @@ import type { Session } from '../pages/workspace/types';
 
 export type TabType = 'terminal' | 'file' | 'unit' | 'task' | 'task-form' | 'unit-form' | 'sidekick-form' | 'issue' | 'issue-list' | 'server' | 'settings' | 'project-tasks' | 'storage-file' | 'diff' | 'browser' | 'chat';
 
-const FORM_TAB_TYPES: readonly TabType[] = ['task-form', 'unit-form', 'sidekick-form'];
+export const FORM_TAB_TYPES: readonly TabType[] = ['task-form', 'unit-form', 'sidekick-form'];
 
 /** What the saved tabs are waiting for, as far as it is known now (see `migrateSavedTabs`). */
 export interface SavedTabMigrationPlan {
