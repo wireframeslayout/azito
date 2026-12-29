@@ -340,7 +340,8 @@ export type RunStateField =
   | 'executionApprovedFingerprintHash' | 'pendingOperation' | 'pendingOperationWindowId' | 'pendingOperationPriorStatus'
   | 'pendingFollowUpBody' | 'pendingFollowUpPhases';
 
-export type TaskRunUpdate = Partial<Pick<Task, RunStateField>>;
+/** A delivery identifier belongs to one run's decision, not to the task itself. */
+export type TaskRunUpdate = Partial<Pick<Task, RunStateField>> & { decisionAnswerId?: string | null };
 
 /** The fields of a task read from its run, not stored on the task: they are never written through the task repository. */
 type DerivedTaskField = 'runEngine' | 'runStarted';
@@ -376,6 +377,8 @@ export interface ITaskRepository {
   create(data: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | DerivedTaskField>): number;
   update(id: number, data: TaskRequestUpdate): void;
   updateRun(run: RunRef, data: TaskRunUpdate): void;
+  /** Atomically rejects the plan that was read and records its delivery id. */
+  rejectPlan(run: RunRef, planMarkdown: string | null, answerId: string | null): boolean;
   updateStatus(run: RunRef, status: TaskStatus): void;
   /** Updates the latest run's status when there is one; does not create a run. */
   updateLatestRunStatus(taskId: number, status: TaskStatus): boolean;

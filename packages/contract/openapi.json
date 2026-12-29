@@ -14346,7 +14346,8 @@
                         "enum": [
                           "action",
                           "session_request",
-                          "wiki_proposal"
+                          "wiki_proposal",
+                          "run_decision"
                         ]
                       },
                       "itemId": {
@@ -14777,6 +14778,130 @@
                       "source",
                       "answer"
                     ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "itemId": {
+                        "type": "string",
+                        "pattern": "^[1-9][0-9]*$"
+                      },
+                      "rev": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "openedDetail": {
+                        "type": "boolean"
+                      },
+                      "source": {
+                        "type": "string",
+                        "const": "run_decision"
+                      },
+                      "answer": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "action": {
+                                "type": "string",
+                                "const": "approve"
+                              },
+                              "comment": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "action"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "action": {
+                                "type": "string",
+                                "const": "revise"
+                              },
+                              "comment": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "action",
+                              "comment"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "action": {
+                                "type": "string",
+                                "const": "reject"
+                              }
+                            },
+                            "required": [
+                              "action"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "action": {
+                                "type": "string",
+                                "const": "answer"
+                              },
+                              "answers": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "index": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "value": {
+                                      "type": [
+                                        "string",
+                                        "number"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "index",
+                                    "value"
+                                  ]
+                                }
+                              },
+                              "comment": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "action",
+                              "answers"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "itemId",
+                      "rev",
+                      "source",
+                      "answer"
+                    ]
                   }
                 ]
               }
@@ -14799,7 +14924,8 @@
                       "enum": [
                         "action",
                         "session_request",
-                        "wiki_proposal"
+                        "wiki_proposal",
+                        "run_decision"
                       ]
                     },
                     "itemId": {
@@ -14886,7 +15012,8 @@
                       "enum": [
                         "action",
                         "session_request",
-                        "wiki_proposal"
+                        "wiki_proposal",
+                        "run_decision"
                       ]
                     },
                     "itemId": {
@@ -15088,7 +15215,8 @@
                           "enum": [
                             "action",
                             "session_request",
-                            "wiki_proposal"
+                            "wiki_proposal",
+                            "run_decision"
                           ]
                         },
                         "itemId": {
@@ -15107,6 +15235,9 @@
                           ]
                         },
                         "title": {
+                          "type": "string"
+                        },
+                        "titleKey": {
                           "type": "string"
                         },
                         "open": {
@@ -59988,7 +60119,8 @@
                             "enum": [
                               "action",
                               "session_request",
-                              "wiki_proposal"
+                              "wiki_proposal",
+                              "run_decision"
                             ]
                           },
                           "itemId": {
@@ -60007,6 +60139,9 @@
                             ]
                           },
                           "title": {
+                            "type": "string"
+                          },
+                          "titleKey": {
                             "type": "string"
                           },
                           "open": {
@@ -60167,7 +60302,8 @@
                             "enum": [
                               "action",
                               "session_request",
-                              "wiki_proposal"
+                              "wiki_proposal",
+                              "run_decision"
                             ]
                           },
                           "itemId": {
@@ -60244,7 +60380,8 @@
                         "enum": [
                           "action",
                           "session_request",
-                          "wiki_proposal"
+                          "wiki_proposal",
+                          "run_decision"
                         ]
                       }
                     },
@@ -60351,7 +60488,8 @@
               "enum": [
                 "action",
                 "session_request",
-                "wiki_proposal"
+                "wiki_proposal",
+                "run_decision"
               ]
             }
           },
@@ -60397,6 +60535,9 @@
                               ]
                             },
                             "title": {
+                              "type": "string"
+                            },
+                            "titleKey": {
                               "type": "string"
                             },
                             "open": {
@@ -60837,6 +60978,9 @@
                             "title": {
                               "type": "string"
                             },
+                            "titleKey": {
+                              "type": "string"
+                            },
                             "open": {
                               "type": "boolean"
                             },
@@ -61187,6 +61331,9 @@
                               ]
                             },
                             "title": {
+                              "type": "string"
+                            },
+                            "titleKey": {
                               "type": "string"
                             },
                             "open": {
@@ -61581,6 +61728,269 @@
                             "diff",
                             "requiresUnseenConfirmation",
                             "unseenChanges"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "item",
+                        "detail"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "item": {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "string",
+                              "const": "run_decision"
+                            },
+                            "itemId": {
+                              "type": "string"
+                            },
+                            "threadId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "projectId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "titleKey": {
+                              "type": "string"
+                            },
+                            "open": {
+                              "type": "boolean"
+                            },
+                            "rev": {
+                              "type": "string"
+                            },
+                            "irreversible": {
+                              "type": "boolean"
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "confirm",
+                                "todo"
+                              ]
+                            },
+                            "openFirst": {
+                              "type": "boolean"
+                            },
+                            "choices": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "recommended": {
+                                    "type": "boolean"
+                                  },
+                                  "answer": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "recommended",
+                                  "answer"
+                                ]
+                              }
+                            },
+                            "sessionId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "thread": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "number"
+                                    },
+                                    "title": {
+                                      "type": "string"
+                                    },
+                                    "parent": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "number"
+                                            },
+                                            "title": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "title"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "title",
+                                    "parent"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "project": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "number"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "name"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "itemId",
+                            "threadId",
+                            "projectId",
+                            "title",
+                            "open",
+                            "rev",
+                            "irreversible",
+                            "createdAt",
+                            "kind",
+                            "openFirst",
+                            "choices",
+                            "sessionId",
+                            "thread",
+                            "project"
+                          ]
+                        },
+                        "detail": {
+                          "type": "object",
+                          "properties": {
+                            "taskId": {
+                              "type": "number"
+                            },
+                            "unitId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "phase": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "branch": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "serverName": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "plan": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "questions": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "text": {
+                                        "type": "string"
+                                      },
+                                      "type": {
+                                        "type": "string"
+                                      },
+                                      "options": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "text",
+                                      "type"
+                                    ]
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "questionsReadable": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "taskId",
+                            "unitId",
+                            "phase",
+                            "branch",
+                            "serverName",
+                            "plan",
+                            "questions",
+                            "questionsReadable"
                           ]
                         }
                       },
@@ -71266,7 +71676,8 @@
                       "enum": [
                         "action",
                         "session_request",
-                        "wiki_proposal"
+                        "wiki_proposal",
+                        "run_decision"
                       ]
                     },
                     "itemId": {
@@ -71503,7 +71914,8 @@
                       "enum": [
                         "action",
                         "session_request",
-                        "wiki_proposal"
+                        "wiki_proposal",
+                        "run_decision"
                       ]
                     },
                     "itemId": {
@@ -108875,7 +109287,8 @@
                     "enum": [
                       "action",
                       "session_request",
-                      "wiki_proposal"
+                      "wiki_proposal",
+                      "run_decision"
                     ]
                   },
                   "itemId": {

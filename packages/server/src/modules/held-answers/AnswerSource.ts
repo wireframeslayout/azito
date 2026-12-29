@@ -1,4 +1,4 @@
-export type SourceKind = 'action' | 'session_request' | 'wiki_proposal';
+export type SourceKind = 'action' | 'session_request' | 'wiki_proposal' | 'run_decision';
 
 /** An answer that can be given from a list, as it is sent. */
 export interface AnswerChoice {
@@ -15,6 +15,7 @@ export interface SourceItem {
   threadId: number | null;
   projectId: number | null;
   title: string;
+  titleKey?: string;
   open: boolean;
   /** Text that changes when what is asked changes. */
   rev: string;

@@ -43,6 +43,7 @@ describe('reading the list', () => {
         session_request: sessionRequestSource({ requests, sessions, warn, service: { answer: async () => { throw new Error('not used'); } } }),
         // The wiki keeps its own connection to the same file: its queries are counted all the same.
         wiki_proposal: wikiProposalSource({ wiki: fx.wiki, sessions, warn }),
+        run_decision: { list: () => [], read: () => null, detail: async () => null, check: () => undefined, answer: async () => undefined },
       },
       names: new SqliteWaitingNamesRepository(db), held: () => [], warn,
     });

@@ -4,7 +4,7 @@ import type { ITaskRepository, Task } from '../Task';
 import type { TaskStatus } from '../TaskStatus';
 
 type RunMethods =
-  | 'continueRun' | 'isReplaced' | 'recordSnapshot' | 'approveSnapshot' | 'findForWindow' | 'findByRun' | 'currentRun' | 'prepareRun' | 'startRun' | 'update' | 'updateRun' | 'updateStatus' | 'updateCurrentPhase'
+  | 'continueRun' | 'isReplaced' | 'recordSnapshot' | 'approveSnapshot' | 'findForWindow' | 'findByRun' | 'currentRun' | 'prepareRun' | 'startRun' | 'update' | 'updateRun' | 'updateStatus' | 'updateCurrentPhase' | 'rejectPlan'
   | 'touch' | 'consumePendingApproval' | 'recordExecutionGateBlock' | 'preApproveExecution' | 'clearTmuxWindowIfMatches'
   | 'updateStatusIfWindowMatches' | 'updateLatestRunStatus' | 'findThreadTask' | 'findOwnTitle';
 
@@ -58,6 +58,12 @@ export function runKeyed(fake: TaskKeyedRepo): ITaskRepository {
       return true;
     },
     updateCurrentPhase: (run, phase) => fake.updateCurrentPhase(run.taskId, phase),
+    rejectPlan: (run, planMarkdown, _answerId) => {
+      const task = fake.findById(run.taskId);
+      if (!task || task.status !== 'phase_review' || task.planMarkdown !== planMarkdown) return false;
+      fake.update(run.taskId, { status: 'failed' });
+      return true;
+    },
     touch: (run) => fake.touch(run.taskId),
     consumePendingApproval: (run, fields) => fake.consumePendingApproval(run.taskId, fields),
     recordExecutionGateBlock: (run, fields) => fake.recordExecutionGateBlock(run.taskId, fields),
