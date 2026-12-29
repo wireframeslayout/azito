@@ -32,6 +32,8 @@ export interface StepStart {
   attempt: number;
   lane: number;
   lanes: number;
+  /** Another step in the snapshot can run alongside this one against the same folder. */
+  parallel: boolean;
   skill: SnapshotSkill & { name: string };
   modules: Record<string, string>;
   profile: SnapshotProfile & { name: string };

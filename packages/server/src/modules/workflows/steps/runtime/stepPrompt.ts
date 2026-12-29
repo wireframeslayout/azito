@@ -38,7 +38,7 @@ const SHARED_FOLDER_RULE = 'Other conversations are reading this same folder at 
   + 'Avoid what would get in their way, such as rebuilding build output.';
 
 function stepRules(step: StepStart): string | null {
-  const rules = [step.writes ? null : READ_ONLY_RULE, step.lanes > 1 ? SHARED_FOLDER_RULE : null].filter((rule) => rule !== null);
+  const rules = [step.writes ? null : READ_ONLY_RULE, step.lanes > 1 || step.parallel ? SHARED_FOLDER_RULE : null].filter((rule) => rule !== null);
   return rules.length === 0 ? null : ['## Rules of this step', '', ...rules.map((rule) => `- ${rule}`)].join('\n');
 }
 

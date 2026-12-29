@@ -5,8 +5,8 @@ export interface StepRuleInput {
   id: string;
   after?: string[];
   confirm: boolean;
-  writes: boolean;
-  conversation: WorkflowConversation;
+  writes?: boolean;
+  conversation?: WorkflowConversation;
   count?: number;
   profiles?: string[];
   onFail?: string;
@@ -52,6 +52,23 @@ export function collectAncestors(steps: readonly { id: string; after: readonly s
     ancestors.set(step.id, reached);
   }
   return ancestors;
+}
+
+/** Step ids with at least one incomparable peer in the workflow graph. */
+export function parallelStepIds(steps: readonly { id: string; after: readonly string[] }[]): Set<string> {
+  const ancestors = collectAncestors(steps);
+  const parallel = new Set<string>();
+  for (let i = 0; i < steps.length; i++) {
+    for (let j = i + 1; j < steps.length; j++) {
+      const a = steps[i].id;
+      const b = steps[j].id;
+      if (!ancestors.get(a)!.has(b) && !ancestors.get(b)!.has(a)) {
+        parallel.add(a);
+        parallel.add(b);
+      }
+    }
+  }
+  return parallel;
 }
 
 function checkDuplicateIds(steps: readonly StepRuleInput[], addIssue: AddIssue): { idIndex: Map<string, number>; hasDuplicate: boolean } {
@@ -114,7 +131,7 @@ function checkPartners(step: StepRuleInput, i: number, form: StepRuleForm, addIs
   }
   if (Math.max(count, named) >= 2) {
     const byCount = count >= 2;
-    if (step.conversation !== 'new') {
+    if (step.conversation !== undefined && step.conversation !== 'new') {
       const subject = byCount ? 'count of 2 or more needs' : 'two or more profiles need';
       addIssue({ message: `${subject} conversation = "new"`, path: ['steps', i, 'conversation'] });
     }
@@ -150,8 +167,10 @@ function checkParallelSteps(steps: readonly StepRuleInput[], deps: StepDependenc
       if (!areParallel(steps, deps, i, j)) continue;
       const a = steps[i];
       const b = steps[j];
-      if (a.writes && b.writes) {
-        addIssue({ message: `parallel with "${a.id}": both have writes = true`, path: ['steps', j, 'writes'] });
+      if (a.writes === true || b.writes === true) {
+        const writerIndex = a.writes ? i : j;
+        const otherId = a.writes ? b.id : a.id;
+        addIssue({ message: `parallel with "${otherId}": writes = true cannot run in parallel`, path: ['steps', writerIndex, 'writes'] });
       }
       if (a.conversation === 'run' && b.conversation === 'run') {
         addIssue({
