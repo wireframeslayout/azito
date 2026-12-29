@@ -42,8 +42,8 @@ export interface StepConversations {
   usable(sessionId: number): boolean;
   /** Takes the settings for the messages that follow. */
   adjust(sessionId: number, settings: ConversationSettings): Promise<void>;
-  /** A message ID is accepted once. Rejects with `NoPlaceError` when it has to be tried later. */
-  send(sessionId: number, message: { id: string; text: string }): Promise<void>;
+  /** A message ID is accepted once. Rejects with `NoPlaceError` when it has to be tried later, and accepts none that is called off. */
+  send(sessionId: number, message: { id: string; text: string }, calledOff: AbortSignal): Promise<void>;
   look(sessionId: number, commandId: string): StepTurn;
   /** Whether background work of the agent runs now. */
   hasBackground(sessionId: number): boolean;

@@ -16,7 +16,7 @@ import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { SqliteTurnRepository } from './SqliteTurnRepository';
 import { FakeTerminal } from './testing/fakeTerminal';
 import {
-  createFixture, destroyFixture, deliveries, isAlive, liveClaudes, runnerRecord, startHarness, until, type Fixture, type Harness,
+  createFixture, destroyFixture, deliveries, isAlive, killRunnerAndClaude, liveClaudes, runnerRecord, startHarness, until, type Fixture, type Harness,
 } from './testing/sessionHarness';
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
@@ -184,8 +184,7 @@ describe('archiving a thread', () => {
       arrived = true;
       fs.appendFileSync(path.join(fixture.dataDir, 'sessions', `g2-${id}`, String(generation), 'commands.log'), `\n${JSON.stringify({ id: commandId, phase: 'delivered' })}\n`);
       const { pid, claudePid } = runnerRecord(fixture, id);
-      process.kill(pid, 'SIGKILL');
-      process.kill(claudePid, 'SIGKILL');
+      killRunnerAndClaude({ pid, claudePid });
       await until(() => !isAlive(pid) && !isAlive(claudePid), 'the runner to end');
     };
     const { readLedger, isRunning } = LocalRunnerHost.prototype;
