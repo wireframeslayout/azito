@@ -6,6 +6,8 @@ import { createConversationTools } from './conversationTools';
 import type { HubAddress } from './hubAddress';
 import { wikiInstructions } from './instructions';
 import { McpProtocol } from './mcpProtocol';
+import type { MessageToolServices } from './messageTools';
+import type { StepToolServices } from './stepTools';
 import { SessionKeyService } from './SessionKeyService';
 import { SqliteSessionKeyRepository } from './SqliteSessionKeyRepository';
 import type { WikiToolServices } from './wikiTools';
@@ -13,6 +15,8 @@ import type { WikiToolServices } from './wikiTools';
 export interface McpModuleDeps {
   db: SqliteDatabase;
   wiki: WikiToolServices;
+  messages: MessageToolServices;
+  steps: StepToolServices;
   serverRepo: IServerRepository;
   hubAddress(): HubAddress;
   holdsRunner(sessionId: number): boolean;
@@ -39,6 +43,6 @@ export function createMcpModule(deps: McpModuleDeps): McpModule {
   return {
     keys,
     tools: createConversationTools(keys, deps.hubAddress),
-    protocol: new McpProtocol({ wiki: deps.wiki, instructions: (access) => wikiInstructions(deps.wiki.queries, access), warn: deps.warn }),
+    protocol: new McpProtocol({ wiki: deps.wiki, messages: deps.messages, steps: deps.steps, instructions: (access) => wikiInstructions(deps.wiki.queries, access), warn: deps.warn }),
   };
 }

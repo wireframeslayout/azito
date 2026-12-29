@@ -2,7 +2,7 @@
 import { createRef } from 'react';
 import { render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import TranscriptLog, { type TranscriptLogHandle, type TranscriptLogProps } from './TranscriptLog';
+import TranscriptLog, { NO_OLDER_ENTRIES, type TranscriptLogHandle, type TranscriptLogProps } from './TranscriptLog';
 
 vi.mock('react-i18next', async (importOriginal) => {
   const t = (key: string) => key;
@@ -10,7 +10,7 @@ vi.mock('react-i18next', async (importOriginal) => {
   return { ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t, i18n }) };
 });
 const { drawn } = vi.hoisted(() => ({ drawn: vi.fn() }));
-vi.mock('./styles/FlowEntry', () => ({ default: () => { drawn(); return <p>entry</p>; } }));
+vi.mock('./styles/BubbleEntry', () => ({ default: () => { drawn(); return <p>entry</p>; } }));
 
 it('does not draw the entries again when only what is below them changes', () => {
   const observe = class { observe() {} disconnect() {} };
@@ -20,8 +20,7 @@ it('does not draw the entries again when only what is below them changes', () =>
     ref: createRef<TranscriptLogHandle>(),
     entries: [{ uuid: 'a', type: 'user', timestamp: null, blocks: [{ kind: 'text', text: 'hi' }] }],
     loading: false, notFound: false, error: null, errorDescription: null, onRetry: () => {},
-    older: { loadOlder: () => {}, load: async () => {}, retryVersion: 0, loadingOlder: false, inFlight: () => false, hasOlder: () => false, resetEmptyStreak: () => {} } as unknown as TranscriptLogProps['older'],
-    style: 'flow', agentLabel: 'CLAUDE',
+    older: NO_OLDER_ENTRIES, agentLabel: 'CLAUDE',
   };
   const view = render(<TranscriptLog {...props} footer="one" />);
   const before = drawn.mock.calls.length;

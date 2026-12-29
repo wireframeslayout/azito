@@ -1,0 +1,40 @@
+
+  [38;2;99;168;248m>_ [1m[39mOpenAI Codex[0;2m (v0.164.0)[0m
+     [2m~/work/app[0m
+
+[2m  To get started, describe a task or try one of these commands:[0m
+
+  /init[2m - create an AGENTS.md file with instructions for Codex[0m
+  /status[2m - show current session configuration[0m
+  /permissions[2m - choose what Codex is allowed to do[0m
+  /model[2m - choose what model and reasoning effort to use[0m
+  /review[2m - review any changes and find issues[0m
+
+
+[1;2m› [0mRun this shell command now, requesting escalated permission: touch hello.txt
+
+
+[2m• [0m[38;2;166;227;161mhello.txt[39m を作成するため、指定どおり権限昇格をリクエストします。
+
+[1m[38;2;202;202;202m•[0m [1mRunning[0m [38;2;137;180;250mtouch[38;2;205;214;244m hello.txt[39m
+
+
+
+
+
+
+
+  [1mWould you like to run the following command?[0m
+
+  Environment: [1mlocal[0m
+
+  Reason: [3mAllow creating hello.txt in the current workspace?[0m
+
+  $ [38;2;137;180;250mtouch[38;2;205;214;244m hello.txt[39m
+
+
+[1;7m› 1. Yes, proceed (y)
+[0m  2. Yes, and don't ask again for commands that start with `touch hello.txt` ([1mp[0m)
+  3. No, and tell Codex what to do differently ([1mesc[0m)
+
+  [2mPress [0;1menter[0;2m to confirm or [0;1mesc[0;2m to cancel

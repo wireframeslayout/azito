@@ -48,6 +48,7 @@ import { runGit } from '../git/runGit';
 import { GitNotFoundError } from '../../shared/exec/commandSpec';
 import { toDiscoveryResponse, type RepoDiscoveryService } from '../git/RepoDiscoveryService';
 import { registerRoute } from '../../shared/http/registerRoute';
+import { requireOperator } from '../../shared/auth/requireOperator';
 
 // ─── Hub identity helpers ───
 
@@ -368,6 +369,14 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
       return answer.saved ?? reply.status(answer.refusal.status).send(answer.refusal.body);
     }),
   );
+
+  // ── PUT /api/servers/:name/max-chats ──
+  registerRoute(fastify, 'PUT /api/servers/:name/max-chats', async (request, reply) => {
+    const srv = serverRepo.findByName(request.params.name);
+    if (!srv) return reply.status(404).send({ error: 'Server not found' });
+    serverRepo.setMaxChats(srv.name, request.body.maxChats);
+    return { ok: true as const };
+  }, { preHandler: requireOperator('servers.maxChats') });
 
   // ── POST /api/servers/:name/agent/install ──
   registerRoute(fastify, 'POST /api/servers/:name/agent/install',

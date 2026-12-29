@@ -3,6 +3,9 @@ import { z } from 'zod';
 /** Refusals about a thread's archive state: parent archived, thread archived while waiting, or active subthreads on archive. */
 export const threadArchiveErrorCodeSchema = z.enum(['parent_archived', 'thread_archived', 'has_active_subthreads']);
 
+/** A run of the other execution system was handed to an entry point. */
+export const runEngineErrorCodeSchema = z.literal('run_engine_unsupported');
+
 /** A start or decision was too old for the task's state once it reached the thread lock: answer outdated, or plan decision outdated. */
 export const startOutdatedErrorCodeSchema = z.enum(['answer_outdated', 'plan_outdated']);
 

@@ -6,6 +6,7 @@
 .device-card.is-revoked { opacity: 0.7; }
 .device-main { flex: 1 1 200px; min-width: 0; }
 .device-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font-size: var(--font-md); font-weight: 600; overflow-wrap: anywhere; }
+.device-expiry { margin-top: var(--space-2); }
 .device-meta { font-size: var(--font-sm); color: var(--text-dim); margin-top: var(--space-1); }
 .device-revoked-toggle { margin-top: var(--space-4); }
 .device-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }

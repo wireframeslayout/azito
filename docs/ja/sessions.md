@@ -18,14 +18,14 @@
 - agent サーバー: ランナーは agent の機械で動き、ハブは agent を通して起こし、つなぐ。ファイルはその機械の `~/.azito/agent-sessions/<ハブの ID>/`（ハブの ID はデータの場所の `hub-id`）。agent を再起動しても、版を上げても、会話は終わらない。agent が古いと `agent_outdated`。Linux で agent が利用者の systemd で動くときは linger が要る（`loginctl enable-linger`。無いと理由を付けて起動を断る）。Windows の agent では、ランナーは agent の機械のタスクスケジューラの 1 回きりのタスク（`AzitoRunner-…`）で起こすので、agent のタスクを終わらせても（再起動・更新）残る。利用者がログオンしている間だけ。agent の削除は、このハブの会話に作業がある間は断り、止まっている会話のプロセス・ファイル・タスクを先に片付ける（ほかのハブのものには触れない）。「CLI で開く」は Windows の agent ではまだ使えない。利用者のシェルだけで設定した `ANTHROPIC_*` は渡らない
 - agent サーバーの条件と後始末:
   - ハーネスのフックが会話より古いサーバーでは始めない（`harness_outdated`。サーバーの設定からハーネスを更新する）
-  - つながらなくなってもランナーは作業を続け、戻りしだいハブからつなぎ直す。10 分つながらないと、ランナーは今の発言を終えてから終わる
+  - つながらなくなってもランナーは作業を続け、戻りしだいハブからつなぎ直す。10 分つながらないと、ランナーは新しい質問と許可の求めを断り、裏の作業も予約も無ければ今の発言を終えてから終わる（あれば 24 時間まで続ける）
   - サーバーの削除と agent 以外への変更は、そこの会話に作業がある間は断る。止まっている会話のプロセスとファイルは先に片付ける。届かないサーバーは、ハブの記録に作業が無ければ外せる（残ったランナーは自分で終わる）。隔離の宣言も、会話のプロセスがある間は断る。サーバーのアドレスやトークンを変えると、会話はつなぎ直す
   - ハブに無くなった会話のファイルは、次の起動で agent から消す
   - `azito rollback` は agent の会話も確かめる。このハブが会話を始めたことのあるサーバーに届かなければ断る（確かめたうえで `--accept-unreachable <サーバー名>`）
   - データの場所を別の機械へ移すと、ハブの ID は新しくなる。前のランナーが生きている間は起動を断り、終わったら同じ会話を続ける。移した時点で終わっていなかった発言は、自動で送らず「途切れ」になる（続けるか終わりにするかを選ぶ）
   - macOS の agent は実機で確かめていない（arm64 の agent はまだ無いため）
 - 許可の既定は確認なし（`bypassPermissions`）。`default`（確認する）にすると、変更とコマンドの前に許可の問い合わせが来る。質問（AskUserQuestion）は、どちらの方式でも来る
-- 同時に動くのは、マシン（ハブのマシンと、各 agent サーバー）ごとに 8 つまで（起動中と、つながらないがプロセスの残っているものも数える。ハブの起動直後は、数え終わるまで起動しない）。空きが無いときは、止まっている（裏の作業も無い）会話のうち、いちばん長く使われていないもののプロセスを終える（次の発言で再開する）。終えられるものが無いときだけ断る。
+- 同時に動くのは、サーバーごとに設定した上限まで（既定は 8 つ、無制限も選べる。`servers.max_chats`、ハブを再起動せずに次の起動から効く。起動中と、つながらないがプロセスの残っているものも数える。ハブの起動直後は、数え終わるまで起動しない）。上限を下げても、動いている会話は終わらない。空きが無いときは、止まっている（裏の作業も予約も無い）会話のうち、いちばん長く使われていないもののプロセスを終える（次の発言で再開する）。終えられるものが無いときだけ断る。断りの答え（`too_many_conversations`）には、予約があるために残した会話（`scheduled`）を入れる。
 - 版を上げた直後の確認が済むまで（`azito db confirm`）と、前の版に戻す途中は、起動も送信もしない。起動の前にリソースの確認をする
 
 ## API
@@ -56,7 +56,17 @@
 
 `/clear` などで会話の ID が変わると、台帳の `harnessSessionId` が追従する。前の ID は詳細の `conversations` に残り、切り替わった発言には `conversation_reset` の印が付く。
 
-会話の本文は DB に写さない。`GET /api/transcripts/claude/<harnessSessionId>` で読む。
+会話の本文は DB に写さない。`GET /api/sessions/:id/transcript`（`offset` は続き、`before` は遡り、`conversation` は前の ID）が、会話のサーバー（`local` はハブ、agent サーバーは agent 経由）の、会話の設定フォルダーにある記録を読む。設定フォルダーは台帳から決め、画面からは受け取らない。一度もファイルを確かめていない会話は、記録が無ければ空の応答。確かめたことがあるのに無ければ 404 `conversation_missing`。読めないときは 503 `agent_unreachable`、501 `agent_outdated` / `unsupported_server`、502 `agent_bad_response` / `transcript_unreadable`。
+
+記録を読めた会話は、ファイルがあったと台帳に残す。CLI だけで発言した会話や、最初の回が途中で落ちた会話でも、あとで記録が無くなれば `conversation_missing` になる。画面は `conversation_missing` のあいだ 15 秒ごとに読み直し、出ている本文は消さない。
+
+agent サーバーで設定フォルダーを指定した会話は、agent の `entries-in` / `exists-in` で読み、CLI が知らせずに別の会話へ移っていないかは `meta-in` / `sessions-in` で確かめる（読めるのは `<設定フォルダー>/projects/<フォルダー>/<ID>.jsonl` だけ）。再開や「チャットに戻る」の前の存在確認も同じ口を使う。この口を持たない古い agent では、「無い」とは扱わず `agent_outdated` で止まる。
+
+## フォーク
+
+`POST /api/sessions/:id/forks { requestId, entryUuid, title?, cwd? }` は会話の行を作るだけで、何も起動しない（201、`requestId` が同じなら同じ 1 つ）。`entryUuid` は、現在の会話の記録で回が終わった返事の行（`turnEnd`: `stop_reason` が `end_turn` / `stop_sequence`）であること。`cwd` は同じサーバーの、始められるフォルダーだけ。`GET /api/sessions/:id/fork-preview` は元のフォルダーのコミットしていない変更の件数（数えられなければ `null`）。応答の `forkedFrom`（フォーク先）と `GET /api/sessions/:id` の `forks`（元）で行き来する。
+
+最初の起動は `--resume <元> --resume-session-at <uuid> --fork-session --session-id <新>`。新しい ID のファイルがあれば必ず `--resume` にするので、二度は分かれない。元のファイルが無ければ `fork_source_missing`。最初の回が終わったあと、新しいファイルに `entryUuid` があり、そのあと、この会話の最初の発言か `command` より前に、元の会話の分かれ目より後ろの行（同じ `uuid` の `user`・`assistant`・`tool`・`command`）が写っていないことを確かめる（分かれ目までの行の書き直しは数えない）。元の会話の記録は、この会話の発言か操作の前に別の行があるときだけ、末尾から分かれ目まで読む（見つからず、さらに前があれば全部）。どちらの会話のものとも言えない行（裏の作業の知らせへの返事など）は飛ばす。元の記録を読めない（ファイルが無い・読めない・分かれ目の行が無い）ときは止めず、未確認のままにする（CLI で開くと `fork_unchecked`）。元の行が写っていれば `problem: fork_point_missing` で止め、その回を失敗にする。新しいファイルに `entryUuid` が無いときも止める（回が 1 つも完了していなければ `fork_incomplete`、あれば `fork_point_missing`）。`/compact` のようなコマンドだけの回は、そのコマンドの記録で確かめる。確かめる前のフォークは CLI で開けない（`fork_not_started`）。`--resume-session-at` は `claude --help` に出ない引数で、版によって無くなることがある。
 
 ## 前の版に戻す（`azito rollback`）
 
@@ -89,7 +99,34 @@
 
 ## 裏の作業
 
-`run_in_background` のコマンドなどは、発言が完了したあとも動き、終わると `claude` が自分で次の回を始める。動いている間は、無活動でも終わらせない。終わりの無いもの（開発サーバーなど）は勝手に終わらせず、`background` に出して、止める操作を用意する（使う人が頼んだ作業を黙って消さないため）。裏の作業がある間はアーカイブできない。設定を変えたあとの発言も、止めるまで断る。例外は、ハブが 10 分つながらないときで、いまの回を終えたら裏の作業ごと終わり、次につながったときに発言へ `background_ended` の印を付ける。
+`run_in_background` のコマンドなどは、発言が完了したあとも動き、終わると `claude` が自分で次の回を始める。動いている間は、無活動でも終わらせない。終わりの無いもの（開発サーバーなど）は勝手に終わらせず、`background` に出して、止める操作を用意する（使う人が頼んだ作業を黙って消さないため）。裏の作業がある間はアーカイブできない。設定を変えたあとの発言も、止めるまで断る。例外は、ハブが 24 時間つながらないときで、いまの回を終えたら裏の作業ごと終わり、次につながったときに発言へ `background_ended` の印を付ける。
+
+## 予約
+
+`claude` の予約（`CronCreate`・`ScheduleWakeup`）は、ランナーが出力の `tool_use_result` から写して持つ（正は `claude`。`CronList` の結果が来たら全件を置き換える。Wakeup も別の ID・同じ時刻の 1 回きりとして出るので、二重に数えない）。`background` には混ぜず、会話の `schedules` に出す。
+
+| 予約 | 起動し直し（`--resume`） | 数えなくなるとき |
+|---|---|---|
+| 繰り返しの `CronCreate` | 残る | 削除、作成から `maxAgeMs` |
+| 1 回きりの `CronCreate` | 残る | 発火、時刻の 10 分後 |
+| `ScheduleWakeup` | 消える | 発火、時刻の 10 分後、`stop` |
+| `/clear` より前の予約 | 消える（`/clear` した会話を再開したとき） | 上と同じ |
+
+- 発火は、予約で始まる回の `command_lifecycle`（`state: started`、`wakeup_source`）で知る。`loop_wakeup` は Wakeup を外し、`schedule_wakeup` は 1 行につき、時刻が来た（2 分前以内を含む）1 回きりのうち、いちばん早い 1 つを外す（時刻の来た繰り返しがあるときは、まだ時刻の来ていないものは外さない）。この行を出さない古い `claude` では、自分で始まった回の `init` から推し量る
+- 予約があるランナーは、無活動でも、場所を空けるためでも終えない。`shutdown` の `ifIdle` は予約では断らない（設定の変更とロールバックで終えられる）
+- 一覧は会話のフォルダーの `schedules.json` に書き、同じ会話 ID を再開するランナーが読む。起動し直しで失う分は `schedules_lost` の印にする。読めないときは `schedules_unreadable` の印を付け、「予約なし」とみなさず、最後の動きから 24 時間は終わらない
+- 消える予約がある間は、設定を変えても起動し直さず、発言をいまの設定で届ける（許可を厳しくする場合を除く）
+- 許可の変更は、ランナー（`welcome.features` の `permission_mode`）を通して `claude` に `set_permission_mode` を送り、すぐ適用する。できないとき（古いランナー、`error`、10 秒で返らない）は、確認なしへの変更なら上の決まりのまま待ち、それ以外は手が空きしだい起動し直す
+- 起動し直す前に、起動できるかを確かめる。終えたあとの起動に失敗したら `schedules_stopped` の印を付ける
+- サブエージェントの `CronCreate` / `CronDelete` / `ScheduleWakeup`（出力に `tool_use_result` が無い）と、結果が 2 つ以上の行は、本体の `CronList` が来るまで「分からない」にする
+- 持ち主の世代が変わった（CLI との受け渡し）あとの最初の起動は、一覧が空でなければ「分からない」で始める。そのときの項目は表示には残すが、`CronList` まで、終了の判断には「分からない」の 24 時間だけを使う
+- フォークの最初の起動は、同じマシンのほかの会話の `schedules.json` から元の会話のものを探す（本物の `claude` は元の予約を同じ ID で写す）。予約があれば「分からない」で始めて `schedules_copied` の印を付ける。元の一覧が「分からない」・読めない・見つからない（そのあとアーカイブや `/clear` をした、など）ときは、印を付けずに「分からない」で始める。予約が無いと分かっているときだけ、無しで始める
+- `schedules.json` を書けないときは、会話を止めずに書き直し続け、`schedules_unsaved` の印を 1 回付ける（古いファイルは消す）
+- アーカイブと「CLI で開く」は、予約（分からないを含む）があると `schedules_active` で断り、`endSchedules: true` で通す。裏の作業の断り（`background_running`）が先
+- CLI に渡すとき、ハブは会話の記録の終端（`sessions.cli_record_offset`）を控える。チャットに戻すとき、そこより後（別の会話に替わったときは全体）に `CronCreate` があるか、記録を読めなければ、`sessions.schedules_unknown` を立てる（`scheduledInRecord.ts`）。次に起動するランナーに渡し、ランナーは一覧を「分からない」で始める。予約があるまま CLI に渡したときも、同じ印を立てる（戻してから次の起動までの間も「分からない」を出す）。窓を開き直せずにチャットへ戻るときも、記録を調べる。会話の ID か設定フォルダーを書き換えるときは、同じ書き込みで `cli_record_offset` を 0 にする
+- 印は、それを受け取れるランナー（`welcome.features` の `schedules_unknown`）につながったら下ろす。持たないランナー（更新前の agent）では残し、`schedules_uncounted` の印で知らせる
+- ハブが終了を頼んでいないのに、予約（分からないを含む）を持ったランナーか `claude` が終わったら、同じ印を立てる。CLI の窓を開けずにチャットへ戻ったときは `schedules_stopped` の印も付ける
+- ハブが切れて 10 分後からは、予約で始まった回の質問と許可の求めを断り、次につながったときに `request_refused` の印を付ける
 
 ## 送達
 
@@ -98,6 +135,153 @@
 3. 受領の無い発言は、`claude` に渡っていないと分かる場合だけ送り直す
 4. 発言と中断は受け付けた順に送る。前のものの扱いが決まるまで、新しい発言は送らない。中断は対象の発言とランナーに結び付け、届くか失効する（あとで別の発言を止めない）
 5. 渡せたか分からないときは送り直さず、`broken`（途切れ）にして、利用者が選ぶまで次の発言を受けない
+
+## 会話どうしの連絡
+
+ヘッドレスの会話の agent 同士、および端末のエージェント（Claude Code / Codex / 自動で知らせが届かない `generic` などのハーネス）のウィンドウが、会話の番号（`W-n`）で連絡を送り合う。連絡は別の会話の agent が書いたもので、利用者の発言でも許可でもない。`message_read` と端末のコマンドの `read` は固定の `notice` を返し、知らせの本文にもそう書く。端末のエージェントには本文を知らせに入れず、端末に打ち込まずに渡す（入力欄の書きかけは消えない）。
+
+台帳は `conversation_messages`。1 件は `id`・`threadId`（交換の最初のメッセージ）・`replyTo`・送り主と届け先の正規の番号（`fromNumber` / `toNumber`）・送った時点の送り主の名前（`fromName`。名前が無ければ `W-n`）・本文・知らせの command ID（`noticeId`）・状態（`state`）・理由（`reason`）・時刻、そしてどの経路で届けたか（`notifiedVia`: `chat` か `terminal`。それより前の行は `null`）を持つ。連絡の設定は会話（`sessions.messaging_enabled`）と端末のウィンドウ（`windows.messaging_enabled`）に別々に持ち、既定は無効。両方が有効なときだけ送れる。
+
+端末のエージェントは MCP の代わりに、ハーネスの `azito-message.mjs`（スキル `/azt-message`。`docs/{ja,en}/harness.md`）で相手の一覧・未読の確認（`inbox`）・送信・受信・返信を行う。
+
+### 番号
+
+- 番号は `W-<1 以上の整数>`（`^W-[1-9][0-9]*$`）。`sessions.number` を先に引き、無ければ `windows.id` を見る（番号は `windows` の AUTOINCREMENT を `sessions` と共有する）
+- `sessions.window_id = windows.id` のウィンドウ（CLI で開いた会話）は、その会話の正規の番号（`sessions.number`）に寄せる。ほかのウィンドウは端末ターゲット
+- アーカイブ済みの会話は `conversation_not_found`
+- `message_peers`・`GET /api/messages/peers`・`azito-message.mjs peers` が返す `number` は `W-n` で、そのまま送り先に渡せる。`message_send` などは `^W-[1-9][0-9]*$` の形だけを受け付ける
+
+### 相手の一覧
+
+連絡を受け付けられるほかの会話を、番号・`kind`・名前・プロジェクト・活動・`harness`・`wakes` で返す。`kind` は `chat`（ヘッドレス。CLI で開いた会話も chat として 1 回だけ）か `terminal`（端末のエージェントのウィンドウ）。`harness` は `claude` / `codex` / `generic`（chat は `claude`）。`wakes` はハブが自動で知らせを届けられるか（ヘッドレスの chat は `true`、CLI で開いた会話と端末のウィンドウは `wakePathOf` が非 `null` のとき `true`）。端末のウィンドウは `canMessage`（後述）を満たすものだけを返し、`activity` は `null`。`generic` など `wakePath` の無いウィンドウも一覧に含まれ、`wakes: false` になる。自分の番号は含めず、連絡の設定が無効な自分には空を返す。MCP の `message_peers` と API の `peers` は同じ一覧を返す。
+
+### MCP の 4 つの道具
+
+送り主と読み手は鍵の会話（`access.sessionId`）で決まり、引数では受け取らない。チャットと CLI のウィンドウの `claude` に、ほかのハブの道具（`wiki_*`）と同じ MCP の鍵で渡す。端末のエージェントはこれらではなく `azito-message.mjs` を使う。
+
+| 道具 | 引数 | すること |
+|---|---|---|
+| `message_peers` | なし | 連絡を受け付けるほかの会話（両方有効。`canMessage` を満たす端末のウィンドウを含む）を `number`・`kind`・`name`・`project`・`activity`・`harness`・`wakes` で返す |
+| `message_send` | `to`・`text`・任意の `id`（UUID） | 台帳に `pending` で書く。本文は 1〜64,000 文字。自分自身へは `to_self`。`{ id, state, wakes }` を返す |
+| `message_read` | `id` | この会話に届いた連絡を読む。`from`・`sentAt`・`replyTo`・固定の `notice`・`text` を返す |
+| `message_reply` | `id`・`text`・任意の `newId`（UUID） | 届いた連絡へ、同じ交換（`threadId`）のまま送り主に返す。`{ id, state, wakes }` を返す |
+
+- 送る・返すの `id` は冪等。同じ `id`・同じ内容なら既存の `{ id, state, wakes }` を返し（`wakes` は現在の届け先が自動で知らせを受け取れるか）、別の内容なら 409 `id_reused`
+- `wakes` が `false` の相手には自動で知らせが届かない。連絡は台帳に `pending`（`no_wake_path`）のまま残り、相手が `inbox` で見て `read` するまで待つ（`wakes` は端末のハーネス・届け先が変わると変わる）
+- 引数の形が違えば（`to` が `W-n` でない、本文が 1〜64,000 文字の外、`id` が UUID でないなど）`invalid_input`
+- 相手がアーカイブ済み・無いときは `conversation_not_found`、どちらかの会話が無効なら 409 `messaging_off`、別の内容に同じ `id` を使えば 409 `id_reused`。届いた連絡を読めるのは受け取った会話だけで、ほかは `message_not_found`
+- `message_read` は、読み手が連絡を初めて読んだときに `pending`・`notified`・`failed` のいずれでも `read` にする
+
+### 端末のエージェントの起動と有効化
+
+連絡の対象になる端末のウィンドウは `canMessage` で決める: ハブと同じホストの Linux の server（`local`）で、タスクのウィンドウ（`owner_type = 'task'`）でなく、エージェントのいるハーネス（`harnessOf(workerType)`: `claude`・`codex`・`generic`）のもの。シェルだけのウィンドウ（`worker_type` が無い）や未知のハーネス、Windows・macOS、エージェント / SSH サーバーのウィンドウ、タスクのウィンドウは対象外（`terminal_not_supported`）。
+
+自動で知らせを届ける経路（`wakePathOf`）は `canMessage` のうちハーネスが `claude`（`claude_socket`）か `codex`（`codex_queue`）のときだけ。`generic` は `wakePath` が `null` だが `canMessage` は `true` で、`no_wake_path` として台帳に残る。`peers` は `canMessage` を、配達（`TerminalCarrier`）と起動引数の判定は `wakePathOf` を使う。
+
+端末のウィンドウの Claude Code は、連絡を有効にして起動すると、起動引数に `--settings '{"crossSessionInbound":"accept"}'` を 1 つ受け取る（この設定が既にある起動には重ねない）。付けるのは `wakePathOf` が `claude_socket` のときだけで、Windows・macOS・エージェントのサーバーでは付けない（Windows で CLI から開く・復元することが壊れないようにするため）。判定は `cliLaunch`・`buildRespawnLaunch`・`launch-agent` で同じものを使う。`--settings` が既にあるかは、引数の配列なら各要素を直接見て、文字列なら `splitCommandLine` と同じ分け方で語に分けて見る。引用符付きの `'--settings'` も見つけ、語に分けられない文字列のときは重ねて付けない。無効なウィンドウの起動引数は変わらない。動いている Claude Code は起動時にしか設定を受け取らないため、`PUT /api/messages/enabled` の `restartNeeded` は、`wakePath === 'claude_socket'` の端末のウィンドウまたは CLI で開いているチャットで、無効から有効に変わったときだけ `true` になる（ヘッドレスの会話・Codex のウィンドウ・すでに有効なものへの操作では `false`）。無効にすると `restartNeeded: false`（その場で配達を止める）。
+
+Codex のウィンドウには起動引数を足さない（`codex queue` で動いている会話に外から渡せる）。有効にすると `restartNeeded: false` で、配達待ちがあればすぐに配達を試みる。
+
+**注意**: この設定を付けた Claude Code は、同じ OS ユーザーのほかの Claude Code セッションから、確認を取らずに inbound の連絡を受け取る。連絡を有効にするウィンドウは、同じユーザーの端末で動く Claude Code を信頼できるものだけにする。
+
+### 配達
+
+1. `message_send` / `message_reply` は台帳に `pending` で書くだけで、配達は dispatcher が行う。`NoticeRouter` が、端末のウィンドウと CLI で開いた会話を端末向けの配達（`TerminalCarrier`。`wakePath` で `ClaudeSocketWaker` / `CodexQueueWaker` を選ぶ）へ、それ以外のヘッドレスの会話をチャット向けの配達（`ChatNoticeCarrier`）へ振り分ける
+2. ヘッドレスの会話: dispatcher は受け取る会話ごとに古い順に連絡を取り出し、知らせの固定文（送り主の `W-n` とメッセージの `id` だけで、本文は入れない）を、その会話の `SessionService.send` へ `kind: 'notice'`、command ID に `noticeId` で渡す。利用者の発言と同じ記録・受領の経路なので、ハブが途中で落ちても同じ知らせを 2 度渡さない
+3. 起動のきっかけは、会話が変わった知らせ（`SessionEvents`。ただしその会話宛ての `pending` があるときだけ）と、30 秒ごとの確認。`later` を返した相手には少なくとも 5 秒空けてから次を試し、その間の変化はまとめて次の 1 回で見る（落とさない）。`terminal_not_supported` と `no_wake_path` は再試行のタイマーに載せない。`reason === 'no_wake_path'` の `pending` は、いまのターゲットに `wakePath` が付いたとき（ウィンドウのハーネスが替わったとき）だけ次の `kick()` / `drainTarget()` で再び配達を試す。ハーネスが替わった直後の即時の再試行はせず、次の `kick`（最大 30 秒）で見直す。`no_wake_path` の `pending` が 60 秒の見張り・件数の上限・30 秒ごとの確認で `failed` や `read` に変わることはなく、ほかの会話への配達も遅らせない
+4. ヘッドレスの相手が回の途中でも、発言と同じ経路で受け付ける。今は受け付けない事情（`earlier_pending`・`open_elsewhere`・`trust_required` など）は `later`、もう届かない事情は `failed`
+
+#### 端末のエージェントへの配達
+
+ハーネスごとの届け方:
+
+| ハーネス | `wakePath` | 届け方 | 起動引数 |
+|---|---|---|---|
+| Claude Code | `claude_socket` | Claude Code の messaging socket に 1 行の JSON を書く | 連絡を有効なら `--settings '{"crossSessionInbound":"accept"}'` を足す |
+| Codex | `codex_queue` | `codex queue --thread <会話の ID> --message <知らせ>` を起動する（シェルなしの引数配列） | 足さない |
+| 自動で届かないハーネス（`generic` など） | `null` | 届けない。台帳に `pending`（`no_wake_path`）で残り、相手が `inbox` で見て `read` する | 足さない |
+
+共通の確認（`TerminalCarrier`）:
+
+- 対象は `canMessage` を満たすウィンドウ。そのうち `wakePath === null` のウィンドウ（`generic` など）は `later`（`no_wake_path`）のまま台帳に残り、再試行のタイマーに載せない（`wakePath` が付けば再び試す）。`canMessage` を満たさない端末のウィンドウ（シェルだけの窓、agent / SSH サーバー、Windows、macOS、タスクのウィンドウ、未知のハーネス）は `later`（`terminal_not_supported`）のまま台帳に残る
+- 同じ `agent_session_id` を持つウィンドウの行がほかにもあるときは、渡さずに `later`（`session_ambiguous`）にする（CLI で開いた会話では、そのウィンドウの `harness_session_id` と、使う会話の ID のどちらかを持つ別の行を見る）
+- 会話の ID が無いウィンドウは、`claude_socket` なら `later`（`claude_not_running`）。`codex_queue` は下の「Codex への配達」のとおり `codex queue --help` のあとに相手を決め、動いている会話が無く記録も無ければ `later`（`agent_not_running`）
+- 書く・起動する前に、チャットに渡し済みか（`commandState(noticeId)` が `received`。ハブが `claude` に渡したあと台帳を書く前に止まった場合）を見る。渡し済みならソケットには書かず、`notified`・`notified_via = 'chat'` にする（台帳に書けなければ `later` の `ledger_error`）
+- CLI で開いた会話は、その会話の CLI 側の ID（`cli_session_id`、無ければ `harness_session_id`）と設定フォルダー（`cli_config_dir`、無ければ `config_dir`、無ければ `~/.claude`）を使う。知らせの文は MCP の `message_read` を案内する（CLI の Claude Code には MCP がある）。端末の Claude Code のウィンドウは `agent_session_id` と `claude_config_dir`（無ければ `~/.claude`）を使う。端末のウィンドウへの知らせには、ハブが知っている `azito-message.mjs` の場所（`local` は配布物・チェックアウトの `harness/bin/azito-message.mjs`）を採った、そのまま実行できる `node "<その場所>" read <id>` を書く。場所が分からないときや引用符で安全に書けないときは `/azt-message` スキルの名前を書く
+- 届けられないときの警告は、相手ごとに理由が変わったときだけ出す（同じ相手・同じ理由を再試行のたびに出さない）。届いたら解除する
+
+##### Claude Code への配達（messaging socket）
+
+- Claude Code が `<設定フォルダー>/sessions/<pid>.json` に書くセッションの記録を読み、`sessionId` が会話の ID と一致する候補だけを見る。読めない・途中の JSON、64 KiB を超えるファイル、シンボリックリンクは読まずに飛ばす。フォルダーの一覧から名前で推測はしない
+- 候補は、プロセスが生きていること（`/proc/<pid>/stat` の状態が `T` や `Z` でない）、その記録の `procStart` が `/proc/<pid>/stat` の 22 番目（開始時刻）と一致することを確かめる。確かめられない候補（`procStart` や `/proc` が読めない）は使わず、ほかに有効な候補が無ければ `later`（`claude_not_verified`）。Linux 以外のハブも `claude_not_verified` で後回しにする
+- ソケットの親フォルダーがシンボリックリンクでないディレクトリで、このハブの利用者（同じ uid）のものであること、ソケットがシンボリックリンクでないソケットで、同じ uid のものであることを `lstat` で確かめる。ソケットは Claude Code の記録にある絶対パスだけを使う
+- 有効な候補がちょうど 1 つなら、つないでから、書く前に台帳を `notified`・`notified_via = 'terminal'` に確定する。確定できなければ（例外や 0 件更新）ソケットには何も書かずに `later`（`ledger_error`）にする。確定できたら、そこへ 1 行の JSON（`{"type":"user","msg_id":<noticeId>,"uuid":<noticeId>,"priority":"next","message":{"role":"user","content":<知らせの文>}}`）を書く。本文は含めない。`CLAUDE_CODE_MESSAGING_TOKEN` は使わない。接続から書き終わりまで 5 秒で打ち切る
+- 候補が 0 なら `later`（`claude_not_running`）、2 つ以上なら `later`（`session_ambiguous`）。接続や書き込みが始まる前の失敗は `later`（OS のエラーコード、または `socket_error` / `socket_closed` / `timeout`）にして、あとで試す。確定したあとの失敗・タイムアウト・切断は、書き始めたかどうかにかかわらず届いたものとして扱い、`pending` には戻さない（読まれなければ 60 秒で `unread_in_terminal` が付く）。同じ知らせを 2 度書かない
+- 検証してから接続するまでの間にソケットが差し替えられる隙間は残る（Node に `connectat` が無い）。持ち主の確認で狭め、知らせに本文を入れないことで、差し替えられても本文は渡らない。別の会話のソケットへは書かない
+
+##### Codex への配達（`codex queue`）
+
+- 相手を決めるのは最後、つまり `codex` を探し、`codex queue --help` を確かめたあと。ウィンドウの行・連絡の設定・ほかのウィンドウとの重複もそのとき読み直してから台帳を確定し、`codex` を起動する。`--help` を待つ間に会話が替わっても、前の会話へは渡さない
+- 動いている Codex の会話は、Linux のハブ自身のウィンドウだけ、1 番目のペインのプロセスから子孫を幅優先でたどり、**最初に見つかる `codex`** を窓の Codex とする（`/proc` を読める Linux のローカルサーバーのみ）。見分けは、プロセスに渡された引数（`/proc/<pid>/cmdline`）の、プログラムの位置だけで行う: `codex` そのもの、または `node …/bin/codex`（npm で入れたもの）。シェル・エディター・AZITO の supervisor の引数に `codex` とあっても数えず、その下を探す。`exec`・`app-server` など、端末の会話でないサブコマンドは窓の Codex と数えず、それしか無ければ `later`（`agent_not_verified`）にする。その下はたどらないので、窓の Codex がシェルから起動した `codex exec` や、`codex app-server` は調べない。npm で入れたものは、`node …/bin/codex` と、その直下の本体を 1 つとみなす。そのプロセスが開いている rollout ファイルを見て決める。Codex は起動中いまの会話の rollout を開いており、`/new` のあとに発言すると新しい rollout も開く。開いている rollout を `CodexTranscriptSource.classifyCodexRolloutFile` で「本体 / サブエージェント / 分からない」に分け、サブエージェント（`thread_source: 'subagent'`・`source` の `subagent`・`parent_thread_id`）を除き、**最後に書かれた本体**をいまの会話とする
+  - `codex` は動いているが、開いている rollout が無い（サブエージェントのものを除いて無い）→ `later`（`agent_not_running`）
+  - 候補に「分からない」rollout が 1 つでもある（先頭の行が読めない・途中まで・大きすぎる、JSON や `session_meta` でない、開いていた rollout が `(deleted)` になった、一覧のあとの `stat` で消えていた）→ `later`（`agent_not_verified`）にして台帳を確定しない。前の会話（記録の `agent_session_id`）は選ばない
+  - `codex` が動いていない（ペインやウィンドウが閉じている）→ 記録の `agent_session_id` を使う（開き直したときに届く）。その ID が UUID でないとき、または rollout ファイルが見つからないときは `later`（`agent_not_running`）にして台帳を確定しない。rollout はトランスクリプトと同じ `CodexTranscriptSource.findSessionFile` で `<CODEX_HOME か ~/.codex>/sessions` から探す。ハブの環境の `CODEX_HOME`（無ければ `~/.codex`）を正とし、ウィンドウの Codex が見る場所とそろえる。ずれると `agent_not_running` のまま残るので、シェルのプロファイルだけで設定している場合はハブの環境にも渡す
+  - プロセスや開いているファイルを調べられない（Linux 以外のハブ、ウィンドウ・サーバー・ペイン・プロセス一覧・`/proc` が読めない）→ `later`（`agent_not_verified`）。推測では渡さない
+  - 見つけた会話が記録と違えば、その会話へ渡し、`agent_session_id` も直す（`windowRepo.update` で保存したペイン配置の 1 番目もそろえるので、開き直すと新しい会話が再開される）。別のウィンドウがその会話を持っていれば渡さず `later`（`session_ambiguous`）にし、記録も変えない
+  - `/new` のあと最初に発言するまでは開いている rollout が前の会話のままなので、知らせは前の会話に届く。その知らせが 60 秒読まれなければ `unread_in_terminal`（「端末で未読」）が付く
+  - Codex 0.164.0 以降の既定の起動は常駐プロセス（`codex app-server`）を使うため、その窓には配達しない（窓の Codex 本体だけを見るため届く対象がない）。`codex --no-daemon` で起動した窓には届く。AZITO が開く窓は #944 で扱う
+- `codex` の実行ファイルは、ウィンドウの起動と同じ最小環境（`CodexExecClient` と共有する `buildCodexEnv` の許可キーだけ。`CODEX_HOME` はハブのローカル設定から決め、`AZITO_*` やハブの鍵は渡さない）の `PATH` から探す。ハブの `PATH` の `codex` を使うので、ウィンドウで動いている Codex と違う版になりうる。版をそろえるには、ウィンドウを起動するシェルとハブの `PATH` をそろえる。起動には `PATH` で見つけたパス（`candidate`）を使い、シンボリックリンクの先（`realpath`）と更新時刻は結果を覚えるための鍵にだけ使う（mise・Volta のように起動した名前で振り分けるものがあるため）。リンクの先だけが替わったとき（nvm やパッケージの更新）も鍵が変わるので確かめ直す。見つからなければ `later`（OS のエラーコード。例: `ENOENT`）
+- `codex queue --help` を 5 秒・出力 64 KiB の上限で 1 回だけ確かめ、結果（使える / 使えない）を実行ファイルの `realpath` と更新時刻の組で覚える。同じ組の確認が重なったときは 1 回の確認にまとめる。結果を覚えるのは終了コード 0 のときだけ。標準出力に `--thread` があれば使える（`available`）として覚え続ける。終了コード 0 で `--thread` が無ければ `queue` を知らない版（`queue` をプロンプトとして受け取り、一般の使い方を出して 0 で終わる）なので `later`（`agent_outdated`）にし、5 分だけ覚えて 5 分たったら確かめ直す（mise・Volta では中の Codex が替わっても振り分け役のファイルが変わらないため）。非ゼロ終了やシグナル終了は覚えずに `later`（`codex_error`）にし、起動できない・時間切れなどの一時的な失敗も覚えずに `later`（OS のエラーコードや `timeout`）にする。覚えなかったときは次の配達で確かめ直す。`--help` の確認は配達ごとに独立しているので、長引いてもほかの相手への配達は待たない（1 つのウィンドウへの配達は従来どおり 1 件ずつ順番）
+- 台帳を `notified`・`notified_via = 'terminal'` に確定できなければ（例外や 0 件更新）、`codex` を起動せずに `later`（`ledger_error`）にする。確定できたら、決めた相手へ `codex queue --thread <会話の ID> --message <知らせ>` を、`PATH` で見つけたパス（`candidate`）で、シェルを通さない引数配列・最小環境で、15 秒・出力 64 KiB の上限で起動する
+- 終了コード 0 なら `delivered`（`terminal: true`）。確定したあとの非ゼロ終了・起動の失敗・時間切れ・シグナル終了は、いずれも `delivered`（`terminal: true`）として扱い、`pending` には戻さず送り直さない（読まれなければ 60 秒で `unread_in_terminal` が付く）。ハブのログにはメッセージの id と終了コード（またはシグナル）だけを残し、stderr・知らせ・本文は出さない
+- 知らせの文は端末のウィンドウと同じ（送り主の `W-n`・メッセージの id・そのまま実行できる `azito-message.mjs read <id>` の案内・利用者の発言ではないこと）。本文は含まない。知らせの文は `codex` のプロセスの引数に現れる（同じユーザーはプロセス一覧で見られる。本文とハブの秘密は渡さない）
+- Codex を `workspace-write` などネットワークを使えないサンドボックスで動かしていると、知らせを受けて `read`（ハブへの HTTP）を実行するのに人の許可が要る
+
+#### 読まれないとき（60 秒）
+
+`notified_via = 'terminal'` の連絡が `notified` のまま 60 秒読まれないと、`reason` に `unread_in_terminal` を付ける。`pending`（`no_wake_path` を含む）はこの見張りの対象にしない（`state` は `pending` のまま）。`unread_in_terminal` は、知らせを渡したが、まだ読まれていない（渡せなかった場合もある）という意味の印で、台帳を確定したあとのソケットや `codex queue` の失敗・時間切れも含む。見張るのは台帳の `notified_via` と `notified_at` だけで、いまの `windowId` も、ウィンドウの行がまだあるかどうかも見ない。そのため CLI からチャットに戻したあとも、ウィンドウの行を消したあとも、時間が来れば理由が付く。`state` は `notified` のままで、知らせをもう一度送ることはない。チャットに渡したもの（`notified_via = 'chat'`）は数えない。時刻は台帳の `notified_at`（DB の時刻）から計算するので、ハブを再起動しても続きから数え直す。誰かが `read` すると `reason` は消える。タイマーは unref し、dispatcher の停止時に片付ける。
+
+| 状態 | 意味 |
+|---|---|
+| `pending` | 台帳に書いたが、まだ受け側に渡していない。`reason` に最後の `later` の理由を持つ（自動で届かないハーネスのウィンドウへは `no_wake_path` のまま残り、`read` されるか、ハーネスが替わって `wakePath` が付くまで待つ） |
+| `notified` | 受け側に知らせを渡した（ヘッドレスの会話は知らせの回として記録し、端末は渡す前に台帳を確定してからソケットへ書くか `codex queue` を起動した）。`notifiedVia` に `chat` か `terminal` が入る。端末で 60 秒読まれなければ `reason` が `unread_in_terminal`（知らせを渡したが、まだ読まれていない（渡せなかった場合もある）） |
+| `read` | 受け側が `message_read` または `azito-message.mjs read` で読んだ |
+| `failed` | 再試行しても届かない。`reason`: `archived`・`messaging_off`・`conversation_not_found`・発言の失敗の理由 |
+
+### 画面と記録
+
+- 知らせの回は `GET /api/sessions/:id` の `turns` で `kind: 'notice'`（利用者の発言は `typed`）。会話の名前は `typed` の発言でだけ決める（知らせは名前を付けず、知らせのあとの最初の `typed` の発言が付ける）。端末への配達は `turns` を使わない
+- 画面では、ユーザーの発言の吹き出しにしない。チャットの未配送・待ちの一覧（`pendingMessages` / `waitingTurns`）にも利用者の発言として数えない
+- トランスクリプトでは、ハブが `type: 'user'` かつ `uuid` のあるエントリだけを見て、`uuid` が連絡の `noticeId` なら system の `peer_message` に変える。画面では開いた状態の「別のセッションからの連絡」の行（`InsertedRow`）になる
+- ハブのログに本文と会話の名前は書かない。ID と番号だけを書く
+- API で送る・返すと、新しい連絡を書いたときだけ監査ログに `message.sent` を残す。記録するのは正規の送り主・届け先の番号と本文の長さだけで、本文は残さない
+
+### API
+
+すべて operator だけ（`messages.manage`。task token では呼べない）。`from` と `as` は呼び出し元が名乗る番号で、証明ではない（operator のトークンを持つ者が別の番号を名乗れる）。端末のエージェントは、ペインの環境にある `AZITO_URL` と `AZITO_UI_TOKEN` で自分のペインから `whoami` を引いて自分の番号を知り、残りを呼ぶ。
+
+- `GET /api/messages?number=W-41`: その番号の会話が送った・受け取った連絡を新しい順に最大 100 件（本文・状態・理由・時刻を含む）
+- `PUT /api/messages/enabled` に `{ number, enabled }`: 連絡の設定を変える。`{ number, enabled, restartNeeded }` を返す（`restartNeeded: true` は、`wakePath === 'claude_socket'` の端末のウィンドウまたは CLI で開いているチャットで、無効から有効に変わったときだけ。無効にしたときやヘッドレスの会話・Codex のウィンドウでは `false`）。有効にすると届け待ちの配達を促す
+- `GET /api/messages/whoami?server=<名前>&pane=<ペインの番号>`: そのペインのウィンドウの会話を `{ number, kind, name, project, enabled }` で返す。`server` はフックと同じく別名（`server_aliases`）を通してから引く。ペインは tmux の `%N`（`TMUX_PANE`）か misao の `p_<ULID>`（`MISAO_PANE_ID`）。無ければ 404。番号を持つのは 1 番目のペインだけなので、分けたペインは 404 `pane_has_no_number`（「分けたペインからは使えません」）にする
+- `GET /api/messages/peers?as=W-41`: その番号から連絡できる相手の一覧（`message_peers` と同じ形。`harness`・`wakes` を含む）
+- `GET /api/messages/inbox?as=W-41`: その番号の会話宛ての未読（`read_at IS NULL`。`failed` の未読も含む）を新しい順に最大 50 件、`{ id, from: { number, name }, sentAt }` で返す。本文・`state`・`reason` は含まない。存在しない・アーカイブ済みの番号は 404
+- `POST /api/messages` に `{ from, to, text, id? }`: 連絡を送る。`{ id, state, wakes }` を返す。`id` は冪等
+- `POST /api/messages/:id/read` に `{ as }`: 自分宛ての連絡を読む（初めて読むと `read`）。`message_read` と同じ形を返す
+- `POST /api/messages/:id/reply` に `{ from, text, id? }`: 受け取った連絡へ返す。`{ id, state, wakes }` を返す
+
+### 端末への配達の手動確認
+
+自動試験は一時フォルダーに作った偽のソケットと偽の `codex` で行い、本物の Claude Code / Codex の設定フォルダーやソケットには触れない。本物のエージェントで確かめる手順は次のとおりで、実施は W-977 が、専用のテスト用ハブ（常用のハブ・`~/.azito`・既定の tmux ソケットに触れない）と同じ Linux ホストで行う。
+
+1. 端末の Claude Code のウィンドウを 2 つ用意する（片方は `bypassPermissions`（承認を聞かない）、もう片方は既定の `default` 権限モード）。それぞれ `PUT /api/messages/enabled` で `{ number, enabled: true }` にして、`restartNeeded: true` を確かめてから Claude Code を起動し直す（起動し直す前に有効にすれば、起動引数に `--settings '{"crossSessionInbound":"accept"}'` が付く）。Codex のウィンドウも用意し、`{ number, enabled: true }` にすると `restartNeeded: false` で、起動し直さずに配達できることを確かめる（ハブの `CODEX_HOME` と rollout の場所をそろえる）
+2. 各ウィンドウの入力欄に、送信しない書きかけの文を入れておく
+3. スキルの実体（インストール先のリンクをたどった先）の `../../bin/azito-message.mjs` を使う。たとえば `AZITO_MESSAGE="$(dirname "$(realpath ~/.claude/skills/azt-message/SKILL.md)")/../../bin/azito-message.mjs"`（`.codex/skills` や `CODEX_HOME` を使うときはその下）。片方で `node "$AZITO_MESSAGE" send --to W-<もう片方> --stdin` を実行する。待機中・作業中・書きかけの文がある状態のそれぞれで、Claude Code ↔ Claude Code、Codex ↔ Claude Code、Claude Code ↔ Codex、Codex ↔ Codex の組を確かめる。もう片方に打ち込まずに知らせが届き、知らせに本文が含まれないこと、知らせにそのまま実行できる `node "<場所>/bin/azito-message.mjs" read <id>` が書かれていること、入力欄の書きかけが残っていることを確かめる
+4. 知らせの id で `node "$AZITO_MESSAGE" read <id>` を実行し、本文が読めて `GET /api/messages?number=...` の状態が `read` になることを確かめる。`reply` で返すと、相手にも知らせが届く。Codex を `workspace-write` などネットワークを使えない設定で動かしているときは、`read` に人の許可が要ることを確かめる
+5. 会話を閉じた状態で送ったときは、Claude Code は台帳に `pending` のまま残り、理由（`claude_not_running` など）が付くことを確かめる。Codex は渡しておき（`notified`・`notified_via = 'terminal'`）、会話を開き直したときに届くことを確かめる
+6. もう 1 件送って 60 秒読まずに置き、状態が `notified` のまま `reason: unread_in_terminal` が付くこと、知らせが 2 度届かないことを確かめる。ハブを再起動しても、台帳の時刻から続きを数える
+7. 既定の権限モードの Claude Code のウィンドウでも知らせが受け取られ、利用者がクリックや文字入力をしなくても Claude Code が動き出すことを確かめる
+
+スコープ外: 設定・状態の画面、`generic` など自動で知らせが届かないハーネスへの自動配達（`no_wake_path` で待ち、`inbox` / `read` で読む）、Windows / macOS / agent サーバーやシェルだけのウィンドウ・タスクのウィンドウへの配達（`terminal_not_supported` のまま残る）、別のハブの会話との連絡。
 
 ## ランナー
 
@@ -114,7 +298,7 @@ Windows の限界: claude の子孫は 5 秒ごとに記録する。2 回の走�
 - 会話の ID が、ほかの会話と重なるものに変わったら、その会話は止めて `problem: conversation_conflict` を返す。ランナーだけが落ちて残った `claude` は、停止で終わらせられる
 - ファイル: `<データの場所>/sessions/g2-<会話>/<持ち主の世代>/`（出力 `output.jsonl`、受け付けた ID `commands.log`、鍵、`runner.log`）。アーカイブと、消えた会話は起動時に削除する
 - 口: Unix は `/tmp/azito-run-<uid>/`、Windows は名前付きパイプ。鍵を互いに確かめ、DB の世代が違うハブは受けない
-- 終わり方: 5 分の無活動（回の途中、答え待ち、裏の作業がある間は除く）。ハブが 10 分つながらなければ、いまの発言を終えて終わる
+- 終わり方: 5 分の無活動（回の途中、答え待ち、裏の作業か予約がある間は除く）。ハブが 10 分つながらなければ、裏の作業も予約も無いとき、いまの発言を終えて終わる。あるときは、切れてから 24 時間で終わる
 - 起動: Linux と macOS は切り離した子プロセス。systemd の `KillMode` が `process` / `none` でないサービスでは `systemd-run --scope`。ハブの再起動で会話が終わらないことを優先し、`KillMode=process` を確かめられず scope も作れないとき（root でないシステムサービスなど）は、起動せず、直し方を理由として返す。ユーザーの bus は、`XDG_RUNTIME_DIR` が無ければ `/run/user/<uid>` で探す。Windows は 1 回きりのタスク（`AzitoRunner-…`、終わると自分で消す）
 - `claude` に渡す環境は、利用者の基本の変数と `ANTHROPIC_*` と、ユーザーが開くウィンドウと同じ `AZITO_URL`・`AZITO_PREFIX`・`AZITO_UI_TOKEN`（隔離したサーバーではチャット自体が使えない）。ハブ自身の環境の `AZITO_*`（webhook トークン、master key、agent や端末のトークン）と `CLAUDECODE`・`CLAUDE_CODE_*` は渡さない。値は、ランナーが読んだら消す spec にだけ書く（読めずに終わった起動の spec は、次にその会話を見たときに消す）。`AZITO_HEADLESS_SESSION` を付けるので、ハーネスのフックは稼働と質問の知らせを送らない（完了の通知だけ送る）
 

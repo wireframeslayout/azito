@@ -8,8 +8,6 @@ import { WindowStatusDropdown, findWindow, isTaskOwnedWindow } from './WindowSta
 import { TaskOwnedPaneBadge } from './workspace/TaskOwnedPaneBadge';
 import XTermView, { type XTermViewHandle } from './XTermView';
 import WindowChatPanel from './transcript/WindowChatPanel';
-import { StyleSwitcher } from './transcript/StyleSwitcher';
-import { useTranscriptStyle } from './transcript/transcriptStyle';
 import ResourceWarningDialog, { type ResourceStatus } from './ResourceWarningDialog';
 import { TerminalQuickKeyBar } from './workspace/TerminalQuickKeyBar';
 import { TerminalChatToggle } from './ui/TerminalChatToggle';
@@ -176,8 +174,6 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
   const respawnWindowId = dbWindow?.id ?? registeredWindow?.id ?? null;
   const canResume = resumableWindowId(dbWindow ?? registeredWindow) !== null;
 
-  const [style, setStyle] = useTranscriptStyle();
-
   const isMobile = useIsMobile();
   const hasAgent = isAgent ?? currentWindow?.windowType === 'agent';
   const [internalViewMode, selectViewMode] = useWindowViewMode(windowId, isMobile, hasAgent);
@@ -290,6 +286,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
 
   /** Between the header and the body: where the header's chat button says why it was refused. */
   const [noticeSlot, setNoticeSlot] = useState<HTMLDivElement | null>(null);
+  const [subagentSlot, setSubagentSlot] = useState<HTMLDivElement | null>(null);
   const sessionsUpdateCount = useRef(0);
   const everSeen = useRef(false);
   useEffect(() => {
@@ -364,16 +361,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
         )}
         <div style={{ marginLeft: (activePaneName && !isMobile) ? undefined : 'auto', display: 'flex', alignItems: 'center', gap: 8, paddingRight: 4, minWidth: 0 }}>
           {isTaskOwnedPane && <TaskOwnedPaneBadge />}
-          {!isMobile && windowId !== null && viewMode === 'chat' && (
-            // チャット表示中のみ表示スタイル切替を出す（Issue #69 調整1）。端末⇄チャットトグルの隣に
-            // 置くのが自然と判断: ConversationView 埋め込み時はページ自前ヘッダーを描画しないため、
-            // このツールバーが唯一の置き場所になる。WindowChatPanel/ConversationView 内部へ置く案も
-            // あったが、分割ペインで同windowを複数開いた場合にも一貫してツールバーに出したいのと、
-            // 端末/チャット切替という「表示モードの制御」の並びに揃えるため、ツールバー側を採用。
-            // SP はこのツールバー自体がコンテンツヘッダーに置き換わり、🎨 は PromptInputBar の
-            // 🕘 隣へ移設済み（Issue #69 S8）— ここでは isMobile を除外する。
-            <StyleSwitcher value={style} onChange={setStyle} compact />
-          )}
+          <div ref={setSubagentSlot} style={{ display: 'contents' }} />
           {windowId !== null && <ChatReturnButton windowId={windowId} noticeSlot={noticeSlot} />}
           {!isMobile && windowId !== null && viewModeProp === undefined && (
             <SegmentedToggle
@@ -406,6 +394,8 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
         {viewMode === 'chat' && windowId !== null ? (
           <WindowChatPanel
             windowId={windowId}
+            subagentSlot={subagentSlot}
+            serverName={serverName}
             viewMode={isMobile ? viewMode : undefined}
             onChangeViewMode={isMobile ? changeViewMode : undefined}
             onOpenTerminal={() => changeViewMode('terminal')}

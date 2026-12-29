@@ -19,7 +19,7 @@ let posted: { id: string; text: string }[];
  * What the hub does with the next message: 'lost' accepts it, the answer never arrives and it is not listed yet; 'lost-listed'
  * lists it already; 'held' answers when `release` is called.
  */
-let next: 'ok' | 'lost' | 'lost-listed' | 'refused' | 'held';
+let next: 'ok' | 'lost' | 'lost-listed' | 'refused' | 'gone' | 'held';
 let release: (status: number) => void;
 let accepted: { commandId: string }[];
 
@@ -40,6 +40,7 @@ beforeEach(() => {
       return new Response(status === 202 ? '{"turn":{}}' : '{"error":"no","code":"busy"}', { status });
     }
     if (next === 'refused') return new Response('{"error":"no","code":"needs_resolution"}', { status: 409 });
+    if (next === 'gone') return new Response('{"error":"no","code":"reference_not_found","numbers":["W-9"]}', { status: 409 });
     if (next === 'lost') throw new TypeError('network');
     if (!accepted.some((turn) => turn.commandId === body.id)) accepted.push({ commandId: body.id });
     if (next === 'lost-listed') throw new TypeError('network');
@@ -166,7 +167,7 @@ describe('a reload while sending', () => {
     let answers: Promise<Submitted[]>;
     await act(async () => { answers = Promise.all([view.result.current.submit('A'), view.result.current.submit('B')]); });
     await act(async () => { next = 'refused'; release(202); });
-    expect(await answers!).toMatchObject([null, { restore: 'B' }]);
+    expect(await answers!).toMatchObject([null, { restore: ['B'] }]);
     expect(texts()).toEqual(['A', 'B']);
     expect(kept()).toEqual([['A', true]]);
   });
@@ -204,7 +205,7 @@ describe('a refusal', () => {
     let answers: Promise<Submitted[]>;
     await act(async () => { answers = Promise.all([view.result.current.submit('first'), view.result.current.submit('second')]); });
     await act(async () => release(409));
-    expect(await answers!).toMatchObject([{ restore: 'first\n\nsecond' }, 'returned']);
+    expect(await answers!).toMatchObject([{ restore: ['first', 'second'] }, 'returned']);
     expect(texts()).toEqual(['first']);
     expect(kept()).toEqual([]);
   });
@@ -254,4 +255,28 @@ it('asks whether the earlier processes are gone, confirms the named starts and s
   expect(calls.map((c) => c.url)).toEqual(['/api/sessions/7/turns', '/api/sessions/7/confirm-stopped', '/api/sessions/7/turns']);
   expect(calls[1].body).toEqual({ launches });
   expect(calls[2].body).toEqual(calls[0].body);
+});
+
+describe('a resend that is refused because a named conversation is gone', () => {
+  it('goes back to the input: the hub refuses it only after finding no record of the ID', async () => {
+    const view = open();
+    await act(async () => {});
+    next = 'lost';
+    await send(view, 'ask @W-9');
+    expect(kept()).toEqual([['ask @W-9', false]]);
+    next = 'gone';
+    await act(async () => { resend(7, ids()[0]!); });
+    expect(ids()).toEqual([ids()[0], ids()[0]]);
+    expect(kept()).toEqual([]);
+    expect(localStorage.getItem(DRAFT)).toBe('ask @W-9');
+    expect(view.result.current.refusal).toBe('errors.reference_not_found');
+  });
+});
+
+it('puts a message sent from outside the input back into it, with the reason, when it is refused', async () => {
+  next = 'refused';
+  const view = open();
+  await act(async () => { await view.result.current.send('cancel everything'); });
+  expect(localStorage.getItem(DRAFT)).toBe('cancel everything');
+  expect(view.result.current.refusal).not.toBeNull();
 });

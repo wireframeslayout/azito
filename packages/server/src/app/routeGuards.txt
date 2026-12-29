@@ -1,14 +1,26 @@
 # What each guarded route asks for (see contractRatchet.test.ts). Change a line only when the change of guard is meant.
+DELETE /api/execution-profiles/:name preHandler=1
 GET /api/actions preHandler=1
 GET /api/actions/:id preHandler=1
 GET /api/auth/me classes=client operation=auth.me
 GET /api/clients preHandler=1
+GET /api/execution-profiles preHandler=1
+GET /api/input-candidates preHandler=1
 GET /api/mcp classes=session operation=mcp
+GET /api/messages preHandler=1
+GET /api/messages/inbox preHandler=1
+GET /api/messages/peers preHandler=1
+GET /api/messages/whoami preHandler=1
 GET /api/pairing-codes/:id preHandler=1
 GET /api/phase-prompts/:phase classes=task operation=phase-prompts.render condition
 GET /api/sessions preHandler=1
 GET /api/sessions/:id preHandler=1
 GET /api/sessions/:id/files preHandler=1
+GET /api/sessions/:id/fork-preview preHandler=1
+GET /api/sessions/:id/media-url preHandler=1
+GET /api/sessions/:id/subagents preHandler=1
+GET /api/sessions/:id/subagents/:agentId/entries preHandler=1
+GET /api/sessions/:id/transcript preHandler=1
 GET /api/sessions/start-folders preHandler=1
 GET /api/sidekicks classes=task operation=sidekicks.list
 GET /api/sidekicks/:name classes=task operation=sidekicks.render condition
@@ -23,6 +35,9 @@ GET /api/wiki/proposals/:id preHandler=1
 GET /api/wiki/search preHandler=1
 GET /api/wiki/settings preHandler=1
 GET /api/wiki/status preHandler=1
+GET /api/windows/:id/files preHandler=1
+GET /api/workflows preHandler=1
+GET /api/workflows/:name preHandler=1
 PATCH /api/actions/:id preHandler=1
 PATCH /api/clients/:id preHandler=1
 PATCH /api/sessions/:id preHandler=1
@@ -32,7 +47,11 @@ POST /api/browser/open classes=task operation=browser.open
 POST /api/clients preHandler=1
 POST /api/clients/:id/revoke preHandler=1
 POST /api/clients/:id/token preHandler=1
+POST /api/execution-profiles preHandler=1
 POST /api/mcp classes=session operation=mcp bodyLimit=2097152
+POST /api/messages preHandler=1
+POST /api/messages/:id/read preHandler=1
+POST /api/messages/:id/reply preHandler=1
 POST /api/pairing-codes preHandler=1
 POST /api/pairing/claim bodyLimit=1024
 POST /api/projects/:id/storage/upload classes=task operation=storage.upload condition
@@ -46,6 +65,7 @@ POST /api/sessions/:id/attachments preHandler=1
 POST /api/sessions/:id/background/stop preHandler=1
 POST /api/sessions/:id/chat preHandler=1
 POST /api/sessions/:id/confirm-stopped preHandler=1
+POST /api/sessions/:id/forks preHandler=1
 POST /api/sessions/:id/interrupt preHandler=1
 POST /api/sessions/:id/requests/:requestId/answer preHandler=1
 POST /api/sessions/:id/terminal preHandler=1
@@ -67,8 +87,11 @@ POST /api/wiki/proposals/:id/apply preHandler=1
 POST /api/wiki/proposals/:id/reject preHandler=1
 POST /api/windows/:id/attachments preHandler=1
 POST /api/ws-ticket classes=client operation=ws.ticket
+PUT /api/execution-profiles/:name preHandler=1
 PUT /api/files/upload-settings preHandler=1
+PUT /api/messages/enabled preHandler=1
 PUT /api/projects/:id/storage/object bodyLimit=29360128
 PUT /api/servers/:name/files/binary bodyLimit=29360128
 PUT /api/servers/:name/files/content bodyLimit=1048576
+PUT /api/servers/:name/max-chats preHandler=1
 PUT /api/wiki/settings preHandler=1

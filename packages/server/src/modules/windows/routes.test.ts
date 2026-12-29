@@ -56,6 +56,7 @@ function makeWindow(overrides: Partial<Window> = {}): Window {
     workingDirectory: null,
     paneLayout: null,
     sleeping: false,
+    messagingEnabled: false,
     createdAt: '2026-01-01T00:00:00Z',
     ...overrides,
   };
@@ -73,7 +74,7 @@ function makeServer(overrides: Partial<ServerConfig> = {}): ServerConfig {
     hostProfile: null, sshHostFingerprint: null,
     isolationIntent: false,
     isolationVerifiedAt: null,
-    isolationReport: null, isolationCleanupReport: null,
+    isolationReport: null, isolationCleanupReport: null, maxChats: 8,
   defaultMux: 'tmux' as const, muxRuntime: 'system',
     createdAt: '2026-01-01T00:00:00Z',
     ...overrides,

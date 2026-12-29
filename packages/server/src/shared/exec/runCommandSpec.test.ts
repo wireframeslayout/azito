@@ -246,3 +246,147 @@ describe('parseCommandSpec', () => {
     expect(() => parseCommandSpec(input)).toThrow();
   });
 });
+
+describe('runCommandSpec: closeStdinWhen', () => {
+  it('keeps stdin open until the marker appears in stdout, then closes it', async () => {
+    const script = `
+      let ended = false;
+      process.stdin.on('data', () => {});
+      process.stdin.on('end', () => { ended = true; process.stdout.write('END'); process.exit(0); });
+      setTimeout(() => {
+        process.stdout.write(ended ? 'EARLY' : 'OPEN');
+        process.stdout.write('MARKER');
+      }, 80);
+      setInterval(() => {}, 1000);
+    `;
+    const result = await within(8000, run(node(script, [], { stdin: 'payload', closeStdinWhen: { stdoutIncludes: 'MARKER' }, timeoutMs: 5000 })));
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe('OPENMARKEREND');
+  });
+
+  it('keeps reading a large output written after the marker closes stdin', async () => {
+    const length = 512 * 1024;
+    const script = `
+      process.stdin.on('data', () => {});
+      process.stdout.write('MARKER');
+      process.stdin.on('end', () => { process.stdout.write('x'.repeat(${length}), () => process.exit(0)); });
+      setInterval(() => {}, 1000);
+    `;
+    const result = await within(10_000, run(node(script, [], {
+      stdin: 'x',
+      closeStdinWhen: { stdoutIncludes: 'MARKER' },
+      timeoutMs: 5000,
+      maxOutputBytes: length + 100,
+    })));
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe(`MARKER${'x'.repeat(length)}`);
+  });
+
+  it('finds a marker split across stdout chunks', async () => {
+    const script = `
+      process.stdin.on('data', () => {});
+      process.stdin.on('end', () => { process.stdout.write('CLOSED'); });
+      process.stdout.write('AB');
+      setTimeout(() => process.stdout.write('CD'), 30);
+      setTimeout(() => process.stdout.write('Y'), 140);
+    `;
+    const result = await within(8000, run(node(script, [], { stdin: 'x', closeStdinWhen: { stdoutIncludes: 'ABCD' }, timeoutMs: 5000 })));
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe('ABCDCLOSEDY');
+  });
+
+  it('still times out and stops the command when the marker never appears', async () => {
+    const err = await within(8000, run(node('process.stdin.on("data", () => {}); process.on("SIGTERM", () => {}); process.stdout.write("up"); setInterval(() => {}, 1000)', [], { stdin: 'x', closeStdinWhen: { stdoutIncludes: 'NEVER' }, timeoutMs: 300 })).catch((e: unknown) => e));
+    expect(err).toBeInstanceOf(CommandTimeoutError);
+    expect((err as CommandTimeoutError).stdout).toBe('up');
+  });
+
+  it('still stops a command that ignores SIGTERM when it writes past the output limit', async () => {
+    const err = await within(8000, run(node('process.on("SIGTERM", () => {}); process.stdout.write("x".repeat(5000)); setInterval(()=>{}, 1000)', [], { closeStdinWhen: { stdoutIncludes: 'NEVER' }, maxOutputBytes: 100, timeoutMs: 10_000 })).catch((e: unknown) => e));
+    expect(err).toBeInstanceOf(CommandOutputLimitError);
+  });
+
+  it.skipIf(isWindows)('still kills a grandchild left behind when the marker never appears and the deadline stops the command', async () => {
+    const script = `
+      const { spawn } = require("child_process");
+      const grandchild = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(()=>{}, 1000)"], { stdio: "ignore" });
+      process.stdout.write(String(grandchild.pid) + "\\n");
+      process.on("SIGTERM", () => process.exit(0));
+      setInterval(()=>{}, 1000);
+    `;
+    const err = await within(8000, run(node(script, [], { stdin: 'x', closeStdinWhen: { stdoutIncludes: 'NEVER' }, timeoutMs: 500 })).catch((e: unknown) => e));
+    expect(err).toBeInstanceOf(CommandTimeoutError);
+    const pid = Number((err as CommandTimeoutError).stdout.trim());
+    expect(pid).toBeGreaterThan(0);
+    const alive = (): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    const deadline = Date.now() + 4000;
+    while (alive() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
+    const stillAlive = alive();
+    if (stillAlive) process.kill(pid, 'SIGKILL');
+    expect(stillAlive).toBe(false);
+  });
+
+  it('keeps the old behaviour when not given: stdin is closed right after writing it', async () => {
+    const result = await run(node('process.stdin.on("data",()=>{}).on("end",()=>process.stdout.write("eof"))', [], { timeoutMs: 10_000 }));
+    expect(result.stdout).toBe('eof');
+  });
+
+  it('is validated by parseCommandSpec', () => {
+    const base = { file: 'git', args: [], timeoutMs: 1000, maxOutputBytes: 1000 };
+    expect(parseCommandSpec({ ...base, closeStdinWhen: { stdoutIncludes: 'done' } })).toEqual({ ...base, closeStdinWhen: { stdoutIncludes: 'done' } });
+    expect(() => parseCommandSpec({ ...base, closeStdinWhen: { stdoutIncludes: '' } })).toThrow();
+    expect(() => parseCommandSpec({ ...base, closeStdinWhen: { stdoutIncludes: 'a\0b' } })).toThrow();
+    expect(() => parseCommandSpec({ ...base, closeStdinWhen: 'done' })).toThrow();
+  });
+});
+
+describe('runCommandSpec: dropEnv', () => {
+  it('removes named variables and prefixes from the inherited environment, then adds env', async () => {
+    process.env.AZITO_DROP_EXACT = 'parent';
+    process.env.AZITO_DROP_PREFIX_A = 'parent';
+    process.env.AZITO_DROP_PREFIX_B = 'parent';
+    process.env.AZITO_DROP_KEEP = 'parent';
+    try {
+      const script = `process.stdout.write(JSON.stringify({
+        exact: process.env.AZITO_DROP_EXACT ?? null,
+        a: process.env.AZITO_DROP_PREFIX_A ?? null,
+        b: process.env.AZITO_DROP_PREFIX_B ?? null,
+        keep: process.env.AZITO_DROP_KEEP ?? null,
+        added: process.env.AZITO_DROP_ADDED ?? null,
+      }))`;
+      const result = await within(8000, run(node(script, [], {
+        dropEnv: ['AZITO_DROP_EXACT', 'AZITO_DROP_PREFIX_*'],
+        env: { AZITO_DROP_EXACT: 'from-spec', AZITO_DROP_ADDED: 'from-spec' },
+        timeoutMs: 10_000,
+      })));
+      expect(result.exitCode).toBe(0);
+      expect(JSON.parse(result.stdout)).toEqual({ exact: 'from-spec', a: null, b: null, keep: 'parent', added: 'from-spec' });
+    } finally {
+      delete process.env.AZITO_DROP_EXACT;
+      delete process.env.AZITO_DROP_PREFIX_A;
+      delete process.env.AZITO_DROP_PREFIX_B;
+      delete process.env.AZITO_DROP_KEEP;
+    }
+  });
+
+  it('matches names case-insensitively on a Windows host only', async () => {
+    process.env.AZITO_DROP_CASE = 'parent';
+    try {
+      const script = 'process.stdout.write(process.env.AZITO_DROP_CASE ?? "")';
+      const windows = await within(8000, runCommandSpec(node(script, [], { dropEnv: ['azito_drop_case'], timeoutMs: 10_000 }), { windows: true, systemRoot: undefined, git: null }));
+      expect(windows.stdout).toBe('');
+      const unix = await within(8000, runCommandSpec(node(script, [], { dropEnv: ['azito_drop_case'], timeoutMs: 10_000 }), { windows: false }));
+      expect(unix.stdout).toBe('parent');
+    } finally {
+      delete process.env.AZITO_DROP_CASE;
+    }
+  });
+
+  it('is validated by parseCommandSpec', () => {
+    const base = { file: 'git', args: [], timeoutMs: 1000, maxOutputBytes: 1000 };
+    expect(parseCommandSpec({ ...base, dropEnv: ['AZITO_*', 'CLAUDECODE'] })).toEqual({ ...base, dropEnv: ['AZITO_*', 'CLAUDECODE'] });
+    for (const bad of [['*'], ['A=B'], [''], ['1A'], ['A*B'], 'AZITO_*', [1]]) {
+      expect(() => parseCommandSpec({ ...base, dropEnv: bad })).toThrow();
+    }
+  });
+});

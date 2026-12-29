@@ -141,7 +141,7 @@ const resultSchemas = {
   hashFile: z.string(),
 };
 
-async function perform(ops: IFileOps, request: FileOpRequest): Promise<unknown> {
+async function perform(ops: IFileOps, request: FileOpRequest, signal: AbortSignal | undefined): Promise<unknown> {
   switch (request.op) {
     case 'list': return ops.list(request.path);
     case 'stat': return ops.stat(request.path, { followLinks: request.followLinks, withAge: request.withAge });
@@ -167,7 +167,7 @@ async function perform(ops: IFileOps, request: FileOpRequest): Promise<unknown> 
     case 'unlink': await ops.unlink(request.path); return null;
     case 'rename': await ops.rename(request.from, request.to); return null;
     case 'replaceDirectory': await ops.replaceDirectory(request.staging, request.target); return null;
-    case 'walk': return ops.walk(request.path, { excludeNames: request.excludeNames, maxEntries: request.maxEntries, timeBudgetMs: request.timeBudgetMs });
+    case 'walk': return ops.walk(request.path, { excludeNames: request.excludeNames, maxEntries: request.maxEntries, timeBudgetMs: request.timeBudgetMs, signal });
     case 'searchContent': {
       const { path, query, caseSensitive, wholeWord, regex, include, exclude, maxHits, timeBudgetMs } = request;
       return ops.searchContent(path, { query, caseSensitive, wholeWord, regex, include, exclude, maxHits, timeBudgetMs });
@@ -185,9 +185,9 @@ async function perform(ops: IFileOps, request: FileOpRequest): Promise<unknown> 
 }
 
 /** The agent side: performs the operation with the same code the hub uses for its own files and reports how it ended. Unexpected errors propagate. */
-export async function executeFileOp(ops: IFileOps, request: FileOpRequest): Promise<FileOpResponse> {
+export async function executeFileOp(ops: IFileOps, request: FileOpRequest, signal?: AbortSignal): Promise<FileOpResponse> {
   try {
-    return { ok: true, result: await perform(ops, request) };
+    return { ok: true, result: await perform(ops, request, signal) };
   } catch (err) {
     if (err instanceof FileOpsError) return { ok: false, code: err.code, message: err.message, details: err.details };
     throw err;
@@ -200,10 +200,10 @@ export async function executeFileOp(ops: IFileOps, request: FileOpRequest): Prom
  */
 export class RemoteFileOps implements IFileOps {
   /** `workBytes`: how much the host has to read or write to answer, for operations whose time grows with a file. */
-  constructor(readonly platform: HostPlatform, private readonly send: (request: FileOpRequest, workBytes?: number) => Promise<unknown>) {}
+  constructor(readonly platform: HostPlatform, private readonly send: (request: FileOpRequest, workBytes?: number, signal?: AbortSignal) => Promise<unknown>) {}
 
-  private async call<K extends keyof typeof resultSchemas>(op: K, request: FileOpRequest, workBytes?: number): Promise<z.infer<(typeof resultSchemas)[K]>> {
-    const response = fileOpResponseSchema.parse(await this.send(request, workBytes));
+  private async call<K extends keyof typeof resultSchemas>(op: K, request: FileOpRequest, workBytes?: number, signal?: AbortSignal): Promise<z.infer<(typeof resultSchemas)[K]>> {
+    const response = fileOpResponseSchema.parse(await this.send(request, workBytes, signal));
     if (!response.ok) throw new FileOpsError(response.code, response.message, response.details);
     return resultSchemas[op].parse(response.result) as z.infer<(typeof resultSchemas)[K]>;
   }
@@ -249,7 +249,7 @@ export class RemoteFileOps implements IFileOps {
   }
 
   walk(root: string, options: WalkOptions): Promise<WalkResult> {
-    return this.call('walk', { op: 'walk', path: root, excludeNames: options.excludeNames, maxEntries: options.maxEntries, timeBudgetMs: options.timeBudgetMs });
+    return this.call('walk', { op: 'walk', path: root, excludeNames: options.excludeNames, maxEntries: options.maxEntries, timeBudgetMs: options.timeBudgetMs }, undefined, options.signal);
   }
 
   searchContent(root: string, options: ContentSearchOptions): Promise<ContentSearchResult> {

@@ -23,6 +23,8 @@ const makeTask = (overrides = {}) => ({
   title: 'Test Task',
   description: 'A description',
   status: 'open' as const,
+  runEngine: 'legacy' as const,
+  runStarted: false,
   currentPhase: null,
   selfReviewCount: 0,
   priority: 1,
@@ -123,7 +125,7 @@ const makeServer = (overrides: Partial<ServerConfig> = {}): ServerConfig => ({
   defaultMux: 'tmux' as const, muxRuntime: 'system',
   isolationIntent: false,
   isolationVerifiedAt: null,
-  isolationReport: null, isolationCleanupReport: null,
+  isolationReport: null, isolationCleanupReport: null, maxChats: 8,
   createdAt: '2024-01-01',
   ...overrides,
 });
@@ -224,6 +226,7 @@ function makeRepos(overrides: {
     updateIsolationIntent: vi.fn(),
     findMetaByNames: vi.fn(() => []),
     delete: vi.fn(),
+    setMaxChats: vi.fn(),
     ...overrides.serverRepo,
   };
 

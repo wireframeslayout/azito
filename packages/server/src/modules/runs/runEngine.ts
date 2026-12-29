@@ -1,0 +1,41 @@
+import type { Task } from '../tasks/Task';
+import type { TaskStatus } from '../tasks/TaskStatus';
+import type { RunEngine } from './Run';
+
+/** The code of the 409 answer every legacy entry point gives a run of the new execution system. */
+export const RUN_ENGINE_UNSUPPORTED_CODE = 'run_engine_unsupported';
+
+/** A run was handed to an entry point of the other execution system. */
+export class RunEngineUnsupportedError extends Error {
+  constructor(readonly taskId: number, readonly engine: RunEngine) {
+    super(engine === 'steps'
+      ? `Task ${taskId}: runs of engine "${engine}" belong to the new execution system; the current execution path does not touch them`
+      : `Task ${taskId}: runs of engine "${engine}" belong to the current execution path; the new execution system does not touch them`);
+    this.name = 'RunEngineUnsupportedError';
+  }
+}
+
+const WORKING_STATUSES: readonly TaskStatus[] = ['running', 'in_progress', 'waiting_input', 'phase_review', 'pending_approval'];
+
+/** An entry point that goes on with the task's current run must leave a run of the new execution system alone. */
+export function assertLegacyContinuation(task: Pick<Task, 'id' | 'runEngine'>): void {
+  if (task.runEngine === 'steps') throw new RunEngineUnsupportedError(task.id, task.runEngine);
+}
+
+/**
+ * Starting a run is refused for a `steps` run that has not begun (it is waiting to be started) or is still working. A `steps`
+ * run that has ended may be followed by a new `legacy` run.
+ */
+export function assertLegacyStart(task: Pick<Task, 'id' | 'runEngine' | 'runStarted' | 'status'>): void {
+  if (task.runEngine !== 'steps') return;
+  if (!task.runStarted || WORKING_STATUSES.includes(task.status)) throw new RunEngineUnsupportedError(task.id, task.runEngine);
+}
+
+/** Translates `RunEngineUnsupportedError` for routes whose catch turns unknown errors into 400/500. */
+export function replyToRunEngineError(err: unknown, reply: { status: (code: number) => { send: (body: unknown) => unknown } }): boolean {
+  if (err instanceof RunEngineUnsupportedError) {
+    reply.status(409).send({ error: err.message, code: RUN_ENGINE_UNSUPPORTED_CODE });
+    return true;
+  }
+  return false;
+}

@@ -1,0 +1,69 @@
+import type { SqliteDatabase } from '../../../shared/db/Database';
+import type { StepRow, StepState } from './StepRow';
+
+const COLUMNS = `id, run_id AS runId, step_id AS stepId, attempt, lane, state, profile, reason, summary, comment,
+  caused_by AS causedBy, ended_at AS endedAt, answered_question_id AS answeredQuestionId`;
+
+export interface NewStepRow {
+  runId: number;
+  stepId: string;
+  attempt: number;
+  lane: number;
+  state: 'running' | 'confirm';
+  profile: string | null;
+  reason: string | null;
+  comment: string | null;
+  causedBy: number | null;
+}
+
+export interface StepRowChange {
+  state?: StepState;
+  reason?: string | null;
+  summary?: string | null;
+  answeredQuestionId?: string;
+  /** The question and answer being handed over (JSON); cleared by `markDelivered`. Says so only while the row is `running`: one that was given up or stopped keeps it for a person to read. */
+  deliveringAnswer?: string;
+  /** Marks now as the time the partner's result arrived. */
+  ended?: true;
+}
+
+const CHANGE_COLUMNS = [
+  ['state', 'state'], ['reason', 'reason'], ['summary', 'summary'],
+  ['answeredQuestionId', 'answered_question_id'], ['deliveringAnswer', 'delivering_answer'],
+] as const;
+
+/** `run_steps`. Writes are made inside the transaction of `writeStepsRun`. */
+export class SqliteRunStepRepository {
+  constructor(private db: SqliteDatabase) {}
+
+  list(runId: number): StepRow[] {
+    return this.db.prepare(`SELECT ${COLUMNS} FROM run_steps WHERE run_id = ? ORDER BY id`).all(runId) as StepRow[];
+  }
+
+  get(id: number): StepRow | null {
+    return (this.db.prepare(`SELECT ${COLUMNS} FROM run_steps WHERE id = ?`).get(id) as StepRow | undefined) ?? null;
+  }
+
+  insert(row: NewStepRow): number {
+    const made = this.db.prepare(`
+      INSERT INTO run_steps (run_id, step_id, attempt, lane, state, profile, reason, comment, caused_by, started_at, ended_at)
+      VALUES (@runId, @stepId, @attempt, @lane, @state, @profile, @reason, @comment, @causedBy, datetime('now'),
+        CASE WHEN @state = 'running' THEN NULL ELSE datetime('now') END)
+    `).run(row);
+    return Number(made.lastInsertRowid);
+  }
+
+  update(id: number, change: StepRowChange): void {
+    const changed = CHANGE_COLUMNS.filter(([field]) => change[field] !== undefined);
+    const sets: string[] = changed.map(([, column]) => `${column} = ?`);
+    if (change.ended) sets.push("ended_at = datetime('now')");
+    // Nothing is sent for a row that no longer runs.
+    if (change.state !== undefined && change.state !== 'running') sets.push('command_text = NULL');
+    this.db.prepare(`UPDATE run_steps SET ${sets.join(', ')} WHERE id = ?`).run(...changed.map(([field]) => change[field]), id);
+  }
+
+  /** The answer to `questionId` was handed over; one given to a later question stays on record. */
+  markDelivered(id: number, questionId: string): void {
+    this.db.prepare('UPDATE run_steps SET delivering_answer = NULL WHERE id = ? AND answered_question_id = ?').run(id, questionId);
+  }
+}

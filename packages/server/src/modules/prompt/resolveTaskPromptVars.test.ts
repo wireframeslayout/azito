@@ -13,6 +13,8 @@ const makeTask = (overrides: Record<string, unknown> = {}) => ({
   title: 'Test Task',
   description: 'A description',
   status: 'open' as const,
+  runEngine: 'legacy' as const,
+  runStarted: false,
   currentPhase: null,
   selfReviewCount: 0,
   requirePlanApproval: false,

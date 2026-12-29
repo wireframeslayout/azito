@@ -1,29 +1,56 @@
 import { randomUUID } from 'crypto';
+import { stripReferenceBlock, type ComposedMessage } from '@azito/shared';
 import type { ResourceUnavailable } from '../servers/resources/ResourceGuard';
 import type { ServerConfig } from '../servers/Server';
 import type { Answer, RequestView } from './requests/PendingRequest';
 import type { SessionRequests } from './requests/SessionRequests';
-import type { RunnerWork } from '../../shared/sessionRunner/protocol';
+import { RunnerUnreachableError } from './host/RunnerLink';
+import { RUNNER_FEATURE_TITLE, hasSchedules, scheduleNames, type RunnerWork } from '../../shared/sessionRunner/protocol';
 import { launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
-import { titleFromMessage } from './conversationTitle';
+import { titleFromMessage, titleSourceOf } from './conversationTitle';
 import { appliedSettings, type AppliedSettings } from './appliedSettings';
-import { SessionError, type Effort, type PermissionMode, type Session, type SessionTurn, type TurnState } from './Session';
+import { SessionError, type CommandState, type Effort, type ForkSource, type LastResult, type PermissionMode, type Session, type SessionTurn, type TurnKind, type TurnState } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertChatHasIt, assertNoProblem, type SessionRunners } from './SessionRunners';
 import type { IRunnerHost } from './host/IRunnerHost';
 import type { SessionSettings, SqliteSessionRepository } from './SqliteSessionRepository';
 import { hashBody, type SqliteTurnRepository } from './SqliteTurnRepository';
-import type { StartLocationPolicy } from './StartLocationPolicy';
+import { assertTrusted, type StartLocationPolicy } from './StartLocationPolicy';
 import type { LaunchId } from './host/RunnerDirectory';
 
 const TURNS_SHOWN = 100;
+/** The first messages a generated title is asked for: greetings may get none, so the next message tries again. */
+const TITLE_ASKS_UP_TO = 3;
+const HALT_LOOK_MS = 100;
+const CATCH_UP_WAIT_MS = 10_000;
+const CATCH_UP_LOOK_MS = 100;
+const HALT_ASK_AGAIN_MS = 1000;
+/** `claude` begins a turn of its own some 50 ms after background work ends: stopped is what stays quiet for longer. */
+const HALT_SETTLE_MS = 500;
 
 /** `waiting`: a question or permission request is for the user. `background`: only background tasks of the agent run. */
 /** `unreachable`: a runner may be working on a server the hub cannot reach just now. */
 export type SessionActivity = 'idle' | 'running' | 'waiting' | 'background' | 'needs_resolution' | 'unreachable';
 
-export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'seenConversations' | 'windowState'> {
+/** Where a forked conversation came from, as a screen shows it. */
+export interface ForkedFrom {
+  /** Null once the source's row is gone. */
+  sessionId: number | null;
+  number: number;
+  title: string | null;
+  state: 'open' | 'archived' | 'deleted';
+  entryUuid: string;
+  /** The conversation it was forked from. */
+  sourceConversationId: string;
+  /** The conversation that was forked: after `/clear` the row has another one. */
+  conversationId: string;
+  /** Not seen yet to have gone on from the reply: the file may not hold what was taken over. */
+  pending: boolean;
+}
+
+export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'cliRecordOffset' | 'seenConversations' | 'windowState' | 'titleSource' | 'forkedFromSessionId' | 'forkSource' | 'forStep' | 'lastResult' | 'schedulesLeft'> {
+  forkedFrom: ForkedFrom | null;
   activity: SessionActivity;
   applied: AppliedSettings | null;
   /** The state of the latest message, for a list to show what went wrong. Null before the first one. */
@@ -32,6 +59,8 @@ export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' 
   lastTurnId: number | null;
   lastTurnEndedAt: string | null;
   background: RunnerWork['background'];
+  schedules: RunnerWork['schedules'];
+  schedulesUnknown: boolean;
 }
 
 export interface SessionDetail {
@@ -39,6 +68,8 @@ export interface SessionDetail {
   turns: (SessionTurn & { text: string | null })[];
   requests: RequestView[];
   conversations: { harnessSessionId: string; endedAt: string }[];
+  /** The conversations forked from replies of this one. */
+  forks: { sessionId: number; number: number; title: string | null; entryUuid: string; archived: boolean }[];
 }
 
 export interface CreateSessionInput {
@@ -49,6 +80,22 @@ export interface CreateSessionInput {
   model: string | null;
   effort: Effort | null;
   permissionMode: PermissionMode;
+  /** For a workflow step, under this name. */
+  step?: { title: string };
+}
+
+/** Where a conversation stands with one of its messages: what a workflow step waits on. */
+export interface SessionProgress {
+  number: number;
+  /** The message's turn; null before it is written down. */
+  turn: { state: TurnState; reason: string | null } | null;
+  /** In a turn: a message's or one of its own. */
+  working: boolean;
+  background: boolean;
+  scheduled: boolean;
+  lastResult: LastResult | null;
+  /** The first question or permission request that waits for the user. */
+  requestId: number | null;
 }
 
 export interface SendResult {
@@ -66,12 +113,38 @@ export interface SessionServiceDeps {
   delivery: SessionDelivery;
   host: IRunnerHost;
   locations: StartLocationPolicy;
+  /** The same check, remembered for a few seconds: for the file search only. */
+  searchLocations: Pick<StartLocationPolicy, 'resolve'>;
   tools: ConversationTools;
   /** The harness's configuration folder on the hub's machine; null: its default. */
   configDir: string | null;
   taskBelongsTo(taskId: number, projectId: number): boolean;
+  /** The message with what its `@W-` references name added, or why it cannot be sent. */
+  composeReferences(text: string, sessionId: number): ComposedMessage;
   isUnreachable(sessionId: number): boolean;
   changed(sessionId: number): void;
+  warn(message: string): void;
+}
+
+/** Errors of a request whose runner is not there to take it. */
+const isRunnerGone = (err: unknown): boolean => (
+  err instanceof RunnerUnreachableError || (err instanceof SessionError && (err.code === 'runner_unreachable' || err.code === 'unconfirmed_processes'))
+);
+
+/** Runs what touches the runner alone, or at once for a caller that holds the conversation already. */
+type Alone = <T>(work: () => Promise<T>) => Promise<T>;
+
+const alreadyAlone: Alone = (work) => work();
+
+/** Whether `work` settled before `deadline`; rejects as it does when it settled in time. */
+async function answeredBy(deadline: number, work: Promise<unknown>): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), Math.max(0, deadline - Date.now())); });
+  try {
+    return await Promise.race([work.then(() => true), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const continuation = (text: string): string => (
@@ -83,7 +156,147 @@ export class SessionService {
   constructor(private readonly deps: SessionServiceDeps) {}
 
   list(filter: { projectId?: number; archived: boolean }): SessionView[] {
-    return this.deps.sessions.list(filter).map((session) => this.view(session));
+    return this.deps.sessions.list(filter).filter((session) => !session.forStep).map((session) => this.view(session));
+  }
+
+  progress(id: number, commandId: string): SessionProgress {
+    const session = this.require(id);
+    const work = this.deps.runners.work(id);
+    const turn = this.deps.turns.turnOfCommand(commandId);
+    return {
+      number: session.number,
+      turn: turn && { state: turn.state, reason: turn.reason },
+      // While it is not known what a lost runner was doing, the conversation is not taken to be at rest.
+      working: work.selfTurn !== null || this.deps.turns.unfinished(id).length > 0 || this.deps.runners.isLost(id),
+      background: work.background.length > 0,
+      scheduled: hasSchedules(work),
+      lastResult: session.lastResult,
+      requestId: this.deps.requests.list(id).find((request) => request.state === 'open')?.id ?? null,
+    };
+  }
+
+  /** Why the chat cannot go on with the conversation at all, or null. */
+  absence(id: number): 'gone' | 'archived' | 'in_terminal' | null {
+    const session = this.deps.sessions.find(id);
+    if (!session) return 'gone';
+    if (session.archivedAt) return 'archived';
+    return session.owner === 'chat' ? null : 'in_terminal';
+  }
+
+  /** Takes in what the runner has written so far, waiting a bounded time for what it wrote while no hub read it. */
+  async catchUp(id: number): Promise<void> {
+    await this.deps.delivery.reconcile(id);
+    const deadline = Date.now() + CATCH_UP_WAIT_MS;
+    while (this.deps.runners.isReplaying(id) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, CATCH_UP_LOOK_MS));
+  }
+
+  /** Whether a message can still go to this conversation, now or after its current work. */
+  usable(id: number): boolean {
+    const session = this.deps.sessions.find(id);
+    return session !== null && !session.archivedAt && session.owner === 'chat' && !session.problem && !session.schedulesLeft
+      && !this.deps.turns.unresolved(id);
+  }
+
+  /**
+   * Stops all a conversation is doing and resolves once none of it has been there for `HALT_SETTLE_MS`: its turns (its own
+   * too) and its background work are stopped, and its process is ended when that does not do it within `graceMs`, when
+   * the runner does not answer in that time, or when something is scheduled in it. Rejects when it cannot be ended, or
+   * with what a request to stop failed with. With `stop_pending` when a message is still on its way after `graceMs`: it is
+   * stopped once that is through, before anything sent after this call. One the chat no longer has (archived, or open in a
+   * terminal) is left alone.
+   */
+  async halt(id: number, graceMs: number): Promise<void> {
+    if (!this.hasToHalt(id)) return;
+    const deadline = Date.now() + graceMs;
+    // A message on its way has no turn to be seen yet: what is at this conversation now is let finish first. The place taken
+    // here is kept for the stop if that takes too long, so that what is sent from now on stays behind it.
+    const through = this.deps.delivery.exclusive(id, async () => {
+      if (Date.now() >= deadline && this.hasToHalt(id)) await this.stopAll(id, Date.now() + graceMs, alreadyAlone);
+    });
+    if (!(await answeredBy(deadline, through))) return this.stopOncePassed(id, through);
+    await this.stopAll(id, deadline, (work) => this.deps.delivery.exclusive(id, work));
+  }
+
+  private hasToHalt(id: number): boolean {
+    const session = this.deps.sessions.find(id);
+    return session !== null && !session.archivedAt && session.owner === 'chat';
+  }
+
+  private async stopAll(id: number, deadline: number, alone: Alone): Promise<void> {
+    // What a lost runner was doing may still be going on: only stopping it finds out.
+    const atWork = (): boolean => this.isBusy(id) || this.deps.runners.isLost(id);
+    let unanswered = false;
+    let failure: unknown = null;
+    let quietSince: number | null = null;
+    let askedAt = 0;
+    while (!unanswered) {
+      if (atWork()) {
+        quietSince = null;
+        if (Date.now() >= deadline) break;
+        if (Date.now() - askedAt >= HALT_ASK_AGAIN_MS) {
+          askedAt = Date.now();
+          try {
+            unanswered = !(await answeredBy(deadline, this.askToStop(id, alone)));
+          } catch (err) {
+            // A runner that went away meanwhile: what it left is looked at again.
+            if (!isRunnerGone(err)) failure ??= err;
+          }
+        }
+      } else {
+        if (hasSchedules(this.deps.runners.work(id))) break;
+        quietSince ??= Date.now();
+        if (Date.now() - quietSince >= HALT_SETTLE_MS) break;
+        // A turn that begins now is stopped at once.
+        askedAt = 0;
+      }
+      await new Promise((resolve) => setTimeout(resolve, HALT_LOOK_MS));
+    }
+    const work = this.deps.runners.work(id);
+    // `claude` brings these back when the conversation is resumed: it is not to be gone on with by another step.
+    if (work.schedulesUnknown || work.schedules.some((schedule) => schedule.survivesRestart)) this.deps.sessions.markSchedulesLeft(id);
+    if (unanswered || atWork() || hasSchedules(work)) await this.endProcess(id, unanswered ? alreadyAlone : alone);
+    if (failure !== null) throw failure;
+  }
+
+  /**
+   * A message is still on its way (its runner being started, say): no process yet does not mean stopped. It is stopped
+   * when that is through, and the caller is told that it cannot be said to be stopped now.
+   */
+  private async stopOncePassed(id: number, through: Promise<void>): Promise<never> {
+    void through.catch((err: unknown) => {
+      this.deps.warn(`[sessions] conversation ${id} could not be stopped: ${err instanceof Error ? err.message : String(err)}`);
+    });
+    // A runner that holds the message without answering is let go of.
+    await this.retireOrDrop(id);
+    throw new SessionError(409, 'stop_pending', 'A message is still on its way: the conversation cannot be said to be stopped yet');
+  }
+
+  private async retireOrDrop(id: number): Promise<void> {
+    try {
+      await this.deps.runners.retire(id);
+    } catch (err) {
+      // Its connection goes all the same, so that what waits on it for an answer lets the conversation go.
+      this.deps.runners.drop(id);
+      throw err;
+    }
+  }
+
+  private async askToStop(id: number, alone: Alone): Promise<void> {
+    await alone(() => this.interruptHeld(id));
+    for (const task of this.deps.runners.work(id).background) await alone(() => this.stopBackgroundHeld(id, task.id));
+  }
+
+  /** A caller that does not wait for what holds the conversation (it got no answer) passes `alreadyAlone`. */
+  private async endProcess(id: number, alone: Alone): Promise<void> {
+    await alone(async () => {
+      await this.retireOrDrop(id);
+      await this.endOrphan(this.require(id));
+      await this.deps.runners.assertNoOtherProcess(id);
+    });
+  }
+
+  hasBackground(id: number): boolean {
+    return this.deps.runners.work(id).background.length > 0;
   }
 
   detail(id: number): SessionDetail {
@@ -92,11 +305,32 @@ export class SessionService {
       session: this.view(session),
       // The text of a message that is not answered yet, so that every screen can show what is waiting (it is dropped afterwards).
       turns: this.deps.turns.recent(id, TURNS_SHOWN).map((turn) => ({
-        ...turn, text: turn.state === 'accepted' || turn.state === 'running' ? this.deps.turns.command(turn.commandId)?.body ?? null : null,
+        // Also the message of a fork that was cut off before it could take it: it is shown to be sent again elsewhere.
+        ...turn, text: turn.state === 'accepted' || turn.state === 'running' || turn.reason === 'fork_incomplete' ? this.writtenText(turn.commandId) : null,
       })),
       requests: this.deps.requests.list(id),
-      conversations: this.deps.sessions.conversations(id),
+      conversations: this.deps.sessions.conversations(id).map(({ harnessSessionId, endedAt }) => ({ harnessSessionId, endedAt })),
+      forks: this.deps.sessions.forksOf(id).map((fork) => ({
+        sessionId: fork.id, number: fork.number, title: fork.title, entryUuid: fork.forkSource!.entryUuid, archived: fork.archivedAt !== null,
+      })),
     };
+  }
+
+  /** A waiting message as its sender wrote it. */
+  private writtenText(commandId: string): string | null {
+    const body = this.deps.turns.command(commandId)?.body;
+    return body == null ? null : stripReferenceBlock(body);
+  }
+
+  /** One conversation as the list shows it. */
+  summary(id: number): SessionView {
+    return this.view(this.require(id));
+  }
+
+  /** Which conversation's files are the conversation's now, and on which machine. */
+  transcriptOf(id: number): Pick<Session, 'harnessSessionId' | 'serverName' | 'configDir'> {
+    const { harnessSessionId, serverName, configDir } = this.require(id);
+    return { harnessSessionId, serverName, configDir };
   }
 
   /** The user's answer to a question or permission request. Taken once; sent until claude has it. */
@@ -118,7 +352,7 @@ export class SessionService {
     if (input.taskId !== null && !this.deps.taskBelongsTo(input.taskId, input.projectId)) {
       throw new SessionError(400, 'task_of_another_project', 'The task does not belong to this project');
     }
-    this.assertTrusted(input.projectId, location.server.name, location.root);
+    assertTrusted(this.deps.sessions, input.projectId, location.server.name, location.root);
     const session = this.deps.sessions.create({
       ...input,
       serverName: location.server.name,
@@ -141,7 +375,7 @@ export class SessionService {
   }
 
   /** Accepts a message once per ID: what was accepted before goes first, then it is written down and sent. */
-  send(sessionId: number, message: { id: string; text: string }): Promise<SendResult> {
+  send(sessionId: number, message: { id: string; text: string; kind: TurnKind }): Promise<SendResult> {
     return this.deps.delivery.exclusive(sessionId, async () => {
       // Before any refusal: a message that was written down is answered as that, whatever has become of the conversation
       // since. A sender takes a refusal to mean that nothing has its message.
@@ -155,33 +389,58 @@ export class SessionService {
       if (this.deps.turns.unresolved(sessionId)) {
         throw new SessionError(409, 'needs_resolution', 'A message was cut off: choose whether to continue it first');
       }
+      // Before `assertSendable`, which may end a runner: a refused message changes nothing.
+      const body = message.kind === 'typed' ? this.withReferences(sessionId, message.text) : message.text;
       const skipped = await this.assertSendable(session);
       if (this.deps.turns.undelivered(sessionId).length > 0) {
         throw new SessionError(409, 'earlier_pending', 'An earlier message has not been delivered yet');
       }
-      this.record(session, message.id, message.text);
+      this.record(session, message.id, body, message.kind, message.text);
       await this.deps.delivery.deliver(session, message.id);
+      this.askForTitle(sessionId, message);
       return { turn: this.deps.turns.turnOfCommand(message.id)!, duplicate: false, resourceCheckSkipped: skipped };
     });
   }
 
-  /** Stops the turn the agent is in (a message's or its own); the conversation and its process stay. */
-  interrupt(sessionId: number): Promise<{ interrupted: boolean }> {
-    return this.deps.delivery.exclusive(sessionId, async () => {
-      await this.deps.delivery.catchUp(this.requireChat(sessionId));
-      const session = this.require(sessionId);
-      const runner = await this.deps.runners.attach(session);
-      if (!runner) return { interrupted: await this.endOrphan(session) };
-      const unfinished = this.deps.turns.unfinished(sessionId);
-      // What claude is at: a message held back (never given to it) is not it.
-      const given = unfinished.find((turn) => this.deps.turns.command(turn.commandId)!.state === 'received');
-      const target = (unfinished.find((turn) => turn.state === 'running') ?? given)?.commandId ?? runner.work.selfTurn ?? unfinished[0]?.commandId ?? null;
-      if (target === null) return { interrupted: false };
-      const id = randomUUID();
-      this.deps.turns.record({ id, sessionId, generation: session.generation, kind: 'interrupt', body: null, targetCommandId: target, runnerInstance: runner.instance });
-      await this.deps.delivery.interrupt(session, this.deps.turns.command(id)!);
-      return { interrupted: this.deps.turns.command(id)!.state === 'received' };
-    });
+  /** The turn a command ID started, or null when it has none. */
+  turnOfCommand(commandId: string): SessionTurn | null {
+    return this.deps.turns.turnOfCommand(commandId);
+  }
+
+  /** The delivery state of a command: recorded or sent until the runner takes it, then received. */
+  commandState(commandId: string): CommandState | null {
+    return this.deps.turns.command(commandId)?.state ?? null;
+  }
+
+  /** Whether a command ID is the notice of a message from another conversation. */
+  isNoticeTurn(commandId: string): boolean {
+    return this.deps.turns.isNoticeTurn(commandId);
+  }
+
+  /**
+   * Stops the turn the agent is in (a message's or its own); the conversation and its process stay. With `only`, nothing but
+   * that message's turn is stopped.
+   */
+  interrupt(sessionId: number, only?: string): Promise<{ interrupted: boolean }> {
+    return this.deps.delivery.exclusive(sessionId, () => this.interruptHeld(sessionId, only));
+  }
+
+  private async interruptHeld(sessionId: number, only?: string): Promise<{ interrupted: boolean }> {
+    await this.deps.delivery.catchUp(this.requireChat(sessionId));
+    const session = this.require(sessionId);
+    const runner = await this.deps.runners.attach(session);
+    // Ending what a lost runner left behind ends the whole conversation, not one message.
+    if (!runner) return { interrupted: only === undefined && await this.endOrphan(session) };
+    const unfinished = this.deps.turns.unfinished(sessionId);
+    if (only !== undefined && !unfinished.some((turn) => turn.commandId === only)) return { interrupted: false };
+    // What claude is at: a message held back (never given to it) is not it.
+    const given = unfinished.find((turn) => this.deps.turns.command(turn.commandId)!.state === 'received');
+    const target = only ?? (unfinished.find((turn) => turn.state === 'running') ?? given)?.commandId ?? runner.work.selfTurn ?? unfinished[0]?.commandId ?? null;
+    if (target === null) return { interrupted: false };
+    const id = randomUUID();
+    this.deps.turns.record({ id, sessionId, generation: session.generation, kind: 'interrupt', body: null, targetCommandId: target, runnerInstance: runner.instance });
+    await this.deps.delivery.interrupt(session, this.deps.turns.command(id)!);
+    return { interrupted: this.deps.turns.command(id)!.state === 'received' };
   }
 
   /** The user has checked the processes a start was refused for: the launches the refusal named are closed. */
@@ -199,19 +458,21 @@ export class SessionService {
 
   /** Stops one background task of the agent. */
   stopBackground(sessionId: number, taskId: string): Promise<{ stopped: boolean }> {
-    return this.deps.delivery.exclusive(sessionId, async () => {
-      const runner = await this.deps.runners.attach(this.requireChat(sessionId));
-      if (!runner) {
-        await this.deps.runners.assertNoOtherProcess(sessionId);
-        return { stopped: false };
-      }
-      if (!runner.work.background.some((task) => task.id === taskId)) return { stopped: false };
-      const receipt = await runner.link.command({ id: randomUUID(), kind: 'stop_task', taskId });
-      return { stopped: receipt.outcome === 'delivered' };
-    });
+    return this.deps.delivery.exclusive(sessionId, () => this.stopBackgroundHeld(sessionId, taskId));
   }
 
-  /** Settings take effect at the next start of `claude`: an idle one is ended now, a working one before the next message. */
+  private async stopBackgroundHeld(sessionId: number, taskId: string): Promise<{ stopped: boolean }> {
+    const runner = await this.deps.runners.attach(this.requireChat(sessionId));
+    if (!runner) {
+      await this.deps.runners.assertNoOtherProcess(sessionId);
+      return { stopped: false };
+    }
+    if (!runner.work.background.some((task) => task.id === taskId)) return { stopped: false };
+    const receipt = await runner.link.command({ id: randomUUID(), kind: 'stop_task', taskId });
+    return { stopped: receipt.outcome === 'delivered' };
+  }
+
+  /** Settings take effect at the next start of `claude`: an idle one is ended now, a working or scheduled one before a message. */
   update(sessionId: number, change: Partial<SessionSettings>): Promise<SessionView> {
     return this.deps.delivery.exclusive(sessionId, async () => {
       const session = this.requireOpen(sessionId);
@@ -223,21 +484,27 @@ export class SessionService {
       };
       this.deps.sessions.update(sessionId, settings);
       const updated = this.require(sessionId);
+      // The permission does not wait for a new start where the running `claude` can take it.
+      await this.deps.runners.syncPermissionMode(updated);
       const runner = this.deps.runners.get(sessionId);
       const stale = runner !== null && runner.launchSignature !== launchSignature(updated);
-      if (stale && !this.isBusy(sessionId)) await this.deps.runners.retire(sessionId);
+      if (stale && !this.isBusy(sessionId) && !hasSchedules(this.deps.runners.work(sessionId))) await this.deps.runners.retire(sessionId);
       this.deps.changed(sessionId);
       return this.view(updated);
     });
   }
 
-  archive(sessionId: number): Promise<void> {
+  archive(sessionId: number, endSchedules: boolean): Promise<void> {
     return this.deps.delivery.exclusive(sessionId, async () => {
       const session = this.requireChat(sessionId);
       await this.deps.delivery.catchUp(session);
       const work = this.deps.runners.work(sessionId);
       if (this.deps.turns.unfinished(sessionId).length > 0 || work.selfTurn !== null) throw new SessionError(409, 'busy', 'Stop the conversation before archiving it');
       if (work.background.length > 0) throw new SessionError(409, 'background_running', 'Stop the background work before archiving');
+      const scheduled = this.deps.runners.schedulesOf(session);
+      if (!endSchedules && hasSchedules(scheduled)) {
+        throw new SessionError(409, 'schedules_active', 'Archiving stops what is scheduled: confirm with `endSchedules`', { schedules: scheduleNames(scheduled.schedules) });
+      }
       await this.deps.runners.retire(sessionId);
       await this.deps.runners.assertNoOtherProcess(sessionId);
       await this.deps.host.remove(sessionId);
@@ -264,33 +531,64 @@ export class SessionService {
       await this.assertSendable(session);
       this.deps.turns.transaction(() => {
         this.deps.turns.resolve(turnId, 'continued');
-        this.record(session, choice.id, continuation(text));
+        const next = continuation(text);
+        this.record(session, choice.id, next, turn.kind, next);
       });
       await this.deps.delivery.deliver(session, choice.id);
-      return { turn: this.deps.turns.turnOfCommand(choice.id) };
+      return { turn: this.deps.turns.turnOfCommand(choice.id)! };
     });
   }
 
   /** The machine and folder of a conversation, checked as a start would check them. */
-  async location(id: number): Promise<{ server: ServerConfig; cwd: string }> {
-    return this.deps.runners.locate(this.requireOpen(id));
+  async searchLocation(id: number): Promise<{ server: ServerConfig; cwd: string }> {
+    return this.deps.runners.locate(this.requireOpen(id), this.deps.searchLocations);
   }
 
-  private record(session: Session, id: string, text: string): void {
-    const title = this.deps.turns.latest(session.id) === null ? titleFromMessage(text) : null;
-    if (title !== null) this.deps.sessions.nameIfUnnamed(session.id, title);
-    this.deps.turns.record({ id, sessionId: session.id, generation: session.generation, kind: 'user', body: text });
+  /**
+   * Asks the runner for a title after the message reached `claude`; never waits and never fails the send. A message that
+   * is delivered later (the runner could not be reached just now) asks for none: the next message does.
+   */
+  private askForTitle(sessionId: number, message: { id: string; text: string; kind: TurnKind }): void {
+    if (message.kind !== 'typed') return;
+    if (this.deps.turns.command(message.id)?.state !== 'received') return;
+    if (this.deps.turns.countTypedTurns(sessionId) > TITLE_ASKS_UP_TO) return;
+    if (this.deps.sessions.find(sessionId)?.titleSource !== 'first_message') return;
+    const runner = this.deps.runners.get(sessionId);
+    if (!runner || !runner.features.includes(RUNNER_FEATURE_TITLE)) return;
+    try {
+      runner.link.title(randomUUID(), titleSourceOf(message.text));
+    } catch {
+      // The connection went away just then: the name stays as it is, and the message was delivered all the same.
+    }
+  }
+
+  private withReferences(sessionId: number, text: string): string {
+    const composed = this.deps.composeReferences(text, sessionId);
+    if ('text' in composed) return composed.text;
+    const { status, code, error, numbers } = composed.refusal;
+    throw new SessionError(status, code, error, { numbers });
+  }
+
+  /** `written` is what the sender wrote, without what the hub added to `body`: a resend is compared with it. */
+  private record(session: Session, id: string, body: string, kind: TurnKind, written: string): void {
+    // A notice never names a conversation; the first message the user writes names it, even when a notice came first.
+    if (kind === 'typed' && !this.deps.turns.hasTypedTurn(session.id)) {
+      const title = titleFromMessage(written);
+      if (title !== null) this.deps.sessions.nameIfUnnamed(session.id, title);
+    }
+    this.deps.turns.record({ id, sessionId: session.id, generation: session.generation, kind: 'user', body, written, turnKind: kind });
     this.deps.sessions.touch(session.id);
     this.deps.changed(session.id);
   }
 
-  private duplicateOf(sessionId: number, message: { id: string; text: string }): SessionTurn | null {
+  private duplicateOf(sessionId: number, message: { id: string; text: string; kind: TurnKind }): SessionTurn | null {
     const command = this.deps.turns.command(message.id);
     if (!command) return null;
-    if (command.sessionId !== sessionId || command.bodyHash !== hashBody(message.text)) {
+    const turn = this.deps.turns.turnOfCommand(message.id)!;
+    if (command.sessionId !== sessionId || command.bodyHash !== hashBody(message.text) || turn.kind !== message.kind) {
       throw new SessionError(409, 'id_reused', 'This message ID was used for another message');
     }
-    return this.deps.turns.turnOfCommand(message.id);
+    return turn;
   }
 
   /** Refuses before anything is written down, so that the sender still has the message. */
@@ -301,11 +599,12 @@ export class SessionService {
       const other = await this.deps.host.openElsewhere(session.id);
       if (other) throw new SessionError(409, 'open_elsewhere', `This conversation is open somewhere else: ${other.reason}`);
     }
+    if (runner) await this.deps.runners.syncPermissionMode(session);
     if (runner && this.deps.runners.isCurrent(runner, session)) return null;
     if (runner && this.isBusy(session.id)) {
       throw new SessionError(409, 'settings_pending', 'The settings changed: send after the agent has finished (stop background work that does not end)');
     }
-    if (runner) await this.deps.runners.endForRestart(session.id);
+    if (runner) await this.deps.runners.replace(session);
     else await this.deps.runners.assertNoOtherProcess(session.id);
     return (await this.deps.runners.assertMayStart(session)).skipped;
   }
@@ -322,11 +621,6 @@ export class SessionService {
     await this.deps.runners.waitUntilGone(session.id);
     await this.deps.delivery.catchUp(session);
     return true;
-  }
-
-  private assertTrusted(projectId: number, serverName: string, root: string): void {
-    if (this.deps.sessions.isTrusted(projectId, serverName, root)) return;
-    throw new SessionError(409, 'trust_required', 'The project folder has not been trusted yet', { path: root });
   }
 
   private require(id: number): Session {
@@ -347,17 +641,33 @@ export class SessionService {
     return session;
   }
 
+  private forkedFrom(sourceId: number | null, fork: ForkSource | null): ForkedFrom | null {
+    if (!fork) return null;
+    const source = sourceId === null ? null : this.deps.sessions.find(sourceId);
+    return {
+      sessionId: source?.id ?? null,
+      number: fork.number,
+      title: source ? source.title : fork.title,
+      state: !source ? 'deleted' : source.archivedAt ? 'archived' : 'open',
+      entryUuid: fork.entryUuid,
+      sourceConversationId: fork.harnessSessionId,
+      conversationId: fork.target,
+      pending: !fork.verified,
+    };
+  }
+
   private view(session: Session): SessionView {
     const { selfTurn, background } = this.deps.runners.work(session.id);
+    const { schedules, schedulesUnknown } = this.deps.runners.schedulesOf(session);
     const activity: SessionActivity = this.deps.turns.unresolved(session.id) ? 'needs_resolution'
       : this.deps.isUnreachable(session.id) ? 'unreachable'
       : this.deps.requests.isWaitingForUser(session.id) ? 'waiting'
       : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
         : background.length > 0 ? 'background' : 'idle';
-    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, ...shown } = session;
+    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, titleSource: _titleSource, cliRecordOffset: _cliRecordOffset, forkedFromSessionId, forkSource, forStep: _forStep, lastResult: _lastResult, schedulesLeft: _schedulesLeft, ...shown } = session;
         const runner = this.deps.runners.get(session.id);
     const applied = runner ? appliedSettings(runner.launchSignature) : null;
     const latest = this.deps.turns.latest(session.id);
-    return { ...shown, activity, background, applied, lastTurn: latest?.state ?? null, lastTurnId: latest?.id ?? null, lastTurnEndedAt: latest?.endedAt ?? null };
+    return { ...shown, forkedFrom: this.forkedFrom(forkedFromSessionId, forkSource), activity, background, schedules, schedulesUnknown, applied, lastTurn: latest?.state ?? null, lastTurnId: latest?.id ?? null, lastTurnEndedAt: latest?.endedAt ?? null };
   }
 }

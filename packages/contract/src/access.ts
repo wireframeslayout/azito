@@ -72,9 +72,15 @@ export const routeAccess = {
   'POST /api/sessions': operatorAlways,
   'POST /api/sessions/trust': operatorAlways,
   'GET /api/sessions/:id': operatorAlways,
+  'GET /api/sessions/:id/subagents': operatorAlways,
+  'GET /api/sessions/:id/subagents/:agentId/entries': operatorAlways,
+  'GET /api/sessions/:id/transcript': operatorAlways,
+  'GET /api/sessions/:id/media-url': operatorAlways,
   'PATCH /api/sessions/:id': operatorAlways,
   'POST /api/sessions/:id/turns': operatorAlways,
   'POST /api/sessions/:id/terminal': operatorAlways,
+  'POST /api/sessions/:id/forks': operatorAlways,
+  'GET /api/sessions/:id/fork-preview': operatorAlways,
   'POST /api/sessions/:id/chat': operatorAlways,
   'POST /api/sessions/:id/interrupt': operatorAlways,
   'POST /api/sessions/:id/confirm-stopped': operatorAlways,
@@ -82,6 +88,15 @@ export const routeAccess = {
   'POST /api/sessions/:id/background/stop': operatorAlways,
   'POST /api/sessions/:id/archive': operatorAlways,
   'POST /api/sessions/:id/turns/:turnId/resolve': operatorAlways,
+  // messages
+  'GET /api/messages': operatorAlways,
+  'PUT /api/messages/enabled': operatorAlways,
+  'GET /api/messages/whoami': operatorAlways,
+  'GET /api/messages/peers': operatorAlways,
+  'GET /api/messages/inbox': operatorAlways,
+  'POST /api/messages': operatorAlways,
+  'POST /api/messages/:id/read': operatorAlways,
+  'POST /api/messages/:id/reply': operatorAlways,
   // mcp (the tools of a conversation's agent)
   'GET /api/mcp': sessionKey,
   'POST /api/mcp': sessionKey,
@@ -102,8 +117,8 @@ export const routeAccess = {
   'POST /api/browser/open': { who: 'operator', task: { operation: 'browser.open' } },
   'GET /api/browser/status': operator,
   'POST /api/browser/stop': operator,
-  // chat-commands
-  'GET /api/chat-commands': operator,
+  // input-candidates
+  'GET /api/input-candidates': operatorAlways,
   // clients
   'GET /api/clients': uiToken,
   'POST /api/clients': uiToken,
@@ -195,6 +210,7 @@ export const routeAccess = {
   'DELETE /api/servers/:name': operator,
   'GET /api/servers/:name': readable,
   'PUT /api/servers/:name': operator,
+  'PUT /api/servers/:name/max-chats': operatorAlways,
   'POST /api/servers/:name/agent/install': operator,
   'POST /api/servers/:name/agent/uninstall': operatorAlways,
   'POST /api/servers/:name/apply-tmux-config': operator,
@@ -349,6 +365,8 @@ export const routeAccess = {
   'DELETE /api/windows/:id': operator,
   'PUT /api/windows/:id': operator,
   'POST /api/windows/:id/attachments': operatorAlways,
+  'GET /api/windows/:id/media-url': operator,
+  'GET /api/windows/:id/files': operatorAlways,
   'POST /api/windows/:id/capture-panes': operator,
   'POST /api/windows/:id/capture-session': operator,
   'POST /api/windows/:id/focus': operator,
@@ -389,4 +407,12 @@ export const routeAccess = {
   'POST /api/wiki/operations/:id/revert': operatorAlways,
   'GET /api/wiki/settings': operatorAlways,
   'PUT /api/wiki/settings': operatorAlways,
+  // execution-profiles
+  'GET /api/execution-profiles': operatorAlways,
+  'POST /api/execution-profiles': operatorAlways,
+  'PUT /api/execution-profiles/:name': operatorAlways,
+  'DELETE /api/execution-profiles/:name': operatorAlways,
+  // workflows
+  'GET /api/workflows': operatorAlways,
+  'GET /api/workflows/:name': operatorAlways,
 } as const satisfies Record<AccessKey, RouteAccess>;

@@ -4,6 +4,8 @@ import type { WorkerLaunch } from '../WorkerLaunch';
 import { buildCodexLaunch, buildCodexHeadlessCommand } from './launchCommand';
 import { CodexSessionStrategy } from './SessionStrategy';
 import { collectCodexUsage } from './UsageCollector';
+import { CodexInputCatalog } from './CodexInputCatalog';
+import type { IInputCatalog, InputCatalogDeps } from '../InputCatalog';
 
 const definition: AgentDefinition = {
   type: 'codex',
@@ -37,10 +39,15 @@ function createSessionStrategy(deps: SessionStrategyDeps): ISessionStrategy {
   return new CodexSessionStrategy(deps.transportFactory, deps.localHomes);
 }
 
+function createInputCatalog(deps: InputCatalogDeps): IInputCatalog {
+  return new CodexInputCatalog(deps);
+}
+
 export const codexProvider: IAgentProvider = {
   definition,
   buildLaunch,
   buildHeadlessCommand,
   createSessionStrategy,
+  createInputCatalog,
   collectUsage: async () => collectCodexUsage(),
 };

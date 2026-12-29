@@ -25,6 +25,8 @@ export interface Window {
   workingDirectory: string | null;
   paneLayout: PaneLayout | null;
   sleeping: boolean;
+  /** Whether this window's Claude Code accepts notices from other conversations. */
+  messagingEnabled: boolean;
   createdAt: string;
 }
 
@@ -93,7 +95,7 @@ export function isPrimaryTaskWindow(win: Pick<Window, 'ownerType' | 'isPrimary'>
 }
 
 export interface IWindowRepository {
-  add(window: Omit<Window, 'id' | 'createdAt' | 'labelSource'>): number;
+  add(window: Omit<Window, 'id' | 'createdAt' | 'labelSource' | 'messagingEnabled'>): number;
   findAll(): Window[];
   findById(id: number): Window | undefined;
   findByProject(projectId: number): Window[];

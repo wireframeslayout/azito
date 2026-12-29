@@ -288,6 +288,12 @@
     "loadFailed": "Could not load the limit"
   },
   "devices": {
+    "expiry": {
+      "label": "Keep this device signed in without an expiry",
+      "never": "No expiry now. If this device is lost, revoke it on a management client.",
+      "standard": "60 days now, extended on each use. If a device without an expiry is lost, revoke it on a management client.",
+      "failed": "Not changed: this browser could not save it. Check its storage settings and free space."
+    },
     "registered": "Sub-clients (registered devices)",
     "add": "Add device",
     "retry": "Reload",
