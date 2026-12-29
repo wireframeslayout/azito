@@ -16,7 +16,7 @@ import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { SqliteTurnRepository } from './SqliteTurnRepository';
 import { FakeTerminal } from './testing/fakeTerminal';
 import {
-  createFixture, destroyFixture, deliveries, isAlive, liveClaudes, startHarness, until, type Fixture, type Harness,
+  createFixture, destroyFixture, deliveries, isAlive, liveClaudes, runnerRecord, startHarness, until, type Fixture, type Harness,
 } from './testing/sessionHarness';
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
@@ -168,6 +168,42 @@ describe('archiving a thread', () => {
 
     expect(turnsOf(id).at(-1)).toMatchObject({ state: 'broken', reason: 'delivery_unknown' });
     expect(deliveries(fixture, commandId)).toBe(0);
+  });
+
+  // The runner takes the message, writes that down and ends between the hub's two looks, whichever comes first.
+  it('does not take for undelivered a message that arrived while it was being looked at', async () => {
+    const id = await talked();
+    const commandId = randomUUID();
+    const turnsRepo = new SqliteTurnRepository(hub.db);
+    const { generation } = repo().find(id)!;
+    turnsRepo.record({ id: commandId, sessionId: id, generation, kind: 'user', body: 'later', turnKind: 'typed' });
+    turnsRepo.markSent(commandId);
+    let arrived = false;
+    const arrive = async (): Promise<void> => {
+      if (arrived) return;
+      arrived = true;
+      fs.appendFileSync(path.join(fixture.dataDir, 'sessions', `g2-${id}`, String(generation), 'commands.log'), `\n${JSON.stringify({ id: commandId, phase: 'delivered' })}\n`);
+      const { pid, claudePid } = runnerRecord(fixture, id);
+      process.kill(pid, 'SIGKILL');
+      process.kill(claudePid, 'SIGKILL');
+      await until(() => !isAlive(pid) && !isAlive(claudePid), 'the runner to end');
+    };
+    const { readLedger, isRunning } = LocalRunnerHost.prototype;
+    vi.spyOn(LocalRunnerHost.prototype, 'readLedger').mockImplementation(async function (this: LocalRunnerHost, ref) {
+      const read = await readLedger.call(this, ref);
+      await arrive();
+      return read;
+    });
+    vi.spyOn(LocalRunnerHost.prototype, 'isRunning').mockImplementation(async function (this: LocalRunnerHost, sessionId) {
+      const running = await isRunning.call(this, sessionId);
+      await arrive();
+      return running;
+    });
+
+    await archive(true);
+
+    expect(arrived).toBe(true);
+    expect(turnsOf(id).at(-1)!.reason).not.toBe('archived');
   });
 
   it('stops as delivered a message the runner\'s ledger has, although no receipt came back', async () => {

@@ -685,6 +685,17 @@ describe('restoring a thread whose run is the new execution system\'s (real DB)'
     expect([root, child].map(runStatus)).toEqual(['archived', 'archived']);
   });
 
+  it('is not marked archived again when the next run is made, which does not take over the archived status', async () => {
+    const id = await stepsThread();
+    await archiveService.unarchive(id);
+
+    taskRepo.prepareRun(id);
+
+    expect(archivedAt(id)).toBeNull();
+    expect(taskRepo.findById(id)?.status).toBe('open');
+    expect(conversationArchived(id)).toBe(false);
+  });
+
   it('does the same when the status is written', async () => {
     const id = await stepsThread();
     const app = Fastify();

@@ -172,16 +172,17 @@ export class SessionPutAway implements ThreadConversationCloser {
       if (err instanceof HubStoppingError) throw err;
       return null;
     };
+    // Asked before the ledger is read: a ledger read after the runner was seen to have ended is final. While it may be alive,
+    // what the ledger does not have yet may still arrive.
+    const ended = sent && (await host.isRunning(sessionId).catch(unreadable)) === false;
     const ledger = sent
       ? await host.readLedger({ sessionId, sessionGeneration: sessions.find(sessionId)!.generation }).catch(unreadable)
       : null;
-    // While its runner may be alive, what the ledger does not have yet may still arrive.
-    const running = sent && (await host.isRunning(sessionId).catch(unreadable)) !== false;
     this.breakPending(sessionId, (command) => {
       if (command.state !== 'sent') return 'archived';
       const phase = ledger?.get(command.id);
       if (phase === 'delivered') return null;
-      return ledger && phase === undefined && !running ? 'archived' : 'delivery_unknown';
+      return ledger && phase === undefined && ended ? 'archived' : 'delivery_unknown';
     });
   }
 
