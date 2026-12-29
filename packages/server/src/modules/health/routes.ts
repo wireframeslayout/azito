@@ -1,7 +1,7 @@
 import type { FastifyPluginCallback } from 'fastify';
 import { API_FEATURES, API_VERSION } from '@azito/contract';
 import { registerRoute } from '../../shared/http/registerRoute';
-import { getReleaseInfo } from '../../shared/releaseInfo';
+import { getHubVersion, getReleaseInfo } from '../../shared/releaseInfo';
 import type { DeployModeDetector } from '../system/DeployModeDetector';
 
 interface HealthRouteOptions {
@@ -25,7 +25,7 @@ const healthRoutes: FastifyPluginCallback<HealthRouteOptions> = (fastify, opts, 
       status: 'ok' as const,
       uptime: process.uptime(),
       timestamp: new Date().toISOString(),
-      version: release?.version ?? 'dev',
+      version: getHubVersion(),
       apiVersion: API_VERSION,
       features: [...API_FEATURES],
       deployMode: deployModeDetector.detect(),

@@ -6,8 +6,9 @@
  * not known stays here and goes out again under the same ID: it is never turned back into text of the input, which would
  * lose the ID and make a second message of it. Only a message the hub refused at its first sending, and those behind it that
  * were never sent, go back to the input; so does one refused later in a way that says the hub has no record of its ID
- * (`unrecorded`).
+ * (`unrecorded`). Those never sent also go back when the hub is rolled back: a page loaded after it must not send them.
  */
+import { HubRolledBackError, isHubRolledBack } from '../api/hubVersion';
 import { randomUuid } from './uuid';
 
 export interface Outgoing {
@@ -30,7 +31,8 @@ export interface Outgoing {
 
 /** `refused`: the hub did not write it down. `unknown`: whether it did cannot be told. */
 /** `unrecorded`: refused after the hub looked for the ID, so no earlier sending of it arrived either. */
-export type Posted = { accepted: true } | { refused: string; unrecorded?: boolean } | { unknown: string };
+/** `unsent`: given up in this browser, before a byte of it left. */
+export type Posted = { accepted: true } | { refused: string; unrecorded?: boolean } | { unknown: string } | { unsent: string };
 
 /** Null: accepted. `returned`: nothing to do here (kept in the list, or given back with an earlier one). */
 export type Submitted = null | 'returned' | { error: string; restore: readonly string[] };
@@ -145,6 +147,7 @@ export function subscribeOutbox(sessionId: number, listener: () => void): () => 
 }
 
 function add(sessionId: number, message: { id: string; text: string }): boolean {
+  if (isHubRolledBack()) return false;
   // Never the same moment twice in a tab: the order of two messages is the order of their times.
   lastWritten = Math.max(Date.now(), lastWritten + 1);
   const item: Outgoing = { ...message, at: new Date(lastWritten).toISOString(), attempts: 0, postedAt: null, accepted: false, error: null, sending: false };
@@ -175,14 +178,44 @@ function refuse(sessionId: number, id: string, error: string, unrecorded = false
     return false;
   }
   const back = items.filter((item, index) => index === at || (index > at && !item.accepted && item.attempts === 0));
+  handBack(sessionId, back, error, (restore) => box.handlers?.refused(error, restore));
+  return true;
+}
+
+/** Takes them off what is kept and gives their texts to whoever waits for one of them, else to `elsewhere`. */
+function handBack(sessionId: number, back: readonly Outgoing[], error: string, elsewhere: (restore: readonly string[]) => void): void {
+  if (back.length === 0) return;
+  const box = boxOf(sessionId);
   remove(sessionId, back);
   // One by one: each has its own attached paths behind it.
   const restore = back.map((item) => item.text);
-  const waiter = box.waiters.get(id);
-  if (waiter) settle(box, id, { error, restore });
-  else box.handlers?.refused(error, restore);
+  const waited = back.find((item) => box.waiters.has(item.id));
+  if (waited) settle(box, waited.id, { error, restore });
+  else elsewhere(restore);
   for (const item of back) settle(box, item.id, 'returned');
-  return true;
+}
+
+const neverSent = (sessionId: number): Outgoing[] => read(sessionId).filter((item) => !item.accepted && item.attempts === 0);
+
+/** Every conversation's never sent ones, shown here or not: `elsewhere` takes those nobody waits for. */
+export function returnAllUnsent(error: string, elsewhere: (sessionId: number, restore: readonly string[]) => void): void {
+  const kept = new Set<number>();
+  for (let index = 0; index < localStorage.length; index++) {
+    const found = /^azito:chat-outbox:(\d+):/.exec(localStorage.key(index) ?? '');
+    if (found) kept.add(Number(found[1]));
+  }
+  for (const sessionId of kept) {
+    const giveBack = () => handBack(sessionId, neverSent(sessionId), error, (restore) => elsewhere(sessionId, restore));
+    // In the conversation's turn, as sending is: another tab may be sending one of them now, or giving them back itself.
+    // The turn is this tab's own while it waits for an answer, which may take long: what is behind is not left till then.
+    if (boxOf(sessionId).inflight !== null) giveBack();
+    else void inTurn(sessionId, giveBack);
+  }
+}
+
+/** One tab at a time for a conversation. Without locks (plain http) there is no telling the tabs apart. */
+async function inTurn(sessionId: number, work: () => void | Promise<void>): Promise<void> {
+  await (navigator.locks ? navigator.locks.request(`azito:chat-outbox:${sessionId}`, async () => { await work(); }) : work());
 }
 
 /** Sends what is not accepted yet, one after another and in order; stops at one whose outcome is not known. */
@@ -207,6 +240,11 @@ async function send(sessionId: number, box: Box, handlers: OutboxHandlers): Prom
       settle(box, item.id, null);
     } else if ('refused' in posted) {
       if (!refuse(sessionId, item.id, posted.refused, posted.unrecorded)) return;
+    } else if ('unsent' in posted) {
+      // Not a byte left: this attempt does not count. What an earlier one sent stays; the rest goes back.
+      change(sessionId, item.id, { attempts: item.attempts, postedAt: item.postedAt, error: item.attempts > 0 ? posted.unsent : null });
+      handBack(sessionId, neverSent(sessionId), posted.unsent, (restore) => handlers.refused(posted.unsent, restore));
+      return;
     } else {
       change(sessionId, item.id, { error: posted.unknown });
       return;
@@ -237,7 +275,7 @@ async function pump(sessionId: number): Promise<void> {
       for (const id of [...box.waiters.keys()]) settle(box, id, items.find((item) => item.id === id)?.accepted ? null : 'returned');
     }
   };
-  await (navigator.locks ? navigator.locks.request(`azito:chat-outbox:${sessionId}`, turn) : turn());
+  await inTurn(sessionId, turn);
 }
 
 /** The view of the conversation says how to send; what is left from before and not old goes out again under its ID. */
@@ -253,7 +291,9 @@ export function connectOutbox(sessionId: number, handlers: OutboxHandlers): void
 /** `cannotKeep`: said when this browser cannot keep it, and then it is not sent (a reload would lose its ID). */
 export function submit(sessionId: number, text: string, cannotKeep: string): Promise<Submitted> {
   const id = randomUuid();
-  if (!add(sessionId, { id, text })) return Promise.resolve({ error: cannotKeep, restore: [text] });
+  if (!add(sessionId, { id, text })) {
+    return Promise.resolve({ error: isHubRolledBack() ? new HubRolledBackError(false).message : cannotKeep, restore: [text] });
+  }
   const outcome = new Promise<Submitted>((resolve) => boxOf(sessionId).waiters.set(id, resolve));
   void pump(sessionId);
   return outcome;
