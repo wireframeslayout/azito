@@ -12,6 +12,8 @@ export interface TabData {
   file: { serverName: string; path: string; projectId?: number; line?: number };
   'storage-file': { projectId: number; filename: string; originalName: string };
   diff: { serverName: string; path: string; baseBranch?: string; projectId?: number };
+  /** What waits to be decided: all of it, or what is of one thread and its sub-threads. */
+  actions: { threadId?: number };
 }
 
 export type TabKindName = keyof TabData;

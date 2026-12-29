@@ -6,6 +6,7 @@ import { useToast } from '../../hooks/useToast';
 import { paths } from '../../paths';
 import { refusalOf } from '../chat/sessionErrors';
 import type { ContextMenuItem } from '../ContextMenu';
+import { useOpenActions } from '../frame/next/useOpenActions';
 import { useOpenThread } from '../frame/next/useOpenThread';
 import { copyText } from '../storage/storageFiles';
 import { MenuButton } from '../ui';
@@ -35,6 +36,7 @@ export default function ThreadMenu({ thread, shown, archive, onChanged }: Thread
   const { showToast } = useToast();
   const readOnly = useIsReadOnly();
   const openThread = useOpenThread();
+  const openActions = useOpenActions();
   const [dialog, setDialog] = useState<'rename' | 'subthread' | null>(null);
   const { parent } = thread;
   const archived = thread.archivedAt !== null;
@@ -78,6 +80,7 @@ export default function ThreadMenu({ thread, shown, archive, onChanged }: Thread
         className="icon-btn toolbar-btn thread-menu"
         items={[
           ...changes,
+          ...(readOnly ? [] : [{ label: t('thread.actions'), onClick: () => openActions({ threadId: thread.id }) }]),
           { label: t('thread.copyLink'), onClick: copyLink },
           ...(parent ? [{ label: t('thread.openParent'), onClick: () => openThread({ threadId: parent.id, title: parent.title }) }] : []),
           ...archiving,

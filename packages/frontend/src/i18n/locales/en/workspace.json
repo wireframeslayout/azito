@@ -432,7 +432,8 @@
       "nav": {
         "label": "Destinations",
         "projects": "Projects",
-        "environments": "Environments"
+        "environments": "Environments",
+        "actions": "Actions"
       },
       "addEnvironment": "Add environment",
       "search": "Search",
@@ -528,6 +529,104 @@
     "openFailed": "This conversation cannot be opened",
     "checking": "Checking the thread…",
     "readTimedOut": "Given up: the hub did not answer for 10 seconds. Nothing was changed.",
-    "answerLost": "no answer came back"
+    "answerLost": "no answer came back",
+    "actions": "Actions of this thread"
+  },
+  "actions": {
+    "title": "Actions",
+    "titleOf": "Actions #{{id}}",
+    "kind": {
+      "label": "Confirmations and to-dos",
+      "confirm": "Confirm {{count}}",
+      "todo": "To-do {{count}}",
+      "confirmUnknown": "Confirm",
+      "todoUnknown": "To-do"
+    },
+    "empty": "Nothing to decide right now",
+    "emptyTodo": "No to-dos",
+    "loading": "Loading",
+    "loadFailed": "The list could not be loaded",
+    "noAnswer": "The hub has not answered",
+    "retry": "Try again",
+    "group": {
+      "wiki": "Wiki proposals",
+      "wikiOf": "Wiki proposals ({{name}})",
+      "other": "Not in a thread",
+      "orphan": "Answers not in the list",
+      "count_one": "{{count}} item",
+      "count_other": "{{count}} items",
+      "selected_one": "{{count}} chosen",
+      "selected_other": "{{count}} chosen"
+    },
+    "choices": "Choices",
+    "choicesFor": "Answer to “{{title}}”",
+    "recommended": "Suggested",
+    "open": "Open",
+    "answerElsewhere": "In this version, answer it on the current screen.",
+    "sendingIn": "Sending in {{seconds}}s",
+    "sendingNow": "Sending…",
+    "previous": "Previous answer:",
+    "cancel": "Undo",
+    "resend": "Send again",
+    "dismiss": "Dismiss",
+    "returned": "Came back: {{reason}}",
+    "youChose": "(you chose: {{answer}})",
+    "answerUnknown": "cannot be shown",
+    "reason": {
+      "changed": "what is asked had changed",
+      "already_answered": "it had been answered elsewhere",
+      "withdrawn": "it had been withdrawn",
+      "not_found": "it no longer exists",
+      "unreachable": "the machine of the conversation could not be reached",
+      "failed": "it could not be sent"
+    },
+    "note": {
+      "changed": "It changed after you chose",
+      "elsewhere": "Answered elsewhere",
+      "alreadySent": "Already sent",
+      "unreachable": "Could not send",
+      "cancelFailed": "Could not undo",
+      "refused": "Could not send: {{reason}}"
+    },
+    "gone": {
+      "sent": "Sent",
+      "elsewhere": "Answered elsewhere",
+      "answered": "Answered",
+      "unread": "Cannot be read"
+    },
+    "bar": {
+      "selected_one": "{{count}} chosen",
+      "selected_other": "{{count}} chosen",
+      "send_one": "Send {{count}}",
+      "send_other": "Send {{count}}",
+      "cancel_one": "Undo {{count}}",
+      "cancel_other": "Undo {{count}}"
+    },
+    "announce": {
+      "sent_one": "Sending {{count}} answer",
+      "sent_other": "Sending {{count}} answers",
+      "sentPartly_one": "Sending {{count}} answer. Not sent: {{failed}}",
+      "sentPartly_other": "Sending {{count}} answers. Not sent: {{failed}}",
+      "cancelled_one": "Took back {{count}} answer",
+      "cancelled_other": "Took back {{count}} answers",
+      "elsewhere_one": "{{count}} was answered elsewhere",
+      "elsewhere_other": "{{count}} were answered elsewhere"
+    },
+    "source": {
+      "action": "confirmations and to-dos",
+      "session_request": "questions and permissions of conversations",
+      "wiki_proposal": "wiki proposals"
+    },
+    "notice": {
+      "stale": "Could not read again. The list shown may be old.",
+      "unavailable": "Could not be read: {{names}}",
+      "separator": ", ",
+      "truncated_one": "{{count}} more is not shown in this list.",
+      "truncated_other": "{{count}} more are not shown in this list.",
+      "elsewhere_one": "{{count}} item you had chosen for was answered elsewhere.",
+      "elsewhere_other": "{{count}} items you had chosen for were answered elsewhere.",
+      "saveFailed": "This browser cannot save, so your choices will not survive a reload.",
+      "close": "Close"
+    }
   }
 }

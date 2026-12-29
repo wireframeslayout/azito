@@ -26,7 +26,13 @@ export interface ThreadRequest {
   title?: string | null;
 }
 
+export interface ActionsRequest {
+  /** Not set: everything. */
+  threadId?: number;
+}
+
 interface LocationState {
+  openActions?: ActionsRequest;
   openThread?: ThreadRequest;
   openTaskId?: number;
   openTaskTitle?: string;
@@ -49,6 +55,11 @@ const positiveId = (value: string | null): number | undefined => {
   const id = Number(value);
   return Number.isInteger(id) && id > 0 ? id : undefined;
 };
+
+/** The list of actions the location asks to open. Only the new screen has it. */
+export function actionsRequestFromLocation(state: unknown): ActionsRequest | null {
+  return (state as LocationState | null)?.openActions ?? null;
+}
 
 /** The thread the location asks to open. Only the new screen has tabs for threads. */
 export function threadRequestFromLocation(search: string, state: unknown): ThreadRequest | null {

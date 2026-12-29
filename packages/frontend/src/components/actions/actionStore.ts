@@ -1,0 +1,159 @@
+// What the actions screens share: the list as last read, the chosen answers, and what became of sending them. One store for all
+// its tabs and the sidebar, outside React, so that choosing in one row redraws that row only.
+
+import { itemKey, withDeadline, type Held, type HeldAnswer, type WaitingRead } from './actionTypes';
+import { loadDrafts, saveDraft, type Draft, type Drafts } from './answerDrafts';
+
+/** Why an answer of a row was not sent, or could not be taken back. */
+export type RowNote =
+  | { kind: 'changed' | 'elsewhere' | 'alreadySent' | 'unreachable' | 'cancelFailed' }
+  | { kind: 'refused'; reason: string };
+
+export interface Announcement {
+  seq: number;
+  key: 'sent' | 'sentPartly' | 'cancelled' | 'elsewhere';
+  count: number;
+  failed?: number;
+}
+
+export interface ActionState {
+  list: WaitingRead | null;
+  error: string | null;
+  drafts: Drafts;
+  /** Held, being sent and returned answers by item: the list's, under what a later reply has said. */
+  held: Record<string, Held>;
+  notes: Record<string, RowNote>;
+  /** Items with a request of their answer under way. */
+  busy: Record<string, true>;
+  /** How an item that is no longer listed was left. */
+  outcomes: Record<string, 'sent' | 'elsewhere'>;
+  /** Chosen answers that were dropped because somebody else answered, not yet told. */
+  elsewhere: number;
+  saveFailed: boolean;
+  announcement: Announcement | null;
+}
+
+interface Override {
+  held: Held | null;
+  /** The number of the first read that knows what the reply said. */
+  seq: number;
+}
+
+function effectiveHeld(list: WaitingRead | null, overrides: Record<string, Override>): Record<string, Held> {
+  const held: Record<string, Held> = {};
+  for (const row of list?.held ?? []) held[itemKey(row)] = withDeadline(row, list!.receivedAt);
+  for (const [key, override] of Object.entries(overrides)) {
+    if (override.held) held[key] = override.held;
+    else delete held[key];
+  }
+  return held;
+}
+
+function without<T>(record: Record<string, T>, key: string): Record<string, T> {
+  if (!(key in record)) return record;
+  const { [key]: _removed, ...rest } = record;
+  return rest;
+}
+
+export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setItem'>) {
+  let state: ActionState = {
+    list: null, error: null, drafts: loadDrafts(storage), held: {}, notes: {}, busy: {}, outcomes: {},
+    elsewhere: 0, saveFailed: false, announcement: null,
+  };
+  let overrides: Record<string, Override> = {};
+  let reread: () => number = () => 0;
+  const listeners = new Set<() => void>();
+
+  const update = (change: Partial<ActionState>) => {
+    state = { ...state, ...change };
+    for (const listener of listeners) listener();
+  };
+
+  const setDraft = (key: string, draft: Draft | null) => {
+    const saved = saveDraft(storage, key, draft);
+    update({
+      drafts: draft ? { ...state.drafts, [key]: draft } : without(state.drafts, key),
+      ...(!saved && { saveFailed: true }),
+    });
+  };
+
+  const announce = (key: Announcement['key'], count: number, failed?: number) => {
+    update({ announcement: { seq: (state.announcement?.seq ?? 0) + 1, key, count, failed } });
+  };
+
+  /** Brings the chosen answers up to what a list says. */
+  const reconcile = (list: WaitingRead, held: Record<string, Held>) => {
+    const listed = new Set(list.items.map(itemKey));
+    // A list that is cut cannot tell that something is gone.
+    const complete = list.total <= list.items.length;
+    let elsewhere = 0;
+    for (const [key, draft] of Object.entries(state.drafts)) {
+      const answer = held[key];
+      if (answer && answer.id === draft.holdId) {
+        if (!draft.accepted) setDraft(key, { ...draft, accepted: true });
+        // The reply was lost, and the hub has the answer after all.
+        if (state.notes[key]?.kind === 'unreachable') update({ notes: without(state.notes, key) });
+      } else if (listed.has(key)) {
+        // Taken, and neither waiting nor returned any more while the item still is: it was taken back elsewhere.
+        if (draft.accepted && !answer) setDraft(key, { ...draft, holdId: null, accepted: false });
+      } else if (!answer && complete && !list.unavailable.some((source) => key.startsWith(`${source}:`))) {
+        if (!draft.accepted) elsewhere += 1;
+        update({ outcomes: { ...state.outcomes, [key]: draft.accepted ? 'sent' : 'elsewhere' } });
+        setDraft(key, null);
+      }
+    }
+    if (elsewhere === 0) return;
+    update({ elsewhere: state.elsewhere + elsewhere });
+    announce('elsewhere', elsewhere);
+  };
+
+  return {
+    getState: () => state,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    setDraft,
+    announce,
+
+    /** A reader takes over: its reads are numbered from the start. */
+    attach: (read: () => number) => {
+      reread = read;
+      overrides = {};
+    },
+    reread: () => reread(),
+
+    setRead: (list: WaitingRead | null, dataSeq: number, error: string | null) => {
+      if (!list || list === state.list) {
+        update({ error });
+        return;
+      }
+      overrides = Object.fromEntries(Object.entries(overrides).filter(([, override]) => override.seq > dataSeq));
+      const held = effectiveHeld(list, overrides);
+      update({ list, error, held });
+      reconcile(list, held);
+    },
+
+    /** What a reply said of the answer of an item (null: none waits any more). A new read is asked for. */
+    setHeld: (key: string, answer: HeldAnswer | null) => {
+      overrides = { ...overrides, [key]: { held: answer && withDeadline(answer, performance.now()), seq: reread() } };
+      update({ held: effectiveHeld(state.list, overrides) });
+    },
+
+    /** The hub told that a held answer changed. */
+    heldChanged: (id: string, answerState: HeldAnswer['state']) => {
+      const entry = Object.entries(state.drafts).find(([, draft]) => draft.holdId === id);
+      if (!entry) return;
+      const [key, draft] = entry;
+      if (answerState === 'sent') setDraft(key, { ...draft, accepted: true });
+      if (answerState === 'cancelled') setDraft(key, { ...draft, holdId: null, accepted: false });
+    },
+
+    setNote: (key: string, note: RowNote | null) => update({ notes: note ? { ...state.notes, [key]: note } : without(state.notes, key) }),
+    setBusy: (key: string, busy: boolean) => update({ busy: busy ? { ...state.busy, [key]: true } : without(state.busy, key) }),
+    dismissElsewhere: () => update({ elsewhere: 0 }),
+    dismissSaveFailed: () => update({ saveFailed: false }),
+  };
+}
+
+export type ActionStore = ReturnType<typeof createActionStore>;

@@ -1,0 +1,91 @@
+// A hub that answers like the real one, for the tests of this folder.
+
+import type { HeldAnswer, WaitingItem, WaitingList } from './actionTypes';
+
+export function confirmation(id: number, over: Partial<WaitingItem> = {}): WaitingItem {
+  return {
+    source: 'action', itemId: String(id), threadId: 1, projectId: 1, title: `Question ${id}`, open: true, rev: '1',
+    irreversible: false, createdAt: `2026-01-01T00:00:${String(id % 60).padStart(2, '0')}Z`, kind: 'confirm', openFirst: false,
+    choices: [
+      { id: 'yes', label: `Yes ${id}`, recommended: true, answer: { action: 'choose', optionId: 'yes' } },
+      { id: 'no', label: `No ${id}`, recommended: false, answer: { action: 'choose', optionId: 'no' } },
+    ],
+    sessionId: null, thread: { id: 1, title: 'Thread one', parent: null }, project: { id: 1, name: 'Project' }, ...over,
+  };
+}
+
+export interface HoldBody { id: string; source: HeldAnswer['source']; itemId: string; rev: string; answer: Record<string, unknown> }
+
+export class FakeHub {
+  items: WaitingItem[] = [];
+  held: HeldAnswer[] = [];
+  unavailable: WaitingList['unavailable'] = [];
+  total: number | null = null;
+  reads = 0;
+  posts: HoldBody[] = [];
+  /** What the next requests of a path do instead of the usual. */
+  refuse = new Map<string, { status: number; code: string }>();
+  lose: 'before' | 'after' | null = null;
+  listFails = false;
+  /** When each answer held here is sent, so that what is left of its time goes down. */
+  private readonly sendAt = new Map<string, number>();
+
+  call = async (route: string, input?: { params?: Record<string, string>; body?: unknown }): Promise<{ status: number; body: unknown }> => {
+    if (route === 'GET /api/waiting-items') {
+      this.reads += 1;
+      if (this.listFails) return { status: 500, body: { error: 'broken' } };
+      return {
+        status: 200,
+        body: structuredClone({
+          items: this.items,
+          held: this.held.map((held) => this.now(held)),
+          unavailable: this.unavailable,
+          total: this.total ?? this.items.length,
+        }),
+      };
+    }
+    if (route === 'POST /api/held-answers') return this.hold(input!.body as HoldBody);
+    if (route === 'GET /api/waiting-items/:source/:itemId') {
+      const item = this.items.find((candidate) => candidate.itemId === input!.params!.itemId);
+      return item ? { status: 200, body: { item, detail: {} } } : { status: 404, body: { error: 'none', code: 'not_found' } };
+    }
+    const held = this.held.find((candidate) => candidate.id === input!.params!.id)!;
+    if (route === 'POST /api/held-answers/:id/cancel') {
+      if (held.state !== 'held') return { status: 409, body: { error: 'being sent', code: 'already_sending' } };
+    }
+    this.held = this.held.filter((candidate) => candidate !== held);
+    return { status: 200, body: { ...held, state: route.endsWith('cancel') ? 'cancelled' : 'closed' } };
+  };
+
+  private now(held: HeldAnswer): HeldAnswer {
+    const sendAt = this.sendAt.get(held.id);
+    return sendAt === undefined ? held : { ...held, remainingMs: Math.max(sendAt - Date.now(), 0) };
+  }
+
+  private async hold(body: HoldBody): Promise<{ status: number; body: unknown }> {
+    this.posts.push(body);
+    if (this.lose === 'before') throw new TypeError('network');
+    const refusal = this.refuse.get(body.itemId);
+    if (refusal) return { status: refusal.status, body: { error: refusal.code, code: refusal.code } };
+    const known = this.held.find((candidate) => candidate.id === body.id);
+    if (known) return { status: 200, body: this.now(known) };
+    if (this.held.some((candidate) => candidate.itemId === body.itemId && candidate.state === 'held')) {
+      return { status: 409, body: { error: 'waiting', code: 'already_held' } };
+    }
+    const held: HeldAnswer = {
+      id: body.id, source: body.source, itemId: body.itemId, rev: body.rev, state: 'held', title: `Question ${body.itemId}`,
+      remainingMs: 5000, reasonCode: null, reason: null, answer: null,
+    };
+    this.held = [...this.held.filter((candidate) => candidate.itemId !== body.itemId), held];
+    this.sendAt.set(held.id, Date.now() + held.remainingMs);
+    if (this.lose === 'after') throw new TypeError('network');
+    return { status: 201, body: held };
+  }
+
+  /** The held answers are given: they and their items leave the list. */
+  send(): void {
+    const sent = new Set(this.held.filter((held) => held.state === 'held').map((held) => held.itemId));
+    this.items = this.items.filter((item) => !sent.has(item.itemId));
+    this.held = this.held.filter((held) => !sent.has(held.itemId));
+  }
+}

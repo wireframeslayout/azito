@@ -40,6 +40,7 @@ vi.mock('../chat/useStartFolders', () => ({
 }));
 vi.mock('../../lib/chatOutbox', () => ({ enqueue: mocks.enqueue }));
 vi.mock('../frame/next/useOpenThread', () => ({ useOpenThread: () => mocks.openThread }));
+vi.mock('../frame/next/useOpenActions', () => ({ useOpenActions: () => vi.fn() }));
 vi.mock('../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openChat: vi.fn() }) }));
 vi.mock('../chat/ChatSessionView', () => ({
   default: (props: { sessionId: number; inPlaceOfInput?: React.ReactNode }) => <div>conversation {props.sessionId}{props.inPlaceOfInput}</div>,

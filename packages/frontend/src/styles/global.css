@@ -443,6 +443,21 @@ a:hover {
 .icon-btn:hover { color: var(--text); background: var(--bg-hover); }
 .segmented-toggle-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.choice-buttons { display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
+.choice-button {
+  display: inline-flex; align-items: center; gap: var(--space-1); max-width: min(100%, 200px); min-height: var(--control-size);
+  padding: 0 var(--space-3); border: none; border-radius: var(--radius-md); background: var(--bg-hover); color: var(--text);
+  font-family: var(--font-prose); font-size: var(--font-sm); cursor: pointer; transition: background 0.12s;
+}
+.choice-button:hover { background: var(--selected-bg-strong); }
+.choice-button:active { opacity: 0.8; }
+.choice-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.choice-button[aria-pressed="true"] { background: var(--selected-bg-strong); box-shadow: inset 0 0 0 2px var(--accent); font-weight: 600; }
+.choice-button:disabled { opacity: 0.5; cursor: not-allowed; }
+.choice-button-recommended { flex-shrink: 0; color: var(--text-dim); font-size: var(--font-2xs); }
+.choice-button-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 768px) { .choice-button { min-height: var(--touch-target); } }
+@media (prefers-reduced-motion: reduce) { .choice-button { transition: none; } }
 .icon-btn:disabled { color: var(--text-dim); opacity: 0.4; cursor: not-allowed; }
 .icon-btn:disabled:hover { color: var(--text-dim); }
 
