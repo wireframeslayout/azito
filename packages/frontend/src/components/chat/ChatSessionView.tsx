@@ -49,13 +49,15 @@ const WORDED_FAILURES: ReadonlySet<string> = new Set([
 
 interface ChatSessionViewProps {
   sessionId: number;
+  /** Whether the containing tab is drawn; omitted callers keep reading and receiving as before. */
+  isVisible?: boolean;
   /** The conversation has a name now, or another one: its tab is named after it. */
   onTitle: (title: string) => void;
   /** Opens another conversation: the source of a fork, or one forked from this one. */
   onOpenSession: (sessionId: number, title: string | null) => void;
 }
 
-export default function ChatSessionView({ sessionId, onTitle, onOpenSession }: ChatSessionViewProps) {
+export default function ChatSessionView({ sessionId, isVisible = true, onTitle, onOpenSession }: ChatSessionViewProps) {
   const { t } = useTranslation('chat');
   const detail = useSessionDetail(sessionId);
   const tabTitle = detail.data ? detail.data.session.title ?? t('untitled', { number: detail.data.session.number }) : null;
@@ -63,7 +65,7 @@ export default function ChatSessionView({ sessionId, onTitle, onOpenSession }: C
     if (tabTitle !== null) onTitle(tabTitle);
     // The callback is made anew at every render; the name is what changes.
   }, [tabTitle]);
-  if (detail.data) return <Conversation detail={detail.data} refresh={detail.refresh} onOpen={onOpenSession} />;
+  if (detail.data) return <Conversation detail={detail.data} refresh={detail.refresh} onOpen={onOpenSession} isVisible={isVisible} />;
   if (detail.loading) {
     return (
       <ChatSurface
@@ -93,7 +95,7 @@ function pendingText(entry: TranscriptEntry): string {
     .join('\n'));
 }
 
-function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refresh: () => void; onOpen: ChatSessionViewProps['onOpenSession'] }) {
+function Conversation({ detail, refresh, onOpen, isVisible }: { detail: SessionDetail; refresh: () => void; onOpen: ChatSessionViewProps['onOpenSession']; isVisible: boolean }) {
   const { t } = useTranslation('chat');
   const { t: tTranscript } = useTranslation('transcript');
   const { session } = detail;
@@ -105,10 +107,10 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
   const fetchSubagents = useCallback(() => callApiWithStatus('GET /api/sessions/:id/subagents', { params: { id: String(session.id) } }), [session.id]);
   // The hub reads the subagents of the current conversation only: an earlier one shows none.
   const subagents = useSubagents({ fetchList: fetchSubagents, sessionId: session.harnessSessionId, enabled: earlier === null, onParentChanged: refresh });
-  const { logRef, feed, failure } = useSessionTranscript(session.id, shown, subagents.selected !== null);
+  const { logRef, feed, failure } = useSessionTranscript(session.id, shown, subagents.selected !== null || !isVisible);
   // A turn that waits for an answer is still going on.
   const running = session.activity === 'running' || session.activity === 'waiting';
-  const stream = useSessionStream(session.id, running, refresh);
+  const stream = useSessionStream(session.id, running, refresh, isVisible);
   const composer = useSessionComposer(detail, () => {
     // Accepted: what the hub and the record say is read now, not at the next turn of the clock.
     refresh();
@@ -184,6 +186,7 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
   const subagentView = useSubagentView({
     subagents,
     sourceFor,
+    isVisible,
     waiting: session.activity === 'waiting',
     composer: (draftKey) => (
       <ChatComposer

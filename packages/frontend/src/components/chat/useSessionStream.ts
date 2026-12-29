@@ -24,6 +24,13 @@ function createStreamStore() {
       latest = value;
       timer ??= setTimeout(show, SHOW_EVERY_MS);
     },
+    clear() {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      latest = NOTHING;
+      shown = NOTHING;
+      for (const listener of listeners) listener();
+    },
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -43,10 +50,17 @@ export function useStreaming(store: StreamStore): Streaming {
  * screen learns of a turn a little late, and a message whose start is missed cannot be shown. What is missed otherwise (not stored)
  * shows up in the transcript. Read it with `useStreaming`, while a turn runs.
  */
-export function useSessionStream(sessionId: number, running: boolean, onRequests?: () => void): StreamStore {
+export function useSessionStream(sessionId: number, running: boolean, onRequests?: () => void, enabled = true): StreamStore {
   const [store] = useState(createStreamStore);
+  const [documentVisible, setDocumentVisible] = useState(() => document.visibilityState === 'visible');
   const onRequestsRef = useRef(onRequests);
   onRequestsRef.current = onRequests;
+
+  useEffect(() => {
+    const update = () => setDocumentVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
 
   // A turn that is over leaves nothing behind for the next one.
   const wasRunning = useRef(running);
@@ -56,10 +70,15 @@ export function useSessionStream(sessionId: number, running: boolean, onRequests
   }, [running, store]);
 
   useEffect(() => {
+    if (!enabled || !documentVisible) {
+      store.clear();
+      return;
+    }
+    let stopped = false;
     let socket: WebSocket | null = null;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let cancelOpening: (() => void) | null = null;
-    const retry = () => { timer = setTimeout(connect, RETRY_MS); };
+    const retry = () => { if (!stopped) timer = setTimeout(connect, RETRY_MS); };
     const attach = (opened: WebSocket) => {
       socket = opened;
       opened.onmessage = (message) => {
@@ -74,6 +93,7 @@ export function useSessionStream(sessionId: number, running: boolean, onRequests
       opened.onclose = () => { store.update(() => NOTHING); retry(); };
     };
     function connect() {
+      if (stopped) return;
       cancelOpening = openSocket({ mode: 'session', sessionId: String(sessionId) }, {
         onSocket: attach,
         onFailure: (refused) => { if (!refused) retry(); },
@@ -81,12 +101,13 @@ export function useSessionStream(sessionId: number, running: boolean, onRequests
     }
     connect();
     return () => {
+      stopped = true;
       cancelOpening?.();
-      clearTimeout(timer);
+      if (timer !== undefined) clearTimeout(timer);
       if (socket) { socket.onclose = null; socket.close(); }
-      store.update(() => NOTHING);
+      store.clear();
     };
-  }, [sessionId, store]);
+  }, [sessionId, store, enabled, documentVisible]);
 
   return store;
 }

@@ -13,9 +13,9 @@ vi.mock('../../api/wsUrl', () => ({
   },
 }));
 beforeEach(() => { opened.length = 0; vi.useFakeTimers(); });
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-const push = (event: unknown) => act(() => { opened[0].onmessage?.({ data: JSON.stringify({ type: 'partial', event }) }); });
+const push = (event: unknown) => act(() => { opened.at(-1)?.onmessage?.({ data: JSON.stringify({ type: 'partial', event }) }); });
 const delta = (text: string) => push({ type: 'content_block_delta', delta: { type: 'text_delta', text } });
 const frame = () => act(() => { vi.advanceTimersByTime(100); });
 
@@ -32,6 +32,41 @@ it('is already listening when a turn starts, and leaves nothing for the next one
   frame();
   expect(shown.result.current.text).toBe('');
   expect(opened).toHaveLength(1);
+});
+
+it('clears partial text and reconnects when the conversation becomes visible again mid-turn', () => {
+  const owner = renderHook(({ enabled }) => useSessionStream(1, true, undefined, enabled), { initialProps: { enabled: true } });
+  const shown = renderHook(() => useStreaming(owner.result.current));
+  push({ type: 'message_start', message: { id: 'm1' } });
+  delta('partial reply');
+  frame();
+  expect(shown.result.current.text).toBe('partial reply');
+
+  owner.rerender({ enabled: false });
+  expect(shown.result.current.text).toBe('');
+  expect(opened[0].close).toHaveBeenCalledOnce();
+
+  owner.rerender({ enabled: true });
+  expect(opened).toHaveLength(2);
+  push({ type: 'message_start', message: { id: 'm2' } });
+  delta('continued');
+  frame();
+  expect(shown.result.current.text).toBe('continued');
+});
+
+it('also stops and resumes with browser visibility', () => {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  const owner = renderHook(() => useSessionStream(1, true));
+  expect(opened).toHaveLength(0);
+
+  visibility.mockReturnValue('visible');
+  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(opened).toHaveLength(1);
+
+  visibility.mockReturnValue('hidden');
+  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(opened[0].close).toHaveBeenCalledOnce();
+  owner.unmount();
 });
 
 it('does not render the whole conversation for each piece of text, and shows several pieces at once', () => {

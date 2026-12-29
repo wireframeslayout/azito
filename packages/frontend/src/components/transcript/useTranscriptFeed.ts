@@ -85,6 +85,8 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
   const [mediaUnsupported, setMediaUnsupported] = useState(false);
   const nextOffsetRef = useRef<number | null>(null);
   const readNowRef = useRef<() => Promise<boolean>>(async () => false);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
 
   // 世代トークン（Important #1）: 読み先が切り替わるたびに発行し直す。飛行中の
   // 非同期応答（初回読み込み・ポーリング・older 読み込み）は、応答受信時にこの値が発行時と一致する
@@ -104,13 +106,13 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
 
   // before=startOffset で過去分を1回だけ取得し、entries の先頭に prepend する。多重発火は inFlight フラグで防ぐ。
   const loadOlder = useCallback(async () => {
-    if (loadingOlderInFlightRef.current || !hasOlderRef.current || startOffsetRef.current === null) return;
+    if (pausedRef.current || loadingOlderInFlightRef.current || !hasOlderRef.current || startOffsetRef.current === null) return;
     const myGeneration = generationRef.current;
     loadingOlderInFlightRef.current = true;
     setLoadingOlder(true);
     try {
       const { status, body } = await source.read<ReadSessionBeforeResult | TranscriptErrorResponse>(`before=${startOffsetRef.current}`);
-      if (generationRef.current !== myGeneration) return; // 別セッションへ切替済み: 破棄
+      if (generationRef.current !== myGeneration || pausedRef.current) return; // 別セッションへ切替済み/非表示: 破棄
       if (status !== 200 || isErrorResponse(body)) return; // 一時的なエラー: 次回のスクロール到達で再試行
       if (body.mediaUnsupported) setMediaUnsupported(true);
       if (body.entries.length > 0) {
@@ -138,7 +140,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
         setLoadingOlder(false);
       }
     }
-  }, [source, view]);
+  }, [source, view, paused]);
 
   // 初回読み込み: 読み先が切り替わる毎に全状態をリセットして末尾から取得する。
   useEffect(() => {
@@ -168,7 +170,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     // Nothing is reset for another try: what is on screen (why it failed) stays until a read succeeds.
     const tryLater = () => {
       timer = setTimeout(() => {
-        if (document.visibilityState === 'visible') load();
+        if (!pausedRef.current && document.visibilityState === 'visible') load();
         else tryLater();
       }, delay);
     };

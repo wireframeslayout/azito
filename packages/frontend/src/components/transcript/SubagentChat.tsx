@@ -22,6 +22,7 @@ interface Props {
   slashCommandsVisibleInLog?: boolean;
   viewMode?: WindowViewMode;
   onChangeViewMode?: (mode: WindowViewMode) => void;
+  isVisible?: boolean;
   onParentChanged: () => void;
   /** The place in the window's toolbar for the subagents' button; null until it is there. */
   headerSlot: HTMLElement | null;
@@ -48,6 +49,7 @@ export default function SubagentChat({ windowId, sessionId, onParentChanged, hea
   const view = useSubagentView({
     subagents,
     sourceFor,
+    isVisible: conversationProps.isVisible,
     // Nothing is asked of the person while a subagent is read: a window's questions are not polled then.
     waiting: false,
     composer: (draftKey) => (

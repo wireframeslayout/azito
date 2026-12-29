@@ -13,10 +13,11 @@ interface Options {
   /** The chat's read-only input; `draftKey` is one no draft of the parent is under. */
   composer: (draftKey: string) => ReactNode;
   waiting: boolean;
+  isVisible?: boolean;
 }
 
 /** What a chat puts on the screen for its subagents: the heading's button, the conversation over the parent's, and the links. */
-export function useSubagentView({ subagents, sourceFor, composer, waiting }: Options) {
+export function useSubagentView({ subagents, sourceFor, composer, waiting, isVisible = true }: Options) {
   const { agents, error, selected, select, refresh } = subagents;
   const buttonRef = useRef<HTMLButtonElement>(null);
   const selectedId = selected?.id ?? null;
@@ -53,6 +54,7 @@ export function useSubagentView({ subagents, sourceFor, composer, waiting }: Opt
         source={source}
         header={<SubagentBar name={selected.name} onBack={back} onPrevious={step(at - 1)} onNext={step(at + 1)} waiting={waiting} />}
         composer={composer(`subagent-${selected.id}`)}
+        isVisible={isVisible}
       />
     ) : undefined,
   };
