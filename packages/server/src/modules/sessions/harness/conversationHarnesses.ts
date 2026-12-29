@@ -20,11 +20,20 @@ export function conversationHarness(name: string): ConversationHarness {
   throw new SessionError(409, 'harness_unsupported', `This version cannot run conversations of the harness "${name}"`);
 }
 
+/** For a harness this version does not have: any program that names the conversation. Only ever refuses. */
+const UNKNOWN_PROCESSES: HarnessProcesses = {
+  programName: 'program',
+  isProcess: () => false,
+  isCommand: () => true,
+  mayBe: () => true,
+  opensConversation: (argv, ids) => argv.some((arg) => [...ids].some((id) => arg.includes(id))),
+};
+
 /**
- * The programs that may have a conversation open. Where its harness cannot be told (no row any more, or an unknown name),
- * every one this version knows: not being able to tell is not "nothing runs".
+ * The programs that may have a conversation open; `name`: its harness, undefined when there is no row any more (every one
+ * this version knows then).
  */
 export function processesOf(name: string | undefined): readonly HarnessProcesses[] {
-  const harness = name === undefined ? null : findConversationHarness(name);
-  return (harness ? [harness] : HARNESSES).map(({ processes }) => processes);
+  if (name === undefined) return HARNESSES.map(({ processes }) => processes);
+  return [findConversationHarness(name)?.processes ?? UNKNOWN_PROCESSES];
 }

@@ -4,8 +4,10 @@ import { contract } from '@azito/contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { ConversationGate } from './ConversationGate';
+import { ForkPoints } from './forkPoint';
+import { SessionHandoff } from './SessionHandoff';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
-import { createFixture, destroyFixture, fakeLog, newConversation, startHarness, until, type Fixture, type Harness } from './testing/sessionHarness';
+import { createFixture, destroyFixture, fakeLog, isAlive, newConversation, openDb, runnerRecord, startHarness, until, type Fixture, type Harness } from './testing/sessionHarness';
 
 // Each test starts real processes; on a busy machine that takes well over the default timeout.
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
@@ -27,6 +29,15 @@ const service = () => hub.sessions.service;
 const UNSUPPORTED = { status: 409, code: 'harness_unsupported' };
 const message = () => ({ id: randomUUID(), text: 'hello', kind: 'typed' as const });
 const starts = () => fakeLog(fixture).filter((entry) => entry.start);
+/** How far the runner's output was read, asked of the file while no hub has it open. */
+const fixtureCursor = (id: number): unknown[] => {
+  const db = openDb(fixture);
+  try {
+    return db.prepare('SELECT * FROM session_cursors WHERE session_id = ?').all(id);
+  } finally {
+    db.close();
+  }
+};
 const rename = (id: number): void => {
   hub.db.prepare("UPDATE sessions SET harness = 'other' WHERE id = ?").run(id);
 };
@@ -82,6 +93,36 @@ describe('a conversation of an unknown harness', () => {
     expect(starts()).toHaveLength(1);
   });
 
+  it('refuses a message for that before anything that passes with time', async () => {
+    const id = await otherConversation();
+    new SqliteSessionRepository(hub.db).setOwner(id, 'cli', 'chat-window');
+    await expect(service().send(id, message())).rejects.toMatchObject(UNSUPPORTED);
+  });
+
+  // What the runner left is not read as Claude Code's: a version that has the harness takes it up as it was.
+  it.each(['the runner', 'the runner and its program'])('is left as it was when %s ended, until the user stops it', async (ended) => {
+    const id = await newConversation(hub.sessions, fixture);
+    await service().send(id, { ...message(), text: `hold:${fixture.root}/never` });
+    await until(() => service().detail(id).turns[0].state === 'running', 'the turn to start');
+    const { pid, claudePid } = runnerRecord(fixture, id);
+    rename(id);
+    hub.close();
+    for (const target of ended === 'the runner' ? [pid] : [pid, claudePid]) process.kill(target, 'SIGKILL');
+    await until(() => !isAlive(pid) && (ended === 'the runner' || !isAlive(claudePid)), 'them to be gone');
+    const readUpTo = () => hub.db.prepare('SELECT * FROM session_cursors WHERE session_id = ?').all(id);
+    const before = fixtureCursor(id);
+    hub = await startHarness(fixture);
+    expect(readUpTo()).toEqual(before);
+    expect(service().detail(id).turns[0].state).toBe('running');
+
+    await expect(service().interrupt(id)).resolves.toEqual({ interrupted: true });
+    expect(isAlive(claudePid)).toBe(false);
+    expect(readUpTo()).toEqual(before);
+    expect(service().detail(id)).toMatchObject({ session: { activity: 'idle' }, turns: [{ state: 'interrupted' }] });
+    await service().archive(id, false);
+    expect(service().summary(id).archivedAt).not.toBeNull();
+  });
+
   it('is not launched again in the window a CLI has it in', async () => {
     const id = await otherConversation();
     const sessions = new SqliteSessionRepository(hub.db);
@@ -95,5 +136,25 @@ describe('a conversation of an unknown harness', () => {
     await expect(gate.launching({ ids: [sessions.find(id)!.harnessSessionId], windowId: 5 }, run)).rejects.toMatchObject(UNSUPPORTED);
     expect(run).not.toHaveBeenCalled();
     expect(windowRemade).not.toHaveBeenCalled();
+  });
+});
+
+describe('what would read or touch a conversation of an unknown harness', () => {
+  it('does not take it back from the CLI: refused before the window is looked at', async () => {
+    const terminal = { find: vi.fn(), locate: vi.fn(), exists: vi.fn(), close: vi.fn(), end: vi.fn() };
+    const claudeFolder = vi.fn();
+    const handoff = new SessionHandoff({
+      delivery: { exclusive: (_id: number, work: () => Promise<unknown>) => work() },
+      sessions: { find: () => ({ id: 1, owner: 'cli', harness: 'other', serverName: 'local', windowId: 5 }) },
+      server: () => ({ name: 'local' }), terminal, claudeFolder,
+    } as never);
+    await expect(handoff.toChat(1, {} as never)).rejects.toMatchObject(UNSUPPORTED);
+    for (const touched of [...Object.values(terminal), claudeFolder]) expect(touched).not.toHaveBeenCalled();
+  });
+
+  it.each([['claude', true], ['other', false]])('has a fork of %s due for its check: %s', (harness, due) => {
+    const session = { problem: null, archivedAt: null, harness, harnessSessionId: 'new', forkSource: { target: 'new', verified: false } };
+    const points = new ForkPoints({ sessions: { find: () => session }, turns: { recent: () => [{ state: 'completed' }] } } as never);
+    expect(points.isDue(1)).toBe(due);
   });
 });

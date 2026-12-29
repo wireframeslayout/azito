@@ -1,7 +1,7 @@
 import type { IServerRepository, ServerConfig } from '../servers/Server';
 import type { ConversationSource, TranscriptEntry } from '../transcripts/sources/TranscriptSource';
 import type { TranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
-import { conversationHarness } from './harness/conversationHarnesses';
+import { conversationHarness, findConversationHarness } from './harness/conversationHarnesses';
 import { FINISHED_TURN_STATES, type Session, type SessionProblem } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
@@ -62,7 +62,7 @@ export class ForkPoints {
   /** Whether a fork has a turn that ended since it was last read, and is not checked. Not before one: it is still being copied. */
   isDue(sessionId: number): boolean {
     const session = this.deps.sessions.find(sessionId);
-    if (!session || session.problem !== null || session.archivedAt !== null) return false;
+    if (!session || session.problem !== null || session.archivedAt !== null || !findConversationHarness(session.harness)) return false;
     const fork = forkOf(session);
     if (!fork || fork.verified) return false;
     return this.endedTurns(sessionId) > (this.read.get(sessionId) ?? 0);

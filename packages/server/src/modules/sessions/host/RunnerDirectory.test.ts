@@ -125,6 +125,25 @@ describe('a process whose command line cannot be read', () => {
   });
 });
 
+describe('a conversation of an unknown harness', () => {
+  const unknown = () => new RunnerDirectory({
+    root, dbGeneration: 2, platform: 'linux', uid: 1000, conversationIds: () => [ID], harnessesOf: () => processesOf('other'),
+    listProcesses: async () => processes,
+    inspect: async (pids) => new Map(pids.map((pid) => [pid, infos.get(pid)!])),
+  });
+
+  it('is open where any program names it', async () => {
+    add(60, `other-program --resume=${ID}`, { name: 'other-program' });
+    await expect(unknown().whatRuns(1)).resolves.toMatchObject({ confirmable: false, reason: expect.stringContaining('pid 60') });
+  });
+
+  it('cannot be told about any unreadable program while a start is unaccounted for', async () => {
+    file('1/runner-1.json', JSON.stringify({ pid: null, startMs: null, claudePid: null, claudeStartMs: null, pending: true }));
+    add(61, '', { name: 'other-program', owner: 'unknown' });
+    await expect(unknown().whatRuns(1)).resolves.toMatchObject({ confirmable: true });
+  });
+});
+
 describe('what cannot be checked', () => {
   it('rejects, and is never "nothing is there"', async () => {
     file('1/runner-1.json', JSON.stringify({ pid: 10, startMs: START, claudePid: 20, claudeStartMs: START }));

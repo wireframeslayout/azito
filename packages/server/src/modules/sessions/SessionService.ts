@@ -9,7 +9,7 @@ import { RUNNER_FEATURE_TITLE, hasSchedules, scheduleNames, type RunnerWork } fr
 import type { ConversationTools } from './ConversationTools';
 import { titleFromMessage, titleSourceOf } from './conversationTitle';
 import type { AppliedSettings } from './appliedSettings';
-import { NEW_CONVERSATION_HARNESS, conversationHarness } from './harness/conversationHarnesses';
+import { NEW_CONVERSATION_HARNESS, conversationHarness, findConversationHarness } from './harness/conversationHarnesses';
 import { SessionError, type CommandState, type Effort, type ForkSource, type LastResult, type PermissionMode, type Session, type SessionTurn, type TurnKind, type TurnState } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertChatHasIt, assertNoProblem, type SessionRunners } from './SessionRunners';
@@ -382,6 +382,8 @@ export class SessionService {
       // since. A sender takes a refusal to mean that nothing has its message.
       const known = this.duplicateOf(sessionId, message);
       if (known) return { turn: known, duplicate: true, resourceCheckSkipped: null };
+      // Ahead of every refusal that passes with time: a sender stops trying only for one that does not.
+      conversationHarness(this.require(sessionId).harness);
       this.requireChat(sessionId);
       this.deps.runners.assertNotBlocked();
       await this.deps.delivery.catchUp(this.require(sessionId));
@@ -431,7 +433,7 @@ export class SessionService {
     const session = this.require(sessionId);
     const runner = await this.deps.runners.attach(session);
     // Ending what a lost runner left behind ends the whole conversation, not one message.
-    if (!runner) return { interrupted: only === undefined && await this.endOrphan(session) };
+    if (!runner) return { interrupted: only === undefined && await this.stopWithoutRunner(session) };
     const unfinished = this.deps.turns.unfinished(sessionId);
     if (only !== undefined && !unfinished.some((turn) => turn.commandId === only)) return { interrupted: false };
     // What claude is at: a message held back (never given to it) is not it.
@@ -614,6 +616,26 @@ export class SessionService {
   private isBusy(sessionId: number): boolean {
     const { selfTurn, background } = this.deps.runners.work(sessionId);
     return selfTurn !== null || background.length > 0 || this.deps.turns.unfinished(sessionId).length > 0;
+  }
+
+  /**
+   * Ends what a lost runner left. Its turns are decided by what the runner wrote, except for a harness this version does
+   * not have: nothing reads that, so they are closed here, by the user's stop, or they would keep it from being archived.
+   */
+  private async stopWithoutRunner(session: Session): Promise<boolean> {
+    const ended = await this.endOrphan(session);
+    if (findConversationHarness(session.harness)) return ended;
+    return this.closeUnread(session.id) || ended;
+  }
+
+  private closeUnread(sessionId: number): boolean {
+    for (const command of this.deps.turns.undelivered(sessionId)) if (command.kind === 'interrupt') this.deps.turns.expire(command.id);
+    const open = this.deps.turns.unfinished(sessionId);
+    for (const turn of open) this.deps.turns.finish(turn.commandId, 'interrupted', 'harness_unsupported');
+    const expired = this.deps.requests.expireAll(sessionId, 'harness_unsupported');
+    if (open.length === 0 && !expired) return false;
+    this.deps.changed(sessionId);
+    return true;
   }
 
   /** A claude whose runner is gone cannot be told to stop: it is ended. */

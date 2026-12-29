@@ -6,6 +6,7 @@ import { chatWindowName } from '../../shared/resourceNames';
 import type { CliCertainty } from './unreportedConversation';
 import { asRecorded, conversationKey, forkOf, resumesConversation } from './startMode';
 import type { ClaudeFolderOf } from './claudeFolder';
+import { conversationHarness } from './harness/conversationHarnesses';
 import { SessionError, type Session } from './Session';
 import type { ConversationTools } from './ConversationTools';
 import type { HandoffRecords } from './handoffRecords';
@@ -132,6 +133,8 @@ export class SessionHandoff {
     return this.deps.delivery.exclusive(sessionId, async () => {
       let session = this.require(sessionId);
       if (session.owner === 'chat') return;
+      // Before the window is touched: what follows reads the conversation as its harness keeps it.
+      conversationHarness(session.harness);
       const server = this.serverOf(session);
       session = await this.bind(session, server);
       const { folder } = await this.deps.claudeFolder(server);
