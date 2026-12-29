@@ -36,7 +36,7 @@ export default function SubagentChat({ windowId, sessionId, onParentChanged, hea
     () => callApiWithStatus('GET /api/transcripts/windows/:windowId/subagents', { params: { windowId: String(windowId) }, query: { sessionId } }),
     [windowId, sessionId],
   );
-  const subagents = useSubagents({ fetchList, sessionId, enabled: true, onParentChanged });
+  const subagents = useSubagents({ fetchList, sessionId, enabled: true, isVisible: conversationProps.isVisible, onParentChanged });
   useNotificationChannel({
     onSubagentsUpdated: (payload) => { if (payload.windowId === windowId && payload.sessionId === sessionId) subagents.refresh(); },
     onConnected: subagents.refresh,
