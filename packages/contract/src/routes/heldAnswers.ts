@@ -6,14 +6,22 @@ import { answerSchema } from './agentSessions';
 
 // Answers kept for a few seconds, during which they can be taken back, before they are given. `access`: the operator only.
 
-export const heldAnswerSourceSchema = z.enum(['action', 'session_request', 'wiki_proposal']);
+export const heldAnswerSourceSchema = z.enum(['action', 'session_request', 'wiki_proposal', 'run_decision']);
 export const heldAnswerStateSchema = z.enum(['held', 'sending', 'sent', 'cancelled', 'returned', 'closed']);
+/** Says how to word a `title` that is only a name. */
+export const titleKeySchema = z.enum(['step', 'plan']);
 
 const itemIdSchema = z.string().regex(/^[1-9][0-9]*$/);
 /** `apply` needs the confirmations of what a person has to judge about the proposal. */
 export const wikiProposalAnswerSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('apply'), acknowledgeSecrets: z.boolean().optional(), confirmUnseen: z.boolean().optional() }),
   z.strictObject({ action: z.literal('reject') }),
+]);
+export const runDecisionAnswerSchema = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('approve'), comment: z.string().optional() }),
+  z.strictObject({ action: z.literal('revise'), comment: z.string().min(1) }),
+  z.strictObject({ action: z.literal('reject') }),
+  z.strictObject({ action: z.literal('answer'), answers: z.array(z.object({ index: z.number().int().nonnegative(), value: z.union([z.string(), z.number()]) })), comment: z.string().optional() }),
 ]);
 const holdShape = {
   id: z.uuid(),
@@ -28,6 +36,7 @@ const holdSchema = z.discriminatedUnion('source', [
   z.object({ ...holdShape, source: z.literal('action'), answer: actionAnswerSchema }),
   z.object({ ...holdShape, source: z.literal('session_request'), answer: answerSchema }),
   z.object({ ...holdShape, source: z.literal('wiki_proposal'), answer: wikiProposalAnswerSchema }),
+  z.object({ ...holdShape, source: z.literal('run_decision'), answer: runDecisionAnswerSchema }),
 ]);
 
 export const heldAnswerSchema = z.object({
@@ -49,6 +58,7 @@ export const itemSchema = z.object({
   threadId: z.number().nullable(),
   projectId: z.number().nullable(),
   title: z.string(),
+  titleKey: titleKeySchema.optional(),
   open: z.boolean(),
   rev: z.string(),
   irreversible: z.boolean(),

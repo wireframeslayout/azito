@@ -1386,6 +1386,62 @@ function stubFollowUpRuntime(
   return { sendPrompt: runtime.sendPrompt };
 }
 
+it('answers a legacy question without a type through the HTTP route and delivers the answer', async () => {
+  const id = world.createTask('t');
+  const run = questionRun(id);
+  world.taskRepo.updateRun(run, { pendingQuestions: JSON.stringify([{ text: 'Color?', options: ['blue'] }]) });
+  const app = Fastify();
+  await app.register(tasksRoutes, world.routeOptions());
+  await app.ready();
+  const sent: string[] = [];
+  stubFollowUpRuntime(async (_ctx, prompt) => { sent.push(prompt); });
+
+  const res = await app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload: { answers: [{ index: 0, value: 'blue' }] } });
+
+  expect(res.statusCode).toBe(200);
+  expect(res.json()).toEqual({ ok: true });
+  await waitFor(() => sent.length === 1);
+  expect(sent[0]).toContain('Q: Color?\nA: blue');
+  expect(world.taskRepo.findById(id)).toMatchObject({ status: 'in_progress', pendingQuestions: null });
+  expect(answersSubmitted(id)).toBe(1);
+  await app.close();
+});
+
+it.each([
+  ['question instead of text', JSON.stringify([{ question: 'Color?', type: 'text' }])],
+  ['a string question element', JSON.stringify(['Color?'])],
+])('preserves the legacy answer prompt for %s', async (_name, questions) => {
+  const id = world.createTask('t');
+  const run = questionRun(id);
+  world.taskRepo.updateRun(run, { pendingQuestions: questions });
+  const app = Fastify();
+  await app.register(tasksRoutes, world.routeOptions());
+  await app.ready();
+  const sent: string[] = [];
+  stubFollowUpRuntime(async (_ctx, prompt) => { sent.push(prompt); });
+
+  const res = await app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload: { answers: [{ index: 0, value: 'blue' }] } });
+
+  expect(res.statusCode).toBe(200);
+  await waitFor(() => sent.length === 1);
+  expect(sent[0]).toContain('Q: undefined\nA: blue');
+  expect(world.taskRepo.findById(id)).toMatchObject({ status: 'in_progress', pendingQuestions: null });
+  expect(answersSubmitted(id)).toBe(1);
+  await app.close();
+});
+
+it('checks for the task before rejecting a missing answer array', async () => {
+  const app = Fastify();
+  await app.register(tasksRoutes, world.routeOptions());
+  await app.ready();
+
+  const res = await app.inject({ method: 'POST', url: '/api/tasks/999/answer', payload: {} });
+
+  expect(res.statusCode).toBe(404);
+  expect(res.json()).toEqual({ error: 'Task not found' });
+  await app.close();
+});
+
 it('approved answer refused by the input policy: the question and waiting_input stay, the answer is recorded once and nothing is sent', async () => {
   const id = world.createTask('t');
   const run = questionRun(id);

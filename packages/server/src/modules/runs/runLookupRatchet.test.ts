@@ -22,10 +22,12 @@ const ALLOWED: Record<string, [count: number, why: string]> = {
   'modules/threads/SqliteThreadViewRepository.ts': [2, 'the thread view shows the newest run and its status, as the task view does; reads only'],
   'shared/db/currentRun.ts': [1, 'the one place that says it in SQL'],
   // A request from a person about the task as it is shown to them: asked once, at its entry.
-  'modules/tasks/routes.ts': [4, 'PUT, retry and the approval screen write what is shown; an answer goes on with the run'],
+  'modules/tasks/routes.ts': [3, 'PUT, retry and the approval screen write what is shown; an answer goes on with the run'],
   'modules/tasks/TaskThreadRunCloser.ts': [2, 'archiving a thread writes the run the task shows, for the status change of a denied approval and for the archive itself'],
-  'modules/units/routes.ts': [1, 'a plan approval goes on with the run, asked once'],
+  'modules/held-answers/sources/runDecisionSource.ts': [2, 'the list and detail each resolve the requested run against the one current-run SQL definition'],
   'modules/tasks/execution/ExecutionApprovalDecision.ts': [3, 'a decision is about what is waiting, i.e. shown; asked once per decision'],
+  'modules/tasks/execution/PlanDecision.ts': [1, 'a plan decision continues the run the task showed at the route entry'],
+  'modules/tasks/execution/QuestionAnswer.ts': [1, 'an answer continues the run the task showed at the route entry'],
   // The start of an operation that goes on with a run.
   'modules/tasks/execution/ExecuteTaskUseCase.ts': [6, 'execute: refusals on the run its caller picked (the shown one for legacy, a new legacy successor for finished steps), a successor only for an approval block, the start; a follow-up goes on and is refused while a successor waits'],
   'modules/tasks/execution/ExecutionGate.ts': [1, "an execution's gate uses the run its caller picked and blocks a successor; any other is given its run"],

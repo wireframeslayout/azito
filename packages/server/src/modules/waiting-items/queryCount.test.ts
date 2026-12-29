@@ -7,6 +7,7 @@ import { SqliteActionRepository } from '../actions/SqliteActionRepository';
 import { actionSource } from '../held-answers/sources/actionSource';
 import { sessionRequestSource } from '../held-answers/sources/sessionRequestSource';
 import { wikiProposalSource } from '../held-answers/sources/wikiProposalSource';
+import { runDecisionSource } from '../held-answers/sources/runDecisionSource';
 import { SessionRequests } from '../sessions/requests/SessionRequests';
 import { SqliteRequestRepository } from '../sessions/requests/SqliteRequestRepository';
 import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
@@ -33,6 +34,8 @@ describe('reading the list', () => {
   it('takes as many queries for three of each as for one', async () => {
     db.prepare("INSERT INTO projects (id, name) VALUES (1, 'p')").run();
     const threads = new SqliteThreadRepository(db);
+    const runTask = threads.create({ title: 'run decision', projectId: 1 });
+    db.prepare("INSERT INTO runs (task_id, number, status, engine, started_at, pending_questions) VALUES (?, 1, 'waiting_input', 'legacy', datetime('now'), '[{\"text\":\"answer\"}]')").run(runTask.id);
     const actions = new ActionService(new SqliteActionRepository(db), threads, () => {});
     const requests = new SessionRequests(new SqliteRequestRepository(db), () => 'claude');
     const sessions = new SqliteSessionRepository(db);
@@ -43,10 +46,16 @@ describe('reading the list', () => {
         session_request: sessionRequestSource({ requests, sessions, warn, service: { answer: async () => { throw new Error('not used'); } } }),
         // The wiki keeps its own connection to the same file: its queries are counted all the same.
         wiki_proposal: wikiProposalSource({ wiki: fx.wiki, sessions, warn }),
+        run_decision: runDecisionSource({
+          db, taskRepo: {} as never, unitRepo: {} as never, projectRepo: {} as never,
+          projectServerRepo: {} as never, serverRepo: {} as never, logRepo: {} as never,
+          executeTaskUseCase: {} as never, warn,
+        }),
       },
       names: new SqliteWaitingNamesRepository(db), held: () => [], warn,
     });
     const pages: string[] = [];
+    let decisionCount = 1;
 
     /** One more of each kind, each with a thread, a conversation and (for the proposal) a page with an unseen update. */
     const addOne = async (n: number): Promise<void> => {
@@ -74,7 +83,7 @@ describe('reading the list', () => {
     const queriesOfOneRead = (): number => {
       const all = vi.spyOn(statement, 'all');
       const get = vi.spyOn(statement, 'get');
-      expect(items.list().total).toBe(pages.length * 3);
+      expect(items.list().total).toBe(pages.length * 3 + decisionCount);
       const count = all.mock.calls.length + get.mock.calls.length;
       vi.restoreAllMocks();
       return count;
@@ -84,6 +93,11 @@ describe('reading the list', () => {
     const one = queriesOfOneRead();
     await addOne(2);
     await addOne(3);
+    for (const n of [2, 3]) {
+      const threadId = threads.create({ title: `run decision ${n}`, projectId: 1 }).id;
+      db.prepare("INSERT INTO runs (task_id, number, status, engine, started_at, pending_questions) VALUES (?, 1, 'waiting_input', 'legacy', datetime('now'), '[{\"text\":\"answer\"}]')").run(threadId);
+    }
+    decisionCount = 3;
     expect(queriesOfOneRead()).toBe(one);
     expect(one).toBeGreaterThan(0);
   }, 120_000);
