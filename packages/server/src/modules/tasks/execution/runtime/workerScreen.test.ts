@@ -72,8 +72,14 @@ describe('what Claude Code suggests as the next message', () => {
     expect(readInputBox('claude', typed('\x1b[2mその提案で\x1b[0m\n  直して'))).toMatchObject({ state: 'filled' });
     expect(readInputBox('claude', typed('\x1b[7mあ\x1b[0m'))).toEqual({ state: 'filled', text: 'あ' });
   });
-  it('does not read the hint of a waiting message as an empty input', () => {
-    expect(readInputBox('claude', typed('\x1b[2mPress up to edit queued messages\x1b[0m'))).toMatchObject({ state: 'ambiguous' });
+  it.each(['Press up to edit queued messages', 'Press up\n  to edit queued messages', 'Taking your message back…', 'Message @reviewer…',
+    'Press Enter to edit the selected message, Esc to cancel'])('does not read the hint %j as an empty input', (hint) => {
+    expect(readInputBox('claude', typed(`\x1b[2m${hint}\x1b[0m`))).toMatchObject({ state: 'ambiguous' });
+  });
+  it.each(['listening…', '● REC', 'Transcribing…'])('keeps what is being said to the voice input (%s below it)', (mark) => {
+    const said = real.replace('⏵⏵', `${mark} ⏵⏵`);
+    expect(said).toContain(mark);
+    expect(readInputBox('claude', said)).toEqual({ state: 'filled', text: 'その提案で直して' });
   });
 });
 

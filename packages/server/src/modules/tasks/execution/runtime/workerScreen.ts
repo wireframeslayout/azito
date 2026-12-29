@@ -162,6 +162,10 @@ function screenLines(output: string): string[] {
 }
 
 const CLAUDE_QUEUED_HINT = 'Press up to';
+/** The hints that say the input is not free, though nothing is typed in it. Compared without white space: a narrow pane wraps them. */
+const CLAUDE_HELD_HINTS = [/^Pressupto/, /^Takingyourmessageback/, /^PressEntertoedittheselectedmessage/, /^Message@.+…$/];
+/** Below the input while the voice input listens or writes down what was said: what it heard so far is dim until then. */
+const CLAUDE_VOICE = /listening|transcribing|\bREC\b/i;
 
 /** What Claude Code shows in an empty input: the `Try "..."` hint, and `Press up to edit queued messages` while a message waits for the turn to end. */
 function isClaudePlaceholder(text: string): boolean {
@@ -176,10 +180,11 @@ function boxOf(text: string, isEmpty: (text: string) => boolean): InputBox {
 /** `frameTop` and `frameBottom` are the rows of the lines that close the input in; `text` is what stands between them. */
 function claudeBoxOf(text: string, output: string, lines: string[], frameTop: number, frameBottom: number): InputBox {
   const trimmed = text.trim();
-  // The one hint that says something waits: never an empty input.
-  if (trimmed.startsWith(CLAUDE_QUEUED_HINT)) return { state: 'ambiguous', text: trimmed };
+  const squashed = trimmed.replace(/\s+/g, '');
+  if (CLAUDE_HELD_HINTS.some((hint) => hint.test(squashed))) return { state: 'ambiguous', text: trimmed };
   if (hasAttributes(output)) {
-    if (isInputDrawnDim(output, frameTop, frameBottom)) return { state: 'empty' };
+    const isDictating = lines.slice(frameBottom + 1).some((line) => CLAUDE_VOICE.test(line));
+    if (!isDictating && isInputDrawnDim(output, frameTop, frameBottom)) return { state: 'empty' };
   } else if (trimmed === CLAUDE_RETRY_NOTICE && frameBottom - frameTop === 2) {
     const state = retryNoticeState(lines, frameTop);
     return state === 'empty' ? { state } : { state, text: trimmed };
