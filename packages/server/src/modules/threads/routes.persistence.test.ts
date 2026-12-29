@@ -152,6 +152,13 @@ describe('/api/threads', () => {
     expect((await app.inject({ method: 'POST', url: `/api/threads/${root}/conversations`, payload: { serverName: 'local' } })).json().code).toBe('thread_archived');
   });
 
+  it('does not expose or archive an ordinary task through thread routes', async () => {
+    const id = Number(db.prepare("INSERT INTO tasks (project_id, title) VALUES (1, 'Ordinary task')").run().lastInsertRowid);
+    expect((await app.inject({ method: 'GET', url: `/api/threads/${id}` })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'POST', url: `/api/threads/${id}/archive` })).statusCode).toBe(404);
+    expect((db.prepare('SELECT archived_at FROM tasks WHERE id = ?').get(id) as { archived_at: string | null }).archived_at).toBeNull();
+  });
+
   it('announces a child whose archive state changed before a later archive failure', async () => {
     const root = createThread('Root');
     const child = threadRepo.create({ title: 'Child', projectId: 1, parentId: root });

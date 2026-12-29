@@ -6,7 +6,7 @@ import { ResourceExhaustedError } from '../servers/resources/ResourceGuard';
 import { SessionError } from '../sessions/Session';
 import type { SessionService } from '../sessions/SessionService';
 import type { NotificationBus } from '../notifications/NotificationBus';
-import { ThreadError } from './Thread';
+import { ThreadError, type Thread } from './Thread';
 import type { SqliteThreadRepository } from './SqliteThreadRepository';
 import type { ThreadArchiveService } from './ThreadArchiveService';
 import type { ThreadViews } from './ThreadViews';
@@ -37,7 +37,7 @@ async function answer<T>(reply: FastifyReply, work: () => T | Promise<T>): Promi
 
 function requireThread(threadRepo: SqliteThreadRepository, id: number) {
   const thread = threadRepo.find(id);
-  if (!thread) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
+  if (!thread || thread.origin === null) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
   return thread;
 }
 
@@ -46,11 +46,12 @@ function emitUpdated(notificationBus: NotificationBus, threadId: number): void {
 }
 
 async function withChangedArchiveNotifications(work: () => Promise<void>, id: number, threadRepo: SqliteThreadRepository, notificationBus: NotificationBus): Promise<void> {
-  const before = new Map([threadRepo.find(id), ...threadRepo.list({ parentId: id })].filter((thread) => thread !== null).map((thread) => [thread.id, `${thread.archivedAt}:${thread.archivedWithParent}`]));
+  const current = () => [threadRepo.find(id), ...threadRepo.list({ parentId: id })].filter((thread): thread is Thread => thread !== null && thread.origin !== null);
+  const before = new Map(current().map((thread) => [thread.id, `${thread.archivedAt}:${thread.archivedWithParent}`]));
   try { await work(); }
   finally {
-    for (const thread of [threadRepo.find(id), ...threadRepo.list({ parentId: id })]) {
-      if (thread && before.get(thread.id) !== `${thread.archivedAt}:${thread.archivedWithParent}`) emitUpdated(notificationBus, thread.id);
+    for (const thread of current()) {
+      if (before.get(thread.id) !== `${thread.archivedAt}:${thread.archivedWithParent}`) emitUpdated(notificationBus, thread.id);
     }
   }
 }
@@ -101,6 +102,7 @@ const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { thre
 
   registerRoute(fastify, 'POST /api/threads/:id/archive', async (request, reply) => answer(reply, async () => {
     const id = Number(request.params.id);
+    requireThread(threadRepo, id);
     await withChangedArchiveNotifications(() => threadArchiveService.archive(id, request.principal as Principal), id, threadRepo, notificationBus);
     const detail = threadViews.detail(id);
     if (!detail) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
@@ -110,6 +112,7 @@ const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { thre
 
   registerRoute(fastify, 'POST /api/threads/:id/unarchive', async (request, reply) => answer(reply, async () => {
     const id = Number(request.params.id);
+    requireThread(threadRepo, id);
     await withChangedArchiveNotifications(() => threadArchiveService.unarchive(id), id, threadRepo, notificationBus);
     const detail = threadViews.detail(id);
     if (!detail) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);

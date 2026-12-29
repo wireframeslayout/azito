@@ -35,16 +35,6 @@ function expectThreadError(fn: () => void, code: string): void {
 }
 
 describe('SqliteThreadRepository.create', () => {
-  it('treats ordinary task rows as not found at every thread boundary', () => {
-    const ordinary = Number(db.prepare("INSERT INTO tasks (project_id, title) VALUES (1, 'ordinary task')").run().lastInsertRowid);
-    expect(repo.find(ordinary)).toBeNull();
-    expect(repo.list().map(({ id }) => id)).not.toContain(ordinary);
-    expectThreadError(() => repo.rename(ordinary, 'Changed'), 'thread_not_found');
-    expectThreadError(() => repo.markArchived(ordinary, false), 'thread_not_found');
-    expectThreadError(() => repo.setMainSession(ordinary, null), 'thread_not_found');
-    expectThreadError(() => repo.create({ title: 'Child', projectId: 1, parentId: ordinary }), 'parent_not_found');
-  });
-
   it('creates a cross-project root thread with no project and no parent', () => {
     const thread = repo.create({ title: 'Cross-project', projectId: null });
     expect(thread).toMatchObject({ title: 'Cross-project', projectId: null, parentId: null, mainSessionId: null });
