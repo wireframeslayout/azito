@@ -8,7 +8,7 @@ interface MessageStateProps {
 }
 
 /** Where a message got to: a dot whose shape and colour differ by state, the words, and what to do next. */
-export default function MessageState({ state, reason }: MessageStateProps) {
+export function MessageState({ state, reason }: MessageStateProps) {
   const { t } = useTranslation('messages');
   const { stateKey, reasonKey, nextKey } = messageStatus(state, reason);
   return (

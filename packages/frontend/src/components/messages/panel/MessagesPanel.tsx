@@ -4,7 +4,7 @@ import { useAgentDefinitions } from '../../../hooks/useAgentDefinitions';
 import { Button } from '../../ui/Button';
 import { CompactState } from '../../ui/EmptyState';
 import { ToggleField } from '../../ui/ToggleField';
-import MessageState from '../MessageState';
+import { MessageState } from '../MessageState';
 import MessageThread from './MessageThread';
 import type { MessagePeerSummary, MessagesOverview } from './pendingContract';
 

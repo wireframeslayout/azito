@@ -7,7 +7,7 @@ import { Button } from '../../ui/Button';
 import { CompactState } from '../../ui/EmptyState';
 import { LoadingState } from '../../ui/LoadingState';
 import { ToolbarButton } from '../../ui/ToolbarButton';
-import MessageState from '../MessageState';
+import { MessageState } from '../MessageState';
 import { readThread, type ConversationMessage, type MessagePeerSummary } from './pendingContract';
 
 const INTERVAL_MS = 10_000;
