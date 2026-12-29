@@ -19,6 +19,20 @@ interface LightboxController {
   register: (keys: readonly string[], images: MediaBlock[], imageAliases: readonly (string | undefined)[], role: 'pending' | 'recorded' | 'other') => () => void;
 }
 
+interface PendingTileFocus {
+  expiresAt: number;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+interface RegisteredImage {
+  token: symbol;
+  alias?: string;
+}
+
+interface FocusTarget {
+  key: string;
+}
+
 const LightboxContext = createContext<LightboxController | null>(null);
 
 export function useMediaLightbox(): LightboxController {
@@ -36,9 +50,11 @@ export function MediaLightboxProvider({ children, conversationKey = 'default', i
 }) {
   const [current, setCurrent] = useState<OpenLightbox | null>(null);
   const registrations = useRef(new Map<string, symbol>());
+  const registeredImages = useRef(new Map<string, RegisteredImage>());
   const closeTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const pendingTileFocus = useRef(new Map<string, PendingTileFocus>());
   const lastConversation = useRef(conversationKey);
-  const returnTarget = useRef<HTMLElement | null>(null);
+  const returnTarget = useRef<FocusTarget | null>(null);
 
   const focusFallback = useCallback((): HTMLElement | null => {
     const surface = surfaceRef.current;
@@ -46,6 +62,13 @@ export function MediaLightboxProvider({ children, conversationKey = 'default', i
     return surface.querySelector<HTMLElement>('textarea:not(:disabled), input:not(:disabled):not([type="hidden"]):not([type="file"])')
       ?? surface.querySelector<HTMLElement>('[data-chat-focus-fallback]');
   }, [surfaceRef]);
+  const rememberTileFocus = useCallback((key: string) => {
+    const previous = pendingTileFocus.current.get(key);
+    if (previous) clearTimeout(previous.timer);
+    const expiresAt = Date.now() + 1000;
+    const timer = setTimeout(() => pendingTileFocus.current.delete(key), 1000);
+    pendingTileFocus.current.set(key, { expiresAt, timer });
+  }, []);
   const register = useCallback((keys: readonly string[], images: MediaBlock[], imageAliases: readonly (string | undefined)[], role: 'pending' | 'recorded' | 'other') => {
     const token = Symbol('media-registration');
     for (const key of keys) {
@@ -53,6 +76,24 @@ export function MediaLightboxProvider({ children, conversationKey = 'default', i
       if (timer) clearTimeout(timer);
       closeTimers.current.delete(key);
       registrations.current.set(key, token);
+    }
+    for (let index = 0; index < images.length; index += 1) {
+      const key = keys[index];
+      if (!key) continue;
+      registeredImages.current.set(key, { token, alias: imageAliases[index] });
+      const pendingKey = imageAliases[index] && pendingTileFocus.current.has(imageAliases[index]!)
+        ? imageAliases[index]!
+        : key;
+      const pending = pendingTileFocus.current.get(pendingKey);
+      if (!pending || Date.now() >= pending.expiresAt) continue;
+      const active = document.activeElement;
+      if (!active || active === document.body) {
+        const tile = [...(surfaceRef.current?.querySelectorAll<HTMLElement>('[data-media-image-key]') ?? [])]
+          .find((element) => element.dataset.mediaImageKey === key);
+        if (tile && !tile.closest('[inert]')) tile.focus({ preventScroll: true });
+      }
+      clearTimeout(pending.timer);
+      pendingTileFocus.current.delete(pendingKey);
     }
     setCurrent((open) => {
       if (!open) return open;
@@ -81,21 +122,33 @@ export function MediaLightboxProvider({ children, conversationKey = 'default', i
       return { ...open, images: nextImages, keys, key: nextKey, returnKey: nextReturnKey, returnIndex: returnIndex >= 0 ? returnIndex : open.returnIndex, index, scope: open.scope, role };
     });
     return () => {
+      // A recorded tile keeps its place. Any other one (a chat's message being sent or queued, a terminal's echo) is replaced.
+      if (role !== 'recorded') {
+        const active = document.activeElement;
+        const focusedKey = active instanceof Element
+          ? active.closest<HTMLElement>('[data-media-image-key]')?.dataset.mediaImageKey
+          : undefined;
+        const focusedIndex = focusedKey ? keys.indexOf(focusedKey) : -1;
+        const focusedImage = focusedIndex >= 0 ? images[focusedIndex] : undefined;
+        if (focusedKey && focusedImage && surfaceRef.current?.contains(active)) {
+          rememberTileFocus(focusedKey);
+        }
+      }
       for (const key of keys) {
         if (registrations.current.get(key) !== token) continue;
         registrations.current.delete(key);
+        if (registeredImages.current.get(key)?.token === token) registeredImages.current.delete(key);
         const timer = setTimeout(() => {
           closeTimers.current.delete(key);
           setCurrent((open) => {
             if (open?.key !== key) return open;
-            returnTarget.current = returnTarget.current ?? focusFallback();
             return null;
           });
         }, 0);
         closeTimers.current.set(key, timer);
       }
     };
-  }, [focusFallback]);
+  }, [rememberTileFocus, surfaceRef]);
 
   const open = useCallback((keys: readonly string[], images: MediaBlock[], index: number, scope: MediaScope | null, role: 'pending' | 'recorded' | 'other', returnKey = keys[index]) => {
     returnTarget.current = null;
@@ -111,27 +164,48 @@ export function MediaLightboxProvider({ children, conversationKey = 'default', i
   const close = useCallback(() => {
     const open = current;
     if (!open) return;
-    const opener = [...(surfaceRef.current?.querySelectorAll<HTMLElement>('[data-media-image-key]') ?? [])]
-      .find((element) => element.dataset.mediaImageKey === open.returnKey);
-    returnTarget.current = returnTarget.current ?? opener ?? focusFallback();
+    returnTarget.current = { key: open.returnKey };
+    rememberTileFocus(open.returnKey);
     setCurrent(null);
-  }, [current, focusFallback, surfaceRef]);
+  }, [current, rememberTileFocus]);
 
-  const getFocusReturnTarget = useCallback(() => returnTarget.current, []);
+  const forgetTileFocus = useCallback((key: string) => {
+    const pending = pendingTileFocus.current.get(key);
+    if (pending) clearTimeout(pending.timer);
+    pendingTileFocus.current.delete(key);
+  }, []);
+  const getFocusReturnTarget = useCallback(() => {
+    const target = returnTarget.current;
+    const tiles = [...(surfaceRef.current?.querySelectorAll<HTMLElement>('[data-media-image-key]') ?? [])];
+    if (target) {
+      const exact = tiles.find((element) => element.dataset.mediaImageKey === target.key);
+      // Focus is back on a tile: from here only that tile going away while focused may move it.
+      if (exact) {
+        forgetTileFocus(target.key);
+        return exact;
+      }
+      const aliased = [...registeredImages.current].find(([, image]) => image.alias === target.key);
+      const tile = aliased && tiles.find((element) => element.dataset.mediaImageKey === aliased[0]);
+      if (tile) {
+        forgetTileFocus(target.key);
+        return tile;
+      }
+    }
+    return focusFallback();
+  }, [focusFallback, forgetTileFocus, surfaceRef]);
   const value = useMemo<LightboxController>(() => ({ open, register }), [open, register]);
 
   useEffect(() => {
     if (lastConversation.current !== conversationKey) {
       lastConversation.current = conversationKey;
-      setCurrent((open) => {
-        if (open) returnTarget.current = returnTarget.current ?? focusFallback();
-        return null;
-      });
+      returnTarget.current = null;
+      setCurrent(null);
     }
     if (!isVisible) setCurrent(null);
-  }, [conversationKey, isVisible, focusFallback]);
+  }, [conversationKey, isVisible]);
   useEffect(() => () => {
     for (const timer of closeTimers.current.values()) clearTimeout(timer);
+    for (const pending of pendingTileFocus.current.values()) clearTimeout(pending.timer);
   }, []);
 
   const visible = isVisible && current !== null;

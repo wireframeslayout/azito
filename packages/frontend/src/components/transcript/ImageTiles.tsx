@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
 import { absenceOf, MediaScopeContext, useMedia } from './mediaScope';
@@ -74,7 +74,7 @@ export default function ImageTiles({ images, imageKeys, imageAliases = [], role 
   const registrationKey = JSON.stringify(images.map((image, i) => [imageKeys[i], imageAliases[i], image.mediaId, image.name, image.mediaType, image.state, image.size]));
   const registration = useRef({ imageKeys, images, imageAliases });
   registration.current = { imageKeys, images, imageAliases };
-  useEffect(() => lightbox.register(registration.current.imageKeys, registration.current.images, registration.current.imageAliases, role), [lightbox.register, registrationKey, role]);
+  useLayoutEffect(() => lightbox.register(registration.current.imageKeys, registration.current.images, registration.current.imageAliases, role), [lightbox.register, registrationKey, role]);
   // The first of those without a tile that the record has bytes for; the first of them when it has none.
   const openRest = () => lightbox.open(
     imageKeys,
