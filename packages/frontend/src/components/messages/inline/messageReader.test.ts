@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMessageReader } from './messageReader';
-import type { InlineMessages } from './placeMessages';
-import type { InlineMessage } from './pendingContract';
+import type { InlineMessage, InlineMessages } from './placeMessages';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const sent = (n: number, over: Partial<InlineMessage> = {}): InlineMessage => ({
   id: id(n), direction: 'out', from: { number: 'W-5', name: 'a' }, to: { number: 'W-6', name: 'b' },
-  text: `text ${n}`, state: 'pending', reason: null, createdAt: '2026-01-16 02:00:00', ...over,
+  threadId: id(n), replyTo: null, text: `text ${n}`, state: 'pending', reason: null, createdAt: '2026-01-16 02:00:00', notifiedAt: null, readAt: null, ...over,
 });
 
 let urls: string[];

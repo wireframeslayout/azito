@@ -1,5 +1,8 @@
+import type { RouteResponse } from '@azito/contract';
+import { parseConversationNotice, type ConversationNotice } from '@azito/shared';
 import type { TranscriptEntry } from '../../transcript/transcriptTypes';
-import { parseConversationNotice, type ConversationNotice, type InlineMessage } from './pendingContract';
+
+export type InlineMessage = RouteResponse<'GET /api/messages'>[number];
 
 /** What is known of the messages of one conversation. */
 export interface InlineMessages {

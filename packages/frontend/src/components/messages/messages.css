@@ -9,7 +9,8 @@
 
 /* Icon, title, state, chevron. The chevron stays on the title's line however narrow the row is. */
 .message-row { container-type: inline-size; }
-.message-row > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; row-gap: var(--space-1); }
+/* With `.tool-run`, to win over its flex summary whichever stylesheet the bundle puts last. */
+.tool-run.message-row > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; row-gap: var(--space-1); }
 .message-row > summary > .message-row-title { grid-area: 1 / 2; display: flex; min-width: 0; white-space: pre; overflow-wrap: normal; }
 .message-row > summary > .message-state { grid-area: 1 / 3; }
 .message-row > summary > .message-state-detail { grid-column: 2 / -1; }

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import '../../../i18n';
 import i18n from '../../../i18n';
 import ConversationView from '../../transcript/ConversationView';
-import type { InlineMessage } from './pendingContract';
+import type { InlineMessage } from './placeMessages';
 
 vi.mock('../../../hooks/useServerPath', () => ({ useServerPath: () => null }));
 vi.mock('../../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
@@ -24,7 +24,7 @@ const records = [
 ];
 const message = (over: Partial<InlineMessage> = {}): InlineMessage => ({
   id: ID, direction: 'in', from: { number: 'W-52', name: 'API の改修' }, to: { number: 'W-5', name: '画面' },
-  text: '型を直しました', state: 'read', reason: null, createdAt: stamp(now - 60_000), ...over,
+  threadId: ID, replyTo: null, text: '型を直しました', state: 'read', reason: null, createdAt: stamp(now - 60_000), notifiedAt: null, readAt: null, ...over,
 });
 const outgoing = (over: Partial<InlineMessage> = {}) =>
   message({ id: OUT, direction: 'out', to: { number: 'W-52', name: 'API の改修' }, text: '確認してください', state: 'pending', reason: 'no_wake_path', createdAt: stamp(now - 40_000), ...over });

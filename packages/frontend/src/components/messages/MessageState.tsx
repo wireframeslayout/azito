@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { messageStatusText, type DeliveryState } from './inline/pendingContract';
+import { messageStatus, type MessageState as DeliveryState } from './messageStatus';
 import './messages.css';
 
 /**
@@ -7,18 +7,18 @@ import './messages.css';
  * wrapping row it is put in; the second takes a line of its own.
  */
 export function MessageState({ state, reason }: { state: DeliveryState; reason: string | null }) {
-  const { i18n } = useTranslation();
-  const words = messageStatusText(state, reason, i18n.language);
+  const { t } = useTranslation('messages');
+  const { stateKey, reasonKey, nextKey } = messageStatus(state, reason);
   return (
     <>
       <span className={`message-state is-${state}`} aria-live="polite">
         <span className="message-state-dot" aria-hidden="true" />
-        {words.state}
+        {t(stateKey)}
       </span>
-      {words.reason && (
+      {reasonKey && (
         <span className="message-state-detail">
-          <span>{words.reason}</span>
-          {words.next && <span>{words.next}</span>}
+          <span>{t(reasonKey)}</span>
+          {nextKey && <span>{t(nextKey)}</span>}
         </span>
       )}
     </>

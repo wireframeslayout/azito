@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TranscriptEntry } from '../../transcript/transcriptTypes';
 import { deriveContextHistory } from '../../transcript/inputHistory';
-import { messageStatusText, parseConversationNotice, type InlineMessage } from './pendingContract';
-import { noticeIds, placeMessages, replaceNotices, type InlineMessages } from './placeMessages';
+import { noticeIds, placeMessages, replaceNotices, type InlineMessage, type InlineMessages } from './placeMessages';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
@@ -16,7 +15,7 @@ const entry = (uuid: string, at: string | null, over: Partial<TranscriptEntry> =
 const user = (text: string, over: Partial<TranscriptEntry> = {}) => entry('u', '02:00:00.000', { type: 'user', blocks: [{ kind: 'text', text }], ...over });
 const message = (over: Partial<InlineMessage> = {}): InlineMessage => ({
   id: ID, direction: 'in', from: { number: 'W-52', name: 'API の改修' }, to: { number: 'W-41', name: '画面の改修' },
-  text: '本文', state: 'notified', reason: null, createdAt: '2026-01-16 02:00:00', ...over,
+  threadId: ID, replyTo: null, text: '本文', state: 'notified', reason: null, createdAt: '2026-01-16 02:00:00', notifiedAt: null, readAt: null, ...over,
 });
 const sent = (createdAt: string, over: Partial<InlineMessage> = {}) =>
   message({ id: OTHER, direction: 'out', from: { number: 'W-41', name: '画面の改修' }, to: { number: 'W-52', name: 'API の改修' }, createdAt: `2026-01-16 ${createdAt}`, ...over });
@@ -25,15 +24,6 @@ const known = (rows: InlineMessage[], unavailable: string[] = []): InlineMessage
 const open = { closed: false };
 
 describe('notices', () => {
-  it('knows the three forms the hub writes, and nothing around them', () => {
-    for (const how of ['message_read で読んでください。', '/azt-message スキルで読んでください。', command]) {
-      expect(parseConversationNotice(notice(how))).toEqual({ fromNumber: 52, messageId: ID });
-    }
-    expect(parseConversationNotice(`これは何？ ${notice()}`)).toBeNull();
-    expect(parseConversationNotice(notice(command.replace(`read ${ID}`, `read ${OTHER}`)))).toBeNull();
-    expect(parseConversationNotice('')).toBeNull();
-  });
-
   it.each([
     ['a chat (marked by the hub)', user(notice(), { type: 'system', systemKind: 'peer_message' })],
     ['a busy terminal Claude Code', user(notice(command), { type: 'system', systemKind: 'peer_message' })],
@@ -102,13 +92,5 @@ describe('sent messages', () => {
   it('carries the name the other has now and what became of the message', () => {
     const [, , shown] = placeMessages(entries, known([sent('02:00:00', { state: 'failed', reason: 'archived' })]), open);
     expect(shown).toMatchObject({ systemKind: 'peer_message', conversationMessage: { direction: 'out', peerName: 'API の改修', state: 'failed', reason: 'archived' } });
-  });
-});
-
-describe('what became of a message', () => {
-  it('words the reason before its colon, and an unknown one without its code', () => {
-    expect(messageStatusText('failed', 'delivery_unknown: lost', 'ja').reason).toBe('届いたか分かりません');
-    expect(messageStatusText('pending', 'brand_new_code', 'ja')).toEqual({ state: '待っています', reason: 'まだ届けられていません', next: null });
-    expect(messageStatusText('read', 'unread_in_terminal', 'en')).toEqual({ state: 'Read', reason: null, next: null });
   });
 });

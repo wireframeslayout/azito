@@ -1,7 +1,7 @@
 // GET /api/transcripts, GET /api/transcripts/:agent/:id のレスポンス型。
 // サーバー側の型（packages/server/src/modules/transcripts/sources/TranscriptSource.ts）とフィールドを一致させる。
 import type { ContractTranscriptBlock } from '@azito/contract';
-import type { DeliveryState } from '../messages/inline/pendingContract';
+import type { MessageState } from '../messages/messageStatus';
 
 export interface SessionSummary {
   sessionId: string;
@@ -93,7 +93,7 @@ export interface TranscriptEntry {
 
 export type ConversationMessageView = { peerName: string } & (
   | { direction: 'in'; load: 'loading' | 'failed' | 'loaded' }
-  | { direction: 'out'; state: DeliveryState; reason: string | null }
+  | { direction: 'out'; state: MessageState; reason: string | null }
 );
 
 export interface ReadSessionResult {

@@ -279,11 +279,12 @@ test('shows a message from another conversation as a notice row, not as a bubble
 
   await open(page, receiver.id);
   const log = page.getByRole('region', { name: '会話ログ' });
-  const notice = log.locator('.inserted-row').filter({ hasText: '別のセッションからの連絡' });
+  const notice = log.locator('.message-row').filter({ hasText: 'からの連絡' });
   await expect(notice).toHaveCount(1);
   await expect(notice).toHaveAttribute('open', '');
-  await expect(notice).toContainText('利用者の発言ではありません');
-  await expect(log.locator('.thread-bubble').filter({ hasText: '利用者の発言ではありません' })).toHaveCount(0);
+  await expect(notice).toContainText('連絡の本文です');
+  await expect(log).not.toContainText('利用者の発言ではありません');
+  await expect(log.locator('.thread-bubble').filter({ hasText: '連絡の本文です' })).toHaveCount(0);
 });
 
 test('shows an attached picture in the conversation, without its path, and enlarges it', async ({ page }) => {
@@ -390,4 +391,50 @@ test('lists what is scheduled, asks to stop it, and asks before archiving, also 
 
   await say(page, 'cron-delete');
   await expect(scheduled).toHaveCount(0);
+});
+
+test('shows a message between two chats as a row in both, also at the narrowest width', async ({ page }) => {
+  test.setTimeout(90_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  await open(page);
+  const chats = () => hub.harness.api<{ id: number; number: number }[]>(`/sessions?projectId=${hub.projectId}`);
+  const log = page.getByRole('region', { name: '会話ログ' });
+  const startChat = async (first: string) => {
+    const before = new Set((await chats()).map((chat) => chat.id));
+    await page.getByRole('button', { name: 'チャット', exact: true }).click();
+    await page.getByRole('button', { name: '新しいチャット' }).click();
+    await page.getByRole('textbox', { name: '最初の発言' }).fill(first);
+    await page.getByRole('button', { name: '開始' }).click();
+    await expect(log.getByText('done', { exact: true })).toHaveCount(1, { timeout: 30_000 });
+    return (await chats()).find((chat) => !before.has(chat.id))!;
+  };
+  const sender = await startChat('送る側');
+  const receiver = await startChat('受ける側');
+  await hub.enableMessaging(sender.number);
+  await hub.enableMessaging(receiver.number);
+  await hub.harness.api('/messages', { method: 'POST', body: JSON.stringify({ from: `W-${sender.number}`, to: `W-${receiver.number}`, text: '型を直しました' }) });
+
+  const showChat = async (id: number) => page.goto(`${hub.harness.baseUrl}/workspace/${hub.projectId}?chat=${id}`);
+  const row = (heading: string) => log.locator('.message-row').filter({ hasText: heading });
+  await showChat(receiver.id);
+  await expect(row('からの連絡').getByText('型を直しました')).toBeVisible({ timeout: 30_000 });
+  await expect(log).not.toContainText('連絡が 1 件届いています');
+
+  await showChat(sender.id);
+  const sent = row('へ連絡しました');
+  await expect(sent.locator('.message-state')).toHaveText(/待っています|届きました|読みました/, { timeout: 30_000 });
+  await expect(sent.getByText('型を直しました')).toBeHidden();
+  await sent.locator('summary').press('Enter');
+  await expect(sent.getByText('型を直しました')).toBeVisible();
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  const beyond = () => page.evaluate(() => [...document.querySelectorAll('.message-row *')]
+    .filter((element) => !element.classList.contains('sr-only') && element.getBoundingClientRect().right > 320.5).length);
+  await expect.poll(beyond).toBe(0);
+  const middle = async (selector: string) => {
+    const box = (await sent.locator(selector).boundingBox())!;
+    return box.y + box.height / 2;
+  };
+  expect(Math.abs(await middle('.tool-run-chevron') - await middle('.message-row-title'))).toBeLessThan(4);
+  expect(await middle('.message-state') - await middle('.message-row-title')).toBeGreaterThan(8);
 });
