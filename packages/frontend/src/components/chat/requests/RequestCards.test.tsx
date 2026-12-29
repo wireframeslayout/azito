@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import RequestCards from './RequestCards';
 import type { SessionRequest } from '../sessionTypes';
@@ -104,4 +104,23 @@ it('offers "for this chat" only with what it would allow written beside it', asy
   view.unmount();
   render(cards(request({ canAllowForSession: true, sessionAllowance: null })));
   expect(screen.queryByRole('button', { name: 'request.allowSession' })).not.toBeInTheDocument();
+});
+
+it('shares what is chosen and being sent between two views of one conversation', async () => {
+  let answer: (response: Response) => void = () => {};
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; })));
+  const question = request({ kind: 'question', tool: 'AskUserQuestion', input: { questions: [{ question: 'Which?', header: 'A', multiSelect: false, options: [{ label: 'x' }, { label: 'y' }] }] } });
+  render(<><div data-testid="left">{cards(question)}</div><div data-testid="right">{cards(question)}</div></>);
+  const left = within(screen.getByTestId('left'));
+  const right = within(screen.getByTestId('right'));
+  fireEvent.click(left.getByRole('radio', { name: 'y' }));
+  expect(right.getByRole('radio', { name: 'y' })).toBeChecked();
+  fireEvent.change(right.getByRole('textbox'), { target: { value: 'own' } });
+  expect(left.getByRole('textbox')).toHaveValue('own');
+  await act(async () => { fireEvent.click(left.getByRole('button', { name: 'request.send' })); });
+  expect(right.getByText('request.sending')).toBeInTheDocument();
+  expect(right.queryByRole('button', { name: 'request.send' })).not.toBeInTheDocument();
+  await act(async () => { answer(new Response('{"request":{}}', { status: 200 })); });
+  expect(right.getByText('request.sent')).toBeInTheDocument();
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

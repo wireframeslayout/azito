@@ -22,9 +22,11 @@ function readKnown(entry: unknown, rules: TabRules): KnownTab | null {
 
 function readEntries(entries: unknown[], rules: TabRules): NextTab[] {
   const used = new Set<string>();
+  // The id of the tab that is always there is kept for it: an entry that cannot be read and has it gets another.
+  const taken = (key: string): boolean => used.has(key) || key === rules.fixed?.key;
   const unique = (wanted: string): string => {
     let key = wanted;
-    for (let n = 2; used.has(key); n++) key = `${wanted}#${n}`;
+    for (let n = 2; taken(key); n++) key = `${wanted}#${n}`;
     used.add(key);
     return key;
   };

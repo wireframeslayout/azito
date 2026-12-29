@@ -3,7 +3,7 @@ import { renderHook } from '@testing-library/react';
 import i18n from 'i18next';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../i18n';
-import { listPanes } from '../../hooks/paneLayoutTree';
+import { listPanes, type LayoutNode } from '../../hooks/paneLayoutTree';
 import { useThreadTabsRetention } from '../frame/next/useThreadTabsRetention';
 import { listNames } from '../frame/unsavedWork';
 import { fits, paneView } from '../frame/next/tabs/paneView';
@@ -150,5 +150,48 @@ describe('the names a question about losing tabs says', () => {
     await i18n.changeLanguage('en');
     expect(listNames(['a', 'b', 'c'], i18n.t)).toBe('a, b, c');
     expect(listNames(['a', 'b', 'c', 'd', 'e'], i18n.t)).toBe('a, b, c and 2 more');
+  });
+});
+
+/** The sizes `SplitLayout` gives the panes: a side gets its share less half the splitter. */
+function sizes(node: LayoutNode, width: number, height: number): { width: number; height: number }[] {
+  if (node.type === 'pane') return [{ width, height }];
+  const isRow = node.dir === 'row';
+  const length = isRow ? width : height;
+  const first = length * node.ratio - 2;
+  const side = (child: LayoutNode, part: number) => sizes(child, isRow ? part : width, isRow ? height : part);
+  return [...side(node.a, first), ...side(node.b, length - 4 - first)];
+}
+
+describe('the least size of a pane', () => {
+  const split = (first: 'right' | 'bottom', second: 'right' | 'bottom') => openTabBeside(openTabBeside(fresh(), tab(1), first, 3), tab(2), second, 3);
+  const withRatios = (node: LayoutNode, ratio: number): LayoutNode => (node.type === 'pane' ? node : { ...node, ratio, a: withRatios(node.a, ratio), b: withRatios(node.b, ratio) });
+
+  it.each([['right', 'right'], ['bottom', 'bottom'], ['right', 'bottom'], ['bottom', 'right']] as const)('is kept at every width and height (%s, %s)', (first, second) => {
+    const state = split(first, second);
+    const keys = state.tabs.map((t) => t.key);
+    for (const ratio of [0.15, 0.5, 0.85]) {
+      const layout = { ...state.layout, root: withRatios(state.layout.root, ratio) };
+      for (let step = 0; step <= 600; step += 5) {
+        const width = 604 + step;
+        const height = 324 + step;
+        for (const pane of sizes(paneView(layout, keys, keys[0], { width, height }).root, width, height)) {
+          expect(pane.width, `${width}x${height} ${ratio}`).toBeGreaterThanOrEqual(299.999);
+          expect(pane.height, `${width}x${height} ${ratio}`).toBeGreaterThanOrEqual(159.999);
+        }
+      }
+    }
+  });
+});
+
+describe('a saved tab of a kind this version does not know', () => {
+  it('does not take the place of the conversations by having their id', () => {
+    const newer = { id: CHAT, kind: 'newer', title: 'New', openerId: null, data: {} };
+    save([newer]);
+    const loaded = loadTabs(threadTabsKey(612), RULES);
+    expect(loaded.state.tabs.map((t) => [t.key === CHAT, t.status])).toEqual([[true, 'ok'], [false, 'unknown']]);
+    saveTabs(threadTabsKey(612), loaded);
+    expect(JSON.parse(localStorage.getItem(threadTabsKey(612))!).tabs[1]).toEqual(newer);
+    expect(fresh().tabs.map((t) => t.status)).toEqual(['ok', 'unknown']);
   });
 });
