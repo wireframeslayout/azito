@@ -110,7 +110,7 @@ describe('proposals', () => {
       pageId: 'discarded', title: 'Discarded', kind: 'fact', source: 'test', body: 'draft\n', autoApply: false,
     }));
     expect(fx.wiki.queries.sessionProposals(OPERATOR, [1]).map(({ status }) => status)).toEqual(['pending']);
-    await fx.wiki.changes.reject(OPERATOR, made.proposalId);
+    await fx.wiki.changes.reject(OPERATOR, made.proposalId, null, null);
     expect(fx.wiki.queries.sessionProposals(OPERATOR, [1])).toEqual([]);
     expect(fx.wiki.queries.sessionProposals(OPERATOR, [1])).toEqual([]);
   });
@@ -122,7 +122,7 @@ describe('proposals', () => {
     const [proposed] = first;
     if (!proposed || 'unreadable' in proposed) throw new Error('the proposal cannot be read');
     expect(proposed).toMatchObject({ id: made.proposalId, activityKind: 'wiki_proposed', pageId: 'activity' });
-    await fx.wiki.changes.reject(OPERATOR, made.proposalId);
+    await fx.wiki.changes.reject(OPERATOR, made.proposalId, null, null);
     expect(fx.wiki.queries.sessionActivityProposals(OPERATOR, [1], { at: proposed.activityAt, kind: 'wiki_proposed', sourceId: made.proposalId }, 10)).toEqual([]);
   });
 

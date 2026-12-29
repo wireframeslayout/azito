@@ -32,7 +32,7 @@ const session = {
   cwd: '/repo', configDir: null, model: null, effort: null, permissionMode: 'bypassPermissions', owner: 'chat', generation: 0,
   windowId: null, cliSessionId: null, runnerInstance: 0, title: 'Conversation', problem: null,
   forkedFrom: null, createdAt: '2025-01-01 00:00:00', updatedAt: '2025-01-01 00:00:00', archivedAt: null,
-  activity: 'idle', background: [], schedules: [], schedulesUnknown: false, applied: null, lastTurn: null, lastTurnId: null, lastTurnEndedAt: null,
+  activity: 'idle', formerNumbers: [], leftWindows: [], background: [], schedules: [], schedulesUnknown: false, applied: null, lastTurn: null, lastTurnId: null, lastTurnEndedAt: null,
 };
 
 beforeEach(async () => {

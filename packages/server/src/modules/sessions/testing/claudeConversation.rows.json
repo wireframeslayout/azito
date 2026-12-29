@@ -39,7 +39,8 @@
    "last_result": "{\"end\":\"broken\",\"reason\":\"claude_exited\",\"reply\":\"\"}",
    "schedules_left": 0,
    "cli_record_offset": 0,
-   "schedules_unknown": 0
+   "schedules_unknown": 0,
+   "archived_with_thread": 0
   }
  ],
  "session_commands": [
@@ -694,7 +695,8 @@
    "announced": 0,
    "created_at": "set",
    "answered_at": "set",
-   "closed_at": "set"
+   "closed_at": "set",
+   "answer_id": null
   },
   {
    "id": 2,
@@ -713,7 +715,8 @@
    "announced": 0,
    "created_at": "set",
    "answered_at": "set",
-   "closed_at": "set"
+   "closed_at": "set",
+   "answer_id": null
   },
   {
    "id": 3,
@@ -732,7 +735,8 @@
    "announced": 0,
    "created_at": "set",
    "answered_at": "set",
-   "closed_at": "set"
+   "closed_at": "set",
+   "answer_id": null
   },
   {
    "id": 4,
@@ -751,7 +755,8 @@
    "announced": 0,
    "created_at": "set",
    "answered_at": "set",
-   "closed_at": "set"
+   "closed_at": "set",
+   "answer_id": null
   },
   {
    "id": 5,
@@ -770,7 +775,8 @@
    "announced": 0,
    "created_at": "set",
    "answered_at": null,
-   "closed_at": "set"
+   "closed_at": "set",
+   "answer_id": null
   },
   {
    "id": 6,
@@ -789,7 +795,8 @@
    "announced": 0,
    "created_at": "set",
    "answered_at": "set",
-   "closed_at": "set"
+   "closed_at": "set",
+   "answer_id": null
   },
   {
    "id": 7,
@@ -808,7 +815,8 @@
    "announced": 0,
    "created_at": "set",
    "answered_at": null,
-   "closed_at": "set"
+   "closed_at": "set",
+   "answer_id": null
   }
  ],
  "session_conversations": [
