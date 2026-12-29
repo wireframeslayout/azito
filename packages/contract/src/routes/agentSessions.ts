@@ -203,6 +203,8 @@ export const createSessionBodySchema = z.object({
   model: model.optional(),
   effort: effort.optional(),
   permissionMode: permissionMode.optional(),
+  /** Made by the sender: the same one makes one conversation, also when the first answer was lost. */
+  requestId: z.uuid().optional(),
 });
 /** `endSchedules`: the person agreed to what happens to the schedules; without it, one with schedules is refused (`schedules_active`). */
 const endSchedulesBody = z.object({ endSchedules: z.boolean().optional() }).optional();

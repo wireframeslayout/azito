@@ -1,12 +1,20 @@
 import { useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { callApiWithStatus } from '../../../api/contractClient';
 import { useChatSessions } from '../../../hooks/useChatSessions';
+import { useToast } from '../../../hooks/useToast';
 import { projectIdOfPath } from '../../../paths';
 import type { SessionDetail } from '../../chat/sessionTypes';
 import type { ThreadDetail } from '../../threads/threadTypes';
 import { chatRequestFromLocation, threadRequestFromLocation } from './openRequest';
 import type { OpenTab } from './tabs/tabTypes';
+
+/** How long a request to open a conversation waits for the hub before it goes on without the answer. */
+export const GIVE_UP_MS = 10_000;
+
+/** Undefined when `answer` has not come by the time `deadline` passed. */
+const before = <T>(deadline: Promise<undefined>, answer: Promise<T>): Promise<T | undefined> => Promise.race([answer, deadline]);
 
 /** Null when it cannot be read: the tab that is then opened says why. */
 async function readSession(sessionId: number): Promise<SessionDetail['session'] | null> {
@@ -36,8 +44,12 @@ export function useTabRequests(open: OpenTab): void {
   const { pathname, search, state } = useLocation();
   const navigate = useNavigate();
   const chats = useChatSessions();
+  const { showToast } = useToast();
+  const { t } = useTranslation('workspace');
   const chatsRef = useRef(chats);
   chatsRef.current = chats;
+  const cannotOpen = useRef(() => {});
+  cannotOpen.current = () => showToast(t('thread.openFailed'), { error: true });
   /** A thread that is found out later than a newer request was made must not take the selection from it. */
   const latest = useRef(0);
 
@@ -57,9 +69,18 @@ export function useTabRequests(open: OpenTab): void {
         openThread(thread.threadId);
         return;
       }
-      void readSession(sessionId).then(async (session) => {
+      const deadline = new Promise<undefined>((resolve) => setTimeout(resolve, GIVE_UP_MS));
+      void before(deadline, readSession(sessionId)).then(async (session) => {
+        // Not answered: the conversation asked for is opened by itself, where the address says of which project.
+        if (session === undefined) {
+          if (mine !== latest.current) return;
+          const projectId = projectIdOfPath(pathname);
+          if (projectId === undefined) cannotOpen.current();
+          else openChat(Number(projectId));
+          return;
+        }
         // One of another thread is left to the named thread, which chooses one of its own.
-        const hidden = session?.taskId === thread.threadId && !(await isListed(thread.threadId, sessionId));
+        const hidden = session?.taskId === thread.threadId && !(await before(deadline, isListed(thread.threadId, sessionId)));
         if (mine !== latest.current) return;
         if (hidden) openChat(session.projectId);
         else openThread(thread.threadId);
@@ -75,9 +96,10 @@ export function useTabRequests(open: OpenTab): void {
       openIn(listed.taskId);
       return;
     }
-    void readSession(chat!.sessionId).then(async (session) => {
+    const deadline = new Promise<undefined>((resolve) => setTimeout(resolve, GIVE_UP_MS));
+    void before(deadline, readSession(chat!.sessionId)).then(async (session) => {
       const threadId = session?.taskId ?? null;
-      openIn(threadId !== null && await isListed(threadId, chat!.sessionId) ? threadId : null);
+      openIn(threadId !== null && await before(deadline, isListed(threadId, chat!.sessionId)) ? threadId : null);
     });
   }, [pathname, search, state, navigate, open]);
 }

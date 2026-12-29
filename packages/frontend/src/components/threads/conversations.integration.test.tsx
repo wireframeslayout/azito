@@ -26,6 +26,7 @@ vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
 vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: () => {} }) }));
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
+vi.mock('../messages/panel/useMessagingView', () => ({ useMessagingView: () => ({ button: null, menuItem: null, dialog: null }) }));
 vi.mock('../chat/useHandoff', () => ({ useHandoff: () => ({ openCli: vi.fn(), refusal: null, choosing: null }) }));
 vi.mock('../chat/HandoffRefusal', () => ({ default: () => null }));
 vi.mock('../chat/ConversationChoice', () => ({ ConversationChoice: () => null }));

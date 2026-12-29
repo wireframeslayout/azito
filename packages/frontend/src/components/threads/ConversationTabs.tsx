@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from 'react';
+import type { Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useChatSessions } from '../../hooks/useChatSessions';
 import { useTabStripScrolling } from '../../hooks/useTabStripScrolling';
@@ -15,6 +16,8 @@ interface ConversationTabsProps {
   selected: number | null | undefined;
   onSelect: (sessionId: number) => void;
   idPrefix: string;
+  /** Absent where no conversation may be added. */
+  add?: { onAdd: () => void; active: boolean; ref: Ref<HTMLButtonElement> };
 }
 
 function ConversationTab({ conversation, session, selected, tabStop, idPrefix, onSelect, onKeyDown }: {
@@ -56,7 +59,7 @@ function ConversationTab({ conversation, session, selected, tabStop, idPrefix, o
 }
 
 /** The row of a thread's conversations: arrows move between them, Enter opens one. The archived ones are in the menu at its end. */
-export default function ConversationTabs({ conversations, selected, onSelect, idPrefix }: ConversationTabsProps) {
+export default function ConversationTabs({ conversations, selected, onSelect, idPrefix, add }: ConversationTabsProps) {
   const { t } = useTranslation('workspace');
   const chats = useChatSessions();
   const { attachRef, elRef } = useTabStripScrolling(selected == null ? null : String(selected));
@@ -101,6 +104,19 @@ export default function ConversationTabs({ conversations, selected, onSelect, id
         >
           <Icon name="archive" size={16} />
         </MenuButton>
+      )}
+      {add && (
+        <button
+          type="button"
+          ref={add.ref}
+          className="icon-btn toolbar-btn thread-menu thread-add"
+          title={t('thread.addConversation')}
+          aria-label={t('thread.addConversation')}
+          aria-pressed={add.active}
+          onClick={add.onAdd}
+        >
+          <Icon name="plus" size={16} />
+        </button>
       )}
     </div>
   );

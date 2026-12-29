@@ -22,14 +22,31 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: vi.fn() }));
-vi.mock('../../hooks/useNotificationChannel', () => ({ useNotificationChannel: (handlers: NotificationHandlers) => { mocks.notify = handlers; } }));
+// More than one hook of the view listens: a notice goes to each.
+vi.mock('../../hooks/useNotificationChannel', async () => {
+  const { useEffect, useId } = await import('react');
+  const listeners = new Map<string, NotificationHandlers>();
+  const each = (name: keyof NotificationHandlers) => (...args: unknown[]) => {
+    for (const handlers of listeners.values()) (handlers[name] as ((...given: unknown[]) => void) | undefined)?.(...args);
+  };
+  return {
+    useNotificationChannel: (handlers: NotificationHandlers) => {
+      const id = useId();
+      listeners.set(id, handlers);
+      useEffect(() => () => { listeners.delete(id); }, [id]);
+      mocks.notify = new Proxy({}, { get: (_, name) => each(name as keyof NotificationHandlers) }) as NotificationHandlers;
+    },
+  };
+});
+vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
 vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => [] }));
 vi.mock('../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => mocks.readOnly }));
 vi.mock('../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ onOpenTask: mocks.openTask }) }));
-vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
+vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }), useToastClearance: () => {} }));
 vi.mock('../frame/next/useOpenThread', () => ({ useOpenThread: () => mocks.openThread }));
 vi.mock('../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openChat: mocks.openChat }) }));
 vi.mock('../storage/storageFiles', () => ({ copyText: mocks.copy }));
+vi.mock('./ThreadComposer', () => ({ default: () => <p>new conversation form</p> }));
 vi.mock('../chat/ChatSessionView', () => ({
   default: function Conversation(props: { sessionId: number; isVisible: boolean; threadTitle?: string; onOpenSession: (id: number, title: string | null) => void }) {
     const [draft, setDraft] = useState('');
@@ -254,10 +271,10 @@ it('shows only the failure when nothing was read', async () => {
   expect(screen.queryByRole('tablist')).toBeNull();
 });
 
-it('says a thread has no conversation yet, and opens its run in the current screen', async () => {
+it('shows the form in a thread with no conversation, and opens its run in the current screen', async () => {
   answer.body = thread({ conversationList: [], run: { id: 1, status: 'review' } });
   await mount();
-  expect(screen.getByText('No conversations yet')).toBeInTheDocument();
+  expect(screen.getByText('new conversation form')).toBeInTheDocument();
   await click(screen.getByRole('button', { name: 'Open in the current screen' }));
   expect(mocks.openTask).toHaveBeenCalledWith(612, 1);
 });

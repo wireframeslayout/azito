@@ -37,7 +37,9 @@ it('asks once whether the folder is trusted, then starts the chat there without 
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
   expect(confirm).toHaveBeenCalledTimes(1);
   expect(sent.map((r) => r.url)).toEqual(['/api/sessions', '/api/sessions/trust', '/api/sessions']);
-  expect(sent[2].body).toEqual({ projectId: 1, serverName: 'local', permissionMode: 'bypassPermissions' });
+  expect(sent[2].body).toEqual({ projectId: 1, serverName: 'local', permissionMode: 'bypassPermissions', requestId: expect.any(String) });
+  // The same request as the one refused for the folder.
+  expect(sent[2].body).toEqual(sent[0].body);
   expect(onCreated).toHaveBeenCalled();
 });
 
@@ -128,4 +130,73 @@ it('keeps what was written before there is a conversation across a reload', () =
   first.unmount();
   render(<NewChatForm projectId={3} onCreated={() => {}} onCancel={() => {}} />);
   expect(screen.getByRole('textbox', { name: 'firstMessage' })).toHaveValue('half written');
+});
+
+it('keeps what was written when the project chosen in its place changes or has no folder, and makes it as told to', async () => {
+  const create = vi.fn(async () => ({ session: { id: 7, title: null } as never }));
+  const form = (projectId: number) => (
+    <NewChatForm projectId={projectId} draftKey="new-thread-1" create={create} place={<select aria-label="project" />} onCreated={() => {}} />
+  );
+  const view = render(form(1));
+  fireEvent.change(screen.getByRole('textbox', { name: 'firstMessage' }), { target: { value: 'kept' } });
+  folders.current = { ...LISTED, servers: [], serverName: '', folders: [] };
+  view.rerender(form(2));
+  expect(screen.getByText('errors.no_project_folder')).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'firstMessage' })).toHaveValue('kept');
+  expect(screen.getByRole('button', { name: 'start' })).toBeDisabled();
+  expect(screen.getByRole('combobox', { name: 'project' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'common:actions.cancel' })).toBeNull();
+  folders.current = LISTED;
+  view.rerender(form(3));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ projectId: 3 }));
+  expect(toSend(7)).toEqual(['kept']);
+  expect(localStorage.getItem('azito.transcript.draft.new-thread-1')).toBeNull();
+});
+
+it('asks with the same ID again when no answer came, and with another one for another folder', async () => {
+  const sent: string[] = [];
+  const create = vi.fn(async (input: { requestId: string }) => {
+    sent.push(input.requestId);
+    if (sent.length < 3) throw new TypeError('lost');
+    return { session: { id: 8, title: null } as never };
+  });
+  const onCreated = vi.fn();
+  folders.current = { ...LISTED, folders: [...LISTED.folders, { cwd: '/q', branch: 'other', isProjectFolder: false }] };
+  render(<NewChatForm projectId={1} create={create} onCreated={onCreated} />);
+  const start = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
+  await start();
+  await start();
+  expect(sent[1]).toBe(sent[0]);
+  fireEvent.change(screen.getByRole('combobox', { name: 'folder' }), { target: { value: '/q' } });
+  await start();
+  expect(sent[2]).not.toBe(sent[0]);
+  expect(onCreated).toHaveBeenCalledTimes(1);
+  folders.current = LISTED;
+});
+
+it('asks once more with a new ID when the conversation of the ID is archived, and keeps what was written', async () => {
+  const sent: string[] = [];
+  const archived = { refusal: { error: 'archived', code: 'request_archived' } };
+  const create = vi.fn(async (input: { requestId: string }) => {
+    sent.push(input.requestId);
+    return sent.length === 2 ? { session: { id: 12, title: null } as never } : archived;
+  });
+  const onCreated = vi.fn();
+  const view = render(<NewChatForm projectId={1} create={create} onCreated={onCreated} />);
+  fireEvent.change(screen.getByRole('textbox', { name: 'firstMessage' }), { target: { value: 'again' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).not.toBe(sent[0]);
+  expect(toSend(12)).toEqual(['again']);
+  view.unmount();
+
+  // Refused again: no third try, and the text stays.
+  sent.length = 0;
+  create.mockImplementation(async (input) => { sent.push(input.requestId); return archived; });
+  render(<NewChatForm projectId={1} create={create} onCreated={onCreated} />);
+  fireEvent.change(screen.getByRole('textbox', { name: 'firstMessage' }), { target: { value: 'kept' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
+  expect(sent).toHaveLength(2);
+  expect(screen.getByRole('textbox', { name: 'firstMessage' })).toHaveValue('kept');
 });
