@@ -242,7 +242,7 @@ chmod +x "$destination/node"
       const beforeCompleteRerun = fs.readFileSync(callsFile, 'utf-8');
       const completeRerun = runFullInstaller(home, prefix);
       expect(completeRerun.status).toBe(0);
-      expect(completeRerun.stdout).toContain('Skipping misao and service setup');
+      expect(completeRerun.stdout).toContain('already installed');
       expect(fs.readFileSync(callsFile, 'utf-8')).toBe(beforeCompleteRerun);
     });
 
@@ -369,6 +369,59 @@ chmod +x "$destination/node"
       expect(recorded).not.toMatch(/systemctl --user (restart|stop|start) azito/);
     });
 
+    /** Everything an install has, with a unit the user edited and a bundle whose `misao install` ends with `misaoCode`. */
+    function prepareEverything(misaoCode = 0): { home: string; prefix: string; callsFile: string; unit: string; versionDir: string } {
+      const { home, prefix, callsFile } = prepareInstaller('empty');
+      const versionDir = prepareCompleteInstall(home, prefix, 'v9.9.9-rc.1', 'AZITO_UI_TOKEN=keep\n');
+      fs.writeFileSync(path.join(versionDir, 'node'), `#!/bin/bash\necho "bundle $*" >> "${callsFile}"\ncase "$*" in *"misao install"*) exit ${misaoCode} ;; esac\n`, { mode: 0o755 });
+      const units = path.join(home, '.config/systemd/user');
+      fs.mkdirSync(units, { recursive: true });
+      fs.mkdirSync(path.join(home, '.local/bin'), { recursive: true });
+      fs.writeFileSync(path.join(units, 'azito-misao.service'), 'misao unit\n');
+      fs.writeFileSync(path.join(home, '.local/bin/azito'), 'keep-cli', { mode: 0o755 });
+      const unit = path.join(units, 'azito.service');
+      fs.writeFileSync(unit, 'handwritten unit\n');
+      return { home, prefix, callsFile, unit, versionDir };
+    }
+    const RUNNING = { AZITO_SYSTEMCTL_ENABLED: 'yes', AZITO_SYSTEMCTL_ACTIVE: 'yes' };
+    /** No `--version`: what a person who runs the one-liner again does. */
+    const rerun = (home: string, prefix: string, env: Record<string, string> = {}) => spawnSync('bash', [INSTALL_PATH, '--prefix', prefix, '--yes'], {
+      env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: dir, ...env }, encoding: 'utf-8', timeout: 15000,
+    });
+
+    it('says a complete running install is there and changes nothing, a pre-release included', () => {
+      const { home, prefix, callsFile, unit, versionDir } = prepareEverything();
+      const result = rerun(home, prefix, RUNNING);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(result.stdout).toContain('already installed');
+      expect(result.stdout).toContain('v9.9.9-rc.1');
+      expect(fs.readFileSync(callsFile, 'utf-8').trim().split('\n')).toEqual(['systemctl --user is-enabled azito', 'systemctl --user is-active azito']);
+      expect(fs.readFileSync(unit, 'utf-8')).toBe('handwritten unit\n');
+      expect(fs.readFileSync(path.join(home, '.local/bin/azito'), 'utf-8')).toBe('keep-cli');
+      expect(fs.realpathSync(path.join(prefix, 'hub', 'current'))).toBe(versionDir);
+    });
+
+    it('adds only the command that is missing, and leaves the running hub and misao alone', () => {
+      const { home, prefix, callsFile, versionDir } = prepareEverything();
+      fs.rmSync(path.join(home, '.local/bin/azito'));
+      const result = rerun(home, prefix, RUNNING);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(fs.existsSync(path.join(home, '.local/bin/azito'))).toBe(true);
+      expect(result.stdout).toContain('it was not restarted');
+      expect(fs.readFileSync(callsFile, 'utf-8')).not.toMatch(/misao install|tar |enable azito|start azito|daemon-reload/);
+      expect(fs.realpathSync(path.join(prefix, 'hub', 'current'))).toBe(versionDir);
+    });
+
+    it('registers the hub even when misao cannot be installed, and says so', () => {
+      const { home, prefix, callsFile } = prepareEverything(1);
+      fs.rmSync(path.join(home, '.config/systemd/user'), { recursive: true });
+      const result = rerun(home, prefix);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(result.stderr).toContain('the misao service could not be installed');
+      expect(fs.readFileSync(callsFile, 'utf-8')).toContain('systemctl --user start azito');
+      expect(result.stdout).toContain('not installed yet: azito misao install');
+    });
+
     it('switches an incomplete vA symlink to requested vB without putting temporary files in vA', () => {
       const { home, prefix } = prepareInstaller('empty');
       const oldDir = path.join(prefix, 'hub', 'v9.9.8');
@@ -426,7 +479,7 @@ chmod +x "$destination/node"
     });
 
     it('is called so that a failure ends the install with a non-zero status', () => {
-      expect(INSTALL_SH).toContain('ensure_hub_service_launchd || fail');
+      expect(INSTALL_SH).toContain('register_hub_service_launchd || fail');
       expect(INSTALL_SH).not.toMatch(/launchctl (load|unload|list)/);
     });
   });

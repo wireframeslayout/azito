@@ -187,6 +187,7 @@ if [ -L "$CURRENT" ] && [ -d "$CURRENT" ] \
   && [ -f "${CURRENT}/deploy/azito-release.service" ] \
   && [ -f "${CURRENT}/deploy/com.azito.hub.plist" ]; then
   CURRENT_COMPLETE=true
+  if [ -z "$CURRENT_VERSION" ]; then CURRENT_VERSION=$(sed -n '1p' "${CURRENT}/version.txt"); fi
 fi
 
 CURRENT_IS_REAL_DIR=false
@@ -195,11 +196,6 @@ if [ -e "$CURRENT" ] && [ ! -L "$CURRENT" ]; then
 fi
 if [ "$CURRENT_IS_REAL_DIR" = true ]; then
   fail "${CURRENT} is a real directory, not a symlink; move it aside before installing"
-fi
-
-EXISTING_HUB_SERVICE=false
-if [ -f "$HOME/.config/systemd/user/azito.service" ] || [ -f "$HOME/Library/LaunchAgents/com.azito.hub.plist" ]; then
-  EXISTING_HUB_SERVICE=true
 fi
 
 # Detect platform
@@ -219,6 +215,39 @@ case "$ARCH" in
   *)             echo "ERROR: Unsupported architecture: $ARCH" >&2; fail "unsupported architecture" ;;
 esac
 
+if [ "$PLATFORM" = "linux" ]; then
+  HUB_SERVICE_FILE="$HOME/.config/systemd/user/azito.service"
+  MISAO_SERVICE_FILE="$HOME/.config/systemd/user/azito-misao.service"
+else
+  HUB_SERVICE_FILE="$HOME/Library/LaunchAgents/com.azito.hub.plist"
+  MISAO_SERVICE_FILE="$HOME/Library/LaunchAgents/com.azito.misao.plist"
+fi
+
+# hub_service_runs — whether the hub's service is registered and running now.
+hub_service_runs() {
+  if [ ! -f "$HUB_SERVICE_FILE" ]; then return 1; fi
+  if [ "$PLATFORM" = "linux" ]; then
+    systemctl --user is-enabled azito >/dev/null 2>&1 && systemctl --user is-active azito >/dev/null 2>&1
+  else
+    "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" service status 2>/dev/null | grep -q '(active)'
+  fi
+}
+
+if [ "$CURRENT_COMPLETE" = true ]; then
+  if [ -n "$REQUESTED_VERSION" ] && [ "$REQUESTED_VERSION" != "$CURRENT_VERSION" ]; then
+    echo "AZITO ${CURRENT_VERSION} is already installed. This installer will not switch versions."
+    echo "Update from Settings → System."
+    exit 0
+  fi
+  # Nothing is missing: nothing is touched. `--no-service` does not ask for the services.
+  if { [ -f "$ENV_FILE" ] || [ -f "${CURRENT}/.env" ]; } && [ -x "${BIN_DIR}/azito" ] \
+    && { [ "$NO_SERVICE" = true ] || { [ -f "$MISAO_SERVICE_FILE" ] && hub_service_runs; }; }; then
+    echo "AZITO is already installed at ${CURRENT}"
+    echo "  Version: ${CURRENT_VERSION}"
+    exit 0
+  fi
+fi
+
 # Resolve version
 if [ "$CURRENT_COMPLETE" = true ]; then
   VERSION="$CURRENT_VERSION"
@@ -236,11 +265,6 @@ elif [ -z "$VERSION" ]; then
   fi
 fi
 
-if [ "$CURRENT_COMPLETE" = true ] && [ -n "$REQUESTED_VERSION" ] && [ "$REQUESTED_VERSION" != "$CURRENT_VERSION" ]; then
-  echo "AZITO ${CURRENT_VERSION} is already installed. This installer will not switch versions."
-  echo "Update from Settings → System."
-fi
-
 TARBALL="azito-hub-${VERSION}-${PLATFORM}-${ARCH}.tar.gz"
 DOWNLOAD_URL="https://github.com/${REPO}/releases/download/${VERSION}"
 
@@ -250,10 +274,10 @@ echo "  ─────────────────────"
 echo "  Version:      ${VERSION}"
 echo "  Platform:     ${PLATFORM}-${ARCH}"
 echo "  Prefix:       ${PREFIX}"
-SERVICE_MODE="auto"
-if [ "$NO_SERVICE" = true ]; then SERVICE_MODE="skip"
-else SERVICE_MODE="install misao; register/start hub if missing; preserve existing service file"; fi
+SERVICE_MODE="misao and the hub, registered and started"
+if [ "$NO_SERVICE" = true ]; then SERVICE_MODE="skip"; fi
 echo "  Service:      ${SERVICE_MODE}"
+if [ "$REPAIR_ONLY" = true ]; then echo "  Already installed: only what is missing is added."; fi
 echo ""
 
 # ── Preflight: host dependencies ──
@@ -496,8 +520,8 @@ ENVEOF
   chmod 600 "$ENV_TMP"
   mv "$ENV_TMP" "$ENV_FILE"
   ENV_TMP=""
-  if [ "$CURRENT_COMPLETE" = true ] && [ "$EXISTING_HUB_SERVICE" = true ]; then
-    echo "A new .env was created. If the service is running, restart it to use this token."
+  if hub_service_runs; then
+    echo "A new .env was created. The running hub uses this token once it is restarted."
   fi
   if [ -n "$TS_DNS" ]; then
     echo "Detected Tailscale host ${TS_DNS} — added to AZITO_ALLOWED_ORIGINS."
@@ -617,6 +641,8 @@ INSTALL_STAGE="misao service installation"
 if [ "$NO_SERVICE" = true ]; then
   MISAO_INSTALLED=false
   echo "Skipping the misao service (--no-service). Install it later with: azito misao install"
+elif [ "$REPAIR_ONLY" = true ] && [ -f "$MISAO_SERVICE_FILE" ]; then
+  echo "The misao service is already set up; leaving it unchanged."
 else
   echo "Installing the misao service..."
   if ! "${INSTALL_DIR}/node" "${INSTALL_DIR}/azito-hub.cjs" misao install --prefix "$PREFIX"; then
@@ -625,7 +651,6 @@ else
     echo "WARNING: the misao service could not be installed (see the error above)." >&2
     echo "  AZITO is installed, but its panes need misao. Fix the problem and run:" >&2
     echo "    azito misao install" >&2
-    fail "misao service setup failed"
   fi
 fi
 
@@ -642,24 +667,14 @@ register_hub_service_launchd() {
   fi
 }
 
-# Service operations are intentionally idempotent: preserve an existing unit
-# or plist, and only start a registered service that is not currently running.
-ensure_hub_service_linux() {
-  local registered=false running=false
-  systemctl --user is-enabled azito >/dev/null 2>&1 && registered=true || true
-  systemctl --user is-active azito >/dev/null 2>&1 && running=true || true
-  if [ "$registered" != true ] || [ "$running" != true ]; then
-    systemctl --user daemon-reload
-    systemctl --user enable azito
-    systemctl --user start azito
-  fi
-}
-
-ensure_hub_service_launchd() {
-  local status_output
-  if ! status_output=$("${INSTALL_DIR}/node" "${INSTALL_DIR}/azito-hub.cjs" service status 2>/dev/null) \
-    || ! printf '%s\n' "$status_output" | grep -Eqi 'service:.*\(active\)'; then
-    register_hub_service_launchd
+# keep_or_install_service_file <template> — a file that is there may hold the user's own lines, so it is never written over.
+keep_or_install_service_file() {
+  mkdir -p "$(dirname "$HUB_SERVICE_FILE")"
+  if [ -f "$HUB_SERVICE_FILE" ]; then
+    echo "Existing service configuration preserved."
+    report_service_template_difference "$HUB_SERVICE_FILE" "$1"
+  else
+    install_template "$1" "$HUB_SERVICE_FILE"
   fi
 }
 
@@ -668,35 +683,30 @@ INSTALL_STAGE="hub service setup"
 if [ "$NO_SERVICE" = true ]; then
   echo "Skipping misao and service setup (--no-service). To set them up later, rerun install.sh without --no-service."
 elif [ "$PLATFORM" = "linux" ]; then
-  UNIT_DIR="$HOME/.config/systemd/user"
-  SERVICE_FILE="$UNIT_DIR/azito.service"
-  mkdir -p "$UNIT_DIR"
-  if [ ! -f "$SERVICE_FILE" ]; then
-    install_template "${INSTALL_DIR}/deploy/azito-release.service" "$SERVICE_FILE"
-  else
-    echo "Existing service configuration preserved."
-    report_service_template_difference "$SERVICE_FILE" "${INSTALL_DIR}/deploy/azito-release.service"
-  fi
+  keep_or_install_service_file "${INSTALL_DIR}/deploy/azito-release.service"
   loginctl enable-linger "$(whoami)" 2>/dev/null || true
-  ensure_hub_service_linux
+  if hub_service_runs; then
+    echo "The AZITO service is already running; it was not restarted."
+  else
+    systemctl --user daemon-reload
+    systemctl --user enable azito
+    systemctl --user start azito
+    sleep 2
+  fi
   if curl -sf http://localhost:3001/ >/dev/null 2>&1; then
     echo "AZITO is running at http://localhost:3001/"
   else
-    echo "Service started or checked; health check failed. Check logs:"
+    echo "Service started but health check failed. Check logs:"
     echo "  journalctl --user -u azito -f"
   fi
 elif [ "$PLATFORM" = "darwin" ]; then
-  PLIST_DIR="$HOME/Library/LaunchAgents"
-  SERVICE_FILE="$PLIST_DIR/com.azito.hub.plist"
-  mkdir -p "$PLIST_DIR"
-  if [ ! -f "$SERVICE_FILE" ]; then
-    install_template "${INSTALL_DIR}/deploy/com.azito.hub.plist" "$SERVICE_FILE"
+  keep_or_install_service_file "${INSTALL_DIR}/deploy/com.azito.hub.plist"
+  if hub_service_runs; then
+    echo "The AZITO service is already running; it was not restarted."
   else
-    echo "Existing service configuration preserved."
-    report_service_template_difference "$SERVICE_FILE" "${INSTALL_DIR}/deploy/com.azito.hub.plist"
+    register_hub_service_launchd || fail "launchd service setup failed"
+    echo "AZITO launchd service loaded."
   fi
-  ensure_hub_service_launchd || fail "launchd service setup failed"
-  echo "AZITO launchd service loaded."
   echo "Logs: ${PREFIX}/hub/azito.log"
 fi
 
