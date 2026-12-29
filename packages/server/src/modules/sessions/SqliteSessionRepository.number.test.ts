@@ -10,9 +10,14 @@ import { SqliteSessionRepository } from './SqliteSessionRepository';
 
 let db: Database.Database | undefined;
 
+let dir: string | undefined;
+
 afterEach(() => {
   db?.close();
   db = undefined;
+  // After the database is closed: Windows does not remove a folder with an open file.
+  if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  dir = undefined;
 });
 
 function opened(): SqliteDatabase {
@@ -108,7 +113,8 @@ describe('SqliteSessionRepository titles', () => {
 
 describe('SqliteSessionRepository numbers of a moved window', () => {
   it('stay right after an earlier release has run on the database and this one again', () => {
-    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'azito-numbers-')), 'data.db');
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azito-numbers-'));
+    const file = path.join(dir, 'data.db');
     const open = (below?: number): SqliteDatabase => {
       db?.close();
       db = new Database(file);
@@ -135,6 +141,5 @@ describe('SqliteSessionRepository numbers of a moved window', () => {
     expect(later).toBeGreaterThan(chat.number);
     expect(database.prepare('SELECT from_number, to_number FROM conversation_messages').get()).toEqual({ from_number: chat.number, to_number: 900 });
     expect(new Conversations(database, 'linux').resolveNumber(windowId)).toMatchObject({ kind: 'session', number: chat.number, enabled: true });
-    fs.rmSync(path.dirname(file), { recursive: true });
   });
 });
