@@ -310,7 +310,7 @@ describe('GitDiffService.getDiff with scope=base', () => {
     expect(gitCalls.filter((c) => !c.args.includes('--get-regexp') && !c.args.includes('--show-toplevel') && !c.args.includes('--show-prefix') && !c.args.includes('ls-files') && !c.args.includes('status') && !c.args.includes('--git-dir') && !c.args.includes('--is-inside-work-tree')).map((c) => c.args.slice(c.args.indexOf('-C')))).toEqual([
       ['-C', '/repo', 'rev-parse', '--abbrev-ref', 'HEAD'],
       ['-C', '/repo', 'merge-base', 'main', 'HEAD'],
-      ['-C', '/repo', 'diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--submodule=short', 'abc1234567890'],
+      ['-C', '/repo', 'diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', 'abc1234567890'],
     ]);
   });
 

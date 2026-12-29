@@ -5,12 +5,12 @@ import { stripTerminalArtifacts } from '../../shared/utils/stripTerminalArtifact
 import { FileOpsError } from '../../shared/fs/fileOps';
 import { pathApiFor } from '../../shared/os/hostPath';
 import type { CommandResult } from '../../shared/exec/commandSpec';
+import type { IServerTransport } from '../servers/transport/ServerTransport';
 import { runGit } from './runGit';
 import { resolveGitPath, type GitTransport } from './gitPath';
 import { parseNumstat, parseStatus } from './parseStat';
 import { FILTER_CONFIG_PATTERN, filterOverrideArgs } from './filterOverrides';
-import type { IServerTransport } from '../servers/transport/ServerTransport';
-import { withDirtySubmodules as addDirtySubmodules } from './dirtySubmodules';
+import { findDirtySubmodules, sortFiles, withDirtySubmodules, type ProtectedGit, type ReadGit } from './dirtySubmodules';
 
 import { SAFE_BRANCH_PATTERN, assertNotOptionLike } from './assertSafeGitArgs';
 export { SAFE_BRANCH_PATTERN as SAFE_BRANCH };
@@ -38,12 +38,6 @@ const READ_GIT_CONFIG = [
 const READ_GIT_ENV = { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', LC_ALL: 'C' };
 /** With `GIT_CONFIG` inherited, `git config` would list that file instead of what the read commands obey. */
 const READ_GIT_DROPPED_ENV = ['GIT_CONFIG'];
-
-type ReadGit = (...args: string[]) => Promise<CommandResult>;
-interface ProtectedGit {
-  git: ReadGit;
-  loadFilterOverrides(): Promise<void>;
-}
 
 export type GitStat =
   | { problem: 'gone' | 'not_git' | 'base_missing' }
@@ -122,15 +116,14 @@ function parsePorcelainEntries(output: string): Map<string, PorcelainState> {
   return entries;
 }
 
-
 export class GitDiffService {
   constructor(private readonly transportFactory: TransportFactory) {}
 
-  private readGit(transport: GitTransport, dirPath: string, timeoutMs?: number | (() => number)): ProtectedGit {
+  private readGit(transport: GitTransport, dirPath: string, timeoutMs?: () => number): ProtectedGit {
     let readOverrides: string[] = [];
     const invoke = (...args: string[]): Promise<CommandResult> =>
       runGit(transport, undefined, [...READ_GIT_CONFIG, ...readOverrides, '-C', dirPath, ...args], {
-        ...(timeoutMs === undefined ? {} : { timeoutMs: typeof timeoutMs === 'function' ? timeoutMs() : timeoutMs }),
+        ...(timeoutMs === undefined ? {} : { timeoutMs: timeoutMs() }),
         env: READ_GIT_ENV,
         dropEnv: READ_GIT_DROPPED_ENV,
       });
@@ -192,7 +185,7 @@ export class GitDiffService {
     const transport = this.transportFactory.getTransport(srv);
     const dirPath = await existingDirectory(transport, requestedDirPath);
     if (dirPath === null) return { problem: 'gone' };
-    const { git, loadFilterOverrides } = this.readGit(transport, dirPath, STAT_TIMEOUT_MS);
+    const { git, loadFilterOverrides } = this.readGit(transport, dirPath, () => STAT_TIMEOUT_MS);
 
     const inside = await git('rev-parse', '--is-inside-work-tree');
     if (inside.exitCode !== 0 || inside.stdout.trim() !== 'true') return { problem: 'not_git' };
@@ -255,9 +248,9 @@ export class GitDiffService {
     await loadFilterOverrides();
 
     if (scope === 'uncommitted') {
-      const statusCheck = await git('status', '--porcelain', '-z', '-uall', '--ignore-submodules=all');
+      const statusCheck = await git('status', '--porcelain', '-z', '-uall', '--ignore-submodules=dirty');
       assertGitSucceeded(statusCheck, 'git status');
-      return this.withDirtySubmodules(transport, dirPath, git, await this.getUncommittedDiff(transport, dirPath, git, statusCheck), 'HEAD', statusCheck.stdout);
+      return this.addDirtySubmodules(transport, dirPath, await this.getUncommittedDiff(transport, dirPath, git, statusCheck), 'unstaged');
     }
 
     const gitDir = await git('rev-parse', '--git-dir');
@@ -265,8 +258,8 @@ export class GitDiffService {
 
     if (scope === 'base') {
       const includeUncommitted = options?.includeUncommitted !== false;
-      const { result, treeRef, includesWorktree } = await this.getBaseDiff(dirPath, base, includeUncommitted, git);
-      return includesWorktree ? this.withDirtySubmodules(transport, dirPath, git, result, treeRef) : result;
+      const { result, includesWorktree } = await this.getBaseDiff(dirPath, base, includeUncommitted, git);
+      return includesWorktree ? this.addDirtySubmodules(transport, dirPath, result) : result;
     }
 
     if (scope === 'commit') {
@@ -279,7 +272,7 @@ export class GitDiffService {
     }
 
     const result = await this.getLegacyDiff(dirPath, base, git);
-    return !base ? this.withDirtySubmodules(transport, dirPath, git, result) : result;
+    return base ? result : this.addDirtySubmodules(transport, dirPath, result);
   }
 
   private async getCommitDiff(dirPath: string, commit: string, git: ReadGit): Promise<GitDiffResult> {
@@ -300,7 +293,7 @@ export class GitDiffService {
     const headBranch = headBranchOf(headResult);
 
     const diffRef = base ? `${base}...HEAD` : 'HEAD';
-    const diffResult = await git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', base ? '--ignore-submodules=dirty' : '--ignore-submodules=all', '--submodule=short', diffRef);
+    const diffResult = await git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', diffRef);
     assertGitSucceeded(diffResult, 'git diff');
 
     const rawDiff = stripTerminalArtifacts(diffResult.stdout);
@@ -311,7 +304,7 @@ export class GitDiffService {
   private async getUncommittedDiff(transport: ReturnType<TransportFactory['getTransport']>, dirPath: string, git: ReadGit, statusResult: CommandResult): Promise<GitDiffResult> {
     // The status preflight is reused; diff and branch reads can run in parallel.
     const [diffResult, headResult] = await Promise.all([
-      git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--submodule=short', 'HEAD'),
+      git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', 'HEAD'),
       git('rev-parse', '--abbrev-ref', 'HEAD'),
     ]);
 
@@ -350,17 +343,17 @@ export class GitDiffService {
     }
 
     // Sort: staged first, then unstaged, then untracked
-    const groupOrder = { staged: 0, unstaged: 1, untracked: 2 };
-    files.sort((a, b) => (groupOrder[a.group ?? 'unstaged'] ?? 1) - (groupOrder[b.group ?? 'unstaged'] ?? 1));
-
-    return { baseBranch: 'HEAD', headBranch, files, truncated };
+    return { baseBranch: 'HEAD', headBranch, files: sortFiles(files), truncated };
   }
 
-  private async withDirtySubmodules(
-    transport: ReturnType<TransportFactory['getTransport']>, dirPath: string, git: ReadGit, result: GitDiffResult, treeRef = 'HEAD', rootStatusOutput?: string,
+  /** For a diff against the working tree: the commands leave out what was changed inside a submodule. */
+  private async addDirtySubmodules(
+    transport: ReturnType<TransportFactory['getTransport']>, dirPath: string, result: GitDiffResult, group?: FileDiff['group'],
   ): Promise<GitDiffResult> {
-    return addDirtySubmodules(transport as GitTransport & Pick<IServerTransport, 'files'>, dirPath, git, result,
-      (path, timeout) => this.readGit(transport, path, timeout), treeRef, undefined, rootStatusOutput);
+    const { heads, complete } = await findDirtySubmodules({
+      ops: transport.files(), dirPath, gitFor: (path, timeoutMs) => this.readGit(transport, path, timeoutMs),
+    });
+    return { ...result, files: heads.size > 0 ? withDirtySubmodules(result.files, heads, group) : result.files, truncated: result.truncated || !complete };
   }
 
   private async synthesizeUntrackedDiff(
@@ -424,7 +417,7 @@ export class GitDiffService {
     };
   }
 
-  private async getBaseDiff(dirPath: string, base: string, includeUncommitted: boolean, git: ReadGit): Promise<{ result: GitDiffResult; treeRef: string; includesWorktree: boolean }> {
+  private async getBaseDiff(dirPath: string, base: string, includeUncommitted: boolean, git: ReadGit): Promise<{ result: GitDiffResult; includesWorktree: boolean }> {
     if (!base) throw new Error('base branch is required for base scope');
     if (!SAFE_BRANCH_PATTERN.test(base)) throw new Error(`Invalid base branch: ${base}`);
     assertNotOptionLike(base, 'base branch');
@@ -447,12 +440,12 @@ export class GitDiffService {
       diffRef = `${base}...HEAD`;
     }
 
-    const diffResult = await git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', includeUncommitted ? '--ignore-submodules=all' : '--ignore-submodules=dirty', '--submodule=short', diffRef);
+    const diffResult = await git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', diffRef);
     assertGitSucceeded(diffResult, 'git diff');
 
     const rawDiff = stripTerminalArtifacts(diffResult.stdout);
     const { files, truncated } = this.parseDiffWithTruncation(rawDiff);
-    return { result: { baseBranch: base, headBranch, files, truncated }, treeRef: diffRef, includesWorktree };
+    return { result: { baseBranch: base, headBranch, files, truncated }, includesWorktree };
   }
 
   private parseDiffWithTruncation(rawDiff: string): { files: FileDiff[]; truncated: boolean } {

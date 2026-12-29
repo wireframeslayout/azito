@@ -1,209 +1,147 @@
 import type { CommandResult } from '../../shared/exec/commandSpec';
-import type { IServerTransport } from '../servers/transport/ServerTransport';
-import type { GitDiffResult } from './GitDiffService';
-import type { FileDiff } from './DiffParser';
+import type { IFileOps } from '../../shared/fs/fileOps';
 import { isHostPathContained, pathApiFor } from '../../shared/os/hostPath';
-import { normalizeGitPath, type GitTransport } from './gitPath';
+import type { FileDiff } from './DiffParser';
+import { normalizeGitPath } from './gitPath';
 
-type ReadGit = (...args: string[]) => Promise<CommandResult>;
-interface ProtectedGit { git: ReadGit; loadFilterOverrides(): Promise<void> }
-type ChildGit = (path: string, timeout: () => number) => ProtectedGit;
+export type ReadGit = (...args: string[]) => Promise<CommandResult>;
+/** Git for one folder, with the guards of a read that a screen makes. */
+export interface ProtectedGit {
+  git: ReadGit;
+  loadFilterOverrides(): Promise<void>;
+}
+
 const MAX_SUBMODULES = 50;
-const SUBMODULE_BUDGET_MS = 10_000;
+const BUDGET_MS = 10_000;
 const CONCURRENCY = 4;
 
-function gitmodulesPaths(output: string): Set<string> {
-  const paths = new Set<string>();
-  for (const entry of output.split('\0')) {
-    const split = entry.indexOf('\n');
-    if (split >= 0) paths.add(entry.slice(split + 1));
-  }
-  return paths;
+export interface DirtySubmodules {
+  /** The checked-out commit of each submodule in which a tracked file was changed, by its path from the top of the repository. */
+  heads: Map<string, string>;
+  /** False when some were not looked at (too many, too slow, unreadable). */
+  complete: boolean;
 }
 
-function gitlinkPaths(output: string, fromTree = false): Map<string, string> {
-  const links = new Map<string, string>();
-  for (const entry of output.split('\0')) {
-    const tab = entry.indexOf('\t');
-    if (tab < 0) continue;
-    const [mode, second, third] = entry.slice(0, tab).split(' ');
-    const hash = fromTree ? third : second;
-    if (mode === '160000' && hash) links.set(entry.slice(tab + 1), hash);
-  }
-  return links;
+export interface SubmoduleSearch {
+  ops: Pick<IFileOps, 'platform' | 'stat' | 'realpath'>;
+  /** Any folder of the repository. */
+  dirPath: string;
+  gitFor(dirPath: string, timeoutMs: () => number): ProtectedGit;
+  budgetMs?: number;
 }
 
-function sortFiles(files: FileDiff[]): void {
-  const order = { staged: 0, unstaged: 1, untracked: 2 };
-  files.sort((a, b) => (order[a.group ?? 'unstaged'] ?? 1) - (order[b.group ?? 'unstaged'] ?? 1));
+async function output(command: Promise<CommandResult>): Promise<string> {
+  const { exitCode, stdout, stderr } = await command;
+  if (exitCode !== 0) throw new Error(stderr.trim() || `exit ${exitCode}`);
+  return stdout;
 }
 
-function hasTrackedChanges(output: string): boolean {
-  const tokens = output.split('\0');
-  for (const item of tokens) {
-    if (item.length < 4) continue;
-    const xy = item.slice(0, 2);
-    if (xy !== '??' && (xy[0] !== ' ' || xy[1] !== ' ')) return true;
-  }
-  return false;
+/** The paths `.gitmodules` names that the index holds as submodules. */
+async function submodulePaths(git: ReadGit, modulesFile: string): Promise<string[]> {
+  const modules = await git('config', '--no-includes', '--null', '--file', modulesFile, '--get-regexp', String.raw`^submodule\..*\.path$`);
+  // Exit 1: there is no such file, or it names none.
+  if (modules.exitCode === 1) return [];
+  const named = (await output(Promise.resolve(modules))).split('\0').filter((entry) => entry !== '').map((entry) => entry.slice(entry.indexOf('\n') + 1));
+  if (named.length === 0) return [];
+  const index = await output(git('ls-files', '--stage', '-z', '--', ...new Set(named.map((path) => `:(literal)${path}`))));
+  return index.split('\0').filter((entry) => entry.startsWith('160000 ')).map((entry) => entry.slice(entry.indexOf('\t') + 1));
 }
 
-/** Adds tracked, dirty child worktrees to a diff without entering paths that resolve outside the parent repository. */
-export async function withDirtySubmodules(
-  transport: GitTransport & Pick<IServerTransport, 'files'>,
-  dirPath: string,
-  git: ReadGit,
-  result: GitDiffResult,
-  childGitFor: ChildGit,
-  treeRef = 'HEAD',
-  timeoutMs = SUBMODULE_BUDGET_MS,
-  rootStatusOutput?: string,
-): Promise<GitDiffResult> {
-  const original = result;
-  const updated: GitDiffResult = { ...result, files: result.files.map((file) => ({ ...file, hunks: file.hunks.map((hunk) => ({ ...hunk, lines: [...hunk.lines] })) })) };
-  const started = Date.now();
-  const remaining = () => Math.max(1, timeoutMs - (Date.now() - started));
-  const ops = transport.files();
+/**
+ * Looks into each submodule by itself, with its own filter programs stopped: the parent's `git diff` would start them, so it is
+ * told to pass over what was changed inside. Nothing outside the repository is read.
+ */
+export async function findDirtySubmodules({ ops, dirPath, gitFor, budgetMs = BUDGET_MS }: SubmoduleSearch): Promise<DirtySubmodules> {
+  const heads = new Map<string, string>();
+  const end = Date.now() + budgetMs;
+  const left = (): number => Math.max(1, end - Date.now());
   const api = pathApiFor(ops.platform);
-  const run = (...args: string[]) => git(...args);
+  let complete = true;
+  const giveUp = (what: string, err: unknown): void => {
+    complete = false;
+    console.warn(`Could not look for changes in ${what}: ${err instanceof Error ? err.message : String(err)}`);
+  };
+
+  /** The commit of a submodule that has changes, else null. */
+  const dirtyHead = async (path: string, root: string, commonDir: string): Promise<string | null> => {
+    const child = api.join(root, ...path.split('/'));
+    if ((await ops.stat(child, { followLinks: false }))?.kind !== 'directory') return null;
+    const realChild = await ops.realpath(child);
+    if (!isHostPathContained(ops.platform, { target: realChild, allowedRoot: root })) return null;
+    const { git, loadFilterOverrides } = gitFor(child, left);
+    const identity = await git('rev-parse', '--show-prefix', '--absolute-git-dir', 'HEAD');
+    // Not checked out, or without a commit.
+    if (identity.exitCode !== 0) return null;
+    const [prefix, gitDir, head] = identity.stdout.split(/\r?\n/);
+    // A folder that is no repository of its own is found to be a part of the parent.
+    if (prefix !== '') return null;
+    const realGitDir = await ops.realpath(normalizeGitPath(ops.platform, gitDir));
+    if (![commonDir, realChild].some((allowedRoot) => isHostPathContained(ops.platform, { target: realGitDir, allowedRoot }))) return null;
+    await loadFilterOverrides();
+    return (await output(git('status', '--porcelain', '-uno', '--ignore-submodules=dirty'))) === '' ? null : head;
+  };
+
   try {
-    const rootResult = await run('rev-parse', '--show-toplevel');
-    if (rootResult.exitCode !== 0) throw new Error(rootResult.stderr.trim() || `exit ${rootResult.exitCode}`);
-    const root = normalizeGitPath(ops.platform, rootResult.stdout);
-    const rootGit = childGitFor(root, remaining).git;
-    const modulesFile = api.join(root, '.gitmodules');
-    const modulesResult = await rootGit('config', '--no-includes', '--null', '--file', modulesFile, '--get-regexp', '^submodule\\..*\\.path$');
-    if (modulesResult.exitCode === 1) return result;
-    if (modulesResult.exitCode !== 0) throw new Error(modulesResult.stderr.trim() || `exit ${modulesResult.exitCode}`);
-    const paths = gitmodulesPaths(modulesResult.stdout);
-    if (!paths.size) return result;
-    const specs = [...paths].map((path) => `:(literal)${path}`);
-    const [indexResult, treeResult, commonResult] = await Promise.all([
-      rootGit('ls-files', '--stage', '-z', '--', ...specs),
-      rootGit('ls-tree', '-z', treeRef, '--', ...specs),
-      rootGit('rev-parse', '--git-common-dir'),
-    ]);
-    for (const [what, response] of [['gitlinks', indexResult], ['comparison tree', treeResult], ['git common dir', commonResult]] as const) {
-      if (response.exitCode !== 0) throw new Error(`${what}: ${response.stderr.trim() || `exit ${response.exitCode}`}`);
-    }
-    const indexedLinks = gitlinkPaths(indexResult.stdout);
-    const treeLinks = gitlinkPaths(treeResult.stdout, true);
-    const candidates = [...new Set([...indexedLinks.keys(), ...treeLinks.keys()])].filter((path) => paths.has(path));
-    const candidateCount = candidates.length;
-    if (candidateCount > MAX_SUBMODULES) updated.truncated = true;
-    const commonRaw = commonResult.stdout.trim();
-    const commonDir = api.isAbsolute(commonRaw) ? commonRaw : api.resolve(root, commonRaw);
-    const [realCommon, realRoot] = await Promise.all([ops.realpath(commonDir), ops.realpath(root)]);
-    const rootStates = new Map<string, string>();
-    for (const item of (rootStatusOutput ?? '').split('\0')) {
-      if (item.length >= 4) rootStates.set(item.slice(3), item.slice(0, 2));
-    }
-    let cursor = 0;
-    let exceeded = false;
-    const worker = async () => {
-      while (true) {
-        const position = cursor++;
-        if (position >= Math.min(candidateCount, MAX_SUBMODULES)) return;
-        if (Date.now() - started >= timeoutMs) { exceeded = true; return; }
-        const relative = candidates[position];
-        const indexHash = indexedLinks.get(relative);
-        const oldHash = treeLinks.get(relative);
-        const segments = relative.split('/');
-        if (!relative || api.isAbsolute(relative) || segments.some((part) => !part || part === '.' || part === '..')) continue;
-        const childPath = api.join(root, ...segments);
-        let safe = true;
+    const top = normalizeGitPath(ops.platform, await output(gitFor(dirPath, left).git('rev-parse', '--show-toplevel')));
+    const { git } = gitFor(top, left);
+    const paths = await submodulePaths(git, api.join(top, '.gitmodules'));
+    if (paths.length === 0) return { heads, complete };
+    if (paths.length > MAX_SUBMODULES) giveUp(`the submodules of ${dirPath}`, `only the first ${MAX_SUBMODULES} of ${paths.length} are looked at`);
+    const root = await ops.realpath(top);
+    const commonDir = await ops.realpath(api.resolve(top, normalizeGitPath(ops.platform, await output(git('rev-parse', '--git-common-dir')))));
+    const waiting = paths.slice(0, MAX_SUBMODULES);
+    const worker = async (): Promise<void> => {
+      for (let path = waiting.shift(); path !== undefined; path = waiting.shift()) {
         try {
-          for (let i = 1; i <= segments.length; i++) {
-            const component = api.join(root, ...segments.slice(0, i));
-            const stat = await ops.stat(component, { followLinks: false });
-            if (!stat || stat.kind === 'symlink' || (i < segments.length && stat.kind !== 'directory')) { safe = false; break; }
-            if (i === segments.length) {
-              const realChild = await ops.realpath(childPath);
-              if (!isHostPathContained(ops.platform, { target: realChild, allowedRoot: realRoot })) safe = false;
-            }
-          }
+          if (Date.now() >= end) throw new Error('out of time');
+          const head = await dirtyHead(path, root, commonDir);
+          if (head !== null) heads.set(path, head);
         } catch (err) {
-          console.warn(`Could not inspect submodule ${relative}: ${err instanceof Error ? err.message : String(err)}`);
-          safe = false;
+          giveUp(`the submodule ${path}`, err);
         }
-        let currentHash = indexHash;
-        let dirty = false;
-        if (safe) {
-          // Validate a .git indirection before starting Git: Git would otherwise read an arbitrary external repository.
-          try {
-            const metadataPath = api.join(childPath, '.git');
-            const metadata = await ops.stat(metadataPath, { followLinks: false });
-            if (!metadata || metadata.kind === 'symlink') safe = false;
-            else {
-              let declaredGitDir: string;
-              if (metadata.kind === 'directory') declaredGitDir = await ops.realpath(metadataPath);
-              else if (metadata.kind === 'file') {
-                const raw = (await ops.read(metadataPath, { maxBytes: 16_384 })).data.toString('utf8');
-                const match = /^gitdir:\s*(.+?)\s*$/m.exec(raw);
-                if (!match) safe = false;
-                const declared = match ? (api.isAbsolute(match[1]) ? match[1] : api.resolve(childPath, match[1])) : '';
-                declaredGitDir = safe ? await ops.realpath(declared) : '';
-              } else { safe = false; declaredGitDir = ''; }
-              if (safe && !isHostPathContained(ops.platform, { target: declaredGitDir, allowedRoot: realCommon })
-                && !isHostPathContained(ops.platform, { target: declaredGitDir, allowedRoot: await ops.realpath(childPath) })) safe = false;
-            }
-          } catch (err) {
-            console.warn(`Could not inspect submodule git directory ${relative}: ${err instanceof Error ? err.message : String(err)}`);
-            safe = false;
-          }
-        }
-        if (safe) {
-          const protectedChild = childGitFor(childPath, remaining);
-          const childGit = protectedChild.git;
-          try {
-            await protectedChild.loadFilterOverrides();
-            const identity = await childGit('rev-parse', '--is-inside-work-tree', '--absolute-git-dir', 'HEAD');
-            const [inside, rawGitDir, headHash] = identity.stdout.trim().split(/\r?\n/);
-            if (identity.exitCode === 0 && inside === 'true' && rawGitDir && headHash) {
-              const childGitDir = await ops.realpath(normalizeGitPath(ops.platform, rawGitDir));
-              if (isHostPathContained(ops.platform, { target: childGitDir, allowedRoot: realCommon })
-                || isHostPathContained(ops.platform, { target: childGitDir, allowedRoot: await ops.realpath(childPath) })) {
-                currentHash = headHash;
-                try {
-                  const status = await childGit('status', '--porcelain', '-z', '-uno', '--ignore-submodules=all');
-                  if (status.exitCode !== 0) throw new Error(status.stderr.trim() || `exit ${status.exitCode}`);
-                  dirty = hasTrackedChanges(status.stdout);
-                } catch (err) {
-                  console.warn(`Could not inspect submodule status ${relative}: ${err instanceof Error ? err.message : String(err)}`);
-                }
-              }
-            }
-          } catch (err) {
-            if (Date.now() - started >= timeoutMs) exceeded = true;
-            console.warn(`Could not inspect submodule ${relative}: ${err instanceof Error ? err.message : String(err)}`);
-          }
-        }
-        if (oldHash === currentHash && !dirty) continue;
-        if (!oldHash && !currentHash) continue;
-        const status: FileDiff['status'] = !oldHash ? 'A' : !currentHash ? 'D' : 'M';
-        const xy = rootStates.get(relative);
-        const group = dirty || (xy !== undefined && xy[1] !== ' ') || indexHash !== currentHash
-          ? 'unstaged'
-          : (xy !== undefined && xy[0] !== ' ') || (indexHash === currentHash && oldHash !== indexHash) ? 'staged' : 'unstaged';
-        const lines: FileDiff['hunks'][number]['lines'] = [];
-        if (oldHash) lines.push({ type: 'del', content: `Subproject commit ${oldHash}`, oldLine: 1, newLine: null });
-        if (currentHash) lines.push({ type: 'add', content: `Subproject commit ${currentHash}${dirty ? '-dirty' : ''}`, oldLine: null, newLine: 1 });
-        updated.files.push({
-          file: relative, status, additions: currentHash ? 1 : 0, deletions: oldHash ? 1 : 0, isBinary: false, group,
-          hunks: [{ oldStart: 1, oldLines: oldHash ? 1 : 0, newStart: 1, newLines: currentHash ? 1 : 0, header: `@@ -${oldHash ? 1 : 0}${oldHash ? '' : ',0'} +${currentHash ? 1 : 0}${currentHash ? '' : ',0'} @@`, lines }],
-        });
       }
     };
-    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, candidateCount, MAX_SUBMODULES) }, worker));
-    exceeded ||= Date.now() - started >= timeoutMs;
-    if (exceeded || candidateCount > MAX_SUBMODULES) {
-      updated.truncated = true;
-      console.warn(`Dirty submodule inspection truncated in ${dirPath}: ${exceeded ? '10 second time limit' : '50 submodule limit'}`);
-    }
-    sortFiles(updated.files);
-    return updated;
+    await Promise.all(Array.from({ length: CONCURRENCY }, worker));
   } catch (err) {
-    console.warn(`Could not inspect dirty submodules in ${dirPath}: ${err instanceof Error ? err.message : String(err)}`);
-    return original;
+    giveUp(`the submodules of ${dirPath}`, err);
   }
+  return { heads, complete };
+}
+
+const GROUPS = ['staged', 'unstaged', 'untracked'];
+
+/** Staged, then unstaged, then untracked files, each by name. */
+export function sortFiles(files: readonly FileDiff[]): FileDiff[] {
+  const groupOf = (file: FileDiff): number => GROUPS.indexOf(file.group ?? 'unstaged');
+  return [...files].sort((a, b) => groupOf(a) - groupOf(b) || (a.file < b.file ? -1 : Number(a.file > b.file)));
+}
+
+/**
+ * Says of each submodule with changes inside that it is `-dirty`, as git does: on the new side of the change of its commit
+ * that is in the diff already, else as a change of its own. `group`: the one such a change belongs to, where files have one.
+ */
+export function withDirtySubmodules(files: readonly FileDiff[], heads: ReadonlyMap<string, string>, group?: FileDiff['group']): FileDiff[] {
+  const marked = new Set<string>();
+  const result = files.map((file): FileDiff => {
+    const head = heads.get(file.file);
+    const line = `Subproject commit ${head}`;
+    if (head === undefined || !file.hunks.some((hunk) => hunk.lines.some(({ type, content }) => type === 'add' && content === line))) return file;
+    marked.add(file.file);
+    const hunks = file.hunks.map((hunk) => ({
+      ...hunk, lines: hunk.lines.map((shown) => (shown.type === 'add' && shown.content === line ? { ...shown, content: `${line}-dirty` } : shown)),
+    }));
+    return { ...file, hunks, ...(group && { group }) };
+  });
+  for (const [path, head] of heads) {
+    if (marked.has(path)) continue;
+    const content = `Subproject commit ${head}`;
+    result.push({
+      file: path, status: 'M', additions: 1, deletions: 1, isBinary: false, ...(group && { group }),
+      hunks: [{
+        oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, header: '@@ -1 +1 @@',
+        lines: [{ type: 'del', content, oldLine: 1, newLine: null }, { type: 'add', content: `${content}-dirty`, oldLine: null, newLine: 1 }],
+      }],
+    });
+  }
+  return sortFiles(result);
 }

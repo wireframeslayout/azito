@@ -127,11 +127,90 @@ describe('dirty submodule diffs with real git', () => {
       writeFileSync(metadata, `gitdir: ${join(outside, '.git')}\n`);
       writeFileSync(join(childPath, 'tracked.txt'), 'outside pointer edit\n');
       const result = await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' });
-      expect(result.files).toEqual([]);
+      // Git itself says which commit the folder is at; what was changed there is not looked at.
+      expect(JSON.stringify(result.files)).not.toContain('-dirty');
     } finally {
       writeFileSync(metadata, saved);
       git(childPath, 'reset', '--hard', '-q', 'HEAD');
     }
+  });
+
+  const shown = async (dir = repo) => {
+    const { files, truncated } = await service.getDiff(server, dir, '', undefined, { scope: 'uncommitted' });
+    expect(truncated).toBe(false);
+    return files.map(({ file, status, group }) => [file, status, group]);
+  };
+
+  it('shows a submodule that was removed, deleted or replaced by a file', async () => {
+    resetChild();
+    git(repo, 'rm', '-q', '-f', 'nested/child');
+    expect(await shown()).toEqual([['.gitmodules', 'M', 'staged'], ['nested/child', 'D', 'staged']]);
+    git(repo, 'reset', '--hard', '-q', 'HEAD');
+    git(repo, 'submodule', 'update', '--init', '--checkout', '--force', '--', 'nested/child');
+
+    git(repo, 'rm', '-q', '--cached', 'nested/child');
+    // The folder that is left is a new, untracked one now.
+    const unindexed = (await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' })).files;
+    expect(unindexed.filter(({ file, status }) => file === 'nested/child' && status === 'D')).toHaveLength(1);
+    git(repo, 'reset', '--hard', '-q', 'HEAD');
+
+    rmSync(childPath, { recursive: true, force: true });
+    expect(await shown()).toEqual([['nested/child', 'D', 'unstaged']]);
+    writeFileSync(childPath, 'now a file\n');
+    const replaced = (await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' })).files;
+    expect(replaced.flatMap((file) => file.hunks).flatMap((hunk) => hunk.lines).map((line) => line.content)).toContain('now a file');
+    rmSync(childPath, { force: true });
+    git(repo, 'submodule', 'update', '--init', '--checkout', '--force', '--', 'nested/child');
+    expect(await shown()).toEqual([]);
+  });
+
+  it('shows the commit of a repository that .gitmodules does not name', async () => {
+    resetChild();
+    const embedded = join(repo, 'embedded');
+    mkdirSync(embedded);
+    git(embedded, 'init', '-q', '-b', 'main');
+    git(embedded, 'commit', '-q', '--allow-empty', '-m', 'first');
+    git(repo, 'add', 'embedded');
+    expect(await shown()).toEqual([['embedded', 'A', 'staged']]);
+    git(repo, 'rm', '-q', '-f', '--cached', 'embedded');
+    rmSync(embedded, { recursive: true, force: true });
+  });
+
+  it('shows a commit checked out in a submodule of the submodule', async () => {
+    resetChild();
+    git(childPath, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', child, 'inner');
+    git(childPath, 'commit', '-q', '-m', 'with inner');
+    git(repo, 'add', 'nested/child');
+    git(join(childPath, 'inner'), 'commit', '-q', '--allow-empty', '-m', 'inner moved');
+    const files = (await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' })).files;
+    expect(files.map(({ file }) => file)).toEqual(['nested/child']);
+    expect(files[0].hunks[0].lines.at(-1)!.content).toMatch(/-dirty$/);
+    git(repo, 'reset', '-q', '--hard', 'HEAD');
+    git(repo, 'submodule', 'update', '--checkout', '--force', '--', 'nested/child');
+    rmSync(join(childPath, 'inner'), { recursive: true, force: true });
+  });
+
+  it('says that not all was looked at when .gitmodules cannot be read, and shows the rest', async () => {
+    resetChild();
+    writeFileSync(join(repo, 'plain.txt'), 'new\n');
+    writeFileSync(join(repo, '.gitmodules'), '[submodule "broken\n');
+    const result = await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' }).catch((err: Error) => err);
+    // Git itself may refuse to go on with such a file; it must not look like "no changes".
+    if (!(result instanceof Error)) expect(result).toMatchObject({ truncated: true });
+    rmSync(join(repo, 'plain.txt'));
+    git(repo, 'reset', '--hard', '-q', 'HEAD');
+  });
+
+  it('keeps the change of the commit in a base diff of a bare repository', async () => {
+    resetChild();
+    const bare = join(root, 'bare-moved');
+    git(repo, 'branch', '-f', 'before');
+    writeFileSync(join(childPath, 'tracked.txt'), 'bare update\n');
+    git(childPath, 'commit', '-q', '-am', 'child update for bare');
+    git(repo, 'commit', '-q', '-am', 'move child');
+    execFileSync('git', ['clone', '-q', '--bare', repo, bare], { stdio: 'ignore' });
+    const { files } = await service.getDiff(server, bare, 'before', undefined, { scope: 'base', includeUncommitted: true });
+    expect(files.map(({ file, status }) => [file, status])).toEqual([['nested/child', 'M']]);
   });
 
   it('opens a base diff in a bare repository without asking for worktree status', async () => {
