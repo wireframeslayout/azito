@@ -46,3 +46,15 @@ export function lineCells(output: string, row: number): ScreenCell[] {
   }
   return cells;
 }
+
+/**
+ * Whether everything between two frame lines of an input is dim, as Claude Code draws what nobody typed (a suggested next message, a
+ * hint): the prompt mark and the sides of the frame aside. The first character may instead be the cursor, drawn inverse over it.
+ */
+export function isInputDrawnDim(output: string, frameTop: number, frameBottom: number): boolean {
+  const cells: ScreenCell[] = [];
+  for (let row = frameTop + 1; row < frameBottom; row++) cells.push(...lineCells(output, row).filter((cell) => /[^\s│]/u.test(cell.char)));
+  if (/^[❯>]$/u.test(cells[0]?.char ?? '')) cells.shift();
+  const [first, ...rest] = cells;
+  return first !== undefined && (first.dim || (first.inverse && rest.length > 0)) && rest.every((cell) => cell.dim);
+}
