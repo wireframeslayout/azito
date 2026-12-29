@@ -16,6 +16,9 @@ export default function SendingBubble({ message }: { message: ProvisionalMessage
   const { t } = useTranslation('transcript');
   const { quiet = false } = message;
   const { text, attachments } = splitMessage(message.text, anyAttachment);
+  const blocks = attachments.map(mediaBlockOf);
+  const imageKeys = blocks.filter((block) => block.mediaType.startsWith('image/') && block.state !== 'unsupported')
+    .map((_, index) => `${message.key}:${index}`);
   return (
     <div className="thread-group is-user">
       <span className="sr-only">{t('speaker.you')}</span>
@@ -25,7 +28,7 @@ export default function SendingBubble({ message }: { message: ProvisionalMessage
             <BlockList blocks={[{ kind: 'text', text }]} markdownText={false} thinkingSeconds={null} references />
           </div>
         )}
-        {attachments.length > 0 && <MediaBlocks blocks={attachments.map(mediaBlockOf)} />}
+        {attachments.length > 0 && <MediaBlocks blocks={blocks} imageKeys={imageKeys} />}
         {!quiet && (
           <div className="thread-meta thread-sending-status" role="status">
             <Spinner size={12} />

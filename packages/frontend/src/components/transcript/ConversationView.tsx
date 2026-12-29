@@ -102,6 +102,8 @@ export default function ConversationView({ windowId, serverName, sessionId, agen
   return (
     <MediaScopeContext value={mediaScope}>
       <ChatSurface
+        conversationKey={`window:${windowId}:${agentType}:${sessionId}`}
+        isVisible={isVisible}
         log={{
           ref: logRef,
           mediaUnsupported: feed.mediaUnsupported,

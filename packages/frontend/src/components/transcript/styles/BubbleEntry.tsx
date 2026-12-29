@@ -18,8 +18,20 @@ function GroupEntries({ entries, prevTimestamp, isUser }: {
   prevTimestamp: string | null;
   isUser: boolean;
 }) {
+  const imageKey = (entryKey: string, block: TranscriptEntry['blocks'][number]) => {
+    const entry = entries.find((candidate) => candidate.uuid === entryKey);
+    const blockIndex = entry?.blocks.indexOf(block) ?? -1;
+    const imageIndex = blockIndex < 0 ? 0 : entry!.blocks.slice(0, blockIndex)
+      .filter((candidate) => candidate.kind === 'media' && candidate.mediaType.startsWith('image/') && candidate.state !== 'unsupported').length;
+    return `${entryKey}:${imageIndex}`;
+  };
   const renderSegment = (segment: BlockSegment) => {
-    if (segment.isMedia) return <MediaBlocks blocks={segment.blocks.flatMap(({ block }) => (block.kind === 'media' ? [block] : []))} />;
+    if (segment.isMedia) {
+      const blocks = segment.blocks.flatMap(({ block }) => (block.kind === 'media' ? [block] : []));
+      const imageKeys = segment.blocks.flatMap(({ entryKey, block }) =>
+        block.kind === 'media' && block.mediaType.startsWith('image/') && block.state !== 'unsupported' ? [imageKey(entryKey, block)] : []);
+      return <MediaBlocks blocks={blocks} imageKeys={imageKeys} />;
+    }
     const content = segment.blocks.map((item) => <BlockList key={item.key} blocks={[item.block]} markdownText={item.markdownText} thinkingSeconds={item.thinkingSeconds} references={isUser} />);
     if (segment.isToolRun) return <ToolRunGroup blocks={segment.blocks}>{content}</ToolRunGroup>;
     if (segment.entryType !== 'tool') return <div className={isUser ? 'thread-bubble' : 'thread-answer'}>{content}</div>;

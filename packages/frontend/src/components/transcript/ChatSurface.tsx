@@ -1,5 +1,6 @@
-import type { ReactNode, Ref } from 'react';
+import { useRef, type ReactNode, type Ref } from 'react';
 import TranscriptLog, { type TranscriptLogProps } from './TranscriptLog';
+import { MediaLightboxProvider } from './mediaLightbox';
 import './transcript.css';
 
 interface ChatSurfaceProps {
@@ -18,24 +19,30 @@ interface ChatSurfaceProps {
   cover?: ReactNode;
   /** The part under the header: what a person sees of this conversation, and not while it is covered. */
   bodyRef?: Ref<HTMLDivElement>;
+  /** The conversation identity and whether its tab is currently selected. */
+  conversationKey?: string;
+  isVisible?: boolean;
 }
 
 /** The common frame of a conversation, used by both chat entry points: header, log, input, overlays. */
-export default function ChatSurface({ header, notice, log, afterLog, composer, children, cover, bodyRef }: ChatSurfaceProps) {
+export default function ChatSurface({ header, notice, log, afterLog, composer, children, cover, bodyRef, conversationKey = 'default', isVisible = true }: ChatSurfaceProps) {
   const covered = Boolean(cover);
+  const surfaceRef = useRef<HTMLDivElement>(null);
   return (
-    <div className="chat-session">
-      {header}
-      {notice}
-      <div className="chat-body">
-        <div className={covered ? 'chat-body-main is-covered' : 'chat-body-main'} ref={bodyRef} inert={covered}>
-          <TranscriptLog {...log} />
-          {afterLog}
-          {composer}
+    <MediaLightboxProvider key={conversationKey} isVisible={isVisible} surfaceRef={surfaceRef}>
+      <div className="chat-session" ref={surfaceRef}>
+        {header}
+        {notice}
+        <div className="chat-body">
+          <div className={covered ? 'chat-body-main is-covered' : 'chat-body-main'} ref={bodyRef} inert={covered}>
+            <TranscriptLog {...log} />
+            {afterLog}
+            {composer}
+          </div>
+          {covered && <div className="chat-body-cover">{cover}</div>}
         </div>
-        {covered && <div className="chat-body-cover">{cover}</div>}
+        {children}
       </div>
-      {children}
-    </div>
+    </MediaLightboxProvider>
   );
 }

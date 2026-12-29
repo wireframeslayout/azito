@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useRef, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
 import MediaBlocks from './MediaBlocks';
 import { MediaScopeContext } from './mediaScope';
+import { MediaLightboxProvider } from './mediaLightbox';
 import type { MediaBlock } from './transcriptTypes';
 
 const { callApiWithStatus } = vi.hoisted(() => ({ callApiWithStatus: vi.fn() }));
@@ -16,11 +18,21 @@ vi.mock('react-i18next', async (importOriginal) => ({
 const image = (n: number, more: Partial<MediaBlock> = {}): MediaBlock => (
   { kind: 'media', mediaId: `m${n}`, name: `shot-${n}.png`, mediaType: 'image/png', size: 2048, state: 'ready', ...more }
 );
-const show = (blocks: MediaBlock[]) => render(
-  <HotkeyProvider>
-    <MediaScopeContext value={{ scope: 'session', id: 3 }}><MediaBlocks blocks={blocks} /></MediaScopeContext>
-  </HotkeyProvider>,
-);
+
+function MediaHarness({ children, isVisible = true }: { children: ReactNode; isVisible?: boolean }) {
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  return (
+    <HotkeyProvider>
+      <MediaScopeContext value={{ scope: 'session', id: 3 }}>
+        <MediaLightboxProvider isVisible={isVisible} surfaceRef={surfaceRef}>
+          <div ref={surfaceRef}>{children}</div>
+        </MediaLightboxProvider>
+      </MediaScopeContext>
+    </HotkeyProvider>
+  );
+}
+
+const show = (blocks: MediaBlock[]) => render(<MediaHarness><MediaBlocks blocks={blocks} /></MediaHarness>);
 
 beforeEach(() => {
   callApiWithStatus.mockResolvedValue({ status: 200, body: { url: '/api/media/token' } });
@@ -58,6 +70,38 @@ describe('MediaBlocks', () => {
     fireEvent.keyDown(screen.getByText('1 / 2'), { key: 'ArrowRight' });
     expect(dialog.textContent).toContain('2 / 2');
     expect(screen.getByRole<HTMLButtonElement>('button', { name: /media\.next/ }).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'media.close' }));
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-media-image-key', 'm1:0'));
+  });
+
+  it('keeps the open picture when a provisional message is replaced by its recorded entry', async () => {
+    const media = (key: string, mediaId: number) => <MediaBlocks key={key} blocks={[image(mediaId)]} imageKeys={['same-message:0']} />;
+    const view = render(<MediaHarness>{media('provisional-message', 1)}</MediaHarness>);
+    await waitFor(() => expect(screen.getByRole('img', { name: 'shot-1.png' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /media\.open .*shot-1/ }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+
+    // The recorded entry refers to the same message and image position but has a different mediaId.
+    view.rerender(<MediaHarness>{media('recorded-entry', 2)}</MediaHarness>);
+    await waitFor(() => expect(screen.getByRole('dialog').querySelector('img')).toHaveAttribute('alt', 'shot-1.png'));
+    expect(callApiWithStatus.mock.calls.filter(([, input]) => input.query.mediaId === 'm2')).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'media.close' }));
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-media-image-key', 'same-message:0'));
+  });
+
+  it('closes the image when its message disappears or its conversation becomes hidden', async () => {
+    const view = render(<MediaHarness><MediaBlocks blocks={[image(1)]} imageKeys={['message:0']} /></MediaHarness>);
+    await waitFor(() => expect(screen.getByRole('img', { name: 'shot-1.png' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /media\.open .*shot-1/ }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    view.rerender(<MediaHarness><MediaBlocks blocks={[image(2)]} imageKeys={['other-message:0']} /></MediaHarness>);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: /media\.open .*shot-2/ }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    view.rerender(<MediaHarness isVisible={false}><MediaBlocks blocks={[image(2)]} imageKeys={['other-message:0']} /></MediaHarness>);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('says why a picture that is gone cannot be shown, without asking for it', () => {

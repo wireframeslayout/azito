@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
-import ImageLightbox from './ImageLightbox';
 import { absenceOf, useMedia } from './mediaScope';
+import { useMediaLightbox } from './mediaLightbox';
 import type { MediaBlock } from './transcriptTypes';
 
 /** How far outside the view a picture begins to be read. */
@@ -28,7 +28,7 @@ function useSeen<T extends Element>() {
  * One thumbnail in a box of a fixed shape, so that nothing moves when its picture arrives. `more` pictures are not shown
  * as tiles: this one leads to them, also when its own picture cannot be shown.
  */
-function Tile({ image, more, onOpen, onOpenRest }: { image: MediaBlock; more: number; onOpen: () => void; onOpenRest: () => void }) {
+function Tile({ image, imageKey, more, onOpen, onOpenRest }: { image: MediaBlock; imageKey: string; more: number; onOpen: () => void; onOpenRest: () => void }) {
   const { t } = useTranslation('transcript');
   const { ref, seen } = useSeen<HTMLDivElement>();
   const absence = absenceOf(image);
@@ -51,6 +51,7 @@ function Tile({ image, more, onOpen, onOpenRest }: { image: MediaBlock; more: nu
         <button
           type="button"
           className="media-tile-open"
+          data-media-image-key={imageKey}
           onClick={onOpen}
           aria-label={more > 0 ? t('media.openMore', { name: image.name, count: more }) : t('media.open', { name: image.name })}
         >
@@ -65,20 +66,25 @@ function Tile({ image, more, onOpen, onOpenRest }: { image: MediaBlock; more: nu
 }
 
 /** The pictures of one place in a conversation: one large, two side by side, or two and how many more there are. */
-export default function ImageTiles({ images }: { images: MediaBlock[] }) {
-  const [open, setOpen] = useState<number | null>(null);
+export default function ImageTiles({ images, imageKeys }: { images: MediaBlock[]; imageKeys: readonly string[] }) {
+  const lightbox = useMediaLightbox();
   const shown = images.slice(0, 2);
   const rest = images.length - shown.length;
+  useEffect(() => lightbox.register(imageKeys, images), [lightbox.register, imageKeys, images]);
   // The first of those without a tile that the record has bytes for; the first of them when it has none.
-  const openRest = () => setOpen(Math.max(shown.length, images.findIndex((image, i) => i >= shown.length && !absenceOf(image))));
+  const openRest = () => lightbox.open(
+    imageKeys,
+    images,
+    Math.max(shown.length, images.findIndex((image, i) => i >= shown.length && !absenceOf(image))),
+    imageKeys[shown.length - 1],
+  );
   return (
     <>
       <div className={images.length === 1 ? 'media-tiles is-single' : 'media-tiles'}>
         {shown.map((image, i) => (
-          <Tile key={`${image.mediaId}-${i}`} image={image} more={i === shown.length - 1 ? rest : 0} onOpen={() => setOpen(i)} onOpenRest={openRest} />
+          <Tile key={`${imageKeys[i]}-${image.mediaId}`} image={image} imageKey={imageKeys[i]} more={i === shown.length - 1 ? rest : 0} onOpen={() => lightbox.open(imageKeys, images, i)} onOpenRest={openRest} />
         ))}
       </div>
-      {open !== null && <ImageLightbox images={images} index={open} onIndexChange={setOpen} onClose={() => setOpen(null)} />}
     </>
   );
 }
