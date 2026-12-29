@@ -6,6 +6,7 @@ import ChatSurface from './ChatSurface';
 import ConversationView from './ConversationView';
 import SubagentChat from './SubagentChat';
 import PromptInputBar from './PromptInputBar';
+import { windowDraftKey } from './composerDraftStore';
 import { NO_OLDER_ENTRIES } from './TranscriptLog';
 import { hostUnavailableReason, type HostUnavailableReason } from './hostUnavailable';
 import type { ResolveWindowResult, TranscriptErrorResponse, UnresolvedReason } from './transcriptTypes';
@@ -214,7 +215,7 @@ export default function WindowChatPanel({ windowId, serverName, viewMode, onChan
             windowId={windowId}
             serverName={serverName}
             paneId={state.paneId}
-            draftKey={`window-${windowId}`}
+            draftKey={windowDraftKey(windowId)}
             agentDetected={state.agentDetected}
             slashCommandsVisibleInLog={state.slashCommandsVisibleInLog}
             agentType={state.agentType}

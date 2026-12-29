@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
+import { addUploads, beginSend, forgetDrafts, getDraft, writeDraft } from '../transcript/composerDraftStore';
+import { loadSentPaths } from '../transcript/transcriptDrafts';
 import MoveToChatDialog from './MoveToChatDialog';
 
 const openChat = vi.hoisted(() => vi.fn());
@@ -125,4 +127,59 @@ it('shows what is typed again when it changed, and keeps showing it after a choi
   await press('actions.cancel');
 
   expect(screen.getByText('two')).toBeTruthy();
+});
+
+const written = { path: '/home/u/.azito/attachments/g2-w5/1_abcdef01_a.txt', name: 'a.txt', size: 1, mediaType: 'text/plain' };
+/** Something written and attached in the window's chat, and in the chat it will be moved into. */
+function writeDrafts(): void {
+  forgetDrafts();
+  localStorage.setItem('azito.transcript.draft.window-5', 'from the window');
+  localStorage.setItem('azito.transcript.attachments.window-5', JSON.stringify([written]));
+  localStorage.setItem('azito.transcript.sentAttachments.window-5', JSON.stringify(['/sent']));
+  localStorage.setItem('azito.transcript.draft.session-3', 'already there');
+}
+
+it.each([
+  ['after asking', false],
+  ['without asking', true],
+])('takes what is written and attached in the window into the chat, %s', async (_name, skip) => {
+  writeDrafts();
+  if (skip) localStorage.setItem('azito.moveToChat.skipConfirm', 'true');
+  hub({ refusal: null, draft: null, conversation: null }, answer(201, SESSION));
+  render(<MoveToChatDialog {...props()} />, { wrapper: HotkeyProvider });
+  await act(async () => {});
+  if (!skip) await press('move.confirm');
+
+  expect(getDraft('session-3').text).toBe('already there\n\nfrom the window');
+  expect(getDraft('session-3').attachments).toMatchObject([{ status: 'stored', path: written.path }]);
+  expect(loadSentPaths('session-3')).toEqual(['/sent']);
+  expect(getDraft('window-5')).toMatchObject({ text: '', attachments: [] });
+  expect(localStorage.getItem('azito.transcript.draft.window-5')).toBeNull();
+  expect(localStorage.getItem('azito.transcript.attachments.window-5')).toBeNull();
+});
+
+it('leaves what is written in the window when the move is refused', async () => {
+  writeDrafts();
+  hub({ refusal: null, draft: null, conversation: null }, answer(502, { error: 'x', code: 'terminal_failed', sessionId: 3 }));
+  render(<MoveToChatDialog {...props()} />, { wrapper: HotkeyProvider });
+  await act(async () => {});
+  await press('move.confirm');
+
+  expect(getDraft('window-5').text).toBe('from the window');
+  expect(getDraft('session-3').text).toBe('already there');
+});
+
+it.each([
+  ['draft_uploading', () => addUploads('window-5', [{ id: 'u', status: 'uploading', name: 'a', size: 1, mediaType: 'text/plain', previewUrl: null, progress: 0, controller: new AbortController() }])],
+  ['draft_sending', () => { writeDraft('window-5', 'hi'); beginSend('window-5'); }],
+  ['draft_unknown', () => { writeDraft('window-5', 'hi'); beginSend('window-5')!.settle('no answer', true); }],
+])('does not move while something of the window\'s chat is on its way: %s', async (code, start) => {
+  forgetDrafts();
+  start();
+  hub({ refusal: null, draft: null, conversation: null });
+  render(<MoveToChatDialog {...props()} />, { wrapper: HotkeyProvider });
+  await act(async () => {});
+
+  expect(screen.getByRole('alert').textContent).toContain(`errors.${code}`);
+  expect(posts).toEqual([]);
 });

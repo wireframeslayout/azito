@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { getDraft } from '../transcript/composerDraftStore';
 import { useHandoff } from './useHandoff';
 import type { ChatSession } from './sessionTypes';
 
@@ -26,7 +27,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const session = { id: 7, projectId: 3, serverName: 'local' } as ChatSession;
+const session = { id: 7, projectId: 3, serverName: 'local', windowId: null } as ChatSession;
 const open = () => renderHook(() => useHandoff(session, () => {}));
 
 it('opens the CLI window of the conversation', async () => {
@@ -138,4 +139,18 @@ it.each([[true, 2], [false, 1]])('asks about the schedules before opening the CL
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ message: 'schedules.cliWarning\nlook' }));
   expect(calls.map((c) => c.body)).toEqual([null, { endSchedules: true }].slice(0, requests));
   expect(view.result.current.refusal).toBeNull();
+});
+
+it('takes what is written in the CLI window\'s chat back with it, and leaves it there when the hub refuses', async () => {
+  localStorage.setItem('azito.transcript.draft.window-12', 'half a sentence');
+  const inCli = { ...session, windowId: 12 } as ChatSession;
+  answers = [json(409, { error: 'x', code: 'busy' }), json(200, {})];
+  const view = renderHook(() => useHandoff(inCli, () => {}));
+
+  await act(async () => { await view.result.current.backToChat(); });
+  expect(getDraft('window-12').text).toBe('half a sentence');
+
+  await act(async () => { await view.result.current.backToChat(); });
+  expect(getDraft('session-7').text).toBe('half a sentence');
+  expect(getDraft('window-12').text).toBe('');
 });

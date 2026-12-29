@@ -93,3 +93,13 @@ export function saveSentPaths(sessionId: string, paths: readonly string[]): void
     // 保存できないときは、戻した文にパスが文字のまま残る（送る内容は変わらない）。
   }
 }
+
+/** The paths follow what is moved from one key to another. */
+export function moveSentPaths(from: string, to: string): void {
+  saveSentPaths(to, loadSentPaths(from).filter((path) => !loadSentPaths(to).includes(path)));
+  try {
+    localStorage.removeItem(`${SENT_KEY_PREFIX}${from}`);
+  } catch {
+    // 消せなくても、元の鍵はもう読まれない。
+  }
+}

@@ -19,7 +19,7 @@ import { useSubagents } from '../transcript/useSubagents';
 import { useSubagentView } from '../transcript/useSubagentView';
 import type { TranscriptSource } from '../transcript/useTranscriptFeed';
 import { ConversationChoice } from './ConversationChoice';
-import { giveBack } from '../transcript/composerDraftStore';
+import { giveBack, sessionDraftKey } from '../transcript/composerDraftStore';
 import ForkDialog from './ForkDialog';
 import HandoffRefusal from './HandoffRefusal';
 import SessionActivity from './SessionActivity';
@@ -121,7 +121,7 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
   const handoff = useHandoff(session, refresh);
   const inCli = capabilities.handoff === 'to_chat';
   const pending = usePendingMessages(session.id, detail.turns, feed.entries, feed.readNow);
-  const draftKey = `session-${session.id}`;
+  const draftKey = sessionDraftKey(session.id);
   const menuRef = useRef<HTMLDivElement>(null);
   const messaging = useMessagingView({ number: formatWindowId(session.number), changeSignal: feed.entries.at(-1)?.uuid ?? null, menuRef });
   const fork = useFork(session.id);

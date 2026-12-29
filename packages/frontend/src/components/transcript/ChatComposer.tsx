@@ -41,6 +41,8 @@ const RESTORED_HINT_MS = 1500;
 export interface SendRefusal {
   message: string;
   input?: VisibleInput;
+  /** Whether the message may have arrived. */
+  unknown?: boolean;
 }
 
 export interface ChatComposerProps {
@@ -262,10 +264,10 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
     try {
       refusal = await (resend ? send!(started.text, resend.input.fingerprint) : send!(started.text));
     } catch (err) {
-      refusal = { message: err instanceof Error ? err.message : t('promptBar.sendError') };
+      refusal = { message: err instanceof Error ? err.message : t('promptBar.sendError'), unknown: true };
     }
     setSendingKey(null);
-    started.settle(refusal === null ? null : refusal.message);
+    started.settle(refusal === null ? null : refusal.message, refusal?.unknown);
     // An answer that arrives under another conversation leaves that one's notice alone.
     if (keyRef.current === draftKey) {
       const after = getDraft(draftKey);

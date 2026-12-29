@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
+import { draftHoldOf, handOverDraft, sessionDraftKey, windowDraftKey } from '../transcript/composerDraftStore';
 import { refusalOf, sessionErrorText, type SessionRefusal } from './sessionErrors';
 import { scheduleWarning } from './scheduleWarning';
 import { useConfirmStopped } from './useConfirmStopped';
@@ -67,10 +68,14 @@ export function useHandoff(session: ChatSession, refresh: () => void, onBack?: (
 
   /** `endSeen`: the person agreed to end what the hub said is running, and that holds for this one request only. */
   const goBack = async (conversation?: 'terminal' | 'chat', endSeen?: string): Promise<void> => {
+    const cliDraft = session.windowId === null ? null : windowDraftKey(session.windowId);
+    const hold = cliDraft === null ? null : draftHoldOf(cliDraft);
+    if (hold) return tell({ code: `draft_${hold}`, error: hold });
     const { status, body } = await callApiWithStatus('POST /api/sessions/:id/chat', {
       params, body: { ...(endSeen !== undefined && { end: true, endSeen }), ...(conversation && { conversation, seen: seen.current }) },
     });
     if (status === 200) {
+      if (cliDraft !== null) handOverDraft(cliDraft, sessionDraftKey(session.id));
       onBack?.();
       return;
     }
