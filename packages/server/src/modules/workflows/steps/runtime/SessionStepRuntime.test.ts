@@ -815,7 +815,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       expect(rows().filter((row) => row.stepId === 'd')).toHaveLength(1);
     });
 
-    it('does not send C when the conversation limit has left it waiting and the run is stopped', async () => {
+    it('does not send the branch that the conversation limit has left waiting when the run is stopped', async () => {
       await start({ maxChatsOf: () => 1 });
       const run = makeRun([step('a'), step('b', ['a']), step('c', ['a'])],
         { a: `hold:${flag('a')}`, b: `hold:${flag('b')}`, c: `hold:${flag('c')}` });
@@ -823,14 +823,18 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       const a = await handedOver('a');
       report(a);
       release('a');
-      const b = await handedOver('b');
-      await until(() => rowOf('c')?.reason === 'waiting_for_place', 'C to wait for a conversation');
-      const c = rowOf('c')!;
+      // Both ask for the only place, which the first step has until its conversation is ended: either may get it.
+      const given = (id: string) => rowOf(id)?.commandId != null && deliveries(fixture, rowOf(id)!.commandId!) === 1;
+      await until(() => given('b') || given('c'), 'one of the branches to be given the place', HANDED_OVER_MS);
+      const [first, second] = given('b') ? ['b', 'c'] : ['c', 'b'];
+      const going = await handedOver(first);
+      await until(() => rowOf(second)?.reason === 'waiting_for_place', 'the other branch to wait for a place');
+      const waiting = rowOf(second)!;
       await execution.runner.stop(run);
-      expect(rowOf('c')?.state).toBe('cancelled');
-      expect(deliveries(fixture, b.commandId!)).toBe(1);
-      expect(c.commandId).not.toBeNull();
-      expect(deliveries(fixture, c.commandId!)).toBe(0);
+      expect(rowOf(second)?.state).toBe('cancelled');
+      expect(deliveries(fixture, going.commandId!)).toBe(1);
+      expect(waiting.commandId).not.toBeNull();
+      expect(deliveries(fixture, waiting.commandId!)).toBe(0);
     });
 
     it('watches a turn that is still going, and takes a report made before the steps are taken up', async () => {
