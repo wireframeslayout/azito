@@ -174,6 +174,8 @@ A chat with something scheduled lists it under its header (**Scheduled**: what i
 - When you see **The previous message was cut off.**, choose **Continue** or **End**. No new message is sent until you do.
 - `/clear` starts a new conversation. Earlier ones can be read from the list at the top (read only).
 - Put away a finished chat with **Chat actions → Archive**. An archived chat takes no more messages. A chat in use in the CLI cannot be archived.
+- Archiving a task (thread) stops and archives its chats too. Restoring it brings back only the ones archived with it; send a message to go on.
+- A thread made for a chat is archived together with its last chat.
 
 ## Subagents
 
