@@ -4,6 +4,7 @@ import { useConfirm } from '../../hooks/useConfirm';
 import { loadChatDefaults, saveChatDefaults } from '../../lib/chatDefaults';
 import { isImeKey } from '../../lib/ime';
 import { enqueue } from '../../lib/chatOutbox';
+import { randomUuid } from '../../lib/uuid';
 import { useAgentDefinitions } from '../../hooks/useAgentDefinitions';
 import { loadDraft, saveDraft } from '../transcript/transcriptDrafts';
 import { Icon } from '../ui/Icon';
@@ -55,9 +56,13 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
   const ready = !start.loading && !start.error && start.servers.length > 0;
   // Set at once, unlike `busy`: a second press before the next render must not start a second chat.
   const starting = useRef(false);
-  /** A conversation made whose first message could not be kept: the next press uses it instead of making another. */
+  /**
+   * The ID the conversation is asked for with, the same until it is made and its first message kept: a press after an answer
+   * that was lost gets the conversation that was made. Another project, server or folder is another request.
+   */
+  const request = useRef<{ target: string; id: string } | null>(null);
+  /** A conversation made whose first message could not be kept: the next press uses it instead of asking again. */
   const made = useRef<{ input: string; session: ChatSession } | null>(null);
-  useEffect(() => { made.current = null; }, [projectId]);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const placeRef = useRef<HTMLFieldSetElement>(null);
   // As tall as what is written, up to the limit of the style sheet; then it scrolls.
@@ -98,6 +103,7 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
     // The conversation's view sends it as soon as it opens; it is kept with its ID until the hub has it.
     if (text && !enqueue(session.id, text)) { setRefusal({ error: t('errors.cannot_keep') }); return; }
     saveDraft(draftKey, '');
+    request.current = null;
     onCreated(session, session.title ?? (text.split('\n')[0] || null));
   };
 
@@ -106,8 +112,11 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
     starting.current = true;
     setBusy(true);
     setRefusal(null);
+    const target = JSON.stringify([projectId, start.serverName, selected.cwd]);
+    if (request.current?.target !== target) request.current = { target, id: randomUuid() };
     try {
       await begin({
+        requestId: request.current.id,
         projectId,
         serverName: start.serverName,
         cwd: selected.isProjectFolder ? undefined : selected.cwd,

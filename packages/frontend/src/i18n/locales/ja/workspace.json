@@ -525,6 +525,9 @@
       "session_not_in_thread": "この会話は、このスレッドの会話ではありません",
       "thread_not_found": "このスレッドはありません"
     },
-    "openFailed": "開けません"
+    "openFailed": "開けません",
+    "checking": "状態を確かめています…",
+    "readTimedOut": "ハブが 10 秒返事をしないため、やめました。何も変えていません。",
+    "answerLost": "返事が届きませんでした"
   }
 }

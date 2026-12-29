@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -34,19 +34,30 @@ interface PendingConfirm extends ConfirmOptions {
 export function ConfirmProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation('common');
   const [pending, setPending] = useState<PendingConfirm | null>(null);
-  const resolverRef = useRef<((value: boolean) => void) | null>(null);
+  /** Asked and not answered, in the order asked; the first is the one on screen. */
+  const waiting = useRef<PendingConfirm[]>([]);
 
   const confirm = useCallback<ConfirmFn>((opts) => (
     new Promise<boolean>((resolve) => {
-      resolverRef.current = resolve;
-      setPending({ ...opts, resolve });
+      waiting.current.push({ ...opts, resolve });
+      setPending((shown) => shown ?? waiting.current[0]);
     })
   ), []);
 
   const settle = useCallback((value: boolean) => {
-    resolverRef.current?.(value);
-    resolverRef.current = null;
+    // A second answer before the dialog is gone is not for the next one, which was not seen yet.
+    if (waiting.current[0] !== pending) return;
+    waiting.current.shift()?.resolve(value);
     setPending(null);
+  }, [pending]);
+
+  // After the dialog has closed and given the focus back, so that the next one opens as a new one.
+  useEffect(() => {
+    if (!pending && waiting.current.length > 0) setPending(waiting.current[0]);
+  }, [pending]);
+
+  useEffect(() => () => {
+    for (const { resolve } of waiting.current.splice(0)) resolve(false);
   }, []);
 
   return (

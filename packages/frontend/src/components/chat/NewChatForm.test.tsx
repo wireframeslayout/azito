@@ -37,7 +37,9 @@ it('asks once whether the folder is trusted, then starts the chat there without 
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
   expect(confirm).toHaveBeenCalledTimes(1);
   expect(sent.map((r) => r.url)).toEqual(['/api/sessions', '/api/sessions/trust', '/api/sessions']);
-  expect(sent[2].body).toEqual({ projectId: 1, serverName: 'local', permissionMode: 'bypassPermissions' });
+  expect(sent[2].body).toEqual({ projectId: 1, serverName: 'local', permissionMode: 'bypassPermissions', requestId: expect.any(String) });
+  // The same request as the one refused for the folder.
+  expect(sent[2].body).toEqual(sent[0].body);
   expect(onCreated).toHaveBeenCalled();
 });
 
@@ -150,4 +152,25 @@ it('keeps what was written when the project chosen in its place changes or has n
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ projectId: 3 }));
   expect(toSend(7)).toEqual(['kept']);
   expect(localStorage.getItem('azito.transcript.draft.new-thread-1')).toBeNull();
+});
+
+it('asks with the same ID again when no answer came, and with another one for another folder', async () => {
+  const sent: string[] = [];
+  const create = vi.fn(async (input: { requestId: string }) => {
+    sent.push(input.requestId);
+    if (sent.length < 3) throw new TypeError('lost');
+    return { session: { id: 8, title: null } as never };
+  });
+  const onCreated = vi.fn();
+  folders.current = { ...LISTED, folders: [...LISTED.folders, { cwd: '/q', branch: 'other', isProjectFolder: false }] };
+  render(<NewChatForm projectId={1} create={create} onCreated={onCreated} />);
+  const start = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
+  await start();
+  await start();
+  expect(sent[1]).toBe(sent[0]);
+  fireEvent.change(screen.getByRole('combobox', { name: 'folder' }), { target: { value: '/q' } });
+  await start();
+  expect(sent[2]).not.toBe(sent[0]);
+  expect(onCreated).toHaveBeenCalledTimes(1);
+  folders.current = LISTED;
 });

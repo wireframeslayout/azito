@@ -9,6 +9,8 @@ export interface NewSession {
   model?: string;
   effort?: ChatSession['effort'] & string;
   permissionMode: ChatSession['permissionMode'];
+  /** The hub makes one conversation for it, however often it is sent. */
+  requestId: string;
 }
 
 export type Created = { session: ChatSession } | { refusal: SessionRefusal };

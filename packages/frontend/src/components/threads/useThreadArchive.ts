@@ -3,18 +3,49 @@ import { useTranslation } from 'react-i18next';
 import { formatWindowId } from '@azito/shared';
 import type { TFunction } from 'i18next';
 import { callApiWithStatus } from '../../api/contractClient';
+import { useChatSessions } from '../../hooks/useChatSessions';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useNotificationChannel } from '../../hooks/useNotificationChannel';
 import { useToast } from '../../hooks/useToast';
 import { conversationLines, type ActiveConversation } from '../../lib/taskMutationResult';
 import { refusalOf, type SessionRefusal } from '../chat/sessionErrors';
+import type { ChatSession } from '../chat/sessionTypes';
 import type { ThreadDetail } from './threadTypes';
 
 export type ThreadArchiveOperation = 'archive' | 'unarchive';
 
+/** How long the thread is read for before the operation gives up. */
+export const READ_TIMEOUT_MS = 10_000;
+/**
+ * What the hub is given for each thing it stops before an answer is taken to be lost. Stopping one conversation may take it
+ * a grace of 10 s and twice 15 s for its runner, and more where a terminal has it.
+ */
+export const STOP_TIMEOUT_MS = 60_000;
+
+/** Rejects with `late` when `work` has not settled in time; what it was doing is not called off. */
+function within<T>(ms: number, work: Promise<T>, late: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(late)), ms); });
+  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
+}
+
+/** Subthreads are archived one after another, and each conversation and run takes its time. */
+function archiveTimeout(thread: ThreadDetail): number {
+  const open = thread.conversationList.filter((c) => c.archivedAt === null).length
+    + thread.subthreads.reduce((total, sub) => total + sub.conversations.open, 0);
+  return STOP_TIMEOUT_MS * (1 + thread.subthreads.length + open);
+}
+
+/** Anything of the thread or its subthreads that is still to be stopped. */
+function hasOpenConversations(thread: ThreadDetail): boolean {
+  return thread.conversationList.some((c) => c.archivedAt === null) || thread.subthreads.some((sub) => sub.conversations.open > 0);
+}
+
+const nameOf = (thread: ThreadDetail): string => `#${thread.id} ${thread.title}`;
+
 export interface ThreadArchive {
-  /** What is under way; null when nothing is. */
-  busy: ThreadArchiveOperation | null;
+  /** What is under way, from the press on; null when nothing is. */
+  busy: ThreadArchiveOperation | 'reading' | null;
   failure: SessionRefusal | null;
   /** No answer came back: whether it was done is read again. `checked`: it was read, and it was not done by then. */
   unknown: { threadId: number; operation: ThreadArchiveOperation; checked: boolean } | null;
@@ -43,16 +74,26 @@ function agreedTo(now: ActiveConversation[], agreed: ActiveConversation[]): bool
 }
 
 /** What archiving the thread takes with it, asked about before anything is stopped. */
-function summaryOf(t: Translate, thread: ThreadDetail): string {
+function summaryOf(t: Translate, thread: ThreadDetail, chats: readonly ChatSession[]): string {
   const subthreads = thread.subthreads.filter((sub) => sub.archivedAt === null);
   const all = [thread, ...subthreads];
   const sum = (count: (of: ThreadDetail['subthreads'][number]) => number) => all.reduce((total, of) => total + count(of), 0);
-  const own = thread.conversationList
-    .filter((c) => c.archivedAt === null && c.activity !== 'idle')
-    .map((c) => `${formatWindowId(c.number)}${c.title ? ` ${c.title}` : ''} — ${t(`chat:activity.${c.activity as Exclude<typeof c.activity, 'idle'>}`)}`);
+  // A terminal's conversation is at work for this purpose, whatever it says it does: archiving ends Claude Code there.
+  const terminal = chats.filter((c) => c.owner === 'cli' && all.some((of) => of.id === c.taskId));
+  const inTerminal = t('tasks:actions.running.in_terminal');
+  const line = (c: { number: number; title: string | null }, what: (string | false)[]) =>
+    `${formatWindowId(c.number)}${c.title ? ` ${c.title}` : ''} — ${what.filter(Boolean).join(' / ')}`;
+  const own = thread.conversationList.flatMap((c) => {
+    const held = terminal.some((chat) => chat.id === c.id);
+    if (c.archivedAt !== null || (c.activity === 'idle' && !held)) return [];
+    return [line(c, [c.activity !== 'idle' && t(`chat:activity.${c.activity}`), held && inTerminal])];
+  });
+  const heldBelow = terminal.filter((c) => c.taskId !== thread.id).map((c) => line(c, [inTerminal]));
   const below = subthreads.reduce((total, sub) => total + sub.conversations.working + sub.conversations.waiting, 0);
-  const atWork = below > 0 ? [...own, t('thread.confirmArchive.inSubthreads', { count: below })] : own;
+  const atWork = [...own, ...heldBelow, ...(below > 0 ? [t('thread.confirmArchive.inSubthreads', { count: below })] : [])];
   return [
+    nameOf(thread),
+    '',
     t('thread.confirmArchive.message'),
     '',
     t('thread.confirmArchive.actions', { confirm: sum((of) => of.openActions.confirm), todo: sum((of) => of.openActions.todo) }),
@@ -68,14 +109,16 @@ function summaryOf(t: Translate, thread: ThreadDetail): string {
 export function useThreadArchive(onChanged: () => void): ThreadArchive {
   const { t } = useTranslation(['workspace', 'chat', 'tasks']);
   const confirm = useConfirm();
+  const chats = useChatSessions();
   const { showToast } = useToast();
   const running = useRef(false);
-  const [busy, setBusy] = useState<ThreadArchiveOperation | null>(null);
+  const [busy, setBusy] = useState<ThreadArchive['busy']>(null);
   const [failure, setFailure] = useState<ThreadArchive['failure']>(null);
   const [unknown, setUnknown] = useState<ThreadArchive['unknown']>(null);
 
   const read = async (threadId: number): Promise<ThreadDetail> => {
-    const answer = await callApiWithStatus('GET /api/threads/:id', { params: { id: String(threadId) } });
+    const request = callApiWithStatus('GET /api/threads/:id', { params: { id: String(threadId) } });
+    const answer = await within(READ_TIMEOUT_MS, request, t('thread.readTimedOut'));
     if (answer.status !== 200) throw refusalFor(answer);
     return answer.body as ThreadDetail;
   };
@@ -93,7 +136,9 @@ export function useThreadArchive(onChanged: () => void): ThreadArchive {
     }
     if ((thread.archivedAt !== null) === (operation === 'archive')) {
       setUnknown(null);
-      done(operation);
+      // The run marks a thread archived before every conversation is stopped: the mark alone does not say it was finished.
+      if (operation === 'archive' && hasOpenConversations(thread)) setFailure({ code: 'conversations_left', error: t('thread.answerLost') });
+      else done(operation);
     } else {
       setUnknown({ threadId, operation, checked: true });
     }
@@ -101,12 +146,16 @@ export function useThreadArchive(onChanged: () => void): ThreadArchive {
   };
 
   /** Sends one of the two requests. Null: it was done. A request that got no answer is not taken to have failed. */
-  const send = async (threadId: number, operation: ThreadArchiveOperation, endConversations: boolean): Promise<SessionRefusal | 'unanswered' | null> => {
+  const send = async (
+    threadId: number, operation: ThreadArchiveOperation, endConversations: boolean, timeout: number,
+  ): Promise<SessionRefusal | 'unanswered' | null> => {
     const params = { id: String(threadId) };
     try {
-      const answer = operation === 'archive'
-        ? await callApiWithStatus('POST /api/threads/:id/archive', { params, body: endConversations ? { endConversations } : {} })
-        : await callApiWithStatus('POST /api/threads/:id/unarchive', { params });
+      const request = operation === 'archive'
+        ? callApiWithStatus('POST /api/threads/:id/archive', { params, body: endConversations ? { endConversations } : {} })
+        : callApiWithStatus('POST /api/threads/:id/unarchive', { params });
+      // Not called off when late: the hub may still be at it, and what became of it is read.
+      const answer = await within(timeout, request, 'no answer');
       return answer.status === 200 ? null : refusalFor(answer);
     } catch {
       const pending = { threadId, operation, checked: false };
@@ -120,16 +169,17 @@ export function useThreadArchive(onChanged: () => void): ThreadArchive {
    * The hub refuses while conversations are at work and changes nothing, so it is asked once more after the person agreed:
    * the conversations are only stopped when every one of them was shown.
    */
-  const stopAndArchive = async (threadId: number): Promise<SessionRefusal | 'unanswered' | 'declined' | null> => {
+  const stopAndArchive = async (thread: ThreadDetail): Promise<SessionRefusal | 'unanswered' | 'declined' | null> => {
     let agreed: ActiveConversation[] | null = null;
+    const timeout = archiveTimeout(thread);
     for (;;) {
-      const refused = await send(threadId, 'archive', false);
+      const refused = await send(thread.id, 'archive', false, timeout);
       const atWork = refused && refused !== 'unanswered' ? activeConversations(refused) : null;
       if (!atWork) return refused;
-      if (agreed && agreedTo(atWork, agreed)) return send(threadId, 'archive', true);
+      if (agreed && agreedTo(atWork, agreed)) return send(thread.id, 'archive', true, timeout);
       const ok = await confirm({
         title: t('tasks:actions.stopConversations'),
-        message: t('thread.confirmArchive.stop', { list: conversationLines(atWork, t as unknown as (key: string) => string) }),
+        message: `${nameOf(thread)}\n\n${t('thread.confirmArchive.stop', { list: conversationLines(atWork, t as unknown as (key: string) => string) })}`,
         confirmLabel: t('tasks:actions.stopAndArchive'),
         danger: true,
       });
@@ -143,6 +193,7 @@ export function useThreadArchive(onChanged: () => void): ThreadArchive {
     running.current = true;
     setFailure(null);
     setUnknown(null);
+    setBusy(operation === 'archive' ? 'reading' : operation);
     try {
       const outcome = await work();
       if (outcome === null) done(operation);
@@ -160,16 +211,13 @@ export function useThreadArchive(onChanged: () => void): ThreadArchive {
     const thread = await read(threadId);
     // Archived elsewhere meanwhile: what was wanted is so.
     if (thread.archivedAt !== null) return null;
-    const ok = await confirm({ title: t('thread.archive'), message: summaryOf(t, thread), confirmLabel: t('thread.archive') });
+    const ok = await confirm({ title: t('thread.archive'), message: summaryOf(t, thread, chats), confirmLabel: t('thread.archive') });
     if (!ok) return 'declined';
     setBusy('archive');
-    return stopAndArchive(threadId);
+    return stopAndArchive(thread);
   });
 
-  const unarchive = (threadId: number) => run('unarchive', () => {
-    setBusy('unarchive');
-    return send(threadId, 'unarchive', false);
-  });
+  const unarchive = (threadId: number) => run('unarchive', () => send(threadId, 'unarchive', false, STOP_TIMEOUT_MS));
 
   useNotificationChannel({
     onConnected: () => { if (unknown) void check(unknown); },

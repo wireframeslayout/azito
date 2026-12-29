@@ -39,7 +39,7 @@
 | `GET /api/sessions/start-folders?projectId=&serverName=` | 会話を始められるフォルダー（登録と、各 worktree の同じ場所） |
 | `GET /api/sessions/:id/files?q=` | 会話のフォルダーのファイル名の検索（毎回、起動と同じ確認を通す） |
 | `POST /api/sessions/:id/attachments` | 添付（ウィンドウの添付と同じ上限。`~/.azito/attachments/g<世代>-s<id>/` に置く） |
-| `POST /api/sessions` | 作成。プロセスは最初の発言で起動する |
+| `POST /api/sessions` | 作成。プロセスは最初の発言で起動する。省ける `requestId`（送る側が作る UUID）を付けると、同じ番号を送り直しても会話は 1 本（`POST /api/threads/:id/conversations` も同じ）。同じ番号でプロジェクト・サーバー・フォルダー・スレッドのどれかが違えば 409 `id_reused` |
 | `POST /api/sessions/:id/turns` | 発言。`id` は送る側が作る UUID で、同じ ID は 1 回だけ受け付ける |
 | `POST /api/sessions/:id/interrupt` | いまの回を止める（自分で始めた回も）。裏の作業も一緒に止まることがある |
 | `POST /api/sessions/:id/terminal` | CLI で開く（新しいウィンドウで `claude --resume`）。もう開いていれば同じ `windowId` |

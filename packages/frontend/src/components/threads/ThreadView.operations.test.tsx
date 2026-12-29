@@ -5,6 +5,7 @@ import i18n from '../../i18n';
 import { callApiWithStatus } from '../../api/contractClient';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
 import type { ActiveConversation } from '../../lib/taskMutationResult';
+import { READ_TIMEOUT_MS, STOP_TIMEOUT_MS } from './useThreadArchive';
 import ThreadView from './ThreadView';
 import type { ThreadConversation, ThreadDetail } from './threadTypes';
 
@@ -13,12 +14,13 @@ const mocks = vi.hoisted(() => ({
   confirms: [] as { title: string; message?: string }[],
   confirm: true,
   openThread: vi.fn(),
+  chats: [] as unknown[],
   enqueue: vi.fn((_id: number, _text: string) => true),
 }));
 
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: vi.fn() }));
 vi.mock('../../hooks/useNotificationChannel', () => ({ useNotificationChannel: () => {} }));
-vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => [] }));
+vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats }));
 vi.mock('../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => mocks.readOnly }));
 vi.mock('../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ onOpenTask: vi.fn() }) }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }), useToastClearance: () => {} }));
@@ -55,7 +57,7 @@ const refused = (conversations: ActiveConversation[]) => ({ status: 409, body: {
 
 let current: ThreadDetail;
 /** Answers of the requests other than reading the thread, by route, in order. */
-let answers: Record<string, ({ status: number; body: unknown } | Error)[]>;
+let answers: Record<string, ({ status: number; body: unknown } | Error | 'never')[]>;
 const sent = (route: string) => vi.mocked(callApiWithStatus).mock.calls.filter(([called]) => called === route)
   .map(([, args]) => (args as unknown as { params: { id: string }; body?: unknown }));
 
@@ -90,16 +92,20 @@ beforeEach(async () => {
   mocks.readOnly = false;
   mocks.confirm = true;
   mocks.confirms.length = 0;
+  mocks.chats = [];
   mocks.openThread.mockClear();
   mocks.enqueue.mockReset().mockReturnValue(true);
   vi.mocked(callApiWithStatus).mockReset().mockImplementation((async (route: string) => {
     if (route === 'GET /api/threads/:id') return { status: 200, body: current };
     const next = answers[route]?.shift() ?? { status: 200, body: current };
     if (next instanceof Error) throw next;
+    if (next === 'never') return new Promise(() => {});
     return next;
   }) as never);
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 it('asks before archiving, also when nothing is at work, with what is left', async () => {
   await mount();
@@ -257,4 +263,73 @@ it('makes the conversation on screen the first one only when it is not already',
   await click(screen.getByRole('tab', { name: /Talk 2/ }));
   await choose('Open this conversation first');
   expect(sent('PATCH /api/threads/:id')).toEqual([{ params: { id: '612' }, body: { mainSessionId: 2 } }]);
+});
+
+it('names the thread in both confirmations', async () => {
+  answers['POST /api/threads/:id/archive'] = [refused([atWork(31)]), refused([atWork(31)]), { status: 200, body: {} }];
+  await mount();
+  await choose('Archive');
+  expect(mocks.confirms.map((c) => c.message!.split('\n')[0])).toEqual(['#612 Plan', '#612 Plan']);
+});
+
+it('says in the first confirmation that a conversation is open in a terminal', async () => {
+  current = thread({ subthreads: [{ id: 700, archivedAt: null, openActions: { confirm: 0, todo: 0 }, conversations: { open: 1, working: 0, waiting: 0 } }] as never });
+  mocks.chats = [
+    { id: 2, number: 32, title: 'Talk 2', taskId: 612, owner: 'cli' },
+    { id: 9, number: 39, title: 'Below', taskId: 700, owner: 'cli' },
+    { id: 10, number: 40, title: 'Elsewhere', taskId: 5, owner: 'cli' },
+  ];
+  await mount();
+  await choose('Archive');
+  const message = mocks.confirms[0].message!;
+  expect(message).toContain('W-32 Talk 2 — open in a terminal');
+  expect(message).toContain('W-39 Below — open in a terminal');
+  expect(message).not.toContain('Elsewhere');
+  expect(message).not.toContain('Conversations at work: none');
+});
+
+it('gives up reading the thread after a while, and can be asked again', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await mount();
+  vi.mocked(callApiWithStatus).mockImplementationOnce((() => new Promise(() => {})) as never);
+  await choose('Archive');
+  expect(screen.getByText('Checking the thread…')).toBeInTheDocument();
+  await wait(READ_TIMEOUT_MS);
+  expect(screen.getByRole('alert')).toHaveTextContent('Nothing was changed');
+  expect(screen.queryByText('Checking the thread…')).toBeNull();
+  await choose('Archive');
+  expect(sent('POST /api/threads/:id/archive')).toHaveLength(1);
+});
+
+it('waits longer than a minute for each thing to be stopped, then reads what became of it', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  answers['POST /api/threads/:id/archive'] = ['never'];
+  await mount();
+  await choose('Archive');
+  // The thread and its two conversations.
+  await wait(STOP_TIMEOUT_MS * 3 - 1000);
+  expect(screen.getByText('Archiving…')).toBeInTheDocument();
+  await wait(1000);
+  expect(screen.getByText(/not finished when read again/)).toBeInTheDocument();
+});
+
+it('gives up waiting for a restore as well', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  current = thread({ archivedAt: 'x' });
+  answers['POST /api/threads/:id/unarchive'] = ['never'];
+  await mount();
+  await click(screen.getByRole('button', { name: 'Restore' }));
+  expect(screen.getByText('Restoring…')).toBeInTheDocument();
+  await wait(STOP_TIMEOUT_MS);
+  expect(screen.getByText(/not finished when read again/)).toBeInTheDocument();
+});
+
+it('does not take a thread for archived by its mark when conversations are left open', async () => {
+  answers['POST /api/threads/:id/archive'] = [new TypeError('offline')];
+  await mount();
+  const marked = thread({ archivedAt: 'x' });
+  vi.mocked(callApiWithStatus).mockImplementationOnce((async () => ({ status: 200, body: current })) as never)
+    .mockImplementationOnce((async () => { current = marked; throw new TypeError('offline'); }) as never);
+  await choose('Archive');
+  expect(screen.getByRole('alert')).toHaveTextContent('Restore it and archive it again to finish (no answer came back)');
 });

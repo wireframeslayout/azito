@@ -525,6 +525,9 @@
       "session_not_in_thread": "This conversation is not of this thread",
       "thread_not_found": "This thread does not exist"
     },
-    "openFailed": "This conversation cannot be opened"
+    "openFailed": "This conversation cannot be opened",
+    "checking": "Checking the thread…",
+    "readTimedOut": "Given up: the hub did not answer for 10 seconds. Nothing was changed.",
+    "answerLost": "no answer came back"
   }
 }

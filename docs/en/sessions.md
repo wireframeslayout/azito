@@ -39,7 +39,7 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 | `GET /api/sessions/start-folders?projectId=&serverName=` | Folders a conversation may start in (the registered one, and the same place in each worktree) |
 | `GET /api/sessions/:id/files?q=` | File names in a conversation's folder (checked as a start would, every time) |
 | `POST /api/sessions/:id/attachments` | Attach a file (same limit as a window's; placed under `~/.azito/attachments/g<generation>-s<id>/`) |
-| `POST /api/sessions` | Create. The process starts with the first message |
+| `POST /api/sessions` | Creates a conversation; the process starts with the first message. With the optional `requestId` (a UUID made by the sender), sending it again makes one conversation (`POST /api/threads/:id/conversations` too). The same ID with another project, server, folder or thread is 409 `id_reused` |
 | `POST /api/sessions/:id/turns` | Send. `id` is a UUID made by the sender; the same one is accepted once |
 | `POST /api/sessions/:id/interrupt` | Stop the current turn (also one the agent started). Background tasks may stop with it |
 | `POST /api/sessions/:id/terminal` | Open in the CLI (`claude --resume` in a new window); the same `windowId` when it is open already |

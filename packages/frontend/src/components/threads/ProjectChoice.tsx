@@ -1,3 +1,4 @@
+import type { ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWorkspaceCatalog } from '../../hooks/useWorkspaceCatalog';
 import { Button, FormSelect, Notice, Spinner } from '../ui';
@@ -23,17 +24,22 @@ export default function ProjectChoice({ value, onChange, variant, id }: ProjectC
   }
   if (allProjects.length === 0) return <Notice tone="warning">{t('thread.noProjects')}</Notice>;
 
-  const select = (
-    <FormSelect id={id} aria-label={t('thread.project')} value={value ?? ''} onChange={(e) => onChange(Number(e.target.value))}>
+  const props = {
+    id, 'aria-label': t('thread.project'), value: value ?? '',
+    onChange: (e: ChangeEvent<HTMLSelectElement>) => onChange(Number(e.target.value)),
+  };
+  const options = (
+    <>
       <option value="" disabled>{t('thread.chooseProject')}</option>
       {allProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-    </FormSelect>
+    </>
   );
-  if (variant === 'field') return select;
+  // The chip is what is drawn: the select in it has no look of its own.
+  if (variant === 'field') return <FormSelect {...props}>{options}</FormSelect>;
   return (
     <span className="chat-new-chip chat-new-choice">
       <Icon name="projects" size={14} />
-      {select}
+      <select {...props}>{options}</select>
       <span className="chat-new-chevron" aria-hidden="true"><Icon name="chevron-down" size={14} /></span>
     </span>
   );
