@@ -10,7 +10,7 @@ import { HubStoppingError } from './stopGate';
 import type { ISessionTerminal } from './terminal/ISessionTerminal';
 
 export interface UnseenHandbackDeps {
-  sessions: Pick<SqliteSessionRepository, 'setSchedulesUnknown' | 'setOwner'>;
+  sessions: Pick<SqliteSessionRepository, 'find' | 'keepConversation' | 'setSchedulesUnknown' | 'setOwner'>;
   runners: Pick<SessionRunners, 'assertNoOtherProcess'>;
   terminal: Pick<ISessionTerminal, 'mayStillBeOpen'>;
   tools: Pick<ConversationTools, 'handedBack'>;
@@ -46,8 +46,14 @@ export class UnseenHandback {
     await this.deps.runners.assertNoOtherProcess(session.id);
   }
 
-  /** After `assertNothingLeft`. Its record is not read, so what the CLI scheduled is not known. */
+  /**
+   * After `assertNothingLeft`. Its record is not read, so what the CLI scheduled is not known, and a conversation the CLI
+   * had moved to is not gone on with: it is kept with the earlier ones.
+   */
   handBack(sessionId: number): void {
+    const { cliSessionId, cliConfigDir } = this.deps.sessions.find(sessionId)!;
+    // Before the owner changes, which forgets what the CLI was in.
+    if (cliSessionId !== null) this.deps.sessions.keepConversation(sessionId, cliSessionId, cliConfigDir);
     this.deps.sessions.setSchedulesUnknown(sessionId, true);
     this.deps.sessions.setOwner(sessionId, 'chat', null);
     this.deps.tools.handedBack(sessionId);

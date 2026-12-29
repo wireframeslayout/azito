@@ -100,7 +100,7 @@ export class RunnerDirectory {
    */
   async whatRuns(sessionId: number): Promise<Running | null> {
     const running = (reason: string): Running => ({ reason, confirmable: false });
-    if (this.holdsRunner(sessionId)) return running(`its runner is running${this.namedPids(sessionId)}`);
+    if (this.holdsRunner(sessionId)) return running(`its runner is running${await this.namedPids(sessionId)}`);
     if (this.isStarting(sessionId)) return running('a runner is starting');
     const processes = await this.directory.listProcesses();
     const ours = this.recorded(sessionId, processes);
@@ -352,11 +352,29 @@ export class RunnerDirectory {
     };
   }
 
-  /** The runner of the latest start and its program, as it recorded them; '' while it has not yet. */
-  private namedPids(sessionId: number): string {
+  /**
+   * The numbers of the latest start's runner and program, to be ended by hand: only those that are still the processes it
+   * recorded (the same start time) and this user's, as a number is given to another process later. Says so when none is.
+   */
+  private async namedPids(sessionId: number): Promise<string> {
+    const pids = await this.ownPids(sessionId).catch((err: unknown) => {
+      console.warn(`[sessions] conversation ${sessionId}: its processes could not be looked at: ${err instanceof Error ? err.message : String(err)}`);
+      return [];
+    });
+    return pids.length > 0
+      ? ` (pid ${pids.join(', ')})`
+      : ' (which of the processes are its own could not be confirmed, so no number is named)';
+  }
+
+  private async ownPids(sessionId: number): Promise<number[]> {
     const latest = this.records(sessionId).sort((a, b) => a.id.generation - b.id.generation || a.id.instance - b.id.instance).at(-1);
-    const pids = [latest?.record.pid, latest?.record.claudePid].filter((pid) => typeof pid === 'number');
-    return pids.length > 0 ? ` (pid ${pids.join(', ')})` : '';
+    if (!latest) return [];
+    const { pid, startMs, descendants = [] } = latest.record;
+    const runner = pid !== null && startMs !== null ? [{ pid, startMs }] : [];
+    const roots = this.identities({ ...latest.record, descendants: [...runner, ...descendants] });
+    const pids = livingTree(await this.directory.listProcesses(), roots, START_TOLERANCE_MS).map((p) => p.pid);
+    const infos = await this.directory.inspect(pids);
+    return pids.filter((each) => infos.get(each)?.owner === 'mine').sort((a, b) => a - b);
   }
 
   private files(sessionId: number, name: RegExp): string[] {

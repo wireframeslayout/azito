@@ -2,11 +2,14 @@
 // nothing of it is seen to be left, without its record being read.
 import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ServerConfig } from '../servers/Server';
+import { ServerConversations } from './ServerConversations';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { FakeTerminal } from './testing/fakeTerminal';
 import {
   createFixture, destroyFixture, newConversation, startHarness, until, type Fixture, type Harness, type HarnessOptions,
 } from './testing/sessionHarness';
+import { UnseenHandback } from './unseenHandback';
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
 
@@ -94,6 +97,49 @@ describe('taking back a conversation whose CLI this version does not have', () =
     } finally {
       other.kill('SIGKILL');
     }
+  });
+
+  /** The CLI said it had moved to another conversation (`/clear`). */
+  const moved = (): string => {
+    const theirs = randomUUID();
+    hub.db.prepare('UPDATE sessions SET cli_session_id = ?, cli_config_dir = ? WHERE id = ?').run(theirs, fixture.root, session);
+    return theirs;
+  };
+  const earlier = () => repo().conversations(session).map(({ harnessSessionId, configDir }) => ({ harnessSessionId, configDir }));
+
+  it('keeps the conversation the CLI had moved to with the earlier ones', async () => {
+    await putBack();
+    await closeWindow();
+    const theirs = moved();
+    await back();
+    expect(earlier()).toEqual([{ harnessSessionId: theirs, configDir: fixture.root }]);
+    expect(service().detail(session).conversations.map((c) => c.harnessSessionId)).toEqual([theirs]);
+  });
+
+  it('lists nothing more where the CLI had not moved', async () => {
+    await putBack();
+    await closeWindow();
+    hub.db.prepare('UPDATE sessions SET cli_session_id = harness_session_id WHERE id = ?').run(session);
+    await back();
+    expect(earlier()).toEqual([]);
+  });
+
+  it('keeps it too when the removal of its server takes it back', async () => {
+    await putBack();
+    await closeWindow();
+    const theirs = moved();
+    const unseen = new UnseenHandback({
+      sessions: repo(), runners: { assertNoOtherProcess: async () => {} }, terminal: { mayStillBeOpen: async () => false },
+      tools: { handedBack: () => {} }, changed: () => {}, warn: () => {},
+    });
+    const servers = new ServerConversations({
+      sessions: repo(), turns: { unfinished: () => [] }, requests: { hasWaiting: () => false }, unseen, log: () => {},
+      storedOn: async () => [], released: () => {}, ifFree: async (_id, work) => work(),
+      hostOf: () => ({ whatRuns: async () => null, probe: async () => null, stop: async () => {}, isRunning: async () => false, remove: async () => {} }),
+    });
+    await expect(servers.release({ name: 'local', type: 'agent' } as ServerConfig)).resolves.toEqual([]);
+    expect(repo().find(session)!.owner).toBe('chat');
+    expect(earlier()).toEqual([{ harnessSessionId: theirs, configDir: fixture.root }]);
   });
 
   it('is taken back and archived with its thread', async () => {

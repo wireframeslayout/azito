@@ -373,6 +373,19 @@ export class SqliteSessionRepository {
     }
   }
 
+  /**
+   * Lists a conversation with the earlier ones without going on with it (one a CLI had moved to). Nothing where it is
+   * the current one, or is another chat's.
+   */
+  keepConversation(id: number, harnessSessionId: string, configDir: string | null): void {
+    this.db.prepare(`
+      INSERT INTO session_conversations (session_id, harness_session_id, config_dir)
+      SELECT s.id, @conversation, @configDir FROM sessions s WHERE s.id = @id AND s.harness_session_id != @conversation
+        AND NOT EXISTS (SELECT 1 FROM sessions o WHERE o.id != s.id AND o.server_name = s.server_name AND o.harness_session_id = @conversation)
+      ON CONFLICT (session_id, harness_session_id) DO UPDATE SET config_dir = excluded.config_dir, ended_at = excluded.ended_at
+    `).run({ id, conversation: harnessSessionId, configDir });
+  }
+
   /** The same conversation is kept in another configuration folder now. False: another row has that pair. */
   moveConfigDir(id: number, configDir: string | null): boolean {
     try {
