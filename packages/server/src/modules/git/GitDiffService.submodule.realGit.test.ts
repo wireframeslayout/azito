@@ -164,6 +164,46 @@ describe('dirty submodule diffs with real git', () => {
     expect(await shown()).toEqual([]);
   });
 
+  it('shows a moved submodule with changes inside as one renamed file', async () => {
+    resetChild();
+    git(repo, 'mv', 'nested/child', 'moved');
+    writeFileSync(join(repo, 'moved', 'tracked.txt'), 'edited after the move\n');
+    const files = (await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' })).files.filter(({ file }) => file !== '.gitmodules');
+    expect(files.map(({ file, status, group }) => [file, status, group])).toEqual([['moved', 'R', 'unstaged']]);
+    expect(files[0].hunks[0].lines.at(-1)!.content).toMatch(/-dirty$/);
+    git(join(repo, 'moved'), 'reset', '-q', '--hard', 'HEAD');
+    git(repo, 'mv', 'moved', 'nested/child');
+    git(repo, 'reset', '-q', '--hard', 'HEAD');
+  });
+
+  it('says that not all was looked at when the HEAD of a submodule cannot be read', async () => {
+    resetChild();
+    const head = join(git(childPath, 'rev-parse', '--absolute-git-dir'), 'HEAD');
+    const saved = readFileSync(head, 'utf8');
+    try {
+      writeFileSync(head, 'ref: refs/heads/none\n');
+      const result = await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' }).catch((err: Error) => err);
+      if (!(result instanceof Error)) expect(result.truncated).toBe(true);
+    } finally {
+      writeFileSync(head, saved);
+    }
+  });
+
+  it('does not look into a submodule whose files are kept outside the repository', async () => {
+    resetChild();
+    const outside = join(root, 'worktree-outside');
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'tracked.txt'), 'other\n');
+    git(childPath, 'config', 'core.worktree', outside);
+    try {
+      const { files } = await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' });
+      expect(JSON.stringify(files)).not.toContain('-dirty');
+    } finally {
+      execFileSync('git', ['config', '--file', join(repo, '.git', 'modules', 'nested', 'child', 'config'), '--unset-all', 'core.worktree']);
+      execFileSync('git', ['config', '--file', join(repo, '.git', 'modules', 'nested', 'child', 'config'), 'core.worktree', '../../../../nested/child']);
+    }
+  });
+
   it('shows the commit of a repository that .gitmodules does not name', async () => {
     resetChild();
     const embedded = join(repo, 'embedded');

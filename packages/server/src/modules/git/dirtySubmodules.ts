@@ -49,7 +49,8 @@ async function submodulePaths(git: ReadGit, modulesFile: string): Promise<string
 
 /**
  * Looks into each submodule by itself, with its own filter programs stopped: the parent's `git diff` would start them, so it is
- * told to pass over what was changed inside. Nothing outside the repository is read.
+ * told to pass over what was changed inside. A submodule whose folder or Git folder is outside the repository is not looked
+ * into, and one that `.gitmodules` does not name is left out: git still says when its commit changed, not what changed inside.
  */
 export async function findDirtySubmodules({ ops, dirPath, gitFor, budgetMs = BUDGET_MS }: SubmoduleSearch): Promise<DirtySubmodules> {
   const heads = new Map<string, string>();
@@ -69,14 +70,13 @@ export async function findDirtySubmodules({ ops, dirPath, gitFor, budgetMs = BUD
     const realChild = await ops.realpath(child);
     if (!isHostPathContained(ops.platform, { target: realChild, allowedRoot: root })) return null;
     const { git, loadFilterOverrides } = gitFor(child, left);
-    const identity = await git('rev-parse', '--show-prefix', '--absolute-git-dir', 'HEAD');
-    // Not checked out, or without a commit.
-    if (identity.exitCode !== 0) return null;
-    const [prefix, gitDir, head] = identity.stdout.split(/\r?\n/);
-    // A folder that is no repository of its own is found to be a part of the parent.
-    if (prefix !== '') return null;
-    const realGitDir = await ops.realpath(normalizeGitPath(ops.platform, gitDir));
+    // Not checked out.
+    if (!(await ops.stat(api.join(child, '.git'), { followLinks: false }))) return null;
+    const [top, gitDir] = (await output(git('rev-parse', '--show-toplevel', '--absolute-git-dir'))).split(/\r?\n/);
+    const [realTop, realGitDir] = await Promise.all([top, gitDir].map((path) => ops.realpath(normalizeGitPath(ops.platform, path))));
+    if (realTop !== realChild) return null;
     if (![commonDir, realChild].some((allowedRoot) => isHostPathContained(ops.platform, { target: realGitDir, allowedRoot }))) return null;
+    const head = (await output(git('rev-parse', 'HEAD'))).trim();
     await loadFilterOverrides();
     return (await output(git('status', '--porcelain', '-uno', '--ignore-submodules=dirty'))) === '' ? null : head;
   };
@@ -116,6 +116,15 @@ export function sortFiles(files: readonly FileDiff[]): FileDiff[] {
   return [...files].sort((a, b) => groupOf(a) - groupOf(b) || (a.file < b.file ? -1 : Number(a.file > b.file)));
 }
 
+/** The change git shows of a submodule whose commit is the same and whose files are not. */
+const dirtyChange = (line: string): Pick<FileDiff, 'additions' | 'deletions' | 'hunks'> => ({
+  additions: 1, deletions: 1,
+  hunks: [{
+    oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, header: '@@ -1 +1 @@',
+    lines: [{ type: 'del', content: line, oldLine: 1, newLine: null }, { type: 'add', content: `${line}-dirty`, oldLine: null, newLine: 1 }],
+  }],
+});
+
 /**
  * Says of each submodule with changes inside that it is `-dirty`, as git does: on the new side of the change of its commit
  * that is in the diff already, else as a change of its own. `group`: the one such a change belongs to, where files have one.
@@ -125,7 +134,13 @@ export function withDirtySubmodules(files: readonly FileDiff[], heads: ReadonlyM
   const result = files.map((file): FileDiff => {
     const head = heads.get(file.file);
     const line = `Subproject commit ${head}`;
-    if (head === undefined || !file.hunks.some((hunk) => hunk.lines.some(({ type, content }) => type === 'add' && content === line))) return file;
+    if (head === undefined) return file;
+    // Only renamed: git shows no line of it to mark.
+    if (file.status === 'R' && file.hunks.length === 0) {
+      marked.add(file.file);
+      return { ...file, ...dirtyChange(line), ...(group && { group }) };
+    }
+    if (!file.hunks.some((hunk) => hunk.lines.some(({ type, content }) => type === 'add' && content === line))) return file;
     marked.add(file.file);
     const hunks = file.hunks.map((hunk) => ({
       ...hunk, lines: hunk.lines.map((shown) => (shown.type === 'add' && shown.content === line ? { ...shown, content: `${line}-dirty` } : shown)),
@@ -134,14 +149,7 @@ export function withDirtySubmodules(files: readonly FileDiff[], heads: ReadonlyM
   });
   for (const [path, head] of heads) {
     if (marked.has(path)) continue;
-    const content = `Subproject commit ${head}`;
-    result.push({
-      file: path, status: 'M', additions: 1, deletions: 1, isBinary: false, ...(group && { group }),
-      hunks: [{
-        oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, header: '@@ -1 +1 @@',
-        lines: [{ type: 'del', content, oldLine: 1, newLine: null }, { type: 'add', content: `${content}-dirty`, oldLine: null, newLine: 1 }],
-      }],
-    });
+    result.push({ file: path, status: 'M', isBinary: false, ...dirtyChange(`Subproject commit ${head}`), ...(group && { group }) });
   }
   return sortFiles(result);
 }
