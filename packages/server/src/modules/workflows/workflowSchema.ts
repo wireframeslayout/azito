@@ -22,6 +22,8 @@ const LABEL_MAX_CHARS = 200;
 const DESCRIPTION_MAX_CHARS = 1000;
 const EXAMPLE_MAX_CHARS = 1000;
 const STEPS_MAX = 50;
+/** The most partners one step asks at once, by `count` or by `profiles`. */
+const PARTNERS_MAX = 5;
 
 const stepSchema = z.object({
   id: z.string().regex(NAME_PATTERN),
@@ -31,7 +33,8 @@ const stepSchema = z.object({
   confirm: z.boolean().default(false),
   writes: z.boolean().default(false),
   conversation: z.enum(WORKFLOW_CONVERSATIONS).default('run'),
-  profiles: z.array(z.string().regex(NAME_PATTERN)).min(1).optional(),
+  count: z.number().int().min(1).max(PARTNERS_MAX).optional(),
+  profiles: z.array(z.string().regex(NAME_PATTERN)).min(1).max(PARTNERS_MAX).optional(),
   on_fail: z.string().optional(),
   max_retries: z.number().int().min(1).max(5).optional(),
   verify: z.enum(WORKFLOW_VERIFY_KINDS).optional(),
@@ -83,11 +86,12 @@ function checkSteps(val: WorkflowToml, ctx: RefineCtx): void {
     confirm: step.confirm,
     writes: step.writes,
     conversation: step.conversation,
+    count: step.count,
     profiles: step.profiles,
     onFail: step.on_fail,
     maxRetries: step.max_retries,
   }));
-  for (const issue of checkStepRules(steps, { onFail: 'on_fail', maxRetries: 'max_retries' })) {
+  for (const issue of checkStepRules(steps, 'definition')) {
     ctx.addIssue({ code: 'custom', message: issue.message, path: issue.path });
   }
 }
@@ -178,6 +182,7 @@ function toWorkflow(v: WorkflowToml): Workflow {
     confirm: s.confirm,
     writes: s.writes,
     conversation: s.conversation,
+    ...(s.count !== undefined && { count: s.count }),
     ...(s.profiles !== undefined && { profiles: s.profiles }),
     ...(s.on_fail !== undefined && { onFail: s.on_fail, maxRetries: s.max_retries ?? 2 }),
     ...(s.verify !== undefined && { verify: s.verify }),

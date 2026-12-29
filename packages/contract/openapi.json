@@ -50894,6 +50894,9 @@
                                         "new"
                                       ]
                                     },
+                                    "count": {
+                                      "type": "number"
+                                    },
                                     "profiles": {
                                       "type": "array",
                                       "items": {
@@ -51308,6 +51311,9 @@
                                       "run",
                                       "new"
                                     ]
+                                  },
+                                  "count": {
+                                    "type": "number"
                                   },
                                   "profiles": {
                                     "type": "array",

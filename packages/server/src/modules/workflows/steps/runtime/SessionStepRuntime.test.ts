@@ -193,6 +193,57 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     expect(rowOf('b')!.state).toBe('failed');
   });
 
+  it('runs two partners of one profile, and goes back once with both reasons under their names', async () => {
+    await start();
+    const run = makeRun(
+      [step('a', []), step('b', ['a'], { onFail: 'a', maxRetries: 1, profiles: ['p1', 'p1'] })],
+      { a: `hold:${flag('a')}{{selfReview.attempt}}`, b: `hold:${flag('b')}{{selfReview.attempt}}` },
+    );
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    report(a);
+    release('a1');
+    const first = await handedOver('b', 0);
+    const second = await handedOver('b', 1);
+    expect(second.sessionId).not.toBe(first.sessionId);
+    expect([first, second].map((row) => harness.sessions.service.summary(row.sessionId!).title)).toEqual(['b 1/2 [p1]: t', 'b 2/2 [p1]: t']);
+    expect(texts(first.commandId!)).toContain('reading this same folder');
+    report(first, { outcome: 'failed', reason: 'first broke' });
+    await stateIs('b', 'running');
+    expect(rowOf('a', 0)!.attempt).toBe(1);
+    report(second, { outcome: 'failed', reason: 'second broke' });
+    release('b1');
+    const again = await handedOver('a', 0, 2);
+    expect(texts(again.commandId!)).toContain('Step b 1/2 [p1] failed: first broke');
+    expect(texts(again.commandId!)).toContain('Step b 2/2 [p1] failed: second broke');
+    expect(rows().filter((row) => row.stepId === 'a')).toHaveLength(2);
+  });
+
+  it('keeps the question of one partner while the other is done', async () => {
+    await start();
+    const run = makeRun([step('a', [], { profiles: ['p1', 'p1'] })], { a: `hold:${flag('a')}` });
+    await execution.runner.begin(run);
+    const first = await handedOver('a', 0);
+    const second = await handedOver('a', 1);
+    report(first, { outcome: 'question', question: 'which one?' });
+    report(second);
+    release('a');
+    await until(() => runStatus(run) === 'waiting_input' && rowOf('a', 1)!.state === 'done', 'one question and one end');
+    expect(rowOf('a', 0)!.state).toBe('running');
+  });
+
+  it('lets the other partner end when one gives no report', async () => {
+    await start();
+    const run = makeRun([step('a', [], { profiles: ['p1', 'p1'] })], { a: `hold:${flag('a')}` });
+    await execution.runner.begin(run);
+    await handedOver('a', 0);
+    const second = await handedOver('a', 1);
+    report(second);
+    release('a');
+    await until(() => rowOf('a', 0)!.state === 'confirm' && rowOf('a', 1)!.state === 'done', 'both partners to end');
+    expect(rowOf('a', 0)!.reason).toBe('no_report: done');
+  });
+
   it('asks once more when a turn ends without a report, then leaves it to a person', async () => {
     await start();
     const run = makeRun([step('a')], { a: `hold:${flag('a')}` });

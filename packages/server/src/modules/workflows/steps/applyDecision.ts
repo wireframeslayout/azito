@@ -49,13 +49,17 @@ export function recordedRequest(row: StepRow): { comment: string | null; causes:
 
 function previousOf(step: SnapshotStep, rows: StepRow[], steps: readonly SnapshotStep[]): PreviousResult[] {
   const progress = stepProgress(steps, rows);
-  return step.after.flatMap((id) => progress.get(id)!.rows.map((row) => ({
-    stepId: row.stepId,
-    lane: row.lane,
-    profile: row.profile,
-    summary: row.summary,
-    approvedDespite: row.reason,
-  })));
+  return step.after.flatMap((id) => {
+    const { step: earlier, rows: partners } = progress.get(id)!;
+    return partners.map((row) => ({
+      stepId: row.stepId,
+      lane: row.lane,
+      lanes: earlier.profiles.length,
+      profile: row.profile,
+      summary: row.summary,
+      approvedDespite: row.reason,
+    }));
+  });
 }
 
 /** What the partner of a recorded row is given. `rows` are all the run's. */
@@ -69,7 +73,8 @@ export function startOfRow(
   const step = snapshot.steps.find((s) => s.id === row.stepId)!;
   const retry = causes.map((id) => {
     const cause = rows.find((other) => other.id === id)!;
-    return { stepId: cause.stepId, lane: cause.lane, reason: cause.reason };
+    const lanes = snapshot.steps.find((s) => s.id === cause.stepId)!.profiles.length;
+    return { stepId: cause.stepId, lane: cause.lane, lanes, profile: cause.profile, reason: cause.reason };
   });
   return stepKindOf(step)!.buildStart({
     snapshot, step, taskId: run.taskId, row, comment, previous: previousOf(step, rows, snapshot.steps), retry,
