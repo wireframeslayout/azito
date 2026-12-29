@@ -203,10 +203,20 @@ describe('the keyboard alone', () => {
     expect(screen.getByRole('button', { name: 'Split right' })).toBeEnabled();
   });
 
-  it('offers what cannot be done as disabled: one tab, or a narrow screen', async () => {
+  const disabledItems = () => screen.getAllByRole('menuitem').map((item) => (item as HTMLButtonElement).disabled);
+
+  it('offers what cannot be done as disabled with one tab', async () => {
     mount('a.md');
     expect(button('Split right')).toBeDisabled();
     await press(tab('a.md'), 'F10', { shiftKey: true });
-    expect(screen.getAllByRole('menuitem').map((item) => (item as HTMLButtonElement).disabled)).toEqual([true, true]);
+    expect(disabledItems()).toEqual([true, true]);
+  });
+
+  it('offers no split on a narrow screen, in the row or in the menu of a right click', async () => {
+    mount('a.md', 'b.md');
+    await resizeTo(400);
+    expect(button('Split right')).toBeDisabled();
+    await act(async () => { fireEvent.contextMenu(tab('b.md')); });
+    expect(disabledItems()).toEqual([true, true]);
   });
 });

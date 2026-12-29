@@ -110,7 +110,8 @@ export default function TabHost({ tabs, panes, rects, isDragging }: TabHostProps
             // Focus that comes from nowhere is content taking it as it loads, not the person moving here.
             onFocusCapture={(event) => { if (event.relatedTarget) touch(key); }}
             style={{
-              ...(rect ?? { inset: 0 }),
+              // The same properties measured or not, so none is left over from the other.
+              ...(rect ?? { top: 0, left: 0, width: '100%', height: '100%' }),
               visibility: isVisible ? 'visible' : 'hidden',
               pointerEvents: isVisible && !isDragging ? 'auto' : 'none',
             }}
