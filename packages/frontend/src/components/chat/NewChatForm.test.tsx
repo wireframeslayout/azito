@@ -129,3 +129,25 @@ it('keeps what was written before there is a conversation across a reload', () =
   render(<NewChatForm projectId={3} onCreated={() => {}} onCancel={() => {}} />);
   expect(screen.getByRole('textbox', { name: 'firstMessage' })).toHaveValue('half written');
 });
+
+it('keeps what was written when the project chosen in its place changes or has no folder, and makes it as told to', async () => {
+  const create = vi.fn(async () => ({ session: { id: 7, title: null } as never }));
+  const form = (projectId: number) => (
+    <NewChatForm projectId={projectId} draftKey="new-thread-1" create={create} place={<select aria-label="project" />} onCreated={() => {}} />
+  );
+  const view = render(form(1));
+  fireEvent.change(screen.getByRole('textbox', { name: 'firstMessage' }), { target: { value: 'kept' } });
+  folders.current = { ...LISTED, servers: [], serverName: '', folders: [] };
+  view.rerender(form(2));
+  expect(screen.getByText('errors.no_project_folder')).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'firstMessage' })).toHaveValue('kept');
+  expect(screen.getByRole('button', { name: 'start' })).toBeDisabled();
+  expect(screen.getByRole('combobox', { name: 'project' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'common:actions.cancel' })).toBeNull();
+  folders.current = LISTED;
+  view.rerender(form(3));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ projectId: 3 }));
+  expect(toSend(7)).toEqual(['kept']);
+  expect(localStorage.getItem('azito.transcript.draft.new-thread-1')).toBeNull();
+});

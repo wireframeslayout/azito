@@ -48,6 +48,8 @@ export function useTabRequests(open: OpenTab): void {
   const { t } = useTranslation('workspace');
   const chatsRef = useRef(chats);
   chatsRef.current = chats;
+  const cannotOpen = useRef(() => {});
+  cannotOpen.current = () => showToast(t('thread.openFailed'), { error: true });
   /** A thread that is found out later than a newer request was made must not take the selection from it. */
   const latest = useRef(0);
 
@@ -73,7 +75,7 @@ export function useTabRequests(open: OpenTab): void {
         if (session === undefined) {
           if (mine !== latest.current) return;
           const projectId = projectIdOfPath(pathname);
-          if (projectId === undefined) showToast(t('thread.openFailed'), { error: true });
+          if (projectId === undefined) cannotOpen.current();
           else openChat(Number(projectId));
           return;
         }
@@ -99,5 +101,5 @@ export function useTabRequests(open: OpenTab): void {
       const threadId = session?.taskId ?? null;
       openIn(threadId !== null && await before(deadline, isListed(threadId, chat!.sessionId)) ? threadId : null);
     });
-  }, [pathname, search, state, navigate, open, showToast, t]);
+  }, [pathname, search, state, navigate, open]);
 }
