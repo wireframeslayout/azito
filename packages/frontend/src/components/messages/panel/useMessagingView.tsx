@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../../api/contractClient';
 import { useIsReadOnly } from '../../../hooks/useAuthSelf';
@@ -6,7 +6,7 @@ import { useToast } from '../../../hooks/useToast';
 import type { ContextMenuItem } from '../../ContextMenu';
 import MessagesButton from './MessagesButton';
 import MessagingDialog, { type RestartControl } from './MessagingDialog';
-import type { MessagesOverview } from './pendingContract';
+import type { MessagesOverview } from './types';
 import { useMessagesOverview } from './useMessagesOverview';
 
 interface Options {
@@ -16,15 +16,19 @@ interface Options {
   changeSignal: string | null;
   /** Starting the window of this number again; absent where that does not turn delivery on. */
   restart?: RestartControl;
+  /** Holds the heading's menu button: where the focus goes when the count button is gone. */
+  menuRef: RefObject<HTMLElement | null>;
 }
-
-type Facts = Pick<MessagesOverview, 'wakes' | 'asksPermission'>;
 
 interface Dialog {
   id: number;
   number: string;
-  /** What the text is made of: fixed at the first read seen, so that it does not change under the reader. */
-  facts: Facts | null;
+  /** Asked from the switch under the list: the count button stays behind the dialog. */
+  fromList: boolean;
+  /** What the text is made of: the read made on opening, so that it does not change under the reader. */
+  facts: Pick<MessagesOverview, 'wakes' | 'asksPermission'> | null;
+  loadError: string | null;
+  confirmed: boolean;
   restartNeeded: boolean;
   error: string | null;
 }
@@ -32,7 +36,7 @@ interface Dialog {
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /** What a conversation puts on the screen for its messages: the heading's button, the menu's item and the dialog. */
-export function useMessagingView({ number: asked, changeSignal, restart }: Options): {
+export function useMessagingView({ number: asked, changeSignal, restart, menuRef }: Options): {
   button: ReactNode;
   menuItem: ContextMenuItem | null;
   dialog: ReactNode;
@@ -43,7 +47,7 @@ export function useMessagingView({ number: asked, changeSignal, restart }: Optio
   const number = readOnly ? null : asked;
   const [openFor, setOpenFor] = useState<string | null>(null);
   const open = number !== null && openFor === number;
-  const { data, status, stale, refresh } = useMessagesOverview(number, changeSignal, open);
+  const { data, status, stale, refresh, applyEnabled } = useMessagesOverview(number, changeSignal, open);
   const [sending, setSending] = useState<{ number: string; enabled: boolean } | null>(null);
   const inFlight = useRef(new Set<string>());
   const [offError, setOffError] = useState<{ number: string; text: string } | null>(null);
@@ -63,8 +67,10 @@ export function useMessagingView({ number: asked, changeSignal, restart }: Optio
     try {
       const answer = await callApiWithStatus('PUT /api/messages/enabled', { body: { number: target, enabled: value } });
       if (answer.status !== 200) throw new Error((answer.body as { error: string }).error);
-      await refresh();
-      return answer.body;
+      const body = answer.body as { enabled: boolean; restartNeeded: boolean };
+      applyEnabled(target, body.enabled);
+      void refresh();
+      return body;
     } finally {
       inFlight.current.delete(target);
       setSending((now) => (now?.number === target ? null : now));
@@ -80,35 +86,60 @@ export function useMessagingView({ number: asked, changeSignal, restart }: Optio
     });
   };
 
-  const ask = (target: string) => setDialog({ id: ++dialogs.current, number: target, facts: null, restartNeeded: false, error: null });
+  const update = (id: number, change: (now: Dialog) => Dialog | null) => setDialog((now) => (now?.id === id ? change(now) : now));
+
+  /** Read anew for each confirmation: what was read before may no longer be so. */
+  const load = async (id: number) => {
+    update(id, (now) => ({ ...now, loadError: null }));
+    const answer = await refresh();
+    if (!answer) return;
+    update(id, (now) => {
+      if ('error' in answer) return { ...now, loadError: answer.error };
+      return answer.data.enabled ? null : { ...now, facts: { wakes: answer.data.wakes, asksPermission: answer.data.asksPermission } };
+    });
+  };
+
+  const ask = (target: string, fromList: boolean) => {
+    const id = ++dialogs.current;
+    setDialog({ id, number: target, fromList, facts: null, loadError: null, confirmed: false, restartNeeded: false, error: null });
+    void load(id);
+  };
 
   const turnOn = async ({ id, number: target }: Dialog) => {
-    const update = (change: (now: Dialog) => Dialog | null) => setDialog((now) => (now?.id === id ? change(now) : now));
-    update((now) => ({ ...now, error: null }));
+    update(id, (now) => ({ ...now, confirmed: true, error: null }));
     try {
       const answer = await put(target, true);
-      if (answer) update((now) => (answer.restartNeeded ? { ...now, restartNeeded: true } : null));
+      if (answer) update(id, (now) => (answer.restartNeeded ? { ...now, restartNeeded: true } : null));
     } catch (err) {
-      update((now) => ({ ...now, error: messageOf(err) }));
+      update(id, (now) => ({ ...now, error: messageOf(err) }));
     }
   };
 
-  const shownDialog = dialog && dialog.number === number ? dialog : null;
-  if (shownDialog && !shownDialog.facts && data) {
-    setDialog({ ...shownDialog, facts: { wakes: data.wakes, asksPermission: data.asksPermission } });
-  }
+  const shownDialog = dialog && dialog.number === number && data?.available !== false ? dialog : null;
+  // Turned on elsewhere while this was asking: there is nothing left to ask.
+  if (shownDialog && !shownDialog.confirmed && data?.enabled) setDialog(null);
 
   const offered = number !== null && status !== 'unsupported' && data?.available !== false;
   const menuItem: ContextMenuItem | null = offered ? {
     label: t('messaging.toggle'),
     checkable: true,
     selected: enabled,
-    disabled: busy,
-    onClick: () => (enabled ? turnOff(number) : ask(number)),
+    disabled: busy || !data,
+    onClick: () => (enabled ? turnOff(number) : ask(number, false)),
   } : null;
 
-  // It stays while its panel is open, even when turning messaging off leaves nothing to count.
-  const button = number !== null && data && (open || data.enabled || data.peers.length > 0) ? (
+  // It stays while its list, or what the list asked, is open: turning messaging off may leave nothing to count.
+  const counted = number !== null && data !== null && (open || shownDialog?.fromList === true || data.enabled || data.peers.length > 0);
+
+  const wasCounted = useRef(counted);
+  useEffect(() => {
+    const gone = wasCounted.current && !counted;
+    wasCounted.current = counted;
+    // Later: what closed may still hold the page inert, or give the focus back itself.
+    if (gone) setTimeout(() => { if (document.activeElement === document.body) menuRef.current?.querySelector('button')?.focus(); });
+  }, [counted, menuRef]);
+
+  const button = counted ? (
     <MessagesButton
       key={number}
       overview={data}
@@ -120,7 +151,7 @@ export function useMessagingView({ number: asked, changeSignal, restart }: Optio
         checked: enabled,
         busy,
         error: offError?.number === number ? offError.text : undefined,
-        onChange: (next) => (next ? ask(number) : turnOff(number)),
+        onChange: (next) => (next ? ask(number, true) : turnOff(number)),
       }}
     />
   ) : null;
@@ -128,12 +159,12 @@ export function useMessagingView({ number: asked, changeSignal, restart }: Optio
   return {
     button,
     menuItem,
-    dialog: shownDialog && data?.available !== false ? (
+    dialog: shownDialog ? (
       <MessagingDialog
         key={shownDialog.id}
         facts={shownDialog.facts}
-        loadFailed={status === 'failed'}
-        onRetry={() => void refresh()}
+        loadError={shownDialog.loadError}
+        onRetry={() => void load(shownDialog.id)}
         sending={busy}
         error={shownDialog.error}
         restartNeeded={shownDialog.restartNeeded}

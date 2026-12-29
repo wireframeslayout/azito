@@ -1,17 +1,22 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HotkeyProvider } from '../../../hooks/useHotkeys';
 import { ConversationDirectoryContext, type ConversationDirectory } from '../../../hooks/useConversationDirectory';
 import i18n from '../../../i18n';
-import type { ConversationMessage, MessagesOverview } from './pendingContract';
+import type { ConversationMessage, MessagesOverview } from './types';
 import { useMessagingView } from './useMessagingView';
 import type { RestartControl } from './MessagingDialog';
 
 const mocks = vi.hoisted(() => ({
   mobile: false, readOnly: false, overview: vi.fn(), thread: vi.fn(), put: vi.fn(), toast: vi.fn(),
 }));
-vi.mock('./pendingContract', async (importOriginal) => ({ ...await importOriginal<typeof import('./pendingContract')>(), readOverview: mocks.overview, readThread: mocks.thread }));
-vi.mock('../../../api/contractClient', () => ({ callApiWithStatus: mocks.put }));
+vi.mock('../../../api/contractClient', () => ({
+  callApiWithStatus: (key: string, input: { query?: { number: string; since?: string; with?: string }; body?: unknown }) => {
+    if (key === 'GET /api/messages/overview') return mocks.overview(input.query!.number, input.query!.since);
+    return key === 'GET /api/messages' ? mocks.thread(input.query!.number, input.query!.with) : mocks.put(key, input);
+  },
+}));
 vi.mock('../../../hooks/useAuthSelf', () => ({ useIsReadOnly: () => mocks.readOnly }));
 vi.mock('../../../hooks/useIsMobile', () => ({ useIsMobile: () => mocks.mobile }));
 vi.mock('../../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
@@ -34,9 +39,11 @@ const directory = { entries: [], loaded: true, find: (n: number) => (n === 52 ? 
 
 interface HostProps { number: string | null; signal?: string; restart?: RestartControl }
 function Host({ number, signal = 'a', restart }: HostProps) {
-  const view = useMessagingView({ number, changeSignal: signal, restart });
+  const menuRef = useRef<HTMLDivElement>(null);
+  const view = useMessagingView({ number, changeSignal: signal, restart, menuRef });
   return (
     <>
+      <div ref={menuRef}><button type="button">heading menu</button></div>
       {view.button}
       {view.menuItem && (
         <button type="button" role="menuitemcheckbox" aria-checked={view.menuItem.selected} disabled={view.menuItem.disabled} onClick={view.menuItem.onClick}>menu</button>
@@ -91,15 +98,11 @@ describe('what is offered', () => {
     expect(countButton()).toBeNull();
   });
 
-  it('shows the count button once messaging is on, or there is a message', async () => {
+  it('shows no count button with messaging off and nothing written, and reads no more while the list is closed', async () => {
     await show();
+    await pass(30_000);
     expect(countButton()).toBeNull();
-    answers(overview({ peers: [peer(), peer({ number: 'W-30', count: 1 })] }));
-    await click(menu()!);
-    await click(screen.getByRole('button', { name: i18n.t('common:actions.cancel') as string }));
-    await pass(10_000);
-    // Nothing is polled while the list is closed.
-    expect(countButton()).toBeNull();
+    expect(mocks.overview).toHaveBeenCalledTimes(1);
   });
 
   it('adds up the counts of the others', async () => {
@@ -146,14 +149,10 @@ describe('turning on and off', () => {
     expect(menu()).not.toBeChecked();
   });
 
-  it('cannot be confirmed before the conversation was read, and offers to read again', async () => {
+  it('cannot be turned on from the menu before the conversation was read', async () => {
     mocks.overview.mockResolvedValue({ status: 500, body: null });
     await show();
-    await click(menu()!);
-    expect(turnOnButton()).toBeDisabled();
-    answers(overview());
-    await click(screen.getByRole('button', { name: i18n.t('chat:retry') as string }));
-    expect(turnOnButton()).toBeEnabled();
+    expect(menu()).toBeDisabled();
   });
 
   it('turns off at once, and puts the switch back with the reason when that fails', async () => {
@@ -182,6 +181,153 @@ describe('turning on and off', () => {
     await click(toggle());
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(screen.getByRole('dialog')).toHaveTextContent(t('confirm.peers'));
+  });
+});
+
+describe('the confirmation is made from a read of its own', () => {
+  const retryButton = () => screen.getByRole('button', { name: i18n.t('chat:retry') as string });
+
+  it('cannot be confirmed until that read answers, and words what it answered', async () => {
+    await show();
+    let release!: (value: unknown) => void;
+    mocks.overview.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+    await click(menu()!);
+    expect(turnOnButton()).toBeDisabled();
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(t('confirm.usage'));
+    await act(async () => release({ status: 200, body: overview({ asksPermission: false }) }));
+    await pass();
+    expect(turnOnButton()).toBeEnabled();
+    expect(screen.getByRole('dialog')).toHaveTextContent(t('confirm.unattended'));
+  });
+
+  it('says why it could not be read, and reads again when asked', async () => {
+    await show();
+    mocks.overview.mockResolvedValue({ status: 500, body: { error: 'ledger down' } });
+    await click(menu()!);
+    expect(turnOnButton()).toBeDisabled();
+    expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent('ledger down');
+    answers(overview());
+    await click(retryButton());
+    expect(turnOnButton()).toBeEnabled();
+  });
+
+  it('closes when the read shows messaging already on', async () => {
+    await show();
+    answers(overview({ enabled: true }));
+    await click(menu()!);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(menu()).toBeChecked();
+    expect(mocks.put).not.toHaveBeenCalled();
+  });
+});
+
+describe('what was written is shown without the next read', () => {
+  it.each([[false, true], [true, false]])('from %s to %s, though that read fails', async (before, after) => {
+    answers(overview({ enabled: before, peers: [peer()] }));
+    mocks.put.mockImplementation(async () => {
+      mocks.overview.mockRejectedValue(new Error('offline'));
+      return { status: 200, body: { number: 'W-41', enabled: after, restartNeeded: false } };
+    });
+    await show();
+    await click(countButton()!);
+    if (before) await click(toggle());
+    else {
+      mocks.overview.mockResolvedValueOnce({ status: 200, body: overview({ peers: [peer()] }) });
+      await click(toggle());
+      await click(turnOnButton());
+    }
+    expect((menu() as HTMLElement).getAttribute('aria-checked')).toBe(String(after));
+  });
+
+  it('is not undone by a read asked before it', async () => {
+    answers(overview({ enabled: true, peers: [peer()] }));
+    const view = await show();
+    let release!: (value: unknown) => void;
+    mocks.overview.mockReturnValueOnce(new Promise((resolve) => { release = resolve; })).mockRejectedValue(new Error('offline'));
+    await view.update({ signal: 'b' });
+    await pass(10_000);
+    mocks.put.mockResolvedValue({ status: 200, body: { number: 'W-41', enabled: false, restartNeeded: false } });
+    await click(menu()!);
+    await act(async () => release({ status: 200, body: overview({ enabled: true }) }));
+    await pass();
+    expect(menu()).not.toBeChecked();
+  });
+});
+
+describe('answers slower than the interval', () => {
+  const after = (ms: number, value: unknown) => () => new Promise((resolve) => { setTimeout(() => resolve(value), ms); });
+
+  it('shows the exchange, with one request at a time', async () => {
+    answers(overview({ peers: [peer()] }));
+    mocks.thread.mockImplementation(after(25_000, { status: 200, body: [] }));
+    await show();
+    await click(countButton()!);
+    await click(document.querySelector<HTMLButtonElement>('[data-peer="W-52"]')!);
+    await pass(24_000);
+    expect(mocks.thread).toHaveBeenCalledTimes(1);
+    await pass(2_000);
+    expect(screen.getByText(t('empty'))).toBeInTheDocument();
+    expect(mocks.thread).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the count', async () => {
+    mocks.overview.mockImplementation(after(25_000, { status: 200, body: overview({ peers: [peer()] }) }));
+    const view = await show();
+    await view.update({ signal: 'b' });
+    await pass(20_000);
+    expect(mocks.overview).toHaveBeenCalledTimes(1);
+    await pass(6_000);
+    expect(countButton()).not.toBeNull();
+  });
+});
+
+describe('a first read that fails', () => {
+  it('is made again every 10 seconds, but not while the page is hidden', async () => {
+    mocks.overview.mockRejectedValue(new Error('offline'));
+    await show();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await pass(30_000);
+    expect(mocks.overview).toHaveBeenCalledTimes(1);
+    visibility.mockReturnValue('visible');
+    answers(overview({ peers: [peer()] }));
+    await pass(10_000);
+    expect(countButton()).not.toBeNull();
+    visibility.mockRestore();
+    await pass(30_000);
+    expect(mocks.overview).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('where the focus goes when the count button is gone', () => {
+  const headingMenu = () => screen.getByRole('button', { name: 'heading menu' });
+  async function turnOffWithNothingCounted() {
+    answers(overview({ enabled: true }));
+    mocks.put.mockImplementation(async () => {
+      answers(overview());
+      return { status: 200, body: { number: 'W-41', enabled: false, restartNeeded: false } };
+    });
+    await show();
+    await click(countButton()!);
+    await click(toggle());
+  }
+
+  it('is the heading menu after the list is closed', async () => {
+    await turnOffWithNothingCounted();
+    await act(async () => { fireEvent.keyDown(document.activeElement!, { key: 'Escape' }); });
+    // The key is acted on a task later, and the focus is moved a task after what it closed is gone.
+    await pass(10);
+    await pass(10);
+    expect(countButton()).toBeNull();
+    expect(headingMenu()).toHaveFocus();
+  });
+
+  it('is the heading menu after a confirmation asked from the list is cancelled', async () => {
+    await turnOffWithNothingCounted();
+    await click(toggle());
+    await click(screen.getByRole('button', { name: i18n.t('common:actions.cancel') as string }));
+    await pass(10);
+    expect(countButton()).toBeNull();
+    expect(headingMenu()).toHaveFocus();
   });
 });
 
@@ -222,8 +368,9 @@ describe('when the CLI has to be started again', () => {
 });
 
 describe('the list and the exchange', () => {
-  const message = (n: number, over: Partial<ConversationMessage> = {}): ConversationMessage => ({
-    id: `m${n}`, direction: 'out', text: `text ${n}`, state: 'read', reason: null, createdAt: '2026-01-16 02:10:05', ...over,
+  const message = (n: number): ConversationMessage => ({
+    id: `m${n}`, threadId: `m${n}`, replyTo: null, from: { number: 'W-41', name: 'me' }, to: { number: 'W-52', name: 'API' },
+    direction: 'out', text: `text ${n}`, state: 'read', reason: null, createdAt: '2026-01-16 02:10:05', notifiedAt: null, readAt: null,
   });
   async function openList(over: Partial<MessagesOverview> = {}) {
     answers(overview({ countSince: 3, peers: [peer(), peer({ number: 'W-30', name: 'W-30', harness: null, exists: false, count: 1, last: { ...peer().last, state: 'failed', reason: 'conversation_not_found' } })], ...over }));
@@ -271,12 +418,11 @@ describe('the list and the exchange', () => {
   });
 
   it('is loading, then failed with a way to read again, then empty', async () => {
-    mocks.thread.mockReturnValueOnce(new Promise(() => {}));
+    mocks.thread.mockImplementationOnce(() => new Promise((resolve) => { setTimeout(() => resolve({ status: 500, body: null }), 5_000); }));
     await openList();
     await click(row('W-52'));
     expect(screen.getByText(i18n.t('common:states.loading') as string)).toBeInTheDocument();
-    mocks.thread.mockResolvedValue({ status: 500, body: null });
-    await pass(10_000);
+    await pass(5_000);
     mocks.thread.mockResolvedValue({ status: 200, body: [] });
     await click(screen.getByRole('button', { name: i18n.t('chat:retry') as string }));
     expect(screen.getByText(t('empty'))).toBeInTheDocument();

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { callApiWithStatus } from '../../../api/contractClient';
 import { useConversationDirectory } from '../../../hooks/useConversationDirectory';
 import { formatRelativeTime } from '../../../utils/time';
 import { isNearBottom } from '../../transcript/scrollFollow';
@@ -8,7 +9,8 @@ import { CompactState } from '../../ui/EmptyState';
 import { LoadingState } from '../../ui/LoadingState';
 import { ToolbarButton } from '../../ui/ToolbarButton';
 import { MessageState } from '../MessageState';
-import { readThread, type ConversationMessage, type MessagePeerSummary } from './pendingContract';
+import { latestOnly } from './latestOnly';
+import type { ConversationMessage, MessagePeerSummary } from './types';
 
 const INTERVAL_MS = 10_000;
 /** What `GET /api/messages` answers at most. */
@@ -17,33 +19,27 @@ const THREAD_LIMIT = 100;
 /** The exchange with one conversation, oldest first; read again every 10 seconds and when a new message is counted. */
 function useThread(number: string, peer: string, lastId: string) {
   const [thread, setThread] = useState<{ messages: ConversationMessage[] | null; failed: boolean }>({ messages: null, failed: false });
-  const [attempt, setAttempt] = useState(0);
+  // One request at a time, so that an answer slower than the interval is not dropped for the next.
+  const load = useMemo(() => latestOnly(async () => {
+    const answer = await callApiWithStatus('GET /api/messages', { query: { number, with: peer } }).catch(() => null);
+    const body = answer?.status === 200 ? answer.body as ConversationMessage[] : null;
+    // The hub answers newest first; reversed, messages of the same second keep the order they were written in.
+    setThread((before) => (body ? { messages: [...body].reverse(), failed: false } : { ...before, failed: true }));
+  }), [number, peer]);
+  const loadShown = useCallback(() => { if (document.visibilityState !== 'hidden') void load(); }, [load]);
+  useEffect(loadShown, [loadShown, lastId]);
   useEffect(() => {
-    let over = false;
-    let asked = 0;
-    const load = async () => {
-      if (document.visibilityState === 'hidden') return;
-      const mine = ++asked;
-      const answer = await readThread(number, peer).catch(() => null);
-      if (over || mine !== asked) return;
-      const body = answer?.status === 200 ? answer.body : null;
-      // The hub answers newest first; reversed, messages of the same second keep the order they were written in.
-      setThread((before) => (body ? { messages: [...body].reverse(), failed: false } : { ...before, failed: true }));
-    };
-    void load();
-    const timer = setInterval(() => void load(), INTERVAL_MS);
-    const shown = () => void load();
-    document.addEventListener('visibilitychange', shown);
+    const timer = setInterval(loadShown, INTERVAL_MS);
+    document.addEventListener('visibilitychange', loadShown);
     return () => {
-      over = true;
       clearInterval(timer);
-      document.removeEventListener('visibilitychange', shown);
+      document.removeEventListener('visibilitychange', loadShown);
     };
-  }, [number, peer, lastId, attempt]);
-  const retry = useCallback(() => {
+  }, [loadShown]);
+  const retry = () => {
     setThread((before) => ({ ...before, failed: false }));
-    setAttempt((n) => n + 1);
-  }, []);
+    void load();
+  };
   return { ...thread, retry };
 }
 

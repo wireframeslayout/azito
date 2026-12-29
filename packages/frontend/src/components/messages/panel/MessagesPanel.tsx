@@ -6,7 +6,7 @@ import { CompactState } from '../../ui/EmptyState';
 import { ToggleField } from '../../ui/ToggleField';
 import { MessageState } from '../MessageState';
 import MessageThread from './MessageThread';
-import type { MessagePeerSummary, MessagesOverview } from './pendingContract';
+import type { MessagePeerSummary, MessagesOverview } from './types';
 
 export interface MessagesPanelProps {
   overview: MessagesOverview;

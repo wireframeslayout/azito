@@ -250,7 +250,9 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
   }, [respawnWindowId, serverName, onRetargetTab, onWindowChanged, showToast, t]);
 
   const { activityStatus } = useAgentActivity();
+  const statusMenuRef = useRef<HTMLDivElement>(null);
   const messaging = useMessagingView({
+    menuRef: statusMenuRef,
     // The window's number is its first pane's: a split pane is not a conversation of its own.
     number: windowId !== null && (terminalRef?.pane ?? 1) <= 1 ? formatWindowId(windowId) : null,
     // The record is not read by the terminal view; the window starting and ending work stands for it.
@@ -384,20 +386,22 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
               ariaLabel={t('terminal.viewMode.ariaLabel')}
             />
           )}
-          <WindowStatusDropdown
-            serverName={serverName}
-            target={target}
-            sessions={sessions}
-            terminalRef={terminalRef}
-            muxKind={windowKind}
-            project={project ?? null}
-            allTasks={allTasks ?? []}
-            taskId={taskId}
-            projectId={projectId}
-            onOpenTask={onOpenTask}
-            onChanged={onWindowChanged}
-            messaging={messaging.menuItem}
-          />
+          <div ref={statusMenuRef} style={{ display: 'contents' }}>
+            <WindowStatusDropdown
+              serverName={serverName}
+              target={target}
+              sessions={sessions}
+              terminalRef={terminalRef}
+              muxKind={windowKind}
+              project={project ?? null}
+              allTasks={allTasks ?? []}
+              taskId={taskId}
+              projectId={projectId}
+              onOpenTask={onOpenTask}
+              onChanged={onWindowChanged}
+              messaging={messaging.menuItem}
+            />
+          </div>
           {showSplit && onSplitPane && <IconButton title={t('terminal.splitHorizontal')} onClick={() => onSplitPane('h')} size="sm"><Icon name="split-h" size={14} /></IconButton>}
           {showSplit && onSplitPane && <IconButton title={t('terminal.splitVertical')} onClick={() => onSplitPane('v')} size="sm"><Icon name="split-v" size={14} /></IconButton>}
           {isMobile && trailing}

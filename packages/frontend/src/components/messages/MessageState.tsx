@@ -1,6 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { messageStatus, type MessageState as State } from './panel/pendingContract';
-import './MessageState.css';
+import { messageStatus, type MessageState as State } from './messageStatus';
 
 interface MessageStateProps {
   state: State;

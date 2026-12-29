@@ -16,7 +16,8 @@ export interface RestartControl {
 
 interface MessagingDialogProps {
   facts: { wakes: boolean; asksPermission: boolean | null } | null;
-  loadFailed: boolean;
+  /** Why the conversation could not be read. */
+  loadError: string | null;
   onRetry: () => void;
   sending: boolean;
   error: string | null;
@@ -27,7 +28,7 @@ interface MessagingDialogProps {
   onClose: () => void;
 }
 
-export default function MessagingDialog({ facts, loadFailed, onRetry, sending, error, restartNeeded, restart, onConfirm, onClose }: MessagingDialogProps) {
+export default function MessagingDialog({ facts, loadError, onRetry, sending, error, restartNeeded, restart, onConfirm, onClose }: MessagingDialogProps) {
   const { t } = useTranslation(['chat', 'common']);
   const mobile = useIsMobile();
   // An error left by an earlier start of the window is not this dialog's.
@@ -51,8 +52,8 @@ export default function MessagingDialog({ facts, loadFailed, onRetry, sending, e
   } else {
     body = facts
       ? confirmTextKeys(facts).map((key) => <p key={key}>{t(key)}</p>)
-      : loadFailed
-        ? <p role="alert">{t('messaging.loadFailed')} <Button size="sm" onClick={onRetry}>{t('retry')}</Button></p>
+      : loadError !== null
+        ? <p role="alert">{t('messaging.loadFailed')} {loadError} <Button size="sm" onClick={onRetry}>{t('retry')}</Button></p>
         : <LoadingState />;
     actions = (
       <>

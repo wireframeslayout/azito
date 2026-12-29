@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, FormSelect, MenuButton } from '../ui';
 import { Icon } from '../ui/Icon';
@@ -22,9 +22,10 @@ interface SessionHeaderProps {
   /** The count of the conversation's messages, and the menu's item that turns them on and off. */
   messagesButton: ReactNode;
   messagingItem: ContextMenuItem | null;
+  menuRef: RefObject<HTMLDivElement | null>;
 }
 
-export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli, capabilities, subagents, messagesButton, messagingItem }: SessionHeaderProps) {
+export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli, capabilities, subagents, messagesButton, messagingItem, menuRef }: SessionHeaderProps) {
   const { t } = useTranslation('chat');
   const { session, conversations } = detail;
   return (
@@ -43,17 +44,19 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
       {!session.archivedAt && (
         <>
           {capabilities.handoff === 'to_cli' && onOpenCli && <Button size="sm" onClick={onOpenCli}>{t('cli.open')}</Button>}
-          <MenuButton
-            label={t('menu')}
-            className="icon-btn toolbar-btn"
-            items={[
-              { label: t('settings'), onClick: onSettings },
-              ...(messagingItem ? [messagingItem] : []),
-              { label: t('archive'), onClick: onArchive, disabled: session.activity !== 'idle' || capabilities.handoff !== 'to_cli' },
-            ]}
-          >
-            <Icon name="more" size={16} />
-          </MenuButton>
+          <div ref={menuRef} style={{ display: 'contents' }}>
+            <MenuButton
+              label={t('menu')}
+              className="icon-btn toolbar-btn"
+              items={[
+                { label: t('settings'), onClick: onSettings },
+                ...(messagingItem ? [messagingItem] : []),
+                { label: t('archive'), onClick: onArchive, disabled: session.activity !== 'idle' || capabilities.handoff !== 'to_cli' },
+              ]}
+            >
+              <Icon name="more" size={16} />
+            </MenuButton>
+          </div>
         </>
       )}
     </header>

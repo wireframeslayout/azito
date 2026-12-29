@@ -121,7 +121,8 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
   const contextHistory = useMemo(() => deriveContextHistory(feed.entries), [feed.entries]);
   const pending = usePendingMessages(session.id, detail.turns, feed.entries, feed.readNow);
   const draftKey = `session-${session.id}`;
-  const messaging = useMessagingView({ number: formatWindowId(session.number), changeSignal: feed.entries.at(-1)?.uuid ?? null });
+  const menuRef = useRef<HTMLDivElement>(null);
+  const messaging = useMessagingView({ number: formatWindowId(session.number), changeSignal: feed.entries.at(-1)?.uuid ?? null, menuRef });
   const fork = useFork(session.id);
   const forkView = useForkView({
     detail,
@@ -223,6 +224,7 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
               subagents={subagentView.menu}
               messagesButton={messaging.button}
               messagingItem={messaging.menuItem}
+              menuRef={menuRef}
             />
           )}
           notice={(
