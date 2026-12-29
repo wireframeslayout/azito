@@ -3,13 +3,14 @@ import type { TransportFactory } from '../servers/transport/TransportFactory';
 import { parseUnifiedDiff, type FileDiff } from './DiffParser';
 import { stripTerminalArtifacts } from '../../shared/utils/stripTerminalArtifacts';
 import { FileOpsError } from '../../shared/fs/fileOps';
-import { isHostPathContained, pathApiFor } from '../../shared/os/hostPath';
+import { pathApiFor } from '../../shared/os/hostPath';
 import type { CommandResult } from '../../shared/exec/commandSpec';
 import { runGit } from './runGit';
-import { normalizeGitPath, resolveGitPath, type GitTransport } from './gitPath';
+import { resolveGitPath, type GitTransport } from './gitPath';
 import { parseNumstat, parseStatus } from './parseStat';
 import { FILTER_CONFIG_PATTERN, filterOverrideArgs } from './filterOverrides';
 import type { IServerTransport } from '../servers/transport/ServerTransport';
+import { withDirtySubmodules as addDirtySubmodules } from './dirtySubmodules';
 
 import { SAFE_BRANCH_PATTERN, assertNotOptionLike } from './assertSafeGitArgs';
 export { SAFE_BRANCH_PATTERN as SAFE_BRANCH };
@@ -121,35 +122,15 @@ function parsePorcelainEntries(output: string): Map<string, PorcelainState> {
   return entries;
 }
 
-function gitmodulesPaths(output: string): Set<string> {
-  const paths = new Set<string>();
-  for (const entry of output.split('\0')) {
-    if (!entry) continue;
-    const split = entry.indexOf('\n');
-    if (split >= 0) paths.add(entry.slice(split + 1));
-  }
-  return paths;
-}
-
-function gitlinkPaths(output: string): Map<string, string> {
-  const links = new Map<string, string>();
-  for (const entry of output.split('\0')) {
-    const tab = entry.indexOf('\t');
-    if (tab < 0) continue;
-    const [mode, hash] = entry.slice(0, tab).split(' ');
-    if (mode === '160000' && hash && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(hash)) links.set(entry.slice(tab + 1), hash);
-  }
-  return links;
-}
 
 export class GitDiffService {
   constructor(private readonly transportFactory: TransportFactory) {}
 
-  private readGit(transport: GitTransport, dirPath: string, timeoutMs?: number): ProtectedGit {
+  private readGit(transport: GitTransport, dirPath: string, timeoutMs?: number | (() => number)): ProtectedGit {
     let readOverrides: string[] = [];
     const invoke = (...args: string[]): Promise<CommandResult> =>
       runGit(transport, undefined, [...READ_GIT_CONFIG, ...readOverrides, '-C', dirPath, ...args], {
-        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+        ...(timeoutMs === undefined ? {} : { timeoutMs: typeof timeoutMs === 'function' ? timeoutMs() : timeoutMs }),
         env: READ_GIT_ENV,
         dropEnv: READ_GIT_DROPPED_ENV,
       });
@@ -273,17 +254,19 @@ export class GitDiffService {
     const { git, loadFilterOverrides } = this.readGit(transport, dirPath);
     await loadFilterOverrides();
 
-    const statusCheck = await git('status', '--porcelain', '-z', '-uall', '--ignore-submodules=dirty');
-    assertGitSucceeded(statusCheck, 'git status');
-
     if (scope === 'uncommitted') {
-      return this.withDirtySubmodules(transport, dirPath, git, await this.getUncommittedDiff(transport, dirPath, git, statusCheck));
+      const statusCheck = await git('status', '--porcelain', '-z', '-uall', '--ignore-submodules=all');
+      assertGitSucceeded(statusCheck, 'git status');
+      return this.withDirtySubmodules(transport, dirPath, git, await this.getUncommittedDiff(transport, dirPath, git, statusCheck), 'HEAD', statusCheck.stdout);
     }
+
+    const gitDir = await git('rev-parse', '--git-dir');
+    assertGitSucceeded(gitDir, 'git rev-parse');
 
     if (scope === 'base') {
       const includeUncommitted = options?.includeUncommitted !== false;
-      const result = await this.getBaseDiff(dirPath, base, includeUncommitted, git);
-      return includeUncommitted ? this.withDirtySubmodules(transport, dirPath, git, result) : result;
+      const { result, treeRef, includesWorktree } = await this.getBaseDiff(dirPath, base, includeUncommitted, git);
+      return includesWorktree ? this.withDirtySubmodules(transport, dirPath, git, result, treeRef) : result;
     }
 
     if (scope === 'commit') {
@@ -317,7 +300,7 @@ export class GitDiffService {
     const headBranch = headBranchOf(headResult);
 
     const diffRef = base ? `${base}...HEAD` : 'HEAD';
-    const diffResult = await git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', diffRef);
+    const diffResult = await git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', base ? '--ignore-submodules=dirty' : '--ignore-submodules=all', '--submodule=short', diffRef);
     assertGitSucceeded(diffResult, 'git diff');
 
     const rawDiff = stripTerminalArtifacts(diffResult.stdout);
@@ -328,7 +311,7 @@ export class GitDiffService {
   private async getUncommittedDiff(transport: ReturnType<TransportFactory['getTransport']>, dirPath: string, git: ReadGit, statusResult: CommandResult): Promise<GitDiffResult> {
     // The status preflight is reused; diff and branch reads can run in parallel.
     const [diffResult, headResult] = await Promise.all([
-      git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', 'HEAD'),
+      git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--submodule=short', 'HEAD'),
       git('rev-parse', '--abbrev-ref', 'HEAD'),
     ]);
 
@@ -374,117 +357,10 @@ export class GitDiffService {
   }
 
   private async withDirtySubmodules(
-    transport: ReturnType<TransportFactory['getTransport']>, dirPath: string, git: ReadGit, result: GitDiffResult,
+    transport: ReturnType<TransportFactory['getTransport']>, dirPath: string, git: ReadGit, result: GitDiffResult, treeRef = 'HEAD', rootStatusOutput?: string,
   ): Promise<GitDiffResult> {
-    const ops = transport.files();
-    const api = pathApiFor(ops.platform);
-    const rootResult = await git('rev-parse', '--show-toplevel');
-    if (rootResult.exitCode !== 0) {
-      console.warn(`Could not inspect dirty submodules in ${dirPath}: ${rootResult.stderr.trim() || `exit ${rootResult.exitCode}`}`);
-      return result;
-    }
-    const root = normalizeGitPath(ops.platform, rootResult.stdout);
-    const prefixResult = await git('rev-parse', '--show-prefix');
-    if (prefixResult.exitCode !== 0) {
-      console.warn(`Could not inspect submodule paths in ${dirPath}: ${prefixResult.stderr.trim() || `exit ${prefixResult.exitCode}`}`);
-      return result;
-    }
-    const prefix = prefixResult.stdout.trim().replace(/\/$/, '');
-    const rootGit = this.readGit(transport, root);
-    await rootGit.loadFilterOverrides();
-    try {
-      if ((await ops.stat(api.join(root, '.gitmodules'), { followLinks: false }))?.kind !== 'file') return result;
-    } catch (err) {
-      console.warn(`Could not inspect .gitmodules in ${dirPath}: ${err instanceof Error ? err.message : String(err)}`);
-      return result;
-    }
-    const modulesResult = await rootGit.git('config', '--no-includes', '--null', '--file', api.join(root, '.gitmodules'), '--get-regexp', '^submodule\\..*\\.path$');
-    if (modulesResult.exitCode === 1) return result;
-    if (modulesResult.exitCode !== 0) {
-      console.warn(`Could not inspect .gitmodules in ${dirPath}: ${modulesResult.stderr.trim() || `exit ${modulesResult.exitCode}`}`);
-      return result;
-    }
-    const indexedResult = await rootGit.git('ls-files', '--stage', '-z');
-    if (indexedResult.exitCode !== 0) {
-      console.warn(`Could not inspect gitlinks in ${dirPath}: ${indexedResult.stderr.trim() || `exit ${indexedResult.exitCode}`}`);
-      return result;
-    }
-    const modules = gitmodulesPaths(modulesResult.stdout);
-    const links = gitlinkPaths(indexedResult.stdout);
-    const candidates = [...links].filter(([relative]) => modules.has(relative));
-    if (candidates.length > 50) result.truncated = true;
-    for (const [relative, indexHash] of candidates.slice(0, 50)) {
-      const segments = relative.split('/');
-      if (!relative || api.isAbsolute(relative) || segments.some((part) => !part || part === '.' || part === '..')) continue;
-      if (prefix && relative !== prefix && !relative.startsWith(`${prefix}/`)) continue;
-      const displayPath = prefix ? relative.slice(prefix.length).replace(/^\//, '') : relative;
-      const childPath = api.join(root, ...segments);
-      let safe = true;
-      try {
-        for (let i = 1; i <= segments.length; i++) {
-          const component = api.join(root, ...segments.slice(0, i));
-          const stat = await ops.stat(component, { followLinks: false });
-          if (!stat || stat.kind === 'symlink' || (i < segments.length && stat.kind !== 'directory')) { safe = false; break; }
-        }
-      } catch (err) {
-        console.warn(`Could not inspect submodule ${relative}: ${err instanceof Error ? err.message : String(err)}`);
-        continue;
-      }
-      if (!safe) continue;
-      try {
-        const [realRoot, realChild] = await Promise.all([ops.realpath(root), ops.realpath(childPath)]);
-        if (!isHostPathContained(ops.platform, { target: realChild, allowedRoot: realRoot })) continue;
-      } catch (err) {
-        console.warn(`Could not inspect submodule ${relative}: ${err instanceof Error ? err.message : String(err)}`);
-        continue;
-      }
-      const child = this.readGit(transport, childPath, STAT_TIMEOUT_MS);
-      try {
-        await child.loadFilterOverrides();
-        const inside = await child.git('rev-parse', '--is-inside-work-tree');
-        if (inside.exitCode !== 0) throw new Error(inside.stderr.trim() || `exit ${inside.exitCode}`);
-        if (inside.stdout.trim() !== 'true') continue;
-        const prefix = await child.git('rev-parse', '--show-prefix');
-        assertGitSucceeded(prefix, 'git rev-parse');
-        if (prefix.stdout.trim() !== '') continue;
-        const status = await child.git('status', '--porcelain', '-z', '-uall', '--ignore-submodules=dirty');
-        assertGitSucceeded(status, 'git status');
-        const hasTrackedChanges = [...parsePorcelainEntries(status.stdout).values()].some((state) => !state.untracked && (state.staged || state.unstaged));
-        if (!hasTrackedChanges) continue;
-        const childHead = await child.git('rev-parse', '--verify', 'HEAD');
-        assertGitSucceeded(childHead, 'git rev-parse');
-        const currentHash = childHead.stdout.trim();
-        const existing = result.files.find((file) => file.file === displayPath);
-        if (existing) {
-          existing.hunks = existing.hunks.map((hunk) => ({
-            ...hunk,
-            lines: hunk.lines.map((line) => line.type === 'add' && line.content.startsWith('Subproject commit ')
-              ? { ...line, content: `${line.content}-dirty` } : line),
-          }));
-          if (existing.hunks.some((hunk) => hunk.lines.some((line) => line.type === 'add' && line.content.startsWith('Subproject commit ') && line.content.endsWith('-dirty')))) continue;
-        }
-        const oldLine = `Subproject commit ${indexHash}`;
-        const newLine = `Subproject commit ${currentHash}-dirty`;
-        if (!existing) {
-          result.files.push({
-            file: displayPath, status: 'M', additions: 1, deletions: 1, isBinary: false,
-            group: 'unstaged',
-            hunks: [{
-              oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, header: '@@ -1 +1 @@',
-              lines: [
-                { type: 'del', content: oldLine, oldLine: 1, newLine: null },
-                { type: 'add', content: newLine, oldLine: null, newLine: 1 },
-              ],
-            }],
-          });
-        } else if (!existing.hunks.some((hunk) => hunk.lines.some((line) => line.type === 'del' && line.content.startsWith('Subproject commit ')))) {
-          console.warn(`Could not annotate dirty submodule ${displayPath}: the parent diff had no subproject commit line`);
-        }
-      } catch (err) {
-        console.warn(`Could not inspect submodule ${relative}: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }
-    return result;
+    return addDirtySubmodules(transport as GitTransport & Pick<IServerTransport, 'files'>, dirPath, git, result,
+      (path, timeout) => this.readGit(transport, path, timeout), treeRef, undefined, rootStatusOutput);
   }
 
   private async synthesizeUntrackedDiff(
@@ -548,7 +424,7 @@ export class GitDiffService {
     };
   }
 
-  private async getBaseDiff(dirPath: string, base: string, includeUncommitted: boolean, git: ReadGit): Promise<GitDiffResult> {
+  private async getBaseDiff(dirPath: string, base: string, includeUncommitted: boolean, git: ReadGit): Promise<{ result: GitDiffResult; treeRef: string; includesWorktree: boolean }> {
     if (!base) throw new Error('base branch is required for base scope');
     if (!SAFE_BRANCH_PATTERN.test(base)) throw new Error(`Invalid base branch: ${base}`);
     assertNotOptionLike(base, 'base branch');
@@ -556,7 +432,13 @@ export class GitDiffService {
     const headBranch = headBranchOf(headResult);
 
     let diffRef: string;
+    let includesWorktree = includeUncommitted;
     if (includeUncommitted) {
+      const inside = await git('rev-parse', '--is-inside-work-tree');
+      assertGitSucceeded(inside, 'git rev-parse');
+      includesWorktree = inside.stdout.trim() === 'true';
+    }
+    if (includesWorktree) {
       // Resolve merge-base and diff against working tree
       const mergeBaseResult = await git('merge-base', base, 'HEAD');
       assertGitSucceeded(mergeBaseResult, 'git merge-base');
@@ -565,12 +447,12 @@ export class GitDiffService {
       diffRef = `${base}...HEAD`;
     }
 
-    const diffResult = await git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', diffRef);
+    const diffResult = await git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', includeUncommitted ? '--ignore-submodules=all' : '--ignore-submodules=dirty', '--submodule=short', diffRef);
     assertGitSucceeded(diffResult, 'git diff');
 
     const rawDiff = stripTerminalArtifacts(diffResult.stdout);
     const { files, truncated } = this.parseDiffWithTruncation(rawDiff);
-    return { baseBranch: base, headBranch, files, truncated };
+    return { result: { baseBranch: base, headBranch, files, truncated }, treeRef: diffRef, includesWorktree };
   }
 
   private parseDiffWithTruncation(rawDiff: string): { files: FileDiff[]; truncated: boolean } {

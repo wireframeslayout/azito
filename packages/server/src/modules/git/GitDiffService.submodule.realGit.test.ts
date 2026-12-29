@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LocalTransport } from '../servers/transport/LocalTransport';
@@ -59,6 +59,7 @@ describe('dirty submodule diffs with real git', () => {
   const resetChild = () => {
     git(childPath, 'reset', '--hard', '-q', 'HEAD');
     git(childPath, 'clean', '-fdq');
+    git(repo, 'reset', '--hard', '-q', 'HEAD');
     try { git(repo, 'submodule', 'update', '--checkout', '--', 'nested/child'); } catch { /* already at index */ }
   };
 
@@ -81,7 +82,7 @@ describe('dirty submodule diffs with real git', () => {
 
   it('shows a changed child commit plus tracked child edits in the same one-entry diff', async () => {
     resetChild();
-    writeFileSync(join(childPath, 'tracked.txt'), 'committed child update\n');
+    writeFileSync(join(childPath, 'tracked.txt'), 'base test child update\n');
     git(childPath, 'add', 'tracked.txt'); git(childPath, 'commit', '-q', '-m', 'child update');
     git(repo, 'add', 'nested/child');
     writeFileSync(join(childPath, 'tracked.txt'), 'dirty after commit\n');
@@ -92,6 +93,52 @@ describe('dirty submodule diffs with real git', () => {
     expect(files[0].hunks.flatMap((hunk) => hunk.lines).filter((line) => line.type === 'add').map((line) => line.content)).toEqual([
       `Subproject commit ${git(childPath, 'rev-parse', 'HEAD')}-dirty`,
     ]);
+  });
+
+  it('keeps repository-root names when opened from a nested folder', async () => {
+    resetChild();
+    writeFileSync(join(childPath, 'tracked.txt'), 'nested edit\n');
+    const result = await service.getDiff(server, join(repo, 'nested'), '', undefined, { scope: 'uncommitted' });
+    expect(result.files.map((file) => file.file)).toEqual(['nested/child']);
+  });
+
+  it('uses the comparison tree gitlink hash for a base diff', async () => {
+    resetChild();
+    const baseHash = git(childPath, 'rev-parse', 'HEAD');
+    writeFileSync(join(childPath, 'tracked.txt'), 'committed child update\n');
+    git(childPath, 'add', 'tracked.txt'); git(childPath, 'commit', '-q', '-m', 'child update for base test');
+    git(repo, 'add', 'nested/child');
+    writeFileSync(join(childPath, 'tracked.txt'), 'dirty after child update\n');
+    const result = await service.getDiff(server, repo, 'main', undefined, { scope: 'base', includeUncommitted: true });
+    expect(result.files).toHaveLength(1);
+    expect(result.files[0].hunks.flatMap((hunk) => hunk.lines).find((line) => line.type === 'del')?.content).toBe(`Subproject commit ${baseHash}`);
+  });
+
+  it('does not enter a child whose .git file points outside the parent common directory', async () => {
+    resetChild();
+    const metadata = join(childPath, '.git');
+    const saved = readFileSync(metadata, 'utf8');
+    const outside = join(root, 'unrelated-repository');
+    mkdirSync(outside);
+    git(outside, 'init', '-q', '-b', 'main');
+    writeFileSync(join(outside, 'tracked.txt'), 'unrelated\n');
+    git(outside, 'add', '.'); git(outside, 'commit', '-q', '-m', 'unrelated');
+    try {
+      writeFileSync(metadata, `gitdir: ${join(outside, '.git')}\n`);
+      writeFileSync(join(childPath, 'tracked.txt'), 'outside pointer edit\n');
+      const result = await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' });
+      expect(result.files).toEqual([]);
+    } finally {
+      writeFileSync(metadata, saved);
+      git(childPath, 'reset', '--hard', '-q', 'HEAD');
+    }
+  });
+
+  it('opens a base diff in a bare repository without asking for worktree status', async () => {
+    const bare = join(root, 'bare-parent');
+    execFileSync('git', ['clone', '--bare', repo, bare], { stdio: 'ignore' });
+    const result = await service.getDiff(server, bare, 'main', undefined, { scope: 'base', includeUncommitted: true });
+    expect(result.files).toEqual([]);
   });
 
   it('does not enter a submodule whose path is a symlink outside the repository', async () => {

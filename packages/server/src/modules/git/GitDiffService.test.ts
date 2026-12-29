@@ -140,10 +140,11 @@ index abc..def 100644
     await expect(makeService().service.getDiff(srv, '/repo', '', 'not-a-hash!')).rejects.toThrow('Invalid commit hash');
   });
 
-  it('skips rev-parse when commit is specified', async () => {
+  it('checks git-dir, without consulting worktree status, when commit is specified', async () => {
     const { service, gitTexts } = makeService();
     await service.getDiff(srv, '/repo', '', 'abc1234');
-    expect(gitTexts().some((c) => c.includes('rev-parse'))).toBe(false);
+    expect(gitTexts().some((c) => c.includes('rev-parse --git-dir'))).toBe(true);
+    expect(gitTexts().some((c) => c.includes('status'))).toBe(false);
   });
 
   it('throws when git show fails', async () => {
@@ -292,28 +293,29 @@ describe('GitDiffService.getDiff with scope=uncommitted', () => {
   it('does not put diff stdout in a git failure message', async () => {
     const { service } = makeService((spec) => spec.args.includes('status')
       ? failed(128, 'fatal: not a git repository', 'diff --git private-body') : ok(''));
-    await expect(service.getDiff(srv, '/repo', '')).rejects.toThrow('git status failed: fatal: not a git repository');
+    await expect(service.getDiff(srv, '/repo', '', undefined, { scope: 'uncommitted' })).rejects.toThrow('git status failed: fatal: not a git repository');
   });
 });
 
 describe('GitDiffService.getDiff with scope=base', () => {
   it('uses merge-base when includeUncommitted=true', async () => {
     const { service, gitCalls } = makeService((spec) => {
+      if (spec.args.includes('--is-inside-work-tree')) return ok('true');
       if (spec.args.includes('rev-parse')) return ok('feature');
       if (spec.args.includes('merge-base')) return ok('abc1234567890\n');
       return ok('');
     });
 
     await service.getDiff(srv, '/repo', 'main', undefined, { scope: 'base', includeUncommitted: true });
-    expect(gitCalls.filter((c) => !c.args.includes('--get-regexp') && !c.args.includes('--show-toplevel') && !c.args.includes('--show-prefix') && !c.args.includes('ls-files') && !c.args.includes('status')).map((c) => c.args.slice(c.args.indexOf('-C')))).toEqual([
+    expect(gitCalls.filter((c) => !c.args.includes('--get-regexp') && !c.args.includes('--show-toplevel') && !c.args.includes('--show-prefix') && !c.args.includes('ls-files') && !c.args.includes('status') && !c.args.includes('--git-dir') && !c.args.includes('--is-inside-work-tree')).map((c) => c.args.slice(c.args.indexOf('-C')))).toEqual([
       ['-C', '/repo', 'rev-parse', '--abbrev-ref', 'HEAD'],
       ['-C', '/repo', 'merge-base', 'main', 'HEAD'],
-      ['-C', '/repo', 'diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', 'abc1234567890'],
+      ['-C', '/repo', 'diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--submodule=short', 'abc1234567890'],
     ]);
   });
 
   it('throws when merge-base fails', async () => {
-    const { service } = makeService((spec) => (spec.args.includes('merge-base') ? failed(1) : ok('feature')));
+    const { service } = makeService((spec) => (spec.args.includes('--is-inside-work-tree') ? ok('true') : spec.args.includes('merge-base') ? failed(1) : ok('feature')));
     await expect(service.getDiff(srv, '/repo', 'main', undefined, { scope: 'base', includeUncommitted: true })).rejects.toThrow('git merge-base failed: exit 1');
   });
 
