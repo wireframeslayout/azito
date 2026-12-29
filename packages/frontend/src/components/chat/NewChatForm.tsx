@@ -83,12 +83,19 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
   const make = async (input: NewSession): Promise<ChatSession | null> => {
     const wanted = JSON.stringify(input);
     if (made.current?.input === wanted) return made.current.session;
-    let result = await create(input);
+    // The conversation an earlier press made has been archived since: asked for anew, once.
+    const ask = async (): Promise<Created> => {
+      const answered = await create(input);
+      if (!('refusal' in answered) || answered.refusal.code !== 'request_archived') return answered;
+      request.current = { target: request.current!.target, id: randomUuid() };
+      return create({ ...input, requestId: request.current.id });
+    };
+    let result = await ask();
     if ('refusal' in result && result.refusal.code === 'trust_required' && result.refusal.path) {
       const trusted = await confirm({ title: t('trust.title'), message: t('trust.message', { path: result.refusal.path }), confirmLabel: t('trust.confirm') });
       if (!trusted) return null;
       const failed = await trustFolder(input.projectId, input.serverName, result.refusal.path);
-      result = failed ? { refusal: failed } : await create(input);
+      result = failed ? { refusal: failed } : await ask();
     }
     if (!('session' in result)) { setRefusal(result.refusal); return null; }
     made.current = { input: wanted, session: result.session };

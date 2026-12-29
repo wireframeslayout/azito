@@ -174,3 +174,29 @@ it('asks with the same ID again when no answer came, and with another one for an
   expect(onCreated).toHaveBeenCalledTimes(1);
   folders.current = LISTED;
 });
+
+it('asks once more with a new ID when the conversation of the ID is archived, and keeps what was written', async () => {
+  const sent: string[] = [];
+  const archived = { refusal: { error: 'archived', code: 'request_archived' } };
+  const create = vi.fn(async (input: { requestId: string }) => {
+    sent.push(input.requestId);
+    return sent.length === 2 ? { session: { id: 12, title: null } as never } : archived;
+  });
+  const onCreated = vi.fn();
+  const view = render(<NewChatForm projectId={1} create={create} onCreated={onCreated} />);
+  fireEvent.change(screen.getByRole('textbox', { name: 'firstMessage' }), { target: { value: 'again' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).not.toBe(sent[0]);
+  expect(toSend(12)).toEqual(['again']);
+  view.unmount();
+
+  // Refused again: no third try, and the text stays.
+  sent.length = 0;
+  create.mockImplementation(async (input) => { sent.push(input.requestId); return archived; });
+  render(<NewChatForm projectId={1} create={create} onCreated={onCreated} />);
+  fireEvent.change(screen.getByRole('textbox', { name: 'firstMessage' }), { target: { value: 'kept' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
+  expect(sent).toHaveLength(2);
+  expect(screen.getByRole('textbox', { name: 'firstMessage' })).toHaveValue('kept');
+});

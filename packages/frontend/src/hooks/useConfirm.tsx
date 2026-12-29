@@ -36,24 +36,33 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<PendingConfirm | null>(null);
   /** Asked and not answered, in the order asked; the first is the one on screen. */
   const waiting = useRef<PendingConfirm[]>([]);
+  /** A dialog was just answered and has not given the focus back yet. */
+  const closing = useRef(false);
 
   const confirm = useCallback<ConfirmFn>((opts) => (
     new Promise<boolean>((resolve) => {
       waiting.current.push({ ...opts, resolve });
-      setPending((shown) => shown ?? waiting.current[0]);
+      if (!closing.current && waiting.current.length === 1) setPending(waiting.current[0]);
     })
   ), []);
 
   const settle = useCallback((value: boolean) => {
     // A second answer before the dialog is gone is not for the next one, which was not seen yet.
     if (waiting.current[0] !== pending) return;
+    closing.current = true;
     waiting.current.shift()?.resolve(value);
     setPending(null);
   }, [pending]);
 
-  // After the dialog has closed and given the focus back, so that the next one opens as a new one.
+  // The closed dialog gives the focus back after it has gone. The next one opens after that, or the focus would be taken
+  // out of it again.
   useEffect(() => {
-    if (!pending && waiting.current.length > 0) setPending(waiting.current[0]);
+    if (pending) return undefined;
+    const timer = setTimeout(() => {
+      closing.current = false;
+      if (waiting.current.length > 0) setPending(waiting.current[0]);
+    });
+    return () => clearTimeout(timer);
   }, [pending]);
 
   useEffect(() => () => {

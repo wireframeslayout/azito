@@ -10,7 +10,11 @@ function Asker() {
   return null;
 }
 const mount = () => render(<HotkeyProvider><ConfirmProvider><Asker /></ConfirmProvider></HotkeyProvider>);
-const press = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+/** The next dialog opens a tick after the answered one has gone. */
+const press = async (name: string) => {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+};
 
 beforeEach(async () => { await i18n.changeLanguage('en'); });
 afterEach(cleanup);
@@ -38,4 +42,18 @@ it('answers no to everything still asked when the screen goes away', async () =>
   await act(async () => { answers = Promise.all([ask({ title: 'first' }), ask({ title: 'second' })]); });
   view.unmount();
   await expect(answers).resolves.toEqual([false, false]);
+});
+
+it('puts the focus in each dialog, also one asked for as the one before is answered', async () => {
+  render(<HotkeyProvider><ConfirmProvider><Asker /><button type="button">opener</button></ConfirmProvider></HotkeyProvider>);
+  screen.getByRole('button', { name: 'opener' }).focus();
+  await act(async () => {
+    void ask({ title: 'first' }).then(() => ask({ title: 'third' }));
+    void ask({ title: 'second' });
+  });
+  for (const title of ['first', 'second', 'third']) {
+    expect(screen.getByRole('alertdialog', { name: title })).toContainElement(document.activeElement as HTMLElement);
+    await press('Confirm');
+  }
+  expect(screen.getByRole('button', { name: 'opener' })).toHaveFocus();
 });
