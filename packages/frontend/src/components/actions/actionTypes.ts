@@ -1,4 +1,5 @@
 import type { RouteResponse } from '@azito/contract';
+import i18n from '../../i18n';
 
 export type WaitingList = RouteResponse<'GET /api/waiting-items'>;
 export type WaitingItem = WaitingList['items'][number];
@@ -20,8 +21,8 @@ export function withDeadline(held: HeldAnswer, receivedAt: number): Held {
 }
 
 /** The one place a title is made from what the hub says of an item. */
-export function itemTitle(item: Pick<WaitingItem, 'title'>): string {
-  return item.title;
+export function itemTitle({ title, titleKey }: Pick<WaitingItem, 'title' | 'titleKey'>): string {
+  return titleKey === 'step' ? i18n.t('workspace:actions.stepTitle', { name: title }) : title;
 }
 
 /** The same answer whatever order its keys were written in. */

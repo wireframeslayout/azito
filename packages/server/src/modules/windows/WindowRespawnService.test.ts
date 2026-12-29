@@ -3378,6 +3378,7 @@ describe('WindowRespawnService.respawn — a conversation in the ledger', () => 
   it('is started with the settings the conversation has when the window holds it: it does not lose its permission prompts', async () => {
     const held = {
       ids: ['abc'],
+      forStep: false,
       assertNotRunning: async () => {},
       launch: vi.fn(async () => ({ kind: 'program' as const, file: 'claude', args: [{ kind: 'flag' as const, text: '--resume' }, { kind: 'flag' as const, text: 'abc' }, { kind: 'flag' as const, text: '--permission-mode' }, { kind: 'flag' as const, text: 'default' }] })),
     };
@@ -3389,5 +3390,25 @@ describe('WindowRespawnService.respawn — a conversation in the ledger', () => 
 
     expect(sentCommands.join('\n')).toContain('claude --resume abc --permission-mode default');
     expect(sentCommands.join('\n')).not.toContain('--dangerously-skip-permissions');
+  });
+
+  it.each([
+    [true, ''],
+    [false, 'ui-token-fixture'],
+  ])('gives the window of a step\'s conversation no key to the hub (a step: %s)', async (forStep, key) => {
+    const held = {
+      ids: ['abc'],
+      forStep,
+      assertNotRunning: async () => {},
+      launch: async () => program('claude', ['--resume', 'abc']),
+    };
+    const conversations: IConversationGate = { assert: vi.fn(), launching: (_target, run) => run(held), windowStopped: vi.fn(), exclusiveForWindow: (_id, run) => run() };
+    const create = () => ({ supportsSession: true, conversationLogAgentType: null, buildRespawnLaunch: () => program('claude', ['--resume', 'abc']) });
+    const { service, tmux } = buildService({ window: window(), strategyFactory: { create, conversations } });
+
+    await service.respawn(1, makeServer());
+
+    const made = [...tmux.openWindow.mock.calls.map((call) => call[3]), ...tmux.openWorkspace.mock.calls.map((call) => call[2])];
+    expect(made).toEqual([expect.objectContaining({ extraEnv: expect.objectContaining({ AZITO_UI_TOKEN: key }) })]);
   });
 });

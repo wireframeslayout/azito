@@ -274,6 +274,7 @@ async function main(): Promise<void> {
     dataDir,
     warn: hub.warn,
     timing: DEFAULT_STEP_TIMING,
+    changed: () => {},
   });
   const status = (): string => (db.prepare('SELECT status FROM runs WHERE id = ?').get(run.runId) as { status: string }).status;
   try {

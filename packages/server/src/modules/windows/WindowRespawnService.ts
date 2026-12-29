@@ -1,3 +1,4 @@
+import { ISOLATION_MASKED_ENV } from '../../shared/auth/isolationMaskedEnv';
 import type { HeldConversation } from '../agents/ConversationGate';
 import type { ProgramLaunch } from '../agents/WorkerLaunch';
 import { RunReplacedError } from '../../shared/runReplaced';
@@ -615,7 +616,8 @@ export class WindowRespawnService {
           // env-resolution -> create() span inside the same per-server
           // isolation lock as the primary/secondary branches, against the
           // freshly re-fetched `freshServer` row.
-          const created = await createPlainWindowInLock(this.uiTokenEnvFn, freshServer, doCreate);
+          const keys = (s: ServerConfig): Record<string, string> => ({ ...this.uiTokenEnvFn(s), ...(held?.forStep && ISOLATION_MASKED_ENV) });
+          const created = await createPlainWindowInLock(keys, freshServer, doCreate);
           return { newName: created.windowName, windowEnv: created.env, tokenId: null as number | null, server: created.server, ref: created.ref };
         }
       });

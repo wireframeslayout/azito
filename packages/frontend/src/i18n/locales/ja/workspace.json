@@ -571,6 +571,8 @@
     "choicesFor": "「{{title}}」の答え",
     "recommended": "おすすめ",
     "open": "開く",
+    "noAnswerScreen": "この版の画面からは、まだ答えられません",
+    "stepTitle": "「{{name}}」の確認",
     "answerElsewhere": "この版では、いまの画面で答えてください",
     "sendingIn": "送信します（あと {{seconds}} 秒）",
     "sendingNow": "送信しています…",
@@ -587,7 +589,8 @@
       "withdrawn": "取り下げられていました",
       "not_found": "項目がなくなっていました",
       "unreachable": "会話のある端末に届きませんでした",
-      "failed": "送れませんでした"
+      "failed": "送れませんでした",
+      "snapshot_mismatch": "実行が進められなくなっていました"
     },
     "note": {
       "changed": "選んだあとに内容が変わりました",
@@ -631,7 +634,9 @@
     "source": {
       "action": "確認と ToDo",
       "session_request": "会話の質問と許可",
-      "wiki_proposal": "Wiki の提案"
+      "wiki_proposal": "Wiki の提案",
+      "run_decision": "実行の計画と質問",
+      "run_step": "ワークフローの確認と質問"
     },
     "notice": {
       "stale": "読み直せませんでした。出ている一覧は古いことがあります。",

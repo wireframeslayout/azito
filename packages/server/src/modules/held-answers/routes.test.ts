@@ -35,7 +35,7 @@ beforeEach(async () => {
   }, { sessionId: null, runId: null });
   const source = actionSource({ actions, threads, warn: () => {} });
   service = new HeldAnswerService({
-    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source }, blocked: () => null,
+    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, run_step: source }, blocked: () => null,
     clock: new FakeClock(), delayMs: 5000, changed: () => {}, warn: () => {},
   });
   app = Fastify();
@@ -58,6 +58,8 @@ describe('the held answer routes', () => {
   it.each(['task', 'session', 'reader'])('refuse %s', async (who) => {
     for (const [method, url, payload] of [
       ['POST', '/api/held-answers', body],
+      // The key of a step's conversation is a `session` one: it answers no step, its own among them.
+      ['POST', '/api/held-answers', { ...body, source: 'run_step', answer: { action: 'approve' } }],
       ['GET', '/api/held-answers', undefined],
       ['POST', `/api/held-answers/${ID}/cancel`, undefined],
       ['POST', `/api/held-answers/${ID}/dismiss`, undefined],

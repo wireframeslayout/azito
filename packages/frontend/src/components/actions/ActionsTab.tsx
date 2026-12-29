@@ -105,8 +105,8 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
     store.announce('pressedChanged', 1);
   }, [store]));
 
-  // The same row objects until what is read changes: choosing an answer then redraws that row only.
-  const groups = useMemo(() => buildGroups(list.items, held, threadId, mode), [list, held, threadId, mode]);
+  // The same row objects until what is read (or the language of the titles) changes: choosing an answer then redraws that row only.
+  const groups = useMemo(() => buildGroups(list.items, held, threadId, mode), [list, held, threadId, mode, t]);
   const rows = groups.flatMap((group) => group.rows);
   const selected = rows.filter((row) => row.item !== null && !sending[row.key] && isSelected(row.item, drafts[row.key], held[row.key])).map((row) => row.key);
   const pending = rows.filter((row) => sending[row.key] || (held[row.key] && held[row.key].state !== 'returned')).map((row) => row.key);

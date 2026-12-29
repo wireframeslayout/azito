@@ -571,6 +571,8 @@
     "choicesFor": "Answer to “{{title}}”",
     "recommended": "Suggested",
     "open": "Open",
+    "noAnswerScreen": "This version has no screen to answer it yet.",
+    "stepTitle": "Confirm “{{name}}”",
     "answerElsewhere": "In this version, answer it on the current screen.",
     "sendingIn": "Sending in {{seconds}}s",
     "sendingNow": "Sending…",
@@ -587,7 +589,8 @@
       "withdrawn": "it had been withdrawn",
       "not_found": "it no longer exists",
       "unreachable": "the machine of the conversation could not be reached",
-      "failed": "it could not be sent"
+      "failed": "it could not be sent",
+      "snapshot_mismatch": "the run can no longer be moved on"
     },
     "note": {
       "changed": "It changed after you chose",
@@ -631,7 +634,9 @@
     "source": {
       "action": "confirmations and to-dos",
       "session_request": "questions and permissions of conversations",
-      "wiki_proposal": "wiki proposals"
+      "wiki_proposal": "wiki proposals",
+      "run_decision": "plans and questions of runs",
+      "run_step": "confirmations and questions of workflows"
     },
     "notice": {
       "stale": "Could not read again. The list shown may be old.",

@@ -17,6 +17,7 @@ import { ThreadNoteService } from '../modules/threads/notes/ThreadNoteService';
 import { HeldAnswerService, SEND_DELAY_MS, systemClock } from '../modules/held-answers/HeldAnswerService';
 import { SqliteHeldAnswerRepository } from '../modules/held-answers/SqliteHeldAnswerRepository';
 import { actionSource } from '../modules/held-answers/sources/actionSource';
+import { runStepSource } from '../modules/held-answers/sources/runStepSource';
 import { sessionRequestSource } from '../modules/held-answers/sources/sessionRequestSource';
 import { wikiProposalSource } from '../modules/held-answers/sources/wikiProposalSource';
 import { runDecisionSource } from '../modules/held-answers/sources/runDecisionSource';
@@ -28,6 +29,7 @@ import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiMod
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
 import { StepReports } from '../modules/workflows/steps/runtime/StepReports';
 import { SqliteStepsRunStore } from '../modules/workflows/steps/SqliteStepsRunStore';
+import { WaitingSteps } from '../modules/workflows/steps/waitingSteps';
 import { createStepExecution, DEFAULT_STEP_TIMING, stepToolServices, type StepExecution } from './createStepExecution';
 import { SqliteStepSessionRepository } from '../modules/workflows/steps/runtime/SqliteStepSessionRepository';
 import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
@@ -1241,6 +1243,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     dataDir: dataPaths.dir,
     warn: (message) => console.warn(message),
     timing: DEFAULT_STEP_TIMING,
+    changed: () => waitingItemsWatcher?.touch(),
   });
   const messageDispatcherInstance = new MessageDispatcher({
     repo: messageRepo,
@@ -1304,6 +1307,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       projectServerRepo: repos.projectServerRepo, serverRepo: repos.serverRepo, logRepo: repos.logRepo,
       executeTaskUseCase, warn: (message) => console.warn(message),
     }),
+    run_step: runStepSource({ waiting: new WaitingSteps(db, (message) => console.warn(message)), runner: stepExecution.runner }),
   };
   const heldAnswers = new HeldAnswerService({
     repo: new SqliteHeldAnswerRepository(db),
