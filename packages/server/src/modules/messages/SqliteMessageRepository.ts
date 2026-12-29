@@ -93,4 +93,13 @@ export class SqliteMessageRepository {
     `).all(number, number, limit) as MessageRow[];
     return rows.map(toMessage);
   }
+
+  /** The unread messages sent to a number, newest first. */
+  unreadForNumber(number: number, limit: number): ConversationMessage[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM conversation_messages WHERE to_number = ? AND read_at IS NULL
+      ORDER BY created_at DESC, rowid DESC LIMIT ?
+    `).all(number, limit) as MessageRow[];
+    return rows.map(toMessage);
+  }
 }

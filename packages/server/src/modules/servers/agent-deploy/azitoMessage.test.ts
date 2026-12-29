@@ -22,8 +22,8 @@ let currentPid: number | null;
 let cmdlines: string[];
 
 const peers = [
-  { number: 'W-41', kind: 'chat', name: 'Beta', project: 'p', activity: 'idle' },
-  { number: 'W-60', kind: 'terminal', name: 'Term', project: 'p', activity: null },
+  { number: 'W-41', kind: 'chat', name: 'Beta', project: 'p', activity: 'idle', harness: 'claude', wakes: true },
+  { number: 'W-60', kind: 'terminal', name: 'Term', project: 'p', activity: null, harness: 'generic', wakes: false },
 ];
 
 function defaultReply(pathname: string, method: string): Reply {
@@ -31,11 +31,14 @@ function defaultReply(pathname: string, method: string): Reply {
     return { body: { number: 'W-50', kind: 'terminal', name: 'Term', project: 'p', enabled: true } };
   }
   if (pathname === '/api/messages/peers' && method === 'GET') return { body: peers };
-  if (pathname === '/api/messages' && method === 'POST') return { body: { id: 'msg-sent', state: 'pending' } };
+  if (pathname === '/api/messages/inbox' && method === 'GET') {
+    return { body: [{ id: 'm-1', from: { number: 'W-41', name: 'Beta' }, sentAt: '2026-01-01 00:00:00' }] };
+  }
+  if (pathname === '/api/messages' && method === 'POST') return { body: { id: 'msg-sent', state: 'pending', wakes: true } };
   if (pathname === '/api/messages/m-1/read' && method === 'POST') {
     return { body: { id: 'm-1', from: { number: 'W-41', name: 'Beta' }, sentAt: '2026-01-01 00:00:00', replyTo: null, notice: 'not your user', text: 'hello' } };
   }
-  if (pathname === '/api/messages/m-2/reply' && method === 'POST') return { body: { id: 'msg-reply', state: 'pending' } };
+  if (pathname === '/api/messages/m-2/reply' && method === 'POST') return { body: { id: 'msg-reply', state: 'pending', wakes: false } };
   return { status: 404, body: { error: 'not found', code: 'not_found' } };
 }
 
@@ -114,12 +117,24 @@ describe('azito-message.mjs', () => {
     expect(JSON.parse(ran.stdout)).toEqual(peers);
   });
 
+  it('inbox: asks whoami first, then lists unread messages for this conversation, as JSON', async () => {
+    const ran = await run(['inbox']);
+    expect(ran.code).toBe(0);
+    expect(ran.stderr).toBe('');
+    expect(received).toHaveLength(2);
+    expect(received[0]).toMatchObject({ path: '/api/messages/whoami', method: 'GET', query: { server: 'local', pane: '%5' } });
+    expect(received[1]).toMatchObject({
+      path: '/api/messages/inbox', method: 'GET', authorization: `Bearer ${TOKEN}`, query: { as: 'W-50' },
+    });
+    expect(JSON.parse(ran.stdout)).toEqual([{ id: 'm-1', from: { number: 'W-41', name: 'Beta' }, sentAt: '2026-01-01 00:00:00' }]);
+  });
+
   it('send: posts from the whoami number with the text as an argument', async () => {
     const ran = await run(['send', '--to', 'W-41', 'hello', 'terminal']);
     expect(ran.code).toBe(0);
     expect(received[1]).toMatchObject({ path: '/api/messages', method: 'POST', authorization: `Bearer ${TOKEN}` });
     expect(JSON.parse(received[1].body)).toEqual({ from: 'W-50', to: 'W-41', text: 'hello terminal' });
-    expect(JSON.parse(ran.stdout)).toEqual({ id: 'msg-sent', state: 'pending' });
+    expect(JSON.parse(ran.stdout)).toEqual({ id: 'msg-sent', state: 'pending', wakes: true });
   });
 
   it('send --stdin: the text and the token never appear in the command line', async () => {
@@ -144,7 +159,7 @@ describe('azito-message.mjs', () => {
     expect(reply.code).toBe(0);
     expect(received[3]).toMatchObject({ path: '/api/messages/m-2/reply', method: 'POST' });
     expect(JSON.parse(received[3].body)).toEqual({ from: 'W-50', text: 'reply body' });
-    expect(JSON.parse(reply.stdout)).toEqual({ id: 'msg-reply', state: 'pending' });
+    expect(JSON.parse(reply.stdout)).toEqual({ id: 'msg-reply', state: 'pending', wakes: false });
   });
 
   it('uses MISAO_PANE_ID when there is no TMUX_PANE', async () => {
@@ -226,6 +241,9 @@ describe('azito-message.mjs', () => {
     expect((await run(['send', '--to', '41', 'text'])).code).toBe(2);
     expect((await run(['send', '--to', 'W-41'])).code).toBe(2);
     expect((await run(['read'])).code).toBe(2);
+    expect((await run(['inbox', 'extra'])).code).toBe(2);
+    expect((await run(['inbox', '--to', 'W-41'])).code).toBe(2);
+    expect((await run(['inbox', '--stdin'])).code).toBe(2);
     expect((await run(['reply', 'm-1'])).code).toBe(2);
     const optionLike = await run(['send', '--to', 'W-41', '--a-body-that-looks-like-an-option']);
     expect(optionLike.code).toBe(2);
