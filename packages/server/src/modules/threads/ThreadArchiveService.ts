@@ -84,7 +84,7 @@ export class ThreadArchiveService {
           await this.archiveRemainingChildren(thread.id, principal);
           await this.closeArchivedChildren(thread.id);
         }
-        await this.closeLeftovers(thread.id);
+        await this.closeLeftovers(thread.id, thread.id);
         return;
       }
       if (thread.parentId === null) await this.archiveRoot(thread, principal);
@@ -126,18 +126,21 @@ export class ThreadArchiveService {
   }
 
   private async closeArchivedChildren(rootId: number): Promise<void> {
-    for (const child of this.threads.list({ parentId: rootId, archived: true })) await this.closeLeftovers(child.id);
+    for (const child of this.threads.list({ parentId: rootId, archived: true })) await this.closeLeftovers(child.id, rootId);
   }
 
-  /** A thread whose run marked it archived before its conversations could all be stopped says so, not that it is active. */
-  private async closeLeftovers(threadId: number): Promise<void> {
+  /**
+   * `askedId`: the thread the person is archiving. One whose run marked it archived before the conversations (its own or a
+   * subthread's) could all be stopped says so, not that it is active.
+   */
+  private async closeLeftovers(threadId: number, askedId: number): Promise<void> {
     try {
       await this.conversations.close(threadId);
     } catch (err) {
-      const thread = this.threads.find(threadId);
-      if (!thread || thread.archivedAt === null) throw err;
+      const asked = this.threads.find(askedId);
+      if (!asked || asked.archivedAt === null) throw err;
       const message = err instanceof Error ? err.message : String(err);
-      throw new ThreadError('conversations_left', `Thread ${threadId} is archived, but a conversation could not be stopped (${message}). Archive it again to finish.`);
+      throw new ThreadError('conversations_left', `Thread ${askedId} is archived, but a conversation could not be stopped (${message}). Archive it again to finish.`);
     }
   }
 
@@ -155,7 +158,7 @@ export class ThreadArchiveService {
     this.threads.setArchivedWithParent(root.id, false);
     await this.runs.close(root.id, principal);
     if (!this.threads.find(root.id)) return;
-    await this.closeLeftovers(root.id);
+    await this.closeLeftovers(root.id, root.id);
     this.threads.markArchived(root.id, false);
     await this.archiveRemainingChildren(root.id, principal);
   }
@@ -187,7 +190,7 @@ export class ThreadArchiveService {
     } catch (err) {
       if (!isThreadNotFound(err)) throw err;
     }
-    await this.closeLeftovers(child.id);
+    await this.closeLeftovers(child.id, child.parentId!);
     // A child deleted while it was being archived is skipped.
     if (!this.threads.find(child.id)) return;
     try {
@@ -217,7 +220,7 @@ export class ThreadArchiveService {
     } catch (err) {
       if (!isThreadNotFound(err)) throw err;
     }
-    await this.closeLeftovers(child.id);
+    await this.closeLeftovers(child.id, child.id);
     if (!this.threads.find(child.id)) return;
     try {
       this.threads.markArchived(child.id, false);

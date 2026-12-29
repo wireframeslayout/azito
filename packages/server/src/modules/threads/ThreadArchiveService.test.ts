@@ -444,6 +444,18 @@ describe('ThreadArchiveService and conversations', () => {
     expect(closed).toContain(root.id);
   });
 
+  it('does not say that an active thread is archived when a subthread\'s conversation is left', async () => {
+    const root = parent();
+    const sub = child(root.id);
+    close.mockImplementation(async (id) => { repo.markArchived(id, id === sub.id); });
+    const service = withConversations({ close: async (id) => { if (id === sub.id && close.mock.calls.length > 0) throw new Error('no answer'); } });
+
+    await expect(service.archive(root.id, OPERATOR_PRINCIPAL, { endConversations: false })).rejects.toThrow('no answer');
+    await expect(service.archive(root.id, OPERATOR_PRINCIPAL, { endConversations: false })).rejects.not.toMatchObject({ code: 'conversations_left' });
+
+    expect(repo.find(root.id)!.archivedAt).toBeNull();
+  });
+
   it('is the operator\'s alone where there are conversations', async () => {
     const root = parent();
     const task: Principal = { class: 'task', id: 99 };

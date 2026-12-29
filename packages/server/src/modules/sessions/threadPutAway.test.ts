@@ -311,6 +311,31 @@ describe('a conversation in a CLI window', () => {
     expect(terminal.windowNames()).toEqual([]);
   });
 
+  it('goes on with the conversation the CLI moved to', async () => {
+    const id = await inCli();
+    const windows = new SqliteWindowRepository(hub.db);
+    const moved = randomUUID();
+    windows.updateClaudeSessionByPane('local', windows.findById(repo().find(id)!.windowId!)!.tmuxTarget, null, moved, path.join(fixture.root, '.claude'), false);
+
+    await archive();
+
+    expect(isArchived(id)).toBe(true);
+    expect(repo().find(id)!.harnessSessionId).toBe(moved);
+  });
+
+  it('is archived with the chat\'s own conversation when the CLI did not say which it is in', async () => {
+    const id = await talked();
+    const own = repo().find(id)!.harnessSessionId;
+    await hub.sessions.handoff.toTerminal(id, false);
+    await until(() => terminal.live().length > 0, 'the CLI');
+
+    await archive();
+
+    expect(isArchived(id)).toBe(true);
+    expect(repo().find(id)!.harnessSessionId).toBe(own);
+    expect(terminal.live()).toEqual([]);
+  });
+
   it('leaves what else runs in the window, and the window', async () => {
     const id = await inCli();
     const mark = file('still');
