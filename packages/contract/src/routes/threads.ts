@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { apiErrorSchema, invalidRequestSchema } from '../common';
+import { activeConversationSchema, archiveThreadBodySchema, apiErrorSchema, invalidRequestSchema } from '../common';
 import type { RouteDefinition } from '../route';
 import { createSessionBodySchema, sessionRefusalSchema, sessionResourceErrorSchema, sessionSchema } from './agentSessions';
 import { taskStatusSchema } from './tasks';
@@ -88,8 +88,11 @@ export const threadRouteContract = {
     validateInput: true,
   },
   'POST /api/threads/:id/archive': {
-    summary: 'Archive a thread and its subthreads.', params: idParam,
-    response: threadDetailSchema, errors: commonThreadErrors, validateInput: true,
+    summary: 'Archive a thread and its subthreads; their conversations are stopped and archived.', params: idParam,
+    body: archiveThreadBodySchema,
+    response: threadDetailSchema,
+    errors: { ...commonThreadErrors, 409: threadErrorSchema.extend({ conversations: z.array(activeConversationSchema).optional() }) },
+    validateInput: true,
   },
   'POST /api/threads/:id/unarchive': {
     summary: 'Unarchive a thread without recreating its windows or worktrees.', params: idParam,

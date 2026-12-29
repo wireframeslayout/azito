@@ -8,6 +8,7 @@ import { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
 import { ThreadArchiveService, type ThreadRunCloser } from '../threads/ThreadArchiveService';
 import { ThreadGate } from '../threads/ThreadGate';
 import unitsRoutes, { type UnitsRouteOptions } from './routes';
+import { NO_CONVERSATIONS } from '../tasks/testing/noConversations';
 
 let db: SqliteDatabase;
 let taskRepo: SqliteTaskRepository;
@@ -49,10 +50,11 @@ beforeEach(() => {
   const closer: ThreadRunCloser = {
     assertCloseable: vi.fn(),
     close: vi.fn(async () => undefined),
+    assertReopenable: vi.fn(),
     reopen: vi.fn(),
   };
   gate = new ThreadGate(threadRepo, new KeyedMutex());
-  threadArchiveService = new ThreadArchiveService(threadRepo, closer, gate);
+  threadArchiveService = new ThreadArchiveService(threadRepo, closer, NO_CONVERSATIONS, gate);
   db.prepare("INSERT INTO projects (id, name, slug, default_branch) VALUES (1, 'P', 'p', 'main')").run();
 });
 

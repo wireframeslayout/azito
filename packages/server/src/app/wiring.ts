@@ -1178,6 +1178,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     resourceGuard,
     transcriptSourceProvider: appServices.transcriptSourceProvider,
     threads: repos.threadConversations,
+    threadChanged: (threadId) => infra.notificationBus.emit({ type: 'thread:updated', payload: { threadId } }),
     composeReferences: (text, sessionId) => composeReferences(text, { sessionId }),
     notify: (sessionId) => infra.notificationBus.emit({ type: 'agent-session:updated', payload: { sessionId } }),
     tools: mcp.tools,
@@ -1287,7 +1288,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     auditLog: repos.auditLogService,
     log: { warn: (message) => console.warn(message) },
   });
-  const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, appServices.threadGate);
+  const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, sessions.putAway, appServices.threadGate);
   const threadViews = new ThreadViews(new SqliteThreadViewRepository(db), (sessionIds) => sessions.service.activitiesOf(sessionIds));
   const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 

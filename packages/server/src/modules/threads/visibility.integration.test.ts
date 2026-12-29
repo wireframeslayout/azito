@@ -14,6 +14,7 @@ import { ThreadGate } from './ThreadGate';
 import { ThreadViews } from './ThreadViews';
 import threadRoutes from './routes';
 import tasksRoutes from '../tasks/routes';
+import { NO_CONVERSATIONS } from '../tasks/testing/noConversations';
 
 describe('thread visibility and batched activity', () => {
   it('shows named and automatically created chats in threads but not task lists for either client scope', async () => {
@@ -43,7 +44,7 @@ describe('thread visibility and batched activity', () => {
     const notifications = new NotificationBus();
     const gate = new ThreadGate(threads, new KeyedMutex());
     await app.register(threadRoutes, {
-      threadArchiveService: new ThreadArchiveService(threads, { assertCloseable() {}, async close() {}, reopen() {} }, gate),
+      threadArchiveService: new ThreadArchiveService(threads, { assertCloseable() {}, async close() {}, assertReopenable() {}, reopen() {} }, NO_CONVERSATIONS, gate),
       threadRepo: threads,
       threadViews: views,
       sessionService: harness.sessions.service,

@@ -1,7 +1,19 @@
 import { z } from 'zod';
 
-/** Refusals about a thread's archive state: parent archived, thread archived while waiting, or active subthreads on archive. */
-export const threadArchiveErrorCodeSchema = z.enum(['parent_archived', 'thread_archived', 'has_active_subthreads']);
+/** Refusals about a thread's archive state: parent archived, thread archived while waiting, or active subthreads or open conversations on archive. */
+export const threadArchiveErrorCodeSchema = z.enum(['parent_archived', 'thread_archived', 'has_active_subthreads', 'has_open_conversations']);
+
+export const archiveThreadBodySchema = z.object({
+  /** Stop the conversations that are at work (refused with `conversations_active` otherwise). */
+  endConversations: z.boolean().optional(),
+}).optional();
+
+/** What `conversations_active` names. */
+export const activeConversationSchema = z.object({
+  number: z.number().int(),
+  title: z.string().nullable(),
+  running: z.array(z.enum(['responding', 'background', 'scheduled'])),
+});
 
 /** A run of the other execution system was handed to an entry point. */
 export const runEngineErrorCodeSchema = z.literal('run_engine_unsupported');

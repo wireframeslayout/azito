@@ -13,6 +13,7 @@ import { ThreadGate } from './ThreadGate';
 import { SqliteThreadViewRepository } from './SqliteThreadViewRepository';
 import { ThreadViews } from './ThreadViews';
 import threadRoutes from './routes';
+import { NO_CONVERSATIONS } from '../tasks/testing/noConversations';
 
 let db: SqliteDatabase;
 let app: FastifyInstance;
@@ -47,8 +48,8 @@ beforeEach(async () => {
   notificationBus.on((event) => emitted.push(event));
   const gate = new ThreadGate(threadRepo, new KeyedMutex());
   archive = new ThreadArchiveService(threadRepo, {
-    assertCloseable: vi.fn(), close: vi.fn(async () => undefined), reopen: vi.fn(),
-  }, gate);
+    assertCloseable: vi.fn(), close: vi.fn(async () => undefined), assertReopenable: vi.fn(), reopen: vi.fn(),
+  }, NO_CONVERSATIONS, gate);
   app = Fastify();
   app.addHook('onRequest', async (request) => { request.principal = principal; });
   await app.register(threadRoutes, {

@@ -4,6 +4,7 @@ import type { IProjectRepository } from '../projects/Project';
 import type { IWindowRepository } from '../windows/Window';
 import type { ThreadRunCloser } from '../threads/ThreadArchiveService';
 import { ThreadError } from '../threads/Thread';
+import { assertLegacyContinuation } from '../runs/runEngine';
 import type { IExecutionLogRepository } from './ExecutionLog';
 import type { ITaskRepository, Task, ThreadTask } from './Task';
 import { resolveUnitId } from './execution/TaskExecutionEnv';
@@ -57,6 +58,11 @@ export class TaskThreadRunCloser implements ThreadRunCloser {
       throw err;
     }
     this.emitStatusChange(run, unitId, { status: 'archived', reason: 'execution_denied' });
+  }
+
+  assertReopenable(threadId: number): void {
+    const row = this.deps.taskRepo.findThreadTask(threadId);
+    if (row?.hasRun) assertLegacyContinuation(row);
   }
 
   reopen(threadId: number): void {

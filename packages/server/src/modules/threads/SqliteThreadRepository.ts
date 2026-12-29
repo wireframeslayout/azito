@@ -113,6 +113,15 @@ export class SqliteThreadRepository {
     if (result.changes === 0) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
   }
 
+  hasOpenConversations(threadId: number): boolean {
+    return this.db.prepare('SELECT 1 FROM sessions WHERE task_id = ? AND archived_at IS NULL').get(threadId) !== undefined;
+  }
+
+  /** Brings back what was archived with the thread: for a thread whose archiving stopped half way, which was never marked. */
+  restoreConversations(threadId: number): void {
+    this.db.prepare('UPDATE sessions SET archived_at = NULL, archived_with_thread = 0 WHERE task_id = ? AND archived_with_thread = 1').run(threadId);
+  }
+
   setArchivedWithParent(id: number, withParent: boolean): void {
     const result = this.db.prepare('UPDATE tasks SET archived_with_parent = ? WHERE id = ?').run(withParent ? 1 : 0, id);
     if (result.changes === 0) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);

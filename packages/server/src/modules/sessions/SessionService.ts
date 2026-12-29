@@ -14,6 +14,7 @@ import { titleFromMessage, titleSourceOf } from './conversationTitle';
 import { appliedSettings, type AppliedSettings } from './appliedSettings';
 import { SessionError, type CommandState, type Effort, type ForkSource, type LastResult, type PermissionMode, type Session, type SessionTurn, type TurnKind, type TurnState } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
+import { removeStopped } from './removeStopped';
 import { assertChatHasIt, assertNoProblem, type SessionRunners } from './SessionRunners';
 import type { IRunnerHost } from './host/IRunnerHost';
 import type { SessionSettings, SqliteSessionRepository } from './SqliteSessionRepository';
@@ -124,7 +125,9 @@ export interface SessionServiceDeps {
   tools: ConversationTools;
   /** The harness's configuration folder on the hub's machine; null: its default. */
   configDir: string | null;
-  threads: Pick<ThreadConversations, 'add'>;
+  threads: Pick<ThreadConversations, 'add' | 'archiveOne'>;
+  /** A conversation's archiving changed its thread. */
+  threadChanged(threadId: number): void;
   /** The message with what its `@W-` references name added, or why it cannot be sent. */
   composeReferences(text: string, sessionId: number): ComposedMessage;
   isUnreachable(sessionId: number): boolean;
@@ -525,12 +528,11 @@ export class SessionService {
       if (!endSchedules && hasSchedules(scheduled)) {
         throw new SessionError(409, 'schedules_active', 'Archiving stops what is scheduled: confirm with `endSchedules`', { schedules: scheduleNames(scheduled.schedules) });
       }
-      await this.deps.runners.retire(sessionId);
-      await this.deps.runners.assertNoOtherProcess(sessionId);
-      await this.deps.host.remove(sessionId);
-      this.deps.sessions.archive(sessionId);
-      this.deps.tools.archived(sessionId);
-      this.deps.changed(sessionId);
+      let threadId: number | null = null;
+      await removeStopped(this.deps, sessionId, () => {
+        threadId = this.deps.threads.archiveOne(sessionId, () => this.deps.sessions.archive(sessionId));
+      });
+      if (threadId !== null) this.deps.threadChanged(threadId);
     });
   }
 

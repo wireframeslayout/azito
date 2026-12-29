@@ -435,15 +435,15 @@ export async function decideExecutionApproval(
   };
 
   if (!approved) {
-    if (operation === 'restore' && threadArchiveService.hasActiveChildren(taskId)) {
-      // The archive below has children to tidy first: store the denial as failed (as TaskThreadRunCloser does) and
+    if (operation === 'restore' && (threadArchiveService.hasActiveChildren(taskId) || threadArchiveService.hasOpenConversations(taskId))) {
+      // The archive below has subthreads or conversations to tidy first: store the denial as failed (as TaskThreadRunCloser does) and
       // let archive() write archived once the cleanup has finished, so a failed cleanup stays retryable by archiving again.
       const outcome = denyPendingApproval({ taskRepo, logRepo, executeTaskUseCase, auditLog }, task, unitId, undefined, actor, 'failed', false);
       if (!outcome.consumed) {
         return { status: 409, body: { error: `Task ${taskId}'s pending approval was already resolved by a concurrent request` } };
       }
       try {
-        await threadArchiveService.archive(taskId, actor);
+        await threadArchiveService.archive(taskId, actor, { endConversations: false });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         if (unitId !== null) {
@@ -472,7 +472,7 @@ export async function decideExecutionApproval(
     if (!outcome.consumed) {
       return { status: 409, body: { error: `Task ${taskId}'s pending approval was already resolved by a concurrent request` } };
     }
-    if (operation === 'restore') await threadArchiveService.archive(taskId, actor);
+    if (operation === 'restore') await threadArchiveService.archive(taskId, actor, { endConversations: false });
     return { status: 200, body: { ok: true } };
   }
 

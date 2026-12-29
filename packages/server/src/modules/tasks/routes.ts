@@ -646,6 +646,8 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         { taskId, unitId, approved: body.approved, fingerprint: body.approved ? (body.fingerprint as string) : undefined, origin, actor: request.principal ?? OPERATOR_PRINCIPAL },
         request.log,
       );
+      // A restore that was approved, or is waiting again, took the archived mark off.
+      threadArchiveService.conversationsReopened(taskId);
       return reply.status(outcome.status).send(outcome.body);
     },
   );
@@ -711,6 +713,10 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         // children under an archived parent, where nothing may start them.
         if (status === 'archived' && threadGate.hasActiveChildren(id)) {
           return { status: 409, body: { error: `Task ${id} has active subthreads; archive them first`, code: 'has_active_subthreads' } };
+        }
+        // This write only sets the mark: conversations would go on under it.
+        if (status === 'archived' && threadArchiveService.hasOpenConversations(id)) {
+          return { status: 409, body: { error: `Task ${id} has open conversations; archive the task instead`, code: 'has_open_conversations' } };
         }
         // Same validation as POST /api/tasks (third-party review, task/328
         // follow-up) — see validateTaskSourceFields' doc comment.
@@ -787,6 +793,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
             ? await threadGate.withThreadLock(id, applyUpdate)
             : await threadGate.withActive(id, applyUpdate);
         if (!('ok' in result)) return reply.status(result.status).send(result.body);
+        if (status !== undefined && status !== 'archived') threadArchiveService.conversationsReopened(id);
         return result;
       } catch (err: unknown) {
         if (err instanceof ThreadError && err.code === 'thread_not_found') {
@@ -1268,12 +1275,14 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       try {
-        await threadArchiveService.archive(id, request.principal ?? OPERATOR_PRINCIPAL);
+        await threadArchiveService.archive(id, request.principal ?? OPERATOR_PRINCIPAL, { endConversations: request.body?.endConversations ?? false });
         return { ok: true as const };
       } catch (err) {
         if (err instanceof ThreadError) {
           if (err.code === 'thread_not_found') return reply.status(404).send({ error: 'Task not found' });
           if (err.code === 'approval_conflict') return reply.status(409).send({ error: err.message });
+          if (err.code === 'conversations_left') return reply.status(409).send({ error: err.message, code: err.code });
+          if (err.code === 'conversations_require_operator') return reply.status(403).send({ error: err.message });
         }
         throw err;
       }
@@ -1308,6 +1317,9 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         if (err instanceof HostProfileError)
           return reply.status(501).send({ error: err.message, code: err.code });
         return reply.status(500).send({ error: (err as Error).message });
+      } finally {
+        // Also a restore that only reached the wait for an approval takes the archived mark off.
+        threadArchiveService.conversationsReopened(id);
       }
     },
   );

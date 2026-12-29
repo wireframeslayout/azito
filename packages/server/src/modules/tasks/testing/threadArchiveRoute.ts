@@ -3,6 +3,7 @@ import type { SqliteThreadRepository } from '../../threads/SqliteThreadRepositor
 import { ThreadError, type Thread, type ThreadFilter } from '../../threads/Thread';
 import { ThreadArchiveService } from '../../threads/ThreadArchiveService';
 import { ThreadGate } from '../../threads/ThreadGate';
+import { NO_CONVERSATIONS } from './noConversations';
 import { TaskCleanupService } from '../TaskCleanupService';
 import { TaskThreadRunCloser } from '../TaskThreadRunCloser';
 import type { TasksRouteOptions } from '../routes';
@@ -70,6 +71,12 @@ class TaskBackedThreadRepo {
     this.states.set(id, { archivedAt: null, archivedWithParent: false, parentId: thread.parentId });
   }
 
+  hasOpenConversations(): boolean {
+    return false;
+  }
+
+  restoreConversations(): void {}
+
   setArchivedWithParent(id: number, withParent: boolean): void {
     const thread = this.require(id);
     this.states.set(id, {
@@ -132,6 +139,6 @@ export function withThreadArchive<T extends ArchiveDeps>(
     log: { warn: () => {} },
   });
   const threadGate = new ThreadGate(threadRepo, new KeyedMutex());
-  const threadArchiveService = new ThreadArchiveService(threadRepo, closer, threadGate);
+  const threadArchiveService = new ThreadArchiveService(threadRepo, closer, NO_CONVERSATIONS, threadGate);
   return { ...options, threadRepo, threadArchiveService, threadGate };
 }

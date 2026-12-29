@@ -7,6 +7,7 @@ import type { Thread } from './Thread';
 import type { ThreadRunCloser } from './ThreadArchiveService';
 import { ThreadGate } from './ThreadGate';
 import { ThreadArchiveService } from './ThreadArchiveService';
+import { NO_CONVERSATIONS } from '../tasks/testing/noConversations';
 
 let db: SqliteDatabase;
 let repo: SqliteThreadRepository;
@@ -19,9 +20,9 @@ beforeEach(() => {
   repo = new SqliteThreadRepository(db);
   db.prepare("INSERT INTO projects (id, name, slug) VALUES (1, 'one', 'one')").run();
   close = vi.fn(async () => {});
-  const closer: ThreadRunCloser = { assertCloseable: vi.fn(), close, reopen: vi.fn() };
+  const closer: ThreadRunCloser = { assertCloseable: vi.fn(), close, assertReopenable: vi.fn(), reopen: vi.fn() };
   gate = new ThreadGate(repo, new KeyedMutex());
-  service = new ThreadArchiveService(repo, closer, gate);
+  service = new ThreadArchiveService(repo, closer, NO_CONVERSATIONS, gate);
 });
 
 afterEach(() => db.close());
@@ -49,7 +50,7 @@ describe('ThreadGate.withActive (moved from ThreadArchiveService.whileActive)', 
     });
     await started;
 
-    const archiving = service.archive(root.id, OPERATOR_PRINCIPAL);
+    const archiving = service.archive(root.id, OPERATOR_PRINCIPAL, { endConversations: false });
     await Promise.resolve();
     await Promise.resolve();
     expect(close).not.toHaveBeenCalled();
@@ -64,7 +65,7 @@ describe('ThreadGate.withActive (moved from ThreadArchiveService.whileActive)', 
   it('refuses work for a child whose parent is archived, and does not run it', async () => {
     const root = parent();
     const only = child(root.id);
-    await service.archive(root.id, OPERATOR_PRINCIPAL);
+    await service.archive(root.id, OPERATOR_PRINCIPAL, { endConversations: false });
     const work = vi.fn(() => 'done');
 
     await expect(gate.withActive(only.id, work)).rejects.toMatchObject({ code: 'parent_archived' });
@@ -73,7 +74,7 @@ describe('ThreadGate.withActive (moved from ThreadArchiveService.whileActive)', 
 
   it('runs work for a missing thread and for a root thread', async () => {
     const root = parent();
-    await service.archive(root.id, OPERATOR_PRINCIPAL);
+    await service.archive(root.id, OPERATOR_PRINCIPAL, { endConversations: false });
     expect(await gate.withActive(9999, () => 'missing')).toBe('missing');
     expect(await gate.withActive(root.id, () => 'root')).toBe('root');
   });
@@ -92,7 +93,7 @@ describe('ThreadGate', () => {
     });
     await started;
 
-    const archiving = service.archive(root.id, OPERATOR_PRINCIPAL);
+    const archiving = service.archive(root.id, OPERATOR_PRINCIPAL, { endConversations: false });
     await Promise.resolve();
     const work = vi.fn(() => 'started');
     const waiting = gate.withActive(root.id, work);
@@ -110,7 +111,7 @@ describe('ThreadGate', () => {
 
   it('runs work for a thread that was already archived before the call (restore)', async () => {
     const root = parent();
-    await service.archive(root.id, OPERATOR_PRINCIPAL);
+    await service.archive(root.id, OPERATOR_PRINCIPAL, { endConversations: false });
 
     expect(await gate.withActive(root.id, () => 'restore')).toBe('restore');
   });
@@ -128,7 +129,7 @@ describe('ThreadGate', () => {
     });
     await started;
 
-    const archiving = service.archive(root.id, OPERATOR_PRINCIPAL);
+    const archiving = service.archive(root.id, OPERATOR_PRINCIPAL, { endConversations: false });
     await Promise.resolve();
     const work = vi.fn(() => 'started');
     const waiting = gate.withActive(only.id, work);
@@ -173,7 +174,7 @@ describe('ThreadGate', () => {
     const only = child(root.id);
     expect(gate.hasActiveChildren(root.id)).toBe(true);
     expect(gate.hasActiveChildren(only.id)).toBe(false);
-    await service.archive(root.id, OPERATOR_PRINCIPAL);
+    await service.archive(root.id, OPERATOR_PRINCIPAL, { endConversations: false });
     expect(gate.hasActiveChildren(root.id)).toBe(false);
   });
 

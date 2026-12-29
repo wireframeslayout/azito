@@ -41,6 +41,47 @@ export class ThreadConversations {
     })();
   }
 
+  /**
+   * Archives one conversation the user archived, in one transaction with what that does to its thread: a chat's thread with
+   * nothing left goes with it, and otherwise another conversation opens first. Returns the thread's id when its row changed.
+   */
+  archiveOne(sessionId: number, archive: () => void): number | null {
+    return this.db.transaction((): number | null => {
+      archive();
+      const thread = this.db
+        .prepare('SELECT t.id, t.thread_origin, t.main_session_id, t.archived_at FROM sessions s JOIN tasks t ON t.id = s.task_id WHERE s.id = ?')
+        .get(sessionId) as { id: number; thread_origin: string | null; main_session_id: number | null; archived_at: string | null } | undefined;
+      if (!thread || thread.archived_at !== null) return null;
+      if (thread.thread_origin === 'chat' && this.isEmpty(thread.id)) {
+        this.db.prepare('UPDATE sessions SET archived_with_thread = 1 WHERE id = ?').run(sessionId);
+        this.db.prepare("UPDATE tasks SET archived_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(thread.id);
+        return thread.id;
+      }
+      if (thread.main_session_id !== sessionId) return null;
+      const changed = this.db
+        .prepare(`
+          UPDATE tasks SET main_session_id = next.id, updated_at = datetime('now')
+          FROM (SELECT id FROM sessions WHERE task_id = @thread AND for_step = 0 AND archived_at IS NULL ORDER BY updated_at DESC, id DESC LIMIT 1) AS next
+          WHERE tasks.id = @thread
+        `)
+        .run({ thread: thread.id }).changes;
+      if (changed === 0) return null;
+      followMainTitle(this.db, thread.id);
+      return thread.id;
+    })();
+  }
+
+  /** No run, no active subthread and no conversation that is not archived. */
+  private isEmpty(threadId: number): boolean {
+    return this.db
+      .prepare(`
+        SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM runs WHERE task_id = @thread)
+          AND NOT EXISTS (SELECT 1 FROM tasks WHERE parent_id = @thread AND archived_at IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM sessions WHERE task_id = @thread AND archived_at IS NULL)
+      `)
+      .get({ thread: threadId }) !== undefined;
+  }
+
   /** Gives every conversation without a thread one of its own, and a thread without a main conversation its first one. Returns how many threads were made. */
   adoptLoose(): number {
     return this.db.transaction((): number => {

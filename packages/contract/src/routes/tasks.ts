@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { apiErrorSchema, okSchema, runEngineErrorCodeSchema, startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema } from '../common';
+import { activeConversationSchema, archiveThreadBodySchema, apiErrorSchema, okSchema, runEngineErrorCodeSchema, startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema } from '../common';
 import type { RouteDefinition } from '../route';
 import { windowSchema } from './shapes';
 
@@ -212,7 +212,15 @@ export const taskRouteContract = {
     /** 409: `parent_archived`, `thread_archived`, `session_already_running` or a held conversation. */
     errors: { 400: apiErrorSchema, ...notFound, 403: apiErrorSchema, 409: apiErrorSchema.extend({ windowId: z.number().optional(), sessionId: z.string().optional(), holder: z.string().optional() }) },
   },
-  'POST /api/tasks/:id/archive': { summary: 'Put the task away: its window and worktree go.', params: id, response: okSchema, errors: { ...notFound, 409: apiErrorSchema } },
+  'POST /api/tasks/:id/archive': {
+    summary: 'Put the task away: its window and worktree go, and its conversations are stopped and archived.',
+    params: id,
+    body: archiveThreadBodySchema,
+    response: okSchema,
+    /** 409: `conversations_active`, `conversations_left` (archived, but archive again to finish), a waiting approval or a conversation that could not be stopped. 403: open conversations and a caller that is not the operator. */
+    errors: { ...notFound, 403: apiErrorSchema, 409: apiErrorSchema.extend({ code: z.string().optional(), conversations: z.array(activeConversationSchema).optional() }) },
+    validateInput: true,
+  },
   'POST /api/tasks/:id/restore': {
     summary: 'Bring an archived task back.',
     params: id,

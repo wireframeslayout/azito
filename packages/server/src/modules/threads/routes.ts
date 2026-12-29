@@ -30,7 +30,8 @@ async function answer<T>(reply: FastifyReply, work: () => T | Promise<T>): Promi
     if (!(err instanceof ThreadError)) throw err;
     const status = err.code === 'thread_not_found' || err.code === 'session_not_found' || err.code === 'project_not_found' || err.code === 'parent_not_found'
       ? 404
-      : err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'approval_conflict' ? 409 : 400;
+      : err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'approval_conflict' || err.code === 'conversations_left' ? 409
+        : err.code === 'conversations_require_operator' ? 403 : 400;
     return reply.status(status).send({ error: err.message, code: err.code });
   }
 }
@@ -103,7 +104,7 @@ const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { thre
   registerRoute(fastify, 'POST /api/threads/:id/archive', async (request, reply) => answer(reply, async () => {
     const id = Number(request.params.id);
     requireThread(threadRepo, id);
-    await withChangedArchiveNotifications(() => threadArchiveService.archive(id, request.principal as Principal), id, threadRepo, notificationBus);
+    await withChangedArchiveNotifications(() => threadArchiveService.archive(id, request.principal as Principal, { endConversations: request.body?.endConversations ?? false }), id, threadRepo, notificationBus);
     const detail = threadViews.detail(id);
     if (!detail) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
     reply.status(200);

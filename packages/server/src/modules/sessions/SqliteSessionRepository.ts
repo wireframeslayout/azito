@@ -252,6 +252,16 @@ export class SqliteSessionRepository {
     this.db.prepare("UPDATE sessions SET archived_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(id);
   }
 
+  /** Archived because its thread was: it comes back when the thread does. */
+  archiveWithThread(id: number): void {
+    this.db.prepare("UPDATE sessions SET archived_at = datetime('now'), archived_with_thread = 1 WHERE id = ?").run(id);
+  }
+
+  /** The conversations of a thread that are not archived, steps' included. */
+  openOfThread(threadId: number): Session[] {
+    return (this.db.prepare('SELECT * FROM sessions WHERE task_id = ? AND archived_at IS NULL ORDER BY id').all(threadId) as SessionRow[]).map(toSession);
+  }
+
   /**
    * The conversation goes on under another ID (and, from a terminal, maybe in another configuration folder): the row follows
    * it and the old pair is kept. False: another row has it. `cli_record_offset` was of the record left behind: it goes
