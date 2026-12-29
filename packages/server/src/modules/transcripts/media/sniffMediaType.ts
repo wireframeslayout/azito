@@ -1,6 +1,3 @@
-/** The image types a browser is given to show. SVG is not one: it can run script. */
-export const SHOWN_IMAGE_TYPES: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
-
 /** How many bytes from the start of a file tell its type. */
 export const SNIFF_BYTES = 16;
 
