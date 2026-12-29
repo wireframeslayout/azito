@@ -1,6 +1,6 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { currentRunSql } from '../../shared/db/currentRun';
-import type { Task, ITaskRepository, TaskRequestUpdate, TaskRunUpdate, ThreadTask } from './Task';
+import type { Task, ITaskRepository, ITaskDecisionRepository, TaskRequestUpdate, TaskRunUpdate, ThreadTask, RunStateField } from './Task';
 import type { RunEngine, RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
 import { SqliteRunRepository } from '../runs/SqliteRunRepository';
 import { writeRun } from '../runs/runWrite';
@@ -130,8 +130,8 @@ const SELECT_LISTED_TASKS = `${SELECT_TASKS} AND (t.thread_origin IS NULL OR r.i
 const BY_PRIORITY = 'ORDER BY t.priority DESC, t.created_at DESC';
 
 /** `updateRun` writes these; a null leaves `status` and `tmux_window` as they are (`clearTmuxWindowIfMatches` clears the window). */
-const RUN_UPDATE_COLUMNS: ReadonlyArray<readonly [field: keyof TaskRunUpdate, column: string]> = [
-  ['status', 'status'], ['selfReviewCount', 'self_review_count'], ['tmuxWindow', 'tmux_window'], ['worktreePath', 'worktree_path'], ['worktreeBranch', 'worktree_branch'],
+const RUN_UPDATE_COLUMNS: ReadonlyArray<readonly [field: RunStateField, column: string]> = [
+  ['status', 'status'], ['currentPhase', 'current_phase'], ['selfReviewCount', 'self_review_count'], ['tmuxWindow', 'tmux_window'], ['worktreePath', 'worktree_path'], ['worktreeBranch', 'worktree_branch'],
   ['planMarkdown', 'plan_markdown'], ['pendingQuestions', 'pending_questions'], ['changedFiles', 'changed_files'],
   ['summaryJson', 'summary_json'], ['prUrl', 'pr_url'], ['agentSessionId', 'agent_session_id'],
   ['executionApprovedFingerprintHash', 'execution_approved_fingerprint_hash'], ['pendingOperation', 'pending_operation'],
@@ -159,7 +159,7 @@ function parseSubagentConfig(raw: unknown): SubagentConfig | null {
   return { enabled: obj['enabled'], provider: obj['provider'], model: obj['model'] };
 }
 
-export class SqliteTaskRepository implements ITaskRepository {
+export class SqliteTaskRepository implements ITaskRepository, ITaskDecisionRepository {
   private readonly runs: SqliteRunRepository;
   private readonly references: SqliteThreadReferenceRepository;
   private listStmt;
@@ -396,6 +396,10 @@ export class SqliteTaskRepository implements ITaskRepository {
         columns.push(`${column} = ?`);
         values.push(value);
       }
+      if (data.decisionAnswerId !== undefined) {
+        columns.push('decision_answer_id = ?');
+        values.push(data.decisionAnswerId);
+      }
       if (columns.length > 0) this.db.prepare(`UPDATE runs SET ${columns.join(', ')} WHERE id = ?`).run(...values, run.runId);
       // An earlier run's pull request counts too.
       if (data.prUrl !== undefined) this.references.syncAutomatic(run.taskId);
@@ -406,6 +410,36 @@ export class SqliteTaskRepository implements ITaskRepository {
         this.revokeIfTokenRevokingStatus(run.taskId, data.status);
       }
     }, { archivedStatusWrite });
+  }
+
+  recordDecisionTransition(run: RunRef, data: TaskRunUpdate, unitId: number, content: unknown): boolean {
+    return this.db.transaction(() => {
+      this.updateRun(run, data);
+      this.appendDecisionLog(run, unitId, content);
+      return !this.runs.isReplaced(run);
+    })();
+  }
+
+  rejectPlan(run: RunRef, planMarkdown: string | null, answerId: string | null): boolean {
+    return writeRun(this.db, run, () => this.applyStateWrite(run, 'rejectPlan', () => this.db.prepare(`
+      UPDATE runs SET decision_answer_id = ?, status = 'failed'
+      WHERE id = ? AND status = 'phase_review' AND plan_markdown IS ?
+    `).run(answerId, run.runId, planMarkdown).changes, 'failed'));
+  }
+
+  rejectPlanWithLog(run: RunRef, planMarkdown: string | null, answerId: string | null, unitId: number): boolean {
+    return this.db.transaction(() => {
+      if (!this.rejectPlan(run, planMarkdown, answerId)) return false;
+      this.appendDecisionLog(run, unitId, { status: 'plan_rejected' });
+      return !this.runs.isReplaced(run);
+    })();
+  }
+
+  private appendDecisionLog(run: RunRef, unitId: number, content: unknown): void {
+    const serialized = typeof content === 'string' ? content : JSON.stringify(content);
+    this.db.prepare(
+      "INSERT INTO execution_log (task_id, unit_id, type, content, run_id) VALUES (?, ?, 'status_change', ?, (SELECT id FROM runs WHERE id = ?))",
+    ).run(run.taskId, unitId, serialized, run.runId);
   }
 
   /**

@@ -17,6 +17,7 @@ import { SqliteHeldAnswerRepository } from '../modules/held-answers/SqliteHeldAn
 import { actionSource } from '../modules/held-answers/sources/actionSource';
 import { sessionRequestSource } from '../modules/held-answers/sources/sessionRequestSource';
 import { wikiProposalSource } from '../modules/held-answers/sources/wikiProposalSource';
+import { runDecisionSource } from '../modules/held-answers/sources/runDecisionSource';
 import { SqliteWaitingNamesRepository } from '../modules/waiting-items/SqliteWaitingNamesRepository';
 import { WaitingItems } from '../modules/waiting-items/WaitingItems';
 import { WaitingItemsWatcher } from '../modules/waiting-items/WaitingItemsWatcher';
@@ -1281,6 +1282,11 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       requests: sessions.requests, service: sessions.service, sessions: repos.headlessConversations, warn: (message) => console.warn(message),
     }),
     wiki_proposal: wikiProposalSource({ wiki, sessions: repos.headlessConversations, warn: (message) => console.warn(message) }),
+    run_decision: runDecisionSource({
+      db, taskRepo: repos.taskRepo, unitRepo: repos.unitRepo, projectRepo: repos.projectRepo,
+      projectServerRepo: repos.projectServerRepo, serverRepo: repos.serverRepo, logRepo: repos.logRepo,
+      executeTaskUseCase, warn: (message) => console.warn(message),
+    }),
   };
   const heldAnswers = new HeldAnswerService({
     repo: new SqliteHeldAnswerRepository(db),

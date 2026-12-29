@@ -181,7 +181,8 @@ const COMPUTED: Record<string, string[]> = {
   'api/token.ts probe': ['azito_ui_token_probe'],
   'components/ResizablePane.tsx storageKey': [],
   'components/chat/useMoveToChat.ts key': ['azito.moveToChat.skipConfirm', 'azito.moveToChat.permissionMode'],
-  'components/frame/next/tabs/tabsStorage.ts BROKEN_TABS_KEY': ['azito.frame.next.tabs.broken'],
+  'components/frame/next/tabs/tabsStorage.ts storageKey': [],
+  'components/frame/next/tabs/tabsStorage.ts `${storageKey}.broken`': ['azito.frame.next.tabs.broken'],
   'components/workspace/ActiveWindowsSection.tsx storageKey': ['active-windows-collapsed', 'azito.frame.next.activeWindowsCollapsed'],
   'components/transcript/transcriptDrafts.ts draftKey(sessionId)': ['azito.transcript.draft.session-1'],
   'hooks/usePaneLayout.ts storageKey': ['workspace-layout'],
@@ -246,10 +247,10 @@ const directWrites = [
 ];
 
 /** What takes a key to write under, and how a caller gives it. */
-const RECEIVERS = ['ActiveWindowsSection', 'ResizablePane', 'usePaneLayout', 'useTabPersistence'];
+const RECEIVERS = ['ActiveWindowsSection', 'ResizablePane', 'loadTabs', 'saveTabs', 'usePaneLayout', 'useTabPersistence'];
 const givenKeys = [
   ...matches(/\b\w*[sS]torageKey=(?:\{([^}]+)\}|"([^"]*)")/g, (_file, _source, match) => match[1] ?? `'${match[2]}'`),
-  ...matches(/(?<!function )\b(usePaneLayout|useTabPersistence)\(/g, (_file, source, match) => {
+  ...matches(/(?<!function )\b(usePaneLayout|useTabPersistence|loadTabs|saveTabs)\(/g, (_file, source, match) => {
     const [key, , , storage] = argumentsOf(source, match.index + match[0].length);
     // With an adapter of its own the key is not written under: the adapter's `setItem` is looked at.
     return key === 'undefined' || (match[1] === 'usePaneLayout' && storage !== undefined && storage !== 'undefined') ? undefined : key;
