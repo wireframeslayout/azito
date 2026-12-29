@@ -1,4 +1,5 @@
 // The confirmations and questions of a workflow run, held and given through the list.
+import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { contract } from '@azito/contract';
@@ -42,7 +43,7 @@ let changes: number;
 function serviceOn(stepRunner: StepRunner): HeldAnswerService {
   source = runStepSource({ waiting: new WaitingSteps(db, () => {}), runner: stepRunner });
   return new HeldAnswerService({
-    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, run_step: source },
+    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, run_step: source, execution_approval: source },
     blocked: () => null, clock, delayMs: 5000, changed: () => {}, warn: () => {},
   });
 }
@@ -82,7 +83,7 @@ const only = (): SourceItem => {
   return listed()[0];
 };
 const held = (item: SourceItem, answer: RunStepAnswer, id = randomUUID() as string) => {
-  service.hold({ id, source: 'run_step', itemId: item.itemId, rev: item.rev, answer, openedDetail: true });
+  service.hold({ id, source: 'run_step', itemId: item.itemId, rev: item.rev, answer, openedDetail: true }, OPERATOR_PRINCIPAL);
   return id;
 };
 const stateOf = (id: string) => db.prepare('SELECT state, reason_code AS code FROM held_answers WHERE id = ?').get(id);
@@ -116,10 +117,10 @@ describe('a confirmation in the list', () => {
     const id = held(item, approve);
     await send();
     expect(stateOf(id)).toMatchObject({ state: 'sent' });
-    await source.answer(item.itemId, { rev: item.rev, answer: approve, answerId: id });
+    await source.answer(item.itemId, { rev: item.rev, answer: approve, answerId: id, actor: OPERATOR_PRINCIPAL });
     expect(runtime.asked()).toEqual(['a#1.0', 'b#1.0']);
     expect(listed()).toEqual([]);
-    await expect(source.answer(item.itemId, { rev: item.rev, answer: approve, answerId: randomUUID() }))
+    await expect(source.answer(item.itemId, { rev: item.rev, answer: approve, answerId: randomUUID(), actor: OPERATOR_PRINCIPAL }))
       .rejects.toMatchObject({ code: 'already_answered' });
   });
 
@@ -139,7 +140,7 @@ describe('a confirmation in the list', () => {
     await begin([step('a'), step('b', ['a'], { confirm: true })]);
     const earlier = runtime.starts[0].stepRowId;
     const first = randomUUID();
-    service.hold({ id: first, source: 'run_step', itemId: only().itemId, rev: only().rev, answer: approve, openedDetail: true });
+    service.hold({ id: first, source: 'run_step', itemId: only().itemId, rev: only().rev, answer: approve, openedDetail: true }, OPERATOR_PRINCIPAL);
     await send();
     await runner.onEnd(rowId('b'), kind === 'question' ? question('q1') : done);
     const item = only();
@@ -155,19 +156,19 @@ describe('a confirmation in the list', () => {
     runtime.failStart = (start) => (start.stepId === 'a' ? new Error('no place') : null);
     await begin([step('a'), step('b', ['a'], { confirm: true })]);
     const earlier = runtime.starts[0].stepRowId;
-    await source.answer(only().itemId, { rev: only().rev, answer: approve, answerId: randomUUID() });
+    await source.answer(only().itemId, { rev: only().rev, answer: approve, answerId: randomUUID(), actor: OPERATOR_PRINCIPAL });
     await runner.onEnd(rowId('b'), question('q1'));
     const item = only();
 
     // Both at once: the answer is read before the result is written, and written after it.
     const late = runner.onEnd(earlier, { ...done, summary: 'something else' });
-    const given = source.answer(item.itemId, { rev: item.rev, answer: say, answerId: randomUUID() });
+    const given = source.answer(item.itemId, { rev: item.rev, answer: say, answerId: randomUUID(), actor: OPERATOR_PRINCIPAL });
 
     await expect(given).rejects.toMatchObject({ code: 'changed' });
     await late;
     expect(runtime.answers).toEqual([]);
     expect(only()).toMatchObject({ itemId: item.itemId });
-    await source.answer(item.itemId, { rev: only().rev, answer: say, answerId: randomUUID() });
+    await source.answer(item.itemId, { rev: only().rev, answer: say, answerId: randomUUID(), actor: OPERATOR_PRINCIPAL });
     expect(runtime.answers).toHaveLength(1);
   });
 
@@ -213,7 +214,7 @@ describe('a confirmation in the list', () => {
     const after = new FakeStepRuntime();
     const next = new StepRunner(db, after, () => {});
     const again = serviceOn(next);
-    await source.answer(item.itemId, { rev: item.rev, answer: approve, answerId: id });
+    await source.answer(item.itemId, { rev: item.rev, answer: approve, answerId: id, actor: OPERATOR_PRINCIPAL });
     await next.recover(run);
     await vi.waitFor(() => expect(after.asked()).toEqual(['b#1.0']));
     expect(rows()).toEqual(['a#1.0:done', 'b#1.0:running']);
@@ -285,7 +286,7 @@ describe('a question in the list', () => {
     await send();
     expect(stateOf(id)).toMatchObject({ state: 'sent' });
     await vi.waitFor(() => expect(runtime.answers).toEqual([[rowId('a', 0), 'q1', 'blue']]));
-    await source.answer(item.itemId, { rev: item.rev, answer: say, answerId: id });
+    await source.answer(item.itemId, { rev: item.rev, answer: say, answerId: id, actor: OPERATOR_PRINCIPAL });
     expect(runtime.answers).toHaveLength(1);
     expect(listed()).toEqual([]);
   });
@@ -298,9 +299,9 @@ describe('a question in the list', () => {
     await send();
     await runner.onEnd(rowId('a'), question('q2'));
     expect(only().rev).not.toBe(first.rev);
-    await source.answer(first.itemId, { rev: first.rev, answer: say, answerId: id });
+    await source.answer(first.itemId, { rev: first.rev, answer: say, answerId: id, actor: OPERATOR_PRINCIPAL });
     expect(runtime.answers).toHaveLength(1);
-    await expect(source.answer(first.itemId, { rev: first.rev, answer: say, answerId: randomUUID() }))
+    await expect(source.answer(first.itemId, { rev: first.rev, answer: say, answerId: randomUUID(), actor: OPERATOR_PRINCIPAL }))
       .rejects.toMatchObject({ code: 'changed' });
   });
 
@@ -322,7 +323,7 @@ describe('a question in the list', () => {
         session_request: sessionRequestSource({
           requests, sessions: new SqliteSessionRepository(db), warn: () => {}, service: { answer: async () => { throw new Error('not used'); } },
         }),
-        run_step: source,
+        run_step: source, execution_approval: source,
       },
       names: new SqliteWaitingNamesRepository(db), held: () => [], warn: () => {},
     });

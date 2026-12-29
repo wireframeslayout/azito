@@ -3,6 +3,7 @@
  * from a conversation, so what is not listed to be kept is deleted: a new key that nobody listed goes too.
  */
 import { TAB_TITLE_IS_PRIVATE } from '../components/frame/next/tabs/tabKindsPrivacy';
+import { THREAD_TABS_INDEX_KEY, THREAD_TABS_PREFIX } from '../components/threads/threadTabsStorage';
 import { unsentDraftCount } from '../components/transcript/transcriptDrafts';
 import i18n from '../i18n';
 import { BROWSER_SCOPE_KEY, confirmedScope, recordScope, type BrowserScope } from './browserScope';
@@ -25,6 +26,8 @@ const KEPT = new Set([
   'azito.moveToChat.skipConfirm',
   'azito.moveToChat.permissionMode',
   'azito.frame.next.activeProject',
+  THREAD_TABS_INDEX_KEY,
+  'azito.frame.next.newThread',
   'azito.frame.next.sidebar',
   'azito.frame.next.activeWindowsCollapsed',
   'browser-auto-open',
@@ -59,18 +62,28 @@ const FORGOTTEN_PREFIXES = [
   'azito.transcript.attachments.',
   'azito.transcript.sentAttachments.',
   'azito.transcript.handOver.',
+  'azito.transcript.newRequest.',
   'azito:chat-outbox:',
   'azito:chat-pending:',
   // Tabs as earlier versions kept them, and a saved value set aside as unreadable.
   'workspace-tabs-',
   'azito.frame.next.tabs.',
+  THREAD_TABS_PREFIX,
 ];
 
 export type KeyHandling = 'keep' | 'rewrite' | 'forget' | 'unlisted';
 
+/** How a kept value is rewritten; undefined when the key is not one of those. */
+function rewriterOf(key: string): ((saved: string) => string | null) | undefined {
+  if (Object.prototype.hasOwnProperty.call(REWRITTEN, key)) return REWRITTEN[key];
+  // The tabs inside each thread. A copy set aside as unreadable has a dot after the number, and is forgotten.
+  const isThreadTabs = key.startsWith(THREAD_TABS_PREFIX) && !key.slice(THREAD_TABS_PREFIX.length).includes('.');
+  return isThreadTabs ? withoutFrameTabTitles : undefined;
+}
+
 export function handlingOf(key: string): KeyHandling {
   if (KEPT.has(key)) return 'keep';
-  if (Object.prototype.hasOwnProperty.call(REWRITTEN, key)) return 'rewrite';
+  if (rewriterOf(key)) return 'rewrite';
   if (KEPT_PREFIXES.some((prefix) => key.startsWith(prefix))) return 'keep';
   if (FORGOTTEN.has(key) || FORGOTTEN_PREFIXES.some((prefix) => key.startsWith(prefix))) return 'forget';
   return 'unlisted';
@@ -116,7 +129,7 @@ function sweep(storage: Storage): void {
   for (const key of keys) {
     const handling = handlingOf(key);
     if (handling === 'keep') continue;
-    const rewritten = handling === 'rewrite' ? REWRITTEN[key](storage.getItem(key)!) : null;
+    const rewritten = handling === 'rewrite' ? rewriterOf(key)!(storage.getItem(key)!) : null;
     storage.removeItem(key);
     if (rewritten !== null) trySet(storage, key, rewritten);
   }

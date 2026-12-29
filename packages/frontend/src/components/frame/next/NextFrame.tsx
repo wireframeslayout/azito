@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
-import { projectIdOfPath } from '../../../paths';
+import { useIsReadOnly } from '../../../hooks/useAuthSelf';
+import { isGlobalPagePath, projectIdOfPath } from '../../../paths';
 import { useTerminalTheme } from '../../../hooks/useTerminalTheme';
-import { EmptyState } from '../../ui';
+import { Button, EmptyState } from '../../ui';
+import { Icon } from '../../ui/Icon';
 import { readNextProjectId, saveNextProjectId } from './nextFrameStorage';
 import { focusWhenUsable } from './tabs/focusWhenUsable';
 import TabPanes from './tabs/TabPanes';
 import { useNextTabs } from './tabs/useNextTabs';
 import { useTabRequests } from './useTabRequests';
+import { useThreadTabsRetention } from './useThreadTabsRetention';
 
 /** Remembers the project of the URL, and gives the terminal theme that one or the remembered one. */
 function useNextProject(urlId: string | undefined): void {
@@ -40,9 +43,11 @@ function useFocusWhenEmptied(count: number): RefObject<HTMLDivElement | null> {
 export default function NextFrame() {
   const { t } = useTranslation('workspace');
   const { pathname } = useLocation();
+  const readOnly = useIsReadOnly();
   useNextProject(projectIdOfPath(pathname));
-  const tabs = useNextTabs();
+  const tabs = useNextTabs(isGlobalPagePath(pathname));
   useTabRequests(tabs.open);
+  useThreadTabsRetention(tabs);
   const emptyRef = useFocusWhenEmptied(tabs.items.length);
 
   return (
@@ -52,7 +57,16 @@ export default function NextFrame() {
           <TabPanes tabs={tabs} />
         ) : (
           <div ref={emptyRef} className="next-frame-empty" tabIndex={-1}>
-            <EmptyState title={t('frame.next.emptyTitle')} description={t('frame.next.emptyDescription')} />
+            <EmptyState
+              title={t('frame.next.emptyTitle')}
+              description={t('frame.next.emptyDescription')}
+              action={!readOnly && (
+                <Button variant="primary" onClick={() => tabs.open('new-thread', {})}>
+                  <Icon name="plus" size={14} />
+                  {t('frame.next.nav.newThread')}
+                </Button>
+              )}
+            />
           </div>
         )}
       </main>

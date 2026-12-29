@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   enqueue: vi.fn((_id: number, _text: string) => true),
 }));
 
+vi.mock('../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: vi.fn() }));
 vi.mock('../../hooks/useNotificationChannel', () => ({ useNotificationChannel: () => {} }));
 vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats }));
@@ -66,7 +67,7 @@ function Tab() {
   const [sessionId, setSessionId] = useState<number>();
   return (
     <HotkeyProvider>
-      <ThreadView threadId={612} sessionId={sessionId} isVisible onTitle={() => {}} onClose={() => {}} onSelectSession={setSessionId} />
+      <ThreadView open={() => {}} setDirty={() => {}} setWatched={() => {}} threadId={612} sessionId={sessionId} isVisible onTitle={() => {}} onClose={() => {}} onSelectSession={setSessionId} />
     </HotkeyProvider>
   );
 }
@@ -84,6 +85,7 @@ const write = (text: string) => act(async () => { fireEvent.change(written(), { 
 const start = () => click(screen.getByRole('button', { name: 'Start' }));
 
 beforeEach(async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   Element.prototype.scrollIntoView = () => {};
   vi.stubGlobal('CSS', { escape: (value: string) => value });
   localStorage.clear();
@@ -195,7 +197,7 @@ it('offers a read-only device nothing that changes the thread', async () => {
   const { default: Tabs } = await import('./ConversationTabs');
   const archive = { busy: null } as never;
   render(<><ThreadMenu thread={thread()} shown={2} archive={archive} onChanged={() => {}} /><Bar shown busy={false} onRestore={() => {}} />
-    <Tabs conversations={[chat(1)]} selected={1} onSelect={() => {}} idPrefix="t" /></>);
+    <Tabs openRight={{ open: () => {}, isPossible: () => true }} conversations={[chat(1)]} selected={1} onSelect={() => {}} idPrefix="t" /></>);
   expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
   await click(screen.getByRole('button', { name: 'Thread menu' }));
   expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Copy link']);
@@ -212,7 +214,8 @@ it('keeps what was written in the form across a visit to another conversation', 
 });
 
 it('makes one conversation, and uses it again when its first message could not be kept', async () => {
-  answers['POST /api/threads/:id/conversations'] = [{ status: 201, body: { id: 9, title: null } }];
+  const conversation = { status: 201, body: { id: 9, title: null } };
+  answers['POST /api/threads/:id/conversations'] = [conversation, conversation];
   mocks.enqueue.mockReturnValueOnce(false);
   await mount();
   await click(screen.getByRole('button', { name: 'Add a conversation' }));
@@ -221,8 +224,10 @@ it('makes one conversation, and uses it again when its first message could not b
   await click(screen.getByRole('tab', { name: /Talk 2/ }));
   await click(screen.getByRole('button', { name: 'Add a conversation' }));
   await start();
-  expect(sent('POST /api/threads/:id/conversations')).toHaveLength(1);
-  expect(mocks.enqueue.mock.calls).toEqual([[9, 'go'], [9, 'go']]);
+  // Asked again with the same ID, for which the hub gives the same conversation; the message keeps that ID too.
+  const asked = sent('POST /api/threads/:id/conversations').map((args) => (args.body as { requestId: string }).requestId);
+  expect(asked).toEqual([asked[0], asked[0]]);
+  expect(mocks.enqueue.mock.calls).toEqual([[9, 'go', asked[0]], [9, 'go', asked[0]]]);
 });
 
 it('asks a thread across projects for the project before anything is written', async () => {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
 import { BottomSheet } from './BottomSheet';
 
@@ -52,5 +52,30 @@ describe('BottomSheet', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'open inner' })).toHaveFocus());
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     await waitFor(() => expect(screen.getByRole('button', { name: 'open outer' })).toHaveFocus());
+  });
+});
+
+describe('a sheet that holds its height while pressed', () => {
+  const sheet = () => screen.getByRole('dialog', { name: 'menu' });
+  const mount = () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ height: 320 } as DOMRect);
+    render(<HotkeyProvider><BottomSheet open onClose={() => {}} label="menu" holdsHeightWhilePressed><button>item</button></BottomSheet></HotkeyProvider>);
+  };
+  const press = () => fireEvent.pointerDown(screen.getByRole('button', { name: 'item' }), { pointerId: 1 });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it.each([
+    ['the click', () => fireEvent.click(screen.getByRole('button', { name: 'item' }))],
+    ['a lift with no click', () => fireEvent.pointerUp(window, { pointerId: 1 })],
+    ['a cancel (scroll, pinch)', () => fireEvent.pointerCancel(window)],
+    ['a wheel', () => fireEvent.wheel(screen.getByRole('button', { name: 'item' }))],
+    ['the screen being left', () => fireEvent.blur(window)],
+  ])('until %s', (_name, end) => {
+    vi.useFakeTimers();
+    mount();
+    press();
+    expect(sheet().style.height).toBe('320px');
+    act(() => { end(); vi.advanceTimersByTime(300); });
+    expect(sheet().style.height).toBe('');
   });
 });

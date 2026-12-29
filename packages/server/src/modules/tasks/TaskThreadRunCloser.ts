@@ -86,6 +86,7 @@ export class TaskThreadRunCloser implements ThreadRunCloser {
       },
       task,
       unitId,
+      null,
       'archived',
       principal,
       'failed',

@@ -1,4 +1,5 @@
 import { execFileSync } from 'child_process';
+import { OPERATOR_PRINCIPAL } from '../../../../shared/auth/Principal';
 import { createHash, randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -804,7 +805,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       function heldAnswers(): void {
         source = runStepSource({ waiting: new WaitingSteps(harness.db, () => {}), runner: execution.runner });
         held = new HeldAnswerService({
-          repo: new SqliteHeldAnswerRepository(harness.db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, run_step: source },
+          repo: new SqliteHeldAnswerRepository(harness.db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, run_step: source, execution_approval: source },
           blocked: () => null, clock, delayMs: 5000, changed: () => {}, warn: (message) => warnings.push(message),
         });
       }
@@ -814,7 +815,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       const hold = (answer: Record<string, unknown>): string => {
         const [item] = source.list();
         const id = randomUUID() as string;
-        held.hold({ id, source: 'run_step', itemId: item.itemId, rev: item.rev, answer, openedDetail: true });
+        held.hold({ id, source: 'run_step', itemId: item.itemId, rev: item.rev, answer, openedDetail: true }, OPERATOR_PRINCIPAL);
         return id;
       };
       const heldState = (id: string): string =>

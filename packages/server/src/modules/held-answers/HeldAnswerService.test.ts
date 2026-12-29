@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { OPERATOR_PRINCIPAL } from '../../shared/auth/Principal';
 import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
 import { SourceRefusal, type AnswerSource, type SourceItem } from './AnswerSource';
 import type { HeldAnswer } from './HeldAnswer';
@@ -60,7 +61,7 @@ let service: HeldAnswerService;
 /** A service over the same database, as the hub makes one when it starts. */
 function makeService(): HeldAnswerService {
   return new HeldAnswerService({
-    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, run_step: source }, blocked: () => blocked,
+    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, execution_approval: source, run_step: source }, blocked: () => blocked,
     clock, delayMs: 5000, warn: (message) => warnings.push(message),
     changed: (answer) => {
       if (listenerFails) throw new Error(`listener broke on ${SECRET}`);
@@ -94,7 +95,7 @@ afterEach(() => {
 });
 
 const input = (over: Partial<HoldInput> = {}): HoldInput => ({ id: ID, source: 'action', itemId: '1', rev: '1', answer: { comment: SECRET }, ...over });
-const hold = (over: Partial<HoldInput> = {}) => service.hold(input(over));
+const hold = (over: Partial<HoldInput> = {}) => service.hold(input(over), OPERATOR_PRINCIPAL);
 const row = (id = ID) => db.prepare('SELECT state, answer, title, reason_code, reason FROM held_answers WHERE id = ?').get(id) as
   { state: string; answer: string | null; title: string | null; reason_code: string | null; reason: string | null };
 const refusal = (status: number, code: string) => expect.objectContaining({ status, code });

@@ -10,10 +10,14 @@ interface ProjectChoiceProps {
   /** `chip`: one of the small choices under a text box. `field`: a form's full-width field. */
   variant: 'chip' | 'field';
   id?: string;
+  /** What the field is called; "project" when absent. */
+  label?: string;
+  /** Offers "across projects" above the projects. */
+  cross?: { selected: boolean; onSelect: () => void };
 }
 
 /** Which project something of a thread is for. */
-export default function ProjectChoice({ value, onChange, variant, id }: ProjectChoiceProps) {
+export default function ProjectChoice({ value, onChange, variant, id, label, cross }: ProjectChoiceProps) {
   const { t } = useTranslation(['workspace', 'chat']);
   const { allProjects, projectsLoaded, error, refresh } = useWorkspaceCatalog();
 
@@ -24,13 +28,16 @@ export default function ProjectChoice({ value, onChange, variant, id }: ProjectC
   }
   if (allProjects.length === 0) return <Notice tone="warning">{t('thread.noProjects')}</Notice>;
 
+  // A project that is gone is not shown as another one.
+  const listed = allProjects.some((project) => project.id === value) ? value! : '';
   const props = {
-    id, 'aria-label': t('thread.project'), value: value ?? '',
-    onChange: (e: ChangeEvent<HTMLSelectElement>) => onChange(Number(e.target.value)),
+    id, 'aria-label': label ?? t('thread.project'), value: cross?.selected ? 'cross' : listed,
+    onChange: (e: ChangeEvent<HTMLSelectElement>) => (e.target.value === 'cross' ? cross!.onSelect() : onChange(Number(e.target.value))),
   };
   const options = (
     <>
       <option value="" disabled>{t('thread.chooseProject')}</option>
+      {cross && <option value="cross">{t('newThread.cross')}</option>}
       {allProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
     </>
   );

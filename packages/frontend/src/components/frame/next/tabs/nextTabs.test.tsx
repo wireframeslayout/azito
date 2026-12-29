@@ -17,13 +17,16 @@ const mocks = vi.hoisted(() => ({
   platform: null as 'win32' | null,
   servers: { servers: [] as { name: string; aliases?: string[] }[], serversLoaded: false },
   setActiveTabId: vi.fn(),
+  setWatchedThreadId: vi.fn(),
+  threads: [] as { id: number; title: string }[],
   readOnly: false,
 }));
 
 vi.mock('../../../../hooks/useAuthSelf', () => ({ useIsReadOnly: () => mocks.readOnly }));
 vi.mock('../../../threads/ThreadView', () => ({ default: () => null }));
 vi.mock('../../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => mocks.servers }));
-vi.mock('../../../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ setActiveTabId: mocks.setActiveTabId }) }));
+vi.mock('../../../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ setActiveTabId: mocks.setActiveTabId, setWatchedThreadId: mocks.setWatchedThreadId }) }));
+vi.mock('../../../../hooks/useThreads', () => ({ useThreads: () => ({ threads: mocks.threads }) }));
 vi.mock('../../../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
 vi.mock('../../../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats }));
 vi.mock('../../../../hooks/useServerPath', async () => {
@@ -47,7 +50,7 @@ const entry = (name: string) => ({ id: `storage-file:1:${name}`, kind: 'storage-
 
 let tabs: NextTabs;
 function Screen() {
-  tabs = useNextTabs();
+  tabs = useNextTabs(false);
   return <TabPanes tabs={tabs} />;
 }
 
@@ -74,6 +77,8 @@ beforeEach(async () => {
   mocks.servers = { servers: [], serversLoaded: false };
   mocks.setActiveTabId.mockClear();
   mocks.readOnly = false;
+  mocks.threads = [];
+  mocks.setWatchedThreadId.mockClear();
   Element.prototype.scrollIntoView = () => {};
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('CSS', { escape: (value: string) => value });
@@ -242,7 +247,7 @@ describe('the tabs on screen', () => {
     ] }));
     const view = () => <HotkeyProvider><ConfirmProvider><Bar /></ConfirmProvider></HotkeyProvider>;
     function Bar() {
-      return <TabPanes tabs={useNextTabs()} />;
+      return <TabPanes tabs={useNextTabs(false)} />;
     }
     const { unmount } = render(view());
     expect(names()).toEqual(['Renamed', 'Diff: HEAD']);
@@ -294,6 +299,28 @@ describe('a tab of a thread', () => {
     expect(localStorage.getItem(TABS_KEY)).not.toContain('Secret');
     expect(view.container.innerHTML).not.toContain('Secret');
     expect(saved().tabs.map((t) => t.title)).toEqual([null, null, 'a.md']);
+  });
+
+  it('watches the whole thread while its tab is in front, and none behind a global page', () => {
+    show();
+    expect(mocks.setWatchedThreadId).toHaveBeenLastCalledWith(612);
+    function Covered() { useNextTabs(true); return null; }
+    render(<HotkeyProvider><ConfirmProvider><Covered /></ConfirmProvider></HotkeyProvider>);
+    expect(mocks.setWatchedThreadId).toHaveBeenLastCalledWith(null);
+    expect(mocks.setActiveTabId).toHaveBeenLastCalledWith(null);
+  });
+
+  it('saves the name of the list, for a tab not drawn once the thread has left it', () => {
+    mocks.threads = [{ id: 612, title: 'Renamed' }];
+    localStorage.setItem(TABS_KEY, JSON.stringify({ v: 1, tabs: [thread, entry('a.md')], activeId: 'storage-file:1:a.md' }));
+    render(<HotkeyProvider><ConfirmProvider><Screen /></ConfirmProvider></HotkeyProvider>);
+    expect(saved().tabs[0].title).toBe('Renamed');
+  });
+
+  it('follows the name the thread has in the list, over the saved one', () => {
+    mocks.threads = [{ id: 612, title: 'Renamed' }];
+    show();
+    expect(screen.getByRole('tab', { name: 'Renamed' })).toBeInTheDocument();
   });
 
   it('is named by its number while the thread has no name', () => {

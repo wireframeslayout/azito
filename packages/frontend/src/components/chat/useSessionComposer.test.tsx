@@ -211,7 +211,7 @@ describe('a refusal', () => {
   });
 
   it('of one nobody waits for (written where the conversation was started) goes to the input with the reason', async () => {
-    enqueue(7, 'first message');
+    enqueue(7, 'first message', crypto.randomUUID());
     next = 'refused';
     const view = open();
     await act(async () => {});

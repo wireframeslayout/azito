@@ -6,7 +6,7 @@ import type { Answer, RequestView } from './requests/PendingRequest';
 import type { HeldReply, SessionRequests } from './requests/SessionRequests';
 import { RunnerUnreachableError } from './host/RunnerLink';
 import { RUNNER_FEATURE_TITLE, hasSchedules, scheduleNames, type RunnerWork } from '../../shared/sessionRunner/protocol';
-import type { ThreadConversations } from '../threads/ThreadConversations';
+import type { NewConversationThread, ThreadConversations } from '../threads/ThreadConversations';
 import { addToThread } from './addToThread';
 import type { ConversationTools } from './ConversationTools';
 import { titleFromMessage, titleSourceOf } from './conversationTitle';
@@ -95,6 +95,8 @@ export interface CreateSessionInput {
   permissionMode: PermissionMode;
   /** For a workflow step, under this name. */
   step?: { title: string };
+  /** With `taskId` null: the thread to make along with the conversation. */
+  newThread?: NewConversationThread;
   /** The sender's ID: the same one makes one conversation. */
   requestId?: string;
 }
@@ -381,10 +383,10 @@ export class SessionService {
   }
 
   async create(input: CreateSessionInput): Promise<SessionView> {
-    const { requestId, ...asked } = input;
+    const { requestId, newThread, ...asked } = input;
     // What the sender chose: the settings may differ when it is sent again, the place may not.
     const createRequest = requestId === undefined ? undefined
-      : { id: requestId, asked: JSON.stringify([asked.projectId, asked.serverName, asked.cwd, asked.taskId]) };
+      : { id: requestId, asked: JSON.stringify([asked.projectId, asked.serverName, asked.cwd, asked.taskId, ...(newThread ? [newThread.projectId, newThread.title] : [])]) };
     // Ahead of looking for the place: another one is refused as that, also when it does not exist.
     if (createRequest) this.madeBy(createRequest);
     const location = await this.deps.locations.resolve(input.projectId, input.serverName, input.cwd);
@@ -392,7 +394,7 @@ export class SessionService {
     // And again after the last wait: of two that come at once, the second finds what the first wrote.
     const made = createRequest && this.madeBy(createRequest);
     if (made) return this.madeAgain(made, input);
-    const place = { threadId: input.taskId, projectId: input.projectId, forStep: input.step !== undefined };
+    const place = { threadId: input.taskId, projectId: input.projectId, forStep: input.step !== undefined, newThread };
     const session = addToThread(this.deps.threads, place, (threadId) => this.deps.sessions.create({
       ...asked,
       createRequest,

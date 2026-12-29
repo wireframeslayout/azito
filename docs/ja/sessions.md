@@ -117,7 +117,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 
 ### 預けた答え（5 秒後に送る）
 
-答えをハブに 5 秒預け、その間は取り消せる。対象は、会話の質問と許可の求め（`session_request`）、スレッドの確認と ToDo（`action`）、Wiki の提案（`wiki_proposal`）、ワークフローの確認と質問（`run_step`）。`POST /api/sessions/:id/requests/:requestId/answer` は別の口で、いままでどおりすぐ届く。operator だけが使える（タスクの鍵・会話の鍵・読むだけの端末は使えない）。
+答えをハブに 5 秒預け、その間は取り消せる。対象は、会話の質問と許可の求め（`session_request`）、スレッドの確認と ToDo（`action`）、Wiki の提案（`wiki_proposal`）、タスクの実行の承認（`execution_approval`）、ワークフローの確認と質問（`run_step`）。`POST /api/sessions/:id/requests/:requestId/answer` は別の口で、いままでどおりすぐ届く。operator だけが使える（タスクの鍵・会話の鍵・読むだけの端末は使えない）。
 
 | API | 内容 |
 |---|---|
@@ -129,6 +129,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 - `id` は送る側が作る UUID。`itemId` は、`session_request` なら `GET /api/sessions/:id` の `requests[].id`、`action` なら確認・ToDo の `id`、`wiki_proposal` なら提案の `id`。
 - `run_step` の答えは、確認なら `{ action: 'approve', choice? }` か `{ action: 'reject', comment }`（指示は必須）、質問なら `{ action: 'answer', text }`。`comment` と `text` は空白だけにできず、4000 文字まで。`itemId` と `rev` は `GET /api/waiting-items` が返す。
 - `wiki_proposal` の答えは `{ action: 'apply', acknowledgeSecrets?, confirmUnseen? }` か `{ action: 'reject' }`。`rev` は提案の `revision`。
+- `execution_approval` は、外から来た文を使うタスクの、承認待ちの実行。`itemId` は実行の番号。答えは `{ action: 'approve', fingerprint }`（`fingerprint` は読んだ詳細のもの）か `{ action: 'deny' }`。承認待ちの回ごとに番号を持ち、渡すときに、答えがその回のもので、人が見た依頼と同じかを確かめる。違えば動かさずに `returned`（`changed`）。承認も拒否も、タスクの画面と同じ扱いになる。監査の記録には、預けた端末が残る。
 - `rev` は読んだときの中身を表す文字で、預けるときと渡すときの両方で比べる。`action` は `GET /api/actions` の `rev` を文字にしたもの。`session_request` の `rev` は `GET /api/waiting-items` が返す。
 - 開いてから答えるもの（一覧の `openFirst`: 許可の求め、`irreversible` の確認と ToDo、秘密らしい文字がある・食い違いが「なし」でない・誰も見ていない自動の更新に重なる Wiki の提案）は、`openedDetail: true` が無ければ 409 `open_detail_first`。
 - 1 つのものに預けられる答えは 1 つ（409 `already_held`）。形や選択肢が合わない答えは、預けるときに 400。
@@ -140,7 +141,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 
 ### 決めてもらうことの一覧
 
-置いてある所（台帳・会話・Wiki の提案）に関係なく、答えを待っているものを 1 つの一覧で読む。写しは持たず、読むたびに元から集める。operator だけが使える。答えは上の `POST /api/held-answers` で送る。
+置いてある所（台帳・会話・Wiki の提案・タスクの実行）に関係なく、答えを待っているものを 1 つの一覧で読む。写しは持たず、読むたびに元から集める。operator だけが使える。答えは上の `POST /api/held-answers` で送る。
 
 | API | 内容 |
 |---|---|
@@ -148,6 +149,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 | `GET /api/waiting-items/:source/:itemId` | `{ item, detail }`。答えるのに要る中身が全部付く。閉じたものは `open: false`、無ければ 404 |
 
 - 項目には、スレッド（親も）とプロジェクトの名前、`kind`（`confirm` / `todo`）、`openFirst`、`choices` が付く。`choices[].answer` はそのまま送れる（おすすめが先頭）。空なら、開いて答える。
+- 実行の承認は、いつも `irreversible` で `openFirst`、`choices` は空。詳細は `GET /api/tasks/:id/execution-approval` と同じ内容に、続きの指示の全文（`pendingFollowUpBody`）が付く。秘密は名前だけ。中身を組み立てられないときや閉じたものは `{ error, code }`（承認はできない。拒否はできる）。`code` は `pending_operation_window_missing`（作り直すウィンドウが無い）・`server_unreachable`（サーバーに聞けない）・`manifest_unavailable`（ほかの理由）・`not_pending`。接続の誤りの原文はハブのログにだけ出す。復元を断ったあとの片付けが終わらないときは、戻ってきた答えの理由が `cleanup_pending`（断りは書かれている。もう一度しまうと終わる）。一覧では中身を組み立てない。
 - Wiki の提案の「反映」の答えには、いま必要な確かめ（`acknowledgeSecrets` / `confirmUnseen`）が入る。画面は、詳細の `secretFindings` と `unseenChanges` を見せてから反映を選ばせる。
 - 一覧（元・番号・`rev` の並び）が変わったときだけ、`waiting-items:updated` を出す。中身は空。
 

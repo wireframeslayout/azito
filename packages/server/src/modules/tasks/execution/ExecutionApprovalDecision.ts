@@ -1,5 +1,6 @@
 import type { ITaskRepository, Task } from '../Task';
 import type { TaskStatus } from '../TaskStatus';
+import type { RunRef } from '../../runs/Run';
 import type { IExecutionLogRepository } from '../ExecutionLog';
 import type { ExecuteTaskUseCase, FollowUpOptions } from './ExecuteTaskUseCase';
 import type { IUnitRepository } from '../../units/Unit';
@@ -40,6 +41,12 @@ export interface PendingApprovalManifestDeps {
   windowRepo: IWindowRepository;
   transportFactory: TransportFactory;
 }
+
+/** The window a blocked respawn would start again is gone. */
+export class PendingWindowMissingError extends Error {}
+
+/** The server did not answer what it was asked about what would run. */
+export class ServerUnaskableError extends Error {}
 
 /**
  * Resolves the execution manifest for a `pending_approval` task — the ONE
@@ -124,13 +131,18 @@ export async function resolvePendingApprovalManifest(
   const project = deps.projectRepo.findById(task.projectId);
   const workingDir = projectServer?.workingDirectory || null;
   const transport = serverConfig ? deps.transportFactory.getTransport(serverConfig) : null;
-  const baseBranchOverride = await resolveAndDetectBaseBranch(task, projectServer, project, transport, workingDir);
+  let baseBranchOverride: string | null;
+  try {
+    baseBranchOverride = await resolveAndDetectBaseBranch(task, projectServer, project, transport, workingDir);
+  } catch (err) {
+    throw new ServerUnaskableError(err instanceof Error ? err.message : String(err));
+  }
 
   if (task.pendingOperation === 'respawn') {
     const windowId = task.pendingOperationWindowId;
     const win = windowId !== null ? deps.windowRepo.findById(windowId) : null;
     if (!win) {
-      throw new Error(
+      throw new PendingWindowMissingError(
         `Task ${task.id} is pending_approval for a "respawn" operation but its recorded window (id ${windowId ?? 'null'}) no longer exists — cannot resolve the manifest a respawn would actually use.`,
       );
     }
@@ -264,11 +276,15 @@ export interface ExecutionApprovalParams {
    * audit row is never silently wrong if that ever changes.
    */
   actor?: Principal;
+  /** The ID of the held answer that decides, so that the same one is taken once; null from the task's own screen. */
+  answerId: string | null;
 }
 
 export interface ExecutionApprovalOutcome {
   status: number;
   body: Record<string, unknown>;
+  /** What failed underneath, for a caller that words it itself. */
+  cause?: unknown;
 }
 
 interface ApprovalLogger {
@@ -353,6 +369,7 @@ export function denyPendingApproval(
   deps: Pick<ExecutionApprovalDeps, 'taskRepo' | 'logRepo' | 'executeTaskUseCase' | 'auditLog'>,
   task: Task,
   unitId: number | null,
+  answerId: string | null,
   targetStatus?: TaskStatus,
   actor: Principal = OPERATOR_PRINCIPAL,
   storedStatus?: TaskStatus,
@@ -364,7 +381,9 @@ export function denyPendingApproval(
   // The decision is about what is waiting; everything it writes goes there.
   const run = taskRepo.currentRun(task.id);
   const denyStatus = targetStatus ?? ((operation === 'restore' ? 'archived' : 'failed') as TaskStatus);
-  const consumed = taskRepo.consumePendingApproval(run, { status: storedStatus ?? denyStatus });
+  // Nothing is awaited between the caller's reading of the task and this.
+  const approvalRound = taskRepo.approvalRound(run);
+  const consumed = taskRepo.consumePendingApproval(run, { approvalRound, status: storedStatus ?? denyStatus, decisionAnswerId: answerId });
   if (!consumed) {
     return { consumed: false, status: denyStatus };
   }
@@ -395,20 +414,62 @@ export function denyPendingApproval(
   return { consumed: true, status: denyStatus };
 }
 
+/**
+ * What is left after a restore was denied and stored as failed: put the thread away, which writes archived. Safe to do again
+ * after it did not finish.
+ */
+export async function tidyDeniedRestore(
+  deps: Pick<ExecutionApprovalDeps, 'logRepo' | 'executeTaskUseCase' | 'threadArchiveService'>,
+  run: RunRef,
+  unitId: number | null,
+  taskId: number,
+  actor: Principal,
+): Promise<ExecutionApprovalOutcome> {
+  const { logRepo, executeTaskUseCase, threadArchiveService } = deps;
+  const emit = (content: unknown): void => {
+    if (unitId !== null) appendLogAndEmit(logRepo, executeTaskUseCase.events, run, unitId, 'status_change', content);
+  };
+  try {
+    await threadArchiveService.archive(taskId, actor, { endConversations: false });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    emit({ status: 'failed', reason: 'execution_denied', message });
+    return {
+      status: 500,
+      body: {
+        error: `Task ${taskId}'s restore was denied, but cleaning it up did not finish: ${message}. Archive the task again to finish cleaning it up.`,
+        code: 'cleanup_pending',
+        denied: true,
+        cleanupPending: true,
+      },
+      cause: err,
+    };
+  }
+  emit({ status: 'archived', reason: 'execution_denied' });
+  return { status: 200, body: { ok: true } };
+}
+
 export async function decideExecutionApproval(
   deps: ExecutionApprovalDeps,
   params: ExecutionApprovalParams,
   log: ApprovalLogger,
 ): Promise<ExecutionApprovalOutcome> {
   const { taskRepo, logRepo, unitRepo, projectRepo, projectServerRepo, serverRepo, projectSecretRepo, unitTypeLoader, sidekickLoader, windowRepo, respawnService, executeTaskUseCase, taskRestoreService, threadArchiveService, auditLog } = deps;
-  const { taskId, unitId, approved, fingerprint, origin, actor = OPERATOR_PRINCIPAL } = params;
+  const { taskId, unitId, approved, fingerprint, origin, actor = OPERATOR_PRINCIPAL, answerId } = params;
 
   const task = taskRepo.findById(taskId);
+  // The same answer sent again after it was taken. While the run waits (it may have been stopped anew) it is judged afresh.
+  if (task && answerId !== null && task.status !== ('pending_approval' as TaskStatus)
+    && taskRepo.findDecisionAnswerId(taskRepo.currentRun(taskId)) === answerId) {
+    return { status: 200, body: { ok: true } };
+  }
   if (!task || task.status !== ('pending_approval' as TaskStatus)) {
     return { status: 400, body: { error: 'Task is not pending execution approval' } };
   }
   // The run waiting for this decision, asked once: what the decision writes or starts goes to it.
   const run = taskRepo.currentRun(taskId);
+  // Read with the task: what is decided below, after waiting for the server, is this wait and no later one.
+  const approvalRound = taskRepo.approvalRound(run);
 
   const operation = task.pendingOperation;
   if (!operation) {
@@ -438,37 +499,13 @@ export async function decideExecutionApproval(
     if (operation === 'restore' && (threadArchiveService.hasActiveChildren(taskId) || threadArchiveService.hasOpenConversations(taskId))) {
       // The archive below has subthreads or conversations to tidy first: store the denial as failed (as TaskThreadRunCloser does) and
       // let archive() write archived once the cleanup has finished, so a failed cleanup stays retryable by archiving again.
-      const outcome = denyPendingApproval({ taskRepo, logRepo, executeTaskUseCase, auditLog }, task, unitId, undefined, actor, 'failed', false);
+      const outcome = denyPendingApproval({ taskRepo, logRepo, executeTaskUseCase, auditLog }, task, unitId, answerId, undefined, actor, 'failed', false);
       if (!outcome.consumed) {
         return { status: 409, body: { error: `Task ${taskId}'s pending approval was already resolved by a concurrent request` } };
       }
-      try {
-        await threadArchiveService.archive(taskId, actor, { endConversations: false });
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        if (unitId !== null) {
-          appendLogAndEmit(logRepo, executeTaskUseCase.events, run, unitId, 'status_change', {
-            status: 'failed',
-            reason: 'execution_denied',
-            message,
-          });
-        }
-        return {
-          status: 500,
-          body: {
-            error: `Task ${taskId}'s restore was denied, but cleaning it up did not finish: ${message}. Archive the task again to finish cleaning it up.`,
-            code: 'cleanup_pending',
-            denied: true,
-            cleanupPending: true,
-          },
-        };
-      }
-      if (unitId !== null) {
-        appendLogAndEmit(logRepo, executeTaskUseCase.events, run, unitId, 'status_change', { status: 'archived', reason: 'execution_denied' });
-      }
-      return { status: 200, body: { ok: true } };
+      return tidyDeniedRestore(deps, run, unitId, taskId, actor);
     }
-    const outcome = denyPendingApproval({ taskRepo, logRepo, executeTaskUseCase, auditLog }, task, unitId, undefined, actor);
+    const outcome = denyPendingApproval({ taskRepo, logRepo, executeTaskUseCase, auditLog }, task, unitId, answerId, undefined, actor);
     if (!outcome.consumed) {
       return { status: 409, body: { error: `Task ${taskId}'s pending approval was already resolved by a concurrent request` } };
     }
@@ -499,7 +536,7 @@ export async function decideExecutionApproval(
     // stays pending_approval for a human to investigate (e.g. re-trigger the
     // respawn from scratch) rather than being silently marked failed.
     const message = err instanceof Error ? err.message : String(err);
-    return { status: 409, body: { error: message, code: 'pending_operation_window_missing' } };
+    return { status: 409, body: { error: message, code: 'pending_operation_window_missing' }, cause: err };
   }
   const currentHash = hashExecutionManifest(manifest);
 
@@ -542,7 +579,7 @@ export async function decideExecutionApproval(
   // for this fix, see that function's doc comment for the per-operation
   // reasoning).
   const nextStatus = resolveApprovedStatus(operation, priorStatus);
-  const consumed = taskRepo.consumePendingApproval(run, { executionApprovedFingerprintHash: currentHash, status: nextStatus });
+  const consumed = taskRepo.consumePendingApproval(run, { approvalRound, executionApprovedFingerprintHash: currentHash, status: nextStatus, decisionAnswerId: answerId });
   if (!consumed) {
     return { status: 409, body: { error: `Task ${taskId}'s pending approval was already resolved by a concurrent request` } };
   }

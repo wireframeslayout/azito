@@ -2,9 +2,11 @@ import type { KeyboardEvent } from 'react';
 import type { Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useChatSessions } from '../../hooks/useChatSessions';
+import { longPressStyle, useLongPress } from '../../hooks/useLongPress';
 import { useTabStripScrolling } from '../../hooks/useTabStripScrolling';
 import { ChatTitle } from '../chat/ChatTitle';
 import SessionMark, { markOf } from '../chat/SessionMark';
+import ContextMenu, { useContextMenu } from '../ContextMenu';
 import type { ChatSession } from '../chat/sessionTypes';
 import { MenuButton } from '../ui';
 import { Icon } from '../ui/Icon';
@@ -18,9 +20,11 @@ interface ConversationTabsProps {
   idPrefix: string;
   /** Absent where no conversation may be added. */
   add?: { onAdd: () => void; active: boolean; ref: Ref<HTMLButtonElement> };
+  /** A conversation put beside the row, in a tab of its own: in the menu of its tab. */
+  openRight: { open: (sessionId: number) => void; isPossible: () => boolean };
 }
 
-function ConversationTab({ conversation, session, selected, tabStop, idPrefix, onSelect, onKeyDown }: {
+function ConversationTab({ conversation, session, selected, tabStop, idPrefix, onSelect, onKeyDown, onMenu }: {
   conversation: ThreadConversation;
   /** As the list of open conversations has it; an archived one is not there. */
   session: ChatSession | undefined;
@@ -29,8 +33,10 @@ function ConversationTab({ conversation, session, selected, tabStop, idPrefix, o
   idPrefix: string;
   onSelect: () => void;
   onKeyDown: (event: KeyboardEvent) => void;
+  onMenu: (x: number, y: number) => void;
 }) {
   const { t } = useTranslation('workspace');
+  const longPress = useLongPress();
   const marked = session ?? { activity: conversation.activity, lastTurn: null, problem: null };
   const mark = markOf(marked);
   const states = [
@@ -49,7 +55,18 @@ function ConversationTab({ conversation, session, selected, tabStop, idPrefix, o
       tabIndex={tabStop ? 0 : -1}
       title={[conversation.title ?? t('chat:untitled', { number: conversation.number }), ...states].join(' · ')}
       onClick={onSelect}
-      onKeyDown={onKeyDown}
+      style={longPressStyle}
+      {...longPress(onMenu)}
+      onContextMenu={(event) => { event.preventDefault(); onMenu(event.clientX, event.clientY); }}
+      onKeyDown={(event) => {
+        if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) {
+          onKeyDown(event);
+          return;
+        }
+        event.preventDefault();
+        const rect = event.currentTarget.getBoundingClientRect();
+        onMenu(rect.left, rect.bottom);
+      }}
     >
       <SessionMark session={marked as ChatSession} />
       <span className="thread-conversation-name"><ChatTitle title={conversation.title} number={conversation.number} /></span>
@@ -59,10 +76,20 @@ function ConversationTab({ conversation, session, selected, tabStop, idPrefix, o
 }
 
 /** The row of a thread's conversations: arrows move between them, Enter opens one. The archived ones are in the menu at its end. */
-export default function ConversationTabs({ conversations, selected, onSelect, idPrefix, add }: ConversationTabsProps) {
+export default function ConversationTabs({ conversations, selected, onSelect, idPrefix, add, openRight }: ConversationTabsProps) {
   const { t } = useTranslation('workspace');
   const chats = useChatSessions();
   const { attachRef, elRef } = useTabStripScrolling(selected == null ? null : String(selected));
+  const { menu, showAt, hide } = useContextMenu();
+  const openMenu = (sessionId: number, x: number, y: number) => {
+    const possible = openRight.isPossible();
+    showAt(x, y, [{
+      label: t('thread.openRight'),
+      disabled: !possible,
+      title: possible ? undefined : t('frame.next.tabs.noRoom'),
+      onClick: () => openRight.open(sessionId),
+    }]);
+  };
   // The selected one stays in the row when it is archived, so that the row says what is below it.
   const row = conversations.filter((c) => c.archivedAt === null || c.id === selected);
   const archived = conversations.filter((c) => c.archivedAt !== null);
@@ -89,6 +116,7 @@ export default function ConversationTabs({ conversations, selected, onSelect, id
             idPrefix={idPrefix}
             onSelect={() => onSelect(conversation.id)}
             onKeyDown={(event) => onKeyDown(event, index)}
+            onMenu={(x, y) => openMenu(conversation.id, x, y)}
           />
         ))}
       </div>
@@ -118,6 +146,7 @@ export default function ConversationTabs({ conversations, selected, onSelect, id
           <Icon name="plus" size={16} />
         </button>
       )}
+      {menu && <ContextMenu menu={menu} onClose={hide} />}
     </div>
   );
 }

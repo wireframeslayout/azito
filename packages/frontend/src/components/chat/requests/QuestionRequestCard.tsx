@@ -1,11 +1,12 @@
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSharedState } from '../../../hooks/useSharedState';
 import { isImeKey } from '../../../lib/ime';
 import { PendingQuestionCard } from '../../transcript/PendingQuestionCard';
 import { Button, FormTextarea } from '../../ui';
 import { askedQuestions, type AskedQuestion } from './questionInput';
 import RequestStatus from './RequestStatus';
-import { requestStatusKey, useRequestAnswer } from './useRequestAnswer';
+import { requestKey, requestStatusKey, useRequestAnswer } from './useRequestAnswer';
 import type { SessionRequest } from '../sessionTypes';
 
 interface QuestionRequestCardProps {
@@ -25,7 +26,7 @@ export default function QuestionRequestCard({ sessionId, request, input, onSettl
   const { t } = useTranslation('chat');
   const questions = askedQuestions(input);
   const { state, send } = useRequestAnswer(sessionId, request.id, onSettled);
-  const [replies, setReplies] = useState<Reply[]>(() => (questions ?? []).map(() => ({ selected: [], text: '' })));
+  const [replies, setReplies] = useSharedState<Reply[]>(`${requestKey(sessionId, request.id)}:replies`, () => (questions ?? []).map(() => ({ selected: [], text: '' })));
   const hintId = useId();
   const status = requestStatusKey(request, state);
   const locked = status !== null;

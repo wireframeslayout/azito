@@ -25,8 +25,10 @@ export interface SplitLayoutProps {
   /** Reports the pane body placeholder element for rect-sync-based content overlay (used by a later task). */
   onPaneBodyRef?: (paneId: string, el: HTMLDivElement | null, detachingEl?: HTMLDivElement | null) => void;
   minPanePx?: number;
-  /** The places a tab can be dropped; any other counts as `center`. All of them when left out. */
-  dropZones?: readonly DropZone[];
+  /** The least height of a pane where it differs from the least width. */
+  minPaneHeightPx?: number;
+  /** The places a tab can be dropped on a pane; any other counts as `center`. All of them when left out. */
+  dropZones?: readonly DropZone[] | ((paneId: string) => readonly DropZone[]);
   /** Names the splitter, which then is a `separator` moved by the arrow keys too. */
   splitterLabel?: string;
 }
@@ -53,6 +55,7 @@ export function SplitLayout({
   onDrop,
   onPaneBodyRef,
   minPanePx = DEFAULT_MIN_PANE_PX,
+  minPaneHeightPx = minPanePx,
   dropZones,
   splitterLabel,
 }: SplitLayoutProps): React.JSX.Element {
@@ -74,7 +77,7 @@ export function SplitLayout({
           onFocusPane={onFocusPane}
           onDrop={onDrop}
           onPaneBodyRef={onPaneBodyRef}
-          dropZones={dropZones}
+          dropZones={typeof dropZones === 'function' ? dropZones(node.id) : dropZones}
         />
       );
     }
@@ -83,7 +86,7 @@ export function SplitLayout({
         key={splitPath || 'root'}
         node={node}
         splitPath={splitPath}
-        minPanePx={minPanePx}
+        minPanePx={node.dir === 'row' ? minPanePx : minPaneHeightPx}
         onResize={onResize}
         splitterLabel={splitterLabel}
       >

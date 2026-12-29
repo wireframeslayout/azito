@@ -58,7 +58,7 @@ export interface McpHarness {
   starts(): Array<{ start: string[]; key: string; pid: number }>;
   turnsDone(id: number, count: number): () => boolean;
   /** A conversation with a runner and a claude, and the key that claude was given. */
-  running(): Promise<{ id: number; key: string }>;
+  running(options?: { forStep: boolean }): Promise<{ id: number; key: string }>;
   post(key: string, payload: unknown, headers?: Record<string, string>): Promise<Response>;
   tool(key: string, name: string, args: object): Promise<{ isError?: boolean; text: string }>;
   close(): Promise<void>;
@@ -144,8 +144,10 @@ export async function createMcpHarness(): Promise<McpHarness> {
   });
   return Object.assign(harness, {
     wiki, mcp, app, threadGate, actions, starts, turnsDone, post,
-    running: async () => {
+    running: async ({ forStep } = { forStep: false }) => {
       const id = await newConversation(harness.sessions, fixture);
+      // Before it starts: the runner of a conversation that became a step's while it ran is ended, and its key with it.
+      if (forStep) db.prepare('UPDATE sessions SET for_step = 1 WHERE id = ?').run(id);
       await harness.sessions.service.send(id, { id: crypto.randomUUID(), text: 'hello', kind: 'typed' });
       await until(turnsDone(id, 1), 'the first turn');
       return { id, key: starts().at(-1)!.key };

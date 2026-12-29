@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { Principal } from '../../shared/auth/Principal';
 import { SourceRefusal, type AnswerSource, type SourceItem, type SourceKind } from './AnswerSource';
 import { HeldAnswerError, type HeldAnswer, type HeldAnswerView } from './HeldAnswer';
 import type { SqliteHeldAnswerRepository } from './SqliteHeldAnswerRepository';
@@ -64,7 +65,7 @@ export class HeldAnswerService {
   constructor(private readonly deps: HeldAnswerServiceDeps) {}
 
   /** `created: false`: the ID had already held this answer, which is returned as it is now. */
-  hold(input: HoldInput): { answer: HeldAnswerView; created: boolean } {
+  hold(input: HoldInput, actor: Principal): { answer: HeldAnswerView; created: boolean } {
     const id = input.id.toLowerCase();
     const answerHash = hashOf(input);
     const closed: HeldAnswer[] = [];
@@ -80,7 +81,7 @@ export class HeldAnswerService {
         closed.push(this.require(old.id));
       }
       const row = this.deps.repo.insert({
-        id, source: input.source, itemId: input.itemId, rev: input.rev, title: item.title, answer: input.answer, answerHash,
+        id, source: input.source, itemId: input.itemId, rev: input.rev, title: item.title, answer: input.answer, answerHash, actor,
         sendAt: this.deps.clock.now() + this.deps.delayMs,
       });
       return { row, created: true };
@@ -188,7 +189,7 @@ export class HeldAnswerService {
 
   private async deliver(row: HeldAnswer): Promise<void> {
     try {
-      await this.deps.sources[row.source].answer(row.itemId, { rev: row.rev, answer: row.answer, answerId: row.id });
+      await this.deps.sources[row.source].answer(row.itemId, { rev: row.rev, answer: row.answer, answerId: row.id, actor: row.actor });
     } catch (err) {
       return this.failed(row, err);
     }

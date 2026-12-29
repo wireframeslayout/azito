@@ -4,7 +4,7 @@ import { useConfirm } from '../../hooks/useConfirm';
 import { useToast } from '../../hooks/useToast';
 import { ACTIVE_PROJECT_KEY } from '../../pages/workspace/types';
 import { readFrameChoice, saveFrameChoice, type WorkspaceFrame } from './frameChoice';
-import { getUnsavedWork } from './unsavedWork';
+import { getUnsavedWork, listNames } from './unsavedWork';
 
 /** Gives the current screen its project. */
 export function saveCurrentProject(projectId: string): void {
@@ -56,7 +56,7 @@ export function FrameProvider({ children }: { children: ReactNode }) {
       asking.current = true;
       const ok = await confirm({
         title: t('frame.confirm.title'),
-        message: t('frame.confirm.message', { names: lost.join(', ') }),
+        message: t('frame.confirm.message', { names: listNames(lost, t) }),
         confirmLabel: t('frame.confirm.confirm'),
         danger: true,
       }).finally(() => { asking.current = false; });

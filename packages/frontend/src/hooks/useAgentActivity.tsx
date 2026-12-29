@@ -93,11 +93,15 @@ interface AgentActivityContextValue {
   recordChatFinished: (session: ChatRow, failed: boolean, finishedAt: number) => void;
   /** Drops the finished rows of conversations that no longer hold (also the ones kept from before a reload). */
   keepChatsFinished: (holds: (sessionId: number, turnId: number | null) => boolean) => void;
+  /** Which thread the conversation in a CLI window belongs to: the window itself does not say. */
+  noteChatWindows: (sessions: readonly ChatWindowRow[]) => void;
   /** True while the person has that conversation's tab in front of them. */
   isChatTabWatched: (sessionId: number) => boolean;
 }
 
-interface ChatRow { id: number; number: number; serverName: string; projectId: number; title: string | null; lastTurnId: number | null }
+interface ChatWindowRow { owner: string; windowId: number | null; taskId: number | null }
+
+interface ChatRow { id: number; number: number; taskId: number | null; serverName: string; projectId: number; title: string | null; lastTurnId: number | null }
 
 const AgentActivityContext = createContext<AgentActivityContextValue>({
   entries: new Map(),
@@ -116,6 +120,7 @@ const AgentActivityContext = createContext<AgentActivityContextValue>({
   dismissFinished: () => {},
   recordChatFinished: () => {},
   keepChatsFinished: () => {},
+  noteChatWindows: () => {},
   isChatTabWatched: () => false,
 });
 
@@ -220,7 +225,7 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
   // AgentActivityMonitor が行う。完了表示には最後の表示メタデータを保持する。
   const [entries, setEntries] = useState<Map<string, AgentActivityInfo>>(new Map());
   const entriesRef = useRef(entries);
-  const { activeTabId, focusedTarget } = useWorkspaceTargets();
+  const { activeTabId, focusedTarget, watchedThreadId } = useWorkspaceTargets();
   const browserFocused = useBrowserFocused();
   const [retention, setRetentionState] = useState(loadFinishedRetention);
   const [finished, setFinished] = useState<FinishedEntry[]>(() => loadFinishedEntries(retention));
@@ -229,6 +234,8 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
     saveFinishedRetention(settings);
     setFinished((cur) => pruneFinished(cur, Date.now(), settings));
   }, []);
+
+  const [chatWindows, setChatWindows] = useState<ReadonlyMap<number, number>>(() => new Map());
 
   // WS ハンドラは ref 経由で最新の isWatched を読む（ハンドラ自体は購読時に固定されるため）。
   const isWatchedRef = useRef<(serverName: string, target: string, windowId?: number) => boolean>(() => false);
@@ -359,9 +366,12 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
   }, [browserFocused, activeTabId, focusedTarget]);
   isWatchedRef.current = isWatched;
   const isChatTabWatched = useCallback((sessionId: number) => browserFocused && activeTabId === `chat:${sessionId}`, [browserFocused, activeTabId]);
-  const isEntryWatched = useCallback((e: FinishedEntry) => (e.sessionId != null
-    ? isChatTabWatched(e.sessionId)
-    : isWatched(e.serverName, e.target, e.windowId)), [isChatTabWatched, isWatched]);
+  const isEntryWatched = useCallback((e: FinishedEntry) => {
+    // A thread's tab stands for everything of the thread: its conversations and its task's windows.
+    const threadIds = e.sessionId != null ? [e.threadId] : [e.taskId, e.windowId != null ? chatWindows.get(e.windowId) : undefined];
+    if (browserFocused && watchedThreadId != null && threadIds.includes(watchedThreadId)) return true;
+    return e.sessionId != null ? isChatTabWatched(e.sessionId) : isWatched(e.serverName, e.target, e.windowId);
+  }, [browserFocused, watchedThreadId, chatWindows, isChatTabWatched, isWatched]);
 
   useEffect(() => {
     if (!finished.some((e) => entries.has(activityKeyForEntry(e)))) return;
@@ -400,7 +410,7 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
   }, []);
   const recordChatFinished = useCallback((session: ChatRow, failed: boolean, finishedAt: number) => {
     setFinished((cur) => upsertFinished(cur, {
-      sessionId: session.id, sessionNumber: session.number, turnId: session.lastTurnId, serverName: session.serverName, target: '', projectId: session.projectId,
+      sessionId: session.id, sessionNumber: session.number, threadId: session.taskId ?? undefined, turnId: session.lastTurnId, serverName: session.serverName, target: '', projectId: session.projectId,
       label: session.title ?? undefined, failed, finishedAt,
     }));
   }, []);
@@ -409,6 +419,11 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
       const kept = cur.filter((e) => e.sessionId == null || holds(e.sessionId, e.turnId ?? null));
       return kept.length === cur.length ? cur : kept;
     });
+  }, []);
+
+  const noteChatWindows = useCallback((sessions: readonly ChatWindowRow[]) => {
+    const next = new Map(sessions.flatMap((s) => (s.owner === 'cli' && s.windowId !== null && s.taskId !== null ? [[s.windowId, s.taskId] as const] : [])));
+    setChatWindows((cur) => (cur.size === next.size && [...next].every(([windowId, taskId]) => cur.get(windowId) === taskId) ? cur : next));
   }, []);
 
   const findEntry = useCallback((serverName: string, target: string, windowId?: number): AgentActivityInfo | undefined => {
@@ -482,7 +497,7 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
         findFinished,
         dismissFinished,
         retention, setRetention, markFinishedSeen, clearSeenFinished,
-        recordChatFinished, keepChatsFinished, isChatTabWatched,
+        recordChatFinished, keepChatsFinished, noteChatWindows, isChatTabWatched,
       }}
     >
       {children}

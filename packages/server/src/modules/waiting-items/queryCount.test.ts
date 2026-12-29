@@ -8,6 +8,7 @@ import { actionSource } from '../held-answers/sources/actionSource';
 import { sessionRequestSource } from '../held-answers/sources/sessionRequestSource';
 import { wikiProposalSource } from '../held-answers/sources/wikiProposalSource';
 import { runDecisionSource } from '../held-answers/sources/runDecisionSource';
+import { executionApprovalSource } from '../held-answers/sources/executionApprovalSource';
 import { SessionRequests } from '../sessions/requests/SessionRequests';
 import { SqliteRequestRepository } from '../sessions/requests/SqliteRequestRepository';
 import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
@@ -40,6 +41,11 @@ describe('reading the list', () => {
     const threads = new SqliteThreadRepository(db);
     const runTask = threads.create({ title: 'run decision', projectId: 1 });
     db.prepare("INSERT INTO runs (task_id, number, status, engine, started_at, pending_questions) VALUES (?, 1, 'waiting_input', 'legacy', datetime('now'), '[{\"text\":\"answer\"}]')").run(runTask.id);
+    const addPendingApproval = (): void => {
+      const { id } = threads.create({ title: 'approval', projectId: 1 });
+      db.prepare("INSERT INTO runs (task_id, number, status, engine, pending_operation, pending_operation_prior_status) VALUES (?, 1, 'pending_approval', 'legacy', 'execute', 'open')").run(id);
+    };
+    addPendingApproval();
     const actions = new ActionService(new SqliteActionRepository(db), threads, () => {});
     const requests = new SessionRequests(new SqliteRequestRepository(db), () => 'claude');
     const sessions = new SqliteSessionRepository(db);
@@ -55,6 +61,7 @@ describe('reading the list', () => {
           projectServerRepo: {} as never, serverRepo: {} as never, logRepo: {} as never,
           executeTaskUseCase: {} as never, warn,
         }),
+        execution_approval: executionApprovalSource({ db, warn } as never),
         run_step: runStepSource({
           waiting: new WaitingSteps(db, warn),
           runner: { decide: async () => { throw new Error('not used'); }, takeAnswer: async () => { throw new Error('not used'); } },
@@ -100,7 +107,7 @@ describe('reading the list', () => {
     const queriesOfOneRead = (): number => {
       const all = vi.spyOn(statement, 'all');
       const get = vi.spyOn(statement, 'get');
-      expect(items.list().total).toBe(pages.length * 4 + decisionCount);
+      expect(items.list().total).toBe(pages.length * 4 + decisionCount * 2);
       const count = all.mock.calls.length + get.mock.calls.length;
       vi.restoreAllMocks();
       return count;
@@ -113,6 +120,7 @@ describe('reading the list', () => {
     for (const n of [2, 3]) {
       const threadId = threads.create({ title: `run decision ${n}`, projectId: 1 }).id;
       db.prepare("INSERT INTO runs (task_id, number, status, engine, started_at, pending_questions) VALUES (?, 1, 'waiting_input', 'legacy', datetime('now'), '[{\"text\":\"answer\"}]')").run(threadId);
+      addPendingApproval();
     }
     decisionCount = 3;
     expect(queriesOfOneRead()).toBe(one);

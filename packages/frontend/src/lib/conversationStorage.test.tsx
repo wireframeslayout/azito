@@ -4,6 +4,7 @@ import { loadHistory, pushHistory } from '../components/transcript/inputHistory'
 import { forgetDrafts, getDraft, writeDraft } from '../components/transcript/composerDraftStore';
 import { loadDraft, saveAttachments, saveDraft, saveSentPaths } from '../components/transcript/transcriptDrafts';
 import { connectOutbox, enqueue } from './chatOutbox';
+import { saveNewRequest } from '../components/chat/newRequest';
 import { confirmedScope } from './browserScope';
 import { applyStorageScope, countUnsentWork, handlingOf } from './conversationStorage';
 
@@ -28,9 +29,10 @@ function useAsOperator(): void {
   pushHistory(MARK);
   saveDraft('session-1', MARK);
   saveDraft('new-2', MARK);
+  saveNewRequest('new-thread', { target: MARK, id: 'r' });
   saveAttachments('session-3', [attachment]);
   saveSentPaths('session-1', [attachment.path]);
-  enqueue(1, MARK);
+  enqueue(1, MARK, 'queued');
   localStorage.setItem('azito:chat-pending:1', MARK);
   localStorage.setItem('workspace-tabs', JSON.stringify([
     { id: 'chat:1', type: 'chat', label: MARK, chatData: { sessionId: 1 } },
@@ -62,6 +64,17 @@ describe('applyStorageScope', () => {
     expect(localStorage.getItem('azito-language')).toBe('ja');
     expect(JSON.parse(localStorage.getItem('workspace-tabs')!).map((tab: { label: string }) => tab.label)).toEqual([expect.any(String), '#7', 'a']);
     expect(JSON.parse(localStorage.getItem('azito.frame.next.tabs')!).tabs.map((tab: { title: string | null }) => tab.title)).toEqual([null, null, 'a']);
+  });
+
+  it('takes the titles out of the tabs saved inside threads, and deletes the copy set aside', () => {
+    useAsOperator();
+    localStorage.setItem('azito.frame.next.thread.612', JSON.stringify({ v: 1, tabs: [{ id: 'chat:1', kind: 'chat', title: MARK }] }));
+    localStorage.setItem('azito.frame.next.thread.612.broken', MARK);
+    localStorage.setItem('azito.frame.next.threadTabs', '[612]');
+    becomeReadOnly();
+    expect(everything()).not.toContain(MARK);
+    expect(JSON.parse(localStorage.getItem('azito.frame.next.thread.612')!).tabs).toEqual([{ id: 'chat:1', kind: 'chat', title: null }]);
+    expect(localStorage.getItem('azito.frame.next.threadTabs')).toBe('[612]');
   });
 
   it('deletes saved tabs that cannot be read', () => {
@@ -139,13 +152,13 @@ describe('what runs after the sweep', () => {
 
   it('neither sends nor writes back a message that was waiting', async () => {
     useAsOperator();
-    enqueue(5, MARK);
+    enqueue(5, MARK, crypto.randomUUID());
     becomeReadOnly();
     const post = vi.fn();
     connectOutbox(5, { post, refused: vi.fn() });
     await Promise.resolve();
     expect(post).not.toHaveBeenCalled();
-    expect(enqueue(5, MARK)).toBe(false);
+    expect(enqueue(5, MARK, crypto.randomUUID())).toBe(false);
     expect(everything()).not.toContain(MARK);
   });
 });
@@ -158,7 +171,7 @@ describe('a key the hub has not spoken of', () => {
     expect(saveDraft('session-1', 'kept')).toBe(true);
     expect(loadHistory()).toEqual(['kept']);
     expect(loadDraft('session-1')).toBe('kept');
-    expect(enqueue(1, 'kept')).toBe(true);
+    expect(enqueue(1, 'kept', crypto.randomUUID())).toBe(true);
   });
 });
 
@@ -168,7 +181,7 @@ describe('countUnsentWork', () => {
     saveAttachments('session-1', [attachment]);
     saveDraft('new-2', 'b');
     saveDraft('new-thread-4', 'c');
-    enqueue(1, 'd');
+    enqueue(1, 'd', crypto.randomUUID());
     localStorage.setItem('azito:chat-outbox:1:x:y', JSON.stringify({ id: 'y', text: 'e', at: 'x', accepted: true }));
     expect(countUnsentWork()).toEqual({ drafts: 3, queued: 1 });
   });
@@ -180,9 +193,11 @@ const sources = import.meta.glob<string>(['../**/*.{ts,tsx}', '!../**/*.test.{ts
 const COMPUTED: Record<string, string[]> = {
   'api/token.ts probe': ['azito_ui_token_probe'],
   'components/ResizablePane.tsx storageKey': [],
+  'components/chat/newRequest.ts keyOf(draftKey)': ['azito.transcript.newRequest.new-thread'],
   'components/chat/useMoveToChat.ts key': ['azito.moveToChat.skipConfirm', 'azito.moveToChat.permissionMode'],
-  'components/frame/next/tabs/tabsStorage.ts storageKey': [],
-  'components/frame/next/tabs/tabsStorage.ts `${storageKey}.broken`': ['azito.frame.next.tabs.broken'],
+  'components/frame/next/tabs/tabsStorage.ts storageKey': ['azito.frame.next.tabs', 'azito.frame.next.thread.1'],
+  'components/frame/next/tabs/tabsStorage.ts `${storageKey}.broken`': ['azito.frame.next.tabs.broken', 'azito.frame.next.thread.1.broken'],
+  'components/threads/useThreadTabs.ts key': ['azito.frame.next.thread.1'],
   'components/workspace/ActiveWindowsSection.tsx storageKey': ['active-windows-collapsed', 'azito.frame.next.activeWindowsCollapsed'],
   'components/transcript/transcriptDrafts.ts draftKey(sessionId)': ['azito.transcript.draft.session-1'],
   'hooks/usePaneLayout.ts storageKey': ['workspace-layout'],
@@ -278,7 +293,7 @@ describe('every key this app writes', () => {
   });
 
   it('has no entry here for a call that is gone', () => {
-    const present = new Set(directWrites.map(({ file, argument }) => `${nameOf(file)} ${argument}`));
+    const present = new Set([...directWrites, ...givenKeys].map(({ file, argument }) => `${nameOf(file)} ${argument}`));
     expect(Object.keys(COMPUTED).filter((name) => !present.has(name))).toEqual([]);
   });
 

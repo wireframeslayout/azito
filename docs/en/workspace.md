@@ -36,9 +36,46 @@ Settings → Appearance → "Screen" chooses the outermost frame of the workspac
 - With unsaved file edits or an open input form, you are asked first, with their names. Half-typed input inside panels may be lost too.
 - Back on the current screen, tabs, splits and the sidebar are as they were. A half-written chat message and a message being sent are kept on either screen. Terminals reconnect.
 - Each screen remembers its own selected project.
-- The left side of the new screen is a one-column sidebar: search and settings, the destinations (Projects and Environments; the "+" of Environments adds a server), Active Windows, and "Back to the current screen". It stays while a global page such as Settings or Environments is open. There is no list of threads yet.
+- The left side of the new screen is a one-column sidebar: search and settings, the destinations (New thread, Actions, Projects and Environments; the "+" of Environments adds a server), the [thread list](#the-thread-list-the-new-screen), Active Windows, and "Back to the current screen". It stays while a global page such as Settings or Environments is open.
 - The sidebar can be folded away. Its width is 200–600px (320px at first): drag its right edge or use the left and right arrow keys, and double-click to reset. Both are saved in the browser. At 768px and below it opens in a sheet from "Menu" at the top.
 - When search, a notification or Active Windows asks to open a task or terminal there, you can choose "Open in the current screen". A chat opens in the tab of the thread it belongs to.
+
+### New thread (the new screen)
+
+"New thread" in the sidebar, or the button of the same name when no tab is open. There is only one such tab: if it is already open it is selected. Write what you want done, choose the project, server, folder, model and effort, and permissions, and send: the thread and its first conversation are made at once and your text is sent as the first message. The tab turns into that thread's tab in the same place. If it cannot be made, neither is left behind.
+
+- "Across projects" in the project field makes a thread without a project. A conversation needs a registered folder, so you also choose the project of the first conversation. Such a thread does not appear in the task list of the current screen.
+- No title is asked for. The thread follows the conversation's title; rename it from the "⋯" of its tab.
+- The project you last made a thread in is chosen to begin with. Model, effort and permissions are shared with "New chat".
+- What you wrote stays when you switch or close the tab or reload, and is cleared once sent.
+- While it is being sent, the text and the choices cannot be changed. If it cannot be made, you can write again.
+- If it is made while you look at another tab (or after the tab is closed), the selection stays, your first message is sent right away and a notice offers "Open". If the message could not be sent, the notice says so and you can send it again after opening.
+- A tab closed while sending and opened again shows "Sending…" until it is done, and then the reason if it failed (with the tab left closed, a notice says it).
+- If the connection is lost before the answer, sending again uses the same thread, also after closing the tab or reloading, as long as the destination and the text are the same. Changing either makes another thread.
+- Read-only devices are not offered it.
+
+### The thread list (the new screen)
+
+The sidebar lists the threads of every project, the one that moved last first (a parent rises when a subthread or a conversation of it moves).
+
+- A thread's row has two lines: the title (the number if it has none) and the project's name ("Cross-project" if it has none). Subthreads are nested one level under their parent and name their project only when it differs from the parent's.
+- A thread with two or more active conversations opens into a row for each (title and `W-<number>`, with "CLI" for one open in a terminal).
+- Pressing a row opens the thread's tab; a conversation's row opens that conversation in it.
+- At first the newest 7 are shown, plus every thread that waits for you, is working or has a new reply, and the one you are looking at. "N more" adds 50 at a time.
+- One mark stands at the right end, in this order of priority. A closed row adds up its subthreads.
+  - A warning: a conversation that failed or cannot be reached, or a failed run (a row with only this is not kept beyond the 7)
+  - A number: unanswered confirmations and to-dos, and the conversations, runs and terminals that wait for an answer
+  - A spinner: a conversation or a window of the thread is working
+  - A green check: a reply you have not seen in this browser. While a thread's tab is in front, the endings of its conversations and windows count as seen
+- While the mouse is over the list, while something is pressed and while you move with the arrow keys, no row moves (order, rows added or removed, open or closed; titles and marks stay current). A row that left keeps its place and cannot be pressed; the changes are applied once you leave. Opening or closing a row and "N more" take effect at once when you press them. Opening a row ends the hold of the arrow keys, and a mouse left still for 3 seconds has the changes applied once. While rows are held, the mark of a new subthread is shown on its parent, and what waits for you under "N more" is shown on that row.
+- The sheet of a narrow screen keeps its height from a press until you let go.
+- In the sidebar (the sheet included), if the content shifts during a press and you let go over another control, that control does nothing. What you pressed is done if it is still there and usable; nothing is done if the finger moved far.
+- While the mouse or the arrow keys are left where they are, each change is applied 3 seconds after it comes.
+- If something else shifts the list during a press, what opens is the row you pressed; nothing opens if it is gone.
+- With the keyboard: Tab enters the list, Up / Down move, Right opens, Left closes (or goes to the parent), Enter opens.
+- Which rows are open is saved in the browser.
+- The list is read again when something changes and every 60 seconds (not while the page is hidden; once when it is seen again). If it cannot be read, the old list stays with "Not up to date".
+- A read-only device is not shown the list.
 
 ### Thread tabs (the new screen)
 
@@ -86,6 +123,16 @@ What waits for you to decide (confirmations and to-dos, questions and permission
 - When the content is narrower than 604px (phones included), the tabs are shown in one row and cannot be split; the panes come back when it is wide again.
 - The panes, order, selections, divider and pane touched last are saved in this browser. A version without panes opens all the tabs in one row.
 - With the keyboard, ArrowDown on a tab goes into its content. No key goes straight back from the content to its row: Shift+Tab goes backwards (when split, the order is left row, divider, right row, left content, right content).
+
+### Tabs and panes inside a thread (the new screen)
+
+The area under a thread's heading can be split into tabs. The first is "Chat" (the conversation row and the conversations) and cannot be closed. With "Chat" alone no tab row is shown. In the conversation row, "Open to the right" in a conversation's menu (right-click, Shift+F10 or long press) opens it in a tab of the pane on the right.
+
+- There are at most three panes, side by side and stacked. A pane is never smaller than 300px wide and 160px high; where one does not fit, it cannot be split. Moving, splitting, closing and reordering work as for the tabs above, with "Split down", "Move down" and "Move up" added.
+- A thread or the list of actions opened from inside opens in the tabs above.
+- Tabs, panes, selections and dividers are saved in this browser for each thread: the 50 threads opened last (and those with a tab open now). Closing a thread's tab keeps them.
+- An unsaved edit in a tab inside marks the thread's tab. Closing that tab or switching screens names what would be lost.
+- When the content is narrow they are shown in one row, as above.
 
 ## Sidebar Modes
 
