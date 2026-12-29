@@ -42,6 +42,35 @@ function expectRefusal(fn: () => unknown, code: string): void {
   expect([rows('tasks'), rows('sessions')]).toEqual(before);
 }
 
+describe('ThreadConversations.takeBack', () => {
+  const remove = (id: number) => () => { sessions.remove(id); };
+
+  it('leaves neither the conversation nor the thread made for it', () => {
+    const session = add();
+    conversations.takeBack(session.id, remove(session.id));
+    expect([rows('tasks'), rows('sessions')]).toEqual([[], []]);
+  });
+
+  it('keeps a thread that has something else by then, and one made by the user', () => {
+    const first = add();
+    const second = add({ threadId: first.taskId });
+    conversations.takeBack(first.id, remove(first.id));
+    expect(threads.find(first.taskId!)).not.toBeNull();
+    expect(sessions.find(second.id)).not.toBeNull();
+
+    const own = threads.create({ title: 'mine', projectId: 1 });
+    const inOwn = add({ threadId: own.id });
+    conversations.takeBack(inOwn.id, remove(inOwn.id));
+    expect(threads.find(own.id)).not.toBeNull();
+  });
+
+  it('takes nothing back when the row cannot be removed', () => {
+    const session = add();
+    expect(() => conversations.takeBack(session.id, () => { throw new Error('no'); })).toThrow('no');
+    expect(threads.find(session.taskId!)).not.toBeNull();
+  });
+});
+
 describe('ThreadConversations.add', () => {
   it('makes a thread for a conversation given none, as its main one', () => {
     const session = add();

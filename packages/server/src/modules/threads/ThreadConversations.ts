@@ -41,6 +41,25 @@ export class ThreadConversations {
     })();
   }
 
+  /** Undoes `add` for a conversation that did not go on: `remove` deletes its row, and the thread made for it goes with it. */
+  takeBack(sessionId: number, remove: () => void): void {
+    this.db.transaction(() => {
+      const thread = this.db
+        .prepare("SELECT t.id FROM sessions s JOIN tasks t ON t.id = s.task_id WHERE s.id = ? AND t.thread_origin = 'chat'")
+        .get(sessionId) as { id: number } | undefined;
+      remove();
+      if (!thread) return;
+      this.db
+        .prepare(`
+          DELETE FROM tasks WHERE id = @thread
+            AND NOT EXISTS (SELECT 1 FROM sessions WHERE task_id = @thread)
+            AND NOT EXISTS (SELECT 1 FROM runs WHERE task_id = @thread)
+            AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id = @thread)
+        `)
+        .run({ thread: thread.id });
+    })();
+  }
+
   /**
    * Archives one conversation the user archived, in one transaction with what that does to its thread: a chat's thread with
    * nothing left goes with it, and otherwise another conversation opens first. Returns the thread's id when its row changed.

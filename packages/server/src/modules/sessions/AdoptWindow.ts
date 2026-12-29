@@ -4,11 +4,13 @@
 import { formatWindowId } from '@azito/shared';
 import type { KeyedMutex } from '../../shared/keyedMutex';
 import type { ServerConfig } from '../servers/Server';
+import type { ThreadConversations } from '../threads/ThreadConversations';
 import { TranscriptAgentOutdatedError } from '../transcripts/sources/AgentTranscriptSource';
 import type { BackgroundTasks, TranscriptSource } from '../transcripts/sources/TranscriptSource';
 import type { TranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
 import type { VisibleInput } from '../transcripts/chatInputGuard';
 import type { ClaudeReport, IWindowRepository, Window } from '../windows/Window';
+import { addToThread } from './addToThread';
 import type { ClaudeFolderOf } from './claudeFolder';
 import { SessionError, type PermissionMode, type Session } from './Session';
 import { assertMayEnd, followCli, type BackToChat, type SessionHandoff } from './SessionHandoff';
@@ -32,6 +34,7 @@ export interface AdoptWindowDeps {
   server(name: string): ServerConfig | null;
   terminal: Pick<ISessionTerminal, 'inspect' | 'find'>;
   locations: Pick<StartLocationPolicy, 'resolve'>;
+  threads: Pick<ThreadConversations, 'add' | 'takeBack'>;
   conversationExists(server: ServerConfig, conversation: Pick<Session, 'harness' | 'configDir' | 'harnessSessionId'>): Promise<boolean>;
   transcriptSourceProvider: TranscriptSourceProvider;
   claudeFolder: ClaudeFolderOf;
@@ -152,7 +155,7 @@ export class AdoptWindow {
     } catch (err) {
       // A stopping hub writes nothing: the next one finds it as a conversation the CLI has.
       if (err instanceof HubStoppingError) throw err;
-      if (!ended) this.deps.sessions.remove(session.id);
+      if (!ended) this.deps.threads.takeBack(session.id, () => this.deps.sessions.remove(session.id));
       this.deps.changed(session.id);
       if (!ended) throw err;
       throw this.keptRefusal(session.id, err);
@@ -178,12 +181,14 @@ export class AdoptWindow {
 
   private writeDown(found: Movable, { projectId, permissionMode }: MoveRequest): Session {
     const { window, server, conversationId, reportedDir, configDir, cwd } = found;
-    const session = this.deps.sessions.createInCli(
-      { taskId: null, projectId, serverName: server.name, harness: WINDOW_HARNESS.name, harnessSessionId: conversationId, cwd, configDir, model: window.workerModel, effort: null, permissionMode },
-      { windowId: window.id, configDir: reportedDir, title: window.labelSource === 'user' ? window.label : null },
-    );
-    if (!session) throw taken(this.deps.sessions.findByConversation(server.name, conversationId)!);
-    return session;
+    return addToThread(this.deps.threads, { threadId: null, projectId, forStep: false }, (threadId) => {
+      const session = this.deps.sessions.createInCli(
+        { taskId: threadId, projectId, serverName: server.name, harness: WINDOW_HARNESS.name, harnessSessionId: conversationId, cwd, configDir, model: window.workerModel, effort: null, permissionMode },
+        { windowId: window.id, configDir: reportedDir, title: window.labelSource === 'user' ? window.label : null },
+      );
+      if (!session) throw taken(this.deps.sessions.findByConversation(server.name, conversationId)!);
+      return session;
+    });
   }
 
   private keptRefusal(sessionId: number, err: unknown): SessionError {

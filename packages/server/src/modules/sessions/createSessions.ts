@@ -102,7 +102,7 @@ export interface SessionsDeps {
   hasPendingQuestion(windowId: number): boolean;
   /** The CLI's session starts still being placed (`CliConversationHooks`); `settle` is false when one stays unplaced. */
   cliStarts: { settle(serverName: string): Promise<boolean> };
-  threads: Pick<ThreadConversations, 'add' | 'archiveOne'>;
+  threads: Pick<ThreadConversations, 'add' | 'archiveOne' | 'takeBack'>;
   /** A thread's row changed with one of its conversations. */
   threadChanged(threadId: number): void;
   composeReferences: SessionServiceDeps['composeReferences'];
@@ -265,7 +265,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   });
   const adoption = new AdoptWindow({
     sessions, terminal, handoff, locations, cliCertain: gate.call(unwrittenCertainty(certainty)), conversationExists, changed, warn: deps.warn,
-    windows: deps.windows, mutex: deps.mutex, transcriptSourceProvider: deps.transcriptSourceProvider,
+    windows: deps.windows, threads: deps.threads, mutex: deps.mutex, transcriptSourceProvider: deps.transcriptSourceProvider,
     claudeFolder: gate.call(claudeFolder), localConfigDir: deps.configDir,
     server: (name) => deps.serverRepo.findByName(name) ?? null,
     assertNotBlocked: () => runners.assertNotBlocked(),
