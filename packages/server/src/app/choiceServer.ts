@@ -6,6 +6,7 @@ import { createTokenVerifier } from '../modules/servers/auth/tokenAuth';
 import type { GenerationSide } from '../shared/db/generation/currentGeneration';
 import { CURRENT_GENERATION } from '../shared/db/generation/generations';
 import { serializeRequestForLog } from '../shared/redactUrlSecrets';
+import { addHubVersionHeader } from '../shared/http/hubVersionHeader';
 
 export interface ChoiceServerInput {
   sides: GenerationSide[];
@@ -25,6 +26,8 @@ const REFUSAL = {
 async function choiceApp(input: ChoiceServerInput, chosen: (generation: number) => void): Promise<FastifyInstance> {
   const app = Fastify({ logger: { serializers: { req: serializeRequestForLog } }, forceCloseConnections: true });
   const verify = createTokenVerifier(input.uiToken);
+  // An open screen must not take this version for one that sends no version, i.e. an older one.
+  addHubVersionHeader(app, input.version);
   // Judged by the route that matched, like the hub's own hook (apiAuthScope.ts).
   app.addHook('onRequest', async (request, reply) => {
     const route = request.routeOptions.url ?? request.url;

@@ -8,7 +8,7 @@
  *   purpose: it validates input from the network before the tag reaches a path or a command line. Every tag it accepts is also a
  *   valid pointer (a test checks that), so an update can always write the pointer for the tag it installs.
  *
- * `semver.ts` has a third copy of the release-tag shape, with capture groups to compare versions; it stays there, the capture
+ * `semver.ts` of `@azito/shared` has a third copy of the release-tag shape, with capture groups to compare versions; it stays there, the capture
  * groups being its job.
  */
 export const HUB_POINTER_VERSION_PATTERN = '^v?[0-9]+\\.[0-9]+\\.[0-9]+([-+.][0-9A-Za-z.-]+)?$';

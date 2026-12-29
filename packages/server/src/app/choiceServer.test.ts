@@ -27,6 +27,7 @@ describe('the hub while it waits for a choice', () => {
     const auth = { Authorization: 'Bearer ui', 'Content-Type': 'application/json' };
     await expect.poll(async () => (await fetch(`${url}/api/health`).catch(() => null))?.status).toBe(200);
     expect((await (await fetch(`${url}/api/health`)).json() as { version: string }).version).toBe('v0.14.0');
+    expect((await fetch(`${url}/api/health`)).headers.get('x-azito-version')).toBe('v0.14.0');
     expect((await fetch(`${url}/api/system/db`)).status).toBe(401);
     expect((await fetch(`${url}/api/system/db`, { headers: { Authorization: 'Bearer task-token' } })).status).toBe(401);
     const seen = await (await fetch(`${url}/api/system/db`, { headers: auth })).text();

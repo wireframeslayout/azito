@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApi } from '../../../api/contractClient';
 import { registerServiceWorker, subscribeToPush, unsubscribeFromPush } from '../../../utils/pushNotifications';
-import { Button, LoadingState } from '../../ui';
+import { Button, FormSelect, LoadingState } from '../../ui';
 import { Slider } from '../../ui/Slider';
 import { useAgentActivity } from '../../../hooks/useAgentActivity';
 import { RETENTION_PERIODS } from '../../../lib/finishedRetentionSettings';
@@ -104,9 +104,9 @@ export default function NotificationsSection() {
         <div onPointerUp={commitMaxCount} onKeyUp={commitMaxCount} onBlur={commitMaxCount}>
           <Slider label={t('history.maxCount')} min={0} max={50} value={draftMaxCount} onChange={setDraftMaxCount} />
         </div>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginTop: 'var(--space-4)', color: 'var(--text-dim)', fontSize: 'var(--font-sm)' }}>{t('history.period')} <select value={retention.retentionMs} onChange={(e) => setRetention({ ...retention, retentionMs: Number(e.target.value) })}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginTop: 'var(--space-4)', color: 'var(--text-dim)', fontSize: 'var(--font-sm)' }}>{t('history.period')} <FormSelect value={retention.retentionMs} onChange={(e) => setRetention({ ...retention, retentionMs: Number(e.target.value) })}>
           {RETENTION_PERIODS.map((period, i) => <option key={period} value={period}>{t(`history.periods.${i}`)}</option>)}
-        </select></label>
+        </FormSelect></label>
       </section>
       {loading ? <LoadingState /> : !supported ? <p style={{ fontSize: 'var(--font-md)', color: 'var(--text-dim)', lineHeight: 1.5 }}>{t('notifications.notSupported')}</p> : <>
       <p style={{ fontSize: 'var(--font-md)', color: 'var(--text-dim)', marginBottom: 20, lineHeight: 1.5 }}>

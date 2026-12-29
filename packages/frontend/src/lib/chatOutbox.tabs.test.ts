@@ -96,3 +96,37 @@ describe('which tab sends', () => {
     expect(sent.map((message) => [message.from, message.id])).toEqual([['a', sent[0].id], ['b', sent[0].id]]);
   });
 });
+
+describe('giving back what was never sent', () => {
+  it('is done by one of the tabs that find out at once', async () => {
+    vi.stubGlobal('navigator', { locks: fakeLocks().locks });
+    const [a, b] = [await tab(), await tab()];
+    a.enqueue(1, 'hello');
+    const given: string[] = [];
+    a.returnAllUnsent('older hub', (_id, restore) => given.push(...restore.map((text) => `a ${text}`)));
+    b.returnAllUnsent('older hub', (_id, restore) => given.push(...restore.map((text) => `b ${text}`)));
+    await turn();
+    await turn();
+    expect(given).toEqual(['a hello']);
+    expect(Object.keys(localStorage)).toEqual([]);
+  });
+
+  it('waits for the tab that is sending it, and leaves alone what may have arrived', async () => {
+    vi.stubGlobal('navigator', { locks: fakeLocks().locks });
+    const [a, b] = [await tab(), await tab()];
+    a.enqueue(1, 'first');
+    a.enqueue(1, 'second');
+    const given: string[] = [];
+    // Found out in the moment before the other tab begins to send.
+    connect(a, 'a');
+    b.returnAllUnsent('older hub', (_id, restore) => given.push(...restore));
+    await turn();
+    expect(given).toEqual([]);
+    sent[0].answer({ unknown: 'lost' });
+    await turn();
+    await turn();
+    expect(given).toEqual(['second']);
+    expect((await tab()).outgoingOf(1)).toMatchObject([{ id: sent[0].id, text: 'first', attempts: 1, error: 'lost' }]);
+    expect(sent).toHaveLength(1);
+  });
+});
