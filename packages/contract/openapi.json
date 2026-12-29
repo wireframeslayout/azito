@@ -32893,14 +32893,10 @@
                                 "kind": {
                                   "type": "string",
                                   "const": "operator"
-                                },
-                                "id": {
-                                  "type": "null"
                                 }
                               },
                               "required": [
-                                "kind",
-                                "id"
+                                "kind"
                               ]
                             },
                             {
@@ -32910,7 +32906,7 @@
                                   "type": "string",
                                   "const": "session"
                                 },
-                                "id": {
+                                "sessionId": {
                                   "type": "integer",
                                   "exclusiveMinimum": 0,
                                   "maximum": 9007199254740991
@@ -32918,7 +32914,7 @@
                               },
                               "required": [
                                 "kind",
-                                "id"
+                                "sessionId"
                               ]
                             }
                           ]
@@ -33211,14 +33207,10 @@
                                 "kind": {
                                   "type": "string",
                                   "const": "operator"
-                                },
-                                "id": {
-                                  "type": "null"
                                 }
                               },
                               "required": [
-                                "kind",
-                                "id"
+                                "kind"
                               ]
                             },
                             {
@@ -33228,7 +33220,7 @@
                                   "type": "string",
                                   "const": "session"
                                 },
-                                "id": {
+                                "sessionId": {
                                   "type": "integer",
                                   "exclusiveMinimum": 0,
                                   "maximum": 9007199254740991
@@ -33236,7 +33228,7 @@
                               },
                               "required": [
                                 "kind",
-                                "id"
+                                "sessionId"
                               ]
                             }
                           ]
@@ -33440,14 +33432,10 @@
                                         "kind": {
                                           "type": "string",
                                           "const": "operator"
-                                        },
-                                        "id": {
-                                          "type": "null"
                                         }
                                       },
                                       "required": [
-                                        "kind",
-                                        "id"
+                                        "kind"
                                       ]
                                     },
                                     {
@@ -33457,7 +33445,7 @@
                                           "type": "string",
                                           "const": "session"
                                         },
-                                        "id": {
+                                        "sessionId": {
                                           "type": "integer",
                                           "exclusiveMinimum": 0,
                                           "maximum": 9007199254740991
@@ -33465,7 +33453,7 @@
                                       },
                                       "required": [
                                         "kind",
-                                        "id"
+                                        "sessionId"
                                       ]
                                     }
                                   ]
@@ -33596,14 +33584,10 @@
                                   "kind": {
                                     "type": "string",
                                     "const": "operator"
-                                  },
-                                  "id": {
-                                    "type": "null"
                                   }
                                 },
                                 "required": [
-                                  "kind",
-                                  "id"
+                                  "kind"
                                 ]
                               },
                               {
@@ -33613,7 +33597,7 @@
                                     "type": "string",
                                     "const": "session"
                                   },
-                                  "id": {
+                                  "sessionId": {
                                     "type": "integer",
                                     "exclusiveMinimum": 0,
                                     "maximum": 9007199254740991
@@ -33621,7 +33605,7 @@
                                 },
                                 "required": [
                                   "kind",
-                                  "id"
+                                  "sessionId"
                                 ]
                               }
                             ]
@@ -33897,14 +33881,10 @@
                                 "kind": {
                                   "type": "string",
                                   "const": "operator"
-                                },
-                                "id": {
-                                  "type": "null"
                                 }
                               },
                               "required": [
-                                "kind",
-                                "id"
+                                "kind"
                               ]
                             },
                             {
@@ -33914,7 +33894,7 @@
                                   "type": "string",
                                   "const": "session"
                                 },
-                                "id": {
+                                "sessionId": {
                                   "type": "integer",
                                   "exclusiveMinimum": 0,
                                   "maximum": 9007199254740991
@@ -33922,7 +33902,7 @@
                               },
                               "required": [
                                 "kind",
-                                "id"
+                                "sessionId"
                               ]
                             }
                           ]

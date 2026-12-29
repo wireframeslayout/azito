@@ -18,7 +18,7 @@ function setup(): { db: SqliteDatabase; notes: SqliteThreadNoteRepository } {
   return { db: db as SqliteDatabase, notes: new SqliteThreadNoteRepository(db as SqliteDatabase) };
 }
 
-const operator = { kind: 'operator', id: null } as const;
+const operator = { kind: 'operator' } as const;
 
 describe('SqliteThreadNoteRepository', () => {
   it('returns an empty version zero note for an existing thread, including a thread without a project', () => {
@@ -53,6 +53,15 @@ describe('SqliteThreadNoteRepository', () => {
     const { notes } = setup();
     notes.write(1, { body: 'filled', baseVersion: 0 }, operator);
     expect(notes.write(1, { body: '', baseVersion: 1 }, operator)).toMatchObject({ body: '', version: 2 });
+  });
+
+  it('round-trips a session writer by sessionId', () => {
+    const { notes } = setup();
+    const written = notes.write(1, { body: 'from conversation', baseVersion: 0 }, { kind: 'session', sessionId: 42 });
+    expect(written.updatedBy).toEqual({ kind: 'session', sessionId: 42 });
+    expect(notes.find(1).updatedBy).toEqual({ kind: 'session', sessionId: 42 });
+    expect(notes.findVersion(1, 1).updatedBy).toEqual({ kind: 'session', sessionId: 42 });
+    expect(notes.listVersions(1)[0]).toMatchObject({ version: 1, updatedBy: { kind: 'session', sessionId: 42 } });
   });
 
   it('rejects archived or missing threads without writing', () => {

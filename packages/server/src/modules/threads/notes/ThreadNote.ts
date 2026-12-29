@@ -1,4 +1,4 @@
-export type ThreadNoteWriter = { kind: 'operator'; id: null } | { kind: 'session'; id: number };
+export type ThreadNoteWriter = { kind: 'operator' } | { kind: 'session'; sessionId: number };
 
 export interface ThreadNote {
   threadId: number;
@@ -13,12 +13,14 @@ export interface ThreadNoteVersion extends Omit<ThreadNote, 'threadId' | 'update
   updatedAt: string;
 }
 
+export type ThreadNoteVersionSummary = Omit<ThreadNoteVersion, 'body'>;
+
 export interface ThreadNoteWrite {
   body: string;
   baseVersion: number;
 }
 
-export type ThreadNoteErrorCode = 'note_changed' | 'note_version_not_found';
+export type ThreadNoteErrorCode = 'invalid_note' | 'note_changed' | 'note_version_not_found';
 
 export class ThreadNoteError extends Error {
   constructor(readonly code: ThreadNoteErrorCode, readonly note?: ThreadNote) {
@@ -26,4 +28,3 @@ export class ThreadNoteError extends Error {
     this.name = 'ThreadNoteError';
   }
 }
-

@@ -38,6 +38,7 @@ export { WIKI_CONFLICTS, WIKI_PAGE_KINDS, WIKI_PROPOSAL_STATUSES } from './route
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
 import { windowRouteContract } from './routes/windows';
 import { threadNoteRouteContract } from './routes/threadNotes';
+export { threadNoteBodySchema, threadNoteWriteSchema } from './routes/threadNotes';
 
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
 export { buildOpenApi, renderOpenApi } from './openapi';

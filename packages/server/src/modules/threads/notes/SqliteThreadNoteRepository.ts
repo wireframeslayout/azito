@@ -1,6 +1,6 @@
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import { ThreadError } from '../Thread';
-import { ThreadNoteError, type ThreadNote, type ThreadNoteVersion, type ThreadNoteWrite, type ThreadNoteWriter } from './ThreadNote';
+import { ThreadNoteError, type ThreadNote, type ThreadNoteVersion, type ThreadNoteVersionSummary, type ThreadNoteWrite, type ThreadNoteWriter } from './ThreadNote';
 
 interface NoteRow {
   thread_id: number; body: string; version: number; updated_by_kind: 'operator' | 'session'; updated_by_id: number | null; updated_at: string;
@@ -13,7 +13,7 @@ function fromRow(row: NoteRow): ThreadNote {
     threadId: row.thread_id,
     body: row.body,
     version: row.version,
-    updatedBy: row.updated_by_kind === 'operator' ? { kind: 'operator', id: null } : { kind: 'session', id: row.updated_by_id! },
+    updatedBy: row.updated_by_kind === 'operator' ? { kind: 'operator' } : { kind: 'session', sessionId: row.updated_by_id! },
     updatedAt: row.updated_at,
   };
 }
@@ -29,10 +29,16 @@ export class SqliteThreadNoteRepository {
     return row ? fromRow(row) : emptyNote(threadId);
   }
 
-  listVersions(threadId: number): ThreadNoteVersion[] {
+  listVersions(threadId: number): ThreadNoteVersionSummary[] {
     this.requireThread(threadId);
-    const rows = this.db.prepare(`SELECT ${noteColumns} FROM thread_note_versions WHERE thread_id = ? ORDER BY version DESC`).all(threadId) as NoteRow[];
-    return rows.map((row) => ({ ...fromRow(row), updatedAt: row.updated_at }));
+    const rows = this.db.prepare('SELECT thread_id, version, updated_by_kind, updated_by_id, updated_at FROM thread_note_versions WHERE thread_id = ? ORDER BY version DESC')
+      .all(threadId) as Array<Pick<NoteRow, 'thread_id' | 'version' | 'updated_by_kind' | 'updated_by_id' | 'updated_at'>>;
+    return rows.map((row) => ({
+      threadId: row.thread_id,
+      version: row.version,
+      updatedBy: row.updated_by_kind === 'operator' ? { kind: 'operator' } : { kind: 'session', sessionId: row.updated_by_id! },
+      updatedAt: row.updated_at,
+    }));
   }
 
   findVersion(threadId: number, version: number): ThreadNoteVersion {
@@ -56,9 +62,9 @@ export class SqliteThreadNoteRepository {
       this.db.prepare(`INSERT INTO thread_notes (${noteColumns}) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(thread_id) DO UPDATE SET body = excluded.body, version = excluded.version,
           updated_by_kind = excluded.updated_by_kind, updated_by_id = excluded.updated_by_id, updated_at = excluded.updated_at`)
-        .run(threadId, input.body, version, by.kind, by.id, updatedAt);
+        .run(threadId, input.body, version, by.kind, by.kind === 'operator' ? null : by.sessionId, updatedAt);
       this.db.prepare(`INSERT INTO thread_note_versions (${noteColumns}) VALUES (?, ?, ?, ?, ?, ?)`)
-        .run(threadId, input.body, version, by.kind, by.id, updatedAt);
+        .run(threadId, input.body, version, by.kind, by.kind === 'operator' ? null : by.sessionId, updatedAt);
       this.db.prepare(`DELETE FROM thread_note_versions WHERE thread_id = ? AND version NOT IN
         (SELECT version FROM thread_note_versions WHERE thread_id = ? ORDER BY version DESC LIMIT 20)`).run(threadId, threadId);
       return { threadId, body: input.body, version, updatedBy: by, updatedAt };

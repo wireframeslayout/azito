@@ -6,15 +6,16 @@ const positiveIntegerText = z.string().regex(/^[1-9]\d{0,9}$/);
 const params = z.object({ id: positiveIntegerText });
 const versionParams = params.extend({ version: positiveIntegerText });
 const writer = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('operator'), id: z.null() }),
-  z.object({ kind: z.literal('session'), id: z.number().int().positive() }),
+  z.object({ kind: z.literal('operator') }),
+  z.object({ kind: z.literal('session'), sessionId: z.number().int().positive() }),
 ]);
 const note = z.object({ body: z.string(), version: z.number().int().nonnegative(), updatedBy: writer.nullable(), updatedAt: z.string().nullable() });
 const version = note.extend({ updatedAt: z.string() });
 const errors = { 400: z.union([invalidRequestSchema, apiErrorSchema]), 404: apiErrorSchema, 409: apiErrorSchema };
-const bodyText = z.string()
-  .refine((body) => Array.from(body).length <= 100_000, 'body must be at most 100,000 Unicode characters')
+export const threadNoteBodySchema = z.string()
+  .refine((body) => (body as string & { isWellFormed(): boolean }).isWellFormed() && Array.from(body).length <= 100_000, 'body must be well-formed Unicode and at most 100,000 characters')
   .meta({ maxLength: 100_000 });
+export const threadNoteWriteSchema = z.object({ body: threadNoteBodySchema, baseVersion: z.number().int().nonnegative() });
 
 export const threadNoteRouteContract = {
   'GET /api/threads/:id/note': {
@@ -41,7 +42,7 @@ export const threadNoteRouteContract = {
   'PUT /api/threads/:id/note': {
     summary: 'Write a thread note if its base version is current.',
     params,
-    body: z.object({ body: bodyText, baseVersion: z.number().int().nonnegative() }),
+    body: threadNoteWriteSchema,
     response: note,
     errors: { ...errors, 409: z.union([z.object({ error: z.string(), code: z.literal('note_changed'), note }), apiErrorSchema]) },
     validateInput: true as const,

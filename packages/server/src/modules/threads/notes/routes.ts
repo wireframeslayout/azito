@@ -1,20 +1,19 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { NotificationBus } from '../../notifications/NotificationBus';
 import { requireOperator } from '../../../shared/auth/requireOperator';
 import { registerRoute } from '../../../shared/http/registerRoute';
 import { ThreadError } from '../Thread';
-import { ThreadGate } from '../ThreadGate';
-import { SqliteThreadNoteRepository } from './SqliteThreadNoteRepository';
 import { ThreadNoteError } from './ThreadNote';
-import type { ThreadNoteVersion } from './ThreadNote';
+import type { ThreadNote, ThreadNoteVersion } from './ThreadNote';
+import type { ThreadNoteService } from './ThreadNoteService';
 
-const noteView = ({ body, version, updatedBy, updatedAt }: { body: string; version: number; updatedBy: { kind: 'operator'; id: null } | { kind: 'session'; id: number } | null; updatedAt: string | null }) => ({ body, version, updatedBy, updatedAt });
-const versionView = ({ body, version, updatedBy, updatedAt }: ThreadNoteVersion) => ({ body, version, updatedBy, updatedAt });
+function noteView(note: ThreadNoteVersion): Omit<ThreadNoteVersion, 'threadId'>;
+function noteView(note: ThreadNote): Omit<ThreadNote, 'threadId'>;
+function noteView({ body, version, updatedBy, updatedAt }: ThreadNote | ThreadNoteVersion) {
+  return { body, version, updatedBy, updatedAt };
+}
 
 export interface ThreadNoteRouteOptions {
-  notes: SqliteThreadNoteRepository;
-  threadGate: ThreadGate;
-  notificationBus: NotificationBus;
+  notes: ThreadNoteService;
 }
 
 function errorResponse(reply: FastifyReply, err: unknown): FastifyReply | undefined {
@@ -27,6 +26,7 @@ function errorResponse(reply: FastifyReply, err: unknown): FastifyReply | undefi
       return reply.status(409).send({ error: 'note_changed', code: 'note_changed', note: noteView(err.note) });
     }
     if (err.code === 'note_version_not_found') return reply.status(404).send({ error: 'note_version_not_found', code: err.code });
+    if (err.code === 'invalid_note') return reply.status(400).send({ error: 'invalid_note', code: err.code });
   }
   return undefined;
 }
@@ -41,7 +41,7 @@ async function answer<T>(reply: FastifyReply, work: () => T | Promise<T>): Promi
   }
 }
 
-export default async function threadNoteRoutes(fastify: FastifyInstance, { notes, threadGate, notificationBus }: ThreadNoteRouteOptions): Promise<void> {
+export default async function threadNoteRoutes(fastify: FastifyInstance, { notes }: ThreadNoteRouteOptions): Promise<void> {
   const preHandler = requireOperator('threads.notes');
 
   registerRoute(fastify, 'GET /api/threads/:id/note', async (request, reply) => answer(reply, () => noteView(notes.find(Number(request.params.id)))), { preHandler });
@@ -49,16 +49,11 @@ export default async function threadNoteRoutes(fastify: FastifyInstance, { notes
     notes.listVersions(Number(request.params.id)).map(({ version, updatedBy, updatedAt }) => ({ version, updatedBy, updatedAt }))
   )), { preHandler });
   registerRoute(fastify, 'GET /api/threads/:id/note/versions/:version', async (request, reply) => answer(reply, () => (
-    versionView(notes.findVersion(Number(request.params.id), Number(request.params.version)))
+    noteView(notes.findVersion(Number(request.params.id), Number(request.params.version)))
   )), { preHandler });
-  registerRoute(fastify, 'PUT /api/threads/:id/note', async (request, reply) => answer(reply, async () => {
+  registerRoute(fastify, 'PUT /api/threads/:id/note', async (request, reply) => answer(reply, () => {
     const threadId = Number(request.params.id);
     const { body, baseVersion } = request.body;
-    return threadGate.withThreadLock(threadId, () => {
-      const before = notes.find(threadId);
-      const after = notes.write(threadId, { body, baseVersion }, { kind: 'operator', id: null });
-      if (after.version > before.version) notificationBus.emit({ type: 'thread-note:updated', payload: { threadId, version: after.version } });
-      return noteView(after);
-    });
-  }), { preHandler });
+    return noteView(notes.write(threadId, { body, baseVersion }, { kind: 'operator' }));
+  }), { preHandler, bodyLimit: 2 * 1024 * 1024 });
 }

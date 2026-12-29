@@ -32,6 +32,7 @@ import runsRoutes from '../modules/runs/routes';
 import auditLogRoutes from '../modules/audit/routes';
 import tasksRoutes from '../modules/tasks/routes';
 import threadNoteRoutes from '../modules/threads/notes/routes';
+import { ThreadNoteService } from '../modules/threads/notes/ThreadNoteService';
 import providersRoutes from '../modules/agents/routes';
 import phasePromptsRoutes from '../modules/prompt/routes';
 import storageRoutes, { fileBrowseRoutes } from '../modules/files/routes';
@@ -625,7 +626,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
       });
     },
   });
-  await app.register(threadNoteRoutes, { notes: threadNoteRepo, threadGate, notificationBus });
+  await app.register(threadNoteRoutes, { notes: new ThreadNoteService(threadNoteRepo, notificationBus) });
   await app.register(windowsRoutes, {
     windowRepo, projectRepo, taskRepo, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory,
     respawnService: windowRespawnService, sleepService: windowSleepService,

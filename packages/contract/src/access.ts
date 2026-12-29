@@ -63,11 +63,7 @@ export const routeAccess = {
   'GET /api/agent-activity': readable,
   // agent-sessions (headless conversations)
   'GET /api/sessions': operatorAlways,
-  'GET /api/threads/:id/note': operatorAlways,
-  'GET /api/threads/:id/note/versions': operatorAlways,
-  'GET /api/threads/:id/note/versions/:version': operatorAlways,
   'POST /api/sessions': operatorAlways,
-  'PUT /api/threads/:id/note': operatorAlways,
   'POST /api/sessions/trust': operatorAlways,
   'GET /api/sessions/:id': operatorAlways,
   'PATCH /api/sessions/:id': operatorAlways,
@@ -264,6 +260,10 @@ export const routeAccess = {
   'PUT /api/settings/resource-guard': operator,
   // what the screen of a headless conversation looks up and attaches
   'GET /api/sessions/start-folders': operatorAlways,
+  'GET /api/threads/:id/note': operatorAlways,
+  'GET /api/threads/:id/note/versions': operatorAlways,
+  'GET /api/threads/:id/note/versions/:version': operatorAlways,
+  'PUT /api/threads/:id/note': operatorAlways,
   'GET /api/sessions/:id/files': operatorAlways,
   'POST /api/sessions/:id/attachments': operatorAlways,
   // sidekicks

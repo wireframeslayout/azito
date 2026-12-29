@@ -69,5 +69,5 @@ PUT /api/files/upload-settings preHandler=1
 PUT /api/projects/:id/storage/object bodyLimit=29360128
 PUT /api/servers/:name/files/binary bodyLimit=29360128
 PUT /api/servers/:name/files/content bodyLimit=1048576
-PUT /api/threads/:id/note preHandler=1
+PUT /api/threads/:id/note preHandler=1 bodyLimit=2097152
 PUT /api/wiki/settings preHandler=1
