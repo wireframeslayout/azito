@@ -101,6 +101,7 @@ import sessionRoutes from '../modules/sessions/routes';
 import threadRoutes from '../modules/threads/routes';
 import threadReferenceRoutes from '../modules/threads/references/routes';
 import threadChangeRoutes from '../modules/threads/changes/routes';
+import threadArtifactRoutes from '../modules/threads/artifacts/routes';
 import sessionBrowseRoutes from '../modules/sessions/browseRoutes';
 import subagentRoutes from '../modules/sessions/subagentRoutes';
 import { StartFolders } from '../modules/sessions/StartFolders';
@@ -635,6 +636,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     referenceRepo: wiring.threadReferenceRepo,
     changed: (threadId) => notificationBus.emit({ type: 'thread-references:updated', payload: { threadId } }),
   });
+  await app.register(threadArtifactRoutes, { artifacts: wiring.threadArtifacts });
   await app.register(tasksRoutes, {
     muxDriverRegistry,
     taskRepo, threadArchiveService, threadGate, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles, threadConversations: wiring.threadConversations,

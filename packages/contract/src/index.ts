@@ -6,6 +6,7 @@ import { operationRouteContract } from './routes/operations';
 import { runRouteContract } from './routes/runs';
 import { threadReferenceRouteContract } from './routes/threadReferences';
 import { threadChangeRouteContract } from './routes/threadChanges';
+import { threadArtifactRouteContract } from './routes/threadArtifacts';
 import { sidekickRouteContract } from './routes/sidekicks';
 import { supervisorRouteContract } from './routes/supervisors';
 import { systemRouteContract } from './routes/system';
@@ -66,7 +67,8 @@ export {
 export { routeAccess, type AccessKey, type RouteAccess, type TaskAccess } from './access';
 export type * from './types';
 export type { ContractTranscriptBlock } from './routes/transcripts';
-export type { AddReferenceBody, ThreadReference } from './routes/threadReferences';
+export type { AddReferenceBody, ThreadReference, UpdateReferenceBody } from './routes/threadReferences';
+export type { ThreadArtifact } from './routes/threadArtifacts';
 export type { ChangePlace } from './routes/threadChanges';
 
 /** Raised when a change breaks an existing client (adding routes or fields does not). */
@@ -89,6 +91,7 @@ export const contract = {
   ...operationRouteContract,
   ...runRouteContract,
   ...threadReferenceRouteContract,
+  ...threadArtifactRouteContract,
   ...sidekickRouteContract,
   ...supervisorRouteContract,
   ...systemRouteContract,

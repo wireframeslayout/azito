@@ -6,7 +6,7 @@ import type { SqliteThreadReferenceRepository } from './SqliteThreadReferenceRep
 import { ThreadReferenceError, type ThreadReferenceErrorCode } from './ThreadReference';
 
 export interface ThreadReferenceRouteOptions {
-  referenceRepo: Pick<SqliteThreadReferenceRepository, 'list' | 'add' | 'rename' | 'remove'>;
+  referenceRepo: Pick<SqliteThreadReferenceRepository, 'list' | 'add' | 'update' | 'remove'>;
   /** Called after a change made here, not for the ones that follow a task or a run. */
   changed: (threadId: number) => void;
 }
@@ -48,19 +48,17 @@ const threadReferenceRoutes: FastifyPluginCallback<ThreadReferenceRouteOptions> 
 
   registerRoute(fastify, 'POST /api/threads/:id/references', async (request, reply) => answer(reply, () => {
     const threadId = Number(request.params.id);
-    const added = referenceRepo.add(threadId, request.body, { kind: 'operator' });
-    if (added.created) {
-      changed(threadId);
-      void reply.status(201);
-    }
-    return added;
+    const { reference, created, changed: written } = referenceRepo.add(threadId, request.body, { kind: 'operator' });
+    if (written) changed(threadId);
+    if (created) void reply.status(201);
+    return { reference, created };
   }), options);
 
   registerRoute(fastify, 'PATCH /api/threads/:id/references/:referenceId', async (request, reply) => answer(reply, () => {
     const threadId = Number(request.params.id);
-    const renamed = referenceRepo.rename(threadId, Number(request.params.referenceId), request.body.title);
-    if (renamed.changed) changed(threadId);
-    return renamed.reference;
+    const updated = referenceRepo.update(threadId, Number(request.params.referenceId), request.body);
+    if (updated.changed) changed(threadId);
+    return updated.reference;
   }), options);
 
   registerRoute(fastify, 'DELETE /api/threads/:id/references/:referenceId', async (request, reply) => answer(reply, () => {

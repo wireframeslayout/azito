@@ -139,6 +139,8 @@ import { GitDiffService } from '../modules/git/GitDiffService';
 import { ThreadGate } from '../modules/threads/ThreadGate';
 import { SqliteRunRepository } from '../modules/runs/SqliteRunRepository';
 import { SqliteThreadReferenceRepository } from '../modules/threads/references/SqliteThreadReferenceRepository';
+import { SqliteThreadArtifactRepository } from '../modules/threads/artifacts/SqliteThreadArtifactRepository';
+import { ThreadArtifacts } from '../modules/threads/artifacts/ThreadArtifacts';
 import { SqliteTaskTokenRepository } from '../modules/tasks/tokens/SqliteTaskTokenRepository';
 import { SqliteExecutionLogRepository } from '../modules/tasks/SqliteExecutionLogRepository';
 import { SqliteProjectServerRepository } from '../modules/projects/SqliteProjectServerRepository';
@@ -388,6 +390,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   threadViews: ThreadViews;
   /** One for the hub: it holds what was counted a moment ago. */
   threadChanges: ThreadChanges;
+  threadArtifacts: ThreadArtifacts;
   agentActivityMonitor: AgentActivityMonitor;
   interactionMonitor: InteractionMonitor;
   paneHandleResolver: PaneHandleResolver;
@@ -1299,6 +1302,10 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     servers: repos.serverRepo,
     git: new GitDiffService(infra.transportFactory),
   });
+  const threadArtifacts = new ThreadArtifacts(
+    new SqliteThreadArtifactRepository(db),
+    (sessionIds) => wiki.queries.sessionProposals({ role: 'operator' }, sessionIds),
+  );
   const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 
   return {
@@ -1331,6 +1338,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     threadArchiveService,
     threadViews,
     threadChanges,
+    threadArtifacts,
     agentActivityMonitor,
     interactionMonitor,
     paneHandleResolver,
