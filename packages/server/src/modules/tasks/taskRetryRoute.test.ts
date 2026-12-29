@@ -189,6 +189,7 @@ function makeOpts(
     windowRepo: {
       findByTaskIds: vi.fn(() => new Map()),
       add: vi.fn(() => 100),
+      findChatNumber: vi.fn(() => null),
       adoptForTask: vi.fn(),
       findAll: vi.fn(() => []),
       findById: vi.fn(() => undefined),
@@ -225,6 +226,7 @@ function makeOpts(
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
     threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
     threadGate: {} as TasksRouteOptions['threadGate'],
+    threadConversations: { adoptLoose: () => 0 },
   };
 }
 

@@ -1,3 +1,4 @@
+import { generateTaskSlug } from '../../../tasks/execution/generateTaskSlug';
 import fs from 'fs/promises';
 import path from 'path';
 import type { SqliteDatabase } from '../../../../shared/db/Database';
@@ -16,7 +17,7 @@ import type { StepPlace } from './stepPrompt';
 
 export interface StepWorkspaceDeps extends Omit<TaskWorktreeDeps, 'taskRepo' | 'appendLog'> {
   db: SqliteDatabase;
-  taskRepo: Pick<ITaskRepository, 'findByRun' | 'update'>;
+  taskRepo: Pick<ITaskRepository, 'findByRun' | 'findOwnTitle' | 'update'>;
   serverRepo: Pick<IServerRepository, 'findByName'>;
   dataDir: string;
   warn(message: string): void;
@@ -136,7 +137,7 @@ export class StepWorkspace {
     const transport = this.deps.transportFactory.getTransport(server);
     const path = await this.deps.worktreeServiceFactory.create(transport).plannedPath(workingDir, task.id);
     if (await transport.files().stat(path) !== null) return null;
-    const branch = task.branch ? normalizeBranchRef(task.branch) : autoBranch(task.id, await this.deps.contentExtractor.generateSlug(task.title));
+    const branch = task.branch ? normalizeBranchRef(task.branch) : autoBranch(task.id, await generateTaskSlug(this.deps.taskRepo, this.deps.contentExtractor, task));
     const planned = { path, branch };
     this.writeClaim(run, planned);
     return planned;
@@ -159,6 +160,7 @@ export class StepWorkspace {
     return {
       ...this.deps,
       taskRepo: {
+        findOwnTitle: (id) => taskRepo.findOwnTitle(id),
         update: (id, data) => taskRepo.update(id, data),
         updateRun: (run: RunRef, { worktreePath, worktreeBranch }: TaskRunUpdate) => {
           writeStepsRun(db, run, () => db.prepare('UPDATE runs SET worktree_path = ?, worktree_branch = ? WHERE id = ?')

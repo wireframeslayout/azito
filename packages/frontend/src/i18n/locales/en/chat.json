@@ -152,6 +152,7 @@
     "server_unreachable": "The server cannot be reached. Check that it and its agent are running.",
     "linger_required": "Lingering is not enabled on the server. Run `loginctl enable-linger` there.",
     "archived": "This chat is archived.",
+    "thread_archived": "This chat's thread is archived. Restore the thread and try again.",
     "background_running": "Stop the background work first.",
     "busy": "Stop it first.",
     "earlier_pending": "An earlier message has not arrived yet.",

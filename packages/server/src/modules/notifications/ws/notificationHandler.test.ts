@@ -36,7 +36,7 @@ describe('handleNotificationStream', () => {
     const sent: string[] = [];
     const ws = { OPEN: 1, readyState: 1, send: (frame: string) => sent.push(frame), on: () => {} };
     const bus = new NotificationBus();
-    handleNotificationStream(ws as unknown as WebSocket, bus);
+    handleNotificationStream(ws as unknown as WebSocket, bus, (event) => event);
     vi.useFakeTimers();
     for (const event of EVENTS) bus.emit(event);
     vi.runAllTimers(); // `sessions:updated` is debounced

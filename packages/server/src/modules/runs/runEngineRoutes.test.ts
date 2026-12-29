@@ -318,6 +318,7 @@ async function buildTasksApp(task: Task): Promise<Harness> {
   const taskRestoreService = new TaskRestoreService({
     taskRepo: { continueRun: restoreContinueRun, currentRun: () => ({ taskId: task.id, runId: 1 }), findById: () => task, isReplaced: () => false },
     threadGate: OPEN_GATE,
+    threadConversations: { adoptLoose: () => 0 },
   } as never);
   const app = withErrorHandler();
   await app.register(tasksRoutes, {
@@ -342,6 +343,7 @@ async function buildTasksApp(task: Task): Promise<Harness> {
     respawnService: common.respawnService as unknown as TasksRouteOptions['respawnService'],
     taskRestoreService,
     threadGate: OPEN_GATE,
+    threadConversations: { adoptLoose: () => 0 },
     unitTypeLoader: common.unitTypeLoader as unknown as TasksRouteOptions['unitTypeLoader'],
     sidekickLoader: common.sidekickLoader as unknown as TasksRouteOptions['sidekickLoader'],
     projectSecretRepo: { findByProject: vi.fn(() => []) } as unknown as TasksRouteOptions['projectSecretRepo'],

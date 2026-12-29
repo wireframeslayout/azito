@@ -1,5 +1,5 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
-import { ThreadError, type NewThread, type Thread, type ThreadFilter } from './Thread';
+import { ThreadError, type NewThread, type Thread, type ThreadFilter, type ThreadOrigin } from './Thread';
 
 interface ThreadRow {
   id: number;
@@ -9,11 +9,12 @@ interface ThreadRow {
   main_session_id: number | null;
   archived_at: string | null;
   archived_with_parent: number;
+  thread_origin: ThreadOrigin | null;
   created_at: string;
   updated_at: string;
 }
 
-const THREAD_COLUMNS = 'id, title, project_id, parent_id, main_session_id, archived_at, archived_with_parent, created_at, updated_at';
+const THREAD_COLUMNS = 'id, title, project_id, parent_id, main_session_id, archived_at, archived_with_parent, thread_origin, created_at, updated_at';
 
 function toThread(row: ThreadRow): Thread {
   return {
@@ -24,9 +25,17 @@ function toThread(row: ThreadRow): Thread {
     mainSessionId: row.main_session_id,
     archivedAt: row.archived_at,
     archivedWithParent: row.archived_with_parent === 1,
+    origin: row.thread_origin,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+/** Gives a thread whose title follows its main conversation that conversation's title; without one it is left. */
+export function followMainTitle(db: SqliteDatabase, threadId: number): void {
+  db.prepare(
+    "UPDATE tasks SET title = COALESCE((SELECT title FROM sessions WHERE id = tasks.main_session_id), '') WHERE id = ? AND title_from_main = 1 AND main_session_id IS NOT NULL",
+  ).run(threadId);
 }
 
 /** Threads live in `tasks`: a thread with a project is a task, one without is cross-project. */
@@ -54,7 +63,7 @@ export class SqliteThreadRepository {
         if (!project) throw new ThreadError('project_not_found', `Project ${input.projectId} does not exist`);
       }
       const made = this.db
-        .prepare('INSERT INTO tasks (project_id, parent_id, title) VALUES (?, ?, ?)')
+        .prepare("INSERT INTO tasks (project_id, parent_id, title, thread_origin) VALUES (?, ?, ?, 'thread')")
         .run(input.projectId, parentId, input.title);
       const thread = this.find(Number(made.lastInsertRowid));
       if (!thread) throw new Error('Inserted thread is missing');
@@ -111,7 +120,7 @@ export class SqliteThreadRepository {
 
   rename(id: number, title: string): void {
     const result = this.db
-      .prepare("UPDATE tasks SET title = ?, updated_at = datetime('now') WHERE id = ?")
+      .prepare("UPDATE tasks SET title = ?, title_from_main = 0, updated_at = datetime('now') WHERE id = ?")
       .run(title, id);
     if (result.changes === 0) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
   }
@@ -132,6 +141,7 @@ export class SqliteThreadRepository {
       this.db
         .prepare("UPDATE tasks SET main_session_id = ?, updated_at = datetime('now') WHERE id = ?")
         .run(sessionId, id);
+      followMainTitle(this.db, id);
     })();
   }
 }

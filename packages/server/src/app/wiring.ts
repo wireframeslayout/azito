@@ -128,6 +128,7 @@ import { SqliteTaskRepository } from '../modules/tasks/SqliteTaskRepository';
 import { TaskCleanupService } from '../modules/tasks/TaskCleanupService';
 import { TaskThreadRunCloser } from '../modules/tasks/TaskThreadRunCloser';
 import { SqliteThreadRepository } from '../modules/threads/SqliteThreadRepository';
+import { ThreadConversations } from '../modules/threads/ThreadConversations';
 import { SqliteThreadNoteRepository } from '../modules/threads/notes/SqliteThreadNoteRepository';
 import { ThreadArchiveService } from '../modules/threads/ThreadArchiveService';
 import { ThreadGate } from '../modules/threads/ThreadGate';
@@ -274,6 +275,7 @@ export interface Repositories {
   executionProfileRepo: SqliteExecutionProfileRepository;
   taskRepo: SqliteTaskRepository;
   threadRepo: SqliteThreadRepository;
+  threadConversations: ThreadConversations;
   threadNoteRepo: SqliteThreadNoteRepository;
   runRepo: SqliteRunRepository;
   threadReferenceRepo: SqliteThreadReferenceRepository;
@@ -515,6 +517,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
   const taskTokenRepo = new SqliteTaskTokenRepository(db);
   const taskRepo = new SqliteTaskRepository(db, taskTokenRepo);
   const threadRepo = new SqliteThreadRepository(db);
+  const threadConversations = new ThreadConversations(db);
   const threadNoteRepo = new SqliteThreadNoteRepository(db);
   const runRepo = new SqliteRunRepository(db);
   const threadReferenceRepo = new SqliteThreadReferenceRepository(db);
@@ -544,6 +547,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
     executionProfileRepo,
     taskRepo,
     threadRepo,
+    threadConversations,
     threadNoteRepo,
     runRepo,
     threadReferenceRepo,
@@ -1117,6 +1121,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       return { platform: infra.transportFactory.hostProfileFor(server)?.platform ?? 'linux', env: server.type === 'local' ? process.env : {} };
     },
   });
+  // On every start, not in a migration: an older hub may have made conversations since. A failure stops the start.
+  repos.threadConversations.adoptLoose();
   const sessions = createSessions({
     db,
     windows: repos.windowRepo,
@@ -1168,7 +1174,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     worktreeServiceFactory: infra.worktreeServiceFactory,
     resourceGuard,
     transcriptSourceProvider: appServices.transcriptSourceProvider,
-    taskBelongsTo: (taskId, projectId) => repos.taskRepo.findById(taskId)?.projectId === projectId,
+    threads: repos.threadConversations,
     composeReferences: (text, sessionId) => composeReferences(text, { sessionId }),
     notify: (sessionId) => infra.notificationBus.emit({ type: 'agent-session:updated', payload: { sessionId } }),
     tools: mcp.tools,

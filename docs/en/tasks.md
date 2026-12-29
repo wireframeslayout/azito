@@ -6,6 +6,12 @@ A task is a unit of work assigned to a Unit (the team that runs an operation). E
 
 AZITO disables prompt suggestions when it starts a new Claude Code process. A window started outside AZITO or before this version may still show a suggestion. If the input cannot be distinguished from a draft, the task stops before sending; check the terminal and submit or clear the input before resuming.
 
+A thread made for a chat, or made as a thread, is the same row as a task. It is not in the task lists (`GET /api/tasks`) until it has a run; `GET /api/tasks/:id` reads it.
+
+For a `read` device such a row without a run is 404 on `GET /api/tasks/:id` too. A title that follows a chat's (made from what was said) is given to it as `#<number>` (lists, detail and the titles in summaries, agent activity, the events WebSocket). A title the user gave is shown as it is. The notice of a waiting question or permission carries no chat name to it, and the window of a chat opened in the CLI is named `W-<number>`.
+
+A run started on a thread whose title follows its chat does not summarise the title into the branch name: the branch is named by number alone (`task/g2-<number>-task`).
+
 ## Creating a Task
 
 ### From the Workspace

@@ -20,6 +20,9 @@ import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { TaskCleanupService } from './TaskCleanupService';
 import type { ThreadArchiveService } from '../threads/ThreadArchiveService';
 import type { ThreadGate } from '../threads/ThreadGate';
+import type { ThreadConversations } from '../threads/ThreadConversations';
+import { visibleTo } from './visibleTo';
+import { visibleWindow } from '../windows/visibleTo';
 import { ThreadError } from '../threads/Thread';
 import type { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { invalidStoredWorkingDirectoryReason, rejectQualifiedBranchInput } from '../git/assertSafeGitArgs';
@@ -43,8 +46,7 @@ import type { UnitTypeLoader } from '../sidekicks/UnitTypeLoader';
 import type { SidekickPackageLoader } from '../sidekicks/SidekickPackageLoader';
 import type { SqliteProjectSecretRepository } from '../projects/SqliteProjectSecretRepository';
 import type { AuditLogService } from '../../shared/audit/AuditLogService';
-import type { Principal } from '../../shared/auth/Principal';
-import { OPERATOR_PRINCIPAL } from '../../shared/auth/Principal';
+import { isReadClient, OPERATOR_PRINCIPAL, type Principal } from '../../shared/auth/Principal';
 import type { RouteAuthRequirement } from '../../shared/auth/routeAuth';
 import { TaskOriginationService, originFromPrincipal } from './origination/TaskOriginationService';
 import type { ITaskTokenRepository } from './tokens/TaskToken';
@@ -134,6 +136,8 @@ export interface TasksRouteOptions {
   originationService: TaskOriginationService;
   threadArchiveService: ThreadArchiveService;
   threadGate: ThreadGate;
+  /** The conversations a deleted task leaves behind are given threads of their own. */
+  threadConversations: Pick<ThreadConversations, 'adoptLoose'>;
   /** Issue #28 third-party review fix: POST /api/tasks/:id/children resolves the calling task principal's active window generation here to scope its rate limit — see getActiveGeneration's doc comment. */
   taskTokenRepo: ITaskTokenRepository;
   /**
@@ -234,7 +238,7 @@ function toListItem(task: Task, windows: Window[]): RouteResponse<'GET /api/task
 }
 
 const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, done) => {
-  const { taskRepo, muxDriverRegistry, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService, taskRestoreService, unitTypeLoader, sidekickLoader, projectSecretRepo, auditLogService, originationService, taskTokenRepo, destroyPrimaryTaskWindow, scopedAuthEnabled, taskTempFiles, threadArchiveService, threadGate } = opts;
+  const { taskRepo, muxDriverRegistry, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService, taskRestoreService, unitTypeLoader, sidekickLoader, projectSecretRepo, auditLogService, originationService, taskTokenRepo, destroyPrimaryTaskWindow, scopedAuthEnabled, taskTempFiles, threadArchiveService, threadGate, threadConversations } = opts;
   /** The OS of a task input's server, or null when no known server is named (see validateGitFields). */
   const hostPlatformOfServer = (serverName: unknown): HostPlatform | null => hostPlatformOfServerName(serverRepo, transportFactory, serverName);
   const taskCleanupService = new TaskCleanupService({ serverRepo, worktreeServiceFactory, transportFactory, projectServerRepo, projectRepo, muxDriverRegistry, windowRepo, logRepo, taskTempFiles });
@@ -253,7 +257,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       tasks = taskRepo.findAll();
     }
     const windowsByTask = windowRepo.findByTaskIds(tasks.map((t) => t.id));
-    return tasks.map((t) => toListItem(t, windowsByTask.get(t.id) ?? []));
+    return tasks.map((t) => toListItem(visibleTo(request.principal, taskRepo, t), (windowsByTask.get(t.id) ?? []).map((w) => visibleWindow(request.principal, windowRepo, w.id, w))));
   });
 
   // ── POST /api/tasks ──
@@ -362,6 +366,11 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
     async (request, reply) => {
       const t = taskRepo.findById(parseInt(request.params.id, 10));
       if (!t) return reply.status(404).send({ error: 'Task not found' });
+      // A row the lists do not show (a chat's thread that never ran) is not there for a `read` client.
+      if (isReadClient(request.principal)) {
+        const thread = taskRepo.findThreadTask(t.id)!;
+        if (thread.threadOrigin !== null && !thread.hasRun) return reply.status(404).send({ error: 'Task not found' });
+      }
 
       const windows = windowRepo.findByTask(t.id);
 
@@ -396,7 +405,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         }
       }
 
-      return { ...toTaskResponse(t), paneAlive, windows, unitType: unitTypeInfo };
+      return { ...toTaskResponse(visibleTo(request.principal, taskRepo, t)), paneAlive, windows: windows.map((w) => visibleWindow(request.principal, windowRepo, w.id, w)), unitType: unitTypeInfo };
     },
     { condition: ownTask },
   );
@@ -805,6 +814,8 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       await taskCleanupService.closeWindow(task, request.log);
       await taskCleanupService.cleanup(task, request.log);
       taskRepo.delete(id);
+      // Its conversations stay: each goes into a thread of its own.
+      threadConversations.adoptLoose();
       return { ok: true as const };
     },
   );

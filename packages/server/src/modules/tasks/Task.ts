@@ -1,5 +1,6 @@
 import { TaskStatus } from './TaskStatus';
 import type { SubagentConfig } from '../units/Unit';
+import type { ThreadOrigin } from '../threads/Thread';
 import type { RunEngine, RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
 
 export interface Task {
@@ -326,7 +327,11 @@ export function validateTaskSourceFields(
 }
 
 /** A row of `tasks` read without the project condition: a cross-project thread has no project. */
-export type ThreadTask = Omit<Task, 'projectId'> & { projectId: number | null };
+export type ThreadTask = Omit<Task, 'projectId'> & {
+  projectId: number | null;
+  threadOrigin: ThreadOrigin | null;
+  hasRun: boolean;
+};
 
 /** The fields of a task that belong to one run of it. A `Task` shows the current run's; they are written through a `RunRef`. */
 export type RunStateField =
@@ -352,6 +357,8 @@ export interface ITaskRepository {
   findById(id: number): Task | null;
   /** A task or cross-project thread by id, without the project condition `findById` has. */
   findThreadTask(id: number): ThreadTask | null;
+  /** The title given to the task itself. Null while it follows a chat's, and without such a task. */
+  findOwnTitle(id: number): string | null;
   /** The task as one of its runs shows it. */
   findByRun(run: RunRef): Task | null;
   /** The task as the run a window was opened for shows it: not a later run's session. Null for a window of no run. */

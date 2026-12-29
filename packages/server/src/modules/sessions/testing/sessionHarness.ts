@@ -20,6 +20,7 @@ import type { TranscriptSourceProvider } from '../../transcripts/sources/Transcr
 import { ClaudeTranscriptSource } from '../../transcripts/sources/ClaudeTranscriptSource';
 import { LocalTranscriptSource } from '../../transcripts/sources/LocalTranscriptSource';
 import { createSessions, type Sessions, type SessionsDeps } from '../createSessions';
+import { ThreadConversations } from '../../threads/ThreadConversations';
 import { startTestAgent, type TestAgent } from './agentServer';
 import type { ConversationTools } from '../ConversationTools';
 import type { SecretFileGuard } from '../../../shared/os/secretFileGuard';
@@ -102,7 +103,6 @@ export interface HarnessOptions {
   lookingIn?: (configDir: string | null) => void;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
-  taskBelongsTo?: (taskId: number, projectId: number) => boolean;
 }
 
 export function runnerCommandOf(crashable: boolean): string[] {
@@ -185,7 +185,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     } as unknown as TranscriptSourceProvider,
     windows: new SqliteWindowRepository(db),
     cliStarts: options.cliStarts?.(db) ?? { settle: async () => true },
-    taskBelongsTo: options.taskBelongsTo ?? (() => false),
+    threads: new ThreadConversations(db),
     composeReferences: options.composeReferences ?? ((text) => ({ text })),
     notify: () => {},
     tools: options.tools?.(db) ?? NO_TOOLS,
