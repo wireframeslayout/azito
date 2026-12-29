@@ -89,6 +89,15 @@ it('takes nothing of a conversation that was never moved from the window left op
   expect(getDraft('window-5').text).toBe('for another conversation');
 });
 
+it('leaves it with the window when the move is refused because the conversation is a chat already', async () => {
+  await move('for another conversation', () => answer(409, { error: 'x', code: 'conversation_taken', sessionId: 3 }));
+
+  chat(3, [5]);
+
+  expect(getDraft('session-3').text).toBe('');
+  expect(getDraft('window-5').text).toBe('for another conversation');
+});
+
 it('gives what was written for a second move to its chat, not to the first one opened', async () => {
   await move('for the second', lost);
 
