@@ -1,4 +1,5 @@
 import type { IContentExtractor, ExtractPlanResult, ExtractQuestionsResult } from './ContentExtractor';
+import { NO_SLUG } from './ContentExtractor';
 import type { PaneQuestion } from './PaneClassifier';
 import type { ILlmClient } from './ILlmClient';
 
@@ -91,9 +92,9 @@ Rules:
     try {
       const raw = await this.llmClient.exec(prompt);
       const slug = raw.trim().toLowerCase().replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 30);
-      return slug || 'task';
+      return slug || NO_SLUG;
     } catch {
-      return 'task';
+      return NO_SLUG;
     }
   }
 }

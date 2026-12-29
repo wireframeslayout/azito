@@ -1,6 +1,8 @@
 import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
+import { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
+import { ThreadConversations } from '../threads/ThreadConversations';
 import { SqliteTaskRepository } from './SqliteTaskRepository';
 import { SqliteTaskTokenRepository } from './tokens/SqliteTaskTokenRepository';
 import tasksRoutes, { type TasksRouteOptions } from './routes';
@@ -90,6 +92,63 @@ describe('SqliteTaskRepository reads never show a project-less thread', () => {
     const listed = (list.json() as Array<{ id: number }>).map((t) => t.id);
     expect(listed).toContain(ids.visibleTask);
     expect(listed).not.toContain(ids.hiddenTask);
+    await app.close();
+  });
+});
+
+describe('threads in the task lists', () => {
+  const listed = (): number[][] => [repo.findAll(), repo.findByProject(1), repo.findByUnit(1), repo.findByStatus('open')]
+    .map((tasks) => tasks.map((t) => t.id));
+
+  it.each(['chat', 'thread'])('leaves a row of origin %s out of all four until it has a run', (origin) => {
+    const id = insertRow('tasks', { project_id: 1, unit_id: 1, title: 'made for a chat', thread_origin: origin });
+    for (const ids of listed()) expect(ids).not.toContain(id);
+    expect(repo.findById(id)?.title).toBe('made for a chat');
+
+    repo.currentRun(id);
+
+    for (const ids of listed()) expect(ids).toContain(id);
+  });
+
+  it('keeps a thread archived without ever running out of the lists', () => {
+    const id = insertRow('tasks', { project_id: 1, title: 'chat', thread_origin: 'chat' });
+    new SqliteThreadRepository(db).markArchived(id, false);
+    expect(repo.findAll().map((t) => t.id)).not.toContain(id);
+  });
+
+  it('stops following the main conversation only when the title is changed', () => {
+    const id = insertRow('tasks', { project_id: 1, title: 'chat', thread_origin: 'chat', title_from_main: 1 });
+    const following = (): unknown => db.prepare('SELECT title_from_main FROM tasks WHERE id = ?').pluck().get(id);
+
+    repo.update(id, { title: 'chat', priority: 1 });
+    repo.update(id, { priority: 2 });
+    expect(following()).toBe(1);
+
+    repo.update(id, { title: 'mine' });
+    expect(following()).toBe(0);
+    expect(repo.findById(id)?.title).toBe('mine');
+  });
+
+  it('gives the conversations of a deleted task threads of their own', async () => {
+    const session = insertRow('sessions', {
+      task_id: ids.visibleChild, project_id: 1, server_name: 'local', harness: 'claude', harness_session_id: 'h', cwd: '/w', permission_mode: 'default',
+    });
+    const app = Fastify();
+    await app.register(tasksRoutes, {
+      taskRepo: repo,
+      windowRepo: { findByTask: () => [] },
+      projectRepo: { findById: () => null },
+      projectServerRepo: { findByProject: () => [] },
+      logRepo: { findByTask: () => [] },
+      executeTaskUseCase: { stopByTaskId: () => false },
+      threadConversations: new ThreadConversations(db),
+    } as unknown as TasksRouteOptions);
+
+    const res = await app.inject({ method: 'DELETE', url: `/api/tasks/${ids.visibleChild}` });
+
+    expect(res.statusCode).toBe(200);
+    const thread = db.prepare('SELECT task_id FROM sessions WHERE id = ?').pluck().get(session) as number;
+    expect(new SqliteThreadRepository(db).find(thread)).toMatchObject({ origin: 'chat', mainSessionId: session });
     await app.close();
   });
 });

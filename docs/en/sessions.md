@@ -62,11 +62,22 @@ A conversation whose record was read is noted in the ledger as having a file, so
 
 On an agent server a conversation with a named configuration folder is read through the agent's `entries-in` / `exists-in`, and whether its CLI moved to another conversation unreported is looked at through `meta-in` / `sessions-in` (only `<folder>/projects/<folder>/<ID>.jsonl` can be read). The look for the file before a resume or "back to chat" uses the same. An older agent without them stops with `agent_outdated`; it is not taken for "no file".
 
+## Threads
+
+Every conversation is in one thread (`taskId`; a thread is the same row as a task).
+
+- Creating one without `taskId` makes its thread too. A fork goes into its source's thread. On each start the hub gives every conversation without a thread (made by an earlier version, or left by a deleted task) a thread of its own; an archived conversation gets an archived thread. A workflow step's conversation is left out of this
+- A thread with a project takes conversations of that project only (`task_of_another_project`); a thread with no project takes any. An archived thread takes none (409 `thread_archived`)
+- The first conversation of a thread is the one opened first; a step's conversation never is
+- The title of a thread made for a conversation follows the title of the one opened first, until the user renames the thread
+
 ## Forks
 
 `POST /api/sessions/:id/forks { requestId, entryUuid, title?, cwd? }` only makes the conversation's row and starts nothing (201; the same `requestId` makes one). `entryUuid` must be a reply that ended a turn in the record of the current conversation (`turnEnd`: `stop_reason` `end_turn` / `stop_sequence`). `cwd` is a folder of the same server where a conversation may start. `GET /api/sessions/:id/fork-preview` counts the uncommitted changes of the source's folder (`null` when they cannot be counted). `forkedFrom` (on the fork) and `forks` of `GET /api/sessions/:id` (on the source) link the two.
 
 The first start is `--resume <source> --resume-session-at <uuid> --fork-session --session-id <new>`. A file under the new ID is always resumed, so nothing is forked twice. Without the source's file the start is refused (`fork_source_missing`). After the first turn the hub checks that the new file holds `entryUuid` and that no line the source has after the reply (`user`, `assistant`, `tool`, `command` with the same `uuid`) was copied between it and this conversation's first message or command (lines up to the reply that are written again do not count). The source's record is read, from its end back to the reply, only when other lines stand before that message or command (and all of it when none of them was found and there is more); lines that neither conversation is known to have written (the reply to a background task's notice, say) are passed over. When the source cannot be told (no file, unreadable, or the reply is not in it) nothing is stopped and the fork stays unchecked (opening it in the CLI answers `fork_unchecked`). Where a line of the source was copied, the hub stops the conversation (`problem: fork_point_missing`) and marks its turn failed. It does the same when `entryUuid` is not in the new file, with `fork_incomplete` instead when no turn went through. A turn of a command only (`/compact`) is checked by the command's record. A fork not checked yet is not opened in a CLI (`fork_not_started`). `--resume-session-at` is not listed by `claude --help` and may be gone in another version.
+
+A conversation whose thread is archived (such as one of an archived task) cannot be forked (409 `thread_archived`); restore the thread first.
 
 ## Going back to an earlier version (`azito rollback`)
 

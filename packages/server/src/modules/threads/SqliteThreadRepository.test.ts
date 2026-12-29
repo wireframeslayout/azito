@@ -236,3 +236,35 @@ describe('SqliteThreadRepository.find and list', () => {
     expect(repo.list({ projectId: 1 }).map((t) => t.id)).toEqual([third.id, second.id, first.id]);
   });
 });
+
+describe('SqliteThreadRepository and the title of the main conversation', () => {
+  const follow = (id: number): void => { db.prepare('UPDATE tasks SET title_from_main = 1 WHERE id = ?').run(id); };
+  const name = (sessionId: number, title: string): void => { db.prepare('UPDATE sessions SET title = ? WHERE id = ?').run(title, sessionId); };
+
+  it('says a thread was made as one', () => {
+    expect(repo.create({ title: 't', projectId: null }).origin).toBe('thread');
+  });
+
+  it('takes the title of the conversation set as the main one, and keeps its own once there is none', () => {
+    const thread = repo.create({ title: 't', projectId: 1 });
+    const session = addSession(thread.id, 'a');
+    name(session, 'chat');
+    follow(thread.id);
+
+    repo.setMainSession(thread.id, session);
+    expect(repo.find(thread.id)!.title).toBe('chat');
+    repo.setMainSession(thread.id, null);
+    expect(repo.find(thread.id)!.title).toBe('chat');
+  });
+
+  it('stops following on a rename', () => {
+    const thread = repo.create({ title: 't', projectId: 1 });
+    const session = addSession(thread.id, 'a');
+    follow(thread.id);
+    repo.rename(thread.id, 'mine');
+
+    repo.setMainSession(thread.id, session);
+    name(session, 'chat');
+    expect(repo.find(thread.id)!.title).toBe('mine');
+  });
+});

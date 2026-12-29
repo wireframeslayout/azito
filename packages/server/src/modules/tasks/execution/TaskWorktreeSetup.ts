@@ -1,3 +1,4 @@
+import { generateTaskSlug } from './generateTaskSlug';
 import type { ITaskRepository, Task } from '../Task';
 import type { RunRef } from '../../runs/Run';
 import type { LogType } from '../ExecutionLog';
@@ -16,7 +17,7 @@ import { resolveWorktreeCreateBaseBranch } from './TaskExecutionEnv';
 
 /** What a task's worktree step needs from the use case that runs it (the collaborators, not the use case itself). */
 export interface TaskWorktreeDeps {
-  taskRepo: Pick<ITaskRepository, 'update' | 'updateRun'>;
+  taskRepo: Pick<ITaskRepository, 'findOwnTitle' | 'update' | 'updateRun'>;
   contentExtractor: IContentExtractor;
   transportFactory: TransportFactory;
   worktreeServiceFactory: WorktreeServiceFactory;
@@ -78,7 +79,7 @@ export async function createTaskWorktree(
 
   let wt: WorktreeInfo;
   try {
-    const slug = request.slug ?? await deps.contentExtractor.generateSlug(task.title);
+    const slug = request.slug ?? await generateTaskSlug(taskRepo, deps.contentExtractor, task);
     // `task.branch` is a persisted value, not fresh API input: a fully-qualified ref saved before the API refused them is normalized
     // here, like the base branch.
     const branchName = task.branch ? normalizeBranchRef(task.branch) : undefined;

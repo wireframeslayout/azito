@@ -210,7 +210,9 @@ describe('ThreadArchiveService archives a pending approval once, after cleanup s
     await archiveService.archive(root.id, OPERATOR_PRINCIPAL);
 
     expect(taskRepo.findById(child.id)?.status).toBe('archived');
-    expect(taskRepo.findById(root.id)?.status).toBe('archived');
+    // The root never ran: it is archived without being given a run.
+    expect(taskRepo.findById(root.id)?.status).toBe('open');
+    expect(db.prepare('SELECT COUNT(*) FROM runs WHERE task_id = ?').pluck().get(root.id)).toBe(0);
     expect(archiveColumns(child.id)).toEqual({ archived_at: expect.any(String), archived_with_parent: 1 });
     expect(archiveColumns(root.id)).toEqual({ archived_at: expect.any(String), archived_with_parent: 0 });
     expect(windowRepo.findByTask(child.id)).toEqual([]);

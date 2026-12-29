@@ -1,3 +1,4 @@
+import { generateTaskSlug } from './execution/generateTaskSlug';
 import { RunReplacedError } from '../../shared/runReplaced';
 import type { RunRef } from '../runs/Run';
 import { assertLegacyContinuation } from '../runs/runEngine';
@@ -175,7 +176,7 @@ export class TaskRestoreService {
 
     const tmuxSession = resolveMuxWorkspace(task.projectId, serverName, projectServerRepo);
     // The branch name's slug comes from an LLM call: a Windows host makes the worktree under the server lock, so it is made before the lock.
-    const windowsSlug = startsAsProgram && !(task.branch || task.worktreeBranch) ? await contentExtractor.generateSlug(task.title) : null;
+    const windowsSlug = startsAsProgram && !(task.branch || task.worktreeBranch) ? await generateTaskSlug(taskRepo, contentExtractor, task) : null;
 
     // Untrusted-input execution gate (Issue #328), same
     // resolveExecutionManifest()+checkExecutionGate() pairing as
@@ -584,7 +585,7 @@ export class TaskRestoreService {
           // `restoreBranch`'s own comment above for the resolution precedence
           // (task.branch first, worktreeBranch fallback) and normalization.
           const branch = restoreBranch;
-          const slug = branch ? taskResourceName(task.id) : (windowsSlug ?? await contentExtractor.generateSlug(task.title));
+          const slug = branch ? taskResourceName(task.id) : (windowsSlug ?? await generateTaskSlug(taskRepo, contentExtractor, task));
 
           const transport = transportFactory.getTransport(server);
           const worktreeService = worktreeServiceFactory.create(transport);

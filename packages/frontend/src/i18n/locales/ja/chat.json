@@ -152,6 +152,7 @@
     "server_unreachable": "サーバーに接続できません。サーバーと agent が動いていることを確かめてください。",
     "linger_required": "サーバーで linger が有効になっていないため始められません。そのサーバーで `loginctl enable-linger` を実行してください。",
     "archived": "アーカイブ済みです。",
+    "thread_archived": "このチャットのスレッドはアーカイブ済みです。スレッドを元に戻してからやり直してください。",
     "background_running": "裏の作業を止めてから実行してください。",
     "busy": "停止してから実行してください。",
     "earlier_pending": "前のメッセージがまだ届いていません。",

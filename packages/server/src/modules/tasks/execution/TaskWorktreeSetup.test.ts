@@ -80,3 +80,35 @@ describe('createTaskWorktree — host trust for the worker', () => {
     expect(readFileSync(join(home, '.codex', 'config.toml'), 'utf8')).toBe('not = = toml');
   });
 });
+
+describe('createTaskWorktree — the name of the branch', () => {
+  beforeEach(() => {
+    home = realpathSync.native(mkdtempSync(join(tmpdir(), 'wt-slug-')));
+    worktree = join(home, 'wt');
+    mkdirSync(worktree);
+  });
+  afterEach(() => {
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  async function slugUsed(ownTitle: string | null): Promise<{ slug: unknown; asked: unknown[][] }> {
+    const create = vi.fn(async () => ({ path: worktree, branch: 'b' }));
+    const generateSlug = vi.fn(async () => 'from-the-title');
+    const deps = {
+      ...depsFor(null).deps,
+      taskRepo: { findOwnTitle: () => ownTitle, update: vi.fn(), updateRun: vi.fn() },
+      contentExtractor: { generateSlug },
+      worktreeServiceFactory: { create: () => ({ create, remove: vi.fn() }) },
+    } as unknown as TaskWorktreeDeps;
+    await createTaskWorktree(deps, { ...request('claude'), slug: null }, async () => {});
+    return { slug: (create.mock.calls[0] as unknown[])[2], asked: generateSlug.mock.calls };
+  }
+
+  it('is made from the title of the task', async () => {
+    expect(await slugUsed('t')).toEqual({ slug: 'from-the-title', asked: [['t']] });
+  });
+
+  it('holds nothing of a title that follows a chat, which is not sent to be summarised either', async () => {
+    expect(await slugUsed(null)).toEqual({ slug: 'task', asked: [] });
+  });
+});

@@ -6,6 +6,8 @@ import type { Answer, RequestView } from './requests/PendingRequest';
 import type { HeldReply, SessionRequests } from './requests/SessionRequests';
 import { RunnerUnreachableError } from './host/RunnerLink';
 import { RUNNER_FEATURE_TITLE, hasSchedules, scheduleNames, type RunnerWork } from '../../shared/sessionRunner/protocol';
+import type { ThreadConversations } from '../threads/ThreadConversations';
+import { addToThread } from './addToThread';
 import { launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
 import { titleFromMessage, titleSourceOf } from './conversationTitle';
@@ -118,7 +120,7 @@ export interface SessionServiceDeps {
   tools: ConversationTools;
   /** The harness's configuration folder on the hub's machine; null: its default. */
   configDir: string | null;
-  taskBelongsTo(taskId: number, projectId: number): boolean;
+  threads: Pick<ThreadConversations, 'add'>;
   /** The message with what its `@W-` references name added, or why it cannot be sent. */
   composeReferences(text: string, sessionId: number): ComposedMessage;
   isUnreachable(sessionId: number): boolean;
@@ -354,18 +356,17 @@ export class SessionService {
 
   async create(input: CreateSessionInput): Promise<SessionView> {
     const location = await this.deps.locations.resolve(input.projectId, input.serverName, input.cwd);
-    if (input.taskId !== null && !this.deps.taskBelongsTo(input.taskId, input.projectId)) {
-      throw new SessionError(400, 'task_of_another_project', 'The task does not belong to this project');
-    }
     assertTrusted(this.deps.sessions, input.projectId, location.server.name, location.root);
-    const session = this.deps.sessions.create({
+    const place = { threadId: input.taskId, projectId: input.projectId, forStep: input.step !== undefined };
+    const session = addToThread(this.deps.threads, place, (threadId) => this.deps.sessions.create({
       ...input,
+      taskId: threadId,
       serverName: location.server.name,
       cwd: location.cwd,
       harnessSessionId: randomUUID(),
       // The hub's setting names a folder of the hub's machine only.
       configDir: location.server.type === 'local' ? this.deps.configDir : null,
-    });
+    }));
     this.deps.changed(session.id);
     return this.view(session);
   }
