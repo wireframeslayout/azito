@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useTabStripScrolling } from '../../../../hooks/useTabStripScrolling';
 import { Icon } from '../../../ui/Icon';
 import { panelDomId, tabDomId } from './domIds';
+import { focusWhenUsable } from './focusWhenUsable';
 import type { TabItem } from './useNextTabs';
 import './nextTabs.css';
 
@@ -21,7 +22,8 @@ export default function NextTabBar({ items, activeId, onSelect, onClose, onMove 
   const dragged = useRef<string | null>(null);
   /** What the keyboard is to get back once the row has changed: a moved tab, or the selected one after a close. */
   const refocus = useRef<{ moved: string } | { closed: string } | null>(null);
-  const focusTab = (key: string) => elRef.current?.querySelector<HTMLElement>(`[id="${tabDomId(key)}"]`)?.focus();
+  const findTab = (key: string) => elRef.current?.querySelector<HTMLElement>(`[id="${tabDomId(key)}"]`);
+  const focusTab = (key: string) => findTab(key)?.focus();
   const order = items.map((item) => item.key).join('\n');
 
   useEffect(() => {
@@ -29,7 +31,7 @@ export default function NextTabBar({ items, activeId, onSelect, onClose, onMove 
     if (!wanted) return;
     if ('moved' in wanted) focusTab(wanted.moved);
     else if (items.some((item) => item.key === wanted.closed)) return; // still being asked about
-    else if (activeId) focusTab(activeId);
+    else if (activeId) focusWhenUsable(() => findTab(activeId));
     refocus.current = null;
     // Run when the row changes, not on every render.
   }, [order, activeId]);

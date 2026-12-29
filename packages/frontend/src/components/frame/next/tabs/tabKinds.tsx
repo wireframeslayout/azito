@@ -48,6 +48,9 @@ function ChatBody({ data, open, setTitle }: TabBodyProps<TabData['chat']>) {
   );
 }
 
+const renameServerField = <D extends { serverName: string }>(data: D, currentName: (name: string) => string): D =>
+  ({ ...data, serverName: currentName(data.serverName) });
+
 const fileId = (data: TabData['file']): string => `file:${data.serverName}:${data.path}`;
 
 function FileBody({ data, close, setDirty }: TabBodyProps<TabData['file']>) {
@@ -90,6 +93,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
   chat: {
     parse: shape<TabData['chat']>({ projectId: count, sessionId: optional(count) }),
     idOf: (data) => (data.sessionId === undefined ? `chat:list:${data.projectId}` : `chat:${data.sessionId}`),
+    renameServer: (data) => data,
     title: (data, savedTitle, { t, chats }) => {
       const chat = chats.find((c) => c.id === data.sessionId);
       if (chat) return chat.title ?? t('chat:untitled', { number: chat.number });
@@ -102,6 +106,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
   file: {
     parse: shape<TabData['file']>({ serverName: text, path: text, projectId: optional(count), line: optional(count) }),
     idOf: fileId,
+    renameServer: renameServerField,
     title: (data, savedTitle) => savedTitle ?? data.path,
     icon: (_data, title) => {
       const { icon, color } = fileIconFor(title);
@@ -113,6 +118,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
   'storage-file': {
     parse: shape<TabData['storage-file']>({ projectId: count, filename: text, originalName: text }),
     idOf: (data) => `storage-file:${data.projectId}:${data.filename}`,
+    renameServer: (data) => data,
     title: (data) => data.originalName,
     icon: (data) => {
       const { icon, color } = fileIconFor(data.originalName);
@@ -124,6 +130,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
   diff: {
     parse: shape<TabData['diff']>({ serverName: text, path: text, baseBranch: optional(text), projectId: optional(count) }),
     idOf: (data) => `diff:${data.serverName}:${data.path}:${data.baseBranch || 'HEAD'}`,
+    renameServer: renameServerField,
     title: (data, _savedTitle, { t }) => t('workspace:tab.labels.diff', { base: data.baseBranch || 'HEAD' }),
     icon: () => ({ name: 'kanban' }),
     Body: DiffBody,

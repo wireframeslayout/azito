@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FrameErrorBoundary } from '../../FrameErrorBoundary';
 import { panelDomId, tabDomId } from './domIds';
@@ -18,6 +18,28 @@ function useDrawnTabs(items: TabItem[], activeId: string | null): string[] {
   return kept;
 }
 
+/** In place of content that could not be drawn. Its edit is gone with it, and nobody is looking at it. */
+function TabFailure({ item, tabs }: { item: TabItem; tabs: NextTabs }) {
+  const { t } = useTranslation('workspace');
+  const [lostEdit] = useState(item.dirty);
+  const { key } = item;
+  const { setDirty, setFailed } = tabs;
+  useEffect(() => {
+    setDirty(key, false);
+    setFailed(key, true);
+    return () => setFailed(key, false);
+  }, [key, setDirty, setFailed]);
+  return (
+    <div role="alert">
+      <UnknownTab
+        message={t('frame.next.tabs.renderFailed')}
+        detail={lostEdit ? t('frame.next.tabs.editLost') : undefined}
+        onClose={() => tabs.close(key)}
+      />
+    </div>
+  );
+}
+
 function TabContent({ item, isVisible, tabs }: { item: TabItem; isVisible: boolean; tabs: NextTabs }) {
   const { t } = useTranslation('workspace');
   const { tab, key } = item;
@@ -25,7 +47,7 @@ function TabContent({ item, isVisible, tabs }: { item: TabItem; isVisible: boole
   if (tab.status === 'unknown') return <UnknownTab message={t('frame.next.tabs.cannotOpen')} onClose={close} />;
   const { Body } = kindFor(tab);
   return (
-    <FrameErrorBoundary fallback={<div role="alert"><UnknownTab message={t('frame.next.tabs.renderFailed')} onClose={close} /></div>}>
+    <FrameErrorBoundary fallback={<TabFailure item={item} tabs={tabs} />}>
       <Body
         data={tab.data}
         isVisible={isVisible}

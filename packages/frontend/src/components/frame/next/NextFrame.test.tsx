@@ -17,6 +17,7 @@ vi.mock('../../ProjectSidebar', () => ({ default: () => null }));
 vi.mock('../../TerminalBackdrop', () => ({ default: () => null }));
 vi.mock('../../../pages/Workspace', () => ({ default: () => <div>current-body</div> }));
 vi.mock('../../global/GlobalPageShell', () => ({ default: () => null }));
+vi.mock('../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
 // The tabs' own content needs the hub; here only which tabs are open is looked at.
 vi.mock('../../chat/ChatTab', () => ({ default: () => null }));
 vi.mock('../../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));

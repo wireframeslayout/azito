@@ -43,7 +43,13 @@ function readEntries(entries: unknown[]): NextTab[] {
   });
 }
 
-function read(saved: string): TabsState | null {
+interface Saved {
+  state: TabsState;
+  /** The saved value around the tabs, so that fields a newer version added are written back. */
+  envelope: Record<string, unknown>;
+}
+
+function read(saved: string): Saved | null {
   let value: unknown;
   try {
     value = JSON.parse(saved);
@@ -54,22 +60,22 @@ function read(saved: string): TabsState | null {
   if (!envelope || envelope.v !== 1 || !Array.isArray(envelope.tabs)) return null;
   const tabs = readEntries(envelope.tabs);
   const active = tabs.find((t) => t.key === envelope.activeId) ?? tabs[0];
-  return { tabs, activeId: active?.key ?? null };
+  return { state: { tabs, activeId: active?.key ?? null }, envelope };
 }
 
 /** `canSave` is false when writing would destroy a saved value that could not be read or copied. */
-export function loadTabs(): { state: TabsState; canSave: boolean } {
-  const empty: TabsState = { tabs: [], activeId: null };
+export function loadTabs(): Saved & { canSave: boolean } {
+  const empty: Saved = { state: { tabs: [], activeId: null }, envelope: {} };
   try {
     const saved = localStorage.getItem(TABS_KEY);
-    if (saved === null) return { state: empty, canSave: true };
-    const state = read(saved);
-    if (state) return { state, canSave: true };
+    if (saved === null) return { ...empty, canSave: true };
+    const found = read(saved);
+    if (found) return { ...found, canSave: true };
     localStorage.setItem(BROKEN_TABS_KEY, saved);
-    return { state: empty, canSave: true };
+    return { ...empty, canSave: true };
   } catch (error) {
     console.error('The saved tabs could not be read or set aside', error);
-    return { state: empty, canSave: false };
+    return { ...empty, canSave: false };
   }
 }
 
@@ -86,9 +92,9 @@ function written(tab: NextTab): unknown {
 }
 
 /** False when the browser did not take it. */
-export function saveTabs(state: TabsState): boolean {
+export function saveTabs({ state, envelope }: Saved): boolean {
   try {
-    localStorage.setItem(TABS_KEY, JSON.stringify({ v: 1, tabs: state.tabs.map(written), activeId: state.activeId }));
+    localStorage.setItem(TABS_KEY, JSON.stringify({ ...envelope, v: 1, tabs: state.tabs.map(written), activeId: state.activeId }));
     return true;
   } catch {
     return false;

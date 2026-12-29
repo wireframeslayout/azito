@@ -442,6 +442,7 @@
         "unknownTitle": "Unreadable tab",
         "cannotOpen": "This version cannot open this tab",
         "renderFailed": "This tab cannot be shown",
+        "editLost": "Unsaved changes were lost",
         "saveFailed": "This browser cannot save, so the tabs will not come back after a reload."
       }
     },

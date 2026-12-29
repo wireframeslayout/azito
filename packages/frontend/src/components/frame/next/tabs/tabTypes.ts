@@ -42,6 +42,8 @@ export interface TabKind<D> {
   parse(data: unknown): D | null;
   /** The same thing has the same string. */
   idOf(data: D): string;
+  /** The data with a merged server's old name replaced by the current one. */
+  renameServer(data: D, currentName: (name: string) => string): D;
   title(data: D, savedTitle: string | null, context: TabTitleContext): string;
   icon(data: D, title: string): { name: IconName; color?: string };
   Body: ComponentType<TabBodyProps<D>>;

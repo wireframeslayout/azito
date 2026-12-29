@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from 'i18next';
@@ -16,8 +16,12 @@ const mocks = vi.hoisted(() => ({
   drawn: [] as string[],
   chats: [] as { id: number; number: number; title: string | null }[],
   platform: null as 'win32' | null,
+  servers: { servers: [] as { name: string; aliases?: string[] }[], serversLoaded: false },
+  setActiveTabId: vi.fn(),
 }));
 
+vi.mock('../../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => mocks.servers }));
+vi.mock('../../../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ setActiveTabId: mocks.setActiveTabId }) }));
 vi.mock('../../../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
 vi.mock('../../../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats }));
 vi.mock('../../../../hooks/useServerPath', async () => {
@@ -32,7 +36,7 @@ vi.mock('../../../StorageFilePreview', () => ({
   default: function Editor({ originalName, onDirtyChange }: { originalName: string; onDirtyChange: (dirty: boolean) => void }) {
     const [value, setValue] = useState('');
     useEffect(() => { mocks.drawn.push(originalName); }, [originalName]);
-    if (originalName === 'broken.md') throw new Error('broken');
+    if (originalName === 'broken.md' || value === 'crash') throw new Error('broken');
     return <input aria-label={`edit ${originalName}`} value={value} onChange={(e) => { setValue(e.target.value); onDirtyChange(e.target.value !== ''); }} />;
   },
 }));
@@ -70,6 +74,8 @@ beforeEach(async () => {
   mocks.drawn = [];
   mocks.chats = [];
   mocks.platform = null;
+  mocks.servers = { servers: [], serversLoaded: false };
+  mocks.setActiveTabId.mockClear();
   Element.prototype.scrollIntoView = () => {};
   vi.stubGlobal('CSS', { escape: (value: string) => value });
   await i18n.changeLanguage('en');
@@ -120,7 +126,7 @@ describe('the tabs on screen', () => {
     expect(tab('c.md')).toHaveFocus();
     await press('c.md', 'Delete');
     expect(names()).toEqual(['a.md', 'b.md']);
-    expect(tab('a.md')).toHaveFocus();
+    await waitFor(() => expect(tab('a.md')).toHaveFocus());
   });
 
   it('leaves the focus with the tab chosen after a move past the end of the row', async () => {
@@ -155,6 +161,51 @@ describe('the tabs on screen', () => {
     expect(screen.getByRole('tab', { selected: true })).toHaveAttribute('title', 'a.ts');
     expect(screen.getByText('file C:\\w\\src\\a.ts')).toBeInTheDocument();
     expect(tabs.activeId).toBe('file:win:C:\\w\\src\\a.ts');
+  });
+
+  it('does not count a tab that failed as looked at, and takes its unsaved mark down, saying the edit is lost', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mount(['a.md', 'b.md']);
+    type('a.md', 'half');
+    expect(mocks.setActiveTabId).toHaveBeenLastCalledWith('storage-file:1:a.md');
+    await act(async () => { type('a.md', 'crash'); });
+    expect(screen.getByRole('alert')).toHaveTextContent('Unsaved changes were lost');
+    expect(mocks.setActiveTabId).toHaveBeenLastCalledWith(null);
+    expect(unload()).toBe(false);
+    expect(getUnsavedWork()).toEqual([]);
+    expect(screen.queryByText('Unsaved')).not.toBeInTheDocument();
+    fireEvent.click(tab('b.md'));
+    expect(mocks.setActiveTabId).toHaveBeenLastCalledWith('storage-file:1:b.md');
+    fireEvent.click(tab('a.md'));
+    expect(mocks.setActiveTabId).toHaveBeenLastCalledWith(null);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close tab' })); });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('says nothing about an edit when the failed tab had none', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mount(['broken.md']);
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Unsaved changes were lost');
+  });
+
+  it('moves tabs saved under a merged server\'s old name to its current one, once the list is read', async () => {
+    const file = (server: string, path: string, openerId: string | null = null) =>
+      ({ id: `file:${server}:${path}`, kind: 'file', title: path.slice(1), openerId, data: { serverName: server, path } });
+    const diff = { id: 'diff:old:/w:HEAD', kind: 'diff', title: null, openerId: null, data: { serverName: 'old', path: '/w' } };
+    const saved = [file('new', '/a'), file('old', '/a'), file('old', '/b', 'diff:old:/w:HEAD'), diff];
+    localStorage.setItem(TABS_KEY, JSON.stringify({ v: 1, tabs: saved, activeId: 'file:old:/a' }));
+    mocks.servers = { servers: [{ name: 'new', aliases: ['old'] }], serversLoaded: false };
+    const view = () => <HotkeyProvider><ConfirmProvider><Screen /></ConfirmProvider></HotkeyProvider>;
+    const { rerender } = render(view());
+    expect(tabs.activeId).toBe('file:old:/a');
+
+    mocks.servers = { ...mocks.servers, serversLoaded: true };
+    await act(async () => { rerender(view()); });
+    expect(tabs.items.map((i) => i.key)).toEqual(['file:new:/a', 'file:new:/b', 'diff:new:/w:HEAD']);
+    expect(tabs.activeId).toBe('file:new:/a');
+    const stored = JSON.parse(localStorage.getItem(TABS_KEY)!);
+    expect(stored.activeId).toBe('file:new:/a');
+    expect(stored.tabs[1]).toMatchObject({ id: 'file:new:/b', openerId: 'diff:new:/w:HEAD', data: { serverName: 'new' } });
   });
 
   it('keeps a failure to its own tab', async () => {

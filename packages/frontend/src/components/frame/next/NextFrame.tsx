@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { paths, projectIdOfPath } from '../../../paths';
@@ -8,6 +8,7 @@ import { Button, EmptyState } from '../../ui';
 import { useReturnToCurrentFrame } from '../useReturnToCurrentFrame';
 import { readNextProjectId, saveNextProjectId } from './nextFrameStorage';
 import { chatRequestFromLocation } from './openRequest';
+import { focusWhenUsable } from './tabs/focusWhenUsable';
 import NextTabBar from './tabs/NextTabBar';
 import TabHost from './tabs/TabHost';
 import { useNextTabs } from './tabs/useNextTabs';
@@ -41,6 +42,18 @@ function useChatRequests(open: OpenTab): void {
   }, [pathname, search, state, navigate, open]);
 }
 
+/** Where the focus goes when the last tab has been closed: the control it was on is gone. */
+function useFocusWhenEmptied(count: number): RefObject<HTMLDivElement | null> {
+  const ref = useRef<HTMLDivElement>(null);
+  const hadTabs = useRef(count > 0);
+  useEffect(() => {
+    const emptied = hadTabs.current && count === 0;
+    hadTabs.current = count > 0;
+    if (emptied) focusWhenUsable(() => ref.current);
+  }, [count]);
+  return ref;
+}
+
 /** The new screen (still being built): the place of its one-column sidebar and of the content. */
 export default function NextFrame() {
   const { t } = useTranslation(['workspace', 'common']);
@@ -52,6 +65,7 @@ export default function NextFrame() {
   const returnToCurrent = useReturnToCurrentFrame();
   const tabs = useNextTabs();
   useChatRequests(tabs.open);
+  const emptyRef = useFocusWhenEmptied(tabs.items.length);
 
   const project = allProjects.find((p) => String(p.id) === projectId);
   const projectLabel = project?.name
@@ -79,7 +93,9 @@ export default function NextFrame() {
             <TabHost tabs={tabs} />
           </>
         ) : (
-          <EmptyState title={t('workspace:frame.next.emptyTitle')} description={t('workspace:frame.next.emptyDescription')} />
+          <div ref={emptyRef} className="next-frame-empty" tabIndex={-1}>
+            <EmptyState title={t('workspace:frame.next.emptyTitle')} description={t('workspace:frame.next.emptyDescription')} />
+          </div>
         )}
       </main>
       <style>{`
@@ -96,6 +112,7 @@ export default function NextFrame() {
         .next-frame-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
         .next-frame-content { flex: 1; min-width: 0; overflow-y: auto; }
         .next-frame-content.has-tabs { display: flex; flex-direction: column; overflow: hidden; }
+        .next-frame-empty:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
         @media (max-width: 768px) {
           .next-frame { flex-direction: column; overflow-y: auto; }
           .next-frame-sidebar { flex: 0 0 auto; overflow: visible; }

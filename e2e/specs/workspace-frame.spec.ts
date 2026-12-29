@@ -188,3 +188,33 @@ test('offers a reload when the file of the current screen is gone, as after an u
   await page.getByRole('button', { name: '再読み込み' }).click();
   await expect(page.getByRole('navigation', { name: 'ローカルメニュー' })).toBeVisible();
 });
+
+test('puts the focus on the selected tab after a confirmed close, and on the empty screen after the last one', async ({ page }) => {
+  for (const name of ['first.txt', 'second.txt']) fs.writeFileSync(path.join(hub.projectDir, name), `${name}\n`);
+  const tabs = ['first.txt', 'second.txt'].map((name) => {
+    const file = path.join(hub.projectDir, name);
+    return { id: `file:local:${file}`, kind: 'file', title: name, openerId: null, data: { serverName: 'local', path: file, projectId: hub.projectId } };
+  });
+  await page.addInitScript((value) => {
+    localStorage.setItem('azito.workspaceFrame', 'next');
+    localStorage.setItem('azito.frame.next.tabs', value);
+  }, JSON.stringify({ v: 1, tabs, activeId: tabs[0].id }));
+  await open(page, `/workspace/${hub.projectId}`);
+  const editor = page.locator('.cm-content').filter({ visible: true });
+  await editor.click();
+  await page.keyboard.type('書きかけ');
+
+  await page.getByRole('tab', { name: /first\.txt/ }).focus();
+  await page.keyboard.press('Delete');
+  const discard = page.getByRole('alertdialog').getByRole('button', { name: '破棄して閉じる' });
+  await discard.focus();
+  await page.keyboard.press('Enter');
+  const second = page.getByRole('tab', { name: 'second.txt' });
+  await expect(second).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(second).toBeFocused();
+  await expect(second).toHaveAttribute('aria-selected', 'true');
+
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.next-frame-empty')).toBeFocused();
+});

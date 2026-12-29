@@ -25,7 +25,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('the table of kinds', () => {
   it.each(KINDS)('brings a %s tab back as it was saved, in order and with the selection', (kind) => {
     const state = openTab(openTab(EMPTY, { key: idOf(kind), kind, data: SAMPLES[kind], title: 'T' } as never), { key: 'chat:9', kind: 'chat', data: { projectId: 1, sessionId: 9 }, title: null });
-    saveTabs({ ...state, activeId: idOf(kind) });
+    saveTabs({ state: { ...state, activeId: idOf(kind) }, envelope: {} });
     const loaded = loadTabs().state;
     expect(loaded.activeId).toBe(idOf(kind));
     expect(loaded.tabs).toMatchObject([{ status: 'ok', kind, data: SAMPLES[kind], title: 'T' }, { key: 'chat:9', openerId: idOf(kind) }]);
@@ -56,14 +56,14 @@ describe('what this version cannot read', () => {
     expect(state.tabs.map((t) => t.status)).toEqual(['unknown', 'unknown', 'unknown']);
     state = openTab(state, { key: 'chat:2', kind: 'chat', data: SAMPLES.chat, title: null });
     state = closeTab(state, 'chat:2');
-    saveTabs(state);
+    saveTabs({ state, envelope: {} });
     expect(stored()).toEqual({ v: 1, tabs: [newer, reshaped, odd], activeId: 'board:1' });
   });
 
   it('is only selected when the thing of its id is opened', () => {
     save([reshaped]);
     const state = openTab(loadTabs().state, { key: 'chat:5', kind: 'chat', data: { projectId: 1, sessionId: 5 }, title: null });
-    saveTabs(state);
+    saveTabs({ state, envelope: {} });
     expect(stored().tabs).toEqual([reshaped]);
   });
 
@@ -78,15 +78,24 @@ describe('what this version cannot read', () => {
     const entry = { id: 'file:local:/a', kind: 'file', title: 'a', openerId: null, pinned: true, data: { serverName: 'local', path: '/a', column: 7 } };
     save([entry], entry.id);
     const state = openTab(loadTabs().state, { key: entry.id, kind: 'file', data: { serverName: 'local', path: '/a', line: 4 }, title: 'a' });
-    saveTabs(state);
+    saveTabs({ state, envelope: {} });
     expect(stored().tabs).toEqual([{ ...entry, data: { ...entry.data, line: 4 } }]);
+  });
+});
+
+describe('the saved value around the tabs', () => {
+  it('keeps the fields a newer version added', () => {
+    localStorage.setItem(TABS_KEY, JSON.stringify({ v: 1, tabs: [], activeId: null, pinned: ['chat:1'] }));
+    const { state, envelope } = loadTabs();
+    saveTabs({ state: openTab(state, { key: 'chat:2', kind: 'chat', data: SAMPLES.chat, title: null }), envelope });
+    expect(stored()).toMatchObject({ v: 1, activeId: 'chat:2', pinned: ['chat:1'] });
   });
 });
 
 describe('a saved value that is broken', () => {
   it.each(['{oops', '[]', '{"v":2,"tabs":[]}'])('is set aside (%s), and the row starts empty', (value) => {
     localStorage.setItem(TABS_KEY, value);
-    expect(loadTabs()).toEqual({ state: EMPTY, canSave: true });
+    expect(loadTabs()).toEqual({ state: EMPTY, envelope: {}, canSave: true });
     expect(localStorage.getItem(BROKEN_TABS_KEY)).toBe(value);
   });
 
@@ -95,7 +104,7 @@ describe('a saved value that is broken', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
     expect(loadTabs().canSave).toBe(false);
-    expect(saveTabs(EMPTY)).toBe(false);
+    expect(saveTabs({ state: EMPTY, envelope: {} })).toBe(false);
   });
 });
 
