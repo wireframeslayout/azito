@@ -84,12 +84,12 @@ const evaluate: StepKind<SnapshotEvaluateStep> = {
   },
 };
 
-const STEP_KINDS = { agent, evaluate } satisfies Record<WorkflowStepKind, unknown>;
+const STEP_KINDS: Record<WorkflowStepKind, StepKind> = { agent, evaluate };
 
 /** Null for a kind this build does not know. */
 export function stepKindOf(step: SnapshotStep): StepKind | null {
   const name = step.kind ?? 'agent';
-  return isWorkflowStepKind(name) ? STEP_KINDS[name] as StepKind : null;
+  return isWorkflowStepKind(name) ? STEP_KINDS[name] : null;
 }
 
 /** How many partners a step asks. A step of a kind nothing can carry out is held on one row. */

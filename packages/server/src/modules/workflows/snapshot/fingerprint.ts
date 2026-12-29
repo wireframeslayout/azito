@@ -230,7 +230,7 @@ function validateUnusedEntries(snapshot: ParsedRunSnapshot): void {
   }
   const usedModules = new Set(expandedTexts(snapshot).flatMap(({ text }) => moduleNamesIn(text)));
   for (const name of Object.keys(snapshot.modules)) {
-    if (!usedModules.has(name)) throw new Error(`Invalid run snapshot: module "${name}" is not used by any skill`);
+    if (!usedModules.has(name)) throw new Error(`Invalid run snapshot: module "${name}" is not used by any skill or step`);
   }
 }
 

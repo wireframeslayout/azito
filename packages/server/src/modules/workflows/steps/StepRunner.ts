@@ -291,7 +291,8 @@ export class StepRunner {
     if (!isResult(end) && row.reason !== null && `; ${row.reason};`.includes(`; ${result};`)) return;
     const reason = row.reason === null ? result : `${row.reason}; ${result}`;
     const summary = 'summary' in end ? end.summary : undefined;
-    const choice = end.outcome === 'done' ? end.choice ?? undefined : undefined;
+    // Kept off a row that can still be approved: an approval must not take an answer the person was not shown.
+    const choice = row.state === 'cancelled' && end.outcome === 'done' ? end.choice ?? undefined : undefined;
     this.rows.update(row.id, { reason, summary, choice, ...(isResult(end) && { ended: true }) });
   }
 

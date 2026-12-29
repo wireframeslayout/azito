@@ -873,6 +873,16 @@ describe('StepRunner: evaluate', () => {
     expect(states()).toEqual(['a#1.0:confirm']);
   });
 
+  it('does not approve a given-up row with an answer that arrived afterwards', async () => {
+    const run = makeRun(routes());
+    runtime.failStart = () => new Error('gone');
+    await runner.begin(run);
+    const target = shown('size', 1);
+    await runner.onEnd(idOf('size'), answered('large'));
+    expect(choiceOf()).toBeNull();
+    expect(await refusalOf(runner.confirm(run, target, { type: 'approve' }))).toBe('choice_required');
+  });
+
   it('only records an answer that arrives after the run was stopped', async () => {
     const run = makeRun(routes());
     await runner.begin(run);
