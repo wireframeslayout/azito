@@ -336,7 +336,8 @@ export class SessionService {
   /** The user's answer to a question or permission request. Taken once; sent until claude has it. */
   answer(sessionId: number, requestId: number, answer: Answer): Promise<{ request: RequestView }> {
     return this.deps.delivery.exclusive(sessionId, async () => {
-      this.requireChat(sessionId);
+      // An answer is sent to the agent like a message: one that could never get there is not taken.
+      conversationHarness(this.requireChat(sessionId).harness);
       this.deps.runners.assertNotBlocked();
       // A runner that is gone expires its requests first: an answer is not taken for one nobody can be given.
       await this.deps.delivery.catchUp(this.require(sessionId));

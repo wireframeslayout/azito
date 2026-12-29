@@ -62,6 +62,7 @@ describe('a conversation of an unknown harness', () => {
     await expect(hub.sessions.forks.create(id, { requestId: randomUUID(), entryUuid: 'e', title: null, cwd: null })).rejects.toMatchObject(UNSUPPORTED);
     await expect(hub.sessions.handoff.toTerminal(id, false)).rejects.toMatchObject(UNSUPPORTED);
     await expect(hub.sessions.transcript.read(id, {})).rejects.toMatchObject(UNSUPPORTED);
+    await expect(service().answer(id, 1, { behavior: 'allow' } as never)).rejects.toMatchObject(UNSUPPORTED);
     expect(service().detail(id).turns).toEqual([]);
     expect(starts()).toEqual([]);
   });
