@@ -1,21 +1,34 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { findPaneByTab, type PaneNode } from '../../../../hooks/paneLayoutTree';
+import type { PaneRect, PaneRectMap } from '../../../../hooks/usePaneRects';
 import { FrameErrorBoundary } from '../../FrameErrorBoundary';
 import { panelDomId, tabDomId } from './domIds';
-import { kindFor } from './tabKinds';
 import type { NextTabs, TabItem } from './useNextTabs';
 import UnknownTab from './UnknownTab';
 
 /**
- * The keys of the tabs drawn so far, oldest first. A tab is drawn when first selected and kept until closed, so that
- * an edit survives a visit elsewhere; the order never changes, so reordering the row does not move an editor in the page.
+ * The keys of the tabs drawn so far, oldest first. A tab is drawn when first shown and kept until closed, so that an
+ * edit survives a visit elsewhere; the order never changes, so reordering a row does not move an editor in the page.
  */
-function useDrawnTabs(items: TabItem[], activeId: string | null): string[] {
+function useDrawnTabs(items: TabItem[], shown: string[]): string[] {
   const [drawn, setDrawn] = useState<string[]>([]);
   const kept = drawn.filter((key) => items.some((item) => item.key === key));
-  if (activeId !== null && !kept.includes(activeId) && items.some((item) => item.key === activeId)) kept.push(activeId);
+  kept.push(...shown.filter((key) => !kept.includes(key)));
   if (kept.length !== drawn.length || kept.some((key, i) => key !== drawn[i])) setDrawn(kept);
   return kept;
+}
+
+/**
+ * Where each tab was last put. A pane not measured yet, or hidden with the screen, keeps the tab at that size: at none,
+ * its scroll position would be lost.
+ */
+function useLastRects(): (key: string, rect: PaneRect | undefined) => PaneRect | undefined {
+  const last = useRef(new Map<string, PaneRect>());
+  return (key, rect) => {
+    if (rect && rect.width > 0 && rect.height > 0) last.current.set(key, rect);
+    return last.current.get(key);
+  };
 }
 
 /** In place of content that could not be drawn. Its edit is gone with it, and nobody is looking at it. */
@@ -44,8 +57,8 @@ function TabContent({ item, isVisible, tabs }: { item: TabItem; isVisible: boole
   const { t } = useTranslation('workspace');
   const { tab, key } = item;
   const close = () => tabs.close(key);
-  if (tab.status === 'unknown') return <UnknownTab message={t('frame.next.tabs.cannotOpen')} onClose={close} />;
-  const { Body } = kindFor(tab);
+  const { Body } = item;
+  if (tab.status === 'unknown' || !Body) return <UnknownTab message={t('frame.next.tabs.cannotOpen')} onClose={close} />;
   return (
     <FrameErrorBoundary fallback={<TabFailure item={item} tabs={tabs} />}>
       <Body
@@ -61,13 +74,29 @@ function TabContent({ item, isVisible, tabs }: { item: TabItem; isVisible: boole
   );
 }
 
-export default function TabHost({ tabs }: { tabs: NextTabs }) {
-  const drawn = useDrawnTabs(tabs.items, tabs.activeId);
+interface TabHostProps {
+  tabs: NextTabs;
+  /** The panes on screen: each shows its selected tab. */
+  panes: PaneNode[];
+  rects: PaneRectMap;
+  isDragging: boolean;
+}
+
+/** The content of the tabs, laid over the panes: it stays where it is in the page when a tab changes pane. */
+export default function TabHost({ tabs, panes, rects, isDragging }: TabHostProps) {
+  const shown = panes.flatMap((pane) => (pane.activeTabId === null ? [] : [pane.activeTabId]));
+  const drawn = useDrawnTabs(tabs.items, shown);
+  const lastRect = useLastRects();
+  const touch = (key: string) => {
+    const pane = findPaneByTab(tabs.layout.root, key);
+    if (pane) tabs.focusPane(pane.id);
+  };
   return (
     <div className="next-tab-panels">
       {drawn.map((key) => {
         const item = tabs.items.find((i) => i.key === key)!;
-        const isVisible = key === tabs.activeId;
+        const isVisible = shown.includes(key);
+        const rect = lastRect(key, rects[panes.find((pane) => pane.tabIds.includes(key))!.id]);
         return (
           <div
             key={key}
@@ -75,8 +104,16 @@ export default function TabHost({ tabs }: { tabs: NextTabs }) {
             id={panelDomId(key)}
             aria-labelledby={tabDomId(key)}
             className="next-tab-panel"
+            tabIndex={-1}
             inert={!isVisible}
-            style={{ visibility: isVisible ? 'visible' : 'hidden', pointerEvents: isVisible ? 'auto' : 'none' }}
+            onPointerDownCapture={() => touch(key)}
+            // Focus that comes from nowhere is content taking it as it loads, not the person moving here.
+            onFocusCapture={(event) => { if (event.relatedTarget) touch(key); }}
+            style={{
+              ...(rect ?? { inset: 0 }),
+              visibility: isVisible ? 'visible' : 'hidden',
+              pointerEvents: isVisible && !isDragging ? 'auto' : 'none',
+            }}
           >
             <TabContent item={item} isVisible={isVisible} tabs={tabs} />
           </div>

@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import type { TFunction } from 'i18next';
+import type { LayoutNode } from '../../../../hooks/paneLayoutTree';
 import type { ChatSession } from '../../../chat/sessionTypes';
 import type { IconName } from '../../../ui/Icon';
 
@@ -84,7 +85,15 @@ export interface UnknownTabEntry extends TabCommon {
 
 export type NextTab = KnownTab | UnknownTabEntry;
 
+/** How the tabs are split between the panes (left, right). The selected tab of a pane is the pane's `activeTabId`. */
+export interface TabsLayout {
+  root: LayoutNode;
+  /** The pane last touched: its selected tab is the one that counts as selected. */
+  focusedPaneId: string;
+}
+
 export interface TabsState {
+  /** In the order the panes show them, left to right. */
   tabs: NextTab[];
-  activeId: string | null;
+  layout: TabsLayout;
 }
