@@ -30,6 +30,15 @@ function addConversation(taskId: number, projectId: number, { updatedAt, archive
 }
 
 describe('SqliteThreadViewRepository', () => {
+  it('does not expose ordinary tasks as threads', () => {
+    const parent = threads.create({ title: 'Thread parent', projectId: 1 });
+    const ordinaryTask = Number(db.prepare("INSERT INTO tasks (project_id, parent_id, title) VALUES (1, ?, 'ordinary task')").run(parent.id).lastInsertRowid);
+    expect(views.find(ordinaryTask)).toBeNull();
+    expect(views.children(parent.id)).toEqual([]);
+    expect(views.find(parent.id)?.subthreadCount).toBe(0);
+    expect(views.list({ archived: false, limit: 10, offset: 0 }).threads.map(({ id }) => id)).not.toContain(ordinaryTask);
+  });
+
   it('filters project, parent and archive state, and pages by newest thread or conversation activity', () => {
     const first = threads.create({ title: 'First', projectId: 1 });
     const second = threads.create({ title: 'Second', projectId: 2 });

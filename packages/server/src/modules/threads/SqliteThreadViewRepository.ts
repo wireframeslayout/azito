@@ -82,7 +82,7 @@ const THREAD_SELECT = `
   SELECT t.id, t.title, t.project_id, t.parent_id, t.main_session_id, t.archived_at, t.archived_with_parent,
     t.created_at, t.updated_at,
     MAX(t.updated_at, COALESCE((SELECT MAX(s.updated_at) FROM sessions s WHERE s.task_id = t.id AND s.for_step = 0), t.updated_at)) AS last_activity_at,
-    (SELECT COUNT(*) FROM tasks child WHERE child.parent_id = t.id) AS subthread_count,
+    (SELECT COUNT(*) FROM tasks child WHERE child.parent_id = t.id AND child.thread_origin IS NOT NULL) AS subthread_count,
     ${currentRunSql('t.id')} AS run_id,
     (SELECT r.status FROM runs r WHERE r.id = ${currentRunSql('t.id')}) AS run_status
   FROM tasks t`;
@@ -99,12 +99,12 @@ export class SqliteThreadViewRepository {
   }
 
   find(id: number): ThreadViewRow | null {
-    const row = this.db.prepare(`${THREAD_SELECT} WHERE t.id = ?`).get(id) as ThreadDbRow | undefined;
+    const row = this.db.prepare(`${THREAD_SELECT} WHERE t.id = ? AND t.thread_origin IS NOT NULL`).get(id) as ThreadDbRow | undefined;
     return row ? threadView(row) : null;
   }
 
   children(parentId: number): ThreadViewRow[] {
-    const rows = this.db.prepare(`${THREAD_SELECT} WHERE t.parent_id = ? ORDER BY last_activity_at DESC, t.id DESC`)
+    const rows = this.db.prepare(`${THREAD_SELECT} WHERE t.parent_id = ? AND t.thread_origin IS NOT NULL ORDER BY last_activity_at DESC, t.id DESC`)
       .all(parentId) as ThreadDbRow[];
     return rows.map(threadView);
   }
@@ -129,7 +129,7 @@ export class SqliteThreadViewRepository {
   }
 
   private where(filter: ThreadViewFilter): { where: string; params: Array<number> } {
-    const conditions: string[] = [];
+    const conditions: string[] = ['t.thread_origin IS NOT NULL'];
     const params: number[] = [];
     if (filter.projectId !== undefined) {
       conditions.push(filter.projectId === null ? 't.project_id IS NULL' : 't.project_id = ?');

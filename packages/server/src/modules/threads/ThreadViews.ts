@@ -97,7 +97,7 @@ export class ThreadViews {
       if (activity === 'running' || activity === 'background') working += 1;
       if (activity === 'waiting' || activity === 'needs_resolution') waiting += 1;
     }
-    const mainSessionId = thread.mainSessionId ?? active[0]?.id ?? null;
+    const mainSessionId = active.some(({ id }) => id === thread.mainSessionId) ? thread.mainSessionId : active[0]?.id ?? null;
     return {
       id: thread.id,
       title: thread.title,

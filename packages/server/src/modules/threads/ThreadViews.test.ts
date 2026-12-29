@@ -58,4 +58,13 @@ describe('ThreadViews', () => {
       subthreads: [{ id: child.id, mainSessionId: selected, conversations: { open: 1, working: 0, waiting: 0 } }],
     });
   });
+
+  it('falls back to the oldest active conversation when the selected main is archived', () => {
+    const thread = threads.create({ title: 'Thread', projectId: 1 });
+    const oldest = addConversation(thread.id, 1, 'idle');
+    const selected = addConversation(thread.id, 1, 'waiting');
+    db.prepare('UPDATE tasks SET main_session_id = ? WHERE id = ?').run(selected, thread.id);
+    db.prepare("UPDATE sessions SET archived_at = '2025-01-01 00:00:00' WHERE id = ?").run(selected);
+    expect(views.detail(thread.id)?.mainSessionId).toBe(oldest);
+  });
 });

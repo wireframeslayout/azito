@@ -46,7 +46,7 @@ export class SqliteThreadRepository {
     return this.db.transaction((): Thread => {
       const parentId = input.parentId ?? null;
       if (parentId !== null) {
-        const parent = this.db.prepare('SELECT id, parent_id, archived_at FROM tasks WHERE id = ?').get(parentId) as
+        const parent = this.db.prepare('SELECT id, parent_id, archived_at FROM tasks WHERE id = ? AND thread_origin IS NOT NULL').get(parentId) as
           | { id: number; parent_id: number | null; archived_at: string | null }
           | undefined;
         if (!parent) throw new ThreadError('parent_not_found', `Parent thread ${parentId} does not exist`);
@@ -72,12 +72,12 @@ export class SqliteThreadRepository {
   }
 
   find(id: number): Thread | null {
-    const row = this.db.prepare(`SELECT ${THREAD_COLUMNS} FROM tasks WHERE id = ?`).get(id) as ThreadRow | undefined;
+    const row = this.db.prepare(`SELECT ${THREAD_COLUMNS} FROM tasks WHERE id = ? AND thread_origin IS NOT NULL`).get(id) as ThreadRow | undefined;
     return row ? toThread(row) : null;
   }
 
   list(filter: ThreadFilter = {}): Thread[] {
-    const conditions: string[] = [];
+    const conditions: string[] = ['thread_origin IS NOT NULL'];
     const params: Array<number | null> = [];
     if (filter.projectId !== undefined) {
       conditions.push(filter.projectId === null ? 'project_id IS NULL' : 'project_id = ?');
@@ -100,7 +100,7 @@ export class SqliteThreadRepository {
   markArchived(id: number, withParent: boolean): void {
     const result = this.db
       .prepare(
-        "UPDATE tasks SET archived_at = COALESCE(archived_at, datetime('now')), archived_with_parent = ?, updated_at = datetime('now') WHERE id = ?",
+        "UPDATE tasks SET archived_at = COALESCE(archived_at, datetime('now')), archived_with_parent = ?, updated_at = datetime('now') WHERE id = ? AND thread_origin IS NOT NULL",
       )
       .run(withParent ? 1 : 0, id);
     if (result.changes === 0) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
@@ -108,26 +108,26 @@ export class SqliteThreadRepository {
 
   markUnarchived(id: number): void {
     const result = this.db
-      .prepare("UPDATE tasks SET archived_at = NULL, archived_with_parent = 0, updated_at = datetime('now') WHERE id = ?")
+      .prepare("UPDATE tasks SET archived_at = NULL, archived_with_parent = 0, updated_at = datetime('now') WHERE id = ? AND thread_origin IS NOT NULL")
       .run(id);
     if (result.changes === 0) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
   }
 
   setArchivedWithParent(id: number, withParent: boolean): void {
-    const result = this.db.prepare('UPDATE tasks SET archived_with_parent = ? WHERE id = ?').run(withParent ? 1 : 0, id);
+    const result = this.db.prepare('UPDATE tasks SET archived_with_parent = ? WHERE id = ? AND thread_origin IS NOT NULL').run(withParent ? 1 : 0, id);
     if (result.changes === 0) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
   }
 
   rename(id: number, title: string): void {
     const result = this.db
-      .prepare("UPDATE tasks SET title = ?, title_from_main = 0, updated_at = datetime('now') WHERE id = ?")
+      .prepare("UPDATE tasks SET title = ?, title_from_main = 0, updated_at = datetime('now') WHERE id = ? AND thread_origin IS NOT NULL")
       .run(title, id);
     if (result.changes === 0) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
   }
 
   setMainSession(id: number, sessionId: number | null): void {
     this.db.transaction((): void => {
-      const thread = this.db.prepare('SELECT id FROM tasks WHERE id = ?').get(id);
+      const thread = this.db.prepare('SELECT id FROM tasks WHERE id = ? AND thread_origin IS NOT NULL').get(id);
       if (!thread) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
       if (sessionId !== null) {
         const session = this.db.prepare('SELECT task_id, for_step FROM sessions WHERE id = ?').get(sessionId) as
