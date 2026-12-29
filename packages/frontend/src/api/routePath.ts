@@ -42,6 +42,7 @@ export const REQUIRED_QUERY: Partial<Record<ContractKey, readonly string[]>> = {
   'GET /api/sessions/:id/files': ['q'],
   'GET /api/sessions/:id/media-url': ['mediaId'],
   'GET /api/windows/:id/media-url': ['mediaId'],
+  'GET /api/windows/:id/session': ['projectId'],
   'GET /api/windows/:id/files': ['q'],
 };
 

@@ -221,7 +221,7 @@ describe.skipIf(process.platform !== 'win32')('removing the Windows agent from a
 
     const result = await deployer.uninstall('ci', host, { removeMisao: true }, 'ci-isolated');
     expect(result.ok, JSON.stringify(result.steps)).toBe(true);
-    expect(stepsOf(result)).toMatchObject({ misaoTask: 'done', misaoProcesses: 'absent', misaoFolder: 'done' });
+    expect(stepsOf(result), JSON.stringify(result.steps)).toMatchObject({ misaoTask: 'done', misaoProcesses: 'absent', misaoFolder: 'done' });
     expect(await taskRegistered(OPTIONS.misaoTaskName)).toBe(false);
     expect(fs.existsSync(misaoRoot())).toBe(false);
   }, 600_000);

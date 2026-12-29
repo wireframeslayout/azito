@@ -17,6 +17,7 @@ import { LocalTranscriptSource } from '../transcripts/sources/LocalTranscriptSou
 import { claudeReadersByFolder } from '../transcripts/sources/registry';
 import { HostTranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
 import sessionRoutes from './routes';
+import type { AdoptWindow } from './AdoptWindow';
 import type { SessionHandoff } from './SessionHandoff';
 import type { SessionForks } from './SessionForks';
 import type { SessionService } from './SessionService';
@@ -86,7 +87,7 @@ beforeEach(async () => {
     request.principal = PRINCIPALS[(request.headers['x-who'] as string | undefined) ?? 'operator'];
     if (!evaluateRouteAuth(request.principal, request).allowed) return reply.status(403).send({ error: 'operator_required' });
   });
-  await hub.register(sessionRoutes, { sessionService: {} as SessionService, handoff: {} as SessionHandoff, forks: {} as SessionForks, transcript });
+  await hub.register(sessionRoutes, { sessionService: {} as SessionService, handoff: {} as SessionHandoff, adoption: {} as AdoptWindow, forks: {} as SessionForks, transcript });
 });
 
 afterEach(async () => {

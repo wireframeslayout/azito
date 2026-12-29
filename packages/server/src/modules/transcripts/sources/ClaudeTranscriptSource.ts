@@ -14,6 +14,7 @@ import type {
   SessionSummary,
   SessionTailState,
   TranscriptBlock,
+  BackgroundTasks,
   TranscriptEntry,
   TranscriptEntryType,
   TranscriptInteraction,
@@ -22,6 +23,7 @@ import type {
   ListSessionsOptions,
   SubagentSummary,
 } from './TranscriptSource';
+import { claudeBackgroundTasks } from './claudeBackground';
 
 // ─── Constants ───
 
@@ -1308,6 +1310,11 @@ export class ClaudeTranscriptSource implements TranscriptReader {
    * 実セッションの末尾は attachment 等の大型 housekeeping レコードで埋まることが常態のため、
    * 単発の 16KB 窓では 'unknown' に落ちる（詳細は scanSessionTailState のコメント参照）。
    */
+  runningBackground(sessionId: string, since: number): BackgroundTasks | null {
+    const file = this.findSessionFile(sessionId);
+    return file ? claudeBackgroundTasks(file, since) : null;
+  }
+
   async getSessionTailState(sessionId: string, heldToolUseId?: string): Promise<SessionTailState> {
     const file = this.findSessionFile(sessionId);
     if (!file) return { state: 'unknown', lastEntryTimestampMs: null };

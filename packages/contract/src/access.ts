@@ -362,6 +362,8 @@ export const routeAccess = {
   'POST /api/windows/:id/attachments': operatorAlways,
   'GET /api/windows/:id/media-url': operator,
   'GET /api/windows/:id/files': operatorAlways,
+  'GET /api/windows/:id/session': operatorAlways,
+  'POST /api/windows/:id/session': operatorAlways,
   'POST /api/windows/:id/capture-panes': operator,
   'POST /api/windows/:id/capture-session': operator,
   'POST /api/windows/:id/focus': operator,
