@@ -351,9 +351,11 @@ chmod +x "$destination/node"
       fs.writeFileSync(unit, 'handwritten unit\n');
       const result = runFullInstaller(home, prefix, { service: true });
       expect(result.status).toBe(0);
+      expect(result.stdout).toContain('Existing service configuration differs from the bundled template; leaving it unchanged.');
       expect(fs.readFileSync(unit, 'utf-8')).toBe('handwritten unit\n');
       expect(fs.readFileSync(callsFile, 'utf-8')).toContain('systemctl --user enable azito');
       expect(fs.readFileSync(callsFile, 'utf-8')).toContain('systemctl --user start azito');
+      expect(fs.readdirSync(dir).some((name) => name.startsWith('azito-service.'))).toBe(false);
     });
 
     it('does not stop or restart an enabled active service', () => {

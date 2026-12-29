@@ -21,11 +21,13 @@ REPO="wireframeslayout/azito"
 TMPDIR_INSTALL=""
 ENV_TMP=""
 STAGED_DIR=""
+SERVICE_CHECK_TMP=""
 
 cleanup_install() {
   if [ -n "$ENV_TMP" ]; then rm -f "$ENV_TMP"; fi
   if [ -n "$STAGED_DIR" ]; then rm -rf "$STAGED_DIR"; fi
   if [ -n "$TMPDIR_INSTALL" ]; then rm -rf "$TMPDIR_INSTALL"; fi
+  if [ -n "$SERVICE_CHECK_TMP" ]; then rm -f "$SERVICE_CHECK_TMP"; fi
 }
 trap cleanup_install EXIT
 
@@ -105,6 +107,18 @@ install_template() {
   fi
   sed "s|__AZITO_PREFIX__|${PREFIX}|g" "$src" > "$dest"
   echo "Installed $(basename "$dest") from bundled template."
+}
+
+# Report template drift without changing an existing user-owned service file.
+report_service_template_difference() {
+  local service_file="$1" service_template="$2"
+  SERVICE_CHECK_TMP=$(mktemp "${TMPDIR:-/tmp}/azito-service.XXXXXX")
+  if sed "s|__AZITO_PREFIX__|${PREFIX}|g" "$service_template" > "$SERVICE_CHECK_TMP" \
+    && ! cmp -s "$service_file" "$SERVICE_CHECK_TMP"; then
+    echo "Existing service configuration differs from the bundled template; leaving it unchanged."
+  fi
+  rm -f "$SERVICE_CHECK_TMP"
+  SERVICE_CHECK_TMP=""
 }
 
 # find_tailscale — prints the tailscale CLI to use, or fails when there is none. A Mac reached over SSH has a minimal
@@ -661,6 +675,7 @@ elif [ "$PLATFORM" = "linux" ]; then
     install_template "${INSTALL_DIR}/deploy/azito-release.service" "$SERVICE_FILE"
   else
     echo "Existing service configuration preserved."
+    report_service_template_difference "$SERVICE_FILE" "${INSTALL_DIR}/deploy/azito-release.service"
   fi
   loginctl enable-linger "$(whoami)" 2>/dev/null || true
   ensure_hub_service_linux
@@ -678,6 +693,7 @@ elif [ "$PLATFORM" = "darwin" ]; then
     install_template "${INSTALL_DIR}/deploy/com.azito.hub.plist" "$SERVICE_FILE"
   else
     echo "Existing service configuration preserved."
+    report_service_template_difference "$SERVICE_FILE" "${INSTALL_DIR}/deploy/com.azito.hub.plist"
   fi
   ensure_hub_service_launchd || fail "launchd service setup failed"
   echo "AZITO launchd service loaded."
