@@ -304,6 +304,7 @@ export const routeAccess = {
   'GET /api/threads/:id/note/versions': operatorAlways,
   'GET /api/threads/:id/note/versions/:version': operatorAlways,
   'PUT /api/threads/:id/note': operatorAlways,
+  'GET /api/threads/:id/artifacts': operatorAlways,
   'GET /api/sessions/:id/files': operatorAlways,
   'POST /api/sessions/:id/attachments': operatorAlways,
   // sidekicks

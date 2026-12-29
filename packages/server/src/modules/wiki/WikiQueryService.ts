@@ -2,7 +2,7 @@
 import { annotatedDiff, changedLines } from './lineDiff';
 import { isValidPageId, parsePage, serializePage, versionOf } from './pageFormat';
 import { seenAfterPersonChange } from './pageSeen';
-import { readEach, type Unreadable } from '../../shared/readEach';
+import { readEach, unreadableWarner, type Unreadable } from '../../shared/readEach';
 import { isSentence, piecesOf, rankPartial } from './partialSearch';
 import type { IndexedPage, SqliteWikiIndexRepository } from './SqliteWikiIndexRepository';
 import type { SqliteWikiRepository } from './SqliteWikiRepository';
@@ -13,7 +13,7 @@ import { toProposal } from './wikiRows';
 import { assertOperator, GLOBAL_FOLDER, type WikiScopes } from './wikiScope';
 import { buildToc } from './wikiToc';
 import { WikiError, type PageContent, type ProposalStatus, type WikiAccess, type WikiScope, type WikiSettings, type WikiStatus } from './wikiTypes';
-import type { HistoryEntry, PageSummary, PageView, ProposalDetail, ProposalView, RevertPreview, SearchHit } from './wikiViews';
+import type { HistoryEntry, PageSummary, PageView, ProposalDetail, ProposalView, RevertPreview, SearchHit, SessionProposal } from './wikiViews';
 
 export const SEARCH_DEFAULT_LIMIT = 20;
 const MAX_TERMS = 10;
@@ -32,6 +32,7 @@ export class WikiQueryService {
     private readonly store: SqliteWikiRepository,
     private readonly index: SqliteWikiIndexRepository,
     private readonly scopes: WikiScopes,
+    private readonly log: { warn(message: string): void },
   ) {}
 
   status(): Promise<WikiStatus> {
@@ -103,6 +104,28 @@ export class WikiQueryService {
     const folders = this.scopes.visibleFolders(access, query.projectId);
     await this.state.assertAvailable();
     return this.store.listProposals(folders, query.status).map((p) => this.proposalView(p));
+  }
+
+  private readonly unreadableProposal = unreadableWarner('Wiki proposal', (message) => this.log.warn(message));
+
+  /**
+   * From the database alone, whatever state the page files are in, with the times in ISO 8601. A proposal that cannot be
+   * read is left out, so that one of them never hides the rest; it is told of once, without any of what is stored.
+   */
+  sessionProposals(access: WikiAccess, sessionIds: number[]): SessionProposal[] {
+    assertOperator(access);
+    const rows = this.store.standingRowsOfSessions(sessionIds.map(String));
+    const scopes = this.scopes.scopesByFolder();
+    // `datetime('now')` writes UTC without saying so.
+    const toIso = (time: string): string => new Date(time.includes('T') ? time : `${time.replace(' ', 'T')}Z`).toISOString();
+    // The folder of a project that was deleted has no scope: nothing is broken.
+    return readEach(rows.filter((row) => scopes.has(row.folder)), (row) => {
+      const scope = scopes.get(row.folder)!;
+      const { id, pageId, title, createdAt, decidedAt } = this.proposalView(toProposal(row), scope);
+      const status = row.status as SessionProposal['status'];
+      const times = { createdAt: toIso(createdAt), decidedAt: decidedAt === null ? null : toIso(decidedAt) };
+      return { id, sessionId: Number(row.session_id), scope, pageId, title, status, ...times };
+    }, this.unreadableProposal);
   }
 
   async getProposal(access: WikiAccess, id: number): Promise<ProposalDetail> {

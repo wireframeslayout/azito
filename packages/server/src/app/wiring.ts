@@ -140,6 +140,8 @@ import { ThreadViews } from '../modules/threads/ThreadViews';
 import { ThreadGate } from '../modules/threads/ThreadGate';
 import { SqliteRunRepository } from '../modules/runs/SqliteRunRepository';
 import { SqliteThreadReferenceRepository } from '../modules/threads/references/SqliteThreadReferenceRepository';
+import { SqliteThreadArtifactRepository } from '../modules/threads/artifacts/SqliteThreadArtifactRepository';
+import { ThreadArtifacts } from '../modules/threads/artifacts/ThreadArtifacts';
 import { SqliteTaskTokenRepository } from '../modules/tasks/tokens/SqliteTaskTokenRepository';
 import { SqliteExecutionLogRepository } from '../modules/tasks/SqliteExecutionLogRepository';
 import { SqliteProjectServerRepository } from '../modules/projects/SqliteProjectServerRepository';
@@ -387,6 +389,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   executeTaskUseCase: ExecuteTaskUseCase;
   threadArchiveService: ThreadArchiveService;
   threadViews: ThreadViews;
+  threadArtifacts: ThreadArtifacts;
   agentActivityMonitor: AgentActivityMonitor;
   interactionMonitor: InteractionMonitor;
   paneHandleResolver: PaneHandleResolver;
@@ -1319,6 +1322,10 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   });
   const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, appServices.threadGate);
   const threadViews = new ThreadViews(new SqliteThreadViewRepository(db), (sessionIds) => sessions.service.activitiesOf(sessionIds));
+  const threadArtifacts = new ThreadArtifacts(
+    new SqliteThreadArtifactRepository(db),
+    (sessionIds) => wiki.queries.sessionProposals({ role: 'operator' }, sessionIds),
+  );
   const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 
   return {
@@ -1352,6 +1359,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     executeTaskUseCase,
     threadArchiveService,
     threadViews,
+    threadArtifacts,
     agentActivityMonitor,
     interactionMonitor,
     paneHandleResolver,

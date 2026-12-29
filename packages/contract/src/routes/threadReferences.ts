@@ -23,7 +23,7 @@ const urlTarget = z.object({ url: text });
 
 /** Targets are strict in a body: a field of another kind refuses the request rather than being dropped. */
 const added = <K extends string, T extends z.ZodType>(kind: K, target: T) =>
-  z.object({ kind: z.literal(kind), target, title: title.optional() });
+  z.object({ kind: z.literal(kind), target, title: title.optional(), artifact: z.boolean().optional() });
 
 const addReferenceBodySchema = z.discriminatedUnion('kind', [
   added('issue', z.union([urlTarget.strict(), z.strictObject({ provider, ref: text })])),
@@ -42,6 +42,8 @@ const referenceFields = {
   title: z.string(),
   /** It comes from the thread's issue or a run's pull request: it cannot be removed here. */
   automatic: z.boolean(),
+  /** Listed among what the thread made. A pull request is listed without it. */
+  artifact: z.boolean(),
   createdBy: z.object({ kind: z.enum(['operator', 'session', 'system']), id: z.number().nullable() }),
   createdAt: z.string(),
 };
@@ -49,7 +51,7 @@ const referenceFields = {
 const reference = <K extends string, T extends z.ZodType>(kind: K, target: T) =>
   z.object({ ...referenceFields, kind: z.literal(kind), target });
 
-const threadReferenceSchema = z.discriminatedUnion('kind', [
+export const threadReferenceSchema = z.discriminatedUnion('kind', [
   // `url: null`: the ref could not be turned into a link.
   reference('issue', z.object({ url: z.string().nullable(), provider: provider.nullable(), ref: z.string() })),
   reference('pull_request', z.object({ url: z.string().nullable(), ref: z.string() })),
@@ -62,11 +64,14 @@ const threadReferenceSchema = z.discriminatedUnion('kind', [
 ]);
 
 export type AddReferenceBody = z.infer<typeof addReferenceBodySchema>;
+export type UpdateReferenceBody = z.infer<typeof updateReferenceBodySchema>;
 export type ThreadReference = z.infer<typeof threadReferenceSchema>;
 
 const errors = { 400: z.union([invalidRequestSchema, apiErrorSchema]), 404: apiErrorSchema, 409: apiErrorSchema };
 const threadParams = z.object({ id: z.string() });
 const referenceParams = z.object({ id: z.string(), referenceId: z.string() });
+const updateReferenceBodySchema = z.object({ title: title.optional(), artifact: z.boolean().optional() })
+  .refine((body) => body.title !== undefined || body.artifact !== undefined, 'title or artifact is required');
 
 export const threadReferenceRouteContract = {
   'GET /api/threads/:id/references': {
@@ -86,12 +91,12 @@ export const threadReferenceRouteContract = {
     body: addReferenceBodySchema,
   },
   'PATCH /api/threads/:id/references/:referenceId': {
-    summary: "Change a reference's title.",
+    summary: "Change a reference's title or artifact mark.",
     response: threadReferenceSchema,
     errors,
     validateInput: true,
     params: referenceParams,
-    body: z.object({ title }),
+    body: updateReferenceBodySchema,
   },
   'DELETE /api/threads/:id/references/:referenceId': {
     summary: 'Remove a reference added by hand.',

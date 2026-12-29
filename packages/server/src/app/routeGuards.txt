@@ -30,6 +30,7 @@ GET /api/tasks/:id classes=task operation=tasks.detail condition
 GET /api/tasks/:id/runs classes=task operation=tasks.detail condition
 GET /api/threads preHandler=1
 GET /api/threads/:id preHandler=1
+GET /api/threads/:id/artifacts preHandler=1
 GET /api/threads/:id/note preHandler=1
 GET /api/threads/:id/note/versions preHandler=1
 GET /api/threads/:id/note/versions/:version preHandler=1
