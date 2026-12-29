@@ -3,7 +3,7 @@ import { stripReferenceBlock, type ComposedMessage } from '@azito/shared';
 import type { ResourceUnavailable } from '../servers/resources/ResourceGuard';
 import type { ServerConfig } from '../servers/Server';
 import type { Answer, RequestView } from './requests/PendingRequest';
-import type { SessionRequests } from './requests/SessionRequests';
+import type { HeldReply, SessionRequests } from './requests/SessionRequests';
 import { RunnerUnreachableError } from './host/RunnerLink';
 import { RUNNER_FEATURE_TITLE, hasSchedules, scheduleNames, type RunnerWork } from '../../shared/sessionRunner/protocol';
 import type { ThreadConversations } from '../threads/ThreadConversations';
@@ -335,14 +335,19 @@ export class SessionService {
     return { harnessSessionId, serverName, configDir };
   }
 
-  /** The user's answer to a question or permission request. Taken once; sent until claude has it. */
-  answer(sessionId: number, requestId: number, answer: Answer): Promise<{ request: RequestView }> {
+  /**
+   * The user's answer to a question or permission request. Taken once; sent until claude has it. `held`: the answer was
+   * held first (null: given directly).
+   */
+  answer(sessionId: number, requestId: number, answer: Answer, held: HeldReply | null): Promise<{ request: RequestView }> {
     return this.deps.delivery.exclusive(sessionId, async () => {
+      // Before any refusal: the same held answer given again is in, whatever has become of the conversation since.
+      if (held && this.deps.requests.holds(sessionId, requestId, held.answerId)) return { request: this.deps.requests.one(sessionId, requestId) };
       this.requireChat(sessionId);
       this.deps.runners.assertNotBlocked();
       // A runner that is gone expires its requests first: an answer is not taken for one nobody can be given.
       await this.deps.delivery.catchUp(this.require(sessionId));
-      this.deps.requests.answer(sessionId, requestId, answer);
+      this.deps.requests.answer(sessionId, requestId, answer, held);
       await this.deps.delivery.catchUp(this.require(sessionId));
       this.deps.changed(sessionId);
       return { request: this.deps.requests.one(sessionId, requestId) };

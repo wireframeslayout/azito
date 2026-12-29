@@ -12,6 +12,10 @@ import { execFileSync } from 'child_process';
 import { hkdfSync } from 'node:crypto';
 import { getDistributionInfo } from '../shared/distributionInfo';
 import { ActionService } from '../modules/actions/ActionService';
+import { HeldAnswerService, SEND_DELAY_MS, systemClock } from '../modules/held-answers/HeldAnswerService';
+import { SqliteHeldAnswerRepository } from '../modules/held-answers/SqliteHeldAnswerRepository';
+import { actionSource } from '../modules/held-answers/sources/actionSource';
+import { sessionRequestSource } from '../modules/held-answers/sources/sessionRequestSource';
 import { SqliteActionRepository } from '../modules/actions/SqliteActionRepository';
 import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
@@ -393,6 +397,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   /** The wiki's services; the routes and (later) MCP share them. */
   wiki: WikiModule;
   actionService: ActionService;
+  heldAnswers: HeldAnswerService;
   mcp: McpModule;
   /** Messages between conversations: the routes, MCP tools and the dispatcher share them. */
   messages: MessagesModule;
@@ -1239,6 +1244,21 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   });
   messageDispatcher = messageDispatcherInstance;
   sessions.events.subscribe((sessionId) => messageDispatcherInstance.conversationChanged(sessionId));
+
+  const heldAnswers = new HeldAnswerService({
+    repo: new SqliteHeldAnswerRepository(db),
+    sources: {
+      action: actionSource({ actions: actionService, threads: repos.threadRepo }),
+      session_request: sessionRequestSource({ requests: sessions.requests, service: sessions.service, sessions: repos.headlessConversations }),
+    },
+    blocked,
+    clock: systemClock,
+    delayMs: SEND_DELAY_MS,
+    changed: ({ id, source, itemId, state }) => {
+      infra.notificationBus.emit({ type: 'held-answer:updated', payload: { id, source, itemId, state } });
+    },
+    warn: (message) => console.warn(message),
+  });
   const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);
   const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
   const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor, cliStarts);
@@ -1270,6 +1290,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   return {
     wiki,
     actionService,
+    heldAnswers,
     mcp,
     composeReferences,
     messages: { service: messageService, dispatcher: messageDispatcherInstance, repo: messageRepo, conversations: messageConversations },
