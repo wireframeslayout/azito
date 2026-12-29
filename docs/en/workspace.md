@@ -48,8 +48,10 @@ Settings → Appearance → "Screen" chooses the outermost frame of the workspac
 - No title is asked for. The thread follows the conversation's title; rename it from the "⋯" of its tab.
 - The project you last made a thread in is chosen to begin with. Model, effort and permissions are shared with "New chat".
 - What you wrote stays when you switch or close the tab or reload, and is cleared once sent.
-- If it is made while you look at another tab, the selection stays and a notice offers "Open". A tab closed while sending and opened again shows "Sending…" until it is done.
-- If the connection is lost before the answer, sending again uses the same thread. Reloading first may leave one thread with no message.
+- While it is being sent, the text and the choices cannot be changed. If it cannot be made, you can write again.
+- If it is made while you look at another tab (or after the tab is closed), the selection stays, your first message is sent right away and a notice offers "Open". If the message could not be sent, the notice says so and you can send it again after opening.
+- A tab closed while sending and opened again shows "Sending…" until it is done, and then the reason if it failed (with the tab left closed, a notice says it).
+- If the connection is lost before the answer, sending again uses the same thread, also after closing the tab or reloading, as long as the destination and the text are the same. Changing either makes another thread.
 - Read-only devices are not offered it.
 
 ### Thread tabs (the new screen)

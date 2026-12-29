@@ -212,6 +212,14 @@ describe('the tab of a new thread', () => {
   });
 });
 
+describe('a request to open a thread from what goes away', () => {
+  it('takes the keyboard to the tab', async () => {
+    await mount({ pathname: '/', state: { openThread: { threadId: 7, focus: true } } });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(screen.getByRole('tabpanel')).toHaveFocus();
+  });
+});
+
 describe('a request to open a conversation', () => {
   const chat = { projectId: 3, sessionId: 9, title: 'Hi' };
   const tab = () => screen.getByRole('tab', { name: 'Hi' });

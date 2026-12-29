@@ -60,6 +60,7 @@ const FORGOTTEN_PREFIXES = [
   'azito.transcript.attachments.',
   'azito.transcript.sentAttachments.',
   'azito.transcript.handOver.',
+  'azito.transcript.newRequest.',
   'azito:chat-outbox:',
   'azito:chat-pending:',
   // Tabs as earlier versions kept them, and a saved value set aside as unreadable.

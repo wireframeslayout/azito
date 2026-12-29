@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { outgoingOf, resetOutbox } from '../../lib/chatOutbox';
+import { connectOutbox, outgoingOf, resetOutbox } from '../../lib/chatOutbox';
 import { kindFor } from '../frame/next/tabs/tabKinds';
 import NewThread from './NewThread';
 
@@ -32,20 +33,35 @@ vi.mock('../../hooks/useAgentDefinitions', () => ({ useAgentDefinitions: () => (
 
 interface Sent { url: string; body: { projectId: number | null; conversation: { projectId: number; requestId: string } } }
 let sent: Sent[];
+/** What was handed to the conversation, in order. */
+let turns: { id: string; text: string }[];
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
-const made = () => json(201, { id: 7, mainSessionId: 31 });
-const detail = () => json(200, { session: { id: 31, taskId: 7, title: null } });
-/** `POST /api/threads` is answered by `post`, the read of its conversation by `read`. */
-function hub(post: () => Response | Promise<Response> = made, read: () => Response = detail): void {
+const made = () => json(201, { id: 7, mainSessionId: 31, title: '' });
+const lost = () => { throw new TypeError('Failed to fetch'); };
+/** `POST /api/threads` is answered by `post`, a message to the conversation by `turn`; every read fails. */
+function hub(post: () => Response | Promise<Response> = made, turn: () => Response = () => json(202, {})): void {
   vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
-    if (url !== '/api/threads') return read();
-    sent.push({ url, body: JSON.parse(options!.body as string) });
-    return post();
+    if (url === '/api/threads') {
+      sent.push({ url, body: JSON.parse(options!.body as string) });
+      return post();
+    }
+    if (url === '/api/sessions/31/turns') {
+      turns.push(JSON.parse(options!.body as string));
+      return turn();
+    }
+    return json(500, {});
   }));
+}
+/** A hub that answers when told to. */
+function slowHub(): (response: Response) => Promise<void> {
+  let answer!: (response: Response) => void;
+  hub(() => new Promise<Response>((resolve) => { answer = resolve; }));
+  return (response) => act(async () => { answer(response); });
 }
 
 beforeEach(() => {
   sent = [];
+  turns = [];
   mocks.catalog = { allProjects: PROJECTS, projectsLoaded: true, error: null, refresh: async () => {} };
   mocks.recentIds = [];
   mocks.readOnly = false;
@@ -130,38 +146,134 @@ describe('the form of a new thread', () => {
     expect(box()).toHaveValue('kept');
   });
 
-  it.each([
-    ['the connection is lost', () => hub(() => { throw new TypeError('Failed to fetch'); }), 'newThread.unknown'],
-    ['what was made cannot be read', () => hub(made, () => json(500, {})), 'newThread.unread'],
-  ])('keeps the text when %s, and sends the same request again', async (_what, answer, said) => {
-    answer();
+  it('takes no change while it is being sent, keeps the focus, and can be written in again after a failure', async () => {
+    const answer = slowHub();
+    show();
+    write('sent');
+    box().focus();
+    await start();
+    expect(box()).toHaveAttribute('readonly');
+    expect(box()).not.toBeDisabled();
+    expect(box()).toHaveFocus();
+    await userEvent.type(box(), ' and more');
+    expect(box()).toHaveValue('sent');
+    for (const name of ['thread.project', 'permission.label', 'folder']) expect(screen.getByRole('combobox', { name })).not.toBeDisabled();
+    fireEvent.change(project(), { target: { value: '2' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'permission.label' }), { target: { value: 'default' } });
+    expect(project().value).toBe('1');
+    expect(screen.getByRole('combobox', { name: 'permission.label' })).toHaveValue('bypassPermissions');
+    await answer(json(404, { error: 'gone' }));
+    expect(box()).not.toHaveAttribute('readonly');
+    fireEvent.change(project(), { target: { value: '2' } });
+    write('written again');
+    expect(project().value).toBe('2');
+    expect(box()).toHaveValue('written again');
+  });
+
+  it('sends what an input method is still composing when the button is pressed, and not on its Enter', async () => {
+    const answer = slowHub();
     const { onMade } = show();
+    fireEvent.compositionStart(box());
+    write('かな');
+    fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true, isComposing: true });
+    expect(sent).toHaveLength(0);
+    await start();
+    expect(box()).toHaveAttribute('readonly');
+    await answer(made());
+    expect(onMade).toHaveBeenCalledWith(expect.anything(), 'かな');
+    expect(outgoingOf(31).map((message) => message.text)).toEqual(['かな']);
+  });
+
+  it('asks with the same ID for the same content, also from a form opened anew, and with another for other content', async () => {
+    hub(lost);
+    const first = show();
     write('kept');
     await start();
-    expect(screen.getByRole('alert')).toHaveTextContent(said);
+    expect(screen.getByRole('alert')).toHaveTextContent('newThread.unknown');
+    first.unmount();
+    // As after a reload: nothing is left but what the browser keeps.
+    resetOutbox();
+    const second = show();
     expect(box()).toHaveValue('kept');
     await start();
     expect(sent[1].body).toEqual(sent[0].body);
-    expect(onMade).not.toHaveBeenCalled();
+    write('changed');
+    await start();
+    expect(sent[2].body.conversation.requestId).not.toBe(sent[0].body.conversation.requestId);
+    second.unmount();
+    hub();
+    show();
+    await start();
+    expect(sent[3].body.conversation.requestId).toBe(sent[2].body.conversation.requestId);
+    expect(localStorage.getItem('azito.transcript.newRequest.new-thread')).toBeNull();
   });
 
-  it('offers the thread from a toast when another tab is looked at', async () => {
+  it('opens the thread it knows to be made, without asking again, when the first message could not be kept', async () => {
+    hub();
+    const write_ = Storage.prototype.setItem;
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key.includes('outbox')) throw new Error('quota');
+      write_.call(this, key, value);
+    });
+    const first = show();
+    write('later');
+    await start();
+    expect(screen.getByRole('alert')).toHaveTextContent('errors.cannot_keep');
+    first.unmount();
+    full.mockRestore();
+    const second = show();
+    await start();
+    expect(sent).toHaveLength(1);
+    expect(second.onMade).toHaveBeenCalledWith({ threadId: 7, sessionId: 31 }, 'later');
+    expect(outgoingOf(31).map((message) => message.text)).toEqual(['later']);
+  });
+
+  it.each([
+    ['another tab is looked at', (view: ReturnType<typeof show>) => view.again({ isVisible: false })],
+    ['its tab has been closed', (view: ReturnType<typeof show>) => view.unmount()],
+  ])('sends the first message once when %s, and a view opened later does not send it again', async (_what, leave) => {
+    const answer = slowHub();
+    const view = show();
+    write('go');
+    await start();
+    leave(view);
+    await answer(made());
+    expect(turns.map((turn) => turn.text)).toEqual(['go']);
+    expect(mocks.toast).toHaveBeenCalledWith('newThread.made', expect.objectContaining({ error: false }));
+    mocks.toast.mock.calls[0][1].action.onClick();
+    expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 7, sessionId: 31, title: 'go', focus: true });
+    const again = vi.fn(async () => ({ accepted: true as const }));
+    await act(async () => { await connectOutbox(31, { post: again, refused: () => {} }); });
+    expect(again).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['refused', 409],
+    ['not known to have arrived', 500],
+  ])('says so when the first message of a thread made in the background is %s', async (_what, status) => {
     let answer!: (response: Response) => void;
-    hub(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    hub(() => new Promise<Response>((resolve) => { answer = resolve; }), () => json(status, { error: 'no' }));
     const view = show();
     write('go');
     await start();
     view.again({ isVisible: false });
     await act(async () => { answer(made()); });
-    expect(view.onMade).toHaveBeenCalled();
-    expect(mocks.toast).toHaveBeenCalledWith('newThread.made', { action: expect.objectContaining({ label: 'newThread.open' }) });
-    mocks.toast.mock.calls[0][1].action.onClick();
-    expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 7, sessionId: 31, title: 'go' });
+    expect(mocks.toast).toHaveBeenCalledWith('newThread.notSent', expect.objectContaining({ error: true, action: expect.anything() }));
+    expect(mocks.toast).not.toHaveBeenCalledWith('newThread.made', expect.anything());
+  });
+
+  it('leaves the first message to the view when the form is looked at', async () => {
+    hub();
+    const { onMade } = show();
+    write('go');
+    await start();
+    expect(onMade).toHaveBeenCalled();
+    expect(turns).toEqual([]);
+    expect(mocks.toast).not.toHaveBeenCalled();
   });
 
   it('cannot send again while the send of a closed form is under way', async () => {
-    let answer!: (response: Response) => void;
-    hub(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    const answer = slowHub();
     const closed = show();
     write('once');
     await start();
@@ -169,11 +281,33 @@ describe('the form of a new thread', () => {
     show();
     expect(screen.getByRole('status')).toHaveTextContent('newThread.sending');
     expect(screen.queryByRole('button', { name: 'start' })).not.toBeInTheDocument();
-    await act(async () => { answer(made()); });
+    await answer(made());
     expect(box()).toHaveValue('');
     expect(sent).toHaveLength(1);
     // The closed form leaves the tab that was opened anew alone.
     expect(closed.onMade).not.toHaveBeenCalled();
-    expect(mocks.toast).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the reason of a send that failed to the form opened while it was under way', async () => {
+    const answer = slowHub();
+    const closed = show();
+    write('once');
+    await start();
+    closed.unmount();
+    show();
+    await answer(json(404, { error: 'no such project' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('no such project');
+    expect(box()).toHaveValue('once');
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
+
+  it('says in a toast that a send failed when no form is up', async () => {
+    const answer = slowHub();
+    const closed = show();
+    write('once');
+    await start();
+    closed.unmount();
+    await answer(json(404, { error: 'no such project' }));
+    expect(mocks.toast).toHaveBeenCalledWith('newThread.failed', { error: true });
   });
 });

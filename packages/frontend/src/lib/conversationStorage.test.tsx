@@ -4,6 +4,7 @@ import { loadHistory, pushHistory } from '../components/transcript/inputHistory'
 import { forgetDrafts, getDraft, writeDraft } from '../components/transcript/composerDraftStore';
 import { loadDraft, saveAttachments, saveDraft, saveSentPaths } from '../components/transcript/transcriptDrafts';
 import { connectOutbox, enqueue } from './chatOutbox';
+import { saveNewRequest } from '../components/chat/newRequest';
 import { confirmedScope } from './browserScope';
 import { applyStorageScope, countUnsentWork, handlingOf } from './conversationStorage';
 
@@ -28,6 +29,7 @@ function useAsOperator(): void {
   pushHistory(MARK);
   saveDraft('session-1', MARK);
   saveDraft('new-2', MARK);
+  saveNewRequest('new-thread', { target: MARK, id: 'r' });
   saveAttachments('session-3', [attachment]);
   saveSentPaths('session-1', [attachment.path]);
   enqueue(1, MARK);
@@ -180,6 +182,7 @@ const sources = import.meta.glob<string>(['../**/*.{ts,tsx}', '!../**/*.test.{ts
 const COMPUTED: Record<string, string[]> = {
   'api/token.ts probe': ['azito_ui_token_probe'],
   'components/ResizablePane.tsx storageKey': [],
+  'components/chat/newRequest.ts keyOf(draftKey)': ['azito.transcript.newRequest.new-thread'],
   'components/chat/useMoveToChat.ts key': ['azito.moveToChat.skipConfirm', 'azito.moveToChat.permissionMode'],
   'components/frame/next/tabs/tabsStorage.ts storageKey': [],
   'components/frame/next/tabs/tabsStorage.ts `${storageKey}.broken`': ['azito.frame.next.tabs.broken'],

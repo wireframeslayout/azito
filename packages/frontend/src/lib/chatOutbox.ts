@@ -288,14 +288,17 @@ async function pump(sessionId: number): Promise<void> {
   await inTurn(sessionId, turn);
 }
 
-/** The view of the conversation says how to send; what is left from before and not old goes out again under its ID. */
-export function connectOutbox(sessionId: number, handlers: OutboxHandlers): void {
+/**
+ * The view of the conversation says how to send; what is left from before and not old goes out again under its ID.
+ * Settles when this round of sending has ended.
+ */
+export function connectOutbox(sessionId: number, handlers: OutboxHandlers): Promise<void> {
   const box = boxOf(sessionId);
   box.handlers = handlers;
   // Kept by builds before the first release with chats, in another form: not read.
   localStorage.removeItem(`azito:chat-pending:${sessionId}`);
   for (const item of read(sessionId)) if (!item.accepted && Date.now() - Date.parse(item.at) <= RESEND_LIMIT_MS) box.retry.add(item.id);
-  void pump(sessionId);
+  return pump(sessionId);
 }
 
 /** `cannotKeep`: said when this browser cannot keep it, and then it is not sent (a reload would lose its ID). */

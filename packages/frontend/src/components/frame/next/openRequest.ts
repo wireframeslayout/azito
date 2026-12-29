@@ -24,6 +24,8 @@ export interface ThreadRequest {
   /** Not set: the conversation the thread's tab already had, or the thread's own first one. */
   sessionId?: number;
   title?: string | null;
+  /** The keyboard goes to the tab: what asked for it is gone. */
+  focus?: boolean;
 }
 
 export interface ActionsRequest {

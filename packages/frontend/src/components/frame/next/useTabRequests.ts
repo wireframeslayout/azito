@@ -10,7 +10,7 @@ import type { ThreadDetail } from '../../threads/threadTypes';
 import { actionsRequestFromLocation, chatRequestFromLocation, newThreadRequestFromLocation, threadRequestFromLocation } from './openRequest';
 import { panelDomId } from './tabs/domIds';
 import { focusWhenUsable } from './tabs/focusWhenUsable';
-import { NEW_THREAD_TAB } from './tabs/tabKinds';
+import { kindFor, NEW_THREAD_TAB } from './tabs/tabKinds';
 import type { OpenTab } from './tabs/tabTypes';
 
 /** How long a request to open a conversation waits for the hub before it goes on without the answer. */
@@ -80,7 +80,10 @@ export function useTabRequests(open: OpenTab): void {
     navigate(pathname, { replace: true, state: {} });
     const sessionId = thread ? thread.sessionId : chat!.sessionId;
     const listed = chatsRef.current.find((c) => c.id === sessionId);
-    const openThread = (threadId: number) => open('thread', { threadId, sessionId }, thread?.title);
+    const openThread = (threadId: number) => {
+      open('thread', { threadId, sessionId }, thread?.title);
+      if (thread?.focus) focusWhenUsable(() => document.getElementById(panelDomId(kindFor({ kind: 'thread' }).idOf({ threadId }))));
+    };
     const openChat = (projectId: number) => open('chat', { projectId, sessionId }, chat?.title);
     // A listed conversation is one its thread lists too.
     if (thread) {

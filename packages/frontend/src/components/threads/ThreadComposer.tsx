@@ -1,15 +1,14 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { createThreadConversation } from '../chat/createSession';
+import { createThreadConversation, type MadeConversation } from '../chat/createSession';
 import NewChatForm from '../chat/NewChatForm';
-import type { ChatSession } from '../chat/sessionTypes';
 import { Button } from '../ui';
 import ProjectChoice from './ProjectChoice';
 import type { ThreadDetail } from './threadTypes';
 
 interface ThreadComposerProps {
   thread: Pick<ThreadDetail, 'id' | 'projectId'>;
-  onCreated: (session: ChatSession) => void;
+  onCreated: (session: MadeConversation) => void;
   /** Absent where there is nothing to go back to. */
   onCancel?: () => void;
 }

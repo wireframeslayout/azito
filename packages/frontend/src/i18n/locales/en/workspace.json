@@ -656,8 +656,9 @@
     "sending": "Sending…",
     "sendingHint": "The thread is being made from what you sent before. Please wait until it is done.",
     "unknown": "The connection was lost, so it is not known whether the thread was made. Your text is kept. Send it again.",
-    "unread": "The thread was made but could not be read. Send it again.",
     "made": "Thread created",
-    "open": "Open"
+    "open": "Open",
+    "notSent": "The thread was made, but your message has not been sent. Open it to send it again.",
+    "failed": "The thread could not be made: {{reason}}"
   }
 }
