@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 // install.sh is a script run once on a user's machine, so its parts are exercised by cutting them out of the file
 // (a function, or the CLI wrapper it writes) and running them under bash with stand-ins for uname / node / systemctl.
-const INSTALL_SH = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', '..', 'install.sh'), 'utf-8');
+const INSTALL_PATH = path.resolve(__dirname, '..', '..', '..', '..', 'install.sh');
+const INSTALL_SH = fs.readFileSync(INSTALL_PATH, 'utf-8');
 
 function extractFunction(name: string): string {
   const match = new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?\\n\\}\\n`, 'm').exec(INSTALL_SH);
@@ -45,6 +46,83 @@ describe('install.sh', () => {
     return { status: result.status, stdout: result.stdout, stderr: result.stderr };
   }
 
+  function scriptStub(file: string, contents: string): void {
+    fs.writeFileSync(file, `#!/bin/bash\n${contents}\n`, { mode: 0o755 });
+  }
+
+  function prepareInstaller(tailscale: 'hang' | 'empty' | 'dns' | 'fail'): { home: string; prefix: string; callsFile: string; tailPidFile: string } {
+    const home = path.join(dir, `home-${tailscale}`);
+    const prefix = path.join(dir, `prefix-${tailscale}`);
+    const callsFile = path.join(dir, 'installer-calls.log');
+    const tailPidFile = path.join(dir, 'tailscale.pid');
+    fs.mkdirSync(home, { recursive: true });
+    scriptStub(path.join(bin, 'id'), 'echo 1000');
+    scriptStub(path.join(bin, 'uname'), 'if [ "$1" = -s ]; then echo Linux; else echo x86_64; fi');
+    scriptStub(path.join(bin, 'git'), 'exit 0');
+    scriptStub(path.join(bin, 'node'), 'exit 0');
+    scriptStub(path.join(bin, 'openssl'), 'echo token-from-openssl');
+    scriptStub(path.join(bin, 'sha256sum'), 'echo "deadbeef  $1"');
+    scriptStub(path.join(bin, 'systemctl'), `echo "systemctl $*" >> "${callsFile}"
+case "$2" in
+  is-enabled) [ "\${AZITO_SYSTEMCTL_ENABLED:-no}" = yes ] ;;
+  is-active) [ "\${AZITO_SYSTEMCTL_ACTIVE:-no}" = yes ] ;;
+  *) exit 0 ;;
+esac`);
+    scriptStub(path.join(bin, 'launchctl'), `echo "launchctl $*" >> "${callsFile}"; exit 0`);
+    scriptStub(path.join(bin, 'loginctl'), 'exit 0');
+    scriptStub(path.join(bin, 'curl'), `
+if [ "$1" = -fsSL ] && [ "$2" = -o ]; then
+  destination="$3"
+  case "$destination" in
+    */SHA256SUMS) printf 'deadbeef  azito-hub-v9.9.9-linux-x64.tar.gz\\ndeadbeef  azito-hub-v9.9.10-linux-x64.tar.gz\\n' > "$destination" ;;
+    *) : > "$destination" ;;
+  esac
+  exit 0
+fi
+exit 1`);
+    scriptStub(path.join(bin, 'tar'), `
+echo "tar $*" >> "${callsFile}"
+destination="$4"
+mkdir -p "$destination/deploy"
+printf 'v9.9.9\\n' > "$destination/version.txt"
+printf '#!/bin/bash\\nexit 0\\n' > "$destination/node"
+chmod +x "$destination/node"
+: > "$destination/azito-hub.cjs"
+: > "$destination/run.sh"
+: > "$destination/deploy/azito-release.service"
+: > "$destination/deploy/com.azito.hub.plist"`);
+    const tailscaleScript = tailscale === 'hang'
+      ? `echo $$ > "${tailPidFile}"; exec sleep 30`
+      : tailscale === 'dns'
+        ? `printf '{"Self":{"DNSName":"azito-test.ts.net."}}\\n'`
+        : tailscale === 'fail' ? 'exit 1' : 'exit 0';
+    scriptStub(path.join(bin, 'tailscale'), tailscaleScript);
+    return { home, prefix, callsFile, tailPidFile };
+  }
+
+  function runFullInstaller(home: string, prefix: string, options: { service?: boolean; version?: string; env?: Record<string, string> } = {}): ReturnType<typeof spawnSync> {
+    const args = [INSTALL_PATH, '--version', options.version ?? 'v9.9.9', '--prefix', prefix, '--yes'];
+    if (!options.service) args.push('--no-service');
+    return spawnSync('bash', args, {
+      env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: dir, ...options.env },
+      encoding: 'utf-8',
+      timeout: 15000,
+    });
+  }
+
+  function prepareCompleteInstall(home: string, prefix: string, version = 'v9.9.9', envContents?: string): string {
+    const versionDir = path.join(prefix, 'hub', version);
+    fs.mkdirSync(path.join(versionDir, 'deploy'), { recursive: true });
+    for (const [file, contents] of Object.entries({
+      'azito-hub.cjs': 'bundle', 'version.txt': `${version}\n`, 'run.sh': 'run',
+      'deploy/azito-release.service': '[Unit]\nDescription=AZITO\n', 'deploy/com.azito.hub.plist': 'plist',
+    })) fs.writeFileSync(path.join(versionDir, file), contents);
+    fs.writeFileSync(path.join(versionDir, 'node'), `#!/bin/bash\necho "bundle $*" >> "${path.join(dir, 'installer-calls.log')}"\nexit 0\n`, { mode: 0o755 });
+    fs.symlinkSync(versionDir, path.join(prefix, 'hub', 'current'));
+    if (envContents !== undefined) fs.writeFileSync(path.join(prefix, 'hub', '.env'), envContents);
+    return versionDir;
+  }
+
   describe('find_tailscale', () => {
     // `command -v` is shadowed so the test does not depend on what the machine running it has under /opt/homebrew.
     const withOnly = (...present: string[]): string => `command() { if [ "$1" = -v ]; then case " ${present.join(' ')} " in *" $2 "*) echo "$2"; return 0 ;; esac; return 1; fi; builtin command "$@"; }\n`;
@@ -71,6 +149,392 @@ describe('install.sh', () => {
     });
   });
 
+  describe('full installer recovery and optional Tailscale lookup', () => {
+    it('inherits the error trap through functions and command substitutions without printing commands', () => {
+      const result = bash(`set -eEuo pipefail\nINSTALL_STAGE=probe\n${extractFunction('installer_error')}trap 'installer_error "$?" "$LINENO"' ERR\nprobe() { false; }\nvalue=$(probe)`);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/ERROR: probe failed at line \d+\./);
+      expect(result.stderr).not.toContain('false');
+    });
+
+    it('continues after a Tailscale CLI that does not respond and leaves no Tailscale process behind', () => {
+      const { home, prefix, tailPidFile } = prepareInstaller('hang');
+      const started = Date.now();
+      const result = runFullInstaller(home, prefix);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(Date.now() - started).toBeGreaterThanOrEqual(4500);
+      expect(result.stderr).toContain('WARNING: Tailscale is installed but its DNS name is unavailable; continuing without Tailscale settings.');
+      expect(fs.existsSync(path.join(prefix, 'hub', '.env'))).toBe(true);
+      const tailPid = Number(fs.readFileSync(tailPidFile, 'utf-8').trim());
+      expect(spawnSync('kill', ['-0', String(tailPid)]).status).not.toBe(0);
+    }, 12000);
+
+    it('continues on empty or failed Tailscale output and applies a DNS name when present', () => {
+      for (const mode of ['empty', 'fail'] as const) {
+        const { home, prefix } = prepareInstaller(mode);
+        const result = runFullInstaller(home, prefix);
+        expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+        expect(`${result.stderr}\n${result.stdout}`).toContain('WARNING: Tailscale is installed but its DNS name is unavailable; continuing without Tailscale settings.');
+        expect(`${result.stderr}\n${result.stdout}`).not.toContain('Tailscale detected, but no MagicDNS name was found.');
+        expect(fs.readFileSync(path.join(prefix, 'hub', '.env'), 'utf-8')).not.toContain('azito-test.ts.net');
+      }
+
+      const { home, prefix } = prepareInstaller('dns');
+      const result = runFullInstaller(home, prefix);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      const env = fs.readFileSync(path.join(prefix, 'hub', '.env'), 'utf-8');
+      expect(env).toContain('AZITO_PUBLIC_URL=https://azito-test.ts.net');
+      expect(env).toContain('AZITO_ALLOWED_ORIGINS=http://localhost:3001,https://azito-test.ts.net,http://azito-test.ts.net:3001');
+      expect(env).toContain('AZITO_UI_TOKEN=token-from-openssl');
+      expect(fs.statSync(path.join(prefix, 'hub', '.env')).mode & 0o777).toBe(0o600);
+    });
+
+    it('repairs missing CLI state without replacing an existing .env or touching data', () => {
+      const { home, prefix, callsFile } = prepareInstaller('empty');
+      const versionDir = path.join(prefix, 'hub', 'v9.9.9');
+      const dataDir = path.join(prefix, 'data');
+      const cli = path.join(home, '.local', 'bin', 'azito');
+      fs.mkdirSync(path.join(versionDir, 'deploy'), { recursive: true });
+      fs.mkdirSync(dataDir, { recursive: true });
+      fs.writeFileSync(path.join(versionDir, 'version.txt'), 'v9.9.9\n');
+      fs.writeFileSync(path.join(versionDir, 'azito-hub.cjs'), 'bundle');
+      fs.writeFileSync(path.join(versionDir, 'run.sh'), 'run');
+      fs.writeFileSync(path.join(versionDir, 'node'), 'node');
+      fs.chmodSync(path.join(versionDir, 'node'), 0o755);
+      fs.writeFileSync(path.join(versionDir, 'deploy', 'azito-release.service'), 'service');
+      fs.writeFileSync(path.join(versionDir, 'deploy', 'com.azito.hub.plist'), 'plist');
+      fs.symlinkSync(versionDir, path.join(prefix, 'hub', 'current'));
+      fs.mkdirSync(path.join(prefix, 'hub'), { recursive: true });
+      fs.writeFileSync(path.join(prefix, 'hub', '.env'), 'AZITO_UI_TOKEN=keep-this-token\n');
+      fs.writeFileSync(path.join(dataDir, 'keep.db'), 'keep-this-data');
+
+      const result = runFullInstaller(home, prefix);
+      expect(result.status).toBe(0);
+      expect(fs.readFileSync(path.join(prefix, 'hub', '.env'), 'utf-8')).toBe('AZITO_UI_TOKEN=keep-this-token\n');
+      expect(fs.readFileSync(path.join(dataDir, 'keep.db'), 'utf-8')).toBe('keep-this-data');
+      expect(fs.existsSync(cli)).toBe(true);
+      expect(fs.existsSync(callsFile) ? fs.readFileSync(callsFile, 'utf-8') : '').not.toContain('tar ');
+      expect(result.stdout).toContain('CLI installed');
+      expect(fs.readdirSync(path.join(prefix, 'hub')).some((name) => name.startsWith('.env.tmp.'))).toBe(false);
+    });
+
+    it('reports the failing stage and line without printing the command', () => {
+      const { home, prefix } = prepareInstaller('empty');
+      scriptStub(path.join(bin, 'curl'), 'exit 7');
+      const result = runFullInstaller(home, prefix);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toMatch(/ERROR: download failed at line \d+\./);
+      expect(result.stderr).not.toContain('curl');
+    });
+
+    it('recreates a missing .env and leaves a complete installation untouched on the next run', () => {
+      const { home, prefix, callsFile } = prepareInstaller('empty');
+      const first = runFullInstaller(home, prefix);
+      expect(first.status).toBe(0);
+      const installedEnv = path.join(prefix, 'hub', '.env');
+      fs.rmSync(installedEnv);
+
+      const repaired = runFullInstaller(home, prefix);
+      expect(repaired.status).toBe(0);
+      expect(fs.readFileSync(installedEnv, 'utf-8')).toContain('AZITO_UI_TOKEN=token-from-openssl');
+      expect(repaired.stdout).toContain('CLI already exists');
+
+      const beforeCompleteRerun = fs.readFileSync(callsFile, 'utf-8');
+      const completeRerun = runFullInstaller(home, prefix);
+      expect(completeRerun.status).toBe(0);
+      expect(completeRerun.stdout).toContain('already installed');
+      expect(fs.readFileSync(callsFile, 'utf-8')).toBe(beforeCompleteRerun);
+    });
+
+    it('keeps a complete version in place, including when a different version is requested', () => {
+      const { home, prefix, callsFile } = prepareInstaller('empty');
+      const versionDir = path.join(prefix, 'hub', 'v9.9.9');
+      const service = path.join(home, '.config', 'systemd', 'user', 'azito.service');
+      fs.mkdirSync(path.join(versionDir, 'deploy'), { recursive: true });
+      fs.mkdirSync(path.dirname(service), { recursive: true });
+      fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
+      for (const file of ['azito-hub.cjs', 'version.txt', 'run.sh', 'deploy/azito-release.service', 'deploy/com.azito.hub.plist']) {
+        fs.writeFileSync(path.join(versionDir, file), 'kept');
+      }
+      fs.writeFileSync(path.join(versionDir, 'node'), 'node');
+      fs.chmodSync(path.join(versionDir, 'node'), 0o755);
+      fs.symlinkSync(versionDir, path.join(prefix, 'hub', 'current'));
+      fs.writeFileSync(path.join(prefix, 'hub', '.env'), 'AZITO_UI_TOKEN=keep\n');
+      fs.writeFileSync(path.join(home, '.local', 'bin', 'azito'), 'keep-cli');
+      fs.chmodSync(path.join(home, '.local', 'bin', 'azito'), 0o755);
+      fs.writeFileSync(service, 'custom unit line\n');
+
+      const result = spawnSync('bash', [INSTALL_PATH, '--version', 'v9.9.10-rc.1', '--prefix', prefix, '--yes', '--no-service'], {
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: dir }, encoding: 'utf-8', timeout: 15000,
+      });
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(result.stdout).toContain('will not switch versions');
+      expect(fs.readlinkSync(path.join(prefix, 'hub', 'current'))).toBe(versionDir);
+      expect(fs.readFileSync(service, 'utf-8')).toBe('custom unit line\n');
+      expect(fs.readFileSync(path.join(home, '.local', 'bin', 'azito'), 'utf-8')).toBe('keep-cli');
+      expect(fs.readFileSync(path.join(prefix, 'hub', '.env'), 'utf-8')).toBe('AZITO_UI_TOKEN=keep\n');
+      expect(fs.existsSync(callsFile)).toBe(false);
+    });
+
+    it('refuses a real current directory without changing it', () => {
+      const { home, prefix } = prepareInstaller('empty');
+      fs.mkdirSync(path.join(prefix, 'hub', 'current'), { recursive: true });
+      fs.writeFileSync(path.join(prefix, 'hub', 'current', 'user-file'), 'keep');
+      const result = runFullInstaller(home, prefix);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('is a real directory, not a symlink');
+      expect(fs.readFileSync(path.join(prefix, 'hub', 'current', 'user-file'), 'utf-8')).toBe('keep');
+    });
+
+    it('stages a replacement before moving an incomplete current version aside', () => {
+      const { home, prefix } = prepareInstaller('empty');
+      const versionDir = path.join(prefix, 'hub', 'v9.9.9');
+      fs.mkdirSync(versionDir, { recursive: true });
+      fs.writeFileSync(path.join(versionDir, 'user-file'), 'old broken contents');
+      fs.symlinkSync(versionDir, path.join(prefix, 'hub', 'current'));
+
+      const result = runFullInstaller(home, prefix);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      const entries = fs.readdirSync(path.join(prefix, 'hub'));
+      const broken = entries.find((name) => name.startsWith('v9.9.9.broken-'));
+      expect(broken).toBeDefined();
+      expect(fs.readFileSync(path.join(prefix, 'hub', broken!, 'user-file'), 'utf-8')).toBe('old broken contents');
+      expect(fs.readFileSync(path.join(versionDir, 'version.txt'), 'utf-8')).toBe('v9.9.9\n');
+      expect(fs.realpathSync(path.join(prefix, 'hub', 'current'))).toBe(versionDir);
+      expect(entries.some((name) => name.startsWith('.staging-'))).toBe(false);
+    });
+
+    it('does not replace an existing .env in the version directory when the stable one is missing', () => {
+      const { home, prefix } = prepareInstaller('empty');
+      const versionDir = path.join(prefix, 'hub', 'v9.9.9');
+      fs.mkdirSync(path.join(versionDir, 'deploy'), { recursive: true });
+      for (const file of ['azito-hub.cjs', 'version.txt', 'run.sh', 'deploy/azito-release.service', 'deploy/com.azito.hub.plist', '.env']) {
+        fs.writeFileSync(path.join(versionDir, file), 'keep');
+      }
+      fs.writeFileSync(path.join(versionDir, 'node'), 'node');
+      fs.chmodSync(path.join(versionDir, 'node'), 0o755);
+      fs.mkdirSync(path.join(prefix, 'hub'), { recursive: true });
+      fs.symlinkSync(versionDir, path.join(prefix, 'hub', 'current'));
+
+      const result = runFullInstaller(home, prefix);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(fs.existsSync(path.join(prefix, 'hub', '.env'))).toBe(false);
+      expect(fs.readFileSync(path.join(versionDir, '.env'), 'utf-8')).toBe('keep');
+    });
+
+    it('repairs a complete install missing .env, azito, and the unit by installing misao and registering the service', () => {
+      const { home, prefix, callsFile } = prepareInstaller('empty');
+      const versionDir = prepareCompleteInstall(home, prefix);
+      const result = runFullInstaller(home, prefix, { service: true });
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(fs.realpathSync(path.join(prefix, 'hub', 'current'))).toBe(versionDir);
+      expect(fs.existsSync(path.join(prefix, 'hub', '.env'))).toBe(true);
+      expect(fs.existsSync(path.join(home, '.local/bin/azito'))).toBe(true);
+      expect(fs.readFileSync(path.join(home, '.config/systemd/user/azito.service'), 'utf-8')).toContain('Description=AZITO');
+      const recorded = fs.readFileSync(callsFile, 'utf-8');
+      expect(recorded).toContain('bundle ' + prefix + '/hub/current/azito-hub.cjs misao install --prefix ' + prefix);
+      expect(recorded).toContain('systemctl --user enable azito');
+      expect(recorded).toContain('systemctl --user start azito');
+
+      fs.rmSync(path.join(home, '.config'), { recursive: true, force: true });
+      fs.rmSync(callsFile);
+      const skipped = runFullInstaller(home, prefix);
+      expect(skipped.status).toBe(0);
+      expect(fs.existsSync(callsFile)).toBe(false);
+    });
+
+    it('keeps an existing unit unchanged and enables and starts it if unregistered or inactive', () => {
+      const { home, prefix, callsFile } = prepareInstaller('empty');
+      prepareCompleteInstall(home, prefix, 'v9.9.9', 'AZITO_UI_TOKEN=keep\n');
+      fs.mkdirSync(path.join(home, '.config/systemd/user'), { recursive: true });
+      const unit = path.join(home, '.config/systemd/user/azito.service');
+      fs.writeFileSync(unit, 'handwritten unit\n');
+      const result = runFullInstaller(home, prefix, { service: true });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('Existing service configuration differs from the bundled template; leaving it unchanged.');
+      expect(fs.readFileSync(unit, 'utf-8')).toBe('handwritten unit\n');
+      expect(fs.readFileSync(callsFile, 'utf-8')).toContain('systemctl --user enable azito');
+      expect(fs.readFileSync(callsFile, 'utf-8')).toContain('systemctl --user start azito');
+      expect(fs.readdirSync(dir).some((name) => name.startsWith('azito-service.'))).toBe(false);
+    });
+
+    it('does not stop or restart an enabled active service', () => {
+      const { home, prefix, callsFile } = prepareInstaller('empty');
+      prepareCompleteInstall(home, prefix, 'v9.9.9', 'AZITO_UI_TOKEN=keep\n');
+      fs.mkdirSync(path.join(home, '.config/systemd/user'), { recursive: true });
+      fs.writeFileSync(path.join(home, '.config/systemd/user/azito.service'), 'handwritten unit\n');
+      const result = runFullInstaller(home, prefix, { service: true, env: { AZITO_SYSTEMCTL_ENABLED: 'yes', AZITO_SYSTEMCTL_ACTIVE: 'yes' } });
+      expect(result.status).toBe(0);
+      const recorded = fs.readFileSync(callsFile, 'utf-8');
+      expect(recorded).not.toMatch(/systemctl --user (restart|stop|start) azito/);
+    });
+
+    /** Everything an install has, with a unit the user edited and a bundle whose `misao install` ends with `misaoCode`. */
+    function prepareEverything(misaoCode = 0): { home: string; prefix: string; callsFile: string; unit: string; versionDir: string } {
+      const { home, prefix, callsFile } = prepareInstaller('empty');
+      const versionDir = prepareCompleteInstall(home, prefix, 'v9.9.9-rc.1', 'AZITO_UI_TOKEN=keep\n');
+      fs.writeFileSync(path.join(versionDir, 'node'), `#!/bin/bash\necho "bundle $*" >> "${callsFile}"\ncase "$*" in *"misao install"*) exit ${misaoCode} ;; esac\n`, { mode: 0o755 });
+      const units = path.join(home, '.config/systemd/user');
+      fs.mkdirSync(units, { recursive: true });
+      fs.mkdirSync(path.join(home, '.local/bin'), { recursive: true });
+      fs.writeFileSync(path.join(units, 'azito-misao.service'), 'misao unit\n');
+      fs.writeFileSync(path.join(home, '.local/bin/azito'), 'keep-cli', { mode: 0o755 });
+      const unit = path.join(units, 'azito.service');
+      fs.writeFileSync(unit, 'handwritten unit\n');
+      return { home, prefix, callsFile, unit, versionDir };
+    }
+    const RUNNING = { AZITO_SYSTEMCTL_ENABLED: 'yes', AZITO_SYSTEMCTL_ACTIVE: 'yes' };
+    /** No `--version`: what a person who runs the one-liner again does. */
+    const rerun = (home: string, prefix: string, env: Record<string, string> = {}) => spawnSync('bash', [INSTALL_PATH, '--prefix', prefix, '--yes'], {
+      env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: dir, ...env }, encoding: 'utf-8', timeout: 15000,
+    });
+
+    it('says a complete running install is there and changes nothing, a pre-release included', () => {
+      const { home, prefix, callsFile, unit, versionDir } = prepareEverything();
+      const result = rerun(home, prefix, RUNNING);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(result.stdout).toContain('already installed');
+      expect(result.stdout).toContain('v9.9.9-rc.1');
+      expect(fs.readFileSync(callsFile, 'utf-8').trim().split('\n')).toEqual(['systemctl --user is-active azito', 'systemctl --user is-enabled azito']);
+      expect(fs.readFileSync(unit, 'utf-8')).toBe('handwritten unit\n');
+      expect(fs.readFileSync(path.join(home, '.local/bin/azito'), 'utf-8')).toBe('keep-cli');
+      expect(fs.realpathSync(path.join(prefix, 'hub', 'current'))).toBe(versionDir);
+    });
+
+    it('adds only the command that is missing, and leaves the running hub and misao alone', () => {
+      const { home, prefix, callsFile, versionDir } = prepareEverything();
+      fs.rmSync(path.join(home, '.local/bin/azito'));
+      const result = rerun(home, prefix, RUNNING);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(fs.existsSync(path.join(home, '.local/bin/azito'))).toBe(true);
+      expect(result.stdout).toContain('it was not restarted');
+      expect(fs.readFileSync(callsFile, 'utf-8')).not.toMatch(/misao install|tar |enable azito|start azito|daemon-reload/);
+      expect(fs.realpathSync(path.join(prefix, 'hub', 'current'))).toBe(versionDir);
+    });
+
+    it('registers the hub even when misao cannot be installed, and says so', () => {
+      const { home, prefix, callsFile } = prepareEverything(1);
+      fs.rmSync(path.join(home, '.config/systemd/user'), { recursive: true });
+      const result = rerun(home, prefix);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(result.stderr).toContain('the misao service could not be installed');
+      expect(fs.readFileSync(callsFile, 'utf-8')).toContain('systemctl --user start azito');
+      expect(result.stdout).toContain('not installed yet: azito misao install');
+    });
+
+    it.each(['v0.10.1', 'v0.11.2'])('runs no command of a bundle from before `service` (%s), which would start a second hub', (version) => {
+      for (const os of ['Linux', 'Darwin']) {
+        const { home, prefix, callsFile } = prepareInstaller('empty');
+        scriptStub(path.join(bin, 'uname'), `if [ "$1" = -s ]; then echo ${os}; else echo x86_64; fi`);
+        fs.rmSync(prefix, { recursive: true, force: true });
+        fs.rmSync(home, { recursive: true, force: true });
+        prepareCompleteInstall(home, prefix, version, 'AZITO_UI_TOKEN=keep\n');
+        const units = path.join(home, os === 'Linux' ? '.config/systemd/user/azito.service' : 'Library/LaunchAgents/com.azito.hub.plist');
+        fs.mkdirSync(path.dirname(units), { recursive: true });
+        fs.writeFileSync(units, 'handwritten unit\n');
+        // The command is missing, so there is something to repair.
+        const repaired = rerun(home, prefix);
+        expect(repaired.status, `${repaired.stderr}\n${repaired.stdout}`).toBe(0);
+        expect(repaired.stdout).toContain('Update from Settings → System.');
+        expect(repaired.stdout).not.toContain('--no-service');
+        // What this bundle does not know would start a hub when typed.
+        if (version === 'v0.10.1') expect(repaired.stdout).not.toContain('azito misao');
+        expect(fs.existsSync(path.join(home, '.local/bin/azito'))).toBe(true);
+        const again = rerun(home, prefix);
+        expect(again.status, `${again.stderr}\n${again.stdout}`).toBe(0);
+        expect(again.stdout).toContain('already installed');
+        expect(fs.existsSync(callsFile) ? fs.readFileSync(callsFile, 'utf-8') : '').not.toMatch(/bundle|start azito|enable azito/);
+      }
+    });
+
+    it('does not register a service beside a hub that already answers, on the port the hub is set to', () => {
+      const { home, prefix, callsFile } = prepareEverything();
+      fs.rmSync(path.join(home, '.config/systemd/user/azito.service'));
+      fs.writeFileSync(path.join(prefix, 'hub', '.env'), 'AZITO_UI_TOKEN=keep\nPORT=4123\n');
+      scriptStub(path.join(bin, 'curl'), '[ "${!#}" = http://localhost:4123/ ]');
+      const result = rerun(home, prefix);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(result.stderr).toContain('already answers at http://localhost:4123/');
+      expect(fs.existsSync(callsFile)).toBe(false);
+      expect(fs.existsSync(path.join(home, '.config/systemd/user/azito.service'))).toBe(false);
+    });
+
+    it('enables a service that runs but does not start by itself, and leaves the hub running', () => {
+      const { home, prefix, callsFile } = prepareEverything();
+      scriptStub(path.join(bin, 'curl'), 'exit 0');
+      const result = spawnSync('bash', [INSTALL_PATH, '--prefix', prefix, '--yes'], {
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: dir, AZITO_SYSTEMCTL_ACTIVE: 'yes' }, encoding: 'utf-8', timeout: 15000,
+      });
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(result.stderr).not.toContain('is not the AZITO service');
+      const calls = fs.readFileSync(callsFile, 'utf-8');
+      expect(calls).toContain('systemctl --user enable azito');
+      expect(calls).not.toMatch(/start azito/);
+    });
+
+    it('takes the settings of the version folder along before misao writes hub/.env, which hides them', () => {
+      const { home, prefix, versionDir } = prepareEverything();
+      const hubEnv = path.join(prefix, 'hub', '.env');
+      fs.rmSync(hubEnv);
+      fs.writeFileSync(path.join(versionDir, '.env'), 'AZITO_UI_TOKEN=mine\nPORT=4123\n');
+      fs.rmSync(path.join(home, '.config/systemd/user/azito-misao.service'));
+      scriptStub(path.join(versionDir, 'node'), `case "$*" in *"misao install"*) echo MISAO_SOCKET=/s >> "${hubEnv}" ;; esac`);
+      const result = rerun(home, prefix, RUNNING);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(fs.readFileSync(hubEnv, 'utf-8')).toBe('AZITO_UI_TOKEN=mine\nPORT=4123\nMISAO_SOCKET=/s\n');
+      expect(fs.statSync(hubEnv).mode & 0o777).toBe(0o600);
+      expect(fs.readFileSync(path.join(versionDir, '.env'), 'utf-8')).toBe('AZITO_UI_TOKEN=mine\nPORT=4123\n');
+      expect(fs.readdirSync(path.join(prefix, 'hub')).filter((name) => name.includes('.tmp.'))).toEqual([]);
+    });
+
+    it('says that a running hub uses a replaced version only from its next start', () => {
+      const { home, prefix, callsFile, versionDir } = prepareEverything();
+      fs.rmSync(path.join(versionDir, 'run.sh'));
+      const result = spawnSync('bash', [INSTALL_PATH, '--version', 'v9.9.9', '--prefix', prefix, '--yes'], {
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: dir, ...RUNNING }, encoding: 'utf-8', timeout: 15000,
+      });
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(fs.realpathSync(path.join(prefix, 'hub', 'current'))).toBe(path.join(prefix, 'hub', 'v9.9.9'));
+      expect(result.stdout).toContain('systemctl --user restart azito');
+      expect(fs.readFileSync(callsFile, 'utf-8')).not.toMatch(/restart azito|start azito/);
+    });
+
+    it('switches an incomplete vA symlink to requested vB without putting temporary files in vA', () => {
+      const { home, prefix } = prepareInstaller('empty');
+      const oldDir = path.join(prefix, 'hub', 'v9.9.8');
+      fs.mkdirSync(oldDir, { recursive: true });
+      fs.writeFileSync(path.join(oldDir, 'user-file'), 'old');
+      fs.symlinkSync(oldDir, path.join(prefix, 'hub', 'current'));
+      scriptStub(path.join(bin, 'tar'), `destination="$4"
+mkdir -p "$destination/deploy"
+printf 'v9.9.10\\n' > "$destination/version.txt"
+printf '#!/bin/bash\\nexit 0\\n' > "$destination/node"
+chmod +x "$destination/node"
+: > "$destination/azito-hub.cjs"
+: > "$destination/run.sh"
+: > "$destination/deploy/azito-release.service"
+: > "$destination/deploy/com.azito.hub.plist"`);
+      const result = runFullInstaller(home, prefix, { version: 'v9.9.10' });
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(fs.realpathSync(path.join(prefix, 'hub', 'current'))).toBe(path.join(prefix, 'hub', 'v9.9.10'));
+      expect(fs.readdirSync(oldDir)).toEqual(['user-file']);
+    });
+
+    it('preserves a version-local .env with its contents and mode while replacing an incomplete release', () => {
+      const { home, prefix } = prepareInstaller('empty');
+      const versionDir = path.join(prefix, 'hub', 'v9.9.9');
+      fs.mkdirSync(versionDir, { recursive: true });
+      fs.writeFileSync(path.join(versionDir, '.env'), 'AZITO_UI_TOKEN=local-only\n');
+      fs.chmodSync(path.join(versionDir, '.env'), 0o640);
+      fs.symlinkSync(versionDir, path.join(prefix, 'hub', 'current'));
+      const result = runFullInstaller(home, prefix);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(fs.readFileSync(path.join(versionDir, '.env'), 'utf-8')).toBe('AZITO_UI_TOKEN=local-only\n');
+      expect(fs.statSync(path.join(versionDir, '.env')).mode & 0o777).toBe(0o640);
+      expect(fs.existsSync(path.join(prefix, 'hub', '.env'))).toBe(false);
+    });
+  });
+
   describe('register_hub_service_launchd', () => {
     const run = (): ReturnType<typeof bash> => bash(`INSTALL_DIR="${dir}/hub/v1"\n${extractFunction('register_hub_service_launchd')}register_hub_service_launchd`);
 
@@ -92,7 +556,7 @@ describe('install.sh', () => {
     });
 
     it('is called so that a failure ends the install with a non-zero status', () => {
-      expect(INSTALL_SH).toContain('register_hub_service_launchd || exit 1');
+      expect(INSTALL_SH).toContain('register_hub_service_launchd || fail');
       expect(INSTALL_SH).not.toMatch(/launchctl (load|unload|list)/);
     });
   });
