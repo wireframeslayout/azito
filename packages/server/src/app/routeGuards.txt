@@ -12,6 +12,9 @@ GET /api/sidekicks classes=task operation=sidekicks.list
 GET /api/sidekicks/:name classes=task operation=sidekicks.render condition
 GET /api/tasks/:id classes=task operation=tasks.detail condition
 GET /api/tasks/:id/runs classes=task operation=tasks.detail condition
+GET /api/threads/:id/note preHandler=1
+GET /api/threads/:id/note/versions preHandler=1
+GET /api/threads/:id/note/versions/:version preHandler=1
 GET /api/wiki/history preHandler=1
 GET /api/wiki/operations/:id/diff preHandler=1
 GET /api/wiki/pages preHandler=1
@@ -66,4 +69,5 @@ PUT /api/files/upload-settings preHandler=1
 PUT /api/projects/:id/storage/object bodyLimit=29360128
 PUT /api/servers/:name/files/binary bodyLimit=29360128
 PUT /api/servers/:name/files/content bodyLimit=1048576
+PUT /api/threads/:id/note preHandler=1
 PUT /api/wiki/settings preHandler=1

@@ -343,6 +343,12 @@ A task runs on a Windows agent the same way, with these differences:
 - Claude Code's trust entry is written for the project directory and the worktree, under both spellings Claude Code uses (`C:/Users/me/repo` since 2.1.x, `C:\Users\me\repo` before). The node executable in the commands is the host's own (the agent reports it in `GET /api/host` `execPath`; the hub's local server uses the hub's node), so `node` need not be on the worker's PATH; in PowerShell a command that starts with a quoted path needs `& ` in front.
 - Code distribution is not available on a Windows agent (#464).
 
+## Thread Notes
+
+Each thread can keep one Markdown note for decisions and working observations. A new note is empty at version 0. A write sends the version it read as `baseVersion`; a successful change advances the version by one. The latest 20 versions, including their bodies, are retained.
+
+When writes arrive from the same version, the first saved body remains. A different body sent from an old version receives 409 `note_changed` with the current note. Resending a body that already matches the current note succeeds without advancing the version. Empty bodies are allowed. Notes on archived threads remain readable, but writes are refused.
+
 ## Task Logs
 
 Every event that occurs during task execution is recorded in the execution log.
