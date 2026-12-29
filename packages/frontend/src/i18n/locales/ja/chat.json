@@ -307,7 +307,7 @@
     "endMessage": "Claude Code を終えます。次のものは終えず、ウィンドウも残ります。",
     "refusals": {
       "background_running": "裏の作業が動いています。終わるのを待つか、端末で Claude Code を終えてから、もう一度移してください。",
-      "busy": "端末の Claude Code が応答中です。終わるまで待つか、止めてから、もう一度移してください。",
+      "busy": "端末の Claude Code が応答中です。終わるまで待つか、止めてから、もう一度移してください。止まっているのに出るときは、端末で Claude Code を終えてから移せます。",
       "config_dir_unknown": "この会話の保存場所が分かりません。サーバーのハーネスを入れるか更新して、Claude Code を起動し直してから、もう一度移してください。",
       "config_dir_unsupported": "agent サーバーの別の設定フォルダーにある会話は移せません。端末で続けてください。",
       "conversation_missing": "会話の記録が見つかりません。端末で一度発言してから、もう一度移してください。",

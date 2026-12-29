@@ -307,7 +307,7 @@
     "endMessage": "Claude Code is ended. These are not, and the window stays:",
     "refusals": {
       "background_running": "Background work is running. Wait for it, or end Claude Code in the terminal, then move again.",
-      "busy": "Claude Code is answering in the terminal. Wait or stop it, then move again.",
+      "busy": "Claude Code is answering in the terminal. Wait or stop it, then move again. If it looks idle, end Claude Code in the terminal and then move.",
       "config_dir_unknown": "Where this conversation is kept is not known. Install or update the harness on the server, restart Claude Code, then move again.",
       "config_dir_unsupported": "A conversation kept in another configuration folder on an agent server cannot be moved. Go on in the terminal.",
       "conversation_missing": "The conversation's record was not found. Send a message in the terminal, then move again.",

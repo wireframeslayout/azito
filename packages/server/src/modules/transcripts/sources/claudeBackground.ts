@@ -10,9 +10,14 @@ const LAUNCH_ANSWER = /^(Command running in background|Async agent launched|[^\n
 const STOPPING_TOOLS = new Set(['TaskStop', 'KillShell', 'KillBash']);
 const NOTIFICATION = /^<task-notification>[\s\S]*<\/task-notification>\s*$/;
 /** How a turn can end by itself; any other reply (a tool call, a line without a reason) is in the middle of one. */
-const TURN_ENDS = new Set(['end_turn', 'stop_sequence', 'max_tokens', 'refusal']);
+const TURN_ENDS = new Set(['end_turn', 'stop_sequence', 'max_tokens', 'refusal', 'model_context_window_exceeded']);
 const INTERRUPTED = /^\[Request interrupted by user/;
-const COMMAND_OUTPUT = /^<local-command-(stdout|stderr)>/;
+/** What a command of the CLI or of the shell (`! ls`) printed: nothing answers it. */
+const COMMAND_OUTPUT = /^<(local-command|bash)-(stdout|stderr)>/;
+/** A slash command as it was typed: it waits for nothing by itself. */
+const COMMAND_TYPED = /^<command-(name|message|args)>/;
+/** The first Claude Code that writes how a finished reply ended; an older one leaves `stop_reason` null. */
+const WRITES_STOP_REASON = [2, 1, 70];
 
 type Fields = Record<string, unknown>;
 
@@ -51,15 +56,21 @@ function notificationOf(record: Fields): string | null {
   return notification !== null && NOTIFICATION.test(notification) && notification.includes('<status>') ? notification.trim() : null;
 }
 
-/** Whether the turn is under way after this line; null when the line says nothing of it. */
-function midTurnAfter(record: Fields): boolean | null {
-  if (record.isSidechain === true || (record.type !== 'user' && record.type !== 'assistant')) return null;
+function isOlderThan(version: string, than: number[]): boolean {
+  const parts = version.split('.').map(Number);
+  const at = than.findIndex((part, i) => parts[i] !== part);
+  return at !== -1 && (parts[at] ?? 0) < than[at];
+}
+
+/** Whether a reply leaves its turn under way: a tool it asks for, or a line that does not say how it ended. */
+function isMidReply(record: Fields): boolean {
+  if (record.isApiErrorMessage === true) return false;
   const message = fields(record.message);
-  if (record.type === 'assistant') return record.isApiErrorMessage !== true && !TURN_ENDS.has(text(message.stop_reason) ?? '');
-  // What Claude Code put in by itself is not a message it is to answer.
-  if (record.isMeta === true || record.isCompactSummary === true) return null;
-  const said = answerText(message.content);
-  return !INTERRUPTED.test(said) && !COMMAND_OUTPUT.test(said);
+  const reason = text(message.stop_reason);
+  if (reason !== null) return !TURN_ENDS.has(reason);
+  const last = Array.isArray(message.content) ? fields(message.content.at(-1)).type : null;
+  const version = text(record.version);
+  return !(last === 'text' && version !== null && isOlderThan(version, WRITES_STOP_REASON));
 }
 
 const answerText = (content: unknown): string => (
@@ -78,6 +89,10 @@ class Tasks {
   /** One end is written in up to four lines, some of them after its agent was asked to go on. */
   private readonly notified = new Set<string>();
   private midTurn = false;
+  /** The line before was a command: what Claude Code puts in right after it is its prompt, which is answered. */
+  private afterCommand = false;
+  /** The ends seen waiting in the queue: their other lines are not counted again. */
+  private readonly queued = new Set<string>();
   /** Every agent ever started, by its ID and its name, so that one that is asked to go on is known. */
   private readonly agents = new Map<string, { id: string; description: string }>();
   private unidentified = false;
@@ -88,10 +103,9 @@ class Tasks {
     const at = Date.parse(text(record.timestamp) ?? '');
     // What an earlier process started or left unfinished ended with it. A line without a time is taken for this one's.
     const current = Number.isNaN(at) || at >= this.since;
-    const under = midTurnAfter(record);
-    if (under !== null) this.midTurn = under && current;
+    this.noteTurn(record, current);
     const notification = notificationOf(record);
-    if (notification !== null) return this.notice(notification);
+    if (notification !== null) return this.notice(notification, record.operation === 'enqueue');
     const content = fields(record.message).content;
     if (record.isSidechain === true || !Array.isArray(content)) return;
     for (const block of content.map(fields)) {
@@ -104,9 +118,32 @@ class Tasks {
     return { running: [...this.running.values()], unidentified: this.unidentified, midTurn: this.midTurn };
   }
 
-  private notice(notification: string): void {
-    if (this.notified.has(notification)) return;
-    this.notified.add(notification);
+  private noteTurn(record: Fields, current: boolean): void {
+    if (record.isSidechain === true || (record.type !== 'user' && record.type !== 'assistant')) return;
+    const afterCommand = this.afterCommand;
+    this.afterCommand = false;
+    if (record.type === 'assistant') {
+      this.midTurn = current && isMidReply(record);
+    } else if (record.isCompactSummary === true) {
+      this.midTurn = false;
+    } else if (record.isMeta === true) {
+      // What Claude Code put in by itself is not a message it is to answer, unless it is what a command sends.
+      if (afterCommand) this.midTurn = current;
+    } else {
+      const said = answerText(fields(record.message).content);
+      this.afterCommand = COMMAND_TYPED.test(said);
+      this.midTurn = current && !this.afterCommand && !INTERRUPTED.test(said) && !COMMAND_OUTPUT.test(said);
+    }
+  }
+
+  /** Every end that is queued counts; its other lines, and an end written without being queued, count once. */
+  private notice(notification: string, enqueued: boolean): void {
+    if (enqueued) {
+      this.queued.add(notification);
+    } else {
+      if (this.queued.has(notification) || this.notified.has(notification)) return;
+      this.notified.add(notification);
+    }
     const id = /<task-id>([^<]+)<\/task-id>/.exec(notification)?.[1];
     if (id !== undefined) this.end(id);
   }
@@ -142,6 +179,8 @@ class Tasks {
       if (current && !this.ended.has(id)) this.running.set(id, description);
       return;
     }
+    // Asked for in the background and answered with its result: it has ended.
+    if (result.status === 'completed') return;
     const flag = call?.input.run_in_background;
     if (current && (launched || flag === true || flag === 'true' || LAUNCH_ANSWER.test(answerText(block.content)))) this.unidentified = true;
   }

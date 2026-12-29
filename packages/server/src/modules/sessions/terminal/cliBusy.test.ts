@@ -7,7 +7,6 @@ import { assertCliIdle, type CliFacts } from './cliBusy';
 const STARTED = 1_000_000;
 const facts = (screen: string, over: Partial<CliFacts> = {}): CliFacts => ({
   claude: { pane: '%1', startMs: STARTED, ids: [], screen, shells: [] },
-  processStartMs: STARTED,
   tail: { state: 'terminal_final', lastEntryTimestampMs: STARTED + 1 },
   hasPendingQuestion: false,
   background: { running: [], unidentified: false, midTurn: false },
@@ -59,10 +58,7 @@ describe('whether a claude in a terminal may be ended', () => {
     expect(refusal(facts(`✻ Baked for 9s · 1 shell still running\n\n${IDLE_SCREEN}`))).toBeNull();
   });
 
-  it('is busy on a record that ends mid-turn only where this process wrote it', () => {
-    const cut = (at: number) => facts(IDLE_SCREEN, { tail: { state: 'in_progress', lastEntryTimestampMs: at } });
-
-    expect(refusal(cut(STARTED + 1))).toMatchObject({ code: 'busy' });
-    expect(refusal(cut(STARTED - 60_000))).toBeNull();
+  it('takes whether a turn is under way from the record alone, not from the last line shown', () => {
+    expect(refusal(facts(IDLE_SCREEN, { tail: { state: 'in_progress', lastEntryTimestampMs: STARTED + 1 } }))).toBeNull();
   });
 });

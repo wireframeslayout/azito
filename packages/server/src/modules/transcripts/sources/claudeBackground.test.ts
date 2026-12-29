@@ -124,4 +124,44 @@ describe('whether the record ends in the middle of a turn', () => {
   it('does not for what an earlier process left unfinished', () => {
     expect(read([user('hi')], Date.parse('2026-12-29T00:00:00Z')).midTurn).toBe(false);
   });
+
+  const version = (v: string, stopReason: string | null, type: string) => said({
+    type: 'assistant', version: v, message: { role: 'assistant', stop_reason: stopReason, content: [{ type, text: 'x' }] },
+  });
+
+  it.each([
+    ['a shell command and its output', [user('<bash-input>ls</bash-input>'), user('<bash-stdout>a</bash-stdout><bash-stderr></bash-stderr>')]],
+    ['a slash command that prints nothing', [user('<command-name>/vim</command-name>')]],
+    ['the summary of a compaction', [user('This session is being continued…', { isCompactSummary: true })]],
+    ['a reply cut off at the context window', [version('2.1.358', 'model_context_window_exceeded', 'text')]],
+    ['a finished reply of a version that writes no reason', [version('2.1.50', null, 'text')]],
+  ])('does not after %s', (_name, record) => {
+    expect(midTurn(user('hi'), reply('end_turn'), ...record)).toBe(false);
+  });
+
+  it('does where a command sends a prompt, or a reply without a reason is not known to be finished', () => {
+    expect(midTurn(user('<command-message>review</command-message><command-name>/review</command-name>'), user('Review the diff', { isMeta: true }))).toBe(true);
+    expect(midTurn(user('hi'), version('2.1.358', null, 'text'))).toBe(true);
+    expect(midTurn(user('hi'), version('2.1.50', null, 'thinking'))).toBe(true);
+  });
+});
+
+describe('an agent asked for in the background', () => {
+  it('has ended where its call was answered with the result', () => {
+    const record = [call('t1', 'Agent', { run_in_background: true }), result('t1', 'done', { agentId: 'a1', status: 'completed' })];
+
+    expect(read(record)).toMatchObject({ running: [], unidentified: false });
+  });
+
+  it('counts a second end that reads like the first', () => {
+    const notification = '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>';
+    const queue = (operation: string) => said({ type: 'queue-operation', operation, content: notification });
+    const record = [
+      call('t1', 'Agent', { description: 'look' }), result('t1', 'launched', { agentId: 'a1', status: 'async_launched' }),
+      queue('enqueue'), queue('remove'), call('t2', 'SendMessage', { to: 'a1' }), result('t2', 'sent'),
+    ];
+
+    expect(running(record)).toEqual(['look']);
+    expect(running([...record, queue('enqueue'), queue('remove')])).toEqual([]);
+  });
 });

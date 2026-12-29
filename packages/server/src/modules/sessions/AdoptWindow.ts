@@ -271,7 +271,7 @@ export class AdoptWindow {
   private async assertIdle(claude: InspectedClaude, source: TranscriptSource, server: ServerConfig, conversationId: string, windowId: number): Promise<VisibleInput | null> {
     const processStartMs = startOf(claude);
     return assertCliIdle({
-      claude, processStartMs,
+      claude,
       tail: await source.getSessionTailState(conversationId),
       hasPendingQuestion: this.deps.hasPendingQuestion(windowId),
       background: await this.background(source, server, conversationId, processStartMs - START_SLACK_MS),

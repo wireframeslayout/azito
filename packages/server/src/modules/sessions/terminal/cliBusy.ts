@@ -9,7 +9,7 @@ import type { InspectedClaude } from './ISessionTerminal';
 
 export interface CliFacts {
   claude: InspectedClaude;
-  processStartMs: number;
+  /** Read for the questions it waits on only: whether a turn is under way is the record's `midTurn`. */
   tail: SessionTailState;
   /** The hub's own record of a question waiting in the window. */
   hasPendingQuestion: boolean;
@@ -63,7 +63,7 @@ function shownBackground(screen: string): string[] {
 }
 
 /** Throws what stops the move; otherwise returns what is typed and not sent in the input box. */
-export function assertCliIdle({ claude, processStartMs, tail, hasPendingQuestion, background }: CliFacts): VisibleInput | null {
+export function assertCliIdle({ claude, tail, hasPendingQuestion, background }: CliFacts): VisibleInput | null {
   const { screen, shells } = claude;
   if (screen === null) throw new SessionError(409, 'screen_unavailable', 'The screen of the terminal cannot be read');
   if (isWorkerBusy('claude', screen) || showsRunningTurn(screen) || screen.toLowerCase().includes('esc to interrupt')) throw busy();
@@ -72,10 +72,8 @@ export function assertCliIdle({ claude, processStartMs, tail, hasPendingQuestion
   // A dialog takes the place of the input box.
   if (box.state === 'unknown' || box.state === 'disabled') throw new SessionError(409, 'input_unreadable', 'The input of the terminal cannot be read: a dialog may be open');
   if (box.state === 'ambiguous' && box.text.startsWith('Press up to')) throw busy();
-  // A turn an earlier process left unfinished is not being worked on by this one.
-  const current = tail.lastEntryTimestampMs === null || tail.lastEntryTimestampMs >= processStartMs - START_SLACK_MS;
   // Asked of the record too, whatever the screen shows: a reply that did not end the turn is followed by more.
-  if ((tail.state === 'in_progress' && current) || background.midTurn) throw busy();
+  if (background.midTurn) throw busy();
   const running = [...background.running, ...shells, ...shownBackground(screen)];
   if (running.length > 0) throw new SessionError(409, 'background_running', 'Background work is still running in the terminal', { tasks: running });
   if (background.unidentified) throw new SessionError(409, 'background_unknown', 'Whether what was started in the background has ended cannot be told');
