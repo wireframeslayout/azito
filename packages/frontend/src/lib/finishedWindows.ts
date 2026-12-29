@@ -25,6 +25,8 @@ export interface FinishedEntry {
   sessionNumber?: number;
   turnId?: number | null;
   failed?: boolean;
+  /** The thread of a conversation's row (a window's row says it with `taskId`). */
+  threadId?: number;
 }
 
 import { isSameWindowTarget, windowKey } from '@azito/shared';

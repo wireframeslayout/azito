@@ -66,6 +66,7 @@ function TabContent({ item, isVisible, tabs }: { item: TabItem; isVisible: boole
         isVisible={isVisible}
         open={tabs.open}
         close={close}
+        replace={(kind, data, title) => tabs.replace(key, kind, data, title)}
         setData={(data) => tabs.setData(key, data)}
         setTitle={(title) => tabs.setTitle(key, title)}
         setDirty={(dirty, names) => tabs.setDirty(key, dirty, names)}

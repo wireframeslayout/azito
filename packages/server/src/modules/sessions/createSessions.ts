@@ -378,11 +378,11 @@ export function createSessions(deps: SessionsDeps): Sessions {
           if (runner) {
             deps.tools.runnerAlive(session.id, session.generation, runner.instance);
             runners.flushAnswers(session.id);
-            if (runners.isPermissionPending(session)) {
+            if (runners.mustBeReplaced(session)) {
               look(delivery.ifFree(session.id, async () => {
-                await runners.enforcePermission(session);
+                await runners.replaceOutOfBounds(session);
                 return true;
-              }), session.id, 'its stricter permission could not be applied yet');
+              }), session.id, 'its claude could not be replaced yet');
             }
             if (turns.undelivered(session.id).length > 0) void reconcile(session.id);
             continue;

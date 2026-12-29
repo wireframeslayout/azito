@@ -9,12 +9,12 @@ import TabPanes from './TabPanes';
 import { TABS_KEY } from './tabsStorage';
 import { useNextTabs, type NextTabs } from './useNextTabs';
 
-const mocks = vi.hoisted(() => ({ width: 1000, resized: new Set<() => void>(), setActiveTabId: vi.fn() }));
+const mocks = vi.hoisted(() => ({ width: 1000, resized: new Set<() => void>(), setActiveTabId: vi.fn(), setWatchedThreadId: vi.fn() }));
 
 vi.mock('../../../../hooks/useAuthSelf', () => ({ useIsReadOnly: () => false }));
 vi.mock('../../../threads/ThreadView', () => ({ default: () => null }));
 vi.mock('../../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
-vi.mock('../../../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ setActiveTabId: mocks.setActiveTabId }) }));
+vi.mock('../../../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ setActiveTabId: mocks.setActiveTabId, setWatchedThreadId: mocks.setWatchedThreadId }) }));
 vi.mock('../../../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('../../../../hooks/useChatSessions', () => ({ useChatSessions: () => [] }));
 vi.mock('../../../StorageFilePreview', () => ({
@@ -30,7 +30,7 @@ const entry = (name: string) => ({ id: id(name), kind: 'storage-file', title: na
 
 let tabs: NextTabs;
 function Screen() {
-  tabs = useNextTabs();
+  tabs = useNextTabs(false);
   return <TabPanes tabs={tabs} />;
 }
 const view = () => <HotkeyProvider><ConfirmProvider><Screen /></ConfirmProvider></HotkeyProvider>;

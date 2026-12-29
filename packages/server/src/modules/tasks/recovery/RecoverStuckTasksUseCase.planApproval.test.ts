@@ -4,6 +4,7 @@ import path from 'path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyMigrations } from '../../../shared/db/Database';
+import { resolveCurrentHostEnv } from '../../../shared/os/hostEnv';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import type { RunRef } from '../../runs/Run';
 import { SqliteExecutionLogRepository } from '../SqliteExecutionLogRepository';
@@ -21,6 +22,7 @@ const PHASES = [
   { name: 'implementing', planApproval: false, pushVerify: false },
 ];
 const FEEDBACK = 'Keep the old endpoint';
+const PLATFORM = resolveCurrentHostEnv().platform;
 
 let db: Database.Database;
 let taskRepo: SqliteTaskRepository;
@@ -33,7 +35,8 @@ let rounds: number;
 const resumeStateMachine = vi.fn().mockResolvedValue(undefined);
 
 function recover(mode: Mode): Promise<void> {
-  const server = { name: 'local', type: 'local' };
+  // A local server carries the hub's own OS (`SqliteServerRepository`), which decides how the recorded paths are read.
+  const server = { name: 'local', type: 'local', hostProfile: { platform: PLATFORM, arch: 'x64' } };
   const tmux = {
     resolvePane: vi.fn().mockResolvedValue('%0'), probePane: vi.fn().mockResolvedValue({ alive: true, verified: true }),
     sendKeysToHandle: vi.fn().mockResolvedValue(undefined),
@@ -54,7 +57,7 @@ function recover(mode: Mode): Promise<void> {
     { info: vi.fn(), warn: vi.fn() },
     { getOrThrow: () => ({ name: 'devops', phases: PHASES }) } as never,
     { findByTask: () => [] } as never,
-    new TaskTempFiles(tmpDir, 'linux'),
+    new TaskTempFiles(tmpDir, PLATFORM),
   ).run();
 }
 
@@ -73,7 +76,7 @@ const finished = (mode: Mode, plan: string): Answer => (mode === 'http-signal' ?
 function sendPrompt(mode: Mode, kind: 'phase' | 'follow_up', { done = false, file, reported }: Answer = {}): { outputFilePath: string } {
   const nonce = `n${run.runId}x${++rounds}`;
   const doneMarker = `AZITO_DONE_${taskId}_${nonce}`;
-  const temp = new TaskTempFiles(tmpDir, 'linux');
+  const temp = new TaskTempFiles(tmpDir, PLATFORM);
   const signalFilePath = temp.pipeFile({ type: 'local' }, `g2-${taskId}-sig`, rounds);
   const outputFilePath = temp.outputFile({ type: 'local' }, taskId, nonce);
   const turn = mode === 'http-signal'

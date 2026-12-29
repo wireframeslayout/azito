@@ -214,7 +214,8 @@ it('keeps what was written in the form across a visit to another conversation', 
 });
 
 it('makes one conversation, and uses it again when its first message could not be kept', async () => {
-  answers['POST /api/threads/:id/conversations'] = [{ status: 201, body: { id: 9, title: null } }];
+  const conversation = { status: 201, body: { id: 9, title: null } };
+  answers['POST /api/threads/:id/conversations'] = [conversation, conversation];
   mocks.enqueue.mockReturnValueOnce(false);
   await mount();
   await click(screen.getByRole('button', { name: 'Add a conversation' }));
@@ -223,8 +224,10 @@ it('makes one conversation, and uses it again when its first message could not b
   await click(screen.getByRole('tab', { name: /Talk 2/ }));
   await click(screen.getByRole('button', { name: 'Add a conversation' }));
   await start();
-  expect(sent('POST /api/threads/:id/conversations')).toHaveLength(1);
-  expect(mocks.enqueue.mock.calls).toEqual([[9, 'go'], [9, 'go']]);
+  // Asked again with the same ID, for which the hub gives the same conversation; the message keeps that ID too.
+  const asked = sent('POST /api/threads/:id/conversations').map((args) => (args.body as { requestId: string }).requestId);
+  expect(asked).toEqual([asked[0], asked[0]]);
+  expect(mocks.enqueue.mock.calls).toEqual([[9, 'go', asked[0]], [9, 'go', asked[0]]]);
 });
 
 it('asks a thread across projects for the project before anything is written', async () => {

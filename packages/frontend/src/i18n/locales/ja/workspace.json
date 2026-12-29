@@ -432,9 +432,25 @@
       "back": "いまの画面に戻す",
       "nav": {
         "label": "行き先",
+        "newThread": "新しいスレッド",
         "projects": "プロジェクト",
         "environments": "環境",
         "actions": "アクション"
+      },
+      "threads": {
+        "label": "スレッド",
+        "crossProject": "横断",
+        "more": "ほか {{count}} 件",
+        "empty": "まだスレッドはありません",
+        "failed": "スレッドを読み込めません",
+        "pressedGone": "その行は、もうありません",
+        "stale": "更新できていません",
+        "mark": {
+          "stopped": "止まっています",
+          "mine": "自分の番が {{count}} 件",
+          "working": "動いています",
+          "fresh": "新しい返事があります"
+        }
       },
       "addEnvironment": "環境を追加",
       "search": "検索",
@@ -580,6 +596,8 @@
     "choicesFor": "「{{title}}」の答え",
     "recommended": "おすすめ",
     "open": "開く",
+    "noAnswerScreen": "この版の画面からは、まだ答えられません",
+    "stepTitle": "「{{name}}」の確認",
     "answerElsewhere": "この版では、いまの画面で答えてください",
     "sendingIn": "送信します（あと {{seconds}} 秒）",
     "sendingNow": "送信しています…",
@@ -596,7 +614,8 @@
       "withdrawn": "取り下げられていました",
       "not_found": "項目がなくなっていました",
       "unreachable": "会話のある端末に届きませんでした",
-      "failed": "送れませんでした"
+      "failed": "送れませんでした",
+      "snapshot_mismatch": "実行が進められなくなっていました"
     },
     "note": {
       "changed": "選んだあとに内容が変わりました",
@@ -640,7 +659,9 @@
     "source": {
       "action": "確認と ToDo",
       "session_request": "会話の質問と許可",
-      "wiki_proposal": "Wiki の提案"
+      "wiki_proposal": "Wiki の提案",
+      "run_decision": "実行の計画と質問",
+      "run_step": "ワークフローの確認と質問"
     },
     "notice": {
       "stale": "読み直せませんでした。出ている一覧は古いことがあります。",
@@ -654,5 +675,19 @@
       "close": "閉じる"
     },
     "queued": "送信待ち"
+  },
+  "newThread": {
+    "title": "新しいスレッド",
+    "cross": "横断",
+    "runProject": "最初の会話を動かすプロジェクト",
+    "noProjects": "スレッドを始めるには、プロジェクトが要ります。会話は、プロジェクトに登録したフォルダーで動きます。",
+    "createProject": "プロジェクトを作る",
+    "sending": "送信中…",
+    "sendingHint": "前に送った文で、スレッドを作っています。終わるまでお待ちください。",
+    "unknown": "通信が切れたため、作れたか分かりません。文は残っています。もう一度送ってください。",
+    "made": "スレッドを作りました",
+    "open": "開く",
+    "notSent": "スレッドを作りましたが、まだ送れていません。開くと送り直せます。",
+    "failed": "スレッドを作れませんでした: {{reason}}"
   }
 }

@@ -9,7 +9,7 @@ import { HotkeyProvider } from '../../hooks/useHotkeys';
 import type { NotificationHandlers } from '../../hooks/useNotificationChannel';
 import TabPanes from '../frame/next/tabs/TabPanes';
 import { TABS_KEY } from '../frame/next/tabs/tabsStorage';
-import { useNextTabs } from '../frame/next/tabs/useNextTabs';
+import { useNextTabs, type NextTabs } from '../frame/next/tabs/useNextTabs';
 import { getUnsavedWork } from '../frame/unsavedWork';
 import { RELOAD_DELAY_MS } from './useThreadDetail';
 import { threadTabsKey } from './threadTabsStorage';
@@ -17,6 +17,7 @@ import { threadTabsKey } from './threadTabsStorage';
 const mocks = vi.hoisted(() => ({
   listeners: new Set<() => void>(),
   setActiveTabId: vi.fn(),
+  setWatchedThreadId: vi.fn(),
   seen: new Map<number, boolean>(),
   gone: false,
 }));
@@ -27,7 +28,7 @@ vi.mock('../../hooks/useNotificationChannel', () => ({
 }));
 vi.mock('../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => false }));
 vi.mock('../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
-vi.mock('../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ setActiveTabId: mocks.setActiveTabId }) }));
+vi.mock('../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ setActiveTabId: mocks.setActiveTabId, setWatchedThreadId: mocks.setWatchedThreadId }) }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }), useToastClearance: () => {} }));
 vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => [] }));
 vi.mock('../frame/next/useOpenThread', () => ({ useOpenThread: () => vi.fn() }));
@@ -55,17 +56,20 @@ const detail = (id: number) => ({
 const file = (name: string) => ({ id: `storage-file:1:${name}`, kind: 'storage-file', title: name, openerId: null, data: { projectId: 1, filename: name, originalName: name } });
 const threadEntry = (id: number) => ({ id: `thread:${id}`, kind: 'thread', title: `Thread ${id}`, openerId: null, data: { threadId: id } });
 
-function Screen() {
-  return <TabPanes tabs={useNextTabs()} />;
+let screenTabs: NextTabs;
+function Screen({ covered = false }: { covered?: boolean }) {
+  screenTabs = useNextTabs(covered);
+  return <TabPanes tabs={screenTabs} />;
 }
+const view = (covered?: boolean) => <HotkeyProvider><ConfirmProvider><Screen covered={covered} /></ConfirmProvider></HotkeyProvider>;
 
 /** Threads 1 and 2 on the screen, the first with a file beside its conversations. */
 async function mount(inner: unknown[] = [file('a.md')]) {
   localStorage.setItem(TABS_KEY, JSON.stringify({ v: 1, activeId: 'thread:1', tabs: [threadEntry(1), threadEntry(2)] }));
   if (inner.length > 0) localStorage.setItem(threadTabsKey(1), JSON.stringify({ v: 1, activeId: null, tabs: inner }));
-  const view = render(<HotkeyProvider><ConfirmProvider><Screen /></ConfirmProvider></HotkeyProvider>);
+  const rendered = render(view());
   await act(async () => {});
-  return view;
+  return rendered;
 }
 
 const tab = (name: string) => screen.getByRole('tab', { name: new RegExp(`^${name}`) });
@@ -173,5 +177,39 @@ describe('the tabs inside a thread', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('watch the whole thread whichever pane is touched, and nothing while a global page covers them', async () => {
+    const rendered = await mount();
+    await click(tab('a.md'));
+    await menu('a.md', 'Move right');
+    expect(mocks.setWatchedThreadId).toHaveBeenLastCalledWith(1);
+    expect(mocks.setActiveTabId).toHaveBeenLastCalledWith('storage-file:1:a.md');
+    await act(async () => { rendered.rerender(view(true)); });
+    expect(mocks.setWatchedThreadId).toHaveBeenLastCalledWith(null);
+    expect(mocks.setActiveTabId).toHaveBeenLastCalledWith(null);
+  });
+
+  it('are not taken away when another tab is put in the place of their thread', async () => {
+    await mount();
+    await edit();
+    const field = input();
+    await act(async () => { screenTabs.replace('thread:1', 'thread', { threadId: 3 }, 'Thread 3'); });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(tab('Thread 1')).toBeInTheDocument();
+    expect(tab('Thread 3')).toHaveAttribute('aria-selected', 'true');
+    expect(input()).toBe(field);
+    expect(field).toHaveValue('half');
+  });
+
+  it('are not taken away when a tab with an edit would be replaced', async () => {
+    await mount([]);
+    await act(async () => { screenTabs.open('storage-file', { projectId: 1, filename: 'a.md', originalName: 'a.md' }); });
+    fireEvent.change(input(), { target: { value: 'half' } });
+    await act(async () => {});
+    await act(async () => { screenTabs.replace('storage-file:1:a.md', 'thread', { threadId: 3 }, 'Thread 3'); });
+    expect(input()).toHaveValue('half');
+    expect(tab('a.md')).toBeInTheDocument();
+    expect(tab('Thread 3')).toBeInTheDocument();
   });
 });

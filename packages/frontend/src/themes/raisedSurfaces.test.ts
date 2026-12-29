@@ -30,6 +30,7 @@ const EXCEPTIONS: Record<string, string> = {
   'styles/global.css .resize-handle-inner:hover::after': 'a drag handle, no text',
   'styles/global.css .storage-skeleton > span': 'a loading bar, no text',
   'components/actions/actions.css .action-skeleton-row span': 'a loading bar, no text',
+  'components/threads/threadTree.css .thread-skeleton span:not(.sr-only)': 'a loading bar, no text',
   'styles/global.css .transcript-bubble .md-content :not(pre) > code': 'sets color: var(--text); markdown has no dim text',
   'styles/global.css .transcript-bubble .md-content pre': 'sets color: var(--text); markdown has no dim text',
   'styles/global.css .transcript-bubble .md-content th': 'sets color: var(--text); markdown has no dim text',

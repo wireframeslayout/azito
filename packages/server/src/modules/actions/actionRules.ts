@@ -32,7 +32,7 @@ function assertOptions({ kind, options, recommended }: ActionContent): void {
 /** The content as it is to be written, or an `ActionError`. */
 export function assertContent(content: unknown): ActionContent {
   if (lacksEvidence((content as { evidence?: unknown }).evidence)) {
-    throw new ActionError(400, 'evidence_required', 'A quote or a reason is required, and none may be blank');
+    throw new ActionError(400, 'evidence_required', 'A quote or a reason is required, and none may be blank: add evidence: [{"type":"reason","text":"..."}] or [{"type":"quote","text":"...","source":"..."}]');
   }
   const parsed = actionContentSchema.safeParse(content);
   if (!parsed.success) {

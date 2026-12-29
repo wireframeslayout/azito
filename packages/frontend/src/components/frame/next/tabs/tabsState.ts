@@ -6,6 +6,7 @@ import {
   listPanes,
   moveTab as moveInTree,
   openTab as openInTree,
+  replaceTabId,
   setActiveTab,
   setRatio,
   splitPane,
@@ -110,6 +111,23 @@ export function openTabBeside(state: TabsState, tab: NewTab, side: Side, maxPane
   if (beside) return openTab(focusPane(state, beside.id), tab);
   const opened = openTab(state, tab);
   return splitWith(opened, tab.key, focusedPaneId, side, maxPanes) ?? opened;
+}
+
+/**
+ * Puts `tab` where the tab `key` is: the same pane and place, selected there if that one was. The pane last touched
+ * stays. A tab of the new id that is already there is left where it is, and takes the selection over.
+ */
+export function replaceTab(state: TabsState, key: string, tab: NewTab): TabsState {
+  const pane = findPaneByTab(state.layout.root, key);
+  if (!pane) return state;
+  if (state.tabs.some((t) => t.key === tab.key)) {
+    return closeTab(activeKey(state) === key ? selectTab(state, tab.key) : state, key);
+  }
+  const tabs = state.tabs.map((t): NextTab => {
+    if (t.key === key) return { ...tab, status: 'ok', openerId: t.openerId, raw: null } as KnownTab;
+    return t.openerId === key ? { ...t, openerId: tab.key } : t;
+  });
+  return { tabs, layout: { ...state.layout, root: replaceTabId(state.layout.root, key, tab.key) } };
 }
 
 /** Takes over what `data` says without selecting the tab. A tab this version cannot read keeps its saved value. */

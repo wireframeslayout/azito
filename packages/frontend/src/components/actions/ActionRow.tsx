@@ -11,7 +11,7 @@ import type { SendAnswers } from './useSendAnswers';
 import { useActionState } from './useWaitingItems';
 import { useNow } from './useNow';
 
-const REASON_CODES = new Set(['changed', 'already_answered', 'withdrawn', 'not_found', 'unreachable', 'failed']);
+const REASON_CODES = new Set(['changed', 'already_answered', 'withdrawn', 'not_found', 'unreachable', 'failed', 'snapshot_mismatch']);
 
 interface ActionRowProps {
   row: Row;
@@ -157,6 +157,7 @@ function ActionRow({ row, mode, store, answers, onOpen }: ActionRowProps) {
     choices: item?.choices.map((choice) => choice.label) ?? [],
     messages,
     elsewhere: item !== null && !canChoose(item),
+    noScreen: item?.source === 'run_step',
   });
   let status: string | null = null;
   if (gone) status = t(unread ? 'actions.gone.unread' : outcome ? `actions.gone.${outcome}` : 'actions.gone.answered');

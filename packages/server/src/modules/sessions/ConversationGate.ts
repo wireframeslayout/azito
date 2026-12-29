@@ -104,6 +104,7 @@ export class ConversationGate implements IConversationGate {
   private held({ session, ids }: Named): HeldConversation {
     return {
       ids,
+      forStep: session.forStep,
       assertNotRunning: async () => {
         if (!(await this.deps.isRunning(session.id))) return;
         throw new SessionError(409, 'cli_running', 'This conversation\'s claude is still running in the window: end it there first');

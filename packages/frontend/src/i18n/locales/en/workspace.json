@@ -432,9 +432,25 @@
       "back": "Back to the current screen",
       "nav": {
         "label": "Destinations",
+        "newThread": "New thread",
         "projects": "Projects",
         "environments": "Environments",
         "actions": "Actions"
+      },
+      "threads": {
+        "label": "Threads",
+        "crossProject": "Cross-project",
+        "more": "{{count}} more",
+        "empty": "No threads yet",
+        "failed": "The threads cannot be loaded",
+        "pressedGone": "That row is no longer there.",
+        "stale": "Not up to date",
+        "mark": {
+          "stopped": "Stopped",
+          "mine": "Waiting for you: {{count}}",
+          "working": "Working",
+          "fresh": "New reply"
+        }
       },
       "addEnvironment": "Add environment",
       "search": "Search",
@@ -580,6 +596,8 @@
     "choicesFor": "Answer to “{{title}}”",
     "recommended": "Suggested",
     "open": "Open",
+    "noAnswerScreen": "This version has no screen to answer it yet.",
+    "stepTitle": "Confirm “{{name}}”",
     "answerElsewhere": "In this version, answer it on the current screen.",
     "sendingIn": "Sending in {{seconds}}s",
     "sendingNow": "Sending…",
@@ -596,7 +614,8 @@
       "withdrawn": "it had been withdrawn",
       "not_found": "it no longer exists",
       "unreachable": "the machine of the conversation could not be reached",
-      "failed": "it could not be sent"
+      "failed": "it could not be sent",
+      "snapshot_mismatch": "the run can no longer be moved on"
     },
     "note": {
       "changed": "It changed after you chose",
@@ -640,7 +659,9 @@
     "source": {
       "action": "confirmations and to-dos",
       "session_request": "questions and permissions of conversations",
-      "wiki_proposal": "wiki proposals"
+      "wiki_proposal": "wiki proposals",
+      "run_decision": "plans and questions of runs",
+      "run_step": "confirmations and questions of workflows"
     },
     "notice": {
       "stale": "Could not read again. The list shown may be old.",
@@ -654,5 +675,19 @@
       "close": "Close"
     },
     "queued": "Waiting to be sent"
+  },
+  "newThread": {
+    "title": "New thread",
+    "cross": "Across projects",
+    "runProject": "Project of the first conversation",
+    "noProjects": "A thread needs a project: its conversations run in a folder registered to one.",
+    "createProject": "Create a project",
+    "sending": "Sending…",
+    "sendingHint": "The thread is being made from what you sent before. Please wait until it is done.",
+    "unknown": "The connection was lost, so it is not known whether the thread was made. Your text is kept. Send it again.",
+    "made": "Thread created",
+    "open": "Open",
+    "notSent": "The thread was made, but your message has not been sent. Open it to send it again.",
+    "failed": "The thread could not be made: {{reason}}"
   }
 }

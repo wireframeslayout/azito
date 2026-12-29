@@ -4,6 +4,7 @@ import { CLAUDE_LAUNCH_ENV } from '../../agents/claude/suggestionEnv';
 import { flag, value, type ProgramLaunch } from '../../agents/WorkerLaunch';
 import type { ClaudeFolder } from '../claudeFolder';
 import { SessionError, type Session } from '../Session';
+import { ISOLATION_MASKED_ENV } from '../../../shared/auth/isolationMaskedEnv';
 import type { CliToolsFiles } from './cliTools';
 
 /**
@@ -37,7 +38,8 @@ export function buildCliLaunch(
   return {
     kind: 'program',
     file,
-    env: { ...CLAUDE_LAUNCH_ENV, ...(configDir ? { CLAUDE_CONFIG_DIR: configDir } : {}), ...tools?.env },
+    // A step must not have the key with which what it waits for is answered, whatever the window it is started in has.
+    env: { ...CLAUDE_LAUNCH_ENV, ...(configDir ? { CLAUDE_CONFIG_DIR: configDir } : {}), ...tools?.env, ...(session.forStep && ISOLATION_MASKED_ENV) },
     ...(configDir === null ? { unsetEnv: ['CLAUDE_CONFIG_DIR'] } : {}),
     args: [
       ...leading.map(value),

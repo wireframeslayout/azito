@@ -8,7 +8,7 @@ AZITO disables prompt suggestions when it starts a new Claude Code process. A wi
 
 ## Thread API
 
-`/api/threads` provides the new thread screen with thread and conversation lists/details, creation, renaming, archive/restore, subthread creation, and conversation creation. List filters are `projectId` and `parentId` (`none` selects an unset value), `archived`, `limit`, and `offset`. Every route is operator-only; read-only clients and task or conversation keys cannot call it. Changes are announced as `thread:updated` on `/ws?mode=events`.
+`/api/threads` provides the new thread screen with thread and conversation lists/details, creation, renaming, archive/restore, subthread creation, and conversation creation. List filters are `projectId` and `parentId` (`none` selects an unset value), `archived`, `limit`, and `offset`. `POST /api/threads` with `conversation` (the body of adding a conversation) makes the thread and its first conversation (`conversationId` in the answer; null without one) at once; `title` may then be left out and follows the conversation's. At least one of `title` and `conversation` is required. With `projectId` null, `conversation.projectId` is required (`project_required`); otherwise it may only name the same project (`project_mismatch`). A refused request leaves nothing, and the same `conversation.requestId` sent again returns the same thread. Every route is operator-only; read-only clients and task or conversation keys cannot call it. Changes are announced as `thread:updated` on `/ws?mode=events`.
 
 Threads created for chats and conversations are the same task rows, but stay out of task lists until a run exists. They remain visible in `GET /api/threads` throughout.
 
@@ -442,7 +442,7 @@ A task runs on a Windows agent the same way, with these differences:
 
 ## Thread Notes
 
-Each thread can keep one Markdown note for decisions and working observations. A new note is empty at version 0. A write sends the version it read as `baseVersion`; a successful change advances the version by one. The latest 20 versions, including their bodies, are retained.
+Each thread can keep one Markdown note for decisions and working observations. A new note is empty at version 0. A write sends the version it read as `baseVersion`; a successful change advances the version by one. The latest 20 versions, including their bodies, are retained, and so is the last version a person wrote, however old.
 
 When writes arrive from the same version, the first saved body remains. A different body sent from an old version receives 409 `note_changed` with the current note. Resending a body that already matches the current note succeeds without advancing the version. Empty bodies are allowed. Notes on archived threads remain readable, but writes are refused.
 

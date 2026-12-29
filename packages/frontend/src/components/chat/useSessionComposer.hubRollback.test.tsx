@@ -93,7 +93,7 @@ describe('a message sent after the hub was rolled back', () => {
     const page = await tab();
     rolledBack = true;
     // Kept, waiting for its turn, when the page finds out.
-    act(() => { expect(page.enqueue(7, 'deploy')).toBe(true); });
+    act(() => { expect(page.enqueue(7, 'deploy', crypto.randomUUID())).toBe(true); });
     await page.notice();
     expect(stored()).toEqual([]);
     expect(page.draft()).toBe('deploy');

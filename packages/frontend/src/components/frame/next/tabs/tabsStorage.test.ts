@@ -17,9 +17,10 @@ const SAMPLES: { [K in TabKindName]: TabData[K] } = {
   diff: { serverName: 'local', path: '/work', baseBranch: 'main', projectId: 1 },
   actions: { threadId: 612 },
   conversations: { threadId: 612 },
+  'new-thread': { projectId: 1 },
 };
 /** Kinds whose data may be empty. */
-const ALL_OPTIONAL: TabKindName[] = ['actions'];
+const ALL_OPTIONAL: TabKindName[] = ['actions', 'new-thread'];
 const KINDS = Object.keys(TAB_KINDS) as TabKindName[];
 const EMPTY = emptyState();
 const idOf = (kind: TabKindName) => kindFor({ kind }).idOf(SAMPLES[kind]);

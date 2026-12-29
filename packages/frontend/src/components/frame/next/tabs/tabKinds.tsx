@@ -7,10 +7,14 @@ import ChatTab from '../../../chat/ChatTab';
 import { DiffViewer } from '../../../diff';
 import { fileIconFor } from '../../../files/fileIconFor';
 import FileTabContent from '../../../files/FileTabContent';
+import ReadScopeGate from '../../../ReadScopeGate';
 import StorageFilePreview from '../../../StorageFilePreview';
 import { ThreadChatContext } from '../../../threads/threadChatContext';
+import NewThread from '../../../threads/NewThread';
 import ThreadView from '../../../threads/ThreadView';
-import type { CloseConfirm, KnownTab, TabBodyProps, TabData, TabKind, TabKindName } from './tabTypes';
+import { panelDomId } from './domIds';
+import { focusWhenUsable } from './focusWhenUsable';
+import type { CloseConfirm, KnownTab, TabBodyProps, TabData, TabKind, TabKindName, TabTitleContext } from './tabTypes';
 
 type Guard = (value: unknown) => boolean;
 const text: Guard = (value) => typeof value === 'string' && value !== '';
@@ -77,15 +81,41 @@ function ConversationsBody({ isVisible }: TabBodyProps<TabData['conversations']>
 }
 
 const conversationsId = (data: TabData['conversations']): string => `conversations:${data.threadId}`;
+const threadName = (data: TabData['thread'], { threads }: TabTitleContext): string | null =>
+  threads.find((thread) => thread.id === data.threadId)?.title ?? null;
+
 const chatId = (data: TabData['chat']): string => (data.sessionId === undefined ? `chat:list:${data.projectId}` : `chat:${data.sessionId}`);
 const threadTabId = (data: TabData['thread']): string => `thread:${data.threadId}`;
 const storageFileId = (data: TabData['storage-file']): string => `storage-file:${data.projectId}:${data.filename}`;
 const diffId = (data: TabData['diff']): string => `diff:${data.serverName}:${data.path}:${data.baseBranch || 'HEAD'}`;
 
+/** The one tab there is for making a thread. */
+export const NEW_THREAD_TAB = 'new-thread';
+
 const actionsId = (data: TabData['actions']): string => (data.threadId === undefined ? 'actions' : `actions:${data.threadId}`);
 
 function ActionsBody({ data }: TabBodyProps<TabData['actions']>) {
   return <ActionsTab threadId={data.threadId} />;
+}
+
+function NewThreadBody({ data, isVisible, close, replace, setData }: TabBodyProps<TabData['new-thread']>) {
+  return (
+    <ReadScopeGate>
+      <NewThread
+        projectId={data.projectId}
+        isVisible={isVisible}
+        onProjectTaken={() => setData({ projectId: undefined })}
+        onMade={(thread, title) => {
+          // The keyboard goes with the tab when it was in the form (a send leaves it on nothing).
+          const focused = document.activeElement;
+          const had = focused === document.body || !!document.getElementById(panelDomId('', NEW_THREAD_TAB))?.contains(focused);
+          replace('thread', thread, title);
+          if (had) focusWhenUsable(() => document.getElementById(panelDomId('', threadTabId(thread))));
+        }}
+        onCancel={close}
+      />
+    </ReadScopeGate>
+  );
 }
 
 const renameServerField = <D extends { serverName: string }>(data: D, currentName: (name: string) => string): D =>
@@ -134,6 +164,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['chat']>({ projectId: count, sessionId: optional(count) }),
     idOf: chatId,
     watchedId: chatId,
+    threadOf: () => null,
     renameServer: (data) => data,
     title: (data, savedTitle, { t, chats }) => {
       const chat = chats.find((c) => c.id === data.sessionId);
@@ -150,9 +181,11 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['thread']>({ threadId: count, sessionId: optional(count) }),
     idOf: threadTabId,
     watchedId: (data) => (data.sessionId === undefined ? threadTabId(data) : `chat:${data.sessionId}`),
+    threadOf: (data) => data.threadId,
     renameServer: (data) => data,
     // A thread of a conversation that has no name yet has an empty title.
-    title: (data, savedTitle) => savedTitle || `#${data.threadId}`,
+    listedName: threadName,
+    title: (data, savedTitle, context) => (threadName(data, context) ?? savedTitle) || `#${data.threadId}`,
     icon: () => ({ name: 'transcript' }),
     Body: ThreadBody,
     closeConfirm: confirmDirtyClose,
@@ -163,6 +196,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['file']>({ serverName: text, path: text, projectId: optional(count), line: optional(count) }),
     idOf: fileId,
     watchedId: fileId,
+    threadOf: () => null,
     renameServer: renameServerField,
     title: (data, savedTitle) => savedTitle ?? data.path,
     icon: (_data, title) => {
@@ -178,6 +212,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['storage-file']>({ projectId: count, filename: text, originalName: text }),
     idOf: storageFileId,
     watchedId: storageFileId,
+    threadOf: () => null,
     renameServer: (data) => data,
     title: (data) => data.originalName,
     icon: (data) => {
@@ -193,6 +228,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['diff']>({ serverName: text, path: text, baseBranch: optional(text), projectId: optional(count) }),
     idOf: diffId,
     watchedId: diffId,
+    threadOf: () => null,
     renameServer: renameServerField,
     title: (data, _savedTitle, { t }) => t('workspace:tab.labels.diff', { base: data.baseBranch || 'HEAD' }),
     icon: () => ({ name: 'kanban' }),
@@ -205,6 +241,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['actions']>({ threadId: optional(count) }),
     idOf: actionsId,
     watchedId: actionsId,
+    threadOf: () => null,
     renameServer: (data) => data,
     title: (data, _savedTitle, { t }) => (data.threadId === undefined
       ? t('workspace:actions.title')
@@ -220,6 +257,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['conversations']>({ threadId: count }),
     idOf: conversationsId,
     watchedId: conversationsId,
+    threadOf: () => null,
     renameServer: (data) => data,
     title: (_data, _savedTitle, { t }) => t('workspace:frame.next.tabs.conversations'),
     icon: () => ({ name: 'transcript' }),
@@ -227,6 +265,20 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     closeConfirm: () => null,
     closable: false,
     level: 'thread',
+  },
+  'new-thread': {
+    parse: shape<TabData['new-thread']>({ projectId: optional(count) }),
+    idOf: () => NEW_THREAD_TAB,
+    watchedId: () => NEW_THREAD_TAB,
+    threadOf: () => null,
+    renameServer: (data) => data,
+    title: (_data, _savedTitle, { t }) => t('workspace:newThread.title'),
+    icon: () => ({ name: 'plus' }),
+    Body: NewThreadBody,
+    // What was written is kept as a draft.
+    closeConfirm: () => null,
+    closable: true,
+    level: 'screen',
   },
 };
 

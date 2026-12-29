@@ -40,6 +40,8 @@ export function useHeldStill() {
 
   return {
     still: hovered || focused || press !== 0,
+    /** Something is being pressed: its click is still to come. */
+    pressed: press !== 0,
     handlers: {
       onPointerEnter: (event: PointerEvent) => { if (event.pointerType === 'mouse') setHovered(true); },
       onPointerLeave: () => setHovered(false),
