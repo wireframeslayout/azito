@@ -56,9 +56,9 @@ function Tile({ image, imageKey, more, onOpen, onOpenRest }: { image: MediaBlock
           aria-label={more > 0 ? t('media.openMore', { name: image.name, count: more }) : t('media.open', { name: image.name })}
         >
           {load.status === 'ready'
-            ? <img src={load.url} alt={image.name} onError={fail} />
-            : <span className="media-tile-state">{t('media.loading')}</span>}
-          {more > 0 && <span className="media-tile-more" aria-hidden="true">+{more}</span>}
+            ? <img src={load.url} alt={image.name} onError={fail} style={{ pointerEvents: 'none' }} />
+            : <span className="media-tile-state" style={{ pointerEvents: 'none' }}>{t('media.loading')}</span>}
+          {more > 0 && <span className="media-tile-more" aria-hidden="true" style={{ pointerEvents: 'none' }}>+{more}</span>}
         </button>
       )}
     </div>
@@ -66,15 +66,15 @@ function Tile({ image, imageKey, more, onOpen, onOpenRest }: { image: MediaBlock
 }
 
 /** The pictures of one place in a conversation: one large, two side by side, or two and how many more there are. */
-export default function ImageTiles({ images, imageKeys, role }: { images: MediaBlock[]; imageKeys: readonly string[]; role: 'pending' | 'recorded' | 'other' }) {
+export default function ImageTiles({ images, imageKeys, imageAliases = [], role }: { images: MediaBlock[]; imageKeys: readonly string[]; imageAliases?: readonly (string | undefined)[]; role: 'pending' | 'recorded' | 'other' }) {
   const lightbox = useMediaLightbox();
   const scope = useContext(MediaScopeContext);
   const shown = images.slice(0, 2);
   const rest = images.length - shown.length;
-  const registrationKey = JSON.stringify(images.map((image, i) => [imageKeys[i], image.mediaId, image.name, image.mediaType, image.state, image.size]));
-  const registration = useRef({ imageKeys, images });
-  registration.current = { imageKeys, images };
-  useEffect(() => lightbox.register(registration.current.imageKeys, registration.current.images, role), [lightbox.register, registrationKey, role]);
+  const registrationKey = JSON.stringify(images.map((image, i) => [imageKeys[i], imageAliases[i], image.mediaId, image.name, image.mediaType, image.state, image.size]));
+  const registration = useRef({ imageKeys, images, imageAliases });
+  registration.current = { imageKeys, images, imageAliases };
+  useEffect(() => lightbox.register(registration.current.imageKeys, registration.current.images, registration.current.imageAliases, role), [lightbox.register, registrationKey, role]);
   // The first of those without a tile that the record has bytes for; the first of them when it has none.
   const openRest = () => lightbox.open(
     imageKeys,

@@ -109,6 +109,7 @@ export default function ConversationView({ windowId, serverName, sessionId, agen
           mediaUnsupported: feed.mediaUnsupported,
           entries,
           provisional: echoes.provisional,
+          mediaMatches: echoes.mediaMatches,
           loading,
           notFound,
           error,

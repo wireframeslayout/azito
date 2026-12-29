@@ -13,26 +13,34 @@ import MediaBlocks from '../MediaBlocks';
 import type { StyleGroupProps } from './types';
 
 /** グループ内の各エントリを縦に連結して描画する（B1: ロールグルーピング）。gap は小さめ。 */
-function GroupEntries({ entries, prevTimestamp, isUser }: {
+function GroupEntries({ entries, prevTimestamp, isUser, mediaMatches }: {
   entries: TranscriptEntry[];
   prevTimestamp: string | null;
   isUser: boolean;
+  mediaMatches?: ReadonlyMap<string, string>;
 }) {
-  const imageKey = (entryKey: string, block: TranscriptEntry['blocks'][number]) => {
+  const imagePosition = (entryKey: string, block: TranscriptEntry['blocks'][number]) => {
     const entry = entries.find((candidate) => candidate.uuid === entryKey);
     if (!entry) throw new Error(`Media entry ${entryKey} is not in this transcript group`);
     const blockIndex = entry.blocks.indexOf(block);
     if (blockIndex < 0) throw new Error(`Media block is not in transcript entry ${entryKey}`);
     const imageIndex = entry.blocks.slice(0, blockIndex)
       .filter((candidate) => candidate.kind === 'media' && candidate.mediaType.startsWith('image/') && candidate.state !== 'unsupported').length;
-    return `${entryKey}:${imageIndex}`;
+    return imageIndex;
   };
+  const imageKey = (entryKey: string, block: TranscriptEntry['blocks'][number]) => `${entryKey}:${imagePosition(entryKey, block)}`;
+  const pendingForEntry = new Map([...(mediaMatches ?? [])].map(([pendingId, uuid]) => [uuid, pendingId]));
   const renderSegment = (segment: BlockSegment) => {
     if (segment.isMedia) {
       const blocks = segment.blocks.flatMap(({ block }) => (block.kind === 'media' ? [block] : []));
       const imageKeys = segment.blocks.flatMap(({ entryKey, block }) =>
         block.kind === 'media' && block.mediaType.startsWith('image/') && block.state !== 'unsupported' ? [imageKey(entryKey, block)] : []);
-      return <MediaBlocks blocks={blocks} imageKeys={imageKeys} role="recorded" />;
+      const imageAliases = segment.blocks.flatMap(({ entryKey, block }) => {
+        if (block.kind !== 'media' || !block.mediaType.startsWith('image/') || block.state === 'unsupported') return [];
+        const pendingId = pendingForEntry.get(entryKey);
+        return [pendingId === undefined ? undefined : `${pendingId}:${imagePosition(entryKey, block)}`];
+      });
+      return <MediaBlocks blocks={blocks} imageKeys={imageKeys} imageAliases={imageAliases} role="recorded" />;
     }
     const content = segment.blocks.map((item) => <BlockList key={item.key} blocks={[item.block]} markdownText={item.markdownText} thinkingSeconds={item.thinkingSeconds} references={isUser} />);
     if (segment.isToolRun) return <ToolRunGroup blocks={segment.blocks}>{content}</ToolRunGroup>;
@@ -51,7 +59,7 @@ function GroupEntries({ entries, prevTimestamp, isUser }: {
  * 境界線は使わず、位置と面だけで発話者を区別する。見出しは置かず、発言者は読み上げ用の文で伝え、
  * 時刻とモデル名はまとまりの終わりに 1 回だけ描画する。
  */
-export default function BubbleEntry({ group, prevTimestamp, agentLabel }: StyleGroupProps) {
+export default function BubbleEntry({ group, prevTimestamp, agentLabel, mediaMatches }: StyleGroupProps) {
   const { t, i18n } = useTranslation('transcript');
   const lastEntry = group.entries[group.entries.length - 1];
   const timeLabel = formatEntryTimestamp(lastEntry.timestamp, i18n.language);
@@ -62,7 +70,7 @@ export default function BubbleEntry({ group, prevTimestamp, agentLabel }: StyleG
     return (
       <div className="thread-group">
         <span className="sr-only">{agentLabel}</span>
-        <GroupEntries entries={group.entries} prevTimestamp={prevTimestamp} isUser={false} />
+        <GroupEntries entries={group.entries} prevTimestamp={prevTimestamp} isUser={false} mediaMatches={mediaMatches} />
         {meta && <div className="thread-meta">{meta}</div>}
       </div>
     );
@@ -112,7 +120,7 @@ export default function BubbleEntry({ group, prevTimestamp, agentLabel }: StyleG
     <div className={isUser ? 'thread-group is-user' : 'thread-group'}>
       {/* Who said it is told by the layout to the eye, and in words to a screen reader. */}
       <span className="sr-only">{isUser ? t('speaker.you') : agentLabel}</span>
-      <GroupEntries entries={group.entries} prevTimestamp={prevTimestamp} isUser={isUser} />
+      <GroupEntries entries={group.entries} prevTimestamp={prevTimestamp} isUser={isUser} mediaMatches={mediaMatches} />
       {meta && <div className="thread-meta">{meta}</div>}
     </div>
   );

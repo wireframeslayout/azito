@@ -69,6 +69,8 @@ export interface TranscriptLogProps {
   agentLabel: string;
   /** Messages typed and not yet in the record, drawn after the recorded entries in the same bubble. */
   provisional?: readonly ProvisionalMessage[];
+  /** Terminal echo IDs mapped to the exact recorded entry UUID that replaced them. */
+  mediaMatches?: ReadonlyMap<string, string>;
   /** Below the last entry: what is going on now, and what waits for an answer. */
   footer?: ReactNode;
   /** True while something in the footer that was not there before should be kept in view. */
@@ -107,6 +109,7 @@ export default function TranscriptLog({
   older,
   agentLabel,
   provisional = NO_PROVISIONAL,
+  mediaMatches,
   footer,
   followFooter,
   emptyState,
@@ -264,7 +267,7 @@ export default function TranscriptLog({
 
   // Kept while the entries are the same: a footer that grows many times a second would otherwise draw hundreds of entries each
   // time (measured: seconds of blocked main thread while an answer streams).
-  const days = useMemo(() => renderDays(entries, i18n.language, agentLabel, replyActions), [entries, i18n.language, agentLabel, replyActions]);
+  const days = useMemo(() => renderDays(entries, i18n.language, agentLabel, replyActions, mediaMatches), [entries, i18n.language, agentLabel, replyActions, mediaMatches]);
   const inheritedDays = useMemo(
     () => (showInherited && inherited ? renderDays(inherited, i18n.language, agentLabel, replyActions) : null),
     [showInherited, inherited, i18n.language, agentLabel, replyActions],
@@ -394,7 +397,7 @@ export default function TranscriptLog({
   );
 }
 
-function renderDays(entries: TranscriptEntry[], language: string, agentLabel: string, replyActions: TranscriptLogProps['replyActions']): ReactNode {
+function renderDays(entries: TranscriptEntry[], language: string, agentLabel: string, replyActions: TranscriptLogProps['replyActions'], mediaMatches?: ReadonlyMap<string, string>): ReactNode {
   return groupByDay(entries, language).map((day) => (
     <div key={day.key}>
       {day.dateLabel && <DateDivider label={day.dateLabel} />}
@@ -403,7 +406,7 @@ function renderDays(entries: TranscriptEntry[], language: string, agentLabel: st
         const reply = replyActions && [...group.entries].reverse().find((entry) => entry.turnEnd);
         const body = isInserted(group.entries[0])
           ? <InsertedRow entry={group.entries[0]} />
-          : <BubbleEntry group={group} prevTimestamp={prevTimestamp} agentLabel={agentLabel} />;
+          : <BubbleEntry group={group} prevTimestamp={prevTimestamp} agentLabel={agentLabel} mediaMatches={mediaMatches} />;
         return (
           <div key={group.entries[0].uuid} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}>
             {reply ? <ReplyActions {...replyActions(reply.uuid)}>{body}</ReplyActions> : body}

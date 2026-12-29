@@ -74,20 +74,25 @@ describe('MediaBlocks', () => {
     await waitFor(() => expect(document.activeElement).toHaveAttribute('data-media-image-key', 'm1:0'));
   });
 
-  it('keeps the open picture when a terminal echo is replaced by its recorded entry with the same mediaId', async () => {
-    const media = (key: string) => <MediaBlocks key={key} blocks={[image(1), image(1, { name: 'shot-copy.png' })]} imageKeys={[`${key}:0`, `${key}:1`]} role={key === 'localId' ? 'pending' : 'recorded'} />;
-    const view = render(<MediaHarness>{media('localId')}</MediaHarness>);
+  it('matches a terminal echo to its recorded utterance by media ID and image position', async () => {
+    const pending = <MediaBlocks blocks={[image(1), image(2), image(3)]} imageKeys={['local:0', 'local:1', 'local:2']} role="pending" />;
+    const view = render(<MediaHarness>{pending}</MediaHarness>);
     await waitFor(() => expect(screen.getByRole('img', { name: 'shot-1.png' })).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: /media\.open .*shot-copy/ }));
-    expect(screen.getByRole('dialog').textContent).toContain('shot-copy.png');
+    fireEvent.click(screen.getByRole('button', { name: /media\.open .*shot-1/ }));
+    fireEvent.keyDown(screen.getByText('1 / 3'), { key: 'ArrowRight' });
+    fireEvent.keyDown(screen.getByText('2 / 3'), { key: 'ArrowRight' });
+    expect(screen.getByRole('dialog').querySelector('h2')).toHaveTextContent('shot-3.png');
 
-    // Terminal echoes use a local ID; the transcript uses its recorded UUID. The attachment identity is stable.
-    view.rerender(<MediaHarness>{media('recorded-uuid')}</MediaHarness>);
-    await waitFor(() => expect(screen.getByRole('dialog').querySelector('h2')).toHaveTextContent('shot-copy.png'));
-    expect(callApiWithStatus.mock.calls.filter(([, input]) => input.query.mediaId === 'm1').length).toBeGreaterThanOrEqual(2);
-
+    // The return tile is still the first image, while the selected image is the third.
+    view.rerender(<MediaHarness><MediaBlocks
+      blocks={[image(1), image(2), image(3)]}
+      imageKeys={['recorded:0', 'recorded:1', 'recorded:2']}
+      imageAliases={['local:0', 'local:1', 'local:2']}
+      role="recorded"
+    /></MediaHarness>);
+    await waitFor(() => expect(screen.getByRole('dialog').querySelector('h2')).toHaveTextContent('shot-3.png'));
     fireEvent.click(screen.getByRole('button', { name: 'media.close' }));
-    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-media-image-key', 'recorded-uuid:1'));
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-media-image-key', 'recorded:0'));
   });
 
   it('returns focus to the owning conversation when another tab has the same image key', async () => {
@@ -148,10 +153,10 @@ describe('MediaBlocks', () => {
   });
 
   it('does not transfer an open image to another utterance that reuses its mediaId', async () => {
-    const view = render(<MediaHarness><MediaBlocks blocks={[image(1)]} imageKeys={['first-utterance:0']} /></MediaHarness>);
+    const view = render(<MediaHarness><MediaBlocks blocks={[image(1)]} imageKeys={['first-utterance:0']} role="pending" /></MediaHarness>);
     await waitFor(() => expect(screen.getByRole('img', { name: 'shot-1.png' })).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: /media\.open/ }));
-    view.rerender(<MediaHarness><MediaBlocks blocks={[image(1)]} imageKeys={['second-utterance:0']} /></MediaHarness>);
+    view.rerender(<MediaHarness><MediaBlocks blocks={[image(1)]} imageKeys={['second-utterance:0']} role="pending" /></MediaHarness>);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
@@ -159,8 +164,8 @@ describe('MediaBlocks', () => {
     const view = render(<MediaHarness><input type="file" /><textarea aria-label="message" /><MediaBlocks blocks={[image(1)]} imageKeys={['message:0']} /></MediaHarness>);
     await waitFor(() => expect(screen.getByRole('img', { name: 'shot-1.png' })).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: /media\.open/ }));
-    view.rerender(<MediaHarness><input type="file" /><textarea aria-label="message" /><MediaBlocks blocks={[image(1, { state: 'expired' })]} imageKeys={['message:0']} /></MediaHarness>);
-    fireEvent.click(screen.getByRole('button', { name: 'media.close' }));
+    view.rerender(<MediaHarness><input type="file" /><textarea aria-label="message" /></MediaHarness>);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'message' })));
   });
 
