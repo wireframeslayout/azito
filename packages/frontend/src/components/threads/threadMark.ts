@@ -14,10 +14,10 @@ export interface ThreadSignals {
   fresh: boolean;
 }
 
-export type ThreadMarkKind = 'stopped' | 'mine' | 'working' | 'fresh';
+type ThreadMarkKind = 'stopped' | 'mine' | 'working' | 'fresh';
 
 /** The activity of windows and the endings not seen yet, looked up by what a thread has. */
-export interface MarkSources {
+interface MarkSources {
   windowsByTask: Map<number, AgentActivityInfo[]>;
   windowById: Map<number, AgentActivityInfo>;
   freshSessions: Set<number>;
@@ -66,7 +66,7 @@ export function chatSignals(chat: ChatSession, sources: MarkSources): ThreadSign
   };
 }
 
-export function addSignals(a: ThreadSignals, b: ThreadSignals): ThreadSignals {
+function addSignals(a: ThreadSignals, b: ThreadSignals): ThreadSignals {
   return { stopped: a.stopped || b.stopped, mine: a.mine + b.mine, working: a.working || b.working, fresh: a.fresh || b.fresh };
 }
 

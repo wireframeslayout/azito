@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 
-export interface TreeKeyRow {
+interface TreeKeyRow {
   key: string;
   level: number;
   /** Undefined: nothing to open. */

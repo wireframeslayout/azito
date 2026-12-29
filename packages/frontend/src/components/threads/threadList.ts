@@ -23,7 +23,7 @@ export type ThreadRowModel = RowPosition & (
 );
 
 /** A row in the form `useKeptPlaces` keeps: a thread (`chat` null) or a conversation of it. */
-export interface PlacedRow {
+interface PlacedRow {
   key: string;
   /** It left the list while the rows were held, and stands where it was. */
   gone: boolean;
@@ -32,13 +32,13 @@ export interface PlacedRow {
 }
 
 /** The rows that stand side by side: the threads, one thread's subthreads, or its conversations. */
-export interface RowGroup {
+interface RowGroup {
   id: string;
   rows: PlacedRow[];
 }
 
 /** One conversation is what its thread's row stands for; rows are drawn from this many on. */
-export const CHAT_ROWS_FROM = 2;
+const CHAT_ROWS_FROM = 2;
 export const FIRST_THREADS = 7;
 export const MORE_THREADS = 50;
 

@@ -23,7 +23,7 @@ import { useTreeKeys } from './useTreeKeys';
 import './threadTree.css';
 
 /** A read shorter than this shows nothing at all. */
-export const SKELETON_AFTER_MS = 300;
+const SKELETON_AFTER_MS = 300;
 const MORE_KEY = 'more';
 
 function LoadingRows() {
@@ -99,6 +99,8 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
   // The same for the same input, so it can be noted while drawing.
   drawn.current = { view, keys: new Set(groups.flatMap((group) => group.rows.map((row) => row.key))), more, stale: staleShown };
   const selectedKey = selectedKeyOf(rows, viewed);
+  /** The place of the "more" row: the last of the top level. */
+  const moreAt = rows.filter((row) => row.level === 1).length + 1;
 
   const titleOf = ({ thread }: ThreadNode) => thread.title || `#${thread.id}`;
   const projectOf = (projectId: number | null) =>
@@ -230,8 +232,8 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
               {...keys.itemProps(MORE_KEY)}
               role="treeitem"
               aria-level={1}
-              aria-posinset={rows.filter((row) => row.level === 1).length + 1}
-              aria-setsize={rows.filter((row) => row.level === 1).length + 1}
+              aria-posinset={moreAt}
+              aria-setsize={moreAt}
               className="thread-more row-hover"
               data-press={pressValue('more', 'more/')}
               onClick={() => activate(MORE_KEY)}
