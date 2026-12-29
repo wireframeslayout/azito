@@ -486,6 +486,7 @@ async function buildRoutesApp(ctx: Ctx) {
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
     threadGate: threadGateOf(ctx),
+    threadConversations: { adoptLoose: () => 0 },
   } as unknown as TasksRouteOptions;
   const app = Fastify();
   app.setErrorHandler((err, _request, reply) => {

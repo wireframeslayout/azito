@@ -37,7 +37,8 @@ export class TaskThreadRunCloser implements ThreadRunCloser {
     const row = this.deps.taskRepo.findThreadTask(threadId);
     if (!row) return;
     const task = this.projectTask(row);
-    if (!task) {
+    // A thread that never ran is given no run here: it would enter the task lists.
+    if (!task || (row.threadOrigin !== null && !row.hasRun)) {
       this.deps.taskRepo.updateLatestRunStatus(threadId, 'archived');
       return;
     }

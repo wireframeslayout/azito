@@ -2,6 +2,8 @@ import { randomUUID } from 'crypto';
 import { runGit } from '../git/runGit';
 import type { ServerConfig } from '../servers/Server';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
+import type { ThreadConversations } from '../threads/ThreadConversations';
+import { addToThread } from './addToThread';
 import type { ReadFork } from './forkPoint';
 import { SessionError, type Session } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
@@ -15,6 +17,7 @@ export interface SessionForksDeps {
   delivery: SessionDelivery;
   locations: StartLocationPolicy;
   records: ReadFork;
+  threads: Pick<ThreadConversations, 'add'>;
   transportFactory: TransportFactory;
   changed(sessionId: number): void;
   warn(message: string): void;
@@ -42,8 +45,9 @@ export class SessionForks {
       const location = await this.deps.locations.resolve(source.projectId, source.serverName, request.cwd ?? source.cwd);
       assertTrusted(this.deps.sessions, source.projectId, location.server.name, location.root);
       await this.assertFinishedReply(location.server, source, request.entryUuid);
-      const fork = this.deps.sessions.createFork({
-        projectId: source.projectId, taskId: source.taskId, serverName: location.server.name, cwd: location.cwd,
+      const place = { threadId: source.taskId, projectId: source.projectId, forStep: false };
+      const fork = addToThread(this.deps.threads, place, (threadId) => this.deps.sessions.createFork({
+        projectId: source.projectId, taskId: threadId, serverName: location.server.name, cwd: location.cwd,
         harnessSessionId: randomUUID(), configDir: source.configDir, model: source.model, effort: source.effort,
         permissionMode: source.permissionMode,
       }, {
@@ -56,7 +60,7 @@ export class SessionForks {
           harnessSessionId: source.harnessSessionId, configDir: source.configDir, entryUuid: request.entryUuid,
           title: source.title, number: source.number,
         },
-      });
+      }));
       this.deps.changed(source.id);
       this.deps.changed(fork.id);
       return fork;

@@ -1,5 +1,6 @@
 import { TaskStatus } from './TaskStatus';
 import type { SubagentConfig } from '../units/Unit';
+import type { ThreadOrigin } from '../threads/Thread';
 import type { RunEngine, RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
 
 export interface Task {
@@ -326,7 +327,11 @@ export function validateTaskSourceFields(
 }
 
 /** A row of `tasks` read without the project condition: a cross-project thread has no project. */
-export type ThreadTask = Omit<Task, 'projectId'> & { projectId: number | null };
+export type ThreadTask = Omit<Task, 'projectId'> & {
+  projectId: number | null;
+  threadOrigin: ThreadOrigin | null;
+  hasRun: boolean;
+};
 
 /** The fields of a task that belong to one run of it. A `Task` shows the current run's; they are written through a `RunRef`. */
 export type RunStateField =

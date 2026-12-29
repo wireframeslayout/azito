@@ -20,6 +20,7 @@ import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { TaskCleanupService } from './TaskCleanupService';
 import type { ThreadArchiveService } from '../threads/ThreadArchiveService';
 import type { ThreadGate } from '../threads/ThreadGate';
+import type { ThreadConversations } from '../threads/ThreadConversations';
 import { ThreadError } from '../threads/Thread';
 import type { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { invalidStoredWorkingDirectoryReason, rejectQualifiedBranchInput } from '../git/assertSafeGitArgs';
@@ -134,6 +135,8 @@ export interface TasksRouteOptions {
   originationService: TaskOriginationService;
   threadArchiveService: ThreadArchiveService;
   threadGate: ThreadGate;
+  /** The conversations a deleted task leaves behind are given threads of their own. */
+  threadConversations: Pick<ThreadConversations, 'adoptLoose'>;
   /** Issue #28 third-party review fix: POST /api/tasks/:id/children resolves the calling task principal's active window generation here to scope its rate limit — see getActiveGeneration's doc comment. */
   taskTokenRepo: ITaskTokenRepository;
   /**
@@ -234,7 +237,7 @@ function toListItem(task: Task, windows: Window[]): RouteResponse<'GET /api/task
 }
 
 const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, done) => {
-  const { taskRepo, muxDriverRegistry, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService, taskRestoreService, unitTypeLoader, sidekickLoader, projectSecretRepo, auditLogService, originationService, taskTokenRepo, destroyPrimaryTaskWindow, scopedAuthEnabled, taskTempFiles, threadArchiveService, threadGate } = opts;
+  const { taskRepo, muxDriverRegistry, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService, taskRestoreService, unitTypeLoader, sidekickLoader, projectSecretRepo, auditLogService, originationService, taskTokenRepo, destroyPrimaryTaskWindow, scopedAuthEnabled, taskTempFiles, threadArchiveService, threadGate, threadConversations } = opts;
   /** The OS of a task input's server, or null when no known server is named (see validateGitFields). */
   const hostPlatformOfServer = (serverName: unknown): HostPlatform | null => hostPlatformOfServerName(serverRepo, transportFactory, serverName);
   const taskCleanupService = new TaskCleanupService({ serverRepo, worktreeServiceFactory, transportFactory, projectServerRepo, projectRepo, muxDriverRegistry, windowRepo, logRepo, taskTempFiles });
@@ -805,6 +808,8 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       await taskCleanupService.closeWindow(task, request.log);
       await taskCleanupService.cleanup(task, request.log);
       taskRepo.delete(id);
+      // Its conversations stay: each goes into a thread of its own.
+      threadConversations.adoptLoose();
       return { ok: true as const };
     },
   );

@@ -67,6 +67,17 @@ afterEach(() => {
 });
 
 describe('TaskThreadRunCloser', () => {
+  it.each(['chat', 'thread'])('gives no run to a thread of origin %s that never ran', async (origin) => {
+    const id = addRow(1);
+    db.prepare('UPDATE tasks SET thread_origin = ? WHERE id = ?').run(origin, id);
+    const { closer, cleanup } = makeCloser();
+
+    await closer.close(id, OPERATOR_PRINCIPAL);
+
+    expect(db.prepare('SELECT COUNT(*) FROM runs').pluck().get()).toBe(0);
+    expect(cleanup.cleanup).not.toHaveBeenCalled();
+  });
+
   it('archives a project task in order: stop, close window, clean up, remove windows, archived; revokes tokens', async () => {
     const id = addRow(1);
     const run = taskRepo.currentRun(id);

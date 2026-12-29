@@ -65,6 +65,12 @@ describe('forking a conversation with something scheduled', () => {
     expect(view(id).schedules).toMatchObject([{ id: view(source).schedules[0].id }]);
   });
 
+  it('puts a fork in the thread of its source', async () => {
+    const source = await spoken('one');
+    const { id } = await fork(source, replies(source)[0]);
+    expect(view(id).taskId).toBe(view(source).taskId);
+  });
+
   it('says nothing when the source is known to have none', async () => {
     const source = await spoken('one');
     const { id } = await fork(source, replies(source)[0]);

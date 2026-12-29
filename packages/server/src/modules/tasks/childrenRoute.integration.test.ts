@@ -140,6 +140,7 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase, createCalls: R
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
     threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
     threadGate: {} as TasksRouteOptions['threadGate'],
+    threadConversations: { adoptLoose: () => 0 },
   };
 
   const app = Fastify();

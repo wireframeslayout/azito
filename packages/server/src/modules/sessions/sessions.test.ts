@@ -71,6 +71,31 @@ const alive = (pid: number): boolean => {
   }
 };
 
+describe('the thread of a conversation', () => {
+  const threadOf = (taskId: number) => hub.db.prepare('SELECT project_id, thread_origin, main_session_id FROM tasks WHERE id = ?').get(taskId);
+  const inThread = (taskId: number) => service().create({ projectId: 1, serverName: 'local', cwd: null, taskId, model: null, effort: null, permissionMode: 'bypassPermissions' });
+
+  beforeEach(() => service().trust(1, 'local', fixture.project));
+
+  it('is made with a conversation given none, and takes the ones that name it', async () => {
+    const first = await create();
+    const second = await inThread(first.taskId!);
+    expect(second.taskId).toBe(first.taskId);
+    expect(threadOf(first.taskId!)).toEqual({ project_id: 1, thread_origin: 'chat', main_session_id: first.id });
+  });
+
+  it('is refused when it is archived or of another project, with nothing written', async () => {
+    hub.db.prepare("INSERT INTO projects (id, name, slug) VALUES (2, 'other', 'other')").run();
+    const other = Number(hub.db.prepare("INSERT INTO tasks (project_id, title) VALUES (2, 'o')").run().lastInsertRowid);
+    const archived = Number(hub.db.prepare("INSERT INTO tasks (project_id, title, archived_at) VALUES (1, 'a', datetime('now'))").run().lastInsertRowid);
+
+    await expect(inThread(other)).rejects.toMatchObject({ status: 400, code: 'task_of_another_project' });
+    await expect(inThread(99)).rejects.toMatchObject({ status: 400, code: 'task_of_another_project' });
+    await expect(inThread(archived)).rejects.toMatchObject({ status: 409, code: 'thread_archived' });
+    expect(service().list({ archived: false })).toEqual([]);
+  });
+});
+
 describe('where a conversation may start', () => {
   it('asks to trust the folder once, with the path resolved on the host', async () => {
     await expect(create()).rejects.toMatchObject({ code: 'trust_required', details: { path: fixture.project } });

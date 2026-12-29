@@ -6,6 +6,8 @@ A task is a unit of work assigned to a Unit (the team that runs an operation). E
 
 AZITO disables prompt suggestions when it starts a new Claude Code process. A window started outside AZITO or before this version may still show a suggestion. If the input cannot be distinguished from a draft, the task stops before sending; check the terminal and submit or clear the input before resuming.
 
+A thread made for a chat, or made as a thread, is the same row as a task. It is not in the task lists (`GET /api/tasks`) until it has a run; `GET /api/tasks/:id` reads it.
+
 ## Creating a Task
 
 ### From the Workspace
