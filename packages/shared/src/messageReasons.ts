@@ -18,8 +18,12 @@ const MESSAGE_REASONS = {
   ],
   openTwice: ['session_ambiguous', 'open_elsewhere'],
   outdated: ['agent_outdated', 'harness_outdated'],
-  noWake: ['no_wake_path', 'terminal_not_supported'],
+  noWake: ['no_wake_path', 'terminal_not_supported', 'own_settings'],
   unread: ['unread_in_terminal'],
+  // Unread in a terminal the recipient no longer is in (moved to the chat): nothing there is waiting for an answer.
+  unreadMoved: ['unread_moved'],
+  // The terminal was opened without the setting that takes a notice unasked.
+  restartNeeded: ['restart_needed'],
   messagingOff: ['messaging_off'],
   gone: ['archived', 'conversation_not_found', 'session_not_found'],
   deliveryUnknown: ['delivery_unknown'],

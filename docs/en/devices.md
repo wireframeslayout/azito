@@ -24,6 +24,18 @@ You can go on using the UI token as before.
 - **Full access**: everything except managing devices.
 - **Read only**: lists, status, and notifications while the screen is open. No push notifications, terminals, files, conversations or logs.
 
+## Changing to read only
+
+When the same browser gets a **Read only** key, it deletes what it kept from conversations the next time it opens.
+
+- Deleted: drafts and their attachments, messages waiting to be sent, the input history, the list of notices and the rows of finished windows. Conversation and task tabs stay, without their titles.
+- Kept: display settings, layouts, pins and the like.
+- If there are unsent drafts or waiting messages, the screen where you enter the pairing code or token says how many.
+- Back with a **Full access** key, titles show again once they are loaded. Deleted drafts, history and notices do not come back.
+- Swapping one **Full access** key for another deletes nothing.
+- Notifications already in the operating system's notification area are not removed.
+- If the hub cannot be asked right after the key changes, a device key shows **What this device may do could not be checked** and the app stays closed until it can (it asks again by itself; **Try again** asks at once). **Use another key** goes back to the token prompt; drafts stay.
+
 ## Register (pairing)
 
 1. On a management client, go to **Settings → Devices → Add device**, choose the scope, then **Show code**. `azito pair` on the hub's machine does the same (`--scope read` for read only).

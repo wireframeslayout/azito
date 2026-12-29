@@ -1,5 +1,6 @@
 import { Suspense, lazy } from 'react';
 import { useLocation } from 'react-router-dom';
+import { WaitingItemsProvider } from '../actions/useWaitingItems';
 import ProjectSidebar from '../ProjectSidebar';
 import TerminalBackdrop from '../TerminalBackdrop';
 import { LoadingState } from '../ui';
@@ -35,7 +36,8 @@ export default function FrameHost() {
   useKeepCurrentProject(current && !destination, location.pathname);
 
   return (
-    // Around both the sidebar and the content, on either screen: the tree must not change with the choice.
+    // Around both the sidebar and the content, and always there: switching the frame makes nothing anew.
+    <WaitingItemsProvider enabled={!current}>
     <ThreadsProvider enabled={!current}>
       <div style={{ flex: 1, overflow: 'hidden', display: 'flex', background: 'var(--bg-card)' }}>
         {current && (
@@ -90,5 +92,6 @@ export default function FrameHost() {
         }
       `}</style>
     </ThreadsProvider>
+    </WaitingItemsProvider>
   );
 }

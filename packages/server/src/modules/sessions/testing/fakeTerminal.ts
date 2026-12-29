@@ -74,6 +74,8 @@ export class FakeTerminal {
   startedByLingers = false;
   /** Set to make the next command that is typed fail. */
   failTyping = false;
+  /** Set to what making a window fails with, before anything is made. */
+  openError: Error | null = null;
 
   constructor(fixture: Fixture) {
     const dir = path.join(fixture.root, 'node_modules', '@anthropic-ai', 'claude-code');
@@ -171,6 +173,7 @@ export class FakeTerminal {
   private mux() {
     const ok = { code: 0, stdout: '', stderr: '' };
     const open = (workspace: string, window: string) => {
+      if (this.openError) throw this.openError;
       // Its own process group, like a pane: closing the window ends what runs in it.
       this.shells.set(window, spawn('sh', [], { detached: true, stdio: ['pipe', 'ignore', 'ignore'], env: { ...process.env, ...this.shellEnv, FAKE_CLI_LOG: this.log } }));
       return { ref: { kind: 'tmux' as const, workspace, window }, result: ok, windowName: window };

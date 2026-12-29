@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsReadOnly } from '../../../../hooks/useAuthSelf';
 import { useChatSessions } from '../../../../hooks/useChatSessions';
@@ -10,10 +10,11 @@ import { useWorkspaceTargets } from '../../../../hooks/useWorkspaceTargets';
 import type { IconName } from '../../../ui/Icon';
 import { useReportUnsavedNames } from '../../unsavedWork';
 import { kindFor, TAB_KINDS } from './tabKinds';
-import { closeTab, forgetTitles, moveTab, openTab, selectTab, setTabData, setTabTitle } from './tabsState';
+import { TAB_TITLE_IS_PRIVATE } from './tabKindsPrivacy';
+import { activeKey, closeTab, focusPane as focusTabPane, forgetTitles, mergePanes, moveTab, moveToSide, openTab, resizeSplit, selectTab, setTabData, setTabTitle, type Side } from './tabsState';
 import { renameServers } from './tabsRename';
-import { loadTabs, saveTabs } from './tabsStorage';
-import type { NextTab, OpenTab, TabData, TabKind, TabKindName, TabsState } from './tabTypes';
+import { loadTabs, saveTabs, TABS_KEY } from './tabsStorage';
+import type { KnownTab, NextTab, OpenTab, TabBodyProps, TabData, TabKind, TabKindName, TabsLayout, TabsState } from './tabTypes';
 
 /** A tab with what the tab bar and the content show of it. */
 export interface TabItem {
@@ -22,15 +23,25 @@ export interface TabItem {
   title: string;
   icon: { name: IconName; color?: string };
   dirty: boolean;
+  /** Draws the content; null for a tab this version cannot read. */
+  Body: ComponentType<TabBodyProps<KnownTab['data']>> | null;
 }
 
 export interface NextTabs {
+  /** Left to right. */
   items: TabItem[];
+  layout: TabsLayout;
+  /** The selected tab of the pane last touched. */
   activeId: string | null;
   open: OpenTab;
   select: (key: string) => void;
   close: (key: string) => void;
+  /** Reorders within the pane of the tab. */
   move: (key: string, toIndex: number) => void;
+  moveTo: (key: string, side: Side, index?: number) => void;
+  merge: () => void;
+  focusPane: (paneId: string) => void;
+  resize: (splitPath: string, ratio: number) => void;
   setTitle: (key: string, title: string) => void;
   setData: (key: string, data: TabData[TabKindName]) => void;
   setDirty: (key: string, dirty: boolean) => void;
@@ -42,13 +53,13 @@ export interface NextTabs {
 function usePersistedTabs() {
   const { t } = useTranslation('workspace');
   const { showToast } = useToast();
-  const [initial] = useState(loadTabs);
+  const [initial] = useState(() => loadTabs(TABS_KEY));
   const [state, setState] = useState(initial.state);
   const warned = useRef(false);
 
   useEffect(() => {
     // Only a change is written: opening the screen alone leaves the saved value as another tab of the browser left it.
-    if (state === initial.state || (initial.canSave && saveTabs({ state, envelope: initial.envelope })) || warned.current) return;
+    if (state === initial.state || (initial.canSave && saveTabs(TABS_KEY, { state, envelope: initial.envelope })) || warned.current) return;
     warned.current = true;
     showToast(t('frame.next.tabs.saveFailed'), { error: true });
   }, [state, initial, showToast, t]);
@@ -69,7 +80,7 @@ function useRenamedServers(tabs: TabsState['tabs'], setState: (update: (current:
 /** A `read` device keeps no name made from what was said: they are written back when the thing can be read again. */
 function useForgottenTitles(readOnly: boolean, tabs: TabsState['tabs'], setState: (update: (current: TabsState) => TabsState) => void): void {
   useEffect(() => {
-    if (readOnly) setState((current) => forgetTitles(current, (tab) => kindFor(tab).isTitlePrivate));
+    if (readOnly) setState((current) => forgetTitles(current, (tab) => TAB_TITLE_IS_PRIVATE[tab.kind]));
   }, [readOnly, tabs, setState]);
 }
 
@@ -105,12 +116,12 @@ export function useNextTabs(covered: boolean): NextTabs {
   const items: TabItem[] = state.tabs.map((tab) => {
     const common = { tab, key: tab.key, dirty: dirty.has(tab.key) };
     if (tab.status === 'unknown') {
-      return { ...common, title: tab.title ?? t('workspace:frame.next.tabs.unknownTitle'), icon: { name: 'warning' } };
+      return { ...common, title: tab.title ?? t('workspace:frame.next.tabs.unknownTitle'), icon: { name: 'warning' }, Body: null };
     }
     const kind = kindFor(tab);
     // Not even before it is taken out.
-    const title = kind.title(tab.data, readOnly && kind.isTitlePrivate ? null : tab.title, { t, chats, threads });
-    return { ...common, title, icon: kind.icon(tab.data, title) };
+    const title = kind.title(tab.data, readOnly && TAB_TITLE_IS_PRIVATE[tab.kind] ? null : tab.title, { t, chats, threads });
+    return { ...common, title, icon: kind.icon(tab.data, title), Body: kind.Body };
   });
 
   const itemsRef = useRef(items);
@@ -123,6 +134,10 @@ export function useNextTabs(covered: boolean): NextTabs {
   }, [setState]);
   const select = useCallback((key: string) => setState((current) => selectTab(current, key)), [setState]);
   const move = useCallback((key: string, toIndex: number) => setState((current) => moveTab(current, key, toIndex)), [setState]);
+  const moveTo = useCallback((key: string, side: Side, index?: number) => setState((current) => moveToSide(current, key, side, index)), [setState]);
+  const merge = useCallback(() => setState(mergePanes), [setState]);
+  const focusPane = useCallback((paneId: string) => setState((current) => focusTabPane(current, paneId)), [setState]);
+  const resize = useCallback((splitPath: string, ratio: number) => setState((current) => resizeSplit(current, splitPath, ratio)), [setState]);
   const setTitle = useCallback((key: string, title: string) => setState((current) => setTabTitle(current, key, title)), [setState]);
   const setData = useCallback((key: string, data: TabData[TabKindName]) => setState((current) => setTabData(current, key, data)), [setState]);
   const close = useCallback((key: string) => {
@@ -158,8 +173,10 @@ export function useNextTabs(covered: boolean): NextTabs {
     return () => window.removeEventListener('beforeunload', warn);
   }, [hasDirty]);
 
-  // The selected tab counts as watched (its conversation is not announced); one that cannot be shown or seen does not.
-  const shown = state.tabs.find((tab) => tab.key === state.activeId);
+  // The selected tab of the pane last touched counts as watched (its conversation is not announced); one that cannot be
+  // shown or seen does not.
+  const activeId = activeKey(state);
+  const shown = state.tabs.find((tab) => tab.key === activeId);
   const seen = shown?.status === 'ok' && !failed.has(shown.key) && !covered ? shown : null;
   const shownId = seen ? kindFor(seen).watchedId(seen.data) : null;
   const shownThreadId = seen ? kindFor(seen).threadOf(seen.data) : null;
@@ -168,5 +185,5 @@ export function useNextTabs(covered: boolean): NextTabs {
   useEffect(() => () => setActiveTabId(null), [setActiveTabId]);
   useEffect(() => () => setWatchedThreadId(null), [setWatchedThreadId]);
 
-  return { items, activeId: state.activeId, open: open as OpenTab, select, close, move, setTitle, setData, setDirty, setFailed };
+  return { items, layout: state.layout, activeId, open: open as OpenTab, select, close, move, moveTo, merge, focusPane, resize, setTitle, setData, setDirty, setFailed };
 }

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from 'i18next';
@@ -6,8 +6,7 @@ import '../../../../i18n';
 import { ConfirmProvider } from '../../../../hooks/useConfirm';
 import { HotkeyProvider } from '../../../../hooks/useHotkeys';
 import { getUnsavedWork } from '../../unsavedWork';
-import NextTabBar from './NextTabBar';
-import TabHost from './TabHost';
+import TabPanes from './TabPanes';
 import { TABS_KEY } from './tabsStorage';
 import { useNextTabs, type NextTabs } from './useNextTabs';
 
@@ -52,12 +51,7 @@ const entry = (name: string) => ({ id: `storage-file:1:${name}`, kind: 'storage-
 let tabs: NextTabs;
 function Screen() {
   tabs = useNextTabs(false);
-  return (
-    <>
-      <NextTabBar items={tabs.items} activeId={tabs.activeId} onSelect={tabs.select} onClose={tabs.close} onMove={tabs.move} />
-      <TabHost tabs={tabs} />
-    </>
-  );
+  return <TabPanes tabs={tabs} />;
 }
 
 function mount(names: string[], active = names[0]) {
@@ -86,6 +80,7 @@ beforeEach(async () => {
   mocks.threads = [];
   mocks.setWatchedThreadId.mockClear();
   Element.prototype.scrollIntoView = () => {};
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('CSS', { escape: (value: string) => value });
   await i18n.changeLanguage('en');
 });
@@ -149,9 +144,17 @@ describe('the tabs on screen', () => {
 
   it('is reordered by dragging a tab onto another', () => {
     mount(['a.md', 'b.md', 'c.md']);
-    const dataTransfer = { setData: vi.fn() };
+    const places = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const index = Array.from(this.parentElement?.children ?? []).indexOf(this);
+      const box = this.hasAttribute('data-tab-id') ? { x: index * 100, width: 100, height: 40 } : { x: 0, width: 1000, height: 40 };
+      return { ...box, left: box.x, top: 0, y: 0, right: box.x + box.width, bottom: box.height } as DOMRect;
+    });
+    const dataTransfer = { setData: vi.fn(), types: ['application/x-azito-tab'] };
     fireEvent.dragStart(tab('c.md'), { dataTransfer });
-    fireEvent.drop(tab('a.md'), { dataTransfer });
+    const drop = createEvent.drop(tab('a.md'), { dataTransfer });
+    Object.defineProperties(drop, { clientX: { value: 10 }, clientY: { value: 0 } });
+    fireEvent(tab('a.md'), drop);
+    places.mockRestore();
     expect(names()).toEqual(['c.md', 'a.md', 'b.md']);
   });
 
@@ -244,8 +247,7 @@ describe('the tabs on screen', () => {
     ] }));
     const view = () => <HotkeyProvider><ConfirmProvider><Bar /></ConfirmProvider></HotkeyProvider>;
     function Bar() {
-      const state = useNextTabs(false);
-      return <NextTabBar items={state.items} activeId={null} onSelect={state.select} onClose={state.close} onMove={state.move} />;
+      return <TabPanes tabs={useNextTabs(false)} />;
     }
     const { unmount } = render(view());
     expect(names()).toEqual(['Renamed', 'Diff: HEAD']);

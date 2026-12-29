@@ -78,6 +78,34 @@ A thread opens in one tab. Its heading is the number and the title (with "Archiv
 - `/?thread=<number>` (add `&chat=<conversation id>` for one conversation) opens it. A conversation opened from search or a notification opens in its thread's tab. If the hub does not answer within 10 seconds, the conversation opens in a tab of its own (a link that names no project says it cannot be opened).
 - A read-only device is not shown the content, and the tab is named by the number alone.
 
+## Actions (new screen)
+
+What waits for you to decide (confirmations and to-dos, questions and permissions of conversations, wiki proposals) stands in one tab. "Actions" in the left column of the new screen opens all of it; "Actions of this thread" in a thread's menu opens what is of that thread and its subthreads. A read-only device cannot see it.
+
+- Switch with "Confirm N" and "To-do N" at the top. To-dos are listed by title only for now.
+- Items are grouped by thread. A subthread's are in its parent's group, with its title in the row. Wiki proposals form one group. Groups can be folded.
+- One item per row. The leftmost choice is the suggested one. Choosing sends nothing; pressing the chosen one again takes the choice away.
+- Pressing a title shows the whole of the title and choices, and why an answer came back.
+- When what a button does changes while it is being pressed, nothing is chosen or sent, and it says "It changed. Choose again."
+- Notices about the list appear above the bottom bar. Only the names of what could not be read appear above the list, without moving the rows.
+- What cannot be undone, and what has no choices for a list, offers "Open". In this version it is answered on the current screen.
+- "Send N" at the bottom sends what was chosen. For 5 seconds each can be taken back with "Undo" in its row or "Undo N" at the bottom. The hub sends them even if you close the tab meanwhile. They go one at a time: a row waiting its turn says "Waiting to be sent", and the same "Undo" takes it out of the line.
+- A choice made before the content changed is not sent. An answer that came back shows why and what you chose, with "Send again" and "Dismiss".
+- Choices not sent yet are kept in this browser, over a reload too.
+- While something is chosen or the list is being worked on, rows do not move: an answered one stays in place and new ones are added below.
+
+### Splitting the tabs (the new screen)
+
+"Split right" at the end of the tab row moves the selected tab to a pane on the right (with two or more tabs). There are at most two panes, left and right. Moving, splitting, merging and resizing keep what you had written, the attachments, unsaved edits and the scroll position.
+
+- Move a tab to the other pane by dragging it onto the row or the content, or with "Move right" / "Move left" in its menu (right-click, Shift+F10 or long press). While there is one pane, dropping onto the left or right edge of the content splits it on that side.
+- A pane with no tabs left goes away. "Stop splitting", at the end of the right row, puts the tabs into one row, left before right.
+- What you open goes to the pane you touched last; what is already open is selected where it is. Only the selected tab of the pane touched last counts as watched: a reply in a conversation shown in the other pane stays unconfirmed in Active Windows until you touch that pane.
+- Drag the divider, or move it with the left and right arrow keys. A pane is never narrower than 300px.
+- When the content is narrower than 604px (phones included), the tabs are shown in one row and cannot be split; the panes come back when it is wide again.
+- The panes, order, selections, divider and pane touched last are saved in this browser. A version without panes opens all the tabs in one row.
+- With the keyboard, ArrowDown on a tab goes into its content. No key goes straight back from the content to its row: Shift+Tab goes backwards (when split, the order is left row, divider, right row, left content, right content).
+
 ## Sidebar Modes
 
 Click icons in the Activity Bar to switch between sidebar modes.

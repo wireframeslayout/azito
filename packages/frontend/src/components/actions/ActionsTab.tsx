@@ -1,0 +1,155 @@
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useHeldStill } from '../../hooks/useHeldStill';
+import { useKeptPlaces } from '../../hooks/useKeptPlaces';
+import { usePressGuard } from '../../hooks/usePressGuard';
+import ReadScopeGate from '../ReadScopeGate';
+import { Button, EmptyState, SegmentedToggle } from '../ui';
+import ActionGroup from './ActionGroup';
+import ActionListNotices, { UnavailableNotice } from './ActionListNotices';
+import type { WaitingRead } from './actionTypes';
+import { buildGroups, inThread, isSelected, type ListKind } from './listModel';
+import OpenItemDialog, { type RowText } from './OpenItemDialog';
+import SendBar from './SendBar';
+import { useLoadPhase } from './useLoadPhase';
+import { useSendAnswers } from './useSendAnswers';
+import { useSteadyNotice } from './useSteadyNotice';
+import { useActionState, useActionStore } from './useWaitingItems';
+import './actions.css';
+
+interface ActionsTabProps {
+  /** Only what is of this thread and its sub-threads. */
+  threadId?: number;
+}
+
+export default function ActionsTab(props: ActionsTabProps) {
+  // What waits to be decided is for those who may operate: a `read` device is told so, and nothing is asked for.
+  return (
+    <ReadScopeGate>
+      <Actions {...props} />
+    </ReadScopeGate>
+  );
+}
+
+/** Before there is a list: nothing at first, then the shape of rows, then why there is none. */
+function Waiting({ error, onRetry }: { error: string | null; onRetry: () => void }) {
+  const { t } = useTranslation('workspace');
+  const [attempt, setAttempt] = useState(0);
+  const phase = useLoadPhase(true, attempt);
+  const retry = () => {
+    setAttempt((count) => count + 1);
+    onRetry();
+  };
+  if (error !== null || phase === 'slow') {
+    return (
+      <div role="alert">
+        <EmptyState title={t('actions.loadFailed')} description={error ?? t('actions.noAnswer')} action={<Button onClick={retry}>{t('actions.retry')}</Button>} />
+      </div>
+    );
+  }
+  if (phase === 'blank') return null;
+  return (
+    <div className="action-skeleton" role="status">
+      <span className="sr-only">{t('actions.loading')}</span>
+      {Array.from({ length: 6 }, (_, index) => <div key={index} className="action-skeleton-row" aria-hidden="true"><span /><span /></div>)}
+    </div>
+  );
+}
+
+function Announcer() {
+  const { t } = useTranslation('workspace');
+  const store = useActionStore();
+  const announcement = useActionState(store, (state) => state.announcement);
+  return (
+    <div className="sr-only" aria-live="polite">
+      {/* Made anew each time, so that the same words are said again. */}
+      {announcement && (
+        <span key={announcement.seq}>
+          {t(`actions.announce.${announcement.key}`, { count: announcement.count, failed: announcement.failed })}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function Actions({ threadId }: ActionsTabProps) {
+  const store = useActionStore();
+  const list = useActionState(store, (state) => state.list);
+  const error = useActionState(store, (state) => state.error);
+  return (
+    <div className="actions-tab">
+      {list
+        ? <ActionList list={list} threadId={threadId} />
+        : <Waiting error={error} onRetry={() => store.reread()} />}
+      <Announcer />
+    </div>
+  );
+}
+
+function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }) {
+  const { t } = useTranslation('workspace');
+  const store = useActionStore();
+  const answers = useSendAnswers(store);
+  const drafts = useActionState(store, (state) => state.drafts);
+  const held = useActionState(store, (state) => state.held);
+  const sending = useActionState(store, (state) => state.sending);
+  const [mode, setMode] = useState<ListKind>('confirm');
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
+  const [opened, setOpened] = useState<RowText | null>(null);
+  const { still, handlers } = useHeldStill();
+  const scroll = useRef<HTMLDivElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const unavailable = useSteadyNotice(list.unavailable.join(','), scroll, top, still);
+  const guard = usePressGuard(useCallback((key: string) => {
+    store.setNote(key, { kind: 'pressedChanged' });
+    store.announce('pressedChanged', 1);
+  }, [store]));
+
+  // The same row objects until what is read changes: choosing an answer then redraws that row only.
+  const groups = useMemo(() => buildGroups(list.items, held, threadId, mode), [list, held, threadId, mode]);
+  const rows = groups.flatMap((group) => group.rows);
+  const selected = rows.filter((row) => row.item !== null && !sending[row.key] && isSelected(row.item, drafts[row.key], held[row.key])).map((row) => row.key);
+  const pending = rows.filter((row) => sending[row.key] || (held[row.key] && held[row.key].state !== 'returned')).map((row) => row.key);
+  const shown = useKeptPlaces(groups, still || selected.length > 0 || pending.length > 0, `${mode}:${threadId}`);
+
+  const partial = list.unavailable.length > 0 || list.total > list.items.length;
+  const countOf = (kind: ListKind) => list.items.filter((item) => item.kind === kind && inThread(item, threadId)).length;
+  // What could not be read is not counted as nothing.
+  const label = (kind: ListKind) => {
+    const count = countOf(kind);
+    return count === 0 && partial ? t(`actions.kind.${kind}Unknown`) : t(`actions.kind.${kind}`, { count });
+  };
+  const toggle = (id: string) => setClosed((current) => {
+    const next = new Set(current);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+
+  return (
+    <>
+      <header className="actions-head">
+        <h2>{threadId === undefined ? t('actions.title') : t('actions.titleOf', { id: threadId })}</h2>
+        <SegmentedToggle
+          ariaLabel={t('actions.kind.label')}
+          value={mode}
+          onChange={setMode}
+          options={[{ value: 'confirm', label: label('confirm') }, { value: 'todo', label: label('todo') }]}
+        />
+      </header>
+      <div ref={top} className="action-unavailable">{unavailable && <UnavailableNotice sources={unavailable} />}</div>
+      <div className="actions-press" {...guard.handlers}>
+        <div ref={scroll} className="actions-scroll" {...handlers}>
+          {shown.length === 0 && !partial && <EmptyState title={t(mode === 'confirm' ? 'actions.empty' : 'actions.emptyTodo')} />}
+          {shown.map((group) => (
+            <ActionGroup key={group.id} group={group} mode={mode} open={!closed.has(group.id)} onToggle={toggle}
+              store={store} answers={answers} onOpen={setOpened}
+            />
+          ))}
+        </div>
+        <ActionListNotices store={store} />
+        {mode === 'confirm' && <SendBar store={store} answers={answers} selected={selected} held={pending} guard={guard} />}
+      </div>
+      {opened && <OpenItemDialog text={opened} onClose={() => setOpened(null)} />}
+    </>
+  );
+}

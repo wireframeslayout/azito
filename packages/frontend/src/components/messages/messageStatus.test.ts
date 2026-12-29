@@ -15,6 +15,13 @@ describe('messageStatus', () => {
     expect(messageStatus('failed', 'archived')).toEqual({ stateKey: 'state.failed', reasonKey: 'reason.gone', nextKey: null });
   });
 
+  it('says nothing of a terminal to a message whose recipient has left it, and what to do for one to be opened again', () => {
+    expect(messageStatus('notified', 'unread_moved')).toEqual({ stateKey: 'state.notified', reasonKey: 'reason.unreadMoved', nextKey: null });
+    expect(messageStatus('pending', 'restart_needed')).toEqual({
+      stateKey: 'state.pending', reasonKey: 'reason.restartNeeded', nextKey: 'next.restartNeeded',
+    });
+  });
+
   it('gives only the state when the message is read or has no reason', () => {
     expect(messageStatus('read', 'server_unreachable')).toEqual({ stateKey: 'state.read', reasonKey: null, nextKey: null });
     expect(messageStatus('notified', null)).toEqual({ stateKey: 'state.notified', reasonKey: null, nextKey: null });
@@ -32,7 +39,7 @@ describe('messageStatus', () => {
         expect(dictionary.reason).toHaveProperty(group);
       }
       for (const state of ['pending', 'notified', 'read', 'failed']) expect(dictionary.state).toHaveProperty(state);
-      expect(Object.keys(dictionary.next).sort()).toEqual(MESSAGE_REASON_GROUPS.filter((group) => group !== 'gone').sort());
+      expect(Object.keys(dictionary.next).sort()).toEqual(MESSAGE_REASON_GROUPS.filter((group) => group !== 'gone' && group !== 'unreadMoved').sort());
     }
   });
 });

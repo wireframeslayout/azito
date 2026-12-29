@@ -81,6 +81,7 @@ beforeEach(async () => {
   // jsdom has neither; the tab row scrolls its selected tab into view.
   Element.prototype.scrollIntoView = () => {};
   vi.stubGlobal('CSS', { escape: (value: string) => value });
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   localStorage.clear();
   localStorage.setItem('azito.workspaceFrame', 'next');
   mocks.broken = false;

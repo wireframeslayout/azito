@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import ActionsTab from '../../../actions/ActionsTab';
 import { useServerPathApi } from '../../../../hooks/useServerPath';
 import { fileDisplayName, fileTabPath, joinRelative } from '../../../../lib/serverPath';
 import ChatTab from '../../../chat/ChatTab';
@@ -68,6 +69,12 @@ const threadTabId = (data: TabData['thread']): string => `thread:${data.threadId
 const storageFileId = (data: TabData['storage-file']): string => `storage-file:${data.projectId}:${data.filename}`;
 const diffId = (data: TabData['diff']): string => `diff:${data.serverName}:${data.path}:${data.baseBranch || 'HEAD'}`;
 
+const actionsId = (data: TabData['actions']): string => (data.threadId === undefined ? 'actions' : `actions:${data.threadId}`);
+
+function ActionsBody({ data }: TabBodyProps<TabData['actions']>) {
+  return <ActionsTab threadId={data.threadId} />;
+}
+
 const renameServerField = <D extends { serverName: string }>(data: D, currentName: (name: string) => string): D =>
   ({ ...data, serverName: currentName(data.serverName) });
 
@@ -116,7 +123,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     watchedId: chatId,
     threadOf: () => null,
     renameServer: (data) => data,
-    isTitlePrivate: true,
     title: (data, savedTitle, { t, chats }) => {
       const chat = chats.find((c) => c.id === data.sessionId);
       if (chat) return chat.title ?? t('chat:untitled', { number: chat.number });
@@ -132,7 +138,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     watchedId: (data) => (data.sessionId === undefined ? threadTabId(data) : `chat:${data.sessionId}`),
     threadOf: (data) => data.threadId,
     renameServer: (data) => data,
-    isTitlePrivate: true,
     // A thread of a conversation that has no name yet has an empty title.
     title: (data, savedTitle, { threads }) => {
       const thread = threads.find((t) => t.id === data.threadId);
@@ -148,7 +153,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     watchedId: fileId,
     threadOf: () => null,
     renameServer: renameServerField,
-    isTitlePrivate: false,
     title: (data, savedTitle) => savedTitle ?? data.path,
     icon: (_data, title) => {
       const { icon, color } = fileIconFor(title);
@@ -163,7 +167,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     watchedId: storageFileId,
     threadOf: () => null,
     renameServer: (data) => data,
-    isTitlePrivate: false,
     title: (data) => data.originalName,
     icon: (data) => {
       const { icon, color } = fileIconFor(data.originalName);
@@ -178,11 +181,24 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     watchedId: diffId,
     threadOf: () => null,
     renameServer: renameServerField,
-    isTitlePrivate: false,
     title: (data, _savedTitle, { t }) => t('workspace:tab.labels.diff', { base: data.baseBranch || 'HEAD' }),
     icon: () => ({ name: 'kanban' }),
     Body: DiffBody,
     closeConfirm: confirmDirtyClose,
+  },
+  actions: {
+    parse: shape<TabData['actions']>({ threadId: optional(count) }),
+    idOf: actionsId,
+    watchedId: actionsId,
+    threadOf: () => null,
+    renameServer: (data) => data,
+    title: (data, _savedTitle, { t }) => (data.threadId === undefined
+      ? t('workspace:actions.title')
+      : t('workspace:actions.titleOf', { id: data.threadId })),
+    icon: () => ({ name: 'circle-check' }),
+    Body: ActionsBody,
+    // What was chosen is kept: nothing is lost by closing.
+    closeConfirm: () => null,
   },
 };
 

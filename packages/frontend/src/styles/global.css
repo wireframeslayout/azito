@@ -443,6 +443,21 @@ a:hover {
 .icon-btn:hover { color: var(--text); background: var(--bg-hover); }
 .segmented-toggle-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.choice-buttons { display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
+.choice-button {
+  display: inline-flex; align-items: center; gap: var(--space-1); max-width: min(100%, 200px); min-height: var(--control-size);
+  padding: 0 var(--space-3); border: none; border-radius: var(--radius-md); background: var(--bg-hover); color: var(--text);
+  font-family: var(--font-prose); font-size: var(--font-sm); cursor: pointer; transition: background 0.12s;
+}
+.choice-button:hover { background: var(--selected-bg-strong); }
+.choice-button:active { opacity: 0.8; }
+.choice-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.choice-button[aria-pressed="true"] { background: var(--selected-bg-strong); box-shadow: inset 0 0 0 2px var(--accent); font-weight: 600; }
+.choice-button:disabled { opacity: 0.5; cursor: not-allowed; }
+.choice-button-recommended { flex-shrink: 0; color: var(--text-dim); font-size: var(--font-2xs); }
+.choice-button-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 768px) { .choice-button { min-height: var(--touch-target); } }
+@media (prefers-reduced-motion: reduce) { .choice-button { transition: none; } }
 .icon-btn:disabled { color: var(--text-dim); opacity: 0.4; cursor: not-allowed; }
 .icon-btn:disabled:hover { color: var(--text-dim); }
 
@@ -1299,7 +1314,8 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
   .toolbar-text-btn[aria-expanded="true"], .notification-bell-btn:hover, .notification-row:hover,
   .attachment-chip.is-failed, .attachment-retry:hover, .attachment-retry:active, .attachment-tile .reference-remove,
   .reference-chip.is-missing, .reference-remove:hover, .reference-remove:active, .reference-token,
-  .storage-row.is-drop-target, .storage-info-name, .cm-activeLineGutter, .wiki-card-head:hover, .wiki-diff-line.is-add, .wiki-diff-line.is-remove, .wiki-diff-note, .wiki-diff-gap:hover, .wiki-odd, .wiki-bar) { --text-dim: var(--floating-text); }
+  .storage-row.is-drop-target, .storage-info-name, .cm-activeLineGutter, .wiki-card-head:hover, .wiki-diff-line.is-add, .wiki-diff-line.is-remove, .wiki-diff-note, .wiki-diff-gap:hover, .wiki-odd, .wiki-bar,
+  .choice-button, .action-group-head button:hover) { --text-dim: var(--floating-text); }
 
 /* Surfaces that stay dark whatever the theme: they keep the default text colors. */
 :root[data-bg-scope="app"] :is(.glass-popover, .fixed-dark-surface),
@@ -1744,6 +1760,10 @@ ul.storage-options:has(> li > .list-row) { box-shadow: none; }
 .token-gate-label { display: block; font-size: var(--font-sm); color: var(--text-dim); margin: var(--space-2) 0 var(--space-1); }
 .token-gate-code { font-family: var(--mono); letter-spacing: 0.12em; }
 .token-gate-error { color: var(--danger); font-size: var(--font-sm); margin-top: var(--space-1); }
+.scope-unknown { display: flex; justify-content: center; padding: var(--space-6) var(--space-4); }
+.scope-unknown > * { max-width: 420px; }
+.scope-unknown-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.token-gate-unsent { margin: var(--space-1) 0 0; padding-left: var(--space-4); }
 .token-gate-option { margin-top: var(--space-3); }
 .token-gate-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
 

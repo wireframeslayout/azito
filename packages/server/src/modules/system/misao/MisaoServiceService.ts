@@ -98,7 +98,7 @@ export class MisaoServiceService {
   }
 
   /** Windows only: whether the installed release (or the one that would be) is refused. */
-  private async isBlockedByAppControl(): Promise<boolean> {
+  async isBlockedByAppControl(): Promise<boolean> {
     const { windows, bundle, paths } = this.deps;
     const version = this.installedVersion() ?? bundle?.version;
     if (!windows || !paths || !version) return false;
