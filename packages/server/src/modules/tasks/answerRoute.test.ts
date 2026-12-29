@@ -82,6 +82,9 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Wi
     }
     return { project: null, projectServer: null };
   });
+  const logRepo = {
+    findByTask: vi.fn(() => []), findByRun: vi.fn(() => []), findByUnit: vi.fn(() => []), append: vi.fn(),
+  };
 
   const routeOpts: WithTaskKeyedRepo<TasksRouteOptions> = {
     taskRepo: {
@@ -95,6 +98,11 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Wi
       update: vi.fn((_id: number, data: Partial<Task>) => Object.assign(task, data)),
       updateStatus: vi.fn((_id: number, status: Task['status']) => { task.status = status; }),
       updateCurrentPhase: vi.fn(),
+      recordDecisionTransition: vi.fn((_run, data, unitId, content) => {
+        Object.assign(task, data);
+        logRepo.append(1, unitId, 'status_change', content);
+        return true;
+      }),
       touch: vi.fn(),
       delete: vi.fn(),
       consumePendingApproval: vi.fn(() => false),
@@ -125,11 +133,7 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Wi
       upsert: vi.fn(),
       remove: vi.fn(),
     },
-    logRepo: {
-      findByTask: vi.fn(() => []), findByRun: vi.fn(() => []),
-      findByUnit: vi.fn(() => []),
-      append: vi.fn(),
-    },
+    logRepo,
     executeTaskUseCase: {
       stopByTaskId: vi.fn(() => false),
       execute: vi.fn(),
