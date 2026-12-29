@@ -2,7 +2,7 @@ import { execFileSync } from 'child_process';
 import { createHash, randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStepExecution, type StepExecution } from '../../../../app/createStepExecution';
 import { WorktreeServiceFactory } from '../../../git/WorktreeServiceFactory';
 import type { IContentExtractor } from '../../../llm/ContentExtractor';
@@ -11,6 +11,7 @@ import { SqliteRunRepository } from '../../../runs/SqliteRunRepository';
 import {
   createFixture, deliveries, destroyFixture, fakeLog, runnerRecord, runningClaudes, startHarness, isAlive, killRunnerAndClaude, liveClaudes, until, type Fixture, type Harness, type HarnessOptions,
 } from '../../../sessions/testing/sessionHarness';
+import { RunnerSlots } from '../../../sessions/RunnerSlots';
 import { SqliteTaskRepository } from '../../../tasks/SqliteTaskRepository';
 import { hashRunSnapshot } from '../../snapshot/fingerprint';
 import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
@@ -39,6 +40,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   execution?.close();
   harness?.close();
   await destroyFixture(fixture);
@@ -513,7 +515,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     expect(() => report(a)).toThrow('waits for the user');
   });
 
-  it('leaves no turn behind when a run is stopped while asking again waits for claude to start', async () => {
+  it('sends nothing more when a run is stopped while asking again waits for claude to start', async () => {
     let held = false;
     let waiting = false;
     let letStart = (): void => {};
@@ -536,10 +538,16 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     // What is sent next is worked on until this file is gone.
     fs.writeFileSync(path.join(fixture.fakeStore, 'hold-all'), '');
     await until(() => waiting, 'the start that asking again needs');
-    // Stopping cannot say that nothing is left while the message is still on its way.
-    await execution.runner.stop(run);
+    const again = rowOf('a')!.commandId!;
+    expect(again).not.toBe(a.commandId);
+    const stopped = execution.runner.stop(run);
+    await until(() => rowOf('a')?.state === 'cancelled', 'the run to be stopped');
     letStart();
-    await until(() => harness.sessions.service.detail(a.sessionId!).turns.at(-1)!.state === 'interrupted', 'the turn to be stopped');
+    await stopped;
+    // What was on its way is through once another message of the conversation could go.
+    await harness.sessions.service.halt(a.sessionId!, 10_000);
+    expect(deliveries(fixture, again)).toBe(0);
+    expect(harness.sessions.service.turnOfCommand(again)).toBeNull();
     await until(() => !harness.sessions.service.progress(a.sessionId!, rowOf('a')!.commandId!).working, 'nothing to be left');
     expect(rowOf('a')!.state).toBe('cancelled');
   });
@@ -856,6 +864,37 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       expect(deliveries(fixture, going.commandId!)).toBe(1);
       expect(waiting.commandId).not.toBeNull();
       expect(deliveries(fixture, waiting.commandId!)).toBe(0);
+    });
+
+    it('does not send it either when a place is being looked for in the moment the run is stopped', async () => {
+      let places: number | null = 1;
+      await start({ maxChatsOf: () => places });
+      const run = makeRun([step('a'), step('b', ['a']), step('c', ['a'])],
+        { a: `hold:${flag('a')}`, b: `hold:${flag('b')}`, c: `hold:${flag('c')}` });
+      await execution.runner.begin(run);
+      report(await handedOver('a'));
+      release('a');
+      const given = (id: string) => rowOf(id)?.commandId != null && deliveries(fixture, rowOf(id)!.commandId!) === 1;
+      await until(() => given('b') || given('c'), 'one of the branches to be given the place', HANDED_OVER_MS);
+      const second = given('b') ? 'c' : 'b';
+      await until(() => rowOf(second)?.reason === 'waiting_for_place', 'the other branch to wait for a place');
+      const waiting = rowOf(second)!;
+      const { reserve } = RunnerSlots.prototype;
+      let looking = false;
+      let goOn!: () => void;
+      const gate = new Promise<void>((resolve) => { goOn = resolve; });
+      vi.spyOn(RunnerSlots.prototype, 'reserve').mockImplementation(async function (this: RunnerSlots, id) {
+        if (id === waiting.sessionId) { looking = true; await gate; }
+        return reserve.call(this, id);
+      });
+      await until(() => looking, 'the waiting branch to look for a place');
+      const stopped = execution.runner.stop(run);
+      await until(() => rowOf(second)?.state === 'cancelled', 'the run to be stopped');
+      places = null;
+      goOn();
+      await stopped;
+      expect(deliveries(fixture, waiting.commandId!)).toBe(0);
+      expect(harness.sessions.service.turnOfCommand(waiting.commandId!)).toBeNull();
     });
 
     it('watches a turn that is still going, and takes a report made before the steps are taken up', async () => {

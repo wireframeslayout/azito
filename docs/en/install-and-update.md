@@ -80,6 +80,8 @@ The release bundle ships Node.js, but only to run **the hub process itself** (ju
 | Tailscale | Optional | Access from other devices, push notifications over HTTPS. On macOS the Homebrew locations (`/opt/homebrew/bin`, `/usr/local/bin`) are checked even when the SSH session's `PATH` lacks them |
 | claude / codex CLI | Optional | Only for the corresponding workers |
 
+If installation is interrupted, run the same install command again to finish the incomplete setup; an existing `.env` and its token are kept.
+
 misao (the headless pane server) ships inside the release. It needs no host install; `install.sh` sets it up as [a service separate from the hub](#misao-service).
 
 The Node.js row under Servers → your server → Setup inspects the *host*, not the bundled runtime. Leaving it uninstalled is fine unless you need the features above.
@@ -510,7 +512,7 @@ launchctl print user/$UID/com.azito.misao  # macOS
 
 Updates are performed from the UI (Settings → System → Check for updates). There is no `azito update` CLI command.
 
-`install.sh` is for initial setup only. It exits without action if AZITO is already installed.
+`install.sh` can be rerun safely. A complete install stays on its current version; missing configuration or CLI files are repaired in place. An incomplete version is unpacked and checked in a temporary directory before the old directory is moved aside. Existing service files are preserved, and the installer checks that the service is registered and running without restarting a running service. To change versions, use Settings → System. After a `--no-service` install, run `install.sh` again without `--no-service` to install misao and register/start the service.
 
 The in-app updater has limits:
 

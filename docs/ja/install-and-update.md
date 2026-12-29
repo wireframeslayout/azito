@@ -80,6 +80,8 @@ bash "$TMP/install.sh"; rm -rf "$TMP"
 | Tailscale | 任意 | 他端末からのアクセス、HTTPS 経由のプッシュ通知。macOS では、SSH セッションの `PATH` に無くても Homebrew の場所（`/opt/homebrew/bin`、`/usr/local/bin`）を探します |
 | claude / codex CLI | 任意 | 対応するワーカーを使う場合のみ |
 
+導入が途中で止まった場合は、同じインストールコマンドをもう一度実行すると続きが完了します。既存の `.env` とトークンは保持されます。
+
 misao（ヘッドレスのペインサーバー）はリリースに同梱されています。ホストへのインストールは不要で、`install.sh` が[ハブとは別のサービス](#misao-サービス)として設置します。
 
 Servers → 対象サーバー → Setup の Node.js 欄は、同梱 Node ではなくホスト側の Node.js を見ています。上の表の機能を使わないなら未導入のままで構いません。
@@ -507,7 +509,7 @@ launchctl print user/$UID/com.azito.misao  # macOS
 
 アップデートは UI から行います（Settings → System → Check for updates）。CLI の `azito update` は未実装です。
 
-`install.sh` は初回セットアップ専用です。既にインストール済みの場合は実行しても何もしません。
+`install.sh` は安全に再実行できます。完全なインストールは現在の版を保ち、不足している設定ファイルや CLI だけを補います。不完全な版は一時ディレクトリに展開して検証してから、元のディレクトリを退避します。既存のサービス設定ファイルは上書きせず、サービスが登録済みで起動中かを確認します。起動中のサービスは再起動しません。版を切り替えるには Settings → System を使ってください。`--no-service` で導入したあと misao とサービスを登録・起動するには、`--no-service` を付けずに `install.sh` をもう一度実行します。
 
 UI からの更新には制約があります。
 

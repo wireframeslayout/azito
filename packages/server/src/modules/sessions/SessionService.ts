@@ -423,8 +423,11 @@ export class SessionService {
     this.deps.sessions.trust(projectId, location.server.name, location.root);
   }
 
-  /** Accepts a message once per ID: what was accepted before goes first, then it is written down and sent. */
-  send(sessionId: number, message: { id: string; text: string; kind: TurnKind }): Promise<SendResult> {
+  /**
+   * Accepts a message once per ID: what was accepted before goes first, then it is written down and sent. `calledOff`: its
+   * sender no longer wants it, which is looked at until the moment it is written down; it then rejects with the signal's reason.
+   */
+  send(sessionId: number, message: { id: string; text: string; kind: TurnKind }, calledOff?: AbortSignal): Promise<SendResult> {
     return this.deps.delivery.exclusive(sessionId, async () => {
       // Before any refusal: a message that was written down is answered as that, whatever has become of the conversation
       // since. A sender takes a refusal to mean that nothing has its message.
@@ -446,6 +449,8 @@ export class SessionService {
       if (this.deps.turns.undelivered(sessionId).length > 0) {
         throw new SessionError(409, 'earlier_pending', 'An earlier message has not been delivered yet');
       }
+      // The place it has just been given may be that of what was stopped along with it.
+      calledOff?.throwIfAborted();
       this.record(session, message.id, body, message.kind, message.text);
       await this.deps.delivery.deliver(session, message.id);
       this.askForTitle(sessionId, message);
