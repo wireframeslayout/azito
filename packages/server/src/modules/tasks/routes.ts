@@ -448,7 +448,9 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       const built = await buildExecutionApprovalView(task, {
         taskRepo, unitRepo, projectRepo, projectServerRepo, serverRepo, projectSecretRepo, unitTypeLoader, sidekickLoader, windowRepo, transportFactory, scopedAuthEnabled,
       });
-      return built.ok ? built.view : reply.status(409).send(built.refusal);
+      if (built.ok) return built.view;
+      const message = built.cause instanceof Error ? built.cause.message : String(built.cause);
+      return reply.status(409).send({ error: message, code: 'pending_operation_window_missing' });
     },
   );
 

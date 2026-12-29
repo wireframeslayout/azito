@@ -145,6 +145,7 @@ function makeOpts(task: Task, unit: Unit, opts: { gateAllows: boolean }): { opts
       // stubbed only to satisfy ITaskRepository's shape.
       consumePendingApproval: vi.fn(() => false),
       findDecisionAnswerId: vi.fn(() => null),
+      approvalRound: vi.fn(() => 0),
       recordExecutionGateBlock: vi.fn(() => true),
       preApproveExecution: vi.fn(() => true),
       countChildren: vi.fn(() => 0),

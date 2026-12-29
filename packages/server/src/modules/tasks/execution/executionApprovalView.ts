@@ -15,7 +15,8 @@ export interface ExecutionApprovalViewDeps extends PendingApprovalManifestDeps {
 
 export type ExecutionApprovalViewResult =
   | { ok: true; view: ExecutionApprovalView }
-  | { ok: false; refusal: { error: string; code: 'pending_operation_window_missing' } };
+  /** What would run could not be put together: each caller words why. */
+  | { ok: false; cause: unknown };
 
 /**
  * What a person is shown to decide on a task's execution: the one place GET /api/tasks/:id/execution-approval and the list of
@@ -41,8 +42,7 @@ export async function buildExecutionApprovalView(task: Task, deps: ExecutionAppr
   try {
     ({ manifest, unit, serverName, projectServer } = await resolvePendingApprovalManifest(task, deps));
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return { ok: false, refusal: { error: message, code: 'pending_operation_window_missing' } };
+    return { ok: false, cause: err };
   }
 
   // Secret NAMES for display only — resolveExecutionManifest()

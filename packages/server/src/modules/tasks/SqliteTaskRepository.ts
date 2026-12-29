@@ -1,6 +1,6 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { currentRunSql } from '../../shared/db/currentRun';
-import type { Task, ITaskRepository, ITaskDecisionRepository, TaskRequestUpdate, TaskRunUpdate, ThreadTask, RunStateField } from './Task';
+import type { Task, ITaskRepository, ITaskDecisionRepository, TaskRequestUpdate, TaskRunUpdate, ThreadTask, RunStateField, PendingApprovalConsumption } from './Task';
 import type { RunEngine, RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
 import { SqliteRunRepository } from '../runs/SqliteRunRepository';
 import { writeRun } from '../runs/runWrite';
@@ -461,7 +461,7 @@ export class SqliteTaskRepository implements ITaskRepository, ITaskDecisionRepos
     return true;
   }
 
-  consumePendingApproval(run: RunRef, fields: { status?: TaskStatus; executionApprovedFingerprintHash?: string; decisionAnswerId?: string | null }): boolean {
+  consumePendingApproval(run: RunRef, fields: PendingApprovalConsumption): boolean {
     // A deny decision can land the task on 'failed'/'archived' (see
     // ExecutionApprovalDecision.ts's denyStatus) in this same guarded
     // UPDATE, never through updateStatus(). Route it through the same
@@ -475,9 +475,15 @@ export class SqliteTaskRepository implements ITaskRepository, ITaskDecisionRepos
       // statement serves both the approve branch (fingerprint, status left alone) and the deny branch (status,
       // fingerprint left alone) of ExecutionApprovalDecision.ts's approve-execution handler.
       return this.db.prepare(
-        "UPDATE runs SET status = COALESCE(?, status), execution_approved_fingerprint_hash = COALESCE(?, execution_approved_fingerprint_hash), decision_answer_id = COALESCE(?, decision_answer_id), pending_operation = NULL, pending_operation_window_id = NULL, pending_operation_prior_status = NULL, pending_follow_up_body = NULL, pending_follow_up_phases = NULL WHERE id = ? AND status = 'pending_approval' AND pending_operation IS NOT NULL",
-      ).run(fields.status ?? null, fields.executionApprovedFingerprintHash ?? null, fields.decisionAnswerId ?? null, run.runId).changes;
+        "UPDATE runs SET status = COALESCE(?, status), execution_approved_fingerprint_hash = COALESCE(?, execution_approved_fingerprint_hash), decision_answer_id = COALESCE(?, decision_answer_id), pending_operation = NULL, pending_operation_window_id = NULL, pending_operation_prior_status = NULL, pending_follow_up_body = NULL, pending_follow_up_phases = NULL WHERE id = ? AND status = 'pending_approval' AND pending_operation IS NOT NULL AND approval_round = ?",
+      ).run(fields.status ?? null, fields.executionApprovedFingerprintHash ?? null, fields.decisionAnswerId ?? null, run.runId, fields.approvalRound).changes;
     }, fields.status), { archivedStatusWrite: fields.status === 'archived' && fields.executionApprovedFingerprintHash === undefined });
+  }
+
+  approvalRound(run: RunRef): number {
+    const row = this.db.prepare('SELECT approval_round AS round FROM runs WHERE id = ? AND task_id = ?').get(run.runId, run.taskId) as { round: number } | undefined;
+    if (!row) throw new Error(`Run ${run.runId} of task ${run.taskId} does not exist`);
+    return row.round;
   }
 
   findDecisionAnswerId(run: RunRef): string | null {
@@ -512,7 +518,7 @@ export class SqliteTaskRepository implements ITaskRepository, ITaskDecisionRepos
       // status still matches the caller's stale-read snapshot (fields.priorStatus), so an archived task cannot be revived
       // via a later approval. It also requires no other run of the task to be working or waiting: that one is outstanding.
       return this.db.prepare(
-        "UPDATE runs SET status = 'pending_approval', pending_operation = ?, pending_operation_window_id = ?, pending_operation_prior_status = ?, pending_follow_up_body = ?, pending_follow_up_phases = ? WHERE id = ? AND status = ? AND pending_operation IS NULL AND (execution_approved_fingerprint_hash IS NULL OR execution_approved_fingerprint_hash != ?) "
+        "UPDATE runs SET status = 'pending_approval', approval_round = approval_round + 1, pending_operation = ?, pending_operation_window_id = ?, pending_operation_prior_status = ?, pending_follow_up_body = ?, pending_follow_up_phases = ? WHERE id = ? AND status = ? AND pending_operation IS NULL AND (execution_approved_fingerprint_hash IS NULL OR execution_approved_fingerprint_hash != ?) "
         + "AND NOT EXISTS (SELECT 1 FROM runs other WHERE other.task_id = runs.task_id AND other.id != runs.id AND other.status IN ('running', 'in_progress', 'waiting_input', 'phase_review', 'pending_approval'))",
       ).run(
         fields.pendingOperation,

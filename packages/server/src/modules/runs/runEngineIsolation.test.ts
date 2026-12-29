@@ -668,7 +668,7 @@ describe('runEngine isolation (real SQLite)', () => {
       ['touch', () => ctx.taskRepo.touch(run)],
       ['recordExecutionGateBlock', () => ctx.taskRepo.recordExecutionGateBlock(run, { pendingOperation: 'execute', priorStatus: 'review', manifestHash: 'm' })],
       ['preApproveExecution', () => ctx.taskRepo.preApproveExecution(run, 'hash')],
-      ['consumePendingApproval', () => ctx.taskRepo.consumePendingApproval(run, { status: 'failed' })],
+      ['consumePendingApproval', () => ctx.taskRepo.consumePendingApproval(run, { approvalRound: ctx.taskRepo.approvalRound(run), status: 'failed' })],
       ['clearTmuxWindowIfMatches', () => ctx.taskRepo.clearTmuxWindowIfMatches(run, 'task-1')],
       ['updateStatusIfWindowMatches', () => ctx.taskRepo.updateStatusIfWindowMatches(run, 'task-1', 'failed', 101)],
       ['recordSnapshot', () => ctx.runRepo.recordSnapshot(run, { content: '{"changed":true}', fingerprint: 'changed' })],
@@ -695,7 +695,7 @@ describe('runEngine isolation (real SQLite)', () => {
     archiveDenyCtx.db.prepare(
       "UPDATE runs SET status = 'pending_approval', pending_operation = 'execute', pending_operation_prior_status = 'review' WHERE id = ?",
     ).run(archiveDenyRun.runId);
-    expect(archiveDenyCtx.taskRepo.consumePendingApproval(archiveDenyRun, { status: 'archived' })).toBe(true);
+    expect(archiveDenyCtx.taskRepo.consumePendingApproval(archiveDenyRun, { approvalRound: archiveDenyCtx.taskRepo.approvalRound(archiveDenyRun), status: 'archived' })).toBe(true);
 
     // archived と他の項目を一緒に書くことは、この例外には入らない。
     const mixedCtx = setup();
@@ -712,7 +712,7 @@ describe('runEngine isolation (real SQLite)', () => {
       "UPDATE runs SET status = 'pending_approval', pending_operation = 'execute', pending_operation_prior_status = 'review' WHERE id = ?",
     ).run(mixedDenyRun.runId);
     const mixedDenyBefore = recordsOfRun(mixedDenyCtx.db, mixedDenyRun.runId);
-    expect(() => mixedDenyCtx.taskRepo.consumePendingApproval(mixedDenyRun, { status: 'archived', executionApprovedFingerprintHash: 'hash' }))
+    expect(() => mixedDenyCtx.taskRepo.consumePendingApproval(mixedDenyRun, { approvalRound: mixedDenyCtx.taskRepo.approvalRound(mixedDenyRun), status: 'archived', executionApprovedFingerprintHash: 'hash' }))
       .toThrow(RunEngineUnsupportedError);
     expect(recordsOfRun(mixedDenyCtx.db, mixedDenyRun.runId)).toEqual(mixedDenyBefore);
   });

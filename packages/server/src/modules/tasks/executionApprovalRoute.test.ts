@@ -91,6 +91,7 @@ function makeOpts(existingTask: Task | null): WithTaskKeyedRepo<TasksRouteOption
       delete: vi.fn(),
       consumePendingApproval: vi.fn(() => false),
       findDecisionAnswerId: vi.fn(() => null),
+      approvalRound: vi.fn(() => 0),
       recordExecutionGateBlock: vi.fn(() => true),
       preApproveExecution: vi.fn(() => true),
       countChildren: vi.fn(() => 0),
@@ -667,7 +668,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: false } });
 
     expect(res.statusCode).toBe(409);
-    expect(opts.taskRepo.consumePendingApproval).toHaveBeenCalledWith(1, { status: 'failed', decisionAnswerId: null });
+    expect(opts.taskRepo.consumePendingApproval).toHaveBeenCalledWith(1, { approvalRound: 0, status: 'failed', decisionAnswerId: null });
     expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'status_change', { status: 'execution_denied' });
   });
 

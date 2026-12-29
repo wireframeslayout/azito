@@ -74,6 +74,7 @@ function makeOpts(taskOverrides?: Partial<Task>): WithTaskKeyedRepo<TasksRouteOp
       delete: vi.fn(),
       consumePendingApproval: vi.fn(() => false),
       findDecisionAnswerId: vi.fn(() => null),
+      approvalRound: vi.fn(() => 0),
       recordExecutionGateBlock: vi.fn(() => true),
       preApproveExecution: vi.fn(() => true),
       countChildren: vi.fn(() => 0),
@@ -290,7 +291,7 @@ describe('POST /api/tasks/:id/archive', () => {
 
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.payload)).toEqual({ ok: true });
-    expect(opts.taskRepo.consumePendingApproval).toHaveBeenCalledWith(1, { status: 'failed', decisionAnswerId: null });
+    expect(opts.taskRepo.consumePendingApproval).toHaveBeenCalledWith(1, { approvalRound: 0, status: 'failed', decisionAnswerId: null });
     expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'status_change', { status: 'archived', reason: 'execution_denied' });
     // Not left stuck: pendingOperation is cleared and status actually landed
     // on 'archived' — neither the un-approvable nor un-restorable dead end

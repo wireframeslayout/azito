@@ -166,6 +166,7 @@ function makeRepos(overrides: {
     delete: vi.fn(),
     consumePendingApproval: vi.fn(() => false),
     findDecisionAnswerId: vi.fn(() => null),
+    approvalRound: vi.fn(() => 0),
     recordExecutionGateBlock: vi.fn(() => true),
     preApproveExecution: vi.fn(() => true),
     countChildren: vi.fn(() => 0),

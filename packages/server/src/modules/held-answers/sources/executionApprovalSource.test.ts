@@ -55,7 +55,7 @@ let userSkills: string;
 async function startHub(): Promise<void> {
   const source = executionApprovalSource(deps);
   const sources = {
-    action: source, session_request: source, wiki_proposal: source, run_decision: source, execution_approval: source,
+    action: source, session_request: source, wiki_proposal: source, run_decision: source, execution_approval: source, run_step: source,
   };
   service = new HeldAnswerService({
     repo: new SqliteHeldAnswerRepository(db), sources, blocked: () => null, clock, delayMs: 5000, changed: () => {}, warn: () => {},
@@ -63,7 +63,7 @@ async function startHub(): Promise<void> {
   // Only the one under test lists anything.
   const none = { list: () => [], read: () => null, detail: async () => null, check: () => {}, answer: async () => {} };
   waiting = new WaitingItems({
-    sources: { action: none, session_request: none, wiki_proposal: none, run_decision: none, execution_approval: source },
+    sources: { action: none, session_request: none, wiki_proposal: none, run_decision: none, execution_approval: source, run_step: none },
     names: new SqliteWaitingNamesRepository(db), held: () => service.list(), warn: () => {},
   });
   app = Fastify();
@@ -171,12 +171,23 @@ async function hold(runId: number, answer?: object, who = 'operator', id: string
 }
 
 const send = () => clock.advance(5000);
+
+/** On the task's screen: deny what waits, retry, and ask for the same execution again. The run is the same one. */
+async function denyAndAskAgain(runId: number): Promise<void> {
+  const taskId = taskOf(runId).id;
+  const denied = decideExecutionApproval(deps, { taskId, unitId: 2, approved: false, answerId: null }, { error: () => {}, warn: () => {} });
+  const run = taskRepo.prepareRun(taskId);
+  expect(run.runId).toBe(runId);
+  taskRepo.updateStatus(run, 'open' as TaskStatus);
+  block(taskId, 'execute', 'open' as TaskStatus);
+  expect((await denied).status).toBe(200);
+}
 const heldRow = (id: string) => db.prepare('SELECT state, reason_code AS reason FROM held_answers WHERE id = ?').get(id) as { state: string; reason: string | null };
 const audit = () => db.prepare("SELECT actor_class AS class, actor_id AS id, event FROM audit_log WHERE event LIKE 'execution.%'").all();
 
 describe('the execution approvals that wait', () => {
   it('are listed without their content, as something to open before answering', async () => {
-    const runId = blockedTask('execute', { title: `line one\nline\u202e two\u0007 ${'x'.repeat(200)}` });
+    const runId = blockedTask('execute', { title: `li\u200bne one\nline\u202e two\u0007\u2060\u00ad\u200d\u3164 ${'x'.repeat(200)}` });
     const resolve = vi.spyOn(deps.projectSecretRepo, 'findByProject');
     const [item] = waiting.list().items;
     expect(item).toMatchObject({
@@ -291,6 +302,102 @@ describe('answering an execution approval', () => {
     await send();
     expect(heldRow(id)).toEqual({ state: 'returned', reason: 'changed' });
     expect(followUp).not.toHaveBeenCalled();
+  });
+
+  it('is returned when the same execution was denied and asked for again during the 5 seconds', async () => {
+    const runId = blockedTask();
+    const id = randomUUID();
+    await hold(runId, undefined, 'operator', id);
+    await denyAndAskAgain(runId);
+    await send();
+    expect(heldRow(id)).toEqual({ state: 'returned', reason: 'changed' });
+    expect(taskOf(runId).status).toBe('pending_approval');
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each(['the task screen', 'the list'])('does not take a later wait with an approval from %s that began on an earlier one', async (from) => {
+    const runId = blockedTask();
+    const { item, detail } = await read(runId);
+    const fingerprint = detail.fingerprint as string;
+    // The server is being asked what would run while the denial and the new request happen.
+    const approval = from === 'the list'
+      ? executionApprovalSource(deps).answer(String(runId), {
+        rev: item.rev, answerId: randomUUID(), actor: PRINCIPALS.operator, answer: { action: 'approve', fingerprint },
+      }).then(() => 'taken', (err: { code: string }) => err.code)
+      : decideExecutionApproval(deps, { taskId: taskOf(runId).id, unitId: 2, approved: true, fingerprint, answerId: null }, { error: () => {}, warn: () => {} })
+        .then((outcome) => outcome.status);
+    await denyAndAskAgain(runId);
+    expect(await approval).toBe(from === 'the list' ? 'already_answered' : 409);
+    expect(taskOf(runId).status).toBe('pending_approval');
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('says the server could not be asked in fixed words, and keeps what it said to the log', async () => {
+    const runId = blockedTask();
+    db.prepare('UPDATE tasks SET base_branch = NULL WHERE project_id = 1').run();
+    db.prepare('UPDATE project_servers SET branch = NULL WHERE project_id = 1').run();
+    db.prepare("UPDATE projects SET default_branch = '' WHERE id = 1").run();
+    const raw = 'connect ECONNREFUSED 192.0.2.7 with /home/someone/.ssh/id_ed25519';
+    deps.transportFactory = { getTransport: () => ({ run: async () => { throw new Error(raw); } }) } as never;
+    const warn = vi.fn();
+    deps.warn = warn;
+    await restartHub();
+
+    const detail = await detailOf(runId);
+    expect(detail.json().detail).toEqual({ code: 'server_unreachable', error: 'The server could not be asked what would run' });
+    const id = randomUUID();
+    await hold(runId, { action: 'approve', fingerprint: 'unread' }, 'operator', id);
+    await send();
+    expect(heldRow(id)).toEqual({ state: 'returned', reason: 'server_unreachable' });
+    expect(JSON.stringify(service.list())).not.toContain('192.0.2.7');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(raw));
+  });
+
+  it.each([true, false])('says the cleanup of a denied restore is pending when it throws (subthreads: %s)', async (children) => {
+    deps.threadArchiveService.hasActiveChildren = () => children;
+    deps.threadArchiveService.archive = vi.fn(async () => { throw new Error('connect ECONNREFUSED 192.0.2.7'); });
+    const runId = blockedTask('restore');
+    const id = randomUUID();
+    await hold(runId, { action: 'deny' }, 'operator', id);
+    await send();
+    expect(heldRow(id)).toEqual({ state: 'returned', reason: 'cleanup_pending' });
+    expect(JSON.stringify(service.list())).not.toContain('192.0.2.7');
+    expect(audit()).toEqual([{ class: 'operator', id: null, event: 'execution.denied' }]);
+  });
+
+  it('puts a denied restore away when the hub was cut off before it had', async () => {
+    deps.threadArchiveService.hasActiveChildren = () => true;
+    const archive = vi.fn(async (taskId: number) => taskRepo.updateStatus(taskRepo.currentRun(taskId), 'archived' as TaskStatus));
+    archive.mockImplementationOnce(async () => {
+      // Nothing of this run of the hub is written after this.
+      service.stop();
+      throw new Error('cut off');
+    });
+    deps.threadArchiveService.archive = archive as never;
+    const runId = blockedTask('restore');
+    const id = randomUUID();
+    await hold(runId, { action: 'deny' }, 'operator', id);
+    await send();
+    expect(heldRow(id).state).toBe('sending');
+    expect(taskOf(runId).status).toBe('failed');
+    await restartHub();
+    await clock.advance(0);
+    expect(heldRow(id).state).toBe('sent');
+    expect(taskOf(runId).status).toBe('archived');
+    expect(archive).toHaveBeenCalledTimes(2);
+    expect(restore).not.toHaveBeenCalled();
+  });
+
+  it('puts nothing away when a denial of an execution is sent again', async () => {
+    const runId = blockedTask();
+    const answerId = randomUUID();
+    const { item } = await read(runId);
+    const source = executionApprovalSource(deps);
+    const input = { rev: item.rev, answerId, actor: PRINCIPALS.operator, answer: { action: 'deny' as const } };
+    await source.answer(String(runId), input);
+    await source.answer(String(runId), input);
+    expect(taskOf(runId).status).toBe('failed');
+    expect(deps.threadArchiveService.archive).not.toHaveBeenCalled();
   });
 
   it.each([

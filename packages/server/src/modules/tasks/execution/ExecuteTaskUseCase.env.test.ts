@@ -300,6 +300,7 @@ function buildUseCase(opts: {
     delete: vi.fn(),
     consumePendingApproval: vi.fn(() => false),
     findDecisionAnswerId: vi.fn(() => null),
+    approvalRound: vi.fn(() => 0),
     // Mirrors SqliteTaskRepository's guard: only succeeds while no block is
     // already outstanding (opts.task is the same object reference `findById`
     // above always returns, so mutating it here is visible to the next call â€”
@@ -1779,6 +1780,7 @@ describe('ExecuteTaskUseCase.followUp http-signal execution mode (Issue: AZITOç›
       delete: vi.fn(),
       consumePendingApproval: vi.fn(() => false),
       findDecisionAnswerId: vi.fn(() => null),
+      approvalRound: vi.fn(() => 0),
       recordExecutionGateBlock: vi.fn(() => true),
       preApproveExecution: vi.fn(() => true),
       countChildren: vi.fn(() => 0),
