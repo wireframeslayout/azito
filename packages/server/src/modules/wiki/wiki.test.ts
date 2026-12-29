@@ -3,7 +3,8 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GitNotFoundError } from '../../shared/exec/commandSpec';
-import { createFixture, createPage, OPERATOR, proposal, PROJECTS, runGitSpec, type WikiFixture } from './testing/wikiFixture';
+import type { SqliteDatabase } from '../../shared/db/Database';
+import { createFixture, createPage, openWiki, OPERATOR, proposal, PROJECTS, runGitSpec, type WikiFixture } from './testing/wikiFixture';
 import type { WikiAccess, WikiScope } from './wikiTypes';
 
 const PROJECT: WikiScope = { type: 'project', projectId: 1 };
@@ -118,9 +119,35 @@ describe('proposals', () => {
     const made = await fx.wiki.changes.propose(SESSION, proposal({ pageId: 'activity', title: 'Activity', kind: 'fact', source: 'test', body: 'draft\n', autoApply: false }));
     const first = fx.wiki.queries.sessionActivityProposals(OPERATOR, [1], null, 10);
     expect(first).toHaveLength(1);
-    expect(first[0]).toMatchObject({ id: made.proposalId, activityKind: 'wiki_proposed', pageId: 'activity' });
+    const [proposed] = first;
+    if (!proposed || 'unreadable' in proposed) throw new Error('the proposal cannot be read');
+    expect(proposed).toMatchObject({ id: made.proposalId, activityKind: 'wiki_proposed', pageId: 'activity' });
     await fx.wiki.changes.reject(OPERATOR, made.proposalId);
-    expect(fx.wiki.queries.sessionActivityProposals(OPERATOR, [1], { at: first[0]!.activityAt, kind: 'wiki_proposed', sourceId: made.proposalId }, 10)).toEqual([]);
+    expect(fx.wiki.queries.sessionActivityProposals(OPERATOR, [1], { at: proposed.activityAt, kind: 'wiki_proposed', sourceId: made.proposalId }, 10)).toEqual([]);
+  });
+
+  it('reads on past a proposal written at 24:00:00, and tells once of one that cannot be read', async () => {
+    const warn = vi.fn();
+    let db!: SqliteDatabase;
+    const wiki = openWiki(fx.dir, { warn }, (opened) => { db = opened; });
+    try {
+      await wiki.init();
+      const late = await wiki.changes.propose(SESSION, proposal({ pageId: 'late', title: 'T', kind: 'fact', source: 'test', body: 'draft\n', autoApply: false }));
+      const broken = await wiki.changes.propose(SESSION, proposal({ pageId: 'broken', title: 'T', kind: 'fact', source: 'test', body: 'draft\n', autoApply: false }));
+      const set = db.prepare('UPDATE wiki_proposals SET created_at = ?, content = COALESCE(?, content) WHERE id = ?');
+      set.run('2026-01-02 24:00:00', null, late.proposalId);
+      set.run('2026-01-01 00:00:00', 'SECRET not a page', broken.proposalId);
+      const read = (before: Parameters<typeof wiki.queries.sessionActivityProposals>[2]) => wiki.queries.sessionActivityProposals(OPERATOR, [1], before, 1);
+      const [first] = read(null);
+      expect(first).toMatchObject({ id: late.proposalId, activityAt: '2026-01-03T00:00:00.000Z' });
+      const [second, ...rest] = read({ at: '2026-01-03T00:00:00.000Z', kind: 'wiki_proposed', sourceId: late.proposalId });
+      expect(second).toEqual({ id: broken.proposalId, activityKind: 'wiki_proposed', at: '2026-01-01T00:00:00.000Z', unreadable: true });
+      expect(rest).toEqual([]);
+      expect(warn.mock.calls).toEqual([[expect.stringMatching(new RegExp(`^Wiki proposal ${broken.proposalId} cannot be read \\(\\w+\\)$`))]]);
+    } finally {
+      await wiki.close();
+      db.close();
+    }
   });
 
   it('applies a small fact update by itself, marks it, and reverts it in one step', async () => {

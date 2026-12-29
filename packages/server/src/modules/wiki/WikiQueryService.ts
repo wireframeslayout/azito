@@ -14,6 +14,10 @@ import { buildToc } from './wikiToc';
 import { WikiError, type PageContent, type ProposalStatus, type WikiAccess, type WikiScope, type WikiSettings, type WikiStatus } from './wikiTypes';
 import type { HistoryEntry, PageSummary, PageView, ProposalDetail, ProposalView, RevertPreview, SearchHit, SessionProposal } from './wikiViews';
 
+type ActivityProposal =
+    | { id: number; sessionId: number; scope: WikiScope; pageId: string; title: string; status: 'pending' | 'applied' | 'rejected' | 'stale' | 'failed'; createdAt: string; decidedAt: string | null; activityKind: 'wiki_proposed' | 'wiki_applied'; activityAt: string }
+    | { id: number; activityKind: 'wiki_proposed' | 'wiki_applied'; at: string; unreadable: true };
+
 export const SEARCH_DEFAULT_LIMIT = 20;
 const MAX_TERMS = 10;
 /** A query is split at spaces and at Japanese punctuation. */
@@ -137,23 +141,24 @@ export class WikiQueryService {
   }
 
   /** A bounded projection for thread history; it never reads proposal metadata that the event cannot show. */
-  sessionActivityProposals(access: WikiAccess, sessionIds: number[], before: { at: string; kind: string; sourceId: number } | null, limit: number): Array<
-    | { id: number; sessionId: number; scope: WikiScope; pageId: string; title: string; status: 'pending' | 'applied' | 'rejected' | 'stale' | 'failed'; createdAt: string; decidedAt: string | null; activityKind: 'wiki_proposed' | 'wiki_applied'; activityAt: string }
-    | { id: number; activityKind: 'wiki_proposed' | 'wiki_applied'; at: string; unreadable: true }
-  > {
+  sessionActivityProposals(access: WikiAccess, sessionIds: number[], before: { at: string; kind: string; sourceId: number } | null, limit: number): ActivityProposal[] {
     assertOperator(access);
     const scopes = this.scopes.scopesByFolder();
     const rows = this.store.activityRowsOfSessions(sessionIds.map(String), before, limit);
-    return rows.flatMap((row) => {
+    return rows.map((row): ActivityProposal => {
       const scope = scopes.get(row.folder);
-      if (!scope) return [{ id: row.id, activityKind: row.activity_kind as 'wiki_proposed' | 'wiki_applied', at: row.at ?? '', unreadable: true }];
+      if (!scope) return { id: row.id, activityKind: row.activity_kind as 'wiki_proposed' | 'wiki_applied', at: row.at ?? '', unreadable: true };
       try {
         if (!row.at) throw new Error('Invalid proposal timestamp');
         const at = new Date(row.at).toISOString();
-        return [{ id: row.id, sessionId: Number(row.session_id), scope, pageId: row.page_id, title: parsePage(row.content).title,
-          status: row.status, createdAt: at, decidedAt: at, activityKind: row.activity_kind as 'wiki_proposed' | 'wiki_applied', activityAt: at }];
-      } catch {
-        return [{ id: row.id, activityKind: row.activity_kind as 'wiki_proposed' | 'wiki_applied', at: row.at ?? '', unreadable: true }];
+        return { id: row.id, sessionId: Number(row.session_id), scope, pageId: row.page_id, title: parsePage(row.content).title,
+          status: row.status, createdAt: at, decidedAt: at, activityKind: row.activity_kind as 'wiki_proposed' | 'wiki_applied', activityAt: at };
+      } catch (err) {
+        if (!this.unreadableProposals.has(row.id)) {
+          this.unreadableProposals.add(row.id);
+          this.log.warn(`Wiki proposal ${row.id} cannot be read (${(err as Error).name})`);
+        }
+        return { id: row.id, activityKind: row.activity_kind as 'wiki_proposed' | 'wiki_applied', at: row.at ?? '', unreadable: true };
       }
     });
   }

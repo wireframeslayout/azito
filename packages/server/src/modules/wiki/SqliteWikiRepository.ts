@@ -86,11 +86,11 @@ export class SqliteWikiRepository {
     return this.db.prepare(`
       WITH activity AS (
         SELECT id, session_id, folder, page_id, content, status, created_at, decided_at, 'wiki_proposed' AS activity_kind,
-          strftime('%Y-%m-%dT%H:%M:%fZ', created_at) AS at, created_at AS activity_at
+          strftime('%Y-%m-%dT%H:%M:%fZ', julianday(created_at)) AS at, created_at AS activity_at
         FROM wiki_proposals WHERE external = 1 AND session_id IN (SELECT value FROM json_each(?))
         UNION ALL
         SELECT id, session_id, folder, page_id, content, status, created_at, decided_at, 'wiki_applied' AS activity_kind,
-          strftime('%Y-%m-%dT%H:%M:%fZ', decided_at) AS at, decided_at AS activity_at
+          strftime('%Y-%m-%dT%H:%M:%fZ', julianday(decided_at)) AS at, decided_at AS activity_at
         FROM wiki_proposals WHERE external = 1 AND status = 'applied' AND decided_at IS NOT NULL AND session_id IN (SELECT value FROM json_each(?))
       )
       SELECT * FROM activity ${cursor} ORDER BY at DESC, activity_kind COLLATE BINARY DESC, id DESC LIMIT ?

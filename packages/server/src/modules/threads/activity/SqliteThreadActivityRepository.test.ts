@@ -111,7 +111,7 @@ describe('SqliteThreadActivityRepository', () => {
         createdAt: `2026-01-02T03:04:${String(59 - index).padStart(2, '0')}.000Z`, decidedAt: null, activityKind: 'wiki_proposed' as const,
         activityAt: `2026-01-02T03:04:${String(59 - index).padStart(2, '0')}.000Z` })),
     ];
-    const atOf = (proposal: typeof proposals[number]) => 'unreadable' in proposal ? proposal.at : proposal.activityAt;
+    const atOf = (proposal: typeof proposals[number]): string => ('unreadable' in proposal ? proposal.at! : proposal.activityAt!);
     const activity = new ThreadActivity(repo, (_sessionIds, before, limit) => proposals
       .filter((proposal) => before === null || [atOf(proposal), proposal.activityKind, proposal.id].join('|') < [before.at, before.kind, before.sourceId].join('|'))
       .sort((a, b) => atOf(a) === atOf(b) ? (a.activityKind === b.activityKind ? b.id - a.id : a.activityKind < b.activityKind ? 1 : -1) : atOf(a) < atOf(b) ? 1 : -1)
@@ -148,7 +148,7 @@ describe('SqliteThreadActivityRepository', () => {
       return { id, sessionId: 11, scope: { type: 'global' as const }, pageId: `p-${id}`, title: 'Proposal', status: 'pending' as const,
         createdAt: activityAt, decidedAt: null, activityKind, activityAt };
     });
-    const atOf = (proposal: typeof proposals[number]) => 'unreadable' in proposal ? proposal.at : proposal.activityAt;
+    const atOf = (proposal: typeof proposals[number]): string => ('unreadable' in proposal ? proposal.at! : proposal.activityAt!);
     const activity = new ThreadActivity(repo, (_sessionIds, before, limit) => {
       const older = proposals.filter((proposal) => before === null || atOf(proposal) < before.at ||
         (atOf(proposal) === before.at && (proposal.activityKind < before.kind || (proposal.activityKind === before.kind && proposal.id < before.sourceId))));
