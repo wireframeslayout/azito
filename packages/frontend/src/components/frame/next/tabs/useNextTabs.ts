@@ -9,6 +9,7 @@ import { useWorkspaceTargets } from '../../../../hooks/useWorkspaceTargets';
 import type { IconName } from '../../../ui/Icon';
 import { useReportUnsavedNames } from '../../unsavedWork';
 import { kindFor, TAB_KINDS } from './tabKinds';
+import { TAB_TITLE_IS_PRIVATE } from './tabKindsPrivacy';
 import { closeTab, forgetTitles, moveTab, openTab, selectTab, setTabData, setTabTitle } from './tabsState';
 import { renameServers } from './tabsRename';
 import { loadTabs, saveTabs } from './tabsStorage';
@@ -68,7 +69,7 @@ function useRenamedServers(tabs: TabsState['tabs'], setState: (update: (current:
 /** A `read` device keeps no name made from what was said: they are written back when the thing can be read again. */
 function useForgottenTitles(readOnly: boolean, tabs: TabsState['tabs'], setState: (update: (current: TabsState) => TabsState) => void): void {
   useEffect(() => {
-    if (readOnly) setState((current) => forgetTitles(current, (tab) => kindFor(tab).isTitlePrivate));
+    if (readOnly) setState((current) => forgetTitles(current, (tab) => TAB_TITLE_IS_PRIVATE[tab.kind]));
   }, [readOnly, tabs, setState]);
 }
 
@@ -106,7 +107,7 @@ export function useNextTabs(): NextTabs {
     }
     const kind = kindFor(tab);
     // Not even before it is taken out.
-    const title = kind.title(tab.data, readOnly && kind.isTitlePrivate ? null : tab.title, { t, chats });
+    const title = kind.title(tab.data, readOnly && TAB_TITLE_IS_PRIVATE[tab.kind] ? null : tab.title, { t, chats });
     return { ...common, title, icon: kind.icon(tab.data, title) };
   });
 

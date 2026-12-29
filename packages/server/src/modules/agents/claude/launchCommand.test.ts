@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { launchArgv, renderLaunchLine } from '../WorkerLaunch';
 import { posixDialect } from '../../../shared/os/shellDialect';
-import { buildClaudeLaunch, CLAUDE_MESSAGING_SETTINGS, withClaudeMessagingSettings } from './launchCommand';
+import { acceptsCrossSessionInbound, buildClaudeLaunch, CLAUDE_MESSAGING_SETTINGS, withClaudeMessagingSettings } from './launchCommand';
 
 describe('buildClaudeLaunch messaging settings', () => {
   it('leaves the launch unchanged when messaging is off', () => {
@@ -36,5 +36,23 @@ describe('withClaudeMessagingSettings', () => {
     expect(withClaudeMessagingSettings('claude --settings=/tmp/s.json', true)).toBe('claude --settings=/tmp/s.json');
     expect(withClaudeMessagingSettings("claude '--settings' /tmp/s.json", true)).toBe("claude '--settings' /tmp/s.json");
     expect(withClaudeMessagingSettings('claude "--settings" /tmp/s.json', true)).toBe('claude "--settings" /tmp/s.json');
+  });
+});
+
+describe('acceptsCrossSessionInbound', () => {
+  // What the launches add has to be what the delivery reads off the running process.
+  it('recognises the arguments of a launch with messaging on', () => {
+    expect(acceptsCrossSessionInbound(buildClaudeLaunch({ messagingEnabled: true }, 'sid').args.map((arg) => arg.text))).toBe(true);
+    expect(acceptsCrossSessionInbound([`--settings=${CLAUDE_MESSAGING_SETTINGS}`])).toBe(true);
+  });
+
+  it.each([
+    [['claude', '--resume', 'sid']],
+    [['claude', '--settings']],
+    [['claude', '--settings', '/tmp/settings.json']],
+    [['claude', '--settings', 'null']],
+    [['claude', '--settings', '{"crossSessionInbound":"ask"}']],
+  ])('does not take %j to accept', (args) => {
+    expect(acceptsCrossSessionInbound(args)).toBe(false);
   });
 });

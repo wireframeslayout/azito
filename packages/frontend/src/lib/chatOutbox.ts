@@ -9,6 +9,7 @@
  * (`unrecorded`). Those never sent also go back when the hub is rolled back: a page loaded after it must not send them.
  */
 import { HubRolledBackError, isHubRolledBack } from '../api/hubVersion';
+import { conversationWritesClosed } from './browserScope';
 import { randomUuid } from './uuid';
 
 export interface Outgoing {
@@ -62,7 +63,8 @@ interface Box {
 }
 
 const boxes = new Map<number, Box>();
-const prefix = (sessionId: number) => `azito:chat-outbox:${sessionId}:`;
+const KEY_PREFIX = 'azito:chat-outbox:';
+const prefix = (sessionId: number) => `${KEY_PREFIX}${sessionId}:`;
 const keyOf = (sessionId: number, item: Pick<Outgoing, 'at' | 'id'>) => `${prefix(sessionId)}${item.at}:${item.id}`;
 let lastWritten = 0;
 
@@ -101,6 +103,13 @@ function boxOf(sessionId: number): Box {
   return box;
 }
 
+/** Messages of all conversations that the hub is not known to have. */
+export function unsentOutboxCount(): number {
+  return Object.keys(localStorage)
+    .filter((name) => name.startsWith(KEY_PREFIX))
+    .filter((name) => parse(localStorage.getItem(name))?.accepted === false).length;
+}
+
 /** Tells the view what is kept now. */
 function publish(sessionId: number): void {
   const box = boxOf(sessionId);
@@ -111,6 +120,7 @@ function publish(sessionId: number): void {
 /** False when it could not be kept. */
 function store(sessionId: number, item: Outgoing): boolean {
   const { sending: _sending, ...kept } = item;
+  if (conversationWritesClosed()) return false;
   try {
     localStorage.setItem(keyOf(sessionId, item), JSON.stringify(kept));
     return true;

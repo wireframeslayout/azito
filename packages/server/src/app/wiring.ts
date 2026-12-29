@@ -1153,6 +1153,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     // Made further below; asked only when a window is moved.
     hasPendingQuestion: (windowId) => interactionMonitor.hasNamedQuestion(windowId),
     cliStarts,
+    // Made further below; asked only when a CLI window could not be made.
+    appControlBlocksMisao: () => systemUpdateModule.misaoService.isBlockedByAppControl(),
     dataDir: dataPaths.dir,
     hostEnv,
     env: process.env,
