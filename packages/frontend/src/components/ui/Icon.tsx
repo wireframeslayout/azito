@@ -78,6 +78,7 @@ import {
   Moon,
   Paperclip,
   MonitorSmartphone,
+  Archive,
   type LucideIcon,
 } from 'lucide-react';
 import { SidekickBot, UnitsSquad } from './custom-icons';
@@ -167,6 +168,7 @@ const ICONS = {
   moon: Moon,
   attach: Paperclip,
   devices: MonitorSmartphone,
+  archive: Archive,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

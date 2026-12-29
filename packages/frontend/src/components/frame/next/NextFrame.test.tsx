@@ -11,7 +11,14 @@ import FrameHost from '../FrameHost';
 // Loaded up front: the lazy screen would otherwise take longer than a query waits for.
 import './NextFrame';
 
-const mocks = vi.hoisted(() => ({ theme: vi.fn(), broken: false }));
+const mocks = vi.hoisted(() => ({
+  theme: vi.fn(),
+  broken: false,
+  chats: [] as { id: number; taskId: number | null }[],
+  readSession: vi.fn(async (_id: string): Promise<{ status: number; body: unknown }> => ({ status: 404, body: {} })),
+  /** The conversations every thread lists. */
+  listed: [] as number[],
+}));
 
 vi.mock('../../ProjectSidebar', () => ({ default: () => null }));
 vi.mock('../../TerminalBackdrop', () => ({ default: () => null }));
@@ -20,6 +27,14 @@ vi.mock('./sidebar/NextSidebarRoot', () => ({ default: () => null }));
 vi.mock('../../../pages/Workspace', () => ({ default: () => <div>current-body</div> }));
 vi.mock('../../global/GlobalPageShell', () => ({ default: () => null }));
 vi.mock('../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
+vi.mock('../../../api/contractClient', () => ({
+  callApiWithStatus: async (route: string, args: { params: { id: string } }) => (route === 'GET /api/threads/:id'
+    ? { status: 200, body: { conversationList: mocks.listed.map((id) => ({ id })) } }
+    : mocks.readSession(args.params.id)),
+}));
+vi.mock('../../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats }));
+vi.mock('../../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => false }));
+vi.mock('../../threads/ThreadView', () => ({ default: () => null }));
 // The tabs' own content needs the hub; here only which tabs are open is looked at.
 vi.mock('../../chat/ChatTab', () => ({ default: () => null }));
 vi.mock('../../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
@@ -66,6 +81,9 @@ beforeEach(async () => {
   localStorage.clear();
   localStorage.setItem('azito.workspaceFrame', 'next');
   mocks.broken = false;
+  mocks.chats = [];
+  mocks.listed = [9];
+  mocks.readSession.mockReset().mockResolvedValue({ status: 404, body: {} });
   await i18n.changeLanguage('en');
 });
 
@@ -207,5 +225,79 @@ describe('a request to open a conversation', () => {
     await openInCurrent();
     expect(await screen.findByText('current-body')).toBeInTheDocument();
     expect(router.state.location).toMatchObject({ pathname: '/workspace/3', state: { openChat: chat } });
+  });
+});
+
+describe('a request to open a thread', () => {
+  const found = (taskId: number | null) => ({ status: 200, body: { session: { taskId, projectId: 3 } } });
+  const saved = () => JSON.parse(localStorage.getItem('azito.frame.next.tabs')!) as { activeId: string; tabs: { id: string; data: unknown }[] };
+  const go = (router: Awaited<ReturnType<typeof mount>>, to: string, state?: unknown) => act(async () => { await router.navigate(to, { state }); });
+
+  it('opens ?thread= in a tab, watches the conversation it names, and takes it off the URL', async () => {
+    const router = await mount('/?thread=612&chat=34');
+    expect(await screen.findByRole('tab', { name: '#612' })).toHaveAttribute('aria-selected', 'true');
+    expect(router.state.location.search).toBe('');
+    expect(targets.activeTabId).toBe('chat:34');
+  });
+
+  it('keeps the conversation the tab had when none is named', async () => {
+    const router = await mount('/?thread=612&chat=34');
+    await screen.findByRole('tab', { name: '#612' });
+    await go(router, '/?thread=612');
+    expect(saved().tabs).toMatchObject([{ id: 'thread:612', data: { threadId: 612, sessionId: 34 } }]);
+  });
+
+  it('opens a conversation that is listed in its thread, without reading it', async () => {
+    mocks.chats = [{ id: 9, taskId: 612 }];
+    await mount({ pathname: '/workspace/3', state: { openChat: { projectId: 3, sessionId: 9, title: 'Hi' } } });
+    await screen.findByRole('tab', { name: '#612' });
+    expect(targets.activeTabId).toBe('chat:9');
+    expect(mocks.readSession).not.toHaveBeenCalled();
+  });
+
+  it('reads a conversation that is not listed to find its thread', async () => {
+    mocks.readSession.mockResolvedValue(found(612));
+    await mount('/workspace/3?chat=9');
+    await screen.findByRole('tab', { name: '#612' });
+    expect(mocks.readSession).toHaveBeenCalledWith('9');
+  });
+
+  it('opens a conversation of no thread in a tab of its own', async () => {
+    mocks.readSession.mockResolvedValue(found(null));
+    await mount('/workspace/3?chat=9');
+    expect(await screen.findByRole('tab', { name: 'Chat' })).toBeInTheDocument();
+  });
+
+  it.each(['/workspace/3?chat=8', '/?thread=612&chat=8'])('opens %s of a conversation its thread does not list in a tab of its own', async (url) => {
+    mocks.readSession.mockResolvedValue(found(612));
+    await mount(url);
+    await screen.findByRole('tab', { name: 'Chat' });
+    expect(saved().tabs).toMatchObject([{ id: 'chat:8', data: { projectId: 3, sessionId: 8 } }]);
+    expect(targets.activeTabId).toBe('chat:8');
+  });
+
+  it('leaves a conversation of another thread to the thread the URL names', async () => {
+    mocks.readSession.mockResolvedValue(found(700));
+    await mount('/?thread=612&chat=8');
+    await screen.findByRole('tab', { name: '#612' });
+    expect(saved().tabs).toMatchObject([{ id: 'thread:612' }]);
+  });
+
+  it('leaves the selection with the later request when the earlier one is answered after it', async () => {
+    let answer!: (value: { status: number; body: unknown }) => void;
+    mocks.readSession.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    const router = await mount('/workspace/3?chat=9');
+    await go(router, '/?thread=700');
+    await act(async () => { answer(found(612)); });
+    expect(saved()).toMatchObject({ activeId: 'thread:700', tabs: [{ id: 'thread:700' }] });
+  });
+
+  it('leaves it on the URL while the new screen cannot be drawn', async () => {
+    mocks.broken = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const router = await mount('/?thread=612&chat=34');
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(router.state.location.search).toBe('?thread=612&chat=34');
   });
 });

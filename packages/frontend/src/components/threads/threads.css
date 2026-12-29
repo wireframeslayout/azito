@@ -1,0 +1,26 @@
+.thread-view { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.thread-header { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-2) var(--space-4); }
+.thread-title { display: flex; flex: 1; align-items: baseline; gap: var(--space-2); min-width: 0; margin: 0; font-size: var(--font-lg); font-weight: 600; line-height: 1.4; }
+.thread-number { flex-shrink: 0; color: var(--text-dim); font-size: var(--font-md); font-weight: 500; }
+.thread-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-menu { flex-shrink: 0; }
+.thread-notice { padding: 0 var(--space-4) var(--space-2); }
+.thread-conversations { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-1) var(--space-4); background: var(--bg-card); }
+.thread-conversation-row { display: flex; flex: 1; gap: var(--space-1); min-width: 0; overflow-x: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--surface-fg) 22%, transparent) transparent; }
+.thread-conversation {
+  display: flex; flex-shrink: 0; align-items: center; gap: var(--space-2); max-width: min(100%, 240px); min-height: var(--control-size);
+  padding: 0 var(--space-3); background: none; border: none; border-radius: var(--radius-md); color: var(--text-dim);
+  font: inherit; font-size: var(--font-sm); cursor: pointer; transition: background 0.13s ease, color 0.13s ease;
+}
+.thread-conversation .chat-mark { flex-shrink: 0; }
+.thread-conversation:hover { background: var(--bg-hover); color: var(--text); }
+.thread-conversation:active { background: var(--segment-selected); }
+.thread-conversation.is-active { background: var(--segment-selected); color: var(--text); }
+.thread-conversation:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.thread-conversation-name { display: flex; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-body { position: relative; flex: 1; min-height: 0; }
+.thread-layer { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; }
+@media (max-width: 768px) {
+  .thread-conversation { min-height: var(--touch-target); }
+}
+@media (prefers-reduced-motion: reduce) { .thread-conversation { transition: none; } }

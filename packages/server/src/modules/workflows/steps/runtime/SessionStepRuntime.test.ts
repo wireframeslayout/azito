@@ -56,7 +56,8 @@ function attachExecution(timing: { quietMs?: number; haltMs?: number } = {}): vo
     contentExtractor: { generateSlug: async () => 'slug' } as unknown as IContentExtractor,
     dataDir: fixture.dataDir,
     warn: (message) => warnings.push(message),
-    timing: { quietMs: 300, scheduleMs: 60_000, retryMs: 200, haltMs: 2000, stopMs: 40_000, ...timing },
+    // Letting go of a conversation takes more than 2 s on the Windows CI: waited for there as long as the hub waits.
+    timing: { quietMs: 300, scheduleMs: 60_000, retryMs: 200, haltMs: process.platform === 'win32' ? 10_000 : 2000, stopMs: 40_000, ...timing },
   });
   reports = new StepReports(new SqliteStepSessionRepository(harness.db));
 }

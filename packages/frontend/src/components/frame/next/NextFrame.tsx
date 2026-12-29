@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { projectIdOfPath } from '../../../paths';
 import { useTerminalTheme } from '../../../hooks/useTerminalTheme';
 import { EmptyState } from '../../ui';
 import { readNextProjectId, saveNextProjectId } from './nextFrameStorage';
-import { chatRequestFromLocation } from './openRequest';
 import { focusWhenUsable } from './tabs/focusWhenUsable';
 import NextTabBar from './tabs/NextTabBar';
 import TabHost from './tabs/TabHost';
 import { useNextTabs } from './tabs/useNextTabs';
-import type { OpenTab } from './tabs/tabTypes';
+import { useTabRequests } from './useTabRequests';
 
 /** Remembers the project of the URL, and gives the terminal theme that one or the remembered one. */
 function useNextProject(urlId: string | undefined): void {
@@ -24,18 +23,6 @@ function useNextProject(urlId: string | undefined): void {
     saveNextProjectId(urlId);
   }, [urlId]);
   useEffect(() => { setActiveProjectId(projectId); }, [projectId, setActiveProjectId]);
-}
-
-/** Opens a tab for a conversation that search, a notification or a URL asks for, and takes the request off the location. */
-function useChatRequests(open: OpenTab): void {
-  const { pathname, search, state } = useLocation();
-  const navigate = useNavigate();
-  useEffect(() => {
-    const chat = chatRequestFromLocation(search, state, projectIdOfPath(pathname));
-    if (!chat) return;
-    open('chat', { projectId: chat.projectId, sessionId: chat.sessionId }, chat.title);
-    navigate(pathname, { replace: true, state: {} });
-  }, [pathname, search, state, navigate, open]);
 }
 
 /** Where the focus goes when the last tab has been closed: the control it was on is gone. */
@@ -56,7 +43,7 @@ export default function NextFrame() {
   const { pathname } = useLocation();
   useNextProject(projectIdOfPath(pathname));
   const tabs = useNextTabs();
-  useChatRequests(tabs.open);
+  useTabRequests(tabs.open);
   const emptyRef = useFocusWhenEmptied(tabs.items.length);
 
   return (
