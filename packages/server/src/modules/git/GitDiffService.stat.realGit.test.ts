@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execFile, execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -22,6 +23,7 @@ const transport = new LocalTransport({ bin: 'tmux', baseArgs: [] } as never, 'ht
 const server = { name: 'local', type: 'local' } as unknown as ServerConfig;
 const service = new GitDiffService({ getTransport: () => transport } as unknown as TransportFactory);
 const isWindows = process.platform === 'win32';
+const stat = (path: string, base: string | null, worktree = false) => service.getStat(server, path, base, { worktree });
 
 const IDENTITY = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false'];
 let root: string;
@@ -65,7 +67,7 @@ describe('getStat with a real git', () => {
     git('add', 'image.bin');
     write('untracked.txt', 'u\nu\nu\n');
 
-    expect(await service.getStat(server, repo, 'main')).toEqual({
+    expect(await stat(repo, 'main')).toEqual({
       problem: null, branch: 'feature/x',
       // committed, a, staged, gone, after, image.bin, untracked
       files: 7, additions: 4, deletions: 2, untracked: 1,
@@ -78,7 +80,7 @@ describe('getStat with a real git', () => {
     commit('second');
     write('a.txt', 'one\n');
 
-    expect(await service.getStat(server, repo, null)).toMatchObject({ files: 1, additions: 0, deletions: 1, untracked: 0 });
+    expect(await stat(repo, null)).toMatchObject({ files: 1, additions: 0, deletions: 1, untracked: 0 });
   });
 
   it.skipIf(isWindows)('counts names with a newline or a tab once each', async () => {
@@ -87,32 +89,32 @@ describe('getStat with a real git', () => {
     git('add', '-A');
     write('untracked\nname', 'x\n');
 
-    expect(await service.getStat(server, repo, null)).toMatchObject({ files: 3, additions: 2, untracked: 1 });
+    expect(await stat(repo, null)).toMatchObject({ files: 3, additions: 2, untracked: 1 });
   });
 
   it('says a base branch that is not there is missing, and reads a detached HEAD as no branch', async () => {
-    expect(await service.getStat(server, repo, 'release/nowhere')).toEqual({ problem: 'base_missing' });
+    expect(await stat(repo, 'release/nowhere')).toEqual({ problem: 'base_missing' });
     git('checkout', '-q', '--detach');
-    expect(await service.getStat(server, repo, 'main')).toMatchObject({ problem: null, branch: null, files: 0 });
+    expect(await stat(repo, 'main')).toMatchObject({ problem: null, branch: null, files: 0 });
   });
 
   it('throws, rather than answering a count, in a repository with no commit yet', async () => {
     const unborn = join(root, 'unborn');
     mkdirSync(unborn);
     execFileSync('git', ['init', '-q'], { cwd: unborn });
-    await expect(service.getStat(server, unborn, null)).rejects.toThrow('git diff failed');
+    await expect(stat(unborn, null)).rejects.toThrow('git diff failed');
   });
 
   it('tells a folder that is not there from one that is not a repository', async () => {
-    expect(await service.getStat(server, join(root, 'nowhere'), null)).toEqual({ problem: 'gone' });
+    expect(await stat(join(root, 'nowhere'), null)).toEqual({ problem: 'gone' });
     const plain = join(root, 'plain');
     mkdirSync(plain);
-    expect(await service.getStat(server, plain, null)).toEqual({ problem: 'not_git' });
+    expect(await stat(plain, null)).toEqual({ problem: 'not_git' });
   });
 
   it('does not count a worktree inside the repository as a new file', async () => {
     git('worktree', 'add', '-q', '-b', 'inner', join(repo, '.worktrees', 'g2-1'));
-    expect(await service.getStat(server, repo, null)).toMatchObject({ files: 0, untracked: 0 });
+    expect(await stat(repo, null)).toMatchObject({ files: 0, untracked: 0 });
   });
 
   it('does not rewrite the index, and does not count a file only its time of which changed', async () => {
@@ -121,8 +123,8 @@ describe('getStat with a real git', () => {
     const index = join(repo, '.git', 'index');
     const before = { bytes: readFileSync(index), mtime: statSync(index).mtimeMs };
 
-    expect(await service.getStat(server, repo, 'main')).toMatchObject({ files: 0 });
-    expect(await service.getStat(server, repo, null)).toMatchObject({ files: 0 });
+    expect(await stat(repo, 'main')).toMatchObject({ files: 0 });
+    expect(await stat(repo, null)).toMatchObject({ files: 0 });
     expect(statSync(index).mtimeMs).toBe(before.mtime);
     expect(readFileSync(index).equals(before.bytes)).toBe(true);
   });
@@ -138,11 +140,11 @@ describe('getStat with a real git', () => {
     utimesSync(join(repo, 'same.bin'), later, later);
     utimesSync(join(repo, 'committed.bin'), later, later);
 
-    expect(await service.getStat(server, repo, 'main')).toMatchObject({ files: 1 });
-    expect(await service.getStat(server, repo, null)).toMatchObject({ files: 0 });
+    expect(await stat(repo, 'main')).toMatchObject({ files: 1 });
+    expect(await stat(repo, null)).toMatchObject({ files: 0 });
     write('same.bin', Buffer.from([0, 9]));
-    expect(await service.getStat(server, repo, 'main')).toMatchObject({ files: 2 });
-    expect(await service.getStat(server, repo, null)).toMatchObject({ files: 1 });
+    expect(await stat(repo, 'main')).toMatchObject({ files: 2 });
+    expect(await stat(repo, null)).toMatchObject({ files: 1 });
   });
 
   it('counts binary changes in a subfolder of a repository set to relative diffs', async () => {
@@ -152,7 +154,7 @@ describe('getStat with a real git', () => {
     write('sub/in.bin', Buffer.from([0, 2]));
     git('config', 'diff.relative', 'true');
 
-    expect(await service.getStat(server, join(repo, 'sub'), null)).toMatchObject({ files: 1 });
+    expect(await stat(join(repo, 'sub'), null)).toMatchObject({ files: 1 });
   });
 
   it('counts a file in a merge conflict once', async () => {
@@ -164,14 +166,14 @@ describe('getStat with a real git', () => {
     commit('ours');
     expect(() => git('merge', 'other')).toThrow();
 
-    expect(await service.getStat(server, repo, null)).toMatchObject({ problem: null, files: 1, untracked: 0 });
+    expect(await stat(repo, null)).toMatchObject({ problem: null, files: 1, untracked: 0 });
   });
 
   it('does not make a commit made while it counts fail', async () => {
     for (let i = 0; i < 5; i++) {
       write('a.txt', `round ${i}\n`);
       git('add', '-A');
-      const counting = service.getStat(server, repo, 'main');
+      const counting = stat(repo, 'main');
       await promisify(execFile)('git', [...IDENTITY, 'commit', '-q', '-m', `round ${i}`], { cwd: repo });
       await counting;
     }
@@ -185,7 +187,7 @@ describe('getStat with a real git', () => {
     chmodSync(hook, 0o755);
     git('config', 'core.fsmonitor', hook);
 
-    await service.getStat(server, repo, 'main');
+    await stat(repo, 'main');
     expect(existsSync(marker)).toBe(false);
   });
 
@@ -196,7 +198,79 @@ describe('getStat with a real git', () => {
       run: (spec: CommandSpec) => transport.run(spec.args.includes('status') ? { ...spec, maxOutputBytes: 40 } : spec),
     };
     const short = new GitDiffService({ getTransport: () => limited } as unknown as TransportFactory);
-    await expect(short.getStat(server, repo, null)).rejects.toBeInstanceOf(CommandOutputLimitError);
+    await expect(short.getStat(server, repo, null, { worktree: false })).rejects.toBeInstanceOf(CommandOutputLimitError);
   });
 
+
+  it('says an empty folder left of a worktree is gone, and counts a subfolder a conversation works in', async () => {
+    write('a.txt', 'changed\n');
+    const left = join(repo, '.worktrees', 'g2-1');
+    mkdirSync(left, { recursive: true });
+
+    expect(await stat(left, 'main', true)).toEqual({ problem: 'gone' });
+    expect(await stat(left, null, false)).toMatchObject({ problem: null, files: 1 });
+    expect(await stat(repo, null, true)).toMatchObject({ problem: null, files: 1 });
+  });
+
+  it('counts in a partial clone without fetching what it lacks', async () => {
+    write('a.txt', 'the second version\n');
+    commit('second');
+    git('config', 'uploadpack.allowFilter', 'true');
+    const clone = join(root, 'clone');
+    execFileSync('git', ['clone', '-q', '--filter=blob:none', pathToFileURL(repo).href, clone]);
+    execFileSync('git', ['branch', 'base', 'HEAD~1'], { cwd: clone });
+    const objects = (): number => readdirSync(join(clone, '.git', 'objects'), { recursive: true }).length;
+    const before = objects();
+
+    await expect(stat(clone, 'base')).rejects.toThrow('git diff failed');
+    expect(objects()).toBe(before);
+  });
+});
+
+/** The filter programs are shell lines, run by `sh` when git runs them. */
+describe.skipIf(isWindows)('getStat and the repository\'s filter programs', () => {
+  const marker = (): string => join(root, 'started');
+  const filter = (): string => `sh -c 'touch "${marker()}"; cat'`;
+  /** Registered after the first commit, so only what `getStat` does can start it. */
+  const register = (key: 'clean' | 'process', cwd = repo, attributes = join(repo, '.git', 'info', 'attributes')): void => {
+    writeFileSync(attributes, '*.txt filter=evil\n');
+    execFileSync('git', ['config', `filter.evil.${key}`, filter()], { cwd });
+    execFileSync('git', ['config', 'filter.evil.required', 'true'], { cwd });
+  };
+  const touch = (path: string): void => {
+    const later = new Date(Date.now() + 5_000);
+    utimesSync(path, later, later);
+  };
+
+  it.each(['clean', 'process'] as const)('does not start a %s filter for an edited file, and counts it as it lies', async (key) => {
+    register(key);
+    write('a.txt', 'one\ntwo\nthree\n');
+
+    expect(await stat(repo, 'main')).toMatchObject({ problem: null, files: 1, additions: 1, deletions: 0 });
+    expect(existsSync(marker())).toBe(false);
+  });
+
+  it('does not start a filter for a file only its time of which changed', async () => {
+    register('clean');
+    touch(join(repo, 'a.txt'));
+
+    expect(await stat(repo, null)).toMatchObject({ problem: null, files: 0 });
+    expect(existsSync(marker())).toBe(false);
+  });
+
+  it('does not start a filter configured inside a submodule', async () => {
+    const library = join(root, 'library');
+    mkdirSync(library);
+    execFileSync('git', ['init', '-q'], { cwd: library });
+    writeFileSync(join(library, 'in.txt'), 'x\n');
+    execFileSync('git', ['add', '.'], { cwd: library });
+    execFileSync('git', [...IDENTITY, 'commit', '-q', '-m', 'library'], { cwd: library });
+    git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', library, 'sub');
+    commit('submodule');
+    register('clean', join(repo, 'sub'), join(repo, '.git', 'modules', 'sub', 'info', 'attributes'));
+    touch(join(repo, 'sub', 'in.txt'));
+
+    expect(await stat(repo, null)).toMatchObject({ problem: null, files: 0 });
+    expect(existsSync(marker())).toBe(false);
+  });
 });

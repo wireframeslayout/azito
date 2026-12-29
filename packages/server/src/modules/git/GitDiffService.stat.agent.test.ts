@@ -11,8 +11,8 @@ import { GitDiffService } from './GitDiffService';
 describe('getStat on an agent server', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('sends the 10 second limit with every git command', async () => {
-    const sent: Array<{ args: string[]; timeoutMs: number }> = [];
+  it('sends the 10 second limit and the no-fetch environment with every git command', async () => {
+    const sent: Array<{ args: string[]; timeoutMs: number; env: Record<string, string> }> = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       const body = JSON.parse(init!.body as string);
       if (String(url).endsWith('/api/fileops')) {
@@ -25,9 +25,10 @@ describe('getStat on an agent server', () => {
     const transport = new AgentTransport('10.0.0.1', 4021, 'tok', 'system', 'srv', { platform: 'linux', arch: 'x64' });
     const service = new GitDiffService({ getTransport: () => transport } as unknown as TransportFactory);
 
-    await service.getStat({ name: 'srv', type: 'agent' } as ServerConfig, '/repo', 'main');
+    await service.getStat({ name: 'srv', type: 'agent' } as ServerConfig, '/repo', 'main', { worktree: true });
 
     expect(sent.length).toBeGreaterThanOrEqual(6);
     expect(sent.map((spec) => spec.timeoutMs)).toEqual(sent.map(() => 10_000));
+    expect(sent.map((spec) => spec.env)).toEqual(sent.map(() => ({ GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' })));
   });
 });

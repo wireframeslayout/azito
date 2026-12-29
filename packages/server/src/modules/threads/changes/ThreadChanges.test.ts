@@ -17,17 +17,19 @@ const never = (): Promise<GitStat> => new Promise<GitStat>(() => undefined);
 
 let runs: RunPlaceRow[];
 let conversations: ConversationPlaceRow[];
-let getStat: ReturnType<typeof vi.fn<(server: ServerConfig, path: string, base: string | null) => Promise<GitStat>>>;
+let getStat: ReturnType<typeof vi.fn<(server: ServerConfig, path: string, base: string | null, options: { worktree: boolean }) => Promise<GitStat>>>;
 let changes: ThreadChanges;
+let platform: 'linux' | 'win32';
 
 beforeEach(() => {
   vi.useFakeTimers();
   runs = [];
   conversations = [];
-  getStat = vi.fn(async (_server: ServerConfig, _path: string, _base: string | null) => counted);
+  platform = 'linux';
+  getStat = vi.fn(async (_server: ServerConfig, _path: string, _base: string | null, _options: { worktree: boolean }) => counted);
   changes = new ThreadChanges({
     places: { runs: () => runs, conversations: () => conversations },
-    servers: { findByName: (name) => (name === 'removed' ? null : ({ name, type: 'local' } as ServerConfig)) },
+    servers: { findByName: (name) => (name === 'removed' ? null : ({ name, type: 'local', hostProfile: { platform, arch: 'x64' } } as ServerConfig)) },
     git: { getStat },
   });
 });
@@ -145,5 +147,43 @@ describe('ThreadChanges', () => {
     expect(places).toHaveLength(20);
     expect(omitted).toBe(1);
     expect(places.map((p) => p.path)).not.toContain('/c0');
+  });
+
+  it('tells a run\'s worktree from a conversation folder, and does not share a count between the two', async () => {
+    conversations = [conversation('/w/a')];
+    await list();
+    conversations = [];
+    runs = [run('/w/a', { baseBranch: null })];
+    await list();
+    expect(getStat.mock.calls.map(([, , , options]) => options)).toEqual([{ worktree: false }, { worktree: true }]);
+  });
+
+  it.each([
+    ['win32' as const, 'C:\\Work\\App', 'c:/work/app/'],
+    ['linux' as const, '/work/app', '/work/app/'],
+  ])('reuses a count for another spelling of the same %s folder', async (os, first, second) => {
+    platform = os;
+    conversations = [conversation(first)];
+    await list();
+    conversations = [conversation(second)];
+    await list();
+    expect(getStat).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the turn back from a counting that does not return, and lets it be counted again', async () => {
+    getStat.mockImplementation((_server, path) => (path.startsWith('/stuck') ? never() : Promise.resolve(counted)));
+    conversations = [1, 2, 3, 4].map((i) => conversation(`/stuck${i}`));
+    void list();
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    conversations = [conversation('/c')];
+    const next = list();
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await next).places[0].problem).toBeNull();
+
+    conversations = [conversation('/stuck1')];
+    void list(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getStat.mock.calls.filter(([, path]) => path === '/stuck1')).toHaveLength(2);
   });
 });

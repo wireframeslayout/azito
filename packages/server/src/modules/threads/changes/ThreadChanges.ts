@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type { ChangePlace } from '@azito/contract';
 import { CommandSpawnError, CommandTimeoutError, GitNotFoundError } from '../../../shared/exec/commandSpec';
 import { DeadlineExceededError, raceDeadline } from '../../../shared/fs/deadline';
+import type { HostPlatform } from '../../../shared/os/hostEnv';
+import { hostPathKey } from '../../../shared/os/hostPath';
 import type { GitDiffService, GitStat } from '../../git/GitDiffService';
 import type { IServerRepository, ServerConfig } from '../../servers/Server';
 import { AgentUnreachableError } from '../../servers/transport/AgentUnreachableError';
@@ -14,6 +16,8 @@ const MAX_PLACES = 20;
 const REUSE_MS = 10_000;
 /** Places counted at once on one server: an unreachable server does not keep the others' places waiting. */
 const COUNTED_AT_ONCE_PER_SERVER = 4;
+/** After this a counting that does not come back gives its turn up, and is kept as timed out. */
+const COUNTING_LIMIT_MS = 30_000;
 
 const changedFilesSchema = z.array(z.object({ status: z.string(), file: z.string() }));
 
@@ -27,6 +31,11 @@ interface Counting {
   result: Promise<GitStat>;
   /** Null while it is under way. */
   expiresAt: number | null;
+}
+
+/** An agent with no recorded OS is a Unix one; a server that is gone has its paths compared as they are written. */
+function platformOf(server: ServerConfig | null): HostPlatform {
+  return server?.hostProfile?.platform ?? 'linux';
 }
 
 /** The number of files on record; null when nothing readable is on record (the column can be written by an API caller). */
@@ -64,8 +73,7 @@ export class ThreadChanges {
     const places = collectThreadPlaces(
       this.deps.places.runs(threadId),
       this.deps.places.conversations(threadId),
-      // An agent with no recorded OS is a Unix one; a server that is gone has its paths compared as they are written.
-      (serverName) => serverOf(serverName)?.hostProfile?.platform ?? 'linux',
+      (serverName) => platformOf(serverOf(serverName)),
     );
     const shown = places.slice(0, MAX_PLACES);
     return {
@@ -95,8 +103,9 @@ export class ThreadChanges {
 
     if (!server) return uncounted('unreachable');
     try {
-      const counting = this.reuse(JSON.stringify([serverName, path, base]), fresh,
-        () => this.inTurn(serverName, () => this.deps.git.getStat(server, path, base)));
+      const worktree = run !== null;
+      const key = JSON.stringify([serverName, hostPathKey(platformOf(server), path), base, worktree]);
+      const counting = this.reuse(key, fresh, () => this.inTurn(serverName, () => this.deps.git.getStat(server, path, base, { worktree })));
       const stat = await raceDeadline(counting, deadlineAt, 'counting changes');
       if (stat.problem === 'gone' && run) {
         return { ...uncounted('gone'), counted: 'recorded', baseBranch: null, files: recordedFileCount(run.changedFiles) };
@@ -133,7 +142,7 @@ export class ThreadChanges {
     if (turn.running < COUNTED_AT_ONCE_PER_SERVER) turn.running++;
     else await new Promise<void>((resume) => turn.waiting.push(resume));
     try {
-      return await work();
+      return await raceDeadline(work(), Date.now() + COUNTING_LIMIT_MS, 'counting changes');
     } finally {
       const next = turn.waiting.shift();
       if (next) next();

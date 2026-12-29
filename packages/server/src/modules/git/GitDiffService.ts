@@ -8,6 +8,7 @@ import type { CommandResult } from '../../shared/exec/commandSpec';
 import { runGit, combinedOutput } from './runGit';
 import { resolveGitPath, type GitTransport } from './gitPath';
 import { parseNumstat, parseStatus } from './parseStat';
+import { filterOverrideArgs } from './filterOverrides';
 import type { IServerTransport } from '../servers/transport/ServerTransport';
 
 import { SAFE_BRANCH_PATTERN, assertNotOptionLike } from './assertSafeGitArgs';
@@ -21,9 +22,18 @@ const MAX_UNTRACKED_FILE_SIZE = 100_000;
 const STAT_TIMEOUT_MS = 10_000;
 /**
  * `getStat` reads a folder an agent may be working in, and is run by merely looking at a screen: it takes no optional lock,
- * `diff` does not refresh (and so rewrite) the index, and the repository's fsmonitor program is not started.
+ * `diff` does not refresh (and so rewrite) the index, the repository's fsmonitor program is not started, and nothing is
+ * fetched (a partial clone would otherwise download the objects it lacks into the repository). The repository's filter
+ * programs are stopped on top of this (`filterOverrideArgs`).
  */
-const STAT_GIT_CONFIG = ['--no-optional-locks', '-c', 'core.quotepath=false', '-c', 'diff.relative=false', '-c', 'diff.autoRefreshIndex=false', '-c', 'core.fsmonitor=false'];
+const STAT_GIT_CONFIG = [
+  '--no-optional-locks',
+  ...['core.quotepath=false', 'diff.relative=false', 'diff.autoRefreshIndex=false', 'core.fsmonitor=false', 'protocol.allow=never',
+    ...['file', 'ssh', 'http', 'https', 'git', 'ext'].map((protocol) => `protocol.${protocol}.allow=never`),
+  ].flatMap((setting) => ['-c', setting]),
+];
+/** An inherited `GIT_ALLOW_PROTOCOL` would override the `protocol.*` settings: the empty list allows none. */
+const STAT_GIT_ENV = { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' };
 
 export type GitStat =
   | { problem: 'gone' | 'not_git' | 'base_missing' }
@@ -116,9 +126,10 @@ export class GitDiffService {
   /**
    * Counts of the changes in a folder, without their text or names: against the merge-base with `base` (uncommitted changes
    * included), or against HEAD when `base` is null. Read-only. Anything git could not answer in full (the time limit, the
-   * output limit) is thrown, never counted in part.
+   * output limit) is thrown, never counted in part. With `worktree`, the folder has to be the top of its working tree: what
+   * is left of a removed worktree inside another repository is `gone`, not counted as that repository.
    */
-  async getStat(srv: ServerConfig, requestedDirPath: string, base: string | null): Promise<GitStat> {
+  async getStat(srv: ServerConfig, requestedDirPath: string, base: string | null, { worktree }: { worktree: boolean }): Promise<GitStat> {
     if (base !== null) {
       if (!SAFE_BRANCH_PATTERN.test(base)) throw new Error(`Invalid base branch: ${base}`);
       assertNotOptionLike(base, 'base branch');
@@ -126,11 +137,24 @@ export class GitDiffService {
     const transport = this.transportFactory.getTransport(srv);
     const dirPath = await existingDirectory(transport, requestedDirPath);
     if (dirPath === null) return { problem: 'gone' };
+    let filterArgs: string[] = [];
     const git = (...args: string[]): Promise<CommandResult> =>
-      runGit(transport, undefined, [...STAT_GIT_CONFIG, '-C', dirPath, ...args], { timeoutMs: STAT_TIMEOUT_MS });
+      runGit(transport, undefined, [...STAT_GIT_CONFIG, ...filterArgs, '-C', dirPath, ...args], { timeoutMs: STAT_TIMEOUT_MS, env: STAT_GIT_ENV });
 
     const inside = await git('rev-parse', '--is-inside-work-tree');
     if (inside.exitCode !== 0 || inside.stdout.trim() !== 'true') return { problem: 'not_git' };
+    if (worktree) {
+      const prefix = await git('rev-parse', '--show-prefix');
+      assertGitSucceeded(prefix, 'git rev-parse');
+      if (prefix.stdout.trim() !== '') return { problem: 'gone' };
+    }
+
+    // Read before the first command that compares file contents. Exit 1: no filter is registered.
+    const filters = await git('config', '--null', '--get-regexp', String.raw`^filter\..*\.(clean|process)$`);
+    if (filters.exitCode !== 1) {
+      assertGitSucceeded(filters, 'git config');
+      filterArgs = filterOverrideArgs(filters.stdout);
+    }
 
     // Exit 1 is the answer "HEAD is not on a branch".
     const head = await git('symbolic-ref', '--quiet', '--short', 'HEAD');
@@ -147,9 +171,9 @@ export class GitDiffService {
       from = mergeBase.stdout.trim();
     }
 
-    const diff = await git('diff', '--numstat', '-z', '-M', '--no-ext-diff', '--no-textconv', from, '--');
+    const diff = await git('diff', '--numstat', '-z', '-M', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', from, '--');
     assertGitSucceeded(diff, 'git diff');
-    const status = await git('status', '--porcelain', '-z', '-uall');
+    const status = await git('status', '--porcelain', '-z', '-uall', '--ignore-submodules=dirty');
     assertGitSucceeded(status, 'git status');
 
     const tracked = parseNumstat(diff.stdout);
