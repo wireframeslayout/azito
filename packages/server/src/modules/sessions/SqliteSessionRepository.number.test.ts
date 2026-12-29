@@ -3,8 +3,9 @@ import os from 'os';
 import path from 'path';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
-import { applyMigrations } from '../../shared/db/Database';
+import { applyMigrations, openDatabase } from '../../shared/db/Database';
 import { Conversations } from '../messages/Conversations';
+import type { SecretFileGuard } from '../../shared/os/secretFileGuardTypes';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
 
 let db: Database.Database | undefined;
@@ -126,7 +127,10 @@ describe('SqliteSessionRepository numbers of a moved window', () => {
     // v0.14.0-rc.6 knows no migration from 100 on: it takes numbers for its windows as before.
     database = open(100);
     const later = addWindow(database);
-    database = open();
+    // This release again, as the hub opens it.
+    database.close();
+    db = openDatabase(file, { secretFileGuard: { prepareFile: () => {}, repairFile: () => {} } as unknown as SecretFileGuard });
+    database = db;
 
     expect(later).toBeGreaterThan(chat.number);
     expect(database.prepare('SELECT from_number, to_number FROM conversation_messages').get()).toEqual({ from_number: chat.number, to_number: 900 });
