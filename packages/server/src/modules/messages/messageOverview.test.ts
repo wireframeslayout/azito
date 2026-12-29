@@ -11,7 +11,7 @@ let repo: SqliteMessageRepository;
 let service: MessageService;
 let sessionsRepo: SqliteSessionRepository;
 
-const DAY_START = new Date('2026-01-15T15:00:00.000Z');
+const DAY_START = '2026-01-15T15:00:00.000Z';
 
 beforeEach(() => {
   db = openDatabase(':memory:');
@@ -76,6 +76,16 @@ describe('overview', () => {
       name: 'A', harness: 'claude', exists: true,
       last: { id: last, direction: 'out', excerpt: 'one two three', state: 'pending', reason: null, createdAt: '2026-01-16 00:00:00' },
     });
+  });
+
+  it('does not count a message written before a start that falls within a second', () => {
+    const me = chat('Me');
+    message(me.number, 900, '2026-01-15 15:00:00');
+    message(me.number, 900, '2026-01-15 15:00:01');
+    for (const since of ['2026-01-15T15:00:00.500Z', '2026-01-15T15:00:00.000001Z', '2026-01-16T00:00:00.900+09:00']) {
+      expect(service.overview(me.w, since).countSince, since).toBe(1);
+    }
+    expect(service.overview(me.w, '2026-01-16T00:00:00.000+09:00').countSince).toBe(2);
   });
 
   it('keeps the counts and the last message of a peer that is archived or gone', () => {
@@ -149,6 +159,12 @@ describe('list', () => {
     expect(service.list(me.w, { ids: [oldest, elsewhere] }).map((item) => item.id)).toEqual([oldest]);
     expect(service.list(me.w, { with: b.w, ids: [oldest] })).toEqual([]);
     expect(repo.findById(oldest)).toMatchObject({ state: 'pending', readAt: null });
+  });
+
+  it('finds named messages whatever the case of the ids', () => {
+    const me = chat('Me');
+    const written = message(me.number, 900, '2026-01-01 00:00:00');
+    expect(service.list(me.w, { ids: [written.toUpperCase()] }).map((item) => item.id)).toEqual([written]);
   });
 
   it('names a receiver that is gone by the name it last wrote under, else by its number', () => {
