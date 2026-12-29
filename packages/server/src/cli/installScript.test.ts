@@ -395,7 +395,7 @@ chmod +x "$destination/node"
       expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
       expect(result.stdout).toContain('already installed');
       expect(result.stdout).toContain('v9.9.9-rc.1');
-      expect(fs.readFileSync(callsFile, 'utf-8').trim().split('\n')).toEqual(['systemctl --user is-enabled azito', 'systemctl --user is-active azito']);
+      expect(fs.readFileSync(callsFile, 'utf-8').trim().split('\n')).toEqual(['systemctl --user is-active azito', 'systemctl --user is-enabled azito']);
       expect(fs.readFileSync(unit, 'utf-8')).toBe('handwritten unit\n');
       expect(fs.readFileSync(path.join(home, '.local/bin/azito'), 'utf-8')).toBe('keep-cli');
       expect(fs.realpathSync(path.join(prefix, 'hub', 'current'))).toBe(versionDir);
@@ -436,6 +436,9 @@ chmod +x "$destination/node"
         const repaired = rerun(home, prefix);
         expect(repaired.status, `${repaired.stderr}\n${repaired.stdout}`).toBe(0);
         expect(repaired.stdout).toContain('Update from Settings → System.');
+        expect(repaired.stdout).not.toContain('--no-service');
+        // What this bundle does not know would start a hub when typed.
+        if (version === 'v0.10.1') expect(repaired.stdout).not.toContain('azito misao');
         expect(fs.existsSync(path.join(home, '.local/bin/azito'))).toBe(true);
         const again = rerun(home, prefix);
         expect(again.status, `${again.stderr}\n${again.stdout}`).toBe(0);
@@ -454,6 +457,19 @@ chmod +x "$destination/node"
       expect(result.stderr).toContain('already answers at http://localhost:4123/');
       expect(fs.existsSync(callsFile)).toBe(false);
       expect(fs.existsSync(path.join(home, '.config/systemd/user/azito.service'))).toBe(false);
+    });
+
+    it('enables a service that runs but does not start by itself, and leaves the hub running', () => {
+      const { home, prefix, callsFile } = prepareEverything();
+      scriptStub(path.join(bin, 'curl'), 'exit 0');
+      const result = spawnSync('bash', [INSTALL_PATH, '--prefix', prefix, '--yes'], {
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: dir, AZITO_SYSTEMCTL_ACTIVE: 'yes' }, encoding: 'utf-8', timeout: 15000,
+      });
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(result.stderr).not.toContain('is not the AZITO service');
+      const calls = fs.readFileSync(callsFile, 'utf-8');
+      expect(calls).toContain('systemctl --user enable azito');
+      expect(calls).not.toMatch(/start azito/);
     });
 
     it('says that a running hub uses a replaced version only from its next start', () => {

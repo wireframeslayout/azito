@@ -16,6 +16,8 @@ trap 'installer_error "$?" "$LINENO"' ERR
 VERSION=""
 PREFIX="$HOME/.azito"
 NO_SERVICE=false
+# Why the services are left out was said already: not because of --no-service.
+SERVICE_REASON_GIVEN=false
 YES=false
 REPO="wireframeslayout/azito"
 TMPDIR_INSTALL=""
@@ -242,14 +244,19 @@ hub_port() {
   printf '%s' "${port:-3001}"
 }
 
-# hub_service_runs — whether the hub's service is registered and running now.
-hub_service_runs() {
+# hub_service_active — whether the hub's service runs now.
+hub_service_active() {
   if [ ! -f "$HUB_SERVICE_FILE" ]; then return 1; fi
   if [ "$PLATFORM" = "linux" ]; then
-    systemctl --user is-enabled azito >/dev/null 2>&1 && systemctl --user is-active azito >/dev/null 2>&1
+    systemctl --user is-active azito >/dev/null 2>&1
   else
     bundle_has 0 12 && "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" service status 2>/dev/null | grep -q '(active)'
   fi
+}
+
+# hub_service_runs — whether it runs now and starts by itself at the next login too.
+hub_service_runs() {
+  hub_service_active && { [ "$PLATFORM" != "linux" ] || systemctl --user is-enabled azito >/dev/null 2>&1; }
 }
 
 if [ "$CURRENT_COMPLETE" = true ]; then
@@ -262,6 +269,7 @@ if [ "$CURRENT_COMPLETE" = true ]; then
     echo "AZITO ${CURRENT_VERSION} is too old for this installer to look after its services; they are left as they are."
     echo "Update from Settings → System."
     NO_SERVICE=true
+    SERVICE_REASON_GIVEN=true
   fi
   # Nothing is missing: nothing is touched. `--no-service` does not ask for the services.
   if { [ -f "$ENV_FILE" ] || [ -f "${CURRENT}/.env" ]; } && [ -x "${BIN_DIR}/azito" ] \
@@ -663,14 +671,14 @@ esac
 MISAO_INSTALLED=true
 MISAO_ADDED=false
 INSTALL_STAGE="misao service installation"
-if [ "$NO_SERVICE" = true ]; then
+if ! bundle_has 0 11; then
   MISAO_INSTALLED=false
-  echo "Skipping the misao service (--no-service). Install it later with: azito misao install"
+  [ "$SERVICE_REASON_GIVEN" = true ] || echo "AZITO ${VERSION} does not include misao."
+elif [ "$NO_SERVICE" = true ]; then
+  MISAO_INSTALLED=false
+  [ "$SERVICE_REASON_GIVEN" = true ] || echo "Skipping the misao service (--no-service). Install it later with: azito misao install"
 elif [ "$REPAIR_ONLY" = true ] && [ -f "$MISAO_SERVICE_FILE" ]; then
   echo "The misao service is already set up; leaving it unchanged."
-elif ! bundle_has 0 11; then
-  MISAO_INSTALLED=false
-  echo "AZITO ${VERSION} does not include misao."
 else
   echo "Installing the misao service..."
   if "${INSTALL_DIR}/node" "${INSTALL_DIR}/azito-hub.cjs" misao install --prefix "$PREFIX"; then
@@ -721,17 +729,19 @@ say_running_hub_is_kept() {
 INSTALL_STAGE="hub service setup"
 HUB_PORT=$(hub_port)
 HUB_URL="http://localhost:${HUB_PORT}/"
-if [ "$NO_SERVICE" != true ] && ! hub_service_runs && curl -sf "$HUB_URL" >/dev/null 2>&1; then
+if [ "$NO_SERVICE" != true ] && ! hub_service_active && curl -sf "$HUB_URL" >/dev/null 2>&1; then
   echo "WARNING: a hub that is not the AZITO service already answers at ${HUB_URL}." >&2
   echo "  The service was not registered. Stop that hub, then run install.sh again." >&2
   NO_SERVICE=true
+  SERVICE_REASON_GIVEN=true
 fi
 if [ "$NO_SERVICE" = true ]; then
-  echo "The hub's service was not set up. To set it up later, run install.sh without --no-service."
+  [ "$SERVICE_REASON_GIVEN" = true ] || echo "The hub's service was not set up. To set it up later, run install.sh without --no-service."
 elif [ "$PLATFORM" = "linux" ]; then
   keep_or_install_service_file "${INSTALL_DIR}/deploy/azito-release.service"
   loginctl enable-linger "$(whoami)" 2>/dev/null || true
-  if hub_service_runs; then
+  if hub_service_active; then
+    systemctl --user is-enabled azito >/dev/null 2>&1 || systemctl --user enable azito
     say_running_hub_is_kept
   else
     systemctl --user daemon-reload
@@ -747,7 +757,7 @@ elif [ "$PLATFORM" = "linux" ]; then
   fi
 elif [ "$PLATFORM" = "darwin" ]; then
   keep_or_install_service_file "${INSTALL_DIR}/deploy/com.azito.hub.plist"
-  if hub_service_runs; then
+  if hub_service_active; then
     say_running_hub_is_kept
   elif ! bundle_has 0 12; then
     fail "AZITO ${VERSION} is too old to be set up as a service by this installer; install v0.12.0 or later"
@@ -764,5 +774,8 @@ echo ""
 echo "  Start:   azito start     (or let the service auto-start)"
 echo "  Status:  azito status"
 echo "  Token:   azito token show"
-echo "  misao:   azito misao status$([ "$MISAO_INSTALLED" = true ] || echo "   (not installed yet: azito misao install)")"
+# A bundle from before misao would start a hub on these.
+if bundle_has 0 11; then
+  echo "  misao:   azito misao status$([ "$MISAO_INSTALLED" = true ] || echo "   (not installed yet: azito misao install)")"
+fi
 echo "  Version: azito version"
