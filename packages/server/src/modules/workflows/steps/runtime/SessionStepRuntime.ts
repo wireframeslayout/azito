@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'crypto';
 import type { SqliteDatabase } from '../../../../shared/db/Database';
 import type { RunRef } from '../../../runs/Run';
 import type { ITaskRepository } from '../../../tasks/Task';
+import { laneName } from '../laneName';
 import type { RestoredStep, StepRecoveryFacts, StepRuntime, StepStart } from '../StepRuntime';
 import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { ConversationSettings, StepConversations } from './StepConversations';
@@ -146,7 +147,7 @@ export class SessionStepRuntime implements StepRuntime {
       projectId: task.projectId,
       serverName: workspace.server.name,
       cwd: workspace.cwd,
-      title: `${step.label}: ${step.target.task.title}`,
+      title: `${laneName({ ...step, profile: step.profile.name }) ?? step.label}: ${step.target.task.title}`,
     });
     return sessionId;
   }

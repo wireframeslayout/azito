@@ -20,6 +20,7 @@ const stepSchema = z.object({
   confirm: z.boolean(),
   writes: z.boolean(),
   conversation: z.enum(['run', 'new']),
+  count: z.number().optional(),
   profiles: z.array(z.string()).optional(),
   onFail: z.string().optional(),
   maxRetries: z.number().optional(),

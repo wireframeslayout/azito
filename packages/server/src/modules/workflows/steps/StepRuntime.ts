@@ -5,6 +5,8 @@ import type { RunTarget, SnapshotProfile, SnapshotSkill } from '../snapshot/RunS
 export interface PreviousResult {
   stepId: string;
   lane: number;
+  /** How many partners that step asks. */
+  lanes: number;
   profile: string | null;
   summary: string | null;
   /** Set when a person let the run go on although this partner did not succeed. */
@@ -15,6 +17,8 @@ export interface PreviousResult {
 export interface RetryCause {
   stepId: string;
   lane: number;
+  lanes: number;
+  profile: string | null;
   reason: string | null;
 }
 
@@ -27,6 +31,7 @@ export interface StepStart {
   label: string;
   attempt: number;
   lane: number;
+  lanes: number;
   skill: SnapshotSkill & { name: string };
   modules: Record<string, string>;
   profile: SnapshotProfile & { name: string };

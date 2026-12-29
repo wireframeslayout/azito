@@ -13,6 +13,7 @@ import { normalizeBranchRef } from '../../../git/assertSafeGitArgs';
 import { taskResourceName } from '../../../../shared/resourceNames';
 import type { StepStart } from '../StepRuntime';
 import type { StepPlace } from './stepPrompt';
+import { writeSkillFile } from './writeSkillFile';
 
 export interface StepWorkspaceDeps extends Omit<TaskWorktreeDeps, 'taskRepo' | 'appendLog'> {
   db: SqliteDatabase;
@@ -175,12 +176,7 @@ export class StepWorkspace {
   private async writeSkill(step: StepStart): Promise<string> {
     const dir = path.join(this.deps.dataDir, 'run-skills', String(step.runId), step.skill.name);
     await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-    for (const file of step.skill.files) {
-      const target = path.join(dir, file.path);
-      await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
-      await fs.writeFile(target, file.content);
-      await fs.chmod(target, file.executable ? 0o700 : 0o600);
-    }
+    for (const file of step.skill.files) await writeSkillFile(dir, file);
     return dir;
   }
 }
