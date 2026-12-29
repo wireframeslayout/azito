@@ -105,23 +105,32 @@ export class WikiQueryService {
     return this.store.listProposals(folders, query.status).map((p) => this.proposalView(p));
   }
 
+  private readonly unreadableProposals = new Set<number>();
+
   /**
-   * From the database alone, whatever state the page files are in. A proposal that cannot be read is left out with a
-   * warning, so that one of them never hides the rest.
+   * From the database alone, whatever state the page files are in, with the times in ISO 8601. A proposal that cannot be
+   * read is left out, so that one of them never hides the rest; it is told of once, without any of what is stored.
    */
   sessionProposals(access: WikiAccess, sessionIds: number[]): SessionProposal[] {
     assertOperator(access);
     const rows = this.store.standingRowsOfSessions(sessionIds.map(String));
     const scopes = this.scopes.scopesByFolder();
+    // `datetime('now')` writes UTC without saying so.
+    const toIso = (time: string): string => new Date(time.includes('T') ? time : `${time.replace(' ', 'T')}Z`).toISOString();
     return rows.flatMap((row) => {
+      // The folder of a project that was deleted: nothing is broken.
+      const scope = scopes.get(row.folder);
+      if (!scope) return [];
       try {
-        const scope = scopes.get(row.folder);
-        if (!scope) throw new Error(`no scope has the folder ${row.folder}`);
         const { id, pageId, title, createdAt, decidedAt } = this.proposalView(toProposal(row), scope);
         const status = row.status as SessionProposal['status'];
-        return [{ id, sessionId: Number(row.session_id), scope, pageId, title, status, createdAt, decidedAt }];
+        const times = { createdAt: toIso(createdAt), decidedAt: decidedAt === null ? null : toIso(decidedAt) };
+        return [{ id, sessionId: Number(row.session_id), scope, pageId, title, status, ...times }];
       } catch (err) {
-        this.log.warn(`Wiki proposal ${row.id} cannot be read: ${err instanceof Error ? err.message : String(err)}`);
+        if (!this.unreadableProposals.has(row.id)) {
+          this.unreadableProposals.add(row.id);
+          this.log.warn(`Wiki proposal ${row.id} cannot be read: ${(err as Error).name}`);
+        }
         return [];
       }
     });

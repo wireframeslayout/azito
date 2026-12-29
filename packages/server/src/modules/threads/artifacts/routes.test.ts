@@ -280,15 +280,41 @@ describe('the cases that can happen', () => {
     expect(new SqliteWikiRepository(db).listProposals(['global'])).toHaveLength(1);
   });
 
-  it('leaves out a proposal that cannot be read, warns, and lists the rest', async () => {
+  it('leaves out a proposal that cannot be read and lists the rest, telling of its number and the kind of error once', async () => {
     const session = conversation(root);
-    const broken = propose(session, { pageId: 'broken' });
-    const lost = propose(session, { pageId: 'lost', folder: 'project-9-gone' });
+    const content = propose(session, { pageId: 'content' });
+    const reasons = propose(session, { pageId: 'reasons' });
+    const created = propose(session, { pageId: 'created', createdAt: 'private words' });
+    const decided = propose(session, { pageId: 'decided', status: 'applied', decidedAt: 'private words' });
     propose(session);
-    db.prepare("UPDATE wiki_proposals SET content = 'no front matter' WHERE id = ?").run(broken);
+    db.prepare("UPDATE wiki_proposals SET content = 'private words' WHERE id = ?").run(content);
+    db.prepare("UPDATE wiki_proposals SET manual_reasons = 'private words' WHERE id = ?").run(reasons);
 
-    expect((await list(root)).artifacts).toEqual([expect.objectContaining({ pageId: 'page' })]);
-    expect(warn.mock.calls.map(([message]) => message.split(' cannot')[0])).toEqual([`Wiki proposal ${broken}`, `Wiki proposal ${lost}`]);
+    for (let i = 0; i < 2; i++) {
+      const answer = await get(root);
+      expect(answer.statusCode).toBe(200);
+      expect(answer.json().artifacts).toEqual([expect.objectContaining({ pageId: 'page' })]);
+    }
+    expect(warn.mock.calls.map(([message]) => message).sort()).toEqual([
+      `Wiki proposal ${content} cannot be read: Error`,
+      `Wiki proposal ${reasons} cannot be read: SyntaxError`,
+      `Wiki proposal ${created} cannot be read: RangeError`,
+      `Wiki proposal ${decided} cannot be read: RangeError`,
+    ]);
+  });
+
+  it('leaves out the proposal of a deleted project without a warning', async () => {
+    propose(conversation(root), { folder: 'project-9-gone' });
+    expect(await kinds(root)).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('keeps apart the pull requests that no URL tells apart', async () => {
+    for (const threadId of [root, sub]) {
+      db.prepare("INSERT INTO runs (task_id, number, status, pr_url, engine) VALUES (?, 1, 'review', '#3', 'legacy')").run(threadId);
+      references.syncAutomatic(threadId);
+    }
+    expect((await kinds(root)).sort()).toEqual([`pull_request ${root}`, `pull_request ${sub}`].sort());
   });
 });
 

@@ -16,15 +16,20 @@ function toIso(time: string): string {
   return new Date(time.includes('T') ? time : `${time.replace(' ', 'T')}Z`).toISOString();
 }
 
+/** Only a URL says which repository a pull request is in: a bare `#3` of two threads may be two of them. */
+function isIdentified({ reference }: ArtifactReference): boolean {
+  return reference.kind === 'pull_request' && reference.target.url !== null;
+}
+
 /** A pull request in several threads is one: the oldest of the sub-threads', where it was made. */
 function withoutRepeatedPullRequests(references: ArtifactReference[], rootId: number): ArtifactReference[] {
   const kept = new Map<string, ArtifactReference>();
   for (const entry of references) {
-    if (entry.reference.kind !== 'pull_request') continue;
+    if (!isIdentified(entry)) continue;
     const before = kept.get(entry.key);
     if (!before || (before.reference.threadId === rootId && entry.reference.threadId !== rootId)) kept.set(entry.key, entry);
   }
-  return references.filter((entry) => entry.reference.kind !== 'pull_request' || kept.get(entry.key) === entry);
+  return references.filter((entry) => !isIdentified(entry) || kept.get(entry.key) === entry);
 }
 
 /** A page proposed several times is one: its latest proposal. */
@@ -77,7 +82,7 @@ export class ThreadArtifacts {
         kind: 'wiki',
         // Only conversations of these threads were asked about.
         threadId: threadOf.get(proposal.sessionId)!,
-        at: toIso(proposal.decidedAt ?? proposal.createdAt),
+        at: proposal.decidedAt ?? proposal.createdAt,
         proposalId: proposal.id,
         scope: proposal.scope,
         pageId: proposal.pageId,
