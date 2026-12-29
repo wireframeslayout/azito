@@ -365,15 +365,12 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
   registerRoute(fastify, 'GET /api/tasks/:id',
     async (request, reply) => {
       const candidate = taskRepo.findThreadTask(parseInt(request.params.id, 10));
-      const t: Task | null = candidate && candidate.projectId !== null && (candidate.threadOrigin === null || candidate.hasRun)
+      const t: Task | null = candidate && candidate.projectId !== null
         ? (({ threadOrigin: _threadOrigin, hasRun: _hasRun, ...task }) => task as Task)(candidate)
         : null;
       if (!t) return reply.status(404).send({ error: 'Task not found' });
       // A row the lists do not show (a chat's thread that never ran) is not there for a `read` client.
-      if (isReadClient(request.principal)) {
-        const thread = taskRepo.findThreadTask(t.id)!;
-        if (thread.threadOrigin !== null && !thread.hasRun) return reply.status(404).send({ error: 'Task not found' });
-      }
+      if (isReadClient(request.principal) && candidate && candidate.threadOrigin !== null && !candidate.hasRun) return reply.status(404).send({ error: 'Task not found' });
 
       const windows = windowRepo.findByTask(t.id);
 

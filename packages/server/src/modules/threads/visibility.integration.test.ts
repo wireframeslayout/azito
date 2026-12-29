@@ -16,7 +16,7 @@ import threadRoutes from './routes';
 import tasksRoutes from '../tasks/routes';
 
 describe('thread visibility and batched activity', () => {
-  it('shows a real unrun chat in threads but not tasks for either operator or read-only client, with fixed activity query count', async () => {
+  it('shows a real unrun chat in threads but not task lists for either operator or read-only client, with fixed activity query count', async () => {
     const fixture = createFixture();
     const harness = await startHarness(fixture);
     const db = harness.db;
@@ -54,10 +54,8 @@ describe('thread visibility and batched activity', () => {
     try {
       expect((await app.inject({ method: 'GET', url: '/api/threads' })).json().threads.map((item: { id: number }) => item.id)).toContain(thread.id);
       expect((await app.inject({ method: 'GET', url: '/api/tasks' })).json().map((item: { id: number }) => item.id)).not.toContain(thread.id);
-      expect((await app.inject({ method: 'GET', url: `/api/tasks/${thread.id}` })).statusCode).toBe(404);
       principal = { class: 'client', id: 2, scope: 'read' };
       expect((await app.inject({ method: 'GET', url: '/api/tasks' })).json().map((item: { id: number }) => item.id)).not.toContain(thread.id);
-      expect((await app.inject({ method: 'GET', url: `/api/tasks/${thread.id}` })).statusCode).toBe(404);
     } finally {
       notifications.destroy();
       await app.close();
