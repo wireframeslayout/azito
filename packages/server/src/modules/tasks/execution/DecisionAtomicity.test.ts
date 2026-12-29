@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../../../shared/db/Database';
 import { createSecretFileGuard } from '../../../shared/os/secretFileGuard';
 import { SqliteExecutionLogRepository } from '../SqliteExecutionLogRepository';
@@ -86,6 +86,35 @@ async function deliver(db: ReturnType<typeof openDatabase>, mode: 'plan' | 'ques
   return setup;
 }
 
+afterEach(() => { vi.restoreAllMocks(); });
+
+/** What a hub cut off right after each commit would leave: the file as of every statement that ends outside a transaction. */
+function snapshotsOfCommits(db: ReturnType<typeof openDatabase>): Buffer[] {
+  const taken: Buffer[] = [];
+  const take = (): void => {
+    if (db.inTransaction) return;
+    const now = db.serialize();
+    if (!taken.at(-1)?.equals(now)) taken.push(now);
+  };
+  const prototype = Object.getPrototypeOf(db.prepare('SELECT 1')) as { run: (...args: unknown[]) => unknown };
+  const { run } = prototype;
+  vi.spyOn(prototype, 'run').mockImplementation(function (this: unknown, ...args: unknown[]) {
+    const result = run.apply(this, args);
+    take();
+    return result;
+  });
+  const transaction = db.transaction.bind(db);
+  vi.spyOn(db, 'transaction').mockImplementation(((work: (...args: unknown[]) => unknown) => {
+    const wrapped = transaction(work);
+    return (...args: unknown[]) => {
+      const result = wrapped(...args);
+      take();
+      return result;
+    };
+  }) as never);
+  return taken;
+}
+
 describe('decision state and execution log are atomic', () => {
   it.each([
     { name: 'approval', mode: 'plan' as const, action: { action: 'approve' } as Action, starts: 1, status: 'running', phase: 'implementing', plan: 'plan body' },
@@ -127,6 +156,53 @@ describe('decision state and execution log are atomic', () => {
       } finally {
         reopened.close();
       }
+    } finally {
+      db.close();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    { name: 'approval', mode: 'plan' as const, action: { action: 'approve' } as Action, starts: 1 },
+    { name: 'approval with instructions', mode: 'plan' as const, action: { action: 'approve', comment: 'keep the note' } as Action, starts: 1 },
+    { name: 'revision request', mode: 'plan' as const, action: { action: 'revise', comment: 'please add tests' } as Action, starts: 1 },
+    { name: 'rejection', mode: 'plan' as const, action: { action: 'reject' } as Action, starts: 0 },
+    { name: 'question answer', mode: 'question' as const, action: { action: 'answer', answers: [{ index: 0, value: 'ship it' }] } as Action, starts: 1 },
+  ])('$name is either not written at all or written with its log, wherever the hub is cut off', async ({ mode, action, starts }) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'azito-decision-cut-'));
+    const secretFileGuard = createSecretFileGuard(process.platform, process.env);
+    const db = openDatabase(path.join(root, 'before.db'), { secretFileGuard });
+    try {
+      const setup = setupDecision(db, mode);
+      const item = setup.source.list()[0]!;
+      const committed = snapshotsOfCommits(db);
+      await setup.source.answer(item.itemId, { rev: item.rev, answer: action, answerId: 'same-answer' });
+      expect(committed.length).toBeGreaterThan(0);
+      for (const [index, bytes] of committed.entries()) {
+        const file = path.join(root, `cut-${index}.db`);
+        fs.writeFileSync(file, bytes);
+        const reopened = openDatabase(file, { secretFileGuard });
+        try {
+          const row = reopened.prepare('SELECT status, decision_answer_id AS answerId FROM runs WHERE id = ?').get(setup.run.runId) as { status: string; answerId: string | null };
+          const logs = (reopened.prepare("SELECT content FROM execution_log WHERE run_id = ? AND type = 'status_change'").all(setup.run.runId) as { content: string }[]).map((entry) => entry.content);
+          const written = row.answerId === 'same-answer';
+          expect(logs).toHaveLength(written ? 1 : 0);
+          expect(row.status === (mode === 'plan' ? 'phase_review' : 'waiting_input')).toBe(!written);
+          if (written && action.action === 'revise') expect(logs[0]).toContain('please add tests');
+          if (written && action.action === 'answer') expect(logs[0]).toContain('ship it');
+          // The same ID again: begun once more only where nothing was written.
+          const replay = setupDecisionForExistingRun(reopened, setup.run, mode);
+          if (written) {
+            await replay.source.answer(item.itemId, { rev: item.rev, answer: action, answerId: 'same-answer' });
+            expect(replay.starts.count).toBe(0);
+          } else {
+            expect(replay.source.list().map(({ itemId, rev }) => ({ itemId, rev }))).toEqual([{ itemId: item.itemId, rev: item.rev }]);
+          }
+        } finally {
+          reopened.close();
+        }
+      }
+      expect(setup.starts.count).toBe(starts);
     } finally {
       db.close();
       fs.rmSync(root, { recursive: true, force: true });
