@@ -72,6 +72,7 @@ import { GlobalFocusProvider, useGlobalFocus } from '../hooks/useGlobalFocus';
 import { parseTerminalTabId, terminalRefDisplayLabel, type TerminalRef } from '../lib/terminalRef';
 import { resolveWindowTitle, formatWindowTitleLine, parseMuxRef, tmuxTargetFromMuxRef } from '@azito/shared';
 import { activityKey } from '../lib/finishedWindows';
+import { taskWindowEntries } from '../lib/windowTask';
 import { buildWindowIndex } from '../lib/windowDisplay';
 import { findTaskByTarget as findTaskByTargetLib } from '../lib/findTaskByTarget';
 import { describeUnsupportedOs, isUnsupportedOsAnswer } from '../lib/hostFeature';
@@ -160,16 +161,7 @@ function WorkspaceInner() {
   }, [servers, projectServers]);
   const { groups: browserGroups, errors: browserErrors, refresh: refreshBrowserGroups, loaded: browserGroupsLoaded } = useBrowserGroups(browserCapableServers);
 
-  const taskWindows = useMemo(() => {
-    const entries: Array<{ tmuxTarget: string; taskId: number; serverName: string }> = [];
-    for (const t of allTasks) {
-      if (!t.windows) continue;
-      for (const w of t.windows) {
-        entries.push({ tmuxTarget: w.tmuxTarget, taskId: t.id, serverName: w.serverName });
-      }
-    }
-    return entries;
-  }, [allTasks]);
+  const taskWindows = useMemo(() => taskWindowEntries(allTasks), [allTasks]);
 
   // SP の M1 メニュー「オブジェクト」行に表示する総件数（Issue #69 T1）。ObjectsSidebar 本体と
   // 同じ buildObjectSections を、同じ入力（プロジェクトスコープの windows/tasks）で呼び出す

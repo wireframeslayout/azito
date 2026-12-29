@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({ theme: vi.fn(), broken: false }));
 
 vi.mock('../../ProjectSidebar', () => ({ default: () => null }));
 vi.mock('../../TerminalBackdrop', () => ({ default: () => null }));
+// The sidebar stands beside this screen and has its own tests.
+vi.mock('./sidebar/NextSidebarRoot', () => ({ default: () => null }));
 vi.mock('../../../pages/Workspace', () => ({ default: () => <div>current-body</div> }));
 vi.mock('../../global/GlobalPageShell', () => ({ default: () => null }));
 vi.mock('../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
@@ -30,7 +32,7 @@ vi.mock('../../../hooks/useTerminalTheme', () => ({
   },
 }));
 vi.mock('../../../hooks/useWorkspaceCatalog', () => ({
-  useWorkspaceCatalog: () => ({ allProjects: [{ id: 3, name: 'Alpha' }], allTasks: [{ id: 12, projectId: 5 }], projectsLoaded: true, error: null }),
+  useWorkspaceCatalog: () => ({ allProjects: [], allTasks: [{ id: 12, projectId: 5 }], projectsLoaded: true, error: null }),
 }));
 
 type Targets = ReturnType<typeof useWorkspaceTargets>;
@@ -52,6 +54,8 @@ async function mount(path: string | { pathname: string; state: unknown }) {
   await act(async () => { render(<RouterProvider router={router} />); });
   return router;
 }
+// What the screen shows once it has been drawn, with no tab open.
+const drawn = () => screen.findByText('Nothing here yet');
 const openInCurrent = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open in the current screen' })); });
 const notice = () => screen.getByRole('alertdialog', { name: 'The new screen cannot open this yet' });
 
@@ -66,9 +70,9 @@ beforeEach(async () => {
 });
 
 describe('the new screen', () => {
-  it('shows the project of the URL, remembers it, themes for it and stops counting the old tab as watched', async () => {
+  it('remembers the project of the URL, themes for it and stops counting the old tab as watched', async () => {
     await mount('/workspace/3');
-    expect(await screen.findByText('Alpha')).toBeInTheDocument();
+    await drawn();
     expect(localStorage.getItem('azito.frame.next.activeProject')).toBe('3');
     expect(localStorage.getItem('workspace-active-project')).toBeNull();
     expect(mocks.theme).toHaveBeenLastCalledWith('3');
@@ -76,15 +80,16 @@ describe('the new screen', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
-  it('opens with the remembered project when the URL names none', async () => {
+  it('themes for the remembered project when the URL names none', async () => {
     localStorage.setItem('azito.frame.next.activeProject', '3');
     await mount('/settings/appearance');
-    expect(await screen.findByText('Alpha')).toBeInTheDocument();
+    await act(async () => {});
+    expect(mocks.theme).toHaveBeenLastCalledWith('3');
   });
 
   it('reads the project of a /projects URL too', async () => {
     await mount('/projects/3');
-    expect(await screen.findByText('Alpha')).toBeInTheDocument();
+    await drawn();
     expect(localStorage.getItem('azito.frame.next.activeProject')).toBe('3');
   });
 
@@ -123,14 +128,14 @@ describe('a request to open something', () => {
 
   it('takes a task from search or a notification, in its own project', async () => {
     const router = await mount('/workspace/3');
-    await screen.findByText('Alpha');
+    await drawn();
     await act(async () => { targets.onOpenTask!(12); });
     await expectOpens(router, '/workspace/5', '', { openTaskId: 12 });
   });
 
   it('takes a terminal, in the project of the screen', async () => {
     const router = await mount('/workspace/3');
-    await screen.findByText('Alpha');
+    await drawn();
     await act(async () => { targets.onOpenInTerminal!({ serverName: 'local', target: 'a:1', windowId: 4 }); });
     await expectOpens(router, '/workspace/3', '?windowId=4&server=local', null);
   });
@@ -145,23 +150,23 @@ describe('a request to open something', () => {
 
   it('takes what a /projects URL asks for', async () => {
     const router = await mount('/projects/3?task=12');
-    await screen.findByText('Alpha');
+    await drawn();
     await expectOpens(router, '/workspace/3', '?task=12', null);
   });
 
   it.each(['?task=12', '?windowId=4&server=local', '?server=local&target=a%3A1'])('takes %s from the URL', async (search) => {
     const router = await mount(`/workspace/3${search}`);
-    await screen.findByText('Alpha');
+    await drawn();
     expect(router.state.location.search).toBe('');
     await expectOpens(router, '/workspace/3', search, null);
   });
 
   it('stays in the new screen when closed', async () => {
     await mount('/workspace/3?task=12');
-    await screen.findByText('Alpha');
+    await drawn();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    expect(screen.getByText('Alpha')).toBeInTheDocument();
+    await drawn();
   });
 });
 

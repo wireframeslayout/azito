@@ -8,6 +8,7 @@ import { MOBILE_SHELL_SLOT_ID } from '../../hooks/useMobileShellPortalNode';
 import { useFrame } from './FrameProvider';
 import FrameArrival from './FrameArrival';
 import NextFrameHost from './NextFrameHost';
+import NextSidebarHost from './NextSidebarHost';
 import WorkspaceLoadFailure from './WorkspaceLoadFailure';
 import { useKeepCurrentProject } from './useReturnToCurrentFrame';
 
@@ -40,6 +41,8 @@ export default function FrameHost() {
             <ProjectSidebar />
           </div>
         )}
+        {/* Outside the content column, which a global page hides: the sidebar stays. */}
+        {!current && <NextSidebarHost />}
         <div className="workspace-panel" style={{ flex: 1, minWidth: 0, overflow: 'hidden', position: 'relative', isolation: 'isolate', display: 'flex', flexDirection: 'column' }}>
           <TerminalBackdrop variant="app" />
           {/* SP チップ行の常設スロット（Issue #69 T8b）: Workspace／WorkspaceLayout が
