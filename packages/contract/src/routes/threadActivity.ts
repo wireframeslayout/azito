@@ -20,7 +20,7 @@ export const threadActivityEventSchema = z.discriminatedUnion('kind', [
   event('question_answered', { sessionId: z.number().int().positive(), number: z.number().int().positive(), title: z.string().nullable() }),
   event('run_started', { runId: z.number().int().positive(), number: z.number().int().positive() }),
   event('run_ended', { runId: z.number().int().positive(), number: z.number().int().positive(), status: z.string(), endReason: z.string().nullable() }),
-  event('step_ended', { runId: z.number().int().positive(), stepId: z.string(), attempt: z.number().int().positive(), lane: z.number().int().positive(), state: z.string(), summary: z.string().nullable() }),
+  event('step_ended', { runId: z.number().int().positive(), stepId: z.string(), attempt: z.number().int().positive(), lane: z.number().int().nonnegative(), state: z.string(), summary: z.string().nullable() }),
   event('action_created', { actionId: z.number().int().positive(), actionKind: z.enum(['confirm', 'todo']), title: z.string(), choice: z.string().nullable() }),
   event('action_answered', { actionId: z.number().int().positive(), actionKind: z.enum(['confirm', 'todo']), title: z.string(), choice: z.string().nullable() }),
   event('action_done', { actionId: z.number().int().positive(), actionKind: z.enum(['confirm', 'todo']), title: z.string(), choice: z.string().nullable() }),

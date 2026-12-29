@@ -36,18 +36,15 @@ function decode(value: string): ActivityCursor {
 export class ThreadActivity {
   constructor(
     private readonly repository: SqliteThreadActivityRepository,
-    private readonly proposalsOf: (sessionIds: number[]) => SessionProposalActivity[],
+    private readonly proposalsOf: (sessionIds: number[], before: ActivityCursor | null, limit: number) => SessionProposalActivity[],
   ) {}
 
   list(threadId: number, options: { limit?: number; before?: string }): { events: ThreadActivityEvent[]; next: string | null } {
     if (!this.repository.exists(threadId)) throw new ThreadError('thread_not_found', `Thread ${threadId} does not exist`);
     const limit = options.limit ?? 50;
     const cursor = options.before === undefined ? null : decode(options.before);
-    const rows = this.repository.page(threadId, limit, cursor, this.proposalsOf);
-    const hasNext = rows.length > limit;
-    const page = rows.slice(0, limit);
-    const events = page.map(({ _sourceId: _ignored, ...event }) => event) as ThreadActivityEvent[];
-    const last = page.at(-1);
-    return { events, next: hasNext && last ? encode({ at: last.at, kind: last.kind, sourceId: last._sourceId }) : null };
+    const page = this.repository.page(threadId, limit, cursor, this.proposalsOf);
+    const events = page.events.map(({ _sourceId: _ignored, ...event }) => event) as ThreadActivityEvent[];
+    return { events, next: page.next ? encode(page.next) : null };
   }
 }

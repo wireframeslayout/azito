@@ -638,7 +638,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     changed: (threadId) => notificationBus.emit({ type: 'thread-references:updated', payload: { threadId } }),
   });
   await app.register(threadActivityRoutes, {
-    activity: new ThreadActivity(wiring.threadActivityRepo, (sessionIds) => wiring.wiki.queries.sessionProposals({ role: 'operator' }, sessionIds, true)),
+    activity: new ThreadActivity(wiring.threadActivityRepo, (sessionIds, before, limit) => wiring.wiki.queries.sessionActivityProposals({ role: 'operator' }, sessionIds, before, limit)),
   });
   await app.register(threadArtifactRoutes, { artifacts: wiring.threadArtifacts });
   await app.register(tasksRoutes, {

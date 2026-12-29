@@ -116,6 +116,15 @@ describe('proposals', () => {
     ]);
   });
 
+  it('pages proposal activity by event kind, time and id without loading full proposal rows', async () => {
+    const made = await fx.wiki.changes.propose(SESSION, proposal({ pageId: 'activity', title: 'Activity', kind: 'fact', source: 'test', body: 'draft\n', autoApply: false }));
+    const first = fx.wiki.queries.sessionActivityProposals(OPERATOR, [1], null, 10);
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({ id: made.proposalId, activityKind: 'wiki_proposed', pageId: 'activity' });
+    await fx.wiki.changes.reject(OPERATOR, made.proposalId);
+    expect(fx.wiki.queries.sessionActivityProposals(OPERATOR, [1], { at: first[0]!.activityAt, kind: 'wiki_proposed', sourceId: made.proposalId }, 10)).toEqual([]);
+  });
+
   it('applies a small fact update by itself, marks it, and reverts it in one step', async () => {
     const { pageId, version } = await createPage(fx.wiki, { body: 'port 3001\n' });
     const made = await fx.wiki.changes.propose(SESSION, proposal({ pageId, baseVersion: version, body: 'port 3002\n' }));

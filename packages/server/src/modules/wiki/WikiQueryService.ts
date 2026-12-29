@@ -113,9 +113,10 @@ export class WikiQueryService {
    */
   sessionProposals(access: WikiAccess, sessionIds: number[]): SessionProposal[];
   sessionProposals(access: WikiAccess, sessionIds: number[], includeRejected: true): Array<SessionProposal | RejectedSessionProposal>;
-  sessionProposals(access: WikiAccess, sessionIds: number[], includeRejected = false): Array<SessionProposal | RejectedSessionProposal> {
+  sessionProposals(access: WikiAccess, sessionIds: number[], includeRejected: true, includeInactive: true): Array<SessionProposal | RejectedSessionProposal>;
+  sessionProposals(access: WikiAccess, sessionIds: number[], includeRejected = false, includeInactive = false): Array<SessionProposal | RejectedSessionProposal> {
     assertOperator(access);
-    const rows = this.store.standingRowsOfSessions(sessionIds.map(String), includeRejected);
+    const rows = this.store.standingRowsOfSessions(sessionIds.map(String), includeRejected, includeInactive);
     const scopes = this.scopes.scopesByFolder();
     // `datetime('now')` writes UTC without saying so.
     const toIso = (time: string): string => new Date(time.includes('T') ? time : `${time.replace(' ', 'T')}Z`).toISOString();
@@ -132,6 +133,29 @@ export class WikiQueryService {
         if (!this.unreadableProposals.has(row.id)) {
           this.unreadableProposals.add(row.id);
           this.log.warn(`Wiki proposal ${row.id} cannot be read: ${(err as Error).name}`);
+        }
+        return [];
+      }
+    });
+  }
+
+  /** A bounded projection for thread history; it never reads proposal metadata that the event cannot show. */
+  sessionActivityProposals(access: WikiAccess, sessionIds: number[], before: { at: string; kind: string; sourceId: number } | null, limit: number) {
+    assertOperator(access);
+    const scopes = this.scopes.scopesByFolder();
+    const rows = this.store.activityRowsOfSessions(sessionIds.map(String), before, limit);
+    return rows.flatMap((row) => {
+      const scope = scopes.get(row.folder);
+      if (!scope) return [];
+      try {
+        if (!row.activity_at) throw new Error('Invalid proposal timestamp');
+        const at = new Date(row.activity_at.includes('T') ? row.activity_at : `${row.activity_at.replace(' ', 'T')}Z`).toISOString();
+        return [{ id: row.id, sessionId: Number(row.session_id), scope, pageId: row.page_id, title: parsePage(row.content).title,
+          status: row.status, createdAt: at, decidedAt: at, activityKind: row.activity_kind as 'wiki_proposed' | 'wiki_applied', activityAt: at }];
+      } catch (err) {
+        if (!this.unreadableProposals.has(row.id)) {
+          this.unreadableProposals.add(row.id);
+          this.log.warn(`Wiki proposal ${row.id} cannot be read (${(err as Error).name})`);
         }
         return [];
       }
