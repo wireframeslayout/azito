@@ -57,11 +57,12 @@ function ToastBody({ toast: { message, action }, onHold, onDone }: ToastBodyProp
       onFocus={action && (() => onHold(true))}
       onBlur={action && (() => onHold(false))}
       style={{
-      ...(action && { display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }),
-      background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)',
-      padding: '8px 20px', fontSize: 'var(--font-md)', color: 'var(--text)',
-      boxShadow: '0 4px 12px rgba(0,0,0,0.3)', width: 'max-content', maxWidth: 'calc(100vw - 32px)',
-    }}>
+        ...(action && { display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }),
+        background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)',
+        padding: '8px 20px', fontSize: 'var(--font-md)', color: 'var(--text)',
+        boxShadow: '0 4px 12px rgba(0,0,0,0.3)', width: 'max-content', maxWidth: 'calc(100vw - 32px)',
+      }}
+    >
       {message}
       {action && <Button size="sm" onClick={() => { onDone(); action.onClick(); }}>{action.label}</Button>}
     </div>

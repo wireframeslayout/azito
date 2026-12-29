@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { outgoingOf, resetOutbox } from '../../lib/chatOutbox';
+import { kindFor } from '../frame/next/tabs/tabKinds';
 import NewThread from './NewThread';
 
 vi.mock('react-i18next', async (importOriginal) => {
@@ -14,8 +15,10 @@ const mocks = vi.hoisted(() => ({
   recentIds: [] as number[],
   toast: vi.fn(),
   openThread: vi.fn(),
+  readOnly: false,
 }));
 const PROJECTS = [{ id: 1, name: 'one' }, { id: 2, name: 'two' }];
+vi.mock('../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => mocks.readOnly }));
 vi.mock('../../hooks/useWorkspaceCatalog', () => ({ useWorkspaceCatalog: () => mocks.catalog }));
 vi.mock('../../hooks/useProjectRail', () => ({ useProjectRail: () => ({ recentIds: mocks.recentIds }) }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
@@ -45,6 +48,7 @@ beforeEach(() => {
   sent = [];
   mocks.catalog = { allProjects: PROJECTS, projectsLoaded: true, error: null, refresh: async () => {} };
   mocks.recentIds = [];
+  mocks.readOnly = false;
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); localStorage.clear(); resetOutbox(); });
 
@@ -59,6 +63,14 @@ const write = (value: string) => fireEvent.change(box(), { target: { value } });
 const start = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
 
 describe('the form of a new thread', () => {
+  it('is not drawn on a read device, though its tab is still there', () => {
+    mocks.readOnly = true;
+    const { Body } = kindFor({ kind: 'new-thread' });
+    render(<MemoryRouter><Body data={{}} isVisible open={() => {}} replace={() => {}} close={() => {}} setData={() => {}} setTitle={() => {}} setDirty={() => {}} /></MemoryRouter>);
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByText('readOnly.hidden')).toBeInTheDocument();
+  });
+
   it('makes the thread with the text as its first message, and remembers the project', async () => {
     hub();
     const { onMade } = show();
