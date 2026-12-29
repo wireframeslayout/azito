@@ -70,7 +70,7 @@ What waits for you to decide (confirmations and to-dos, questions and permission
 - When what a button does changes while it is being pressed, nothing is chosen or sent, and it says "It changed. Choose again."
 - Notices about the list appear above the bottom bar. Only the names of what could not be read appear above the list, without moving the rows.
 - What cannot be undone, and what has no choices for a list, offers "Open". In this version it is answered on the current screen.
-- "Send N" at the bottom sends what was chosen. For 5 seconds each can be taken back with "Undo" in its row or "Undo N" at the bottom. The hub sends them even if you close the tab meanwhile.
+- "Send N" at the bottom sends what was chosen. For 5 seconds each can be taken back with "Undo" in its row or "Undo N" at the bottom. The hub sends them even if you close the tab meanwhile. They go one at a time: a row waiting its turn says "Waiting to be sent", and the same "Undo" takes it out of the line.
 - A choice made before the content changed is not sent. An answer that came back shows why and what you chose, with "Send again" and "Dismiss".
 - Choices not sent yet are kept in this browser, over a reload too.
 - While something is chosen or the list is being worked on, rows do not move: an answered one stays in place and new ones are added below.

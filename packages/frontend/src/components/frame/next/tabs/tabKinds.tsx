@@ -183,7 +183,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     idOf: actionsId,
     watchedId: actionsId,
     renameServer: (data) => data,
-    isTitlePrivate: false,
     title: (data, _savedTitle, { t }) => (data.threadId === undefined
       ? t('workspace:actions.title')
       : t('workspace:actions.titleOf', { id: data.threadId })),

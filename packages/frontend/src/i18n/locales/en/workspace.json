@@ -643,6 +643,7 @@
       "elsewhere_other": "{{count}} items you had chosen for were answered elsewhere.",
       "saveFailed": "This browser cannot save, so your choices will not survive a reload.",
       "close": "Close"
-    }
+    },
+    "queued": "Waiting to be sent"
   }
 }

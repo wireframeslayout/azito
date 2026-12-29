@@ -636,6 +636,99 @@ describe('taking back while the reply to the send is on its way', () => {
   });
 });
 
+describe('a press that was let go outside', () => {
+  it.each(['pointer', 'key'])('is forgotten, so that a click without one is taken (%s)', async (way) => {
+    hub.items = [confirmation(1), confirmation(2)];
+    await mount();
+    const pressed = screen.getByRole('button', { name: /Yes 1$/ });
+    if (way === 'key') {
+      fireEvent.keyDown(pressed, { key: ' ' });
+      fireEvent.keyUp(document.body, { key: ' ' });
+    } else {
+      fireEvent.pointerDown(pressed, { pointerType: 'touch' });
+      fireEvent.pointerUp(document.body, { pointerType: 'touch' });
+    }
+    await wait(400);
+    // As a screen reader activates it.
+    await choose('Yes 2');
+    expect(screen.getByRole('button', { name: /Yes 2$/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(row('Question 2')).not.toHaveTextContent(CHANGED);
+  });
+});
+
+describe('an undo whose reply is lost', () => {
+  it('leaves no failure once the list shows that it was done', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    await choose('Yes 1');
+    await press('Send 1');
+    mocks.call = async (route, input) => {
+      const reply = await hub.call(route, input);
+      if (route === 'POST /api/held-answers/:id/cancel') throw new TypeError('network');
+      return reply;
+    };
+    await press('Undo 1');
+    await notify();
+    expect(hub.held).toEqual([]);
+    expect(row('Question 1')).not.toHaveTextContent('Could not undo');
+    expect(screen.getByRole('button', { name: /Yes 1$/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('answers that wait their turn', () => {
+  async function sendThree() {
+    hub.items = [confirmation(1), confirmation(2), confirmation(3)];
+    let reply = () => {};
+    hub.replyGate = new Promise<void>((resolve) => { reply = resolve; });
+    await mount();
+    for (const id of [1, 2, 3]) await choose(`Yes ${id}`);
+    await press('Send 3');
+    return async () => {
+      hub.replyGate = null;
+      await act(async () => { reply(); });
+      await settle();
+    };
+  }
+
+  it('says so in their rows, and counts them among what can be taken back', async () => {
+    await sendThree();
+    for (const id of [1, 2, 3]) expect(row(`Question ${id}`)).toHaveTextContent('Waiting to be sent');
+    expect(screen.getByRole('button', { name: 'Undo 3' })).toBeInTheDocument();
+    expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('takes one out of the line from its row: it is never sent', async () => {
+    const reply = await sendThree();
+    await press('Undo', row('Question 2'));
+    expect(screen.getByRole('button', { name: /Yes 2$/ })).toHaveAttribute('aria-pressed', 'true');
+    await reply();
+    expect(hub.posts.map((post) => post.itemId)).toEqual(['1', '3']);
+    expect(screen.getByText('Sending 2 answers')).toBeInTheDocument();
+  });
+
+  it('takes all of them back from the bar, the one that has gone out too', async () => {
+    const reply = await sendThree();
+    await press('Undo 3');
+    expect(hub.cancels).toEqual([hub.posts[0].id]);
+    await reply();
+    expect(hub.posts).toHaveLength(1);
+    expect(hub.held).toEqual([]);
+    expect(screen.queryByText('Waiting to be sent')).toBeNull();
+    for (const id of [1, 2, 3]) expect(screen.getByRole('button', { name: new RegExp(`Yes ${id}$`) })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Send 3' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('keeps the row\'s undo the same button when the hub shows the answer during a press', async () => {
+    const reply = await sendThree();
+    const release = press_('touch', () => within(row('Question 1')).getByRole('button', { name: 'Undo' }));
+    await notify();
+    expect(row('Question 1')).toHaveTextContent('Sending in');
+    await release();
+    expect(hub.cancels).toEqual([hub.posts[0].id]);
+    await reply();
+  });
+});
+
 describe('why it came back, and what failed', () => {
   it('shows the reason and the choice over an undo that had failed', async () => {
     hub.items = [confirmation(1)];
@@ -700,6 +793,33 @@ describe('the notice of what could not be read, above the list', () => {
     await notify();
     expect(notice()).toBeNull();
     expect(top).toBe(200);
+  });
+});
+
+describe('a notice that gets shorter than the list can make up for', () => {
+  it('keeps the rest as room while the list is touched', async () => {
+    hub.items = [confirmation(1)];
+    hub.unavailable = ['wiki_proposal', 'session_request'];
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function height(this: HTMLElement) {
+      if (!this.classList.contains('action-unavailable')) return 0;
+      const own = (this.textContent ?? '').includes('questions') ? 60 : this.childElementCount > 0 ? 40 : 0;
+      return Math.max(own, parseFloat(this.style.minHeight) || 0);
+    });
+    await mount();
+    const list = document.querySelector('.actions-scroll')!;
+    const notice = document.querySelector<HTMLElement>('.action-unavailable')!;
+    let top = 5;
+    Object.defineProperty(list, 'scrollTop', { get: () => top, set: (value: number) => { top = value; } });
+    const title = screen.getByRole('button', { name: 'Question 1' });
+    act(() => title.focus());
+    hub.unavailable = ['wiki_proposal'];
+    await notify();
+    // Shorter by 20, of which the list could be scrolled by 5.
+    expect(top).toBe(0);
+    expect(notice.style.minHeight).toBe('55px');
+    act(() => title.blur());
+    await settle();
+    expect(notice.style.minHeight).toBe('');
   });
 });
 

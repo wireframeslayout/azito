@@ -1,5 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useHeldStill } from '../../hooks/useHeldStill';
+import { useKeptPlaces } from '../../hooks/useKeptPlaces';
+import { usePressGuard } from '../../hooks/usePressGuard';
 import ReadScopeGate from '../ReadScopeGate';
 import { Button, EmptyState, SegmentedToggle } from '../ui';
 import ActionGroup from './ActionGroup';
@@ -8,11 +11,8 @@ import type { WaitingRead } from './actionTypes';
 import { buildGroups, inThread, isSelected, type ListKind } from './listModel';
 import OpenItemDialog, { type RowText } from './OpenItemDialog';
 import SendBar from './SendBar';
-import { useHeldStill } from './useHeldStill';
 import { useLoadPhase } from './useLoadPhase';
 import { useSendAnswers } from './useSendAnswers';
-import { usePressGuard } from './usePressGuard';
-import { useStableGroups } from './useStableGroups';
 import { useSteadyNotice } from './useSteadyNotice';
 import { useActionState, useActionStore } from './useWaitingItems';
 import './actions.css';
@@ -92,6 +92,7 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
   const answers = useSendAnswers(store);
   const drafts = useActionState(store, (state) => state.drafts);
   const held = useActionState(store, (state) => state.held);
+  const sending = useActionState(store, (state) => state.sending);
   const [mode, setMode] = useState<ListKind>('confirm');
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const [opened, setOpened] = useState<RowText | null>(null);
@@ -107,9 +108,9 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
   // The same row objects until what is read changes: choosing an answer then redraws that row only.
   const groups = useMemo(() => buildGroups(list.items, held, threadId, mode), [list, held, threadId, mode]);
   const rows = groups.flatMap((group) => group.rows);
-  const selected = rows.filter((row) => row.item !== null && isSelected(row.item, drafts[row.key], held[row.key])).map((row) => row.key);
-  const pending = rows.filter((row) => held[row.key] && held[row.key].state !== 'returned').map((row) => row.key);
-  const shown = useStableGroups(groups, still || selected.length > 0 || pending.length > 0, `${mode}:${threadId}`);
+  const selected = rows.filter((row) => row.item !== null && !sending[row.key] && isSelected(row.item, drafts[row.key], held[row.key])).map((row) => row.key);
+  const pending = rows.filter((row) => sending[row.key] || (held[row.key] && held[row.key].state !== 'returned')).map((row) => row.key);
+  const shown = useKeptPlaces(groups, still || selected.length > 0 || pending.length > 0, `${mode}:${threadId}`);
 
   const partial = list.unavailable.length > 0 || list.total > list.items.length;
   const countOf = (kind: ListKind) => list.items.filter((item) => item.kind === kind && inThread(item, threadId)).length;

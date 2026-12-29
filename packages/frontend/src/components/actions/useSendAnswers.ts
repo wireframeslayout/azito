@@ -3,7 +3,7 @@ import type { RouteBody } from '@azito/contract';
 import { callApiWithStatus } from '../../api/contractClient';
 import { randomUuid } from '../../lib/uuid';
 import type { ActionStore } from './actionStore';
-import { itemKey, sameAnswer, type Held, type HeldAnswer } from './actionTypes';
+import { itemKey, sameAnswer, type HeldAnswer } from './actionTypes';
 import { isSelected } from './listModel';
 
 /** After this a request counts as not answered: it is sent again with the same ID, which the hub takes once. */
@@ -32,9 +32,7 @@ async function hold(store: ActionStore, key: string): Promise<Outcome> {
   const item = list?.items.find((candidate) => itemKey(candidate) === key);
   const draft = drafts[key];
   if (!item || !draft || !isSelected(item, draft, held[key])) return 'failed';
-  // Kept before it is sent: a reply that is lost does not make a second answer.
-  const holdId = draft.holdId ?? randomUuid();
-  store.setDraft(key, { ...draft, holdId, accepted: false, returned: false });
+  const holdId = draft.holdId!;
   store.setNote(key, null);
   const body = { id: holdId, source: item.source, itemId: item.itemId, rev: draft.rev, answer: draft.answer };
   const request = withTimeout((signal) => callApiWithStatus(
@@ -85,19 +83,37 @@ async function hold(store: ActionStore, key: string): Promise<Outcome> {
   return 'failed';
 }
 
+/**
+ * Lines an answer up to be sent, under an ID kept before anything goes out: a reply that is lost does not make a second answer,
+ * and it can be taken back by that ID whether it has gone or not. Null when the item has no chosen answer.
+ */
+function lineUp(store: ActionStore, key: string): string | null {
+  const draft = store.getState().drafts[key];
+  if (!draft) return null;
+  const holdId = draft.holdId ?? randomUuid();
+  store.setDraft(key, { ...draft, holdId, accepted: false, returned: false });
+  store.setSending(key, holdId);
+  return holdId;
+}
+
 /** One after another, in the order given. One that is refused stops nothing; a hub that cannot be reached stops the rest. */
 async function send(store: ActionStore, keys: string[]): Promise<void> {
-  const waiting = keys.filter((key) => !store.getState().sending[key] && !store.getState().acting[key]);
+  const waiting = keys.flatMap((key) => {
+    const { sending, acting } = store.getState();
+    const id = sending[key] || acting[key] ? null : lineUp(store, key);
+    return id ? [{ key, id }] : [];
+  });
   if (waiting.length === 0) return;
-  for (const key of waiting) store.setSending(key, true);
   const outcomes: Outcome[] = [];
   let unreachable = false;
-  for (const key of waiting) {
+  for (const { key, id } of waiting) {
+    // Taken out of the line meanwhile.
+    if (store.getState().sending[key] !== id) continue;
     if (unreachable) store.setNote(key, { kind: 'unreachable' });
     const outcome: Outcome = unreachable ? 'unreachable' : await hold(store, key);
     outcomes.push(outcome);
     unreachable ||= outcome === 'unreachable';
-    store.setSending(key, false);
+    if (store.getState().sending[key] === id) store.setSending(key, null);
   }
   const held = outcomes.filter((outcome) => outcome === 'held').length;
   const failed = outcomes.filter((outcome) => outcome === 'failed' || outcome === 'unreachable').length;
@@ -109,46 +125,58 @@ const askToCancel = (id: string) => withTimeout((signal) => callApiWithStatus(
   'POST /api/held-answers/:id/cancel', { params: { id } }, { signal },
 ));
 
-/** Takes one held answer back; true when it was. */
-async function takeBack(store: ActionStore, key: string, held: Held): Promise<boolean> {
+/** Takes back the answer the hub was given under `id`; true when it was. */
+async function takeBack(store: ActionStore, key: string, id: string): Promise<boolean> {
   store.setActing(key, true);
   try {
-    let response = await askToCancel(held.id);
+    let response = await askToCancel(id);
     // The hub has not got the answer yet: ask again once the send is replied to.
-    const sending = store.inflight.get(held.id);
+    const sending = store.inflight.get(id);
     if (response.status === 404 && sending) {
       await sending;
-      response = await askToCancel(held.id);
+      response = await askToCancel(id);
     }
     const { status, body } = response;
     const draft = store.getState().drafts[key];
     if (status === 200) {
-      store.takenBack.add(held.id);
-      if (draft?.holdId === held.id) store.setDraft(key, { ...draft, holdId: null, accepted: false });
+      store.takenBack.add(id);
+      if (store.getState().sending[key] === id) store.setSending(key, null);
+      if (draft?.holdId === id) store.setDraft(key, { ...draft, holdId: null, accepted: false });
       store.setNote(key, null);
       store.setHeld(key, null);
       return true;
     }
     const { code, reason } = refusal(body, status);
     if (code === 'already_sending') {
-      if (draft?.holdId === held.id) store.setDraft(key, null);
+      if (draft?.holdId === id) store.setDraft(key, null);
       if (store.getState().held[key]?.state !== 'returned') store.setNote(key, { kind: 'alreadySent' });
     } else store.setNote(key, { kind: 'refused', reason });
     store.reread();
     return false;
   } catch {
     store.setNote(key, { kind: 'cancelFailed' });
+    // It may have been taken back all the same: the list tells.
+    store.reread();
     return false;
   } finally {
     store.setActing(key, false);
   }
 }
 
+/** Takes back what is held, or on its way; what still waits its turn only leaves the line. Null when there is nothing to. */
+function cancelOne(store: ActionStore, key: string): Promise<boolean> | null {
+  const { held, sending, acting } = store.getState();
+  if (acting[key]) return null;
+  if (held[key]?.state === 'held') return takeBack(store, key, held[key].id);
+  const id = sending[key];
+  if (!id) return null;
+  if (store.inflight.has(id)) return takeBack(store, key, id);
+  store.setSending(key, null);
+  return Promise.resolve(true);
+}
+
 async function cancel(store: ActionStore, keys: string[]): Promise<void> {
-  const { held, acting } = store.getState();
-  const results = await Promise.all(keys.flatMap((key) => (
-    held[key]?.state === 'held' && !acting[key] ? [takeBack(store, key, held[key])] : []
-  )));
+  const results = await Promise.all(keys.flatMap((key) => cancelOne(store, key) ?? []));
   const taken = results.filter(Boolean).length;
   if (taken < results.length) store.announce('notCancelled', results.length - taken);
   else if (taken > 0) store.announce('cancelled', taken);

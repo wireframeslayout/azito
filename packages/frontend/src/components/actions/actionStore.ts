@@ -23,8 +23,8 @@ export interface ActionState {
   /** Held, being sent and returned answers by item: the list's, under what a later reply has said. */
   held: Record<string, Held>;
   notes: Record<string, RowNote>;
-  /** Items whose answer has been sent and not yet replied to, or waits its turn. */
-  sending: Record<string, true>;
+  /** The ID each answer that waits its turn, or has been sent and not replied to, goes under. */
+  sending: Record<string, string>;
   /** Items whose held answer is being taken back or put away. */
   acting: Record<string, true>;
   /** How an item that is no longer listed was left. */
@@ -63,6 +63,11 @@ function withoutOldNotes(notes: Record<string, RowNote>, before: Record<string, 
     if (before[key]?.id === id && before[key].state === state) return kept;
     return state === 'returned' || (state === 'sending' && kept[key]?.kind === 'cancelFailed') ? without(kept, key) : kept;
   }, notes);
+}
+
+/** An undo whose reply was lost had been done after all: nothing is held, and the item still waits. */
+function withoutUndoneFailures(notes: Record<string, RowNote>, list: WaitingRead, held: Record<string, Held>): Record<string, RowNote> {
+  return list.items.map(itemKey).reduce((kept, key) => (kept[key]?.kind === 'cancelFailed' && !held[key] ? without(kept, key) : kept), notes);
 }
 
 export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setItem'>) {
@@ -146,7 +151,7 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
       const came = Object.entries(held).filter(([key, answer]) => (
         answer.state === 'returned' && state.held[key]?.id === answer.id && state.held[key].state !== 'returned'
       )).length;
-      update({ list, error, held, notes: withoutOldNotes(state.notes, state.held, held) });
+      update({ list, error, held, notes: withoutUndoneFailures(withoutOldNotes(state.notes, state.held, held), list, held) });
       if (came > 0) announce('returned', came);
       reconcile(list, held);
     },
@@ -168,7 +173,7 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     },
 
     setNote: (key: string, note: RowNote | null) => update({ notes: note ? { ...state.notes, [key]: note } : without(state.notes, key) }),
-    setSending: (key: string, on: boolean) => update({ sending: on ? { ...state.sending, [key]: true } : without(state.sending, key) }),
+    setSending: (key: string, id: string | null) => update({ sending: id ? { ...state.sending, [key]: id } : without(state.sending, key) }),
     setActing: (key: string, on: boolean) => update({ acting: on ? { ...state.acting, [key]: true } : without(state.acting, key) }),
     /** The requests that send an answer, by its ID, and the IDs that were taken back: a late reply must not undo that. */
     inflight: new Map<string, Promise<unknown>>(),

@@ -72,24 +72,6 @@ export function buildGroups(items: WaitingItem[], held: Record<string, Held>, th
   return [...groups.values()];
 }
 
-/**
- * `next` in the places of `previous`: what left stays as a row that is gone, what is new goes to the end of its group, and new
- * groups to the end of the list. Nothing that was on screen moves.
- */
-export function keepPlaces(previous: Group[], next: Group[]): Group[] {
-  const coming = new Map(next.flatMap((group) => group.rows.map((row) => [row.key, row] as const)));
-  const placed = new Set(previous.flatMap((group) => group.rows.map((row) => row.key)));
-  const added = (group: Group) => group.rows.filter((row) => !placed.has(row.key));
-  const kept = previous.map((group) => {
-    const now = next.find((candidate) => candidate.id === group.id);
-    const rows = group.rows.map((row) => coming.get(row.key) ?? (row.gone ? row : { ...row, gone: true }));
-    return { ...(now ?? group), rows: [...rows, ...(now ? added(now) : [])] };
-  });
-  const known = new Set(previous.map((group) => group.id));
-  const fresh = next.filter((group) => !known.has(group.id)).map((group) => ({ ...group, rows: added(group) }));
-  return [...kept, ...fresh.filter((group) => group.rows.length > 0)];
-}
-
 /** Whether the answer of a list can be chosen for the item. */
 export function canChoose(item: WaitingItem): boolean {
   return item.kind === 'confirm' && !item.openFirst && item.choices.length > 0;

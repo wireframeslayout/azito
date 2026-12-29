@@ -56,6 +56,47 @@ test('choose eight, send them, take two back: six are answered in the ledger', a
   await expect(app.getByRole('heading', { name: 'アクション', exact: true })).toBeVisible();
 });
 
+test('the list of everything and a thread\'s, side by side, agree on what was chosen', async ({ app, harness }) => {
+  const projectId = await harness.createProject('e2e-actions-split');
+  const { id: threadId } = await harness.api<{ id: number }>('/threads', { method: 'POST', body: JSON.stringify({ title: '左右で見るスレッド', projectId }) });
+  for (let n = 1; n <= 2; n += 1) {
+    await harness.api(`/threads/${threadId}/actions`, {
+      method: 'POST',
+      body: JSON.stringify({
+        requestId: randomUUID(), kind: 'confirm', title: `左右の確認 ${n}`, irreversible: false,
+        options: [{ id: 'a', label: `通す ${n}` }, { id: 'b', label: `止める ${n}` }], recommended: 'a',
+        evidence: [{ type: 'reason', text: '確かめ' }],
+      }),
+    });
+  }
+  await app.addInitScript((thread) => {
+    localStorage.setItem('azito.workspaceFrame', 'next');
+    const tab = (id: string, data: object) => ({ id, kind: 'actions', title: null, openerId: null, data });
+    localStorage.setItem('azito.frame.next.tabs', JSON.stringify({
+      v: 1, activeId: `actions:${thread}`, tabs: [tab('actions', {}), tab(`actions:${thread}`, { threadId: thread })],
+    }));
+  }, threadId);
+  await app.goto(harness.baseUrl);
+  await app.getByRole('button', { name: '右に分ける' }).click();
+
+  const panels = app.getByRole('tabpanel');
+  await expect(panels).toHaveCount(2);
+  const pane = (name: string) => panels.filter({ has: app.getByRole('heading', { name, exact: true }) });
+  const all = pane('アクション');
+  const own = pane(`アクション #${threadId}`);
+  // What the other tests of this hub left open is in the list of everything too; the thread's has its own two.
+  await all.getByRole('button', { name: /通す 1$/ }).click();
+  await expect(own.getByRole('button', { name: /通す 1$/ })).toHaveAttribute('aria-pressed', 'true');
+  await own.getByRole('button', { name: /通す 2$/ }).click();
+  await expect(all.getByRole('button', { name: /通す 2$/ })).toHaveAttribute('aria-pressed', 'true');
+  for (const side of [all, own]) await expect(side.getByRole('button', { name: '2 件を送信' })).toBeVisible();
+
+  await own.getByRole('button', { name: '2 件を送信' }).click();
+  for (const side of [all, own]) await expect(side.getByRole('button', { name: '2 件を取り消す' })).toBeVisible();
+  await all.getByRole('button', { name: '2 件を取り消す' }).click();
+  for (const side of [all, own]) await expect(side.getByRole('button', { name: '2 件を送信' })).toBeVisible();
+});
+
 test.describe('a narrow touch screen', () => {
   test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
 

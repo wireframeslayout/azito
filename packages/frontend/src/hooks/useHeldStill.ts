@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
 
 /** How long after a finger or button is lifted the click may still come. */
-const CLICK_WAIT_MS = 300;
+export const CLICK_WAIT_MS = 300;
 
 /**
  * Whether the list is being worked on: a mouse over it, the keyboard in it, or something being pressed (a finger does not hover,
- * and what is under it must still be there when it is lifted).
+ * and what is under it must still be there when it is lifted). Goes with `usePressGuard`, which checks the click itself.
  */
 export function useHeldStill() {
   const [hovered, setHovered] = useState(false);

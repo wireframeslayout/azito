@@ -5,7 +5,7 @@ import { Button, ChoiceButtons, Spinner, VisibleText } from '../ui';
 import type { ActionStore, RowNote } from './actionStore';
 import { sameAnswer, type Choice, type Held, type WaitingItem } from './actionTypes';
 import type { RowText } from './OpenItemDialog';
-import { pressValue } from './usePressGuard';
+import { pressValue } from '../../hooks/usePressGuard';
 import { canChoose, chosenDraft, type ListKind, type Row } from './listModel';
 import type { SendAnswers } from './useSendAnswers';
 import { useActionState } from './useWaitingItems';
@@ -110,22 +110,24 @@ function ActionRow({ row, mode, store, answers, onOpen }: ActionRowProps) {
   const draft = useActionState(store, (state) => state.drafts[key]);
   const held = useActionState(store, (state) => state.held[key]);
   const note = useActionState(store, (state) => state.notes[key]);
-  const sending = useActionState(store, (state) => state.sending[key] === true);
+  const sendingId = useActionState(store, (state) => state.sending[key]);
   const acting = useActionState(store, (state) => state.acting[key] === true);
-  const busy = sending || acting;
+  const busy = sendingId !== undefined || acting;
   const outcome = useActionState(store, (state) => state.outcomes[key]);
   const unread = useActionState(store, (state) => item !== null && (state.list?.unavailable.includes(item.source) ?? false));
 
   const returned = held?.state === 'returned' ? held : undefined;
   const waiting = held && held.state !== 'returned' ? held : undefined;
+  /** Lined up or gone out, and the hub has not shown it yet. */
+  const queued = waiting === undefined ? sendingId : undefined;
   const chosen = chosenDraft(draft, held);
-  const outdated = mode === 'confirm' && item !== null && chosen !== undefined && chosen.rev !== item.rev && !waiting;
+  const outdated = mode === 'confirm' && item !== null && chosen !== undefined && chosen.rev !== item.rev && !waiting && !queued;
   const answerLabel = useAnswerLabel(row, held, returned && draft?.holdId === returned.id ? draft.label : undefined);
   // Only an answer the list can show is sent again, and only where no other has been chosen since.
   const resendable = returned !== undefined && item !== null && chosen === undefined && canChoose(item) && item.rev === returned.rev
     && item.choices.some((choice) => sameAnswer(choice.answer, returned.answer));
   // Also `busy`: what is pressed next is disabled until the request is over.
-  const focus = useKeptFocus(`${gone}:${held?.state}:${item?.rev}:${busy}`);
+  const focus = useKeptFocus(`${gone}:${held?.state}:${item?.rev}:${busy}:${queued !== undefined}`);
 
   const select = (choiceId: string | null) => {
     store.setNote(key, null);
@@ -158,7 +160,7 @@ function ActionRow({ row, mode, store, answers, onOpen }: ActionRowProps) {
   });
   let status: string | null = null;
   if (gone) status = t(unread ? 'actions.gone.unread' : outcome ? `actions.gone.${outcome}` : 'actions.gone.answered');
-  const covered = gone || waiting !== undefined;
+  const covered = gone || waiting !== undefined || queued !== undefined;
 
   return (
     <li ref={focus.ref} tabIndex={-1} onFocus={focus.onFocus} onBlur={focus.onBlur}
@@ -211,6 +213,19 @@ function ActionRow({ row, mode, store, answers, onOpen }: ActionRowProps) {
               busy={acting}
               onCancel={() => { if (!acting) void answers.cancel([key]); }}
             />
+          </div>
+        )}
+        {!gone && queued && (
+          <div>
+            <div className="action-row-state">
+              <span>{t('actions.queued')}</span>
+              {/* The same value as the held one's: it stays the same button when the hub shows the answer. */}
+              <Button size="sm" data-focus data-press={pressValue('cancel', key, queued)} aria-disabled={acting || undefined}
+                onClick={() => { if (!acting) void answers.cancel([key]); }}
+              >
+                {t('actions.cancel')}
+              </Button>
+            </div>
           </div>
         )}
         {status && <div><div className="action-row-state"><span>{status}</span></div></div>}
