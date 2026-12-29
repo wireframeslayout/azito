@@ -9,6 +9,7 @@ import type { TabData, TabKindName, TabsState } from './tabTypes';
 
 const SAMPLES: { [K in TabKindName]: TabData[K] } = {
   chat: { projectId: 1, sessionId: 2 },
+  thread: { threadId: 612, sessionId: 34 },
   file: { serverName: 'local', path: '/work/a.ts', projectId: 1, line: 3 },
   'storage-file': { projectId: 1, filename: 'f1', originalName: 'note.md' },
   diff: { serverName: 'local', path: '/work', baseBranch: 'main', projectId: 1 },

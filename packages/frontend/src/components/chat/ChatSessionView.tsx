@@ -55,9 +55,11 @@ interface ChatSessionViewProps {
   onTitle: (title: string) => void;
   /** Opens another conversation: the source of a fork, or one forked from this one. */
   onOpenSession: (sessionId: number, title: string | null) => void;
+  /** The name of the thread it is shown under, if any. */
+  threadTitle?: string;
 }
 
-export default function ChatSessionView({ sessionId, isVisible = true, onTitle, onOpenSession }: ChatSessionViewProps) {
+export default function ChatSessionView({ sessionId, isVisible = true, onTitle, onOpenSession, threadTitle }: ChatSessionViewProps) {
   const { t } = useTranslation('chat');
   const detail = useSessionDetail(sessionId);
   const tabTitle = detail.data ? detail.data.session.title ?? t('untitled', { number: detail.data.session.number }) : null;
@@ -65,7 +67,7 @@ export default function ChatSessionView({ sessionId, isVisible = true, onTitle, 
     if (tabTitle !== null) onTitle(tabTitle);
     // The callback is made anew at every render; the name is what changes.
   }, [tabTitle]);
-  if (detail.data) return <Conversation detail={detail.data} refresh={detail.refresh} onOpen={onOpenSession} isVisible={isVisible} />;
+  if (detail.data) return <Conversation detail={detail.data} refresh={detail.refresh} onOpen={onOpenSession} isVisible={isVisible} threadTitle={threadTitle} />;
   if (detail.loading) {
     return (
       <ChatSurface
@@ -95,7 +97,13 @@ function pendingText(entry: TranscriptEntry): string {
     .join('\n'));
 }
 
-function Conversation({ detail, refresh, onOpen, isVisible }: { detail: SessionDetail; refresh: () => void; onOpen: ChatSessionViewProps['onOpenSession']; isVisible: boolean }) {
+function Conversation({ detail, refresh, onOpen, isVisible, threadTitle }: {
+  detail: SessionDetail;
+  refresh: () => void;
+  onOpen: ChatSessionViewProps['onOpenSession'];
+  isVisible: boolean;
+  threadTitle?: string;
+}) {
   const { t } = useTranslation('chat');
   const { t: tTranscript } = useTranslation('transcript');
   const { session } = detail;
@@ -222,6 +230,7 @@ function Conversation({ detail, refresh, onOpen, isVisible }: { detail: SessionD
               onOpenCli={inCli || session.problem ? undefined : () => void handoff.openCli()}
               capabilities={capabilities}
               subagents={subagentView.menu}
+              threadTitle={threadTitle}
             />
           )}
           notice={(

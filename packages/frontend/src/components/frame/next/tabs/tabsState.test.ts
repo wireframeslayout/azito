@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeTab, moveTab, openTab, selectTab, setTabTitle, type NewTab } from './tabsState';
+import { closeTab, moveTab, openTab, selectTab, setTabData, setTabTitle, type NewTab } from './tabsState';
 import type { TabsState } from './tabTypes';
 
 const chat = (id: number): NewTab => ({ key: `chat:${id}`, kind: 'chat', data: { projectId: 1, sessionId: id }, title: null });
@@ -19,6 +19,15 @@ describe('the tabs of the new screen', () => {
     const state = open(file(3), file(9), file(undefined));
     expect(state.tabs).toHaveLength(1);
     expect(state.tabs[0]).toMatchObject({ data: { line: 9 } });
+  });
+
+  it('writes what a tab keeps without selecting it, and nothing for a closed one', () => {
+    const state = open(chat(1), chat(2));
+    const written = setTabData(state, 'chat:1', { projectId: 1, sessionId: 7 });
+    expect(written.activeId).toBe('chat:2');
+    expect(written.tabs[0]).toMatchObject({ data: { sessionId: 7 } });
+    expect(setTabData(state, 'chat:9', { projectId: 1, sessionId: 7 })).toBe(state);
+    expect(setTabData(state, 'chat:1', { projectId: 1, sessionId: 1 })).toBe(state);
   });
 
   it('goes back to the tab the closed one was opened from, else to its neighbour', () => {

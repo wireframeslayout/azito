@@ -468,5 +468,20 @@
       "message": "Switch to the current screen to open it.",
       "open": "Open in the current screen"
     }
+  },
+  "thread": {
+    "menu": "Thread menu",
+    "copyLink": "Copy link",
+    "linkCopied": "Link copied",
+    "copyFailed": "The link could not be copied: {{reason}}",
+    "openParent": "Open parent thread",
+    "archived": "Archived",
+    "conversations": "Conversations",
+    "archivedConversations": "Archived conversations",
+    "notFound": "This thread does not exist",
+    "loadFailed": "The thread could not be loaded",
+    "noConversations": "No conversations yet",
+    "noActive": "No active conversations",
+    "noActiveHint": "Read archived conversations from the menu at the right end of the row above."
   }
 }

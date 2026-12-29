@@ -27,6 +27,8 @@ const sidebar = (page: Page) => page.getByRole('complementary', { name: 'サイ�
 const newScreen = (page: Page) => sidebar(page).getByText('新しい画面（作成中）', { exact: true });
 const returnButton = (page: Page) => page.getByRole('button', { name: 'いまの画面に戻す' });
 const composer = (page: Page) => page.getByRole('combobox', { name: 'プロンプトを入力…' });
+/** The tabs of the new screen (a thread's tab has a row of tabs of its own). */
+const screenTabs = (page: Page) => page.getByRole('tablist', { name: '開いているタブ' }).getByRole('tab');
 
 async function toNewScreen(page: Page): Promise<void> {
   await page.goto(`${hub.harness.baseUrl}/settings/appearance`);
@@ -61,7 +63,7 @@ test('keeps the tabs and a half-written message across the new screen and a relo
   await toNewScreen(page);
   const [{ id }] = await hub.harness.api<{ id: number }[]>(`/sessions?projectId=${hub.projectId}`);
   await page.goto(`${hub.harness.baseUrl}/workspace/${hub.projectId}?chat=${id}`);
-  await expect(page.getByRole('tab')).toHaveCount(1);
+  await expect(screenTabs(page)).toHaveCount(1);
   await expect(composer(page)).toHaveValue('書きかけの発言');
   await expect(page).toHaveURL(new RegExp(`/workspace/${hub.projectId}$`));
 });
@@ -78,11 +80,11 @@ test('opens a chat found by search in a tab, which a reload brings back beside o
   await search.fill(`W-${number}`);
   await expect(page.getByRole('option', { name: new RegExp(`W-${number}`) })).toBeVisible();
   await search.press('Enter');
-  await expect(page.getByRole('tab')).toHaveCount(1);
+  await expect(screenTabs(page)).toHaveCount(1);
   await composer(page).fill('新しい画面の書きかけ');
 
   await page.reload();
-  await expect(page.getByRole('tab', { selected: true })).toHaveCount(1);
+  await expect(screenTabs(page).and(page.locator('[aria-selected="true"]'))).toHaveCount(1);
   await expect(composer(page)).toHaveValue('新しい画面の書きかけ');
 
   const newer = { id: 'board:1', kind: 'board', title: '新しい種類', openerId: null, data: { boardId: 1 } };
@@ -97,13 +99,30 @@ test('opens a chat found by search in a tab, which a reload brings back beside o
 
   await page.setViewportSize({ width: 320, height: 640 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  await page.getByRole('tab', { selected: true }).focus();
+  await screenTabs(page).and(page.locator('[aria-selected="true"]')).focus();
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Enter');
   await expect(composer(page)).toHaveValue('新しい画面の書きかけ');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('azito.frame.next.tabs')!).tabs.at(-1))).toEqual(newer);
   await page.keyboard.press('Delete');
-  await expect(page.getByRole('tab')).toHaveCount(1);
+  await expect(screenTabs(page)).toHaveCount(1);
+});
+
+test('opens ?thread= in a tab, and a reload brings back its conversation with what was written', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('azito.workspaceFrame', 'next'));
+  const [{ id, taskId }] = await hub.harness.api<{ id: number; taskId: number }[]>(`/sessions?projectId=${hub.projectId}`);
+  await open(page, `/?thread=${taskId}&chat=${id}`);
+  await expect(screenTabs(page)).toHaveCount(1);
+  await expect(page.getByRole('heading', { level: 2, name: new RegExp(`^#${taskId}`) })).toBeVisible();
+  await expect(page).toHaveURL(`${hub.harness.baseUrl}/`);
+  await composer(page).fill('スレッドの書きかけ');
+
+  await page.reload();
+  await expect(page.getByRole('tablist', { name: '会話' }).getByRole('tab', { selected: true })).toHaveCount(1);
+  await expect(composer(page)).toHaveValue('スレッドの書きかけ');
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
 test('comes back to the same terminal, which takes input again', async ({ page }) => {
