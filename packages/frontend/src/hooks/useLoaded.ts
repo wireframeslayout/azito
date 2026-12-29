@@ -18,6 +18,13 @@ interface State<T> {
   error: SessionRefusal | null;
 }
 
+/** A read under way. */
+interface Flight {
+  /** Something asked for another one meanwhile. */
+  again: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
 /** After this a read that has not been answered no longer holds the next one back; its answer is still taken if it comes first. */
 const SLOW_READ_MS = 10_000;
 
@@ -33,7 +40,7 @@ export function useLoaded<T>(key: string, read: () => Promise<{ status: number; 
   const settled = useRef(0);
   /** Replaced when the key changes: the answers to what was read before are dropped. */
   const scope = useRef({});
-  const flight = useRef<{ again: boolean; timer?: ReturnType<typeof setTimeout> } | null>(null);
+  const flight = useRef<Flight | null>(null);
   const readRef = useRef(read);
   readRef.current = read;
 
@@ -44,7 +51,7 @@ export function useLoaded<T>(key: string, read: () => Promise<{ status: number; 
     }
     const mine = ++sequence.current;
     const startedIn = scope.current;
-    const current: NonNullable<typeof flight.current> = { again: false };
+    const current: Flight = { again: false };
     flight.current = current;
     const release = () => {
       clearTimeout(current.timer);
