@@ -12,5 +12,5 @@ export const claudeProcesses: HarnessProcesses = {
 };
 
 export function claudeHostHarness(command: string[]): HostHarness {
-  return { ...claudeProcesses, command, env: buildClaudeEnv, toolsArgs: (configFile) => ['--mcp-config', configFile] };
+  return { ...claudeProcesses, name: 'claude', command, env: buildClaudeEnv, toolsArgs: (configFile) => ['--mcp-config', configFile] };
 }

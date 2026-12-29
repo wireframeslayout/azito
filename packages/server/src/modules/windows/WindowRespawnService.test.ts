@@ -223,6 +223,8 @@ function buildService(opts: {
     remove: vi.fn(),
     removeByServerAndTarget: vi.fn(() => 0),
     updatePaneLayout: vi.fn(),
+    recordClaudeReport: vi.fn(),
+    findClaudeReports: vi.fn(() => []),
     now: vi.fn(() => '2026-01-01 00:00:00'),
   };
 
@@ -1915,6 +1917,8 @@ describe('WindowRespawnService.respawn — concurrent respawns for the same task
       remove: vi.fn(),
       removeByServerAndTarget: vi.fn(() => 0),
       updatePaneLayout: vi.fn(),
+      recordClaudeReport: vi.fn(),
+      findClaudeReports: vi.fn(() => []),
       now: vi.fn(() => '2026-01-01 00:00:00'),
     };
 

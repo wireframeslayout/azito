@@ -1,3 +1,4 @@
+import type { HarnessReader } from '../../shared/sessionRunner/harness/HarnessEvents';
 import { NO_WORK, RUNNER_FEATURE_PERMISSION_MODE, RUNNER_FEATURE_SCHEDULES_UNKNOWN, hasSchedules, type OutputRecord, type RunnerWork } from '../../shared/sessionRunner/protocol';
 import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
 import { HubStoppingError } from './stopGate';
@@ -67,6 +68,7 @@ export interface SessionRunnersDeps {
   /** Whether the harness already has a file for this conversation on the server. Rejects when that cannot be told. */
   conversationExists(server: ServerConfig, session: Session): Promise<boolean>;
   requests: SessionRequests;
+  readerOf(harness: string): HarnessReader;
   tools: ConversationTools;
   /** What the hub adds to the environment of a conversation's `claude` on this server, read as of now. */
   claudeEnv(server: ServerConfig): Record<string, string>;
@@ -169,7 +171,7 @@ export class SessionRunners {
     this.slots = new RunnerSlots((machine) => deps.maxChatsOf(machine), {
       // The server's name stands for its machine (a local server's rows are one since the merge of servers).
       machineOf: (id) => deps.machineOf(id),
-      isRunning: (id) => deps.host.isRunning(id),
+      isRunning: (id) => this.holdsSlot(id),
       isConnected: (id) => this.live.has(id),
       existing: (id) => this.existing(deps.machineOf(id)),
       endIdle: (id) => this.endIdle(id),
@@ -217,11 +219,16 @@ export class SessionRunners {
     return true;
   }
 
+  /** Whether a conversation counts toward the limit. One opened in the CLI is not a chat that runs, though its `claude` is there. */
+  private async holdsSlot(sessionId: number): Promise<boolean> {
+    return this.deps.sessions.find(sessionId)?.owner !== 'cli' && this.deps.host.isRunning(sessionId);
+  }
+
   /** The conversations with a process from before this hub started: they count toward the limit whether or not they answer. */
   private async existing(machine: string): Promise<number[]> {
     const found: number[] = [];
     // A machine that cannot be asked keeps its places: they are not known to be free, and the others' starts go on.
-    for (const id of await this.deps.storedOnMachine(machine)) if (await this.deps.host.isRunning(id).catch(() => true)) found.push(id);
+    for (const id of await this.deps.storedOnMachine(machine)) if (await this.holdsSlot(id).catch(() => true)) found.push(id);
     return found;
   }
 
@@ -799,7 +806,9 @@ export class SessionRunners {
   private takeOpenRequests(session: Session, link: RunnerLink, instance: number, welcome: Welcome): void {
     const turnId = this.deps.turns.unfinished(session.id)[0]?.id ?? null;
     for (const data of welcome.openRequests) {
-      this.deps.requests.receive({ sessionId: session.id, generation: session.generation, runnerInstance: instance, turnId }, data);
+      for (const event of this.deps.readerOf(session.harness).events(data)) {
+        if (event.kind === 'request') this.deps.requests.receive({ sessionId: session.id, generation: session.generation, runnerInstance: instance, turnId }, event);
+      }
     }
     this.sendAnswers(session, instance, link);
     if (welcome.openRequests.length > 0) this.events.changed(session.id);

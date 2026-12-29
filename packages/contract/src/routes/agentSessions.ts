@@ -42,6 +42,10 @@ const sessionSchema = z.object({
   title: z.string().nullable(),
   /** Why the conversation was stopped and takes no more messages. */
   problem: z.enum(['conversation_conflict', 'fork_point_missing', 'fork_incomplete']).nullable(),
+  /** Numbers of windows that name this conversation too: it was taken from them. */
+  formerNumbers: z.array(z.number().int().positive()),
+  /** Windows it was the last chat to be open in. */
+  leftWindows: z.array(z.number().int().positive()),
   /** Set for a conversation forked from a reply of another one. */
   forkedFrom: z.object({
     /** Null once the source's row is gone. */
@@ -165,7 +169,7 @@ const launchSchema = z.object({ generation: z.number().int().nonnegative(), inst
 
 /** `code` says why; `path` is the folder to trust (`trust_required`), `launches` what to confirm, `reason` why a request expired; `limit` / `serverName` / `scheduled` are the limit that refused a start (`too_many_conversations`), the server it belongs to and the conversations kept for their schedules. */
 const refusalSchema = apiErrorSchema.extend({ path: z.string().optional(), launches: z.array(launchSchema).optional(), reason: z.string().nullable().optional(),
-  windowId: z.number().optional(), harnessSessionId: z.string().optional(), tasks: z.array(z.string()).optional(),
+  windowId: z.number().optional(), window: z.string().optional(), harnessSessionId: z.string().optional(), tasks: z.array(z.string()).optional(),
   processes: z.array(z.string()).optional(),
   /** `schedules_active`: what each scheduled thing does; empty when it is only not known whether something is scheduled. */
   schedules: z.array(z.string()).optional(),
@@ -330,6 +334,40 @@ export const agentSessionRouteContract = {
       /** With `conversation`: the refusal's `seen`, given back as it was (null when it gave none). */
       seen: z.string().max(100).nullable().optional(),
     }),
+    response: sessionSchema,
+    errors,
+    validateInput: true,
+  },
+  'GET /api/windows/:id/session': {
+    summary: 'Whether the conversation of a terminal window can be moved into a chat now, and what is typed there and not sent. Nothing is ended or written.',
+    params,
+    query: z.object({ projectId: numberText }),
+    response: z.object({
+      /** Why not, and nothing to try; `path` is the folder to trust, `tasks` what still runs, `sessionId` the chat that has it already. */
+      refusal: refusalSchema.extend({ code: z.string() }).nullable(),
+      draft: z.object({ text: z.string(), truncated: z.boolean(), fingerprint: z.string() }).nullable(),
+      /** What tells the user which conversation would be moved. */
+      conversation: z.object({ title: z.string().nullable(), lastMessage: z.string().nullable() }).nullable(),
+    }),
+    errors,
+    validateInput: true,
+  },
+  'POST /api/windows/:id/session': {
+    summary: 'Move the conversation of a Claude Code terminal window into a chat: its Claude Code is ended and the window closed. '
+      + 'Refusals and their answers (`end`, `endSeen`, `conversation`, `seen`) are those of `POST /api/sessions/:id/chat`; a refusal with `sessionId` '
+      + 'left a chat the CLI has, to go on with from there.',
+    params,
+    body: z.object({
+      projectId: z.number().int().positive(),
+      permissionMode,
+      end: z.boolean().optional(),
+      endSeen: z.string().max(1000).optional(),
+      conversation: z.enum(['terminal', 'chat']).optional(),
+      seen: z.string().max(100).nullable().optional(),
+      /** The `fingerprint` of the input that was shown; left out when none was. Another one is refused (`draft_changed`). */
+      draft: z.string().max(100).optional(),
+    }),
+    status: 201,
     response: sessionSchema,
     errors,
     validateInput: true,

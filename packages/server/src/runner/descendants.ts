@@ -28,8 +28,10 @@ export class DescendantTracker {
   private readonly seen = new Map<string, ProcessId>();
   private root: ProcessId | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
+  /** Looks and changes of the root happen one after another: a list is read against the root it was asked for. */
+  private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly rootPid: number, private readonly deps: DescendantTrackerDeps) {}
+  constructor(private rootPid: number, private readonly deps: DescendantTrackerDeps) {}
 
   start(): void {
     const look = (): void => void this.look().catch(() => undefined);
@@ -38,9 +40,25 @@ export class DescendantTracker {
     this.timer.unref();
   }
 
+  /** The harness runs another process now: what was below the one before is still followed. */
+  moveTo(rootPid: number): void {
+    void this.inOrder(async () => {
+      if (this.root) this.seen.set(keyOf(this.root), this.root);
+      this.root = null;
+      this.rootPid = rootPid;
+    });
+    void this.look().catch(() => undefined);
+  }
+
   /** Remembers what lives below claude, and below what was seen before; returns those processes. */
-  async look(): Promise<ProcessEntry[]> {
-    return this.follow(await this.deps.list());
+  look(): Promise<ProcessEntry[]> {
+    return this.inOrder(async () => this.follow(await this.deps.list()));
+  }
+
+  private inOrder<T>(step: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(step);
+    this.queue = next.catch(() => undefined);
+    return next;
   }
 
   /** After claude has exited: ends what it left that can be told to be its own, and reports the rest. */

@@ -209,6 +209,15 @@ export interface AgentActivityEntry {
  * `windows` table (not a live tmux query) since the hook already ran inside
  * that exact pane.
  */
+/** The pane a hook ran in and when, as it said them. */
+export interface HookPane {
+  pane: string;
+  /** Nanoseconds of the pane's machine; not sent by every hook. */
+  timestamp?: string;
+  /** The `claude` that ran the hook, on the pane's machine; not sent by an older harness. */
+  claudePid?: number;
+}
+
 export interface AgentHookSignal {
   serverName: string;
   sessionName: string;
@@ -222,6 +231,7 @@ export interface AgentHookSignal {
   claudeConfigDir?: string;
   claudeConfigDirExplicit?: boolean;
   hookTimestamp?: string;
+  claudePid?: number;
 }
 
 interface HookState {
@@ -837,18 +847,17 @@ export class AgentActivityMonitor {
 
     if (signal.muxPaneRef && this.paneHandleResolver) {
       if (signal.event === 'session' && signal.claudeConfigDir && signal.sessionId && signal.hookTimestamp && signal.claudeConfigDirExplicit !== undefined) {
-        if (this.recordClaudeSessionHook(signal.serverName, signal.muxPaneRef, signal.sessionId, signal.claudeConfigDir, signal.hookTimestamp, signal.claudeConfigDirExplicit, () => this.recordHookSignal({ ...signal, muxPaneRef: undefined, claudeConfigDir: undefined, claudeConfigDirExplicit: undefined, hookTimestamp: undefined }))) return;
+        if (this.recordClaudeSessionHook(signal.serverName, signal.muxPaneRef, signal.sessionId, signal.claudeConfigDir, signal.hookTimestamp, signal.claudeConfigDirExplicit, signal.claudePid, () => this.recordHookSignal({ ...signal, muxPaneRef: undefined, claudeConfigDir: undefined, claudeConfigDirExplicit: undefined, hookTimestamp: undefined }))) return;
       }
       const resolved = this.paneHandleResolver.getCached(signal.serverName, asPaneHandle(signal.muxPaneRef));
       if (resolved) {
-        this.recordResolvedHookSignal(signal.serverName, resolved.tmuxTarget, signal.event, signal.sessionId, signal.claudeConfigDir, resolved.ordinal, signal.claudeConfigDirExplicit);
+        this.recordResolvedHookSignal(signal.serverName, resolved.tmuxTarget, signal.event, signal.sessionId, signal.claudeConfigDir, resolved.ordinal, signal.claudeConfigDirExplicit, { pane: signal.muxPaneRef, timestamp: signal.hookTimestamp, claudePid: signal.claudePid });
         return;
       }
       if (resolved === undefined) this.paneHandleResolver.warm(signal.serverName, signal.muxPaneRef);
     }
 
     for (const w of this.windowRepo.findAll()) {
-      if (!isAgentWindow(w)) continue;
       if (w.sleeping) continue;
       if (w.serverName !== signal.serverName) continue;
 
@@ -858,6 +867,12 @@ export class AgentActivityMonitor {
 
       const paneIndex = extractPaneIndex(windowSpec, signal.windowIndex, signal.windowName);
       if (paneIndex !== null && !hasPaneNumber({ index: signal.paneIndex }, paneIndex)) continue;
+
+      // Kept for any window: a `claude` typed into a plain one reports itself too.
+      if (signal.event === 'session' && signal.sessionId && signal.claudeConfigDir && signal.muxPaneRef) {
+        this.reportClaude(w.id, signal.sessionId, signal.claudeConfigDir, { pane: signal.muxPaneRef, timestamp: signal.hookTimestamp, claudePid: signal.claudePid });
+      }
+      if (!isAgentWindow(w)) continue;
 
       // Matched by names, which do not say which pane spoke: a conversation's window takes nothing from that.
       if (!this.cliHooks?.holds(w.id)) this.updateAgentSessionId(w, signal.sessionId, signal.event);
@@ -889,7 +904,7 @@ export class AgentActivityMonitor {
   }
 
   /** Hold early SessionStart events until the window is registered; ignore older deliveries. */
-  recordClaudeSessionHook(serverName: string, paneHandle: string, sessionId: string, configDir: string, timestamp: string, explicit: boolean, onUnresolved?: () => void): boolean {
+  recordClaudeSessionHook(serverName: string, paneHandle: string, sessionId: string, configDir: string, timestamp: string, explicit: boolean, claudePid?: number, onUnresolved?: () => void): boolean {
     // A conversation's window is written from here alone, on every host; what follows is for the other windows.
     this.cliHooks?.offer({ serverName, paneHandle, sessionId, configDir, timestamp, explicit });
     if (!this.paneHandleResolver || this.serverRepo.findByName(serverName)?.type !== 'local' || process.platform === 'win32') return false;
@@ -908,7 +923,7 @@ export class AgentActivityMonitor {
         const result = await this.paneHandleResolver!.resolveWindowByPaneHandle(serverName, asPaneHandle(paneHandle));
         if (this.pendingClaudeHooks.get(key) !== pending) return;
         if (result) {
-          this.recordResolvedHookSignal(serverName, result.tmuxTarget, 'session', sessionId, configDir, result.ordinal, explicit);
+          this.recordResolvedHookSignal(serverName, result.tmuxTarget, 'session', sessionId, configDir, result.ordinal, explicit, { pane: paneHandle, timestamp, claudePid });
           return;
         }
       } catch (err) {
@@ -929,7 +944,11 @@ export class AgentActivityMonitor {
    * Record a Tier 1 hook signal for a window the caller already resolved
    * (by mux pane handle), then tick immediately.
    */
-  recordResolvedHookSignal(serverName: string, tmuxTarget: string, event: AgentHookSignal['event'], sessionId?: string, claudeConfigDir?: string, paneOrdinal?: number, claudeConfigDirExplicit?: boolean): void {
+  recordResolvedHookSignal(serverName: string, tmuxTarget: string, event: AgentHookSignal['event'], sessionId?: string, claudeConfigDir?: string, paneOrdinal?: number, claudeConfigDirExplicit?: boolean, hook?: HookPane): void {
+    if (event === 'session' && sessionId && claudeConfigDir && hook) {
+      const reported = this.windowRepo.findAll().find((w) => w.serverName === serverName && isSameWindowTarget(w.tmuxTarget, tmuxTarget));
+      if (reported) this.reportClaude(reported.id, sessionId, claudeConfigDir, hook);
+    }
     if (sessionId) {
       const target = this.windowRepo.findAll().find(
         (w): w is AgentWindow => w.serverName === serverName && isSameWindowTarget(w.tmuxTarget, tmuxTarget) && isAgentWindow(w),
@@ -945,6 +964,12 @@ export class AgentActivityMonitor {
     this.hookStates.set(key, { status: event === 'start' ? 'running' : 'idle', at: Date.now() });
     this.hookMatchedBy.set(key, 'muxPaneRef');
     this.requestTick();
+  }
+
+  /** What moving a window's conversation into a chat rests on: by pane, and timed, so that a late one does not win. */
+  private reportClaude(windowId: number, sessionId: string, configDir: string, { pane, timestamp, claudePid }: HookPane): void {
+    const atMs = timestamp ? Number(BigInt(timestamp) / 1_000_000n) : Date.now();
+    this.windowRepo.recordClaudeReport(windowId, { pane, sessionId, configDir, atMs, pid: claudePid });
   }
 
   private recordClaudeSession(w: AgentWindow, paneOrdinal: number | null, sessionId: string, configDir: string, explicit: boolean): void {

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SessionRunners, type RunnerEvents, type SessionRunnersDeps } from './SessionRunners';
 
 function setup(max: number | null = 1) {
-  const sessions = new Map<number, { id: number; generation: number; runnerInstance: number; updatedAt: string; problem: null; serverName: string }>();
+  const sessions = new Map<number, { id: number; owner: 'chat' | 'cli'; generation: number; runnerInstance: number; updatedAt: string; problem: null; serverName: string }>();
   const running = new Set<number>();
   const closers = new Map<number, () => void>();
   const deps = {
@@ -25,13 +25,13 @@ function setup(max: number | null = 1) {
     requests: { hasWaiting: () => false, unsent: () => [] },
     tools: { runnerAlive: vi.fn() },
     machineOf: () => 'box',
-    storedOnMachine: async () => [],
+    storedOnMachine: async () => [...sessions.keys()],
     blocked: () => null,
     warn: () => {},
   } as unknown as SessionRunnersDeps;
   const runners = new SessionRunners(deps);
   const attach = async (id: number): Promise<void> => {
-    const session = { id, harness: 'claude', generation: 1, runnerInstance: 1, updatedAt: '2026-01-01 00:00:00', problem: null, serverName: 'box' };
+    const session = { id, harness: 'claude', owner: 'chat' as const, generation: 1, runnerInstance: 1, updatedAt: '2026-01-01 00:00:00', problem: null, serverName: 'box' };
     sessions.set(id, session);
     running.add(id);
     expect(await runners.attach(session as never)).not.toBeNull();
@@ -39,7 +39,12 @@ function setup(max: number | null = 1) {
   const listen = (locked: Set<number>, ifFree: RunnerEvents['ifFree']): void => {
     runners.listen({ changed: () => {}, partial: () => {}, lost: () => {}, resume: () => {}, ifFree, isFree: (id) => !locked.has(id) });
   };
-  return { runners, attach, listen };
+  /** A conversation the CLI has: its `claude` runs, and no runner does. */
+  const openInCli = (id: number): void => {
+    sessions.set(id, { id, owner: 'cli', generation: 1, runnerInstance: 1, updatedAt: '2026-01-01 00:00:00', problem: null, serverName: 'box' });
+    running.add(id);
+  };
+  return { runners, attach, listen, openInCli };
 }
 
 describe('SessionRunners idle candidates', () => {
@@ -65,5 +70,20 @@ describe('SessionRunners idle candidates', () => {
     expect(ifFree).toHaveBeenCalledTimes(2);
     expect(runners.get(1)).toBeNull();
     expect(runners.get(2)).toBeNull();
+  });
+});
+
+describe('SessionRunners places', () => {
+  it('gives no place to a conversation open in the CLI, counted at the start of the hub or later', async () => {
+    const { runners, openInCli } = setup(1);
+    openInCli(1);
+
+    await expect(runners.slots.reserve(2)).resolves.toBeUndefined();
+
+    runners.slots.settle(2);
+    // Had a place as a chat, and was opened in the CLI since.
+    runners.slots.occupy(3);
+    openInCli(3);
+    await expect(runners.slots.reserve(4)).resolves.toBeUndefined();
   });
 });

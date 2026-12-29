@@ -8,7 +8,7 @@ import type {
   ReadSessionBeforeResult,
   ReadSessionResult,
   SessionSummary,
-  SessionTailState,
+  SessionTailState, BackgroundTasks,
   TranscriptSource,
   SubagentSummary,
   TranscriptEntry,
@@ -31,6 +31,7 @@ import {
   readSessionResultSchema,
   parseAskUserQuestionTail,
   sessionTailStateSchema,
+  backgroundTasksSchema,
   type AgentSessionMeta,
 } from './agentTranscriptProtocol';
 
@@ -240,6 +241,10 @@ export class AgentTranscriptSource implements TranscriptSource {
     const listed = this.createdMsBySession.get(sessionId);
     if (listed !== undefined) return listed;
     return (await this.getMeta(sessionId))?.createdMs ?? null;
+  }
+
+  runningBackground(sessionId: string, since: number): Promise<BackgroundTasks | null> {
+    return this.fetchOrNull(`${agentSessionPath(this.agentType, sessionId, 'background')}?since=${Math.floor(since)}`, backgroundTasksSchema);
   }
 
   async getSessionTailState(sessionId: string, heldToolUseId?: string): Promise<SessionTailState> {

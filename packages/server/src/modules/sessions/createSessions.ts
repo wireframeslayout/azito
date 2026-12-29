@@ -1,9 +1,11 @@
 import path from 'path';
+import { harnessReader } from '../../shared/sessionRunner/harness/harnessReaders';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { conversationFiles } from './conversationExists';
+import { AdoptWindow } from './AdoptWindow';
 import { SessionTranscript } from './SessionTranscript';
 import { AttachmentFolders } from './attachmentFolders';
-import { cliCertainty, type CliCertainty } from './unreportedConversation';
+import { cliCertainty, unwrittenCertainty, type CliCertainty } from './unreportedConversation';
 import type { IWindowRepository } from '../windows/Window';
 import { claudeFolders } from './claudeFolder';
 import type { HubEndpoint } from './ConversationTools';
@@ -49,6 +51,7 @@ import { onHubMoved, readHubId } from './host/hubId';
 import { Reconnections } from './Reconnections';
 import { ServerConversations } from './ServerConversations';
 import { assertServerReady } from './serverReady';
+import type { ConversationHarness } from './harness/ConversationHarness';
 import { NEW_CONVERSATION_HARNESS, conversationHarness, processesOf } from './harness/conversationHarnesses';
 import { agentHostOf, agentServerOf, remoteSessionIds, storedOn, type AgentHostsDeps } from './runnersEverywhere';
 import { agentRecords } from './agentRecords';
@@ -92,7 +95,9 @@ export interface SessionsDeps {
   worktreeServiceFactory: WorktreeServiceFactory;
   resourceGuard: ResourceGuard;
   transcriptSourceProvider: TranscriptSourceProvider;
-  windows: Pick<IWindowRepository, 'findAll' | 'findById'>;
+  windows: Pick<IWindowRepository, 'findAll' | 'findById' | 'findByServer' | 'findClaudeReports'>;
+  /** A question the hub knows to be waiting in a terminal window. */
+  hasPendingQuestion(windowId: number): boolean;
   /** The CLI's session starts still being placed (`CliConversationHooks`); `settle` is false when one stays unplaced. */
   cliStarts: { settle(serverName: string): Promise<boolean> };
   taskBelongsTo(taskId: number, projectId: number): boolean;
@@ -113,6 +118,8 @@ export interface Sessions {
   attachmentFolders: AttachmentFolders;
   /** Between the chat and a terminal. */
   handoff: SessionHandoff;
+  /** The conversation of a terminal window, taken into a chat. */
+  adoption: AdoptWindow;
   events: SessionEvents;
   requests: SessionRequests;
   /** Picks up the conversations after a start of the hub, and keeps looking at the unfinished ones. */
@@ -168,7 +175,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const readiness = { ...agentHosts, transportFactory: deps.transportFactory, harnessPrefix: deps.harnessPrefix };
   const locations = gate.object(new StartLocationPolicy(deps));
   const searchLocations = gate.object(new RememberedLocations(new StartLocationPolicy(deps)));
-  const requests = new SessionRequests(new SqliteRequestRepository(deps.db));
+  const requests = new SessionRequests(new SqliteRequestRepository(deps.db), (sessionId) => sessions.find(sessionId)!.harness);
   const events = new SessionEvents(deps.notify);
   const changed = (id: number): void => {
     const session = sessions.find(id);
@@ -188,7 +195,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     claudeFolder,
   }));
   const runners = new SessionRunners({
-    host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, tools: deps.tools, claudeEnv: deps.claudeEnv, maxChatsOf: deps.maxChatsOf, warn: deps.warn, blocked: deps.blocked,
+    host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, readerOf: harnessReader, tools: deps.tools, claudeEnv: deps.claudeEnv, maxChatsOf: deps.maxChatsOf, warn: deps.warn, blocked: deps.blocked,
     machineOf,
     underServerLock: gate.call((server, work) => deps.serverLock.withLock(server.name, async () => {
       if (stopped) throw new HubStoppingError();
@@ -238,15 +245,26 @@ export function createSessions(deps: SessionsDeps): Sessions {
     void settled.then(() => underWay.delete(settled));
     return run;
   };
-  const cliCertain = cliCertainty({
+  const certainty = {
     sessions, windows: deps.windows, transcriptSourceProvider: deps.transcriptSourceProvider, claudeFolder, warn: deps.warn,
-    settle: (serverName) => deps.cliStarts.settle(serverName),
-  });
+    settle: (serverName: string) => deps.cliStarts.settle(serverName),
+  };
+  const cliCertain = cliCertainty(certainty);
+  const terminal = gate.object(deps.terminal(gate));
   const handoff = new SessionHandoff({
     cliCertain: gate.call(cliCertain),
     sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn, tools: deps.tools,
     claudeFolder: gate.call(claudeFolder), records: gate.object(handoffRecords(deps.transcriptSourceProvider, deps.warn)),
-    terminal: gate.object(deps.terminal(gate)), server: (name) => deps.serverRepo.findByName(name) ?? null,
+    terminal, server: (name) => deps.serverRepo.findByName(name) ?? null,
+  });
+  const adoption = new AdoptWindow({
+    sessions, terminal, handoff, locations, cliCertain: gate.call(unwrittenCertainty(certainty)), conversationExists, changed, warn: deps.warn,
+    windows: deps.windows, mutex: deps.mutex, transcriptSourceProvider: deps.transcriptSourceProvider,
+    claudeFolder: gate.call(claudeFolder), localConfigDir: deps.configDir,
+    server: (name) => deps.serverRepo.findByName(name) ?? null,
+    assertNotBlocked: () => runners.assertNotBlocked(),
+    assertServerReady: gate.call((server: ServerConfig, harness: ConversationHarness) => assertServerReady(readiness, server, harness)),
+    hasPendingQuestion: deps.hasPendingQuestion,
   });
   const reconcile = (id: number): Promise<void> => pickUp(id).catch((err: unknown) => {
     deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);
@@ -296,6 +314,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       sessions, turns, attachmentFolders, transcriptSourceProvider: deps.transcriptSourceProvider, server: (name) => deps.serverRepo.findByName(name) ?? null,
     }),
     handoff,
+    adoption,
     cliCertain,
     events,
     requests,

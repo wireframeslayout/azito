@@ -10,7 +10,8 @@ import type { SessionService } from '../sessions/SessionService';
 import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
 import { createFixture, deliveries, destroyFixture, newConversation, startHarness, until, type Fixture, type Harness } from '../sessions/testing/sessionHarness';
 import { ChatNoticeCarrier } from './ChatNoticeCarrier';
-import { noticeText, type ConversationMessage } from './ConversationMessage';
+import { noticeText } from '@azito/shared';
+import type { ConversationMessage } from './ConversationMessage';
 import { Conversations, type ConversationTarget } from './Conversations';
 import { MessageDispatcher, parseDbTime, UNREAD_IN_TERMINAL_MS, type CarryOutcome, type NoticeCarrier } from './MessageDispatcher';
 import { MessageService } from './MessageService';
@@ -753,7 +754,7 @@ describe('ChatNoticeCarrier', () => {
   }
 
   const sessionTarget = (id: number, archivedAt: string | null = null): ConversationTarget => ({
-    kind: 'session', id, number: id, title: null, archivedAt, projectId: 1, project: 'p', serverName: 'local', owner: 'chat',
+    kind: 'session', asksPermission: false, id, number: id, title: null, archivedAt, projectId: 1, project: 'p', serverName: 'local', owner: 'chat',
     harnessSessionId: '00000000-0000-0000-0000-000000000000', cliSessionId: null, configDir: null, cliConfigDir: null, windowId: null,
     enabled: true, wakePath: 'claude_socket',
   });

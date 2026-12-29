@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { EventEmitter } from 'node:events';
 import { BrowserPage } from '../BrowserPage';
 
 // dispatchInput requires a live CDP session; we inject a fake `page` + `cdp`
@@ -11,11 +12,13 @@ function createPageWithFakeUnderlying() {
     reload: vi.fn(async () => {}),
     setViewportSize: vi.fn(async () => {}),
     goto: vi.fn(async () => {}),
+    close: vi.fn(async () => {}),
   };
   const page = new BrowserPage(rawPage as never);
   const send = vi.fn(async () => ({}));
-  (page as unknown as { cdp: unknown }).cdp = { send };
-  return { page, rawPage, send };
+  const detach = vi.fn(async () => {});
+  (page as unknown as { cdp: unknown }).cdp = { send, detach };
+  return { page, rawPage, send, detach };
 }
 
 describe('BrowserPage.dispatchInput', () => {
@@ -69,6 +72,28 @@ describe('BrowserPage.dispatchInput', () => {
     const { page, rawPage } = createPageWithFakeUnderlying();
     await page.dispatchInput({ type: 'navigate', url: 'http://169.254.169.254/latest/meta-data' });
     expect(rawPage.goto).not.toHaveBeenCalled();
+  });
+
+  it('navigate resolves true when goto succeeds and false when it rejects', async () => {
+    const { page, rawPage } = createPageWithFakeUnderlying();
+    expect(await page.navigate('http://localhost:5173')).toBe(true);
+    rawPage.goto.mockRejectedValueOnce(new Error('net::ERR_FAILED'));
+    expect(await page.navigate('http://localhost:5173/fail')).toBe(false);
+  });
+
+  it('close gives CDP cleanup and page.close a 3 second timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const { page, rawPage, send, detach } = createPageWithFakeUnderlying();
+      send.mockImplementation(() => new Promise(() => {}));
+      const closing = page.close();
+      await vi.advanceTimersByTimeAsync(3000);
+      await closing;
+      expect(detach).not.toHaveBeenCalled();
+      expect(rawPage.close).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('sends Page.stopLoading on stopLoading', async () => {
@@ -554,6 +579,21 @@ describe('BrowserPage dialog handling', () => {
     expect(dialog.dismiss).not.toHaveBeenCalled();
   });
 
+  it('keeps pendingDialog while unanswered and clears it after the answer', async () => {
+    const { page, fireDialog } = createDialogPage();
+    await page.start();
+    page.incrementClient();
+
+    const dialog = makePlaywrightDialog('confirm', 'Leave?');
+    fireDialog(dialog);
+    await vi.waitFor(() => expect(page.pendingDialog).not.toBeNull());
+    expect(page.pendingDialog).toEqual({ type: 'confirm', message: 'Leave?', defaultValue: '' });
+
+    page.respondToDialog(true);
+    await vi.waitFor(() => expect(dialog.accept).toHaveBeenCalled());
+    expect(page.pendingDialog).toBeNull();
+  });
+
   it('calls dialog.dismiss when respondToDialog(false)', async () => {
     const { page, fireDialog } = createDialogPage();
     await page.start();
@@ -614,6 +654,7 @@ describe('BrowserPage dialog handling', () => {
 
       await vi.advanceTimersByTimeAsync(30_000);
       await vi.waitFor(() => expect(dialog.accept).toHaveBeenCalled());
+      expect(page.pendingDialog).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -697,6 +738,21 @@ describe('BrowserPage filechooser handling', () => {
     expect(Buffer.isBuffer(arg[0].buffer)).toBe(true);
   });
 
+  it('keeps pendingFileChooser while unanswered and clears it after the answer', async () => {
+    const { page, fireFileChooser } = createFileChooserPage();
+    await page.start();
+    page.incrementClient();
+
+    const chooser = makePlaywrightFileChooser(true);
+    fireFileChooser(chooser);
+    await vi.waitFor(() => expect(page.pendingFileChooser).not.toBeNull());
+    expect(page.pendingFileChooser).toEqual({ multiple: true });
+
+    page.respondToFileChooser([]);
+    await vi.waitFor(() => expect(chooser.setFiles).toHaveBeenCalled());
+    expect(page.pendingFileChooser).toBeNull();
+  });
+
   it('sets empty files immediately when no clients', async () => {
     const { page, fireFileChooser } = createFileChooserPage();
     await page.start();
@@ -721,6 +777,7 @@ describe('BrowserPage filechooser handling', () => {
       await vi.advanceTimersByTimeAsync(60_000);
       await vi.waitFor(() => expect(chooser.setFiles).toHaveBeenCalled());
       expect(chooser.setFiles).toHaveBeenCalledWith([]);
+      expect(page.pendingFileChooser).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -846,6 +903,22 @@ describe('BrowserPage auth handling', () => {
     });
   });
 
+  it('keeps pendingAuth while unanswered and clears it after the answer', async () => {
+    const { page, sendCalls, fireAuthRequired } = createAuthPage();
+    await page.start();
+    page.incrementClient();
+
+    fireAuthRequired('req-auth-pending', 'https://secure.example.com');
+    await vi.waitFor(() => expect(page.pendingAuth).not.toBeNull());
+    expect(page.pendingAuth).toEqual({ origin: 'https://secure.example.com' });
+
+    page.respondToAuth('admin', 's3cret');
+    await vi.waitFor(() => {
+      expect(sendCalls.find(c => c.method === 'Fetch.continueWithAuth')).toBeDefined();
+    });
+    expect(page.pendingAuth).toBeNull();
+  });
+
   it('sends CancelAuth when cancelAuth is called', async () => {
     const { page, sendCalls, fireAuthRequired } = createAuthPage();
     await page.start();
@@ -899,6 +972,7 @@ describe('BrowserPage auth handling', () => {
           authChallengeResponse: { response: 'CancelAuth' },
         });
       });
+      expect(page.pendingAuth).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -917,5 +991,68 @@ describe('BrowserPage auth handling', () => {
     page.respondToAuth('user', 'pass');
 
     await vi.waitFor(() => expect(dismissedListener).toHaveBeenCalled());
+  });
+});
+
+// Runs the real start() so that the listeners under test are the registered ones.
+async function startPageWithFakes() {
+  const mainFrame = { url: () => 'about:blank' };
+  const handlers = new Map<string, (arg: unknown) => unknown>();
+  const cdp = Object.assign(new EventEmitter(), {
+    send: vi.fn(async (_method: string) => ({})),
+    detach: vi.fn(async () => {}),
+  });
+  const rawPage = {
+    url: () => 'about:blank',
+    mainFrame: () => mainFrame,
+    on: (event: string, handler: (arg: unknown) => unknown) => { handlers.set(event, handler); },
+    context: () => ({ newCDPSession: async () => cdp }),
+    close: vi.fn(async () => {}),
+  };
+  const page = new BrowserPage(rawPage as never);
+  await page.start();
+  return { page, cdp, handlers, mainFrame };
+}
+
+describe('BrowserPage events that arrive around close()', () => {
+  it('ignores a screencast frame that arrives while stopScreencast is pending', async () => {
+    const { page, cdp } = await startPageWithFakes();
+    let stopped!: () => void;
+    cdp.send.mockImplementation((method: string) => (
+      method === 'Page.stopScreencast' ? new Promise<object>((r) => { stopped = () => r({}); }) : Promise.resolve({})
+    ));
+    const closing = page.close();
+
+    expect(() => cdp.emit('Page.screencastFrame', {
+      data: '', metadata: { deviceWidth: 1, deviceHeight: 1 }, sessionId: 1,
+    })).not.toThrow();
+    expect(page.lastFrame).toBeNull();
+
+    stopped();
+    await closing;
+  });
+
+  it('does not reject when a dialog can no longer be answered', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { handlers } = await startPageWithFakes();
+
+    await expect(handlers.get('dialog')!({
+      type: () => 'alert',
+      message: () => '',
+      defaultValue: () => '',
+      accept: async () => { throw new Error('Target closed'); },
+    })).resolves.toBeUndefined();
+    warn.mockRestore();
+  });
+});
+
+describe('BrowserPage.navigationCount', () => {
+  it('does not count the move to Chromium\'s error page', async () => {
+    const { page, handlers, mainFrame } = await startPageWithFakes();
+    mainFrame.url = () => 'chrome-error://chromewebdata/';
+
+    handlers.get('framenavigated')!(mainFrame);
+
+    expect(page.navigationCount).toBe(0);
   });
 });
