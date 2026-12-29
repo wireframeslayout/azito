@@ -21,13 +21,14 @@ const ALLOWED: Record<string, [count: number, why: string]> = {
   'modules/tasks/Task.ts': [4, 'the interface'],
   'shared/db/currentRun.ts': [1, 'the one place that says it in SQL'],
   // A request from a person about the task as it is shown to them: asked once, at its entry.
-  'modules/tasks/routes.ts': [5, 'PUT, retry, archive and the approval screen write what is shown; an answer goes on with the run'],
+  'modules/tasks/routes.ts': [4, 'PUT, retry and the approval screen write what is shown; an answer goes on with the run'],
+  'modules/tasks/TaskThreadRunCloser.ts': [2, 'archiving a thread writes the run the task shows, for the status change of a denied approval and for the archive itself'],
   'modules/units/routes.ts': [1, 'a plan approval goes on with the run, asked once'],
   'modules/tasks/execution/ExecutionApprovalDecision.ts': [3, 'a decision is about what is waiting, i.e. shown; asked once per decision'],
   // The start of an operation that goes on with a run.
   'modules/tasks/execution/ExecuteTaskUseCase.ts': [6, 'execute: refusals on the shown run, a successor only for an approval block, the start; a follow-up goes on and is refused while a successor waits'],
   'modules/tasks/execution/ExecutionGate.ts': [2, "an execution's gate has no run yet: it notes on the shown one and blocks a successor; any other is given its run"],
-  'modules/tasks/TaskRestoreService.ts': [1, 'a restore goes on with the run the task was archived with'],
+  'modules/tasks/TaskRestoreService.ts': [2, 'a restore reads the run the task shows when called and goes on with the run the task was archived with'],
   'modules/windows/WindowRespawnService.ts': [2, 'a respawn or legacy recovery fixes the run of the worker once, when it begins'],
   'modules/tasks/recovery/RecoverStuckTasksUseCase.ts': [1, 'recovery fixes the run when it begins and carries it to the resume'],
   // Rows made for what is current while the per-task lock is held and the run was checked, or for a person's action.

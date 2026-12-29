@@ -93,7 +93,7 @@ function makeDeps(overrides: Partial<WithTaskKeyedRepo<TaskRestoreDeps>> = {}): 
       findByUnit: vi.fn(() => []),
       findByStatus: vi.fn(() => []),
       findAgentSessionIdsByServer: vi.fn(() => new Set<string>()),
-      findById: vi.fn(() => null),
+      findById: vi.fn((id: number) => makeTask({ id })),
       create: vi.fn(() => 1),
       update: vi.fn(),
       updateStatus: vi.fn(),
@@ -265,8 +265,20 @@ function makeDeps(overrides: Partial<WithTaskKeyedRepo<TaskRestoreDeps>> = {}): 
     // real/mocked repo via `overrides`.
     distributionStateRepo: null,
     hubGitIdentity: null,
+    threadGate: { withActive: async (_id: number, work: () => unknown) => work() } as unknown as TaskRestoreDeps['threadGate'],
     ...overrides,
   };
+}
+
+/** The task as it is stored when restore takes its lock: restore now reads the row again and uses only that. */
+function restoreStored(
+  service: TaskRestoreService,
+  deps: { taskRepo: { findById: unknown } },
+  task: Task,
+  log: { warn: (msg: string) => void },
+): Promise<{ tmuxTarget: string; worktreePath: string | null }> {
+  (deps.taskRepo.findById as ReturnType<typeof vi.fn>).mockImplementation((id: number) => (id === task.id ? task : null));
+  return service.restore(task, log);
 }
 
 function overrideDriver(base: WithTaskKeyedRepo<TaskRestoreDeps>, driverOverrides: Record<string, any>): TaskRestoreDeps['muxDriverRegistry'] {
@@ -298,7 +310,7 @@ describe('TaskRestoreService', () => {
   it.skipIf(process.platform === 'win32')('restores an archived task: creates session, window, worktree, window row, updates status', async () => {
     const task = makeTask({ serverName: 'test-server' });
 
-    const result = await service.restore(task, log);
+    const result = await restoreStored(service, deps, task, log);
 
     expect(result.tmuxTarget).toBe('azito:g2-1');
     expect(result.worktreePath).toBe(worktreeDir);
@@ -320,7 +332,7 @@ describe('TaskRestoreService', () => {
   it('stores the window ref with the row: for tmux it equals the ref derived from the target, so the stored value does not change', async () => {
     const task = makeTask({ serverName: 'test-server' });
 
-    await service.restore(task, log);
+    await restoreStored(service, deps, task, log);
 
     const added = (deps.windowRepo.add as ReturnType<typeof vi.fn>).mock.calls[0][0];
     expect(added.muxRef).toEqual({ kind: 'tmux', workspace: 'azito', window: 'g2-1' });
@@ -338,7 +350,7 @@ describe('TaskRestoreService', () => {
       const labelWindowPanes = vi.fn(async () => undefined);
       useLabelingDriver(labelWindowPanes);
 
-      await service.restore(makeTask({ serverName: 'test-server' }), log);
+      await restoreStored(service, deps, makeTask({ serverName: 'test-server' }), log);
 
       expect(labelWindowPanes).toHaveBeenCalledWith(expect.anything(), { kind: 'tmux', workspace: 'azito', window: 'g2-1' }, { windowId: 100, taskId: 1 });
     });
@@ -346,7 +358,7 @@ describe('TaskRestoreService', () => {
     it('removes the row it just added and rethrows when labelling fails', async () => {
       useLabelingDriver(vi.fn(async () => { throw new Error('set_label failed'); }));
 
-      await expect(service.restore(makeTask({ serverName: 'test-server' }), log)).rejects.toThrow('set_label failed');
+      await expect(restoreStored(service, deps, makeTask({ serverName: 'test-server' }), log)).rejects.toThrow('set_label failed');
 
       expect(deps.windowRepo.remove).toHaveBeenCalledWith(100);
     });
@@ -355,7 +367,7 @@ describe('TaskRestoreService', () => {
   it('uses task.branch when available (skips slug generation, passes safe slug)', async () => {
     const task = makeTask({ serverName: 'test-server', branch: 'feat/existing-branch' });
 
-    await service.restore(task, log);
+    await restoreStored(service, deps, task, log);
 
     expect(deps.contentExtractor.generateSlug).not.toHaveBeenCalled();
     const worktreeService = (deps.worktreeServiceFactory.create as ReturnType<typeof vi.fn>).mock.results[0].value;
@@ -365,7 +377,7 @@ describe('TaskRestoreService', () => {
   it('falls back to task.worktreeBranch when task.branch is null', async () => {
     const task = makeTask({ serverName: 'test-server', branch: null, worktreeBranch: 'feat/worktree-branch' });
 
-    await service.restore(task, log);
+    await restoreStored(service, deps, task, log);
 
     expect(deps.contentExtractor.generateSlug).not.toHaveBeenCalled();
     const worktreeService = (deps.worktreeServiceFactory.create as ReturnType<typeof vi.fn>).mock.results[0].value;
@@ -386,7 +398,7 @@ describe('TaskRestoreService', () => {
       worktreeBranch: 'feat/stale-prior-run-branch',
     });
 
-    await service.restore(task, log);
+    await restoreStored(service, deps, task, log);
 
     const worktreeService = (deps.worktreeServiceFactory.create as ReturnType<typeof vi.fn>).mock.results[0].value;
     expect(worktreeService.create).toHaveBeenCalledWith(rootDir, 1, 'g2-1', 'main', 'feat/newly-approved-branch', expect.anything());
@@ -401,7 +413,7 @@ describe('TaskRestoreService', () => {
     });
 
     const { manifest } = resolveExecutionManifest(task, deps, 'continuation');
-    await service.restore(task, log);
+    await restoreStored(service, deps, task, log);
 
     const worktreeService = (deps.worktreeServiceFactory.create as ReturnType<typeof vi.fn>).mock.results[0].value;
     const branchActuallyUsed = worktreeService.create.mock.calls[0][4];
@@ -420,7 +432,7 @@ describe('TaskRestoreService', () => {
     // recurrences of this exact failure mode).
     const task = makeTask({ serverName: 'test-server', branch: null, worktreeBranch: null });
 
-    await service.restore(task, log);
+    await restoreStored(service, deps, task, log);
 
     // Issue #87 review follow-up, Important finding 4: restore() now ALSO
     // writes an earlier taskRepo.update({ distributionRepositoryId: null })
@@ -440,7 +452,7 @@ describe('TaskRestoreService', () => {
 
     const hashBefore = hashExecutionManifest(resolveExecutionManifest(task, deps, 'continuation').manifest);
 
-    await service.restore(task, log);
+    await restoreStored(service, deps, task, log);
 
     // Simulate the DB row after restore() by applying every taskRepo.update()
     // call's fields, in order (restore() now issues two: the Issue #87
@@ -458,7 +470,7 @@ describe('TaskRestoreService', () => {
   it('passes a non-empty slug even when branch is specified (assertSafeBranch compatibility)', async () => {
     const task = makeTask({ id: 42, serverName: 'test-server', branch: 'feat/my-branch' });
 
-    await service.restore(task, log);
+    await restoreStored(service, deps, task, log);
 
     const worktreeService = (deps.worktreeServiceFactory.create as ReturnType<typeof vi.fn>).mock.results[0].value;
     const slugArg = worktreeService.create.mock.calls[0][2];
@@ -471,7 +483,7 @@ describe('TaskRestoreService', () => {
     try {
       const task = makeTask({ serverName: 'test-server', workingDirectory: outsideDir });
 
-      await expect(service.restore(task, log)).rejects.toThrow(/escapes the allowed directory/);
+      await expect(restoreStored(service, deps, task, log)).rejects.toThrow(/escapes the allowed directory/);
       expect(deps.worktreeServiceFactory.create).not.toHaveBeenCalled();
       // No worktree was ever created, so rollback should only touch the tmux window.
       expect(mockDriver().closeWindow).toHaveBeenCalled();
@@ -497,7 +509,7 @@ describe('TaskRestoreService', () => {
     mkdirSync(path.join(dotDotCacheDir, '.worktrees', 'g2-1'), { recursive: true });
     service = new TaskRestoreService(withRunKeys(deps));
 
-    const result = await service.restore(task, log);
+    const result = await restoreStored(service, deps, task, log);
 
     expect(result.worktreePath).toBe(path.join(dotDotCacheDir, '.worktrees', 'g2-1'));
   });
@@ -506,7 +518,7 @@ describe('TaskRestoreService', () => {
   it.skipIf(process.platform === 'win32')('uses the resolved worktree path (not the pre-check value) for persistence — TOCTOU-safe (Issue #27)', async () => {
     const task = makeTask({ serverName: 'test-server' });
 
-    const result = await service.restore(task, log);
+    const result = await restoreStored(service, deps, task, log);
 
     // worktreeDir was already created via mkdtempSync -> realpathSync -> mkdirSync,
     // so it carries no symlink indirection here; asserting equality with the
@@ -527,7 +539,7 @@ describe('TaskRestoreService', () => {
     });
     service = new TaskRestoreService(withRunKeys(deps));
 
-    const result = await service.restore(task, log);
+    const result = await restoreStored(service, deps, task, log);
 
     expect(result.worktreePath).toBeNull();
     expect(deps.worktreeServiceFactory.create).not.toHaveBeenCalled();
@@ -546,7 +558,7 @@ describe('TaskRestoreService', () => {
     });
     service = new TaskRestoreService(withRunKeys(deps));
 
-    await expect(service.restore(task, log)).rejects.toThrow('worktree failed');
+    await expect(restoreStored(service, deps, task, log)).rejects.toThrow('worktree failed');
     expect(mockDriver().closeWindow).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'test-server' }),
       { kind: 'tmux', workspace: 'azito', window: 'g2-1' },
@@ -570,7 +582,7 @@ describe('TaskRestoreService', () => {
     });
     service = new TaskRestoreService(withRunKeys(deps));
 
-    const result = await service.restore(task, log);
+    const result = await restoreStored(service, deps, task, log);
 
     expect(result.tmuxTarget).toBe('azito:w_01J9Z8Y7X6W5V4T3S2R1Q0P9N8');
     // The window id is the identity (tmux_target, mux_ref, task.tmuxWindow); the display name is only the label.
@@ -588,7 +600,7 @@ describe('TaskRestoreService', () => {
     });
     service = new TaskRestoreService(withRunKeys(deps));
 
-    await expect(service.restore(task, log)).rejects.toThrow('tmux failed');
+    await expect(restoreStored(service, deps, task, log)).rejects.toThrow('tmux failed');
     expect(deps.taskRepo.update).not.toHaveBeenCalled();
     // Issue #28 Phase A last-round fix: restore() now creates the window via
     // WindowRotation.createRotatedWindow() instead of calling
@@ -621,7 +633,7 @@ describe('TaskRestoreService', () => {
     });
     service = new TaskRestoreService(withRunKeys(deps));
 
-    await expect(service.restore(task, log)).rejects.toThrow(/Failed to create tmux window/);
+    await expect(restoreStored(service, deps, task, log)).rejects.toThrow(/Failed to create tmux window/);
     expect(deps.taskRepo.update).not.toHaveBeenCalled();
     expect(deps.windowRepo.add).not.toHaveBeenCalled();
     expect(deps.paneEnvService.revokeGeneration).toHaveBeenCalledWith(1, 'restore_create_failed');
@@ -651,7 +663,7 @@ describe('TaskRestoreService', () => {
     });
     service = new TaskRestoreService(withRunKeys(deps));
 
-    await expect(service.restore(task, log)).rejects.toThrow('worktree failed');
+    await expect(restoreStored(service, deps, task, log)).rejects.toThrow('worktree failed');
     expect(mockDriver().closeWindow).toHaveBeenCalled();
     expect(deps.paneEnvService.revokeGeneration).not.toHaveBeenCalled();
   });
@@ -682,7 +694,7 @@ describe('TaskRestoreService', () => {
     });
     service = new TaskRestoreService(withRunKeys(deps));
 
-    await expect(service.restore(task, log)).rejects.toThrow('db write failed');
+    await expect(restoreStored(service, deps, task, log)).rejects.toThrow('db write failed');
     expect(deps.windowRepo.add).toHaveBeenCalled();
     expect(mockDriver().closeWindow).toHaveBeenCalled();
     expect(deps.windowRepo.remove).not.toHaveBeenCalled();
@@ -709,7 +721,7 @@ describe('TaskRestoreService', () => {
     });
     service = new TaskRestoreService(withRunKeys(deps));
 
-    await expect(service.restore(task, log)).rejects.toThrow('db write failed');
+    await expect(restoreStored(service, deps, task, log)).rejects.toThrow('db write failed');
     expect(deps.windowRepo.add).toHaveBeenCalled();
     expect(deps.windowRepo.remove).toHaveBeenCalledWith(100);
     expect(deps.paneEnvService.revokeGeneration).toHaveBeenCalledWith(1, 'restore_rollback');
@@ -726,7 +738,7 @@ describe('TaskRestoreService', () => {
     });
     service = new TaskRestoreService(withRunKeys(deps));
 
-    await expect(service.restore(task, log)).rejects.toThrow('Cannot resolve server');
+    await expect(restoreStored(service, deps, task, log)).rejects.toThrow('Cannot resolve server');
   });
 
   it('creates tmux session when it does not exist', async () => {
@@ -740,7 +752,7 @@ describe('TaskRestoreService', () => {
     });
     service = new TaskRestoreService(withRunKeys(deps));
 
-    await service.restore(task, log);
+    await restoreStored(service, deps, task, log);
 
     expect(mockDriver().prepareWorkspace).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'test-server' }),
@@ -763,7 +775,7 @@ describe('TaskRestoreService', () => {
     deps.taskRepo.isReplaced = () => true;
     service = new TaskRestoreService(deps);
 
-    await expect(service.restore(makeTask(), { warn: vi.fn() })).rejects.toThrow(RunReplacedError);
+    await expect(restoreStored(service, deps, makeTask(), { warn: vi.fn() })).rejects.toThrow(RunReplacedError);
 
     expect(deps.paneEnvService.buildEnvForNewWindow).not.toHaveBeenCalled();
   });
@@ -792,7 +804,7 @@ describe('TaskRestoreService', () => {
     });
     service = new TaskRestoreService(withRunKeys(deps));
 
-    await service.restore(task, log);
+    await restoreStored(service, deps, task, log);
 
     // findByName is called once at the top of restore() (serverAtStart),
     // once for pre-gate baseBranch detection (Issue #63), once inside
@@ -890,7 +902,7 @@ describe('TaskRestoreService', () => {
       service = new TaskRestoreService(withRunKeys(deps));
       const task = makeTask({ serverName: 'test-server' });
 
-      await expect(service.restore(task, log)).rejects.toThrow(/Fetch distribution failed/);
+      await expect(restoreStored(service, deps, task, log)).rejects.toThrow(/Fetch distribution failed/);
 
       expect(fetchDistributionService.distribute).toHaveBeenCalled();
       // Distribution failed before worktree creation was ever reached — the
@@ -917,7 +929,7 @@ describe('TaskRestoreService', () => {
       service = new TaskRestoreService(withRunKeys(deps));
       const task = makeTask({ serverName: 'test-server' });
 
-      const result = await service.restore(task, log);
+      const result = await restoreStored(service, deps, task, log);
 
       expect(fetchDistributionService.distribute).toHaveBeenCalled();
       expect(result.worktreePath).toBe(worktreeDir);
@@ -946,7 +958,7 @@ describe('TaskRestoreService', () => {
       service = new TaskRestoreService(withRunKeys(deps));
       const task = makeTask({ serverName: 'test-server' });
 
-      await service.restore(task, log);
+      await restoreStored(service, deps, task, log);
 
       expect(deps.taskRepo.update).toHaveBeenCalledWith(task.id, expect.objectContaining({ distributionRepositoryId: 1 }));
     });
@@ -976,7 +988,7 @@ describe('TaskRestoreService', () => {
       service = new TaskRestoreService(withRunKeys(deps));
       const task = makeTask({ serverName: 'test-server' });
 
-      await service.restore(task, log);
+      await restoreStored(service, deps, task, log);
 
       expect(fetchDistributionService.distribute).toHaveBeenCalledWith(
         expect.objectContaining({ onBeforeWorkingDirChange: expect.any(Function) }),
@@ -1013,7 +1025,7 @@ describe('TaskRestoreService', () => {
       service = new TaskRestoreService(withRunKeys(deps));
       const task = makeTask({ serverName: 'test-server' });
 
-      await expect(service.restore(task, log)).rejects.toThrow(/Fetch distribution failed/);
+      await expect(restoreStored(service, deps, task, log)).rejects.toThrow(/Fetch distribution failed/);
 
       expect(fetchDistributionService.distribute).toHaveBeenCalled();
       expect(deps.taskRepo.update).not.toHaveBeenCalledWith(task.id, expect.objectContaining({ distributionRepositoryId: expect.anything() }));
@@ -1047,7 +1059,7 @@ describe('TaskRestoreService', () => {
       // before ever reaching `onBeforeDistribute`.
       const task = makeTask({ serverName: 'test-server', workingDirectory: null, distributionRepositoryId: 1 });
 
-      await expect(service.restore(task, log)).rejects.toThrow(/Fetch distribution failed/);
+      await expect(restoreStored(service, deps, task, log)).rejects.toThrow(/Fetch distribution failed/);
 
       expect(fetchDistributionService.distribute).not.toHaveBeenCalled();
       expect(deps.taskRepo.update).not.toHaveBeenCalledWith(task.id, expect.objectContaining({ distributionRepositoryId: expect.anything() }));
@@ -1074,7 +1086,7 @@ describe('TaskRestoreService', () => {
       service = new TaskRestoreService(withRunKeys(deps));
       const task = makeTask({ serverName: 'test-server', distributionRepositoryId: 1 });
 
-      await expect(service.restore(task, log)).rejects.toThrow(/Fetch distribution failed/);
+      await expect(restoreStored(service, deps, task, log)).rejects.toThrow(/Fetch distribution failed/);
 
       expect(fetchDistributionService.distribute).not.toHaveBeenCalled();
       expect(deps.taskRepo.update).not.toHaveBeenCalledWith(task.id, expect.objectContaining({ distributionRepositoryId: expect.anything() }));
@@ -1106,7 +1118,7 @@ describe('TaskRestoreService', () => {
       service = new TaskRestoreService(withRunKeys(deps));
       const task = makeTask({ serverName: 'test-server', workingDirectory: null });
 
-      await expect(service.restore(task, log)).rejects.toThrow(/Fetch distribution failed/);
+      await expect(restoreStored(service, deps, task, log)).rejects.toThrow(/Fetch distribution failed/);
 
       // performDistribution's own no_working_dir stage must have been the
       // reason — distribute() itself was never even reached.
@@ -1136,7 +1148,7 @@ describe('TaskRestoreService', () => {
       service = new TaskRestoreService(withRunKeys(deps));
       const task = makeTask({ serverName: 'test-server' });
 
-      const result = await service.restore(task, log);
+      const result = await restoreStored(service, deps, task, log);
 
       expect(fetchDistributionService.distribute).toHaveBeenCalled();
       expect(result.worktreePath).toBe(worktreeDir);
@@ -1149,7 +1161,7 @@ describe('TaskRestoreService', () => {
       service = new TaskRestoreService(withRunKeys(deps));
       const task = makeTask({ serverName: 'test-server' });
 
-      const result = await service.restore(task, log);
+      const result = await restoreStored(service, deps, task, log);
 
       expect(fetchDistributionService.distribute).not.toHaveBeenCalled();
       expect(result.worktreePath).toBe(worktreeDir);
@@ -1179,7 +1191,7 @@ describe('TaskRestoreService', () => {
         service = new TaskRestoreService(withRunKeys(deps));
         const task = makeTask({ serverName: 'test-server', distributionRepositoryId: 5 });
 
-        await service.restore(task, log);
+        await restoreStored(service, deps, task, log);
 
         expect(fetchDistributionService.distribute).not.toHaveBeenCalled();
         expect(distributionStateRepo.find).toHaveBeenCalledWith('test-server', 5);
@@ -1198,7 +1210,7 @@ describe('TaskRestoreService', () => {
         service = new TaskRestoreService(withRunKeys(deps));
         const task = makeTask({ serverName: 'test-server', distributionRepositoryId: 5 });
 
-        await service.restore(task, log);
+        await restoreStored(service, deps, task, log);
 
         expect(distributionStateRepo.find).toHaveBeenCalledWith('test-server', 5);
         expect(deps.taskRepo.update).toHaveBeenCalledWith(task.id, expect.objectContaining({ distributionRepositoryId: null }));
@@ -1210,7 +1222,7 @@ describe('TaskRestoreService', () => {
         service = new TaskRestoreService(withRunKeys(deps));
         const task = makeTask({ serverName: 'test-server', distributionRepositoryId: 5 });
 
-        await service.restore(task, log);
+        await restoreStored(service, deps, task, log);
 
         expect(deps.taskRepo.update).not.toHaveBeenCalledWith(task.id, expect.objectContaining({ distributionRepositoryId: null }));
       });
@@ -1258,7 +1270,7 @@ describe('TaskRestoreService', () => {
         service = new TaskRestoreService(withRunKeys(deps));
         const task = makeTask({ serverName: 'test-server' });
 
-        const result = await service.restore(task, log);
+        const result = await restoreStored(service, deps, task, log);
 
         expect(fetchDistributionService.distribute).toHaveBeenCalled();
         expect(result.worktreePath).toBe(worktreeDir);
@@ -1280,7 +1292,7 @@ describe('TaskRestoreService', () => {
         service = new TaskRestoreService(withRunKeys(deps));
         const task = makeTask({ serverName: 'test-server' });
 
-        const result = await service.restore(task, log);
+        const result = await restoreStored(service, deps, task, log);
 
         expect(fetchDistributionService.distribute).not.toHaveBeenCalled();
         expect(result.worktreePath).toBe(worktreeDir);
@@ -1331,7 +1343,7 @@ describe('TaskRestoreService', () => {
       // worktreeBranch against baseBranch, not an empty task.branch.
       const task = makeTask({ serverName: 'test-server', branch: null, worktreeBranch: 'main', baseBranch: 'main' });
 
-      await expect(service.restore(task, log)).rejects.toThrow(/could not be updated to the distributed content/);
+      await expect(restoreStored(service, deps, task, log)).rejects.toThrow(/could not be updated to the distributed content/);
 
       // The guard must have fired BEFORE worktree creation — never allowed
       // to fall through to `git worktree add --force` against the stale ref.
@@ -1356,7 +1368,7 @@ describe('TaskRestoreService', () => {
       });
       const task = makeTask({ serverName: 'test-server', agentSessionId: '7a8b0f9c-1d2e-4f30-8a45-6b7c8d9e0f12' });
 
-      await service.restore(task, log);
+      await restoreStored(service, deps, task, log);
 
       expect(order).toEqual(['worktree', 'window']);
       const options = (mockDriver().openWindow as ReturnType<typeof vi.fn>).mock.calls[0][3];
@@ -1373,7 +1385,7 @@ describe('TaskRestoreService', () => {
       (deps.sessionStrategyFactory.create as ReturnType<typeof vi.fn>).mockReturnValue({ supportsSession: true, buildResumeArgs: (id: string) => ['--resume', id] });
       vi.mocked(prepareClaudeLaunch).mockClear();
 
-      await service.restore(makeTask({ serverName: 'test-server', agentSessionId: '7a8b0f9c-1d2e-4f30-8a45-6b7c8d9e0f12' }), log);
+      await restoreStored(service, deps, makeTask({ serverName: 'test-server', agentSessionId: '7a8b0f9c-1d2e-4f30-8a45-6b7c8d9e0f12' }), log);
 
       expect(prepareClaudeLaunch).toHaveBeenCalledTimes(1);
       expect(vi.mocked(prepareClaudeLaunch).mock.invocationCallOrder[0]).toBeLessThan((mockDriver().openWindow as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]);
@@ -1385,7 +1397,7 @@ describe('TaskRestoreService', () => {
       (deps.worktreeServiceFactory.create as ReturnType<typeof vi.fn>).mockReturnValue({ create: vi.fn(async () => { order.push('worktree'); return { path: worktreeDir, branch: 'feat/test-task' }; }), remove: vi.fn(async () => {}) });
       (deps.contentExtractor.generateSlug as ReturnType<typeof vi.fn>).mockImplementation(async () => { order.push('slug'); return 'slug'; });
 
-      await service.restore(makeTask({ serverName: 'test-server' }), log);
+      await restoreStored(service, deps, makeTask({ serverName: 'test-server' }), log);
 
       expect(order.filter((e) => ['slug', 'env', 'worktree'].includes(e))).toEqual(['slug', 'env', 'worktree']);
     });
@@ -1394,7 +1406,7 @@ describe('TaskRestoreService', () => {
       (deps.projectServerRepo.find as ReturnType<typeof vi.fn>).mockReturnValue({ projectId: 10, serverName: 'test-server', workingDirectory: rootDir, branch: 'main', tmuxSession: 'azito', inputPolicy: 'manual-approval', distributeCode: true, distributionRepositoryId: 1 });
       (deps.serverRepo.findByName as ReturnType<typeof vi.fn>).mockReturnValue({ ...(deps.serverRepo.findByName as unknown as (n: string) => object)('test-server'), type: 'agent' });
 
-      await expect(service.restore(makeTask({ serverName: 'test-server' }), log)).rejects.toMatchObject({ code: 'unsupported_os' });
+      await expect(restoreStored(service, deps, makeTask({ serverName: 'test-server' }), log)).rejects.toMatchObject({ code: 'unsupported_os' });
 
       expect(mockDriver().openWindow).not.toHaveBeenCalled();
       expect(deps.worktreeServiceFactory.create).not.toHaveBeenCalled();
@@ -1406,7 +1418,7 @@ describe('TaskRestoreService', () => {
       (mockDriver().openWindow as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('the program claude could not be started'));
       const task = makeTask({ serverName: 'test-server' });
 
-      await expect(service.restore(task, log)).rejects.toThrow(/could not be started/);
+      await expect(restoreStored(service, deps, task, log)).rejects.toThrow(/could not be started/);
 
       expect(remove).toHaveBeenCalledWith(rootDir, worktreeDir);
     });
@@ -1421,7 +1433,7 @@ describe('TaskRestoreService', () => {
       // of restore(), skipping worktree/window reconstruction.
       const task = makeTask({ serverName: 'test-server', inputTrust: 'untrusted', executionApprovedFingerprintHash: null });
 
-      await expect(service.restore(task, log)).rejects.toThrow(/requires approval/);
+      await expect(restoreStored(service, deps, task, log)).rejects.toThrow(/requires approval/);
 
       expect(mockDriver().openWindow).not.toHaveBeenCalled();
       expect(deps.worktreeServiceFactory.create).not.toHaveBeenCalled();
@@ -1441,7 +1453,7 @@ describe('TaskRestoreService', () => {
       const received: Array<{ taskId: number; unitId: number; type: string; content: unknown }> = [];
       deps.events.on('log', (entry) => received.push(entry as typeof received[number]));
 
-      await expect(service.restore(task, log)).rejects.toThrow(/requires approval/);
+      await expect(restoreStored(service, deps, task, log)).rejects.toThrow(/requires approval/);
 
       const statusChangeEvents = received.filter((e) => e.type === 'status_change');
       expect(statusChangeEvents).toHaveLength(1);
@@ -1469,7 +1481,7 @@ describe('TaskRestoreService', () => {
       const { manifest } = resolveExecutionManifest(task, deps, 'redistribute');
       task.executionApprovedFingerprintHash = hashExecutionManifest(manifest);
 
-      const result = await service.restore(task, log);
+      const result = await restoreStored(service, deps, task, log);
 
       expect(result.tmuxTarget).toBe('azito:g2-1');
       expect(mockDriver().openWindow).toHaveBeenCalled();
@@ -1538,7 +1550,7 @@ describe('TaskRestoreService', () => {
       deps.projectServerRepo.find = vi.fn(() => projectServerAtB);
       deps.projectServerRepo.findByProject = vi.fn(() => [projectServerAtB]);
 
-      await expect(service.restore(task, log)).rejects.toThrow(/requires approval/);
+      await expect(restoreStored(service, deps, task, log)).rejects.toThrow(/requires approval/);
 
       // The gate blocked BEFORE performDistribution() ran — fetch
       // distribution (which would have pulled repository B under an
@@ -1565,7 +1577,7 @@ describe('TaskRestoreService', () => {
       });
       service = new TaskRestoreService(withRunKeys(deps));
 
-      await expect(service.restore(task, log)).rejects.toThrow(/denied/);
+      await expect(restoreStored(service, deps, task, log)).rejects.toThrow(/denied/);
 
       expect(mockDriver().openWindow).not.toHaveBeenCalled();
       expect(deps.taskRepo.updateStatus).not.toHaveBeenCalled();
@@ -1582,7 +1594,7 @@ describe('TaskRestoreService', () => {
       });
       service = new TaskRestoreService(withRunKeys(deps));
 
-      const result = await service.restore(task, log);
+      const result = await restoreStored(service, deps, task, log);
 
       expect(result.tmuxTarget).toBe('azito:g2-1');
     });
@@ -1618,7 +1630,7 @@ describe('TaskRestoreService base-branch detection and persistence (Issue #63 re
     // Gate will block (untrusted task, manual-approval), but detection+persistence
     // should happen BEFORE the gate check.
     task.inputTrust = 'untrusted';
-    try { await service.restore(task, log); } catch {}
+    try { await restoreStored(service, deps, task, log); } catch {}
 
     const updateCalls = (deps.taskRepo.update as ReturnType<typeof vi.fn>).mock.calls;
     const persistCall = updateCalls.find(

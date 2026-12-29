@@ -1,7 +1,7 @@
 import type { ITaskRepository, Task } from '../Task';
 import type { TaskStatus } from '../TaskStatus';
 import type { IExecutionLogRepository } from '../ExecutionLog';
-import type { ExecuteTaskUseCase } from './ExecuteTaskUseCase';
+import type { ExecuteTaskUseCase, FollowUpOptions } from './ExecuteTaskUseCase';
 import type { IUnitRepository } from '../../units/Unit';
 import type { IProjectRepository } from '../../projects/Project';
 import type { IProjectServerRepository } from '../../projects/ProjectServer';
@@ -13,6 +13,7 @@ import { buildRespawnManifestInput } from '../../windows/WindowRespawnService';
 import type { SidekickPackageLoader } from '../../sidekicks/SidekickPackageLoader';
 import type { UnitTypeLoader } from '../../sidekicks/UnitTypeLoader';
 import type { TaskRestoreService } from '../TaskRestoreService';
+import type { ThreadArchiveService } from '../../threads/ThreadArchiveService';
 import { resolveExecutionManifest, hashExecutionManifest, type ExecutionManifestResolution } from './ExecutionManifest';
 import { resolveTaskServerName, resolveAndDetectBaseBranch } from './TaskExecutionEnv';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
@@ -198,6 +199,8 @@ export interface ExecutionApprovalDeps {
   respawnService: WindowRespawnService;
   executeTaskUseCase: ExecuteTaskUseCase;
   taskRestoreService: TaskRestoreService;
+  /** Holds the parent thread's lock while a restore runs, and refuses it while the parent is archived. */
+  threadArchiveService: ThreadArchiveService;
   /**
    * Issue #28 Phase E follow-up (third-party review, D-track "gap"
    * finding): the audit UI's own description promises an "approved"/
@@ -337,6 +340,11 @@ function resolveApprovedStatus(operation: NonNullable<Task['pendingOperation']>,
  * not a denial that leaves the task at 'failed' followed by a second
  * archive of that 'failed' row.
  *
+ * `storedStatus`, when given, is what is written to the run; the reported
+ * status (`status_change`, audit and the return value) stays `targetStatus`.
+ * Archiving passes `'failed'` here and writes `'archived'` only after its
+ * cleanup finished, so a failed window close can be retried.
+ *
  * Returns `consumed: false` (no state mutated) when the approval was already
  * resolved by a concurrent request — same race the direct call site below
  * already handles, surfaced here so the archive route can 409 the same way.
@@ -347,25 +355,28 @@ export function denyPendingApproval(
   unitId: number | null,
   targetStatus?: TaskStatus,
   actor: Principal = OPERATOR_PRINCIPAL,
+  storedStatus?: TaskStatus,
+  /** False when the caller emits the status_change itself after its own cleanup. */
+  notify = true,
 ): { consumed: boolean; status: TaskStatus } {
   const { taskRepo, logRepo, executeTaskUseCase, auditLog } = deps;
   const operation = task.pendingOperation as NonNullable<Task['pendingOperation']>;
   // The decision is about what is waiting; everything it writes goes there.
   const run = taskRepo.currentRun(task.id);
   const denyStatus = targetStatus ?? ((operation === 'restore' ? 'archived' : 'failed') as TaskStatus);
-  const consumed = taskRepo.consumePendingApproval(run, { status: denyStatus });
+  const consumed = taskRepo.consumePendingApproval(run, { status: storedStatus ?? denyStatus });
   if (!consumed) {
     return { consumed: false, status: denyStatus };
   }
-  // `status` is denyStatus — the REAL value consumePendingApproval() just
-  // committed above — not a synthetic label (Issue #328 review round fix
-  // 3): buildServer.ts's NotificationBus/push bridges forward
-  // entry.content.status verbatim as the WS `task:status` payload's
-  // `status` field, so a synthetic value like 'execution_denied' would
-  // reach a client as if it were the task's actual status. The audit
-  // context (that this was a denial, not just any transition to
-  // denyStatus) lives in `reason`, a field those bridges don't read.
-  if (unitId !== null) {
+  // `status` is denyStatus — the status the task is reported as — not a
+  // synthetic label (Issue #328 review round fix 3): buildServer.ts's
+  // NotificationBus/push bridges forward entry.content.status verbatim as
+  // the WS `task:status` payload's `status` field, so a synthetic value like
+  // 'execution_denied' would reach a client as if it were the task's actual
+  // status. The audit context (that this was a denial, not just any
+  // transition to denyStatus) lives in `reason`, a field those bridges don't
+  // read.
+  if (notify && unitId !== null) {
     appendLogAndEmit(logRepo, executeTaskUseCase.events, run, unitId, 'status_change', { status: denyStatus, reason: 'execution_denied' });
   }
   // Best-effort (see recordAuditBestEffort's doc comment) — a write failure
@@ -389,7 +400,7 @@ export async function decideExecutionApproval(
   params: ExecutionApprovalParams,
   log: ApprovalLogger,
 ): Promise<ExecutionApprovalOutcome> {
-  const { taskRepo, logRepo, unitRepo, projectRepo, projectServerRepo, serverRepo, projectSecretRepo, unitTypeLoader, sidekickLoader, windowRepo, respawnService, executeTaskUseCase, taskRestoreService, auditLog } = deps;
+  const { taskRepo, logRepo, unitRepo, projectRepo, projectServerRepo, serverRepo, projectSecretRepo, unitTypeLoader, sidekickLoader, windowRepo, respawnService, executeTaskUseCase, taskRestoreService, threadArchiveService, auditLog } = deps;
   const { taskId, unitId, approved, fingerprint, origin, actor = OPERATOR_PRINCIPAL } = params;
 
   const task = taskRepo.findById(taskId);
@@ -424,10 +435,44 @@ export async function decideExecutionApproval(
   };
 
   if (!approved) {
+    if (operation === 'restore' && threadArchiveService.hasActiveChildren(taskId)) {
+      // The archive below has children to tidy first: store the denial as failed (as TaskThreadRunCloser does) and
+      // let archive() write archived once the cleanup has finished, so a failed cleanup stays retryable by archiving again.
+      const outcome = denyPendingApproval({ taskRepo, logRepo, executeTaskUseCase, auditLog }, task, unitId, undefined, actor, 'failed', false);
+      if (!outcome.consumed) {
+        return { status: 409, body: { error: `Task ${taskId}'s pending approval was already resolved by a concurrent request` } };
+      }
+      try {
+        await threadArchiveService.archive(taskId, actor);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (unitId !== null) {
+          appendLogAndEmit(logRepo, executeTaskUseCase.events, run, unitId, 'status_change', {
+            status: 'failed',
+            reason: 'execution_denied',
+            message,
+          });
+        }
+        return {
+          status: 500,
+          body: {
+            error: `Task ${taskId}'s restore was denied, but cleaning it up did not finish: ${message}. Archive the task again to finish cleaning it up.`,
+            code: 'cleanup_pending',
+            denied: true,
+            cleanupPending: true,
+          },
+        };
+      }
+      if (unitId !== null) {
+        appendLogAndEmit(logRepo, executeTaskUseCase.events, run, unitId, 'status_change', { status: 'archived', reason: 'execution_denied' });
+      }
+      return { status: 200, body: { ok: true } };
+    }
     const outcome = denyPendingApproval({ taskRepo, logRepo, executeTaskUseCase, auditLog }, task, unitId, undefined, actor);
     if (!outcome.consumed) {
       return { status: 409, body: { error: `Task ${taskId}'s pending approval was already resolved by a concurrent request` } };
     }
+    if (operation === 'restore') await threadArchiveService.archive(taskId, actor);
     return { status: 200, body: { ok: true } };
   }
 
@@ -592,10 +637,23 @@ export async function decideExecutionApproval(
       // every remaining phase — JSON.parse throws inside the promise chain,
       // so it fails the approved operation like any other follow-up error.
       const savedPhases = task.pendingFollowUpPhases;
+      // /follow-up always saves a phase list (even []), while /answer saves none (null): only a held
+      // answer is a reply to the waiting question; a plain comment from the log is an ordinary follow-up.
+      const answersQuestion = priorStatus === 'waiting_input' && task.pendingFollowUpPhases === null;
       Promise.resolve()
         .then(() => {
           const phases = savedPhases ? JSON.parse(savedPhases) as string[] : undefined;
-          return executeTaskUseCase.followUp(unitId as number, taskId, body, { phaseNames: phases });
+          const options: FollowUpOptions = { phaseNames: phases };
+          if (answersQuestion) {
+            options.answersQuestion = true;
+            // The held follow-up wrote its answer text before the gate stopped it; dispatching it again must not write it twice.
+            options.answerRecorded = true;
+            options.transition = (_task, currentRun) => {
+              taskRepo.updateRun(currentRun, { pendingQuestions: null });
+              if (unitId !== null) appendLogAndEmit(logRepo, executeTaskUseCase.events, currentRun, unitId, 'status_change', { status: 'answers_submitted' });
+            };
+          }
+          return executeTaskUseCase.followUp(unitId as number, taskId, body, options);
         })
         .catch((err: unknown) => failApprovedOperation('follow_up', err));
     }

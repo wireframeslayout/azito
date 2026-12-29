@@ -1,10 +1,15 @@
-import { withRunKeys, type WithTaskKeyedRepo } from './testing/runKeyedTaskRepo';
+import { runOf, withRunKeys, type WithTaskKeyedRepo } from './testing/runKeyedTaskRepo';
+import { withThreadArchive } from './testing/threadArchiveRoute';
 import { describe, it, expect, vi } from 'vitest';
 import Fastify from 'fastify';
 import tasksRoutes from './routes';
 import type { TasksRouteOptions } from './routes';
 import type { Task } from './Task';
+import type { FollowUpOptions } from './execution/ExecuteTaskUseCase';
 import { ExecutionGatePendingApprovalError } from './execution/ExecutionGate';
+import { OutdatedStartError } from './execution/OutdatedStartError';
+import { TaskNotFoundError } from './execution/TaskNotFoundError';
+import { ThreadError } from '../threads/Thread';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 
 // POST /api/tasks/:id/answer — Issue #328 sixth-round review finding 1:
@@ -126,7 +131,11 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Wi
     executeTaskUseCase: {
       stopByTaskId: vi.fn(() => false),
       execute: vi.fn(),
-      followUp: vi.fn(async () => {}),
+      followUp: vi.fn(async (_unitId: number, _taskId: number, _comment: string, options?: FollowUpOptions) => {
+        const run = runOf(task.id);
+        options?.transition?.(task, run);
+        options?.onStarted?.(task, run);
+      }),
       enforceExecutionGate,
       events: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
     } as unknown as TasksRouteOptions['executeTaskUseCase'],
@@ -197,6 +206,8 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Wi
     }),
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
+    threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
+    threadGate: {} as TasksRouteOptions['threadGate'],
   };
   return { opts: routeOpts, task };
 }
@@ -206,7 +217,7 @@ describe('POST /api/tasks/:id/answer — untrusted-input execution gate (Issue #
     const originalTask = makeTask();
     const { opts, task } = makeOpts(originalTask, { gateAllows: false });
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -234,7 +245,7 @@ describe('POST /api/tasks/:id/answer — untrusted-input execution gate (Issue #
     const originalTask = makeTask({ executionApprovedFingerprintHash: 'matching-hash' });
     const { opts, task } = makeOpts(originalTask, { gateAllows: true });
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -247,19 +258,22 @@ describe('POST /api/tasks/:id/answer — untrusted-input execution gate (Issue #
     expect(res.json()).toEqual({ ok: true });
 
     expect(task.pendingQuestions).toBeNull();
+    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'status_change', expect.objectContaining({ status: 'answers_submitted' }));
     expect(opts.executeTaskUseCase.followUp).toHaveBeenCalledTimes(1);
     // An answer goes on with the same run: its count of self-reviews is kept (#803).
-    expect(vi.mocked(opts.executeTaskUseCase.followUp).mock.calls[0][3]).toEqual({ answersQuestion: true });
+    expect(vi.mocked(opts.executeTaskUseCase.followUp).mock.calls[0][3]).toEqual(
+      expect.objectContaining({ answersQuestion: true, expected: { run: runOf(1), statuses: ['waiting_input', 'review'], pendingQuestions: originalTask.pendingQuestions } }),
+    );
     const [, , followUpComment] = (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(followUpComment).toContain('Option A');
   });
 
-  it('a follow-up rejection AFTER the gate passed is not swallowed: logs the failure and marks the task failed', async () => {
+  it('a follow-up rejection before it starts is not swallowed: returns 500, records the answer, and leaves the task waiting', async () => {
     const originalTask = makeTask({ executionApprovedFingerprintHash: 'matching-hash' });
     const { opts, task } = makeOpts(originalTask, { gateAllows: true });
     (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('tmux window creation failed'));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -268,21 +282,149 @@ describe('POST /api/tasks/:id/answer — untrusted-input execution gate (Issue #
       payload: { answers: [{ index: 0, value: 'Option A' }] },
     });
 
-    expect(res.statusCode).toBe(200);
+    expect(res.statusCode).toBe(500);
+    expect(task.status).toBe('waiting_input');
+    expect(task.pendingQuestions).toBe(originalTask.pendingQuestions);
+    expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'command', expect.objectContaining({ type: 'approved_operation_failed' }));
+    // The use case records the answer text itself as soon as it fixes the run; the route does not write it a second time.
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'user_comment', expect.anything());
+  });
 
-    // Flush the fire-and-forget followUp() rejection's microtask.
+  it('returns 409 with the thread error code when follow-up start finds the thread archived', async () => {
+    const originalTask = makeTask({ executionApprovedFingerprintHash: 'matching-hash' });
+    const { opts, task } = makeOpts(originalTask, { gateAllows: true });
+    (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+      task.status = 'archived';
+      throw new ThreadError('thread_archived', 'Thread 1 is archived; restore the thread first');
+    });
+    const app = Fastify();
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
+    await app.ready();
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/tasks/1/answer',
+      payload: { answers: [{ index: 0, value: 'Option A' }] },
+    });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'Thread 1 is archived; restore the thread first', code: 'thread_archived' });
+    expect(task.status).toBe('archived');
+    expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'command', expect.objectContaining({ type: 'approved_operation_failed' }));
+  });
+
+  it('returns 404 when the task disappeared before the answer could start', async () => {
+    const originalTask = makeTask({ executionApprovedFingerprintHash: 'matching-hash' });
+    const { opts, task } = makeOpts(originalTask, { gateAllows: true });
+    (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new TaskNotFoundError());
+    const app = Fastify();
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
+    await app.ready();
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/tasks/1/answer',
+      payload: { answers: [{ index: 0, value: 'Option A' }] },
+    });
+
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ error: 'Task not found' });
+    expect(task.status).toBe('waiting_input');
+    expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'user_comment', expect.anything());
+  });
+
+  it('waits to reply until followUp has marked the task in progress and written the answer record', async () => {
+    const originalTask = makeTask({ executionApprovedFingerprintHash: 'matching-hash' });
+    const { opts, task } = makeOpts(originalTask, { gateAllows: true });
+    let followUpCalled!: () => void;
+    const called = new Promise<void>((resolve) => { followUpCalled = resolve; });
+    let start!: () => void;
+    (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      (_unitId: number, _taskId: number, _comment: string, options?: FollowUpOptions) => new Promise<void>((resolve) => {
+        followUpCalled();
+        start = () => {
+          options?.transition?.(task, runOf(1));
+          task.status = 'in_progress';
+          options?.onStarted?.(task, runOf(1));
+          resolve();
+        };
+      }),
+    );
+    const app = Fastify();
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
+    await app.ready();
+
+    const response = app.inject({
+      method: 'POST',
+      url: '/api/tasks/1/answer',
+      payload: { answers: [{ index: 0, value: 'Option A' }] },
+    });
+    await called;
+    let replied = false;
+    void response.then(() => { replied = true; });
     for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(replied).toBe(false);
+    expect(task.pendingQuestions).toBe(originalTask.pendingQuestions);
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'status_change', expect.objectContaining({ status: 'answers_submitted' }));
 
-    expect(task.status).toBe('failed');
-    // failAsyncTaskOperation() (AppendLog.ts) — the shared helper this catch
-    // now delegates to, also used by approve-execution's failApprovedOperation
-    // and approve-plan's failResumedOperation — always logs 'command' type
-    // 'approved_operation_failed' and, critically, ALSO emits a 'status_change'
-    // entry on the shared events EventEmitter (not just logRepo.append()), so
-    // other connected clients see a `task:status` WS event instead of staying
-    // stuck showing 'waiting_input'.
-    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'command', expect.objectContaining({ type: 'approved_operation_failed', operation: 'answer_followup' }));
-    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'status_change', expect.objectContaining({ status: 'failed', operation: 'answer_followup' }));
-    expect(opts.executeTaskUseCase.events.emit).toHaveBeenCalledWith('log', expect.objectContaining({ taskId: 1, unitId: 20, type: 'status_change', content: expect.objectContaining({ status: 'failed' }) }));
+    start();
+    const res = await response;
+    expect(res.statusCode).toBe(200);
+    expect(task.pendingQuestions).toBeNull();
+    expect(task.status).toBe('in_progress');
+    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'status_change', expect.objectContaining({ status: 'answers_submitted' }));
+  });
+
+  it('returns 409 answer_outdated and writes nothing when the answer waited and the run or status changed', async () => {
+    const originalTask = makeTask({ executionApprovedFingerprintHash: 'matching-hash' });
+    const { opts, task } = makeOpts(originalTask, { gateAllows: true });
+    (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new OutdatedStartError(1, 'run 9 was replaced'),
+    );
+    const app = Fastify();
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
+    await app.ready();
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/tasks/1/answer',
+      payload: { answers: [{ index: 0, value: 'Option A' }] },
+    });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ code: 'answer_outdated' });
+    expect(task.status).toBe('waiting_input');
+    expect(task.pendingQuestions).toBe(originalTask.pendingQuestions);
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'status_change', expect.objectContaining({ status: 'answers_submitted' }));
+    expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
+  });
+
+  it('returns 409 execution_pending_approval and does not overwrite the pending state when the gate blocks once the lock is held', async () => {
+    const originalTask = makeTask({ executionApprovedFingerprintHash: 'matching-hash' });
+    const { opts, task } = makeOpts(originalTask, { gateAllows: true });
+    (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+      task.status = 'pending_approval';
+      task.pendingOperation = 'follow_up';
+      throw new ExecutionGatePendingApprovalError(1);
+    });
+    const app = Fastify();
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
+    await app.ready();
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/tasks/1/answer',
+      payload: { answers: [{ index: 0, value: 'Option A' }] },
+    });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'execution_pending_approval' });
+    expect(task).toMatchObject({ status: 'pending_approval', pendingOperation: 'follow_up' });
+    expect(task.pendingQuestions).toBe(originalTask.pendingQuestions);
+    expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'command', expect.objectContaining({ type: 'approved_operation_failed' }));
   });
 });

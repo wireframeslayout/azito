@@ -3,6 +3,8 @@ import type { IExecutionLogRepository, LogType } from '../ExecutionLog';
 import type { ITaskRepository } from '../Task';
 import type { RunRef } from '../../runs/Run';
 import { runFailureOf } from '../../runs/failedInRun';
+import { ThreadError } from '../../threads/Thread';
+import { ExecutionGatePendingApprovalError } from './ExecutionGateErrors';
 
 /**
  * Writes an execution-log entry AND emits it on the shared task-events
@@ -75,7 +77,7 @@ export interface FailureLogger {
  * the fact" case, not a general-purpose failure path.
  */
 export function failAsyncTaskOperation(
-  deps: { taskRepo: Pick<ITaskRepository, 'updateStatus'>; logRepo: IExecutionLogRepository; events: EventEmitter; log: FailureLogger },
+  deps: { taskRepo: Pick<ITaskRepository, 'updateStatus' | 'findById'>; logRepo: IExecutionLogRepository; events: EventEmitter; log: FailureLogger },
   run: RunRef,
   unitId: number | null,
   operation: string,
@@ -85,6 +87,28 @@ export function failAsyncTaskOperation(
   const { taskRepo, logRepo, events, log } = deps;
   const { taskId } = run;
   const message = err instanceof Error ? err.message : String(err);
+  // A start refused because its thread was archived while it waited is not a failure: the thread stays archived.
+  if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived')) {
+    const current = taskRepo.findById(taskId);
+    if (current && unitId !== null) {
+      appendLogAndEmit(logRepo, events, run, unitId, 'status_change', { status: current.status, operation, reason: err.code, message });
+    }
+    return;
+  }
+  // A start that asked for approval while it ran left the task at pending_approval with its pendingOperation: report
+  // that state, not a failure that would overwrite it.
+  if (err instanceof ExecutionGatePendingApprovalError) {
+    const current = taskRepo.findById(taskId);
+    if (current && unitId !== null) {
+      appendLogAndEmit(logRepo, events, run, unitId, 'status_change', {
+        status: current.status,
+        operation,
+        reason: 'execution_pending_approval',
+        message,
+      });
+    }
+    return;
+  }
   log.error({ err, taskId, operation }, logMessage);
   const failure = runFailureOf(err);
   // An execution makes a run of its own: its error names it, and whether it has recorded the failure already.

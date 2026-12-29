@@ -1,4 +1,5 @@
 import { RunReplacedError } from '../../shared/runReplaced';
+import type { RunRef } from '../runs/Run';
 import type { ITaskRepository, Task } from './Task';
 import { taskResourceName } from '../../shared/resourceNames';
 import type { TaskStatus } from './TaskStatus';
@@ -42,6 +43,7 @@ import type { EventEmitter } from 'events';
 import { type MuxRef } from '@azito/shared';
 import { muxWindowTarget } from '../tmux/muxWindowTarget';
 import { labelAddedWindowOrRemove } from '../tmux/labelRegisteredWindow';
+import type { ThreadGate } from '../threads/ThreadGate';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -116,6 +118,8 @@ export interface TaskRestoreDeps {
   // rationale.
   distributionStateRepo: IDistributionStateRepository | null;
   hubGitIdentity: GitIdentity | null;
+  /** Serializes the start against archiving of the same thread. */
+  threadGate: ThreadGate;
 }
 
 export class TaskRestoreService {
@@ -130,10 +134,24 @@ export class TaskRestoreService {
     return this.deps.muxDriverRegistry.resolve(server);
   }
 
-  async restore(task: Task, log: { warn: (msg: string) => void }): Promise<{ tmuxTarget: string; worktreePath: string | null }> {
+  async restore(task: Task, log: { warn: (msg: string) => void }, opts?: { threadGateHeld?: boolean }): Promise<{ tmuxTarget: string; worktreePath: string | null }> {
+    const taskId = task.id;
+    const requestedRun = this.deps.taskRepo.currentRun(taskId);
+    if (opts?.threadGateHeld) return this.restoreLocked(taskId, log, requestedRun);
+    return this.deps.threadGate.withActive(taskId, () => this.restoreLocked(taskId, log, requestedRun));
+  }
+
+  private async restoreLocked(taskId: number, log: { warn: (msg: string) => void }, requestedRun: RunRef): Promise<{ tmuxTarget: string; worktreePath: string | null }> {
     const { taskRepo, serverRepo, projectRepo, projectServerRepo, unitRepo, windowRepo, worktreeServiceFactory, transportFactory, contentExtractor, logRepo, unitTypeLoader, sidekickLoader, projectSecretRepo, events, paneEnvService, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, hubGitIdentity } = this.deps;
+    // Re-read under the lock and restore only what is read now: the row the caller passed may name an old server or working directory.
+    const task = taskRepo.findById(taskId);
+    if (!task) throw new Error(`Task ${taskId} not found`);
+    if (taskRepo.isReplaced(requestedRun)) throw new RunReplacedError(requestedRun.taskId, requestedRun.runId);
+    if (task.status !== 'archived') {
+      throw new Error(`Task ${taskId} status '${task.status}' is not restorable`);
+    }
     // A restore continues the run the task was archived with.
-    const run = taskRepo.continueRun(task.id);
+    const run = taskRepo.continueRun(taskId);
 
     const serverName = resolveTaskServerName(task, projectServerRepo);
     if (!serverName) {

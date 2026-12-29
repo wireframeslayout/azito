@@ -5,6 +5,8 @@ export interface Thread {
   projectId: number | null;
   parentId: number | null;
   mainSessionId: number | null;
+  archivedAt: string | null;
+  archivedWithParent: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -21,6 +23,8 @@ export interface ThreadFilter {
   projectId?: number | null;
   /** `undefined`: every thread, including children; `null`: only threads with no parent (`parent_id IS NULL`); number: children of that thread. */
   parentId?: number | null;
+  /** `undefined`: archived and active threads; `true`: archived only; `false`: active only. */
+  archived?: boolean;
 }
 
 export type ThreadErrorCode =
@@ -30,7 +34,10 @@ export type ThreadErrorCode =
   | 'project_not_found'
   | 'thread_not_found'
   | 'session_not_found'
-  | 'session_not_in_thread';
+  | 'session_not_in_thread'
+  | 'parent_archived'
+  | 'thread_archived'
+  | 'approval_conflict';
 
 export class ThreadError extends Error {
   readonly code: ThreadErrorCode;

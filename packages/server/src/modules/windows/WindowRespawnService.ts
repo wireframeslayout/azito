@@ -57,6 +57,7 @@ import {
   type ServerIsolationLock,
 } from '../tasks/execution/WindowRotation';
 import type { KeyedMutex } from '../../shared/keyedMutex';
+import type { ThreadGate } from '../threads/ThreadGate';
 import { resolveKillOutcome } from '../tmux/killOutcome';
 import { labelRegisteredWindow } from '../tmux/labelRegisteredWindow';
 import { muxWindowTarget } from '../tmux/muxWindowTarget';
@@ -132,6 +133,14 @@ export interface RespawnResult {
   tmuxTarget: string;
   /** What of the saved pane layout did not come back; left out when all of it did. */
   notRestored?: string[];
+}
+
+export interface RespawnOptions {
+  skipAgentLaunch?: boolean;
+  gateAlreadyEnforced?: boolean;
+  inLockGate?: (freshServer: ServerConfig) => void;
+  /** The caller already holds the thread gate of the window's task. */
+  threadGateHeld?: boolean;
 }
 
 export class WindowRespawnService {
@@ -218,6 +227,8 @@ export class WindowRespawnService {
     private conversationProbe: ConversationProbe,
     // Asked before a Claude conversation is opened whether the Claude Code daemon holds it (#639); required for the same reason conversationProbe is.
     private daemonSessionChecker: DaemonSessionChecker,
+    // Serializes a start of a task's window against archiving its thread. Required: a forgotten wiring would let a start race an archive.
+    private threadGate: ThreadGate,
     private sessionCaptureService?: SessionCaptureService,
     // The waits of the post-launch verification, injectable for tests (production uses a real timer).
     private verifySleep?: (ms: number) => Promise<void>,
@@ -231,7 +242,14 @@ export class WindowRespawnService {
     return this.muxDriverRegistry.resolve(server);
   }
 
-  async respawn(windowId: number, server: ServerConfig, opts?: { skipAgentLaunch?: boolean; gateAlreadyEnforced?: boolean; inLockGate?: (freshServer: ServerConfig) => void }): Promise<RespawnResult> {
+  async respawn(windowId: number, server: ServerConfig, opts?: RespawnOptions): Promise<RespawnResult> {
+    const win = this.windowRepo.findById(windowId);
+    if (!win) throw new Error('Window not found');
+    if (win.taskId === null || opts?.threadGateHeld) return this.respawnLocked(windowId, server, opts);
+    return this.threadGate.withActive(win.taskId, () => this.respawnLocked(windowId, server, opts));
+  }
+
+  private async respawnLocked(windowId: number, server: ServerConfig, opts?: RespawnOptions): Promise<RespawnResult> {
     const win = this.windowRepo.findById(windowId);
     if (!win) throw new Error('Window not found');
     // Every conversation this window would resume goes through the one gate, and cannot change hands while it is made.
@@ -240,7 +258,7 @@ export class WindowRespawnService {
     return this.sessionStrategyFactory.conversations.launching({ ids, windowId }, (held) => this.respawnHeld(windowId, server, held, opts));
   }
 
-  private async respawnHeld(windowId: number, server: ServerConfig, held: HeldConversation | null, opts?: { skipAgentLaunch?: boolean; gateAlreadyEnforced?: boolean; inLockGate?: (freshServer: ServerConfig) => void }): Promise<RespawnResult> {
+  private async respawnHeld(windowId: number, server: ServerConfig, held: HeldConversation | null, opts?: RespawnOptions): Promise<RespawnResult> {
     const win = this.windowRepo.findById(windowId);
     if (!win) throw new Error('Window not found');
     // Before the window is destroyed or any row changes: what a host that starts a worker as a program (Windows, #371) cannot restore keeps the window as it is.
@@ -767,16 +785,17 @@ export class WindowRespawnService {
   /**
    * Issue #274: Wakes a sleeping window by calling respawn() with the
    * resolved server. This is the external entry point that
-   * IPrimaryWindowWaker.wake adapts to.
+   * IPrimaryWindowWaker.wake adapts to, and its callers already hold the
+   * thread gate of the task.
    */
   async wakeWindow(
     windowId: number,
     serverName: string,
-    opts?: { skipAgentLaunch?: boolean; gateAlreadyEnforced?: boolean; inLockGate?: (freshServer: ServerConfig) => void },
+    opts?: RespawnOptions,
   ): Promise<RespawnResult> {
     const server = this.serverRepo.findByName(serverName);
     if (!server) throw new Error(`Server ${serverName} not found`);
-    return this.respawn(windowId, server, opts);
+    return this.respawn(windowId, server, { ...opts, threadGateHeld: true });
   }
 
   /**
@@ -1024,6 +1043,10 @@ export class WindowRespawnService {
    * caller for the bug this pattern avoids.
    */
   async resumeLegacySession(taskId: number, server: ServerConfig): Promise<{ windowName: string }> {
+    return this.threadGate.withActive(taskId, () => this.resumeLegacySessionLocked(taskId, server));
+  }
+
+  private async resumeLegacySessionLocked(taskId: number, server: ServerConfig): Promise<{ windowName: string }> {
     // A task without a window record predates Windows support: there is no such task to recover on a host that starts a worker as a program.
     if (this.startsWorkerAsProgram(server)) {
       throw new HostProfileError('unsupported_os', 'Resuming a session of a task that has no window record is not available on Windows hosts: such tasks predate Windows support.');

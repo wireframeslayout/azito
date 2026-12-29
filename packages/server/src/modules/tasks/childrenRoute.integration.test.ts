@@ -1,4 +1,5 @@
 import { runKeyed, type TaskKeyedRepo } from './testing/runKeyedTaskRepo';
+import { withThreadArchive } from './testing/threadArchiveRoute';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import tasksRoutes from './routes';
@@ -135,6 +136,8 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase, createCalls: R
     }),
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
+    threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
+    threadGate: {} as TasksRouteOptions['threadGate'],
   };
 
   const app = Fastify();
@@ -151,7 +154,7 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase, createCalls: R
       if (scopedAuthEnabled) return reply.status(403).send({ error: 'operator_required', operation });
     }
   });
-  app.register(tasksRoutes, opts);
+  app.register(tasksRoutes, withThreadArchive(opts));
 
   return { app, taskTokenRepo, taskRepo };
 }

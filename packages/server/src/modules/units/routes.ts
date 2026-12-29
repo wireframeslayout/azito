@@ -15,10 +15,14 @@ import { isValidModelId } from '@azito/shared';
 import { HostProfileError } from '../../shared/os/hostProfile';
 import { ResourceExhaustedError } from '../servers/resources/ResourceGuard';
 import { replyToExecutionGateError } from '../tasks/execution/ExecutionGate';
+import { OutdatedStartError } from '../tasks/execution/OutdatedStartError';
+import { TaskNotFoundError } from '../tasks/execution/TaskNotFoundError';
+import { RunReplacedError } from '../../shared/runReplaced';
 import { resolveTaskServerName } from '../tasks/execution/TaskExecutionEnv';
-import { failAsyncTaskOperation } from '../tasks/execution/AppendLog';
+import { appendLogAndEmit, failAsyncTaskOperation } from '../tasks/execution/AppendLog';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
+import { ThreadError } from '../threads/Thread';
 import { registerRoute } from '../../shared/http/registerRoute';
 
 // ─── Types ───
@@ -277,6 +281,8 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
         await executeTaskUseCase.execute(id, taskId, { force: force === true });
         return { ok: true as const };
       } catch (err: unknown) {
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived'))
+          return reply.status(409).send({ error: err.message, code: err.code });
         if (err instanceof MuxDriverUnavailableError)
           return reply.status(503).send({ error: 'mux_driver_unavailable', kind: err.kind });
         if (err instanceof ResourceExhaustedError)
@@ -333,6 +339,8 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
         await executeTaskUseCase.followUp(id, taskId, finalComment, { phaseNames: phases });
         return { ok: true as const };
       } catch (err: unknown) {
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived'))
+          return reply.status(409).send({ error: err.message, code: err.code });
         if (replyToExecutionGateError(err, reply)) return reply;
         // Same answer as mapAppError gives (the reason in `error`, `unsupported_os` in `code`), as the execute route does.
         if (err instanceof HostProfileError)
@@ -416,17 +424,61 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       if (!approved) {
         // Rejected
         if (feedback) {
-          // Send feedback and restart planning via followUp
+          // Send feedback and restart planning via followUp. The task/run seen at the top are checked again under the
+          // thread lock; a concurrent decision that changed them wins and this one writes nothing (409 plan_outdated).
           try {
             executeTaskUseCase.enforceExecutionGate(task, id, { operation: 'resume_await_plan_review', run });
           } catch (err) {
             if (replyToExecutionGateError(err, reply)) return reply;
             throw err;
           }
-          logRepo.append(run, id, 'status_change', { status: 'plan_changes_requested', feedback });
-          taskRepo.updateStatus(run, 'running');
-          taskRepo.updateCurrentPhase(run, 'planning');
-          executeTaskUseCase.followUp(id, taskId, feedback).catch((err: unknown) => failResumedOperation('follow-up', err));
+          let resolveStarted!: () => void;
+          let rejectStarted!: (err: unknown) => void;
+          const started = new Promise<void>((resolve, reject) => {
+            resolveStarted = resolve;
+            rejectStarted = reject;
+          });
+          let didStart = false;
+          executeTaskUseCase.followUp(id, taskId, feedback, {
+            expected: { run, statuses: ['phase_review'], planMarkdown: task.planMarkdown },
+            transition: (_task, currentRun) => {
+              logRepo.append(currentRun, id, 'status_change', { status: 'plan_changes_requested', feedback });
+              taskRepo.updateStatus(currentRun, 'running');
+              taskRepo.updateCurrentPhase(currentRun, 'planning');
+            },
+            onStarted: () => {
+              didStart = true;
+              resolveStarted();
+            },
+          }).then(
+            () => {
+              if (!didStart) rejectStarted(new Error('The plan follow-up ended before it started'));
+            },
+            (err: unknown) => {
+              if (didStart) {
+                failResumedOperation('follow-up', err);
+                return;
+              }
+              rejectStarted(err);
+            },
+          );
+          try {
+            await started;
+          } catch (err) {
+            if (err instanceof OutdatedStartError || err instanceof RunReplacedError) {
+              return reply.status(409).send({ error: err.message, code: 'plan_outdated' });
+            }
+            if (err instanceof ThreadError) {
+              return reply.status(409).send({ error: err.message, code: err.code });
+            }
+            if (err instanceof TaskNotFoundError) {
+              return reply.status(404).send({ error: 'Task not found' });
+            }
+            if (replyToExecutionGateError(err, reply)) return reply;
+            // The feedback did not start the worker: keep it in the run's log and leave the plan and status as they were, so it can be sent again.
+            appendLogAndEmit(logRepo, executeTaskUseCase.events, run, id, 'user_comment', { text: feedback });
+            throw err;
+          }
         } else {
           // No feedback = full rejection — no worker is resumed, so no gate check needed.
           logRepo.append(run, id, 'status_change', { status: 'plan_rejected' });
@@ -447,14 +499,57 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
         if (replyToExecutionGateError(err, reply)) return reply;
         throw err;
       }
-      logRepo.append(run, id, 'status_change', { status: 'plan_approved', feedback: feedback || undefined });
-      if (feedback) {
-        const plan = task.planMarkdown || '';
-        taskRepo.updateRun(run, { planMarkdown: plan + '\n\n### 追加指示\n' + feedback });
+      let resolveResumeStarted!: () => void;
+      let rejectResumeStarted!: (err: unknown) => void;
+      const resumeStarted = new Promise<void>((resolve, reject) => {
+        resolveResumeStarted = resolve;
+        rejectResumeStarted = reject;
+      });
+      let didResumeStart = false;
+      executeTaskUseCase.resumeStateMachine(id, run, {
+        expected: { run, statuses: ['phase_review'], planMarkdown: task.planMarkdown },
+        transition: (currentTask, currentRun) => {
+          logRepo.append(currentRun, id, 'status_change', { status: 'plan_approved', feedback: feedback || undefined });
+          if (feedback) {
+            const plan = currentTask.planMarkdown || '';
+            taskRepo.updateRun(currentRun, { planMarkdown: plan + '\n\n### 追加指示\n' + feedback });
+          }
+          taskRepo.updateStatus(currentRun, 'running');
+          taskRepo.updateCurrentPhase(currentRun, 'implementing');
+        },
+        onStarted: () => {
+          didResumeStart = true;
+          resolveResumeStarted();
+        },
+      }).then(
+        () => {
+          if (!didResumeStart) rejectResumeStarted(new Error('The plan resume ended before it started'));
+        },
+        (err: unknown) => {
+          if (didResumeStart) {
+            failResumedOperation('resume', err);
+            return;
+          }
+          rejectResumeStarted(err);
+        },
+      );
+      try {
+        await resumeStarted;
+      } catch (err) {
+        if (err instanceof OutdatedStartError || err instanceof RunReplacedError) {
+          return reply.status(409).send({ error: err.message, code: 'plan_outdated' });
+        }
+        if (err instanceof ThreadError) {
+          return reply.status(409).send({ error: err.message, code: err.code });
+        }
+        if (err instanceof TaskNotFoundError) {
+          return reply.status(404).send({ error: 'Task not found' });
+        }
+        if (replyToExecutionGateError(err, reply)) return reply;
+        // The approval did not start the worker: keep its feedback in the run's log and leave the plan and status as they were.
+        if (feedback) appendLogAndEmit(logRepo, executeTaskUseCase.events, run, id, 'user_comment', { text: feedback });
+        throw err;
       }
-      taskRepo.updateStatus(run, 'running');
-      taskRepo.updateCurrentPhase(run, 'implementing');
-      executeTaskUseCase.resumeStateMachine(id, run).catch((err: unknown) => failResumedOperation('resume', err));
       return { ok: true as const };
     },
   );

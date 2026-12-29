@@ -6,7 +6,7 @@ import type { TaskStatus } from '../TaskStatus';
 type RunMethods =
   | 'continueRun' | 'isReplaced' | 'recordSnapshot' | 'approveSnapshot' | 'findForWindow' | 'findByRun' | 'currentRun' | 'prepareRun' | 'startRun' | 'update' | 'updateRun' | 'updateStatus' | 'updateCurrentPhase'
   | 'touch' | 'consumePendingApproval' | 'recordExecutionGateBlock' | 'preApproveExecution' | 'clearTmuxWindowIfMatches'
-  | 'updateStatusIfWindowMatches';
+  | 'updateStatusIfWindowMatches' | 'updateLatestRunStatus' | 'findThreadTask';
 
 /** A fake task repository that knows tasks only: what a test of an operation's own behaviour needs to look at. */
 export interface TaskKeyedRepo extends Omit<ITaskRepository, RunMethods> {
@@ -39,6 +39,7 @@ export function runKeyed(fake: TaskKeyedRepo): ITaskRepository {
     recordSnapshot: () => null,
     approveSnapshot: () => {},
     findByRun: (run) => fake.findById(run.taskId),
+    findThreadTask: (id) => fake.findById(id),
     currentRun: runOf,
     continueRun: runOf,
     // No run replaces another in a fake, unless the test says so.
@@ -48,6 +49,10 @@ export function runKeyed(fake: TaskKeyedRepo): ITaskRepository {
     update: (id, data) => fake.update(id, data as Partial<Task>),
     updateRun: (run, data) => fake.update(run.taskId, data),
     updateStatus: (run, status) => fake.updateStatus(run.taskId, status),
+    updateLatestRunStatus: (taskId, status) => {
+      fake.updateStatus(taskId, status);
+      return true;
+    },
     updateCurrentPhase: (run, phase) => fake.updateCurrentPhase(run.taskId, phase),
     touch: (run) => fake.touch(run.taskId),
     consumePendingApproval: (run, fields) => fake.consumePendingApproval(run.taskId, fields),

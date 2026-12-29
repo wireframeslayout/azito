@@ -2,9 +2,10 @@ import type { SqliteDatabase } from '../../shared/db/Database';
 import { currentRunSql, lastStartedRunSql, nextRunNumberSql, runReplacedSql } from '../../shared/db/currentRun';
 import type { RunEndReason, RunPlacement, RunRef, RunSnapshot, RunSummary } from './Run';
 
-interface LatestRun {
+export interface LatestRun {
   id: number;
   started_at: string | null;
+  status: string;
   working: number;
 }
 
@@ -88,7 +89,13 @@ export class SqliteRunRepository {
       const worked = this.db.prepare(`SELECT ${lastStartedRunSql('?')} AS id`).get(taskId) as { id: number | null };
       if (worked.id === null) return { taskId, runId: latest.id };
       // Waiting for an approval (it is what is asked about): kept.
-      if (latest.working !== 1) this.withdraw(latest.id, worked.id);
+      if (latest.working !== 1) {
+        this.withdraw(latest.id, worked.id);
+        // The thread stays archived while the operation the withdrawn run was waiting for is tried again.
+        if (latest.status === 'archived') {
+          this.db.prepare("UPDATE runs SET status = 'archived' WHERE id = ?").run(worked.id);
+        }
+      }
       return { taskId, runId: worked.id };
     })();
   }
@@ -151,9 +158,9 @@ export class SqliteRunRepository {
     if (recorded.changes > 0) console.warn(`[runs] ${write} of run ${run.runId} (task ${run.taskId}) was discarded: a later run has taken its place`);
   }
 
-  private latest(taskId: number): LatestRun | null {
+  latest(taskId: number): LatestRun | null {
     const row = this.db.prepare(
-      `SELECT id, started_at, status IN ${WORKING} AS working FROM runs WHERE id = ${currentRunSql('?')}`,
+      `SELECT id, started_at, status, status IN ${WORKING} AS working FROM runs WHERE id = ${currentRunSql('?')}`,
     ).get(taskId) as LatestRun | undefined;
     return row ?? null;
   }

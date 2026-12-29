@@ -142,7 +142,9 @@ export interface Task {
    * - 'resume_await_plan_review' — ExecuteTaskUseCase.enforceExecutionGate,
    *                passed explicitly by POST /api/units/:id/approve-plan's
    *                pre-check (modules/units/routes.ts), both its
-   *                approved-with-feedback and rejected-with-feedback branches
+   *                approved-with-feedback and rejected-with-feedback branches,
+   *                and by resumeStateMachine() when it was given an expected
+   *                start (the approval's own resume)
    * - 'restore'  — TaskRestoreService.restore
    * - 'respawn'  — WindowRespawnService.enforceExecutionGate (respawn()
    *                entry); pendingOperationWindowId is set alongside this
@@ -319,6 +321,9 @@ export function validateTaskSourceFields(
   };
 }
 
+/** A row of `tasks` read without the project condition: a cross-project thread has no project. */
+export type ThreadTask = Omit<Task, 'projectId'> & { projectId: number | null };
+
 /** The fields of a task that belong to one run of it. A `Task` shows the current run's; they are written through a `RunRef`. */
 export type RunStateField =
   | 'status' | 'currentPhase' | 'selfReviewCount' | 'tmuxWindow' | 'worktreePath' | 'worktreeBranch' | 'planMarkdown'
@@ -338,6 +343,8 @@ export interface ITaskRepository {
   findByStatus(status: TaskStatus): Task[];
   findAgentSessionIdsByServer(serverName: string): Set<string>;
   findById(id: number): Task | null;
+  /** A task or cross-project thread by id, without the project condition `findById` has. */
+  findThreadTask(id: number): ThreadTask | null;
   /** The task as one of its runs shows it. */
   findByRun(run: RunRef): Task | null;
   /** The task as the run a window was opened for shows it: not a later run's session. Null for a window of no run. */
@@ -356,6 +363,8 @@ export interface ITaskRepository {
   update(id: number, data: TaskRequestUpdate): void;
   updateRun(run: RunRef, data: TaskRunUpdate): void;
   updateStatus(run: RunRef, status: TaskStatus): void;
+  /** Updates the latest run's status when there is one; does not create a run. */
+  updateLatestRunStatus(taskId: number, status: TaskStatus): boolean;
   updateCurrentPhase(run: RunRef, phase: string | null): void;
   touch(run: RunRef): void;
   delete(id: number): void;

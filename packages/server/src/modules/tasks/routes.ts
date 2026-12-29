@@ -18,6 +18,9 @@ import type { WindowRespawnService } from '../windows/WindowRespawnService';
 import type { TaskRestoreService } from './TaskRestoreService';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { TaskCleanupService } from './TaskCleanupService';
+import type { ThreadArchiveService } from '../threads/ThreadArchiveService';
+import type { ThreadGate } from '../threads/ThreadGate';
+import { ThreadError } from '../threads/Thread';
 import type { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { invalidStoredWorkingDirectoryReason, rejectQualifiedBranchInput } from '../git/assertSafeGitArgs';
 import { hostPlatformOfServerName } from '../servers/hostPlatformOfServerName';
@@ -27,11 +30,14 @@ import type { KillOutcome } from '../tmux/killOutcome';
 import { muxWindowTarget } from '../tmux/muxWindowTarget';
 import type { ExecResult } from '../servers/transport/ServerTransport';
 import { replyToExecutionGateError } from './execution/ExecutionGate';
+import { OutdatedStartError } from './execution/OutdatedStartError';
+import { TaskNotFoundError } from './execution/TaskNotFoundError';
+import { RunReplacedError } from '../../shared/runReplaced';
 import { DuplicateAgentSessionError } from '../windows/DuplicateAgentSessionError';
 import { hashExecutionManifest } from './execution/ExecutionManifest';
-import { failAsyncTaskOperation } from './execution/AppendLog';
+import { appendLogAndEmit, failAsyncTaskOperation } from './execution/AppendLog';
 import { buildExecutionSnapshot } from './execution/ExecutionSnapshot';
-import { decideExecutionApproval, decideExecutionPreApproval, denyPendingApproval, resolvePendingApprovalManifest, type ApprovalOrigin } from './execution/ExecutionApprovalDecision';
+import { decideExecutionApproval, decideExecutionPreApproval, resolvePendingApprovalManifest, type ApprovalOrigin } from './execution/ExecutionApprovalDecision';
 import type { UnitTypeLoader } from '../sidekicks/UnitTypeLoader';
 import type { SidekickPackageLoader } from '../sidekicks/SidekickPackageLoader';
 import type { SqliteProjectSecretRepository } from '../projects/SqliteProjectSecretRepository';
@@ -125,6 +131,8 @@ export interface TasksRouteOptions {
   auditLogService: AuditLogService;
   /** Issue #28 Phase A後半: the sole task-creation funnel — see TaskOriginationService's own doc comment. */
   originationService: TaskOriginationService;
+  threadArchiveService: ThreadArchiveService;
+  threadGate: ThreadGate;
   /** Issue #28 third-party review fix: POST /api/tasks/:id/children resolves the calling task principal's active window generation here to scope its rate limit — see getActiveGeneration's doc comment. */
   taskTokenRepo: ITaskTokenRepository;
   /**
@@ -216,7 +224,7 @@ function toListItem(task: Task, windows: Window[]): RouteResponse<'GET /api/task
 }
 
 const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, done) => {
-  const { taskRepo, muxDriverRegistry, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService, taskRestoreService, unitTypeLoader, sidekickLoader, projectSecretRepo, auditLogService, originationService, taskTokenRepo, destroyPrimaryTaskWindow, scopedAuthEnabled, taskTempFiles } = opts;
+  const { taskRepo, muxDriverRegistry, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService, taskRestoreService, unitTypeLoader, sidekickLoader, projectSecretRepo, auditLogService, originationService, taskTokenRepo, destroyPrimaryTaskWindow, scopedAuthEnabled, taskTempFiles, threadArchiveService, threadGate } = opts;
   /** The OS of a task input's server, or null when no known server is named (see validateGitFields). */
   const hostPlatformOfServer = (serverName: unknown): HostPlatform | null => hostPlatformOfServerName(serverRepo, transportFactory, serverName);
   const taskCleanupService = new TaskCleanupService({ serverRepo, worktreeServiceFactory, transportFactory, projectServerRepo, projectRepo, muxDriverRegistry, windowRepo, logRepo, taskTempFiles });
@@ -614,7 +622,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       }
 
       const outcome = await decideExecutionApproval(
-        { taskRepo, logRepo, unitRepo, projectRepo, projectServerRepo, serverRepo, projectSecretRepo, unitTypeLoader, sidekickLoader, windowRepo, respawnService, executeTaskUseCase, taskRestoreService, auditLog: auditLogService, transportFactory },
+        { taskRepo, logRepo, unitRepo, projectRepo, projectServerRepo, serverRepo, projectSecretRepo, unitTypeLoader, sidekickLoader, windowRepo, respawnService, executeTaskUseCase, taskRestoreService, threadArchiveService, auditLog: auditLogService, transportFactory },
         { taskId, unitId, approved: body.approved, fingerprint: body.approved ? (body.fingerprint as string) : undefined, origin, actor: request.principal ?? OPERATOR_PRINCIPAL },
         request.log,
       );
@@ -626,57 +634,68 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
   registerRoute(fastify, 'PUT /api/tasks/:id',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
-      const existing = taskRepo.findById(id);
-      if (!existing) return reply.status(404).send({ error: 'Task not found' });
+      const existingAtStart = taskRepo.findById(id);
+      if (!existingAtStart) return reply.status(404).send({ error: 'Task not found' });
       const { title, description, status, unit_id, server_name, priority, tmux_window, self_review_max_attempts, require_plan_approval, base_branch, target_branch, skip_pr, working_directory, branch, changed_files, pr_url, source, source_ref, review_subagent, implement_subagent, sleep_after_push, worktree_path, worktree_branch } =
         request.body as Record<string, unknown>;
-      const gitError = validateGitFields(request.body as Record<string, unknown>, hostPlatformOfServer(server_name === undefined ? existing.serverName : server_name));
-      if (gitError) return reply.status(400).send({ error: gitError });
-      // require_plan_approval must be validated as an actual boolean before
-      // it is used for anything — otherwise `!!` coercion downstream would
-      // let non-boolean falsy values (null/0/'') silently masquerade as
-      // `false` and bypass the untrusted-origin gate below.
-      if (require_plan_approval !== undefined && typeof require_plan_approval !== 'boolean') {
-        return reply.status(400).send({ error: 'require_plan_approval must be a boolean' });
-      }
-      // Only the untrusted-input-gate direction is enforced here: an
-      // untrusted task may not have its own plan-approval requirement turned
-      // off (that would let it skip straight to unattended execution).
-      // Turning it ON (true) is always allowed. `source`/`source_ref` remain
-      // freely editable below (for /azt-link) — inputTrust itself is not
-      // settable from this body at all, so this check is the only place
-      // trust level constrains what else can change (Issue #328).
-      if (existing.inputTrust === 'untrusted' && require_plan_approval === false) {
-        return reply.status(400).send({ error: 'require_plan_approval cannot be disabled for an untrusted-origin task' });
-      }
-      // A `pending_approval` task's status may only change through
-      // POST /api/tasks/:id/approve-execution (Issue #328 review round) —
-      // that endpoint atomically clears pendingOperation/
-      // pendingOperationWindowId/pendingOperationPriorStatus together with
-      // the status transition (consumePendingApproval). Accepting an
-      // arbitrary `status` here would let a client move the task to e.g.
-      // 'open' or 'done' while leaving pendingOperation set: the approval
-      // screen (GET .../execution-approval) rejects because status is no
-      // longer 'pending_approval', and checkExecutionGate blocks any new
-      // run because pendingOperation is still non-null — a permanently
-      // stuck task neither the approval UI nor the gate can recover.
-      // StatusDropdown already locks 'pending_approval' client-side
-      // (frontend/src/components/task/StatusDropdown.tsx); this is the
-      // server-side enforcement of the same rule. The escape hatch for "I
-      // don't want to approve this" is already POST .../approve-execution
-      // with `approved: false` (denial), which atomically clears the
-      // pending state via the same consumePendingApproval() call — so no
-      // new revoke endpoint is needed.
-      if (existing.status === ('pending_approval' as TaskStatus) && status !== undefined) {
-        return reply.status(409).send({
-          error: `Task ${id} is pending_approval; its status cannot be changed via PUT. Approve or deny via POST /api/tasks/${id}/approve-execution (denial clears the pending approval).`,
-        });
-      }
-      // Same validation as POST /api/tasks (third-party review, task/328
-      // follow-up) — see validateTaskSourceFields' doc comment.
-      const sourceFields = validateTaskSourceFields(source, source_ref);
-      if ('error' in sourceFields) return reply.status(400).send({ error: sourceFields.error });
-      try {
+      type PutResult = { ok: true } | { status: number; body: Record<string, unknown> };
+      const applyUpdate = (): PutResult => {
+        // Re-read here: a status change waited for the thread lock, and everything below (the pending-approval and trust checks) is
+        // about what the row holds now, not what it held when the request arrived.
+        const existing = taskRepo.findById(id);
+        if (!existing) return { status: 404, body: { error: 'Task not found' } };
+        const gitError = validateGitFields(request.body as Record<string, unknown>, hostPlatformOfServer(server_name === undefined ? existing.serverName : server_name));
+        if (gitError) return { status: 400, body: { error: gitError } };
+        // require_plan_approval must be validated as an actual boolean before
+        // it is used for anything — otherwise `!!` coercion downstream would
+        // let non-boolean falsy values (null/0/'') silently masquerade as
+        // `false` and bypass the untrusted-origin gate below.
+        if (require_plan_approval !== undefined && typeof require_plan_approval !== 'boolean') {
+          return { status: 400, body: { error: 'require_plan_approval must be a boolean' } };
+        }
+        // Only the untrusted-input-gate direction is enforced here: an
+        // untrusted task may not have its own plan-approval requirement turned
+        // off (that would let it skip straight to unattended execution).
+        // Turning it ON (true) is always allowed. `source`/`source_ref` remain
+        // freely editable below (for /azt-link) — inputTrust itself is not
+        // settable from this body at all, so this check is the only place
+        // trust level constrains what else can change (Issue #328).
+        if (existing.inputTrust === 'untrusted' && require_plan_approval === false) {
+          return { status: 400, body: { error: 'require_plan_approval cannot be disabled for an untrusted-origin task' } };
+        }
+        // A `pending_approval` task's status may only change through
+        // POST /api/tasks/:id/approve-execution (Issue #328 review round) —
+        // that endpoint atomically clears pendingOperation/
+        // pendingOperationWindowId/pendingOperationPriorStatus together with
+        // the status transition (consumePendingApproval). Accepting an
+        // arbitrary `status` here would let a client move the task to e.g.
+        // 'open' or 'done' while leaving pendingOperation set: the approval
+        // screen (GET .../execution-approval) rejects because status is no
+        // longer 'pending_approval', and checkExecutionGate blocks any new
+        // run because pendingOperation is still non-null — a permanently
+        // stuck task neither the approval UI nor the gate can recover.
+        // StatusDropdown already locks 'pending_approval' client-side
+        // (frontend/src/components/task/StatusDropdown.tsx); this is the
+        // server-side enforcement of the same rule. The escape hatch for "I
+        // don't want to approve this" is already POST .../approve-execution
+        // with `approved: false` (denial), which atomically clears the
+        // pending state via the same consumePendingApproval() call — so no
+        // new revoke endpoint is needed.
+        if (existing.status === ('pending_approval' as TaskStatus) && status !== undefined) {
+          return {
+            status: 409,
+            body: { error: `Task ${id} is pending_approval; its status cannot be changed via PUT. Approve or deny via POST /api/tasks/${id}/approve-execution (denial clears the pending approval).` },
+          };
+        }
+        // A parent with active subthreads is archived through them first: changing only the parent would leave its active
+        // children under an archived parent, where nothing may start them.
+        if (status === 'archived' && threadGate.hasActiveChildren(id)) {
+          return { status: 409, body: { error: `Task ${id} has active subthreads; archive them first`, code: 'has_active_subthreads' } };
+        }
+        // Same validation as POST /api/tasks (third-party review, task/328
+        // follow-up) — see validateTaskSourceFields' doc comment.
+        const sourceFields = validateTaskSourceFields(source, source_ref);
+        if ('error' in sourceFields) return { status: 400, body: { error: sourceFields.error } };
         const reviewSubagent = review_subagent !== undefined
           ? parseSubagentConfigInput(review_subagent, 'review_subagent')
           : undefined;
@@ -698,24 +717,20 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         const nextInputTrust: Task['inputTrust'] =
           existing.inputTrust === 'untrusted' ? 'untrusted' : deriveInputTrust(existing.createdByKind, effectiveSource);
         const changed = <T,>(value: unknown, convert: () => T): T | undefined => (value !== undefined ? convert() : undefined);
+        // Fields not sent stay undefined: the repository keeps what the row holds (re-read under the lock).
         taskRepo.update(id, {
-          title: (title as string) || existing.title,
-          description:
-            description !== undefined ? (description as string) : existing.description,
-          unitId:
-            unit_id !== undefined ? ((unit_id as number | null) ?? null) : existing.unitId,
-          serverName:
-            server_name !== undefined ? ((server_name as string | null) ?? null) : existing.serverName,
-          priority: priority !== undefined ? (priority as number) : existing.priority,
-          selfReviewMaxAttempts:
-            self_review_max_attempts !== undefined ? (self_review_max_attempts as number) : undefined,
-          requirePlanApproval:
-            require_plan_approval !== undefined ? (require_plan_approval as boolean) : undefined,
-          baseBranch: base_branch !== undefined ? (base_branch as string) : undefined,
-          targetBranch: target_branch !== undefined ? (target_branch as string) : undefined,
+          title: title !== undefined ? ((title as string) || existing.title) : undefined,
+          description: description as string | undefined,
+          unitId: unit_id !== undefined ? ((unit_id as number | null) ?? null) : undefined,
+          serverName: server_name !== undefined ? ((server_name as string | null) ?? null) : undefined,
+          priority: priority as number | undefined,
+          selfReviewMaxAttempts: self_review_max_attempts as number | undefined,
+          requirePlanApproval: require_plan_approval as boolean | undefined,
+          baseBranch: base_branch as string | undefined,
+          targetBranch: target_branch as string | undefined,
           skipPr: skip_pr !== undefined ? !!(skip_pr as boolean) : undefined,
           workingDirectory: working_directory !== undefined ? ((working_directory as string) || null) : undefined,
-          branch: branch !== undefined ? (branch as string) : undefined,
+          branch: branch as string | undefined,
           source: sourceFields.source,
           sourceRef: sourceFields.sourceRef,
           inputTrust: nextInputTrust !== existing.inputTrust ? nextInputTrust : undefined,
@@ -732,8 +747,25 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
           worktreeBranch: changed(worktree_branch, () => worktree_branch as string),
         };
         if (Object.values(runChanges).some((value) => value !== undefined)) taskRepo.updateRun(taskRepo.currentRun(id), runChanges);
-        return { ok: true as const };
+        return { ok: true };
+      };
+      try {
+        // A status is written in the thread lock: a start or an archive in progress must not find it changed. Any other edit does
+        // not wait for one: it reads and writes the row without a gap in between.
+        const result = status === undefined
+          ? applyUpdate()
+          : status === 'archived'
+            ? await threadGate.withThreadLock(id, applyUpdate)
+            : await threadGate.withActive(id, applyUpdate);
+        if (!('ok' in result)) return reply.status(result.status).send(result.body);
+        return result;
       } catch (err: unknown) {
+        if (err instanceof ThreadError && err.code === 'thread_not_found') {
+          return reply.status(404).send({ error: 'Task not found' });
+        }
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived')) {
+          return reply.status(409).send({ error: err.message, code: err.code });
+        }
         return reply.status(500).send({ error: (err as Error).message });
       }
     },
@@ -1068,28 +1100,60 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         followUpComment += `\n\nAdditional instructions from the user:\n${additionalComment}`;
       }
 
-      // Clear pending questions and resume task
-      taskRepo.updateRun(run, { pendingQuestions: null });
-      logRepo.append(run, answerUnitId, 'status_change', { status: 'answers_submitted', answers });
-
-      // Resume execution via followUp with actual answer content
-      // Keep current status (waiting_input) so followUp can resolve the correct phase.
-      // followUp() re-runs the same execution gate checked above synchronously,
-      // but nothing awaits between the two calls, so it cannot newly block here —
-      // any rejection from this point on is a genuine run failure (tmux/worker/env
-      // resolution), not a gate block, and must not be swallowed silently: same
-      // failure-handling convention as approve-execution's failApprovedOperation
-      // (ExecutionApprovalDecision.ts) for every other fire-and-forget resume call.
-      // failAsyncTaskOperation() (AppendLog.ts) — same shared helper
-      // ExecutionApprovalDecision.ts's failApprovedOperation and
-      // approve-plan's failResumedOperation use, so this failure ALSO emits
-      // on the shared events EventEmitter (not just logRepo.append()), and
-      // therefore reaches other connected clients as a `task:status` WS
-      // event / push notification instead of leaving them stuck showing
-      // `waiting_input` forever.
-      executeTaskUseCase.followUp(answerUnitId, id, followUpComment, { answersQuestion: true }).catch((err: unknown) => {
-        failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log: request.log }, run, answerUnitId, 'answer_followup', err, 'answer follow-up failed');
+      // Resume execution via followUp with actual answer content. The task and run seen above are checked again under
+      // the thread lock: if another answer or a new run took over while this waited, nothing is written or sent and the
+      // caller gets 409 answer_outdated. The questions and answers_submitted are written only after that check passes,
+      // and the reply waits just until the follow-up has marked the task in_progress (not for the work to finish).
+      let resolveStarted!: () => void;
+      let rejectStarted!: (err: unknown) => void;
+      const started = new Promise<void>((resolve, reject) => {
+        resolveStarted = resolve;
+        rejectStarted = reject;
       });
+      let didStart = false;
+      const failAnswerFollowUp = (err: unknown): void => {
+        failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log: request.log }, run, answerUnitId, 'answer_followup', err, 'answer follow-up failed');
+      };
+      executeTaskUseCase.followUp(answerUnitId, id, followUpComment, {
+        answersQuestion: true,
+        expected: { run, statuses: ['waiting_input', 'review'], pendingQuestions: task.pendingQuestions },
+        transition: (_task, currentRun) => {
+          taskRepo.updateRun(currentRun, { pendingQuestions: null });
+          logRepo.append(currentRun, answerUnitId, 'status_change', { status: 'answers_submitted', answers });
+        },
+        onStarted: () => {
+          didStart = true;
+          resolveStarted();
+        },
+      }).then(
+        () => {
+          if (!didStart) rejectStarted(new Error('The answer follow-up ended before it started'));
+        },
+        (err: unknown) => {
+          if (didStart) {
+            failAnswerFollowUp(err);
+            return;
+          }
+          rejectStarted(err);
+        },
+      );
+
+      try {
+        await started;
+      } catch (err) {
+        if (err instanceof OutdatedStartError || err instanceof RunReplacedError) {
+          return reply.status(409).send({ error: err.message, code: 'answer_outdated' });
+        }
+        if (err instanceof ThreadError) {
+          return reply.status(409).send({ error: err.message, code: err.code });
+        }
+        if (err instanceof TaskNotFoundError) {
+          return reply.status(404).send({ error: 'Task not found' });
+        }
+        if (replyToExecutionGateError(err, reply)) return reply;
+        // The answer did not start the worker: followUp() already recorded its text once, before any check could refuse.
+        throw err;
+      }
 
       return { ok: true as const };
     },
@@ -1117,6 +1181,9 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         try {
           result = await respawnService.respawn(primaryWindow.id, srv);
         } catch (err) {
+          if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived')) {
+            return reply.status(409).send({ error: err.message, code: err.code });
+          }
           if (replyToExecutionGateError(err, reply)) return reply;
           if (err instanceof DuplicateAgentSessionError) {
             return reply.status(409).send({ error: 'session_already_running', windowId: err.windowId, sessionId: err.sessionId, message: err.message });
@@ -1149,6 +1216,9 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       try {
         legacyResult = await respawnService.resumeLegacySession(id, server);
       } catch (err) {
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived')) {
+          return reply.status(409).send({ error: err.message, code: err.code });
+        }
         if (replyToExecutionGateError(err, reply)) return reply;
         throw err;
       }
@@ -1161,55 +1231,16 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
   registerRoute(fastify, 'POST /api/tasks/:id/archive',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
-      const task = taskRepo.findById(id);
-      if (!task) return reply.status(404).send({ error: 'Task not found' });
-      if (task.status === 'archived') return { ok: true as const };
-
-      // A mux driver that is not usable answers 503 before the approval is consumed or anything else is changed.
-      taskCleanupService.assertWindowCloseable(task);
-
-      // A `pending_approval` task carries an outstanding untrusted-input
-      // execution gate (Issue #328) — this route used to overwrite `status`
-      // to 'archived' directly while leaving `pendingOperation` set, the same
-      // "changes status without touching the pending approval" bug the PUT
-      // /api/tasks/:id guard above already closed for arbitrary status edits
-      // (see that guard's own doc comment). Left as-is, the task became
-      // simultaneously un-approvable (GET .../execution-approval 404s once
-      // status is no longer 'pending_approval') and un-restorable
-      // (checkExecutionGate still sees the leftover pendingOperation and
-      // blocks the restore) — permanently stuck.
-      //
-      // Chosen fix: (b) consume the pending approval as a DENIAL, atomically,
-      // before archiving — not (a) reject the archive with 409. "Archive this,
-      // I don't need it anymore" already means "I don't want the pending
-      // operation to run either"; forcing the human to separately deny it
-      // first (via a UI screen that only shows for pending_approval tasks —
-      // ExecutionApprovalPanel, gone the moment they navigate away to hit
-      // archive) before they're allowed to archive would be a needless extra
-      // step for a decision they've already made. denyPendingApproval()
-      // reuses the SAME atomic consume + audit log path (`status_change` with
-      // `reason: 'execution_denied'`, forwarded over the same WS `task:status`
-      // bridge decideExecutionApproval's denial branch uses) so this leaves
-      // an identical audit trail to an explicit Deny — just with `'archived'`
-      // as the landing status instead of denial's usual 'failed' (this route
-      // is about to set 'archived' below anyway).
-      if (task.status === ('pending_approval' as TaskStatus)) {
-        const project = projectRepo.findById(task.projectId);
-        const unitId = resolveUnitId(task, project);
-        const outcome = denyPendingApproval({ taskRepo, logRepo, executeTaskUseCase, auditLog: auditLogService }, task, unitId, 'archived' as TaskStatus, request.principal ?? OPERATOR_PRINCIPAL);
-        if (!outcome.consumed) {
-          return reply.status(409).send({ error: `Task ${id}'s pending approval was already resolved by a concurrent request` });
+      try {
+        await threadArchiveService.archive(id, request.principal ?? OPERATOR_PRINCIPAL);
+        return { ok: true as const };
+      } catch (err) {
+        if (err instanceof ThreadError) {
+          if (err.code === 'thread_not_found') return reply.status(404).send({ error: 'Task not found' });
+          if (err.code === 'approval_conflict') return reply.status(409).send({ error: err.message });
         }
+        throw err;
       }
-
-      executeTaskUseCase.stopByTaskId(id);
-      await taskCleanupService.closeWindow(task, request.log);
-      await taskCleanupService.cleanup(task, request.log);
-      for (const win of windowRepo.findByTask(id)) {
-        windowRepo.remove(win.id);
-      }
-      taskRepo.updateRun(taskRepo.currentRun(id), { status: 'archived' as TaskStatus });
-      return { ok: true as const };
     },
   );
 
@@ -1217,15 +1248,21 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
   registerRoute(fastify, 'POST /api/tasks/:id/restore',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
-      const task = taskRepo.findById(id);
-      if (!task) return reply.status(404).send({ error: 'Task not found' });
-      if (task.status !== 'archived') {
-        return reply.status(400).send({ error: `Task status '${task.status}' is not restorable` });
-      }
       try {
-        const result = await taskRestoreService.restore(task, request.log);
-        return { ok: true as const, tmuxTarget: result.tmuxTarget, worktreePath: result.worktreePath };
+        // Whether it is archived is read inside the thread lock: an archive that was decided while this waited wins.
+        return await threadGate.withActive(id, async () => {
+          const task = taskRepo.findById(id);
+          if (!task) return reply.status(404).send({ error: 'Task not found' });
+          if (task.status !== 'archived') {
+            return reply.status(400).send({ error: `Task status '${task.status}' is not restorable` });
+          }
+          const result = await taskRestoreService.restore(task, request.log, { threadGateHeld: true });
+          return { ok: true as const, tmuxTarget: result.tmuxTarget, worktreePath: result.worktreePath };
+        });
       } catch (err) {
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived')) {
+          return reply.status(409).send({ error: err.message, code: err.code });
+        }
         // Gate-blocked restores (Issue #328) become 409/403, not a generic
         // 500 — same conversion every other execution entry point applies
         // (see replyToExecutionGateError's doc comment for the full list).

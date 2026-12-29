@@ -78,6 +78,25 @@ export function workerNotReadyReason(err: unknown): string | null {
   return null;
 }
 
+/** Whether a prompt that failed to be sent is certainly still with the person (`no`) or may have reached the worker (`maybe`). */
+export type WorkerPromptSubmission = 'no' | 'maybe';
+
+/** What sendPrompt() recorded on the error it threw; an unmarked error is taken as `maybe`. */
+export function workerPromptSubmissionOf(err: unknown): WorkerPromptSubmission {
+  if (typeof err !== 'object' || err === null) return 'maybe';
+  const marked = (err as { azitoPromptSubmission?: unknown }).azitoPromptSubmission;
+  return marked === 'no' ? 'no' : 'maybe';
+}
+
+/** Attaches the submission state once: the first, more specific mark (e.g. cleared `prompt_not_submitted`) is kept. */
+export function markWorkerPromptSubmission<T extends Error>(err: T, submitted: WorkerPromptSubmission): T {
+  const marked = (err as { azitoPromptSubmission?: unknown }).azitoPromptSubmission;
+  if (marked !== 'no' && marked !== 'maybe') {
+    Object.defineProperty(err, 'azitoPromptSubmission', { value: submitted, configurable: true });
+  }
+  return err;
+}
+
 /** How long the agent wants between its text and the Enter that submits it (its transcript profile; the chat's input waits the same). */
 function submitDelayMsOf(kind: TuiAgentKind | null): number {
   if (kind === null) return 0;
@@ -192,34 +211,46 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
    * the line and Enter are sent together, and a key that did not arrive shows as the wait for completion running out.
    */
   async sendPrompt(ctx: WorkerContext, prompt: string): Promise<void> {
-    const kind = ctx.agentKind;
-    const logCtx = { run: ctx.run, unitId: ctx.unitId };
-    if (kind === null) {
-      const instruction = await this.promptFiles.stage(ctx.server, ctx.run, ctx.unitId, prompt);
-      await this.workerInput.sendPrompt(ctx.server, ctx.handle, instruction, logCtx, ctx.supervisorTarget);
-      return;
-    }
-    // One budget for all the waiting for a turn to end, before and after the file is written.
-    const turnWait: TurnWait = { since: null, above: null, stableSince: 0, turnSeen: false };
-    let instruction: string | null = null;
-    for (;;) {
-      await this.awaitEmptyInput(ctx, kind, turnWait);
-      instruction ??= await this.promptFiles.stage(ctx.server, ctx.run, ctx.unitId, prompt);
-      // A turn that starts while the file is written is waited for as well, not a reason to stop at once.
-      if (await this.inputStillFreeNow(ctx, kind)) break;
-    }
+    let submission: WorkerPromptSubmission = 'no';
     try {
-      await this.workerInput.typePrompt(ctx.server, ctx.handle, instruction, logCtx, ctx.supervisorTarget);
-      await this.awaitLineDrawn(ctx, kind, instruction);
-      const submitDelayMs = submitDelayMsOf(kind);
-      if (submitDelayMs > 0) await sleep(submitDelayMs);
-      await this.workerInput.submitPrompt(ctx.server, ctx.handle, logCtx, ctx.supervisorTarget);
-      await this.confirmSubmitted(ctx, kind, instruction);
+      const kind = ctx.agentKind;
+      const logCtx = { run: ctx.run, unitId: ctx.unitId };
+      if (kind === null) {
+        const instruction = await this.promptFiles.stage(ctx.server, ctx.run, ctx.unitId, prompt);
+        // Text and Enter go together, so a failure from here on may have submitted the line.
+        submission = 'maybe';
+        await this.workerInput.sendPrompt(ctx.server, ctx.handle, instruction, logCtx, ctx.supervisorTarget);
+        return;
+      }
+      // One budget for all the waiting for a turn to end, before and after the file is written.
+      const turnWait: TurnWait = { since: null, above: null, stableSince: 0, turnSeen: false };
+      let instruction: string | null = null;
+      for (;;) {
+        await this.awaitEmptyInput(ctx, kind, turnWait);
+        instruction ??= await this.promptFiles.stage(ctx.server, ctx.run, ctx.unitId, prompt);
+        // A turn that starts while the file is written is waited for as well, not a reason to stop at once.
+        if (await this.inputStillFreeNow(ctx, kind)) break;
+      }
+      try {
+        await this.workerInput.typePrompt(ctx.server, ctx.handle, instruction, logCtx, ctx.supervisorTarget);
+        await this.awaitLineDrawn(ctx, kind, instruction);
+        const submitDelayMs = submitDelayMsOf(kind);
+        if (submitDelayMs > 0) await sleep(submitDelayMs);
+        // Once the Enter is attempted the prompt may have been taken, whatever the next look at the screen says.
+        submission = 'maybe';
+        await this.workerInput.submitPrompt(ctx.server, ctx.handle, logCtx, ctx.supervisorTarget);
+        await this.confirmSubmitted(ctx, kind, instruction);
+      } catch (err) {
+        // A stop the checks above raised has taken care of the input itself; any other error (a screen that could not be read once, a key
+        // that did not go) may leave the line in the input, where the next Enter would submit what the task was stopped for.
+        if (err instanceof TuiNotReadyError || err instanceof WorkerNotRunningError) throw err;
+        throw await this.errorAfterTyping(ctx, kind, instruction, err);
+      }
     } catch (err) {
-      // A stop the checks above raised has taken care of the input itself; any other error (a screen that could not be read once, a key
-      // that did not go) may leave the line in the input, where the next Enter would submit what the task was stopped for.
-      if (err instanceof TuiNotReadyError || err instanceof WorkerNotRunningError) throw err;
-      throw await this.errorAfterTyping(ctx, kind, instruction, err);
+      if (err instanceof Error) {
+        markWorkerPromptSubmission(err, err instanceof WorkerNotRunningError ? 'no' : submission);
+      }
+      throw err;
     }
   }
 
@@ -294,7 +325,7 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
     for (;;) {
       screen = await this.captureScreen(ctx);
       if (inputHoldsLine(readInputBox(kind, screen), instruction)) return;
-      if (Date.now() >= deadline) throw await this.stoppedWithInputCleared(ctx, kind, instruction, 'prompt_not_typed');
+      if (Date.now() >= deadline) throw (await this.stoppedWithInputCleared(ctx, kind, instruction, 'prompt_not_typed')).error;
       await sleep(LINE_DRAW_POLL_MS);
     }
   }
@@ -315,10 +346,13 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
         if (Date.now() >= deadline) break;
         await sleep(SUBMIT_CONFIRM_POLL_MS);
       }
-      if (box.state === 'unknown') throw await this.stoppedWithInputCleared(ctx, kind, instruction, 'input_state_unknown');
+      if (box.state === 'unknown') throw (await this.stoppedWithInputCleared(ctx, kind, instruction, 'input_state_unknown')).error;
       if (resendEnter) await this.workerInput.submitPrompt(ctx.server, ctx.handle, { run: ctx.run, unitId: ctx.unitId }, ctx.supervisorTarget);
     }
-    throw await this.stoppedWithInputCleared(ctx, kind, instruction, 'prompt_not_submitted');
+    const notSubmitted = await this.stoppedWithInputCleared(ctx, kind, instruction, 'prompt_not_submitted');
+    // Only a line this task cleared itself (a Ctrl+U did it) is certainly unsent; a line that was already gone may have been submitted by a late Enter.
+    if (notSubmitted.clearedByTask && !notSubmitted.busyAfterClear) markWorkerPromptSubmission(notSubmitted.error, 'no');
+    throw notSubmitted.error;
   }
 
   private async captureScreenOrNull(ctx: WorkerContext): Promise<string | null> {
@@ -336,19 +370,21 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
    * Takes the task's line back with Ctrl+U while the remaining input can still be identified as ours. If a wrapped remainder can no
    * longer be identified, stop and leave it for the user to clear. Returns the last input state, or null if the screen could not be read.
    */
-  private async clearOwnLine(ctx: WorkerContext, kind: TuiAgentKind, instruction: string): Promise<{ screen: string; box: InputBox } | null> {
+  private async clearOwnLine(ctx: WorkerContext, kind: TuiAgentKind, instruction: string): Promise<{ screen: string; box: InputBox; clears: number } | null> {
     let screen = await this.captureScreenOrNull(ctx);
     if (screen === null) return null;
     let box = readInputBox(kind, screen);
+    let clears = 0;
     if (inputHoldsLine(box, instruction)) {
       for (let keys = 0; keys < CLEAR_MAX_KEYS && inputHoldsLine(box, instruction); keys++) {
         await this.workerInput.clearInputLine(ctx.server, ctx.handle);
+        clears++;
         await sleep(CLEAR_POLL_MS);
         screen = (await this.captureScreenOrNull(ctx)) ?? screen;
         box = readInputBox(kind, screen);
       }
     }
-    return { screen, box };
+    return { screen, box, clears };
   }
 
   /**
@@ -356,16 +392,20 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
    * seen empty at the end (our line could not be removed, or something else is in it, or it cannot be read), the message says to look at it
    * before resuming.
    */
-  private async stoppedWithInputCleared(ctx: WorkerContext, kind: TuiAgentKind, instruction: string, reason: TuiNotReadyReason): Promise<TuiNotReadyError> {
-    let left: { screen: string; box: InputBox } | null;
+  private async stoppedWithInputCleared(ctx: WorkerContext, kind: TuiAgentKind, instruction: string, reason: TuiNotReadyReason): Promise<{ error: TuiNotReadyError; clearedByTask: boolean; busyAfterClear: boolean }> {
+    let left: { screen: string; box: InputBox; clears: number } | null;
     try {
       left = await this.clearOwnLine(ctx, kind, instruction);
     } catch (err) {
       // The reason that stopped the task stays; the failure of the cleanup is added to it.
-      return new TuiNotReadyError(reason, '', true, true, err instanceof Error ? err.message : String(err));
+      return { error: new TuiNotReadyError(reason, '', true, true, err instanceof Error ? err.message : String(err)), clearedByTask: false, busyAfterClear: false };
     }
-    if (left === null) return new TuiNotReadyError(reason, '', true, true);
-    return new TuiNotReadyError(reason, left.screen, left.box.state !== 'empty', left.box.state === 'unknown' || left.box.state === 'ambiguous');
+    if (left === null) return { error: new TuiNotReadyError(reason, '', true, true), clearedByTask: false, busyAfterClear: false };
+    return {
+      error: new TuiNotReadyError(reason, left.screen, left.box.state !== 'empty', left.box.state === 'unknown' || left.box.state === 'ambiguous'),
+      clearedByTask: left.clears > 0 && left.box.state === 'empty',
+      busyAfterClear: isWorkerBusy(kind, left.screen),
+    };
   }
 
   /** The same for an error that is not one of the checks' (a failed look at the screen, a key that did not go): the original error is kept, with a note when the input may hold a line. */

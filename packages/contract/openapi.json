@@ -6852,7 +6852,12 @@
                       "type": "string"
                     },
                     "code": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "parent_archived",
+                        "thread_archived",
+                        "has_active_subthreads"
+                      ]
                     },
                     "operation": {
                       "type": "string"
@@ -59688,7 +59693,23 @@
                       "type": "string"
                     },
                     "code": {
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "answer_outdated",
+                            "plan_outdated"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "parent_archived",
+                            "thread_archived",
+                            "has_active_subthreads"
+                          ]
+                        }
+                      ]
                     },
                     "operation": {
                       "type": "string"
@@ -60661,7 +60682,12 @@
                       "type": "string"
                     },
                     "code": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "parent_archived",
+                        "thread_archived",
+                        "has_active_subthreads"
+                      ]
                     },
                     "operation": {
                       "type": "string"
@@ -62295,7 +62321,23 @@
                       "type": "string"
                     },
                     "code": {
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "answer_outdated",
+                            "plan_outdated"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "parent_archived",
+                            "thread_archived",
+                            "has_active_subthreads"
+                          ]
+                        }
+                      ]
                     },
                     "operation": {
                       "type": "string"
@@ -62494,6 +62536,20 @@
                   "properties": {
                     "error": {
                       "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "parent_archived",
+                        "thread_archived",
+                        "has_active_subthreads"
+                      ]
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
                     },
                     "message": {
                       "type": "string"
@@ -62755,7 +62811,12 @@
                       "type": "string"
                     },
                     "code": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "parent_archived",
+                        "thread_archived",
+                        "has_active_subthreads"
+                      ]
                     },
                     "operation": {
                       "type": "string"

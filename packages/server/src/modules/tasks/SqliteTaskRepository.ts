@@ -1,6 +1,6 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { currentRunSql } from '../../shared/db/currentRun';
-import type { Task, ITaskRepository, TaskRequestUpdate, TaskRunUpdate } from './Task';
+import type { Task, ITaskRepository, TaskRequestUpdate, TaskRunUpdate, ThreadTask } from './Task';
 import type { RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
 import { SqliteRunRepository } from '../runs/SqliteRunRepository';
 import type { TaskStatus } from './TaskStatus';
@@ -159,6 +159,7 @@ export class SqliteTaskRepository implements ITaskRepository {
   private listByUnitStmt;
   private listByStatusStmt;
   private getStmt;
+  private getThreadStmt;
   private getByRunStmt;
   private createStmt;
   private updateStmt;
@@ -166,6 +167,8 @@ export class SqliteTaskRepository implements ITaskRepository {
   private recordExecutionGateBlockStmt;
   private preApproveExecutionStmt;
   private updateStatusStmt;
+  private setArchivedAtStmt;
+  private clearArchivedAtStmt;
   private updateCurrentPhaseStmt;
   private touchStmt;
   private deleteStmt;
@@ -182,6 +185,7 @@ export class SqliteTaskRepository implements ITaskRepository {
     this.listByUnitStmt = db.prepare(`${SELECT_TASKS} AND t.unit_id = ? ${BY_PRIORITY}`);
     this.listByStatusStmt = db.prepare(`${SELECT_TASKS} AND COALESCE(r.status, 'open') = ? ${BY_PRIORITY}`);
     this.getStmt = db.prepare(`${SELECT_TASKS} AND t.id = ?`);
+    this.getThreadStmt = db.prepare(`SELECT ${TASK_COLUMNS} FROM tasks t LEFT JOIN runs r ON r.id = ${CURRENT_RUN} WHERE t.id = ?`);
     this.getByRunStmt = db.prepare(`SELECT ${TASK_COLUMNS} FROM tasks t JOIN runs r ON r.task_id = t.id WHERE r.id = ? AND t.id = ? AND t.project_id IS NOT NULL`);
     this.createStmt = db.prepare(
       'INSERT INTO tasks (project_id, unit_id, server_name, title, description, priority, self_review_max_attempts, require_plan_approval, source, source_ref, base_branch, target_branch, skip_pr, working_directory, branch, review_subagent, implement_subagent, sleep_after_push, input_trust, created_by_kind, created_by_id, created_via_generation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -228,6 +232,8 @@ export class SqliteTaskRepository implements ITaskRepository {
       "UPDATE runs SET execution_approved_fingerprint_hash = ? WHERE id = ? AND status = 'open' AND pending_operation IS NULL AND (SELECT input_trust FROM tasks WHERE tasks.id = runs.task_id) = 'untrusted'",
     );
     this.updateStatusStmt = db.prepare('UPDATE runs SET status = ? WHERE id = ?');
+    this.setArchivedAtStmt = db.prepare("UPDATE tasks SET archived_at = COALESCE(archived_at, datetime('now')) WHERE id = ?");
+    this.clearArchivedAtStmt = db.prepare('UPDATE tasks SET archived_at = NULL, archived_with_parent = 0 WHERE id = ?');
     this.updateCurrentPhaseStmt = db.prepare('UPDATE runs SET current_phase = ? WHERE id = ?');
     this.touchStmt = db.prepare("UPDATE tasks SET updated_at = datetime('now') WHERE id = ?");
     this.deleteStmt = db.prepare('DELETE FROM tasks WHERE id = ?');
@@ -306,6 +312,11 @@ export class SqliteTaskRepository implements ITaskRepository {
     return row ? this.toEntity(row) : null;
   }
 
+  findThreadTask(id: number): ThreadTask | null {
+    const row = this.getThreadStmt.get(id) as TaskRow | undefined;
+    return row ? { ...this.toEntity(row), projectId: row.project_id } : null;
+  }
+
   findByRun(run: RunRef): Task | null {
     const row = this.getByRunStmt.get(run.runId, run.taskId) as TaskRow | undefined;
     return row ? this.toEntity(row) : null;
@@ -322,7 +333,11 @@ export class SqliteTaskRepository implements ITaskRepository {
   }
 
   continueRun(taskId: number): RunRef {
-    return this.runs.continuation(taskId);
+    return this.db.transaction((): RunRef => {
+      const run = this.runs.continuation(taskId);
+      this.syncArchivedAt(taskId);
+      return run;
+    })();
   }
 
   isReplaced(run: RunRef): boolean {
@@ -330,11 +345,19 @@ export class SqliteTaskRepository implements ITaskRepository {
   }
 
   prepareRun(taskId: number): RunRef {
-    return this.runs.prepare(taskId);
+    return this.db.transaction((): RunRef => {
+      const run = this.runs.prepare(taskId);
+      this.syncArchivedAt(taskId);
+      return run;
+    })();
   }
 
   startRun(taskId: number, placement: RunPlacement): RunRef {
-    return this.runs.start(taskId, placement);
+    return this.db.transaction((): RunRef => {
+      const run = this.runs.start(taskId, placement);
+      this.syncArchivedAt(taskId);
+      return run;
+    })();
   }
 
   recordSnapshot(run: RunRef, snapshot: RunSnapshot): number | null {
@@ -432,7 +455,10 @@ export class SqliteTaskRepository implements ITaskRepository {
       if (columns.length > 0) this.db.prepare(`UPDATE runs SET ${columns.join(', ')} WHERE id = ?`).run(...values, run.runId);
       if (!isCurrent) return;
       this.touchStmt.run(run.taskId);
-      if (data.status) this.revokeIfTokenRevokingStatus(run.taskId, data.status);
+      if (data.status) {
+        this.syncArchivedAt(run.taskId);
+        this.revokeIfTokenRevokingStatus(run.taskId, data.status);
+      }
     })();
   }
 
@@ -448,7 +474,10 @@ export class SqliteTaskRepository implements ITaskRepository {
       }
       if (apply() === 0) return false;
       this.touchStmt.run(run.taskId);
-      if (status) this.revokeIfTokenRevokingStatus(run.taskId, status);
+      if (status) {
+        this.syncArchivedAt(run.taskId);
+        this.revokeIfTokenRevokingStatus(run.taskId, status);
+      }
       return true;
     })();
   }
@@ -494,7 +523,7 @@ export class SqliteTaskRepository implements ITaskRepository {
       run.runId,
       fields.priorStatus,
       fields.manifestHash,
-    ).changes);
+    ).changes, 'pending_approval');
   }
 
   preApproveExecution(run: RunRef, fingerprintHash: string): boolean {
@@ -503,6 +532,34 @@ export class SqliteTaskRepository implements ITaskRepository {
 
   updateStatus(run: RunRef, status: TaskStatus): void {
     this.writeState(run, `status ${status}`, () => this.updateStatusStmt.run(status, run.runId).changes, status);
+  }
+
+  /**
+   * Updates the status of the task's latest run, without creating a run: a thread that has never run has nothing to
+   * reopen. Keeps `tasks.archived_at` and the revocation of task tokens in the same transaction as the status write.
+   */
+  updateLatestRunStatus(taskId: number, status: TaskStatus): boolean {
+    return this.db.transaction((): boolean => {
+      const latest = this.runs.latest(taskId);
+      if (!latest) return false;
+      if (this.updateStatusStmt.run(status, latest.id).changes === 0) return false;
+      this.touchStmt.run(taskId);
+      this.syncArchivedAt(taskId);
+      this.revokeIfTokenRevokingStatus(taskId, status);
+      return true;
+    })();
+  }
+
+  /**
+   * Rule: a task's `archived_at` says whether its current run is archived. It is computed from the run `currentRunSql`
+   * names now, on every change of that run, not copied from the status a caller wrote — a write to an earlier run, or a
+   * successor taken away, leaves it right. A task with no run has no archived_at to touch.
+   */
+  private syncArchivedAt(taskId: number): void {
+    const latest = this.runs.latest(taskId);
+    if (!latest) return;
+    if (latest.status === 'archived') this.setArchivedAtStmt.run(taskId);
+    else this.clearArchivedAtStmt.run(taskId);
   }
 
   /**

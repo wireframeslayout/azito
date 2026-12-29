@@ -20,7 +20,7 @@ const refused = apiErrorSchema.extend({
   unknown: z.array(z.string()).optional(), accepted: z.array(z.string()).optional(), issues: z.array(z.unknown()).optional(),
   kind: z.string().optional(), reason: z.string().optional(),
 });
-/** What is in the way of starting: `insufficient_resources` carries the measurement, `session_already_running` the window. */
+/** What is in the way of starting: `insufficient_resources` carries the measurement, `session_already_running` the window; `parent_archived` / `thread_archived` when the thread was archived. */
 const busy = apiErrorSchema.extend({
   resources: z.unknown().optional(), windowId: z.number().optional(), sessionId: z.string().optional(), taskId: z.number().optional(),
   /** With `conversation_held`: who has the conversation (`chat` or `cli`). */

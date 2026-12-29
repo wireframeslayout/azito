@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { fixture } from './fixtures/readFixture';
 import { createFakeWorkerPane, workerScreenWith } from './fakeWorkerScreen';
 import { asPaneHandle } from '@azito/shared';
-import { TuiNotReadyError, TuiWorkerRuntime, workerNotReadyReason } from './TuiWorkerRuntime';
+import { TuiNotReadyError, TuiWorkerRuntime, workerNotReadyReason, workerPromptSubmissionOf } from './TuiWorkerRuntime';
 import { WorkerNotRunningError } from '../WorkerInputService';
 import { posixDialect } from '../../../../shared/os/shellDialect';
 
@@ -261,6 +261,16 @@ describe('TuiWorkerRuntime.sendPrompt — nothing of the prompt is typed into a 
     await runtime.sendPrompt({ server, handle: asPaneHandle('sess:1.1'), driver: tmux as any, supervisorTarget: 'sess:1', run: runOf(1), unitId: 1, agentKind: null }, PROMPT);
     expect(tmux.captureScreen).not.toHaveBeenCalled();
     expect(workerInput.sendPrompt).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks a generic send that failed as maybe, and one refused at a bare shell as no', async () => {
+    const ctx = (tmux: unknown) => ({ server, handle: asPaneHandle('sess:1.1'), driver: tmux as any, supervisorTarget: 'sess:1', run: runOf(1), unitId: 1, agentKind: null });
+    const failed = makeRuntime([''], 'some-tool');
+    failed.workerInput.sendPrompt.mockRejectedValueOnce(new Error('send-keys failed'));
+    expect(workerPromptSubmissionOf(await failed.runtime.sendPrompt(ctx(failed.tmux), PROMPT).catch((err: unknown) => err))).toBe('maybe');
+    const atShell = makeRuntime([''], 'some-tool');
+    atShell.workerInput.sendPrompt.mockRejectedValueOnce(new WorkerNotRunningError('/bin/bash'));
+    expect(workerPromptSubmissionOf(await atShell.runtime.sendPrompt(ctx(atShell.tmux), PROMPT).catch((err: unknown) => err))).toBe('no');
   });
 });
 
@@ -635,6 +645,40 @@ describe('TuiWorkerRuntime.sendPrompt — the line has to be drawn, submitted an
     expect(h.workerInput.clearInputLine).toHaveBeenCalledTimes(1);
     expect(h.pane.screen()).toContain('Ask Codex to do anything');
     expect((err as Error).message).not.toMatch(/消してから再開/);
+    // The line was taken back before it was submitted: the question can be asked again.
+    expect(workerPromptSubmissionOf(err)).toBe('no');
+  });
+
+  it.each(['codex', 'claude'] as const)('does not call a %s prompt unsent when its line was already gone at the cleanup (a late Enter, no Ctrl+U)', async (kind) => {
+    const h = sendHarness(kind, { enterIgnored: 99 });
+    const original = h.tmux.captureScreen.getMockImplementation()!;
+    let afterSecondEnter = 0;
+    h.tmux.captureScreen.mockImplementation(async () => {
+      if (h.workerInput.submitPrompt.mock.calls.length >= 2) {
+        afterSecondEnter++;
+        if (afterSecondEnter >= 19) return { stdout: workerScreenWith(''), stderr: '', code: 0 };
+      }
+      return original();
+    });
+    const err = await h.send();
+    expect(err).toMatchObject({ name: 'TuiNotReadyError', reason: 'prompt_not_submitted', inputLeft: false });
+    expect(h.workerInput.clearInputLine).not.toHaveBeenCalled();
+    expect(workerPromptSubmissionOf(err)).toBe('maybe');
+  });
+
+  it.each(['codex', 'claude'] as const)('leaves a %s prompt as maybe when the worker is busy after its line was cleared', async (kind) => {
+    const h = sendHarness(kind, { enterIgnored: 99 });
+    const original = h.tmux.captureScreen.getMockImplementation()!;
+    const busy = kind === 'codex'
+      ? workerScreenWith('').replace('Worked for 1s', '• Working (3s • esc to interrupt)')
+      : `✻ Thinking… (esc to interrupt)\n${workerScreenWith('')}`;
+    h.tmux.captureScreen.mockImplementation(async () => (
+      h.workerInput.clearInputLine.mock.calls.length > 0 ? { stdout: busy, stderr: '', code: 0 } : original()
+    ));
+    const err = await h.send();
+    expect(err).toMatchObject({ name: 'TuiNotReadyError', reason: 'prompt_not_submitted' });
+    expect(h.workerInput.clearInputLine).toHaveBeenCalledTimes(1);
+    expect(workerPromptSubmissionOf(err)).toBe('maybe');
   });
 
   it('says to clear the input before resuming when the line could not be taken back', async () => {
@@ -643,6 +687,7 @@ describe('TuiWorkerRuntime.sendPrompt — the line has to be drawn, submitted an
     expect(err).toMatchObject({ name: 'TuiNotReadyError', reason: 'prompt_not_submitted', inputLeft: true });
     expect((err as Error).message).toMatch(/入力欄に残った 1 行を消してから再開してください/);
     expect(h.workerInput.clearInputLine).toHaveBeenCalledTimes(5);
+    expect(workerPromptSubmissionOf(err)).toBe('maybe');
   });
 
   it('stops clearing once the input shows an ambiguous hint after our line is removed', async () => {
@@ -701,6 +746,7 @@ describe('TuiWorkerRuntime.sendPrompt — the line has to be drawn, submitted an
     expect(h.workerInput.submitPrompt).not.toHaveBeenCalled();
     expect(h.workerInput.clearInputLine).toHaveBeenCalledTimes(1);
     expect(h.pane.screen()).toContain('Ask Codex to do anything');
+    expect(workerPromptSubmissionOf(err)).toBe('no');
   });
 
   it('a key that fails to go (the Enter): the input is cleaned up the same way, and a line that cannot be cleared is reported with the original error as the cause', async () => {
@@ -710,6 +756,8 @@ describe('TuiWorkerRuntime.sendPrompt — the line has to be drawn, submitted an
     expect((err as Error).message).toMatch(/^send-keys failed。入力欄に残った 1 行を消してから再開してください/);
     expect(((err as Error).cause as Error).message).toBe('send-keys failed');
     expect(h.workerInput.clearInputLine).toHaveBeenCalledTimes(5);
+    // Enter was tried: the prompt may have reached the worker.
+    expect(workerPromptSubmissionOf(err)).toBe('maybe');
   });
 
   it('when the screen cannot be read again either, the original error says that the input could not be checked', async () => {
