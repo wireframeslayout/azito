@@ -10,6 +10,8 @@ export interface PromptRecord {
 /** The plan round a run is in: after a request for changes, only that request's follow-up belongs to it. */
 export interface PlanRound {
   requestedChanges: string | null;
+  /** The request already led back to a review, so a crash after that lost nothing of it. */
+  answered: boolean;
   prompt: PromptRecord | null;
 }
 
@@ -38,14 +40,16 @@ export function lastPhasePrompt(logs: readonly ExecutionLog[], phase: string): P
 }
 
 export function readPlanRound(logs: readonly ExecutionLog[], phase: string): PlanRound {
-  let round: PlanRound = { requestedChanges: null, prompt: null };
+  let round: PlanRound = { requestedChanges: null, answered: false, prompt: null };
   for (const log of logs) {
     const entry = parseEntry(log);
     if (!entry) continue;
     if (log.type === 'status_change' && entry.status === 'plan_changes_requested') {
-      round = { requestedChanges: String(entry.feedback), prompt: null };
+      round = { requestedChanges: String(entry.feedback), answered: false, prompt: null };
+    } else if (log.type === 'status_change' && entry.status === 'phase_review') {
+      round = { ...round, answered: true };
     } else if (isPhasePrompt(log, entry, phase)) {
-      round = { requestedChanges: null, prompt: entry };
+      round = { requestedChanges: null, answered: false, prompt: entry };
     } else if (round.requestedChanges !== null && log.type === 'command' && entry.type === 'follow_up_prompt') {
       round = { ...round, prompt: entry };
     }

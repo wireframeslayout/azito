@@ -29,7 +29,7 @@ import { taskWindowRef } from '../../tmux/windowIdentity';
 import { taskResourceName } from '../../../shared/resourceNames';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import { isTaskTempFilePath, recordedSignalFilePath } from '../recordedTempFiles';
-import { lastPhasePrompt, readPlanRound, type PromptRecord } from './planRound';
+import { lastPhasePrompt, readPlanRound, type PlanRound, type PromptRecord } from './planRound';
 import { AmbiguousWindowKindError, resolveStoredWindowKind } from '../../tmux/storedWindowKind';
 
 export interface RecoveryLogger {
@@ -309,7 +309,7 @@ export class RecoverStuckTasksUseCase {
     if (needsPlanApproval) {
       const round = readPlanRound(this.logRepo.findByRun(task.run), phase);
       if (round.requestedChanges !== null) {
-        this.returnRevisionToReview(task, unit, round.requestedChanges, round.prompt);
+        this.returnRevisionToReview(task, unit, round.requestedChanges, round);
         return;
       }
     }
@@ -386,15 +386,17 @@ export class RecoverStuckTasksUseCase {
   }
 
   /** The agent is not resumed: a new planning prompt would not carry the requested changes, so a person decides. */
-  private returnRevisionToReview(task: StuckTask, unit: Unit, requestedChanges: string, prompt: PromptRecord | null): void {
+  private returnRevisionToReview(task: StuckTask, unit: Unit, requestedChanges: string, { prompt, answered }: PlanRound): void {
     const revised = prompt !== null && this.savePlan(task, this.readRevisedOutput(task, unit, prompt));
     const outcome = revised
       ? 'The revised plan was already written and is ready for review.'
       : 'The request may not have reached the agent: if the plan does not reflect it, send it again.';
-    this.logRepo.append(task.run, unit.id, 'status_change', {
-      status: 'phase_review',
-      message: `The hub restarted after plan changes were requested. ${outcome} Requested changes: "${requestedChanges}"`,
-    });
+    if (!answered) {
+      this.logRepo.append(task.run, unit.id, 'status_change', {
+        status: 'phase_review',
+        message: `The hub restarted after plan changes were requested. ${outcome} Requested changes: "${requestedChanges}"`,
+      });
+    }
     this.awaitPlanApproval(task);
   }
 
@@ -407,7 +409,7 @@ export class RecoverStuckTasksUseCase {
   private savePlan(task: StuckTask, output: string | null): boolean {
     if (output === null) return false;
     const { cleanOutput } = extractPhaseSummary(output);
-    if (!cleanOutput) return false;
+    if (!cleanOutput.trim()) return false;
     this.taskRepo.updateRun(task.run, { planMarkdown: cleanOutput });
     return true;
   }

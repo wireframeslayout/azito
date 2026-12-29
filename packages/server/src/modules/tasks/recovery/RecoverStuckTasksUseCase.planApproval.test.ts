@@ -178,7 +178,7 @@ describe.each<Mode>(['tmux-pipe', 'http-signal'])('startup recovery around a pla
     it('keeps the current plan when the revision wrote nothing', async () => {
       reviewedFirstPlan(mode);
       requestChanges();
-      sendPrompt(mode, 'follow_up', '');
+      sendPrompt(mode, 'follow_up', '  \n');
 
       await recover(mode);
 
@@ -197,6 +197,20 @@ describe.each<Mode>(['tmux-pipe', 'http-signal'])('startup recovery around a pla
       expectAwaitingApproval('first revision, with a note');
       expect(messages().at(-1)).toContain('may not have reached the agent');
       expect(messages().at(-1)).toContain('second request');
+    });
+
+    it('does not ask to resend a request that already led back to review', async () => {
+      reviewedFirstPlan(mode);
+      requestChanges();
+      sendPrompt(mode, 'follow_up', 'revised plan');
+      taskRepo.updateRun(run, { planMarkdown: 'revised plan' });
+      logRepo.append(run, 1, 'status_change', { status: 'phase_review' });
+      taskRepo.updateStatus(run, 'in_progress');
+
+      await recover(mode);
+
+      expectAwaitingApproval('revised plan');
+      expect(messages().join('')).not.toContain('plan changes were requested');
     });
 
     it('goes on implementing when the hub died after approval, before the implementing prompt', async () => {
