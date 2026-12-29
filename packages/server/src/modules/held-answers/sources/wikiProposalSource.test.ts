@@ -1,4 +1,5 @@
 // Held answers to proposals of a real wiki (database and git).
+import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { wikiProposalAnswerSchema } from '@azito/contract';
@@ -30,7 +31,7 @@ function over(wiki: WikiModule): void {
     sessions: { placesOf: (ids) => new Map(ids.flatMap((id) => (conversations.has(id) ? [[id, conversations.get(id)!]] : []))) },
   });
   service = new HeldAnswerService({
-    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, run_step: source },
+    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, execution_approval: source, run_step: source },
     blocked: () => null, clock, delayMs: 5000, changed: () => {}, warn: () => {},
   });
 }
@@ -60,7 +61,7 @@ async function propose(body: string, extra: Partial<ProposalInput> = {}): Promis
 }
 
 const hold = (itemId: string, answer: unknown, openedDetail?: boolean, rev = source.read(itemId)!.rev) => (
-  service.hold({ id: randomUUID(), source: 'wiki_proposal', itemId, rev, answer, openedDetail }).answer
+  service.hold({ id: randomUUID(), source: 'wiki_proposal', itemId, rev, answer, openedDetail }, OPERATOR_PRINCIPAL).answer
 );
 
 async function sent(id: string): Promise<{ state: string; reason_code: string | null }> {
@@ -123,7 +124,7 @@ describe('the proposals as a source', () => {
       expect(source.read(id)).toMatchObject({ open: false });
       expect(source.list()).toEqual([]);
       expect(fx.wiki.queries.proposalById(Number(id))!.status).toBe(status);
-      await expect(source.answer(id, { rev: '1', answer, answerId: held.id })).resolves.toBeUndefined();
+      await expect(source.answer(id, { rev: '1', answer, answerId: held.id, actor: OPERATOR_PRINCIPAL })).resolves.toBeUndefined();
       expect(await body()).toBe(after);
     },
   );

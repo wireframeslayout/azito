@@ -651,6 +651,7 @@
       "action": "確認と ToDo",
       "session_request": "会話の質問と許可",
       "wiki_proposal": "Wiki の提案",
+      "execution_approval": "実行の承認",
       "run_decision": "実行の計画と質問",
       "run_step": "ワークフローの確認と質問"
     },

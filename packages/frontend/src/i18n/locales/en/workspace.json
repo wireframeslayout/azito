@@ -651,6 +651,7 @@
       "action": "confirmations and to-dos",
       "session_request": "questions and permissions of conversations",
       "wiki_proposal": "wiki proposals",
+      "execution_approval": "execution approvals",
       "run_decision": "plans and questions of runs",
       "run_step": "confirmations and questions of workflows"
     },

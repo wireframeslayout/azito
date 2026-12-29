@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -81,7 +82,7 @@ async function deliver(db: ReturnType<typeof openDatabase>, mode: 'plan' | 'ques
   const setup = setupDecision(db, mode);
   const item = setup.source.list()[0];
   if (!item) throw new Error('decision was not listed');
-  await setup.source.answer(item.itemId, { rev: item.rev, answer: action, answerId: 'same-answer' });
+  await setup.source.answer(item.itemId, { rev: item.rev, answer: action, answerId: 'same-answer', actor: OPERATOR_PRINCIPAL });
   if (snapshotPath) fs.writeFileSync(snapshotPath, db.serialize());
   return setup;
 }
@@ -150,7 +151,7 @@ describe('decision state and execution log are atomic', () => {
       try {
         const replay = setupDecisionForExistingRun(reopened, completed.run, mode);
         await replay.source.answer(String(completed.run.runId), {
-          rev: 'snapshot revision is intentionally stale', answer: action, answerId: 'same-answer',
+          rev: 'snapshot revision is intentionally stale', answer: action, answerId: 'same-answer', actor: OPERATOR_PRINCIPAL,
         });
         expect(replay.starts.count).toBe(0);
       } finally {
@@ -176,7 +177,7 @@ describe('decision state and execution log are atomic', () => {
       const setup = setupDecision(db, mode);
       const item = setup.source.list()[0]!;
       const committed = snapshotsOfCommits(db);
-      await setup.source.answer(item.itemId, { rev: item.rev, answer: action, answerId: 'same-answer' });
+      await setup.source.answer(item.itemId, { rev: item.rev, answer: action, answerId: 'same-answer', actor: OPERATOR_PRINCIPAL });
       expect(committed.length).toBeGreaterThan(0);
       for (const [index, bytes] of committed.entries()) {
         const file = path.join(root, `cut-${index}.db`);
@@ -193,7 +194,7 @@ describe('decision state and execution log are atomic', () => {
           // The same ID again: begun once more only where nothing was written.
           const replay = setupDecisionForExistingRun(reopened, setup.run, mode);
           if (written) {
-            await replay.source.answer(item.itemId, { rev: item.rev, answer: action, answerId: 'same-answer' });
+            await replay.source.answer(item.itemId, { rev: item.rev, answer: action, answerId: 'same-answer', actor: OPERATOR_PRINCIPAL });
             expect(replay.starts.count).toBe(0);
           } else {
             expect(replay.source.list().map(({ itemId, rev }) => ({ itemId, rev }))).toEqual([{ itemId: item.itemId, rev: item.rev }]);
@@ -217,7 +218,7 @@ describe('decision state and execution log are atomic', () => {
       db.exec("CREATE TRIGGER fail_status_log BEFORE INSERT ON execution_log WHEN NEW.type = 'status_change' BEGIN SELECT RAISE(ABORT, 'forced log failure'); END");
       const item = setup.source.list()[0]!;
       await expect(setup.source.answer(item.itemId, {
-        rev: item.rev, answer: { action: 'revise', comment: 'keep this request' }, answerId: 'failed-answer',
+        rev: item.rev, answer: { action: 'revise', comment: 'keep this request' }, answerId: 'failed-answer', actor: OPERATOR_PRINCIPAL,
       })).rejects.toThrow('forced log failure');
       expect(setup.taskRepo.findById(setup.run.taskId)).toMatchObject({ status: 'phase_review', planMarkdown: 'plan body' });
       const row = db.prepare('SELECT decision_answer_id, current_phase FROM runs WHERE id = ?').get(setup.run.runId) as Record<string, unknown>;

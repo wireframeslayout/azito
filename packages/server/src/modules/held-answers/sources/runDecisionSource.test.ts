@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase, type SqliteDatabase } from '../../../shared/db/Database';
 import { SqliteThreadRepository } from '../../threads/SqliteThreadRepository';
@@ -101,7 +102,7 @@ describe('runDecisionSource', () => {
   it('treats a redelivery of an already completed answer id as success', async () => {
     const fx = source([], row({ status: 'in_progress', decisionAnswerId: 'answer-1' }));
     await expect(fx.waiting.answer('8', {
-      rev: 'old-revision', answerId: 'answer-1', answer: { action: 'answer', answers: [{ index: 0, value: 'red' }] },
+      rev: 'old-revision', answerId: 'answer-1', actor: OPERATOR_PRINCIPAL, answer: { action: 'answer', answers: [{ index: 0, value: 'red' }] },
     })).resolves.toBeUndefined();
   });
 
@@ -136,7 +137,7 @@ describe('runDecisionSource', () => {
     const item = waiting.read('8')!;
 
     await waiting.answer('8', {
-      rev: item.rev, answerId: 'answer-1', answer: { action: 'answer', answers: [{ index: 0, value: 'yes' }] },
+      rev: item.rev, answerId: 'answer-1', actor: OPERATOR_PRINCIPAL, answer: { action: 'answer', answers: [{ index: 0, value: 'yes' }] },
     });
 
     expect(warn).toHaveBeenCalledWith('[run-decision] run 8 failed after start (Error)');
@@ -146,7 +147,7 @@ describe('runDecisionSource', () => {
   it('returns changed when a held decision revision no longer matches', async () => {
     const fx = source([], row());
     await expect(fx.waiting.answer('8', {
-      rev: 'old-revision', answerId: 'answer-1', answer: { action: 'answer', answers: [{ index: 0, value: 'red' }] },
+      rev: 'old-revision', answerId: 'answer-1', actor: OPERATOR_PRINCIPAL, answer: { action: 'answer', answers: [{ index: 0, value: 'red' }] },
     })).rejects.toMatchObject({ code: 'changed' });
   });
 
