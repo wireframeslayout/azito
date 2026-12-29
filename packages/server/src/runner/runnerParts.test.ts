@@ -5,18 +5,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { planSpawn } from './claudeCommand';
 import { ClaudeProcess } from './ClaudeProcess';
 import { CommandLedger } from './CommandLedger';
-import { Conversation } from './Conversation';
+import { Conversation, type ScheduleKeeping } from './Conversation';
 import { runSession } from './runSession';
 import { RUNNER_PROTOCOL } from '../shared/sessionRunner/protocol';
 import { OutputLog } from './OutputLog';
 import { ScheduleTracker } from '../shared/sessionRunner/scheduleTracker';
+import { claudeDriverOf } from './harness/claudeDriver';
+import { HARNESS_DRIVERS } from './harness/harnessDrivers';
+import { claudeReader } from '../shared/sessionRunner/harness/claudeEvents';
 import { shortened } from './outputRecords';
 
 let dir: string;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azito-runner-')); });
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
-const noSchedules = (): ScheduleTracker => new ScheduleTracker({ conversationId: 'c', schedules: [], unknown: false, unconfirmed: [] });
+const keeping = (tracker: ScheduleTracker): ScheduleKeeping => ({ tracker, save: () => {} });
+const noSchedules = (): ScheduleKeeping => keeping(new ScheduleTracker({ conversationId: 'c', schedules: [], unknown: false, unconfirmed: [] }));
 
 describe('CommandLedger', () => {
   it('reads back what was recorded, past a line cut short by a crash', () => {
@@ -34,7 +38,7 @@ describe('CommandLedger', () => {
 describe('OutputLog', () => {
   it('numbers on across restarts and, over its limit, drops what was confirmed and then all but what turns need', () => {
     const file = path.join(dir, 'output.jsonl');
-    const log = new OutputLog(file, 600);
+    const log = new OutputLog(file, 600, claudeReader);
     for (let i = 0; i < 4; i++) log.append('claude', { type: 'assistant', text: 'x'.repeat(100) });
     log.ack(4);
     for (let i = 0; i < 3; i++) log.append('claude', { type: 'assistant', text: 'y'.repeat(100) });
@@ -43,27 +47,27 @@ describe('OutputLog', () => {
     log.append('claude', { type: 'result' });
     expect(log.after(0).map((r) => r.data.type)).toContain('output_limit');
     expect(log.after(0).at(-1)!.data.type).toBe('result');
-    expect(new OutputLog(file, 600).seq).toBe(log.seq);
+    expect(new OutputLog(file, 600, claudeReader).seq).toBe(log.seq);
   });
 
   it('never restarts its numbers, even when everything was confirmed and dropped', () => {
     const file = path.join(dir, 'output.jsonl');
-    const log = new OutputLog(file, 100);
+    const log = new OutputLog(file, 100, claudeReader);
     for (let i = 0; i < 3; i++) log.append('claude', { type: 'result', text: 'x'.repeat(100) });
     log.ack(3);
     log.append('claude', { type: 'result' });
     log.ack(4);
     log.append('claude', { type: 'result', text: 'x'.repeat(200) });
     log.ack(5);
-    const compacted = new OutputLog(file, 100);
+    const compacted = new OutputLog(file, 100, claudeReader);
     compacted.ack(compacted.seq);
     compacted.append('claude', { type: 'result' });
     expect(compacted.seq).toBeGreaterThan(5);
-    expect(new OutputLog(file, 100).seq).toBe(compacted.seq);
+    expect(new OutputLog(file, 100, claudeReader).seq).toBe(compacted.seq);
   });
 
   it('keeps the kind and IDs of a line too large to keep', () => {
-    const log = new OutputLog(path.join(dir, 'output.jsonl'), 10 * 1024 * 1024);
+    const log = new OutputLog(path.join(dir, 'output.jsonl'), 10 * 1024 * 1024, claudeReader);
     log.append('claude', { type: 'control_request', request_id: 'r', request: { input: 'x'.repeat(2 * 1024 * 1024) } });
     expect(log.after(0)[0].data).toMatchObject({ type: 'control_request', request_id: 'r', truncated: true });
   });
@@ -100,8 +104,8 @@ describe('a message that comes while claude is being ended', () => {
     let exited = (): void => {};
     const gone = new Promise<void>((resolve) => { exited = resolve; });
     const claude = new ClaudeProcess([process.execPath, '-e', lingering], [], dir, { PATH: process.env.PATH ?? '' }, { onLine: () => {}, onExit: () => exited() });
-    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0), noSchedules(), () => {});
-    conversation.attach(claude);
+    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, claudeReader), claudeReader, noSchedules());
+    conversation.attach(claudeDriverOf(claude));
     claude.end();
     await expect(conversation.take({ id: 'm1', kind: 'user', text: 'hi' })).resolves.toEqual({ outcome: 'rejected', reason: 'claude has ended' });
     await gone;
@@ -113,7 +117,7 @@ describe('a runner that cannot read what it needs', () => {
   it.each([['another protocol', '{"protocol":0}'], ['no key beside it', JSON.stringify({ protocol: RUNNER_PROTOCOL })]])('removes its spec (%s)', async (_name, content) => {
     const spec = path.join(dir, 'spec-1.json');
     fs.writeFileSync(spec, content);
-    await expect(runSession(spec)).rejects.toThrow();
+    await expect(runSession(spec, HARNESS_DRIVERS)).rejects.toThrow();
     expect(fs.existsSync(spec)).toBe(false);
   });
 });
@@ -147,21 +151,21 @@ describe('OutputLog at its limit', () => {
 
   it('gives no number to what it does not keep, so a later runner never goes back', () => {
     const file = path.join(dir, 'output.jsonl');
-    const log = new OutputLog(file, 500);
+    const log = new OutputLog(file, 500, claudeReader);
     let highest = 0;
     for (let i = 0; i < 12; i++) highest = Math.max(highest, log.append('claude', { type: 'assistant', text: big })?.seq ?? 0);
     // The one record that says the limit was reached is numbered too, so it may be one ahead; never behind.
-    expect(new OutputLog(file, 500).seq).toBeGreaterThanOrEqual(highest);
+    expect(new OutputLog(file, 500, claudeReader).seq).toBeGreaterThanOrEqual(highest);
   });
 
   it('keeps what turns are recorded from when it shortens a long line', () => {
-    const log = new OutputLog(path.join(dir, 'output.jsonl'), 10 * 1024 * 1024);
+    const log = new OutputLog(path.join(dir, 'output.jsonl'), 10 * 1024 * 1024, claudeReader);
     log.append('claude', { type: 'result', user_message_uuids: ['a', 'b'], is_error: true, terminal_reason: 'aborted_tools', usage: { input_tokens: 1 }, result: 'x'.repeat(2 * 1024 * 1024) });
     expect(log.after(0)[0].data).toMatchObject({ user_message_uuids: ['a', 'b'], is_error: true, terminal_reason: 'aborted_tools', usage: { input_tokens: 1 } });
   });
 
   it('does not rewrite the file for every record once nothing more can be dropped', () => {
-    const log = new OutputLog(path.join(dir, 'output.jsonl'), 500);
+    const log = new OutputLog(path.join(dir, 'output.jsonl'), 500, claudeReader);
     const rename = vi.spyOn(fs, 'renameSync');
     for (let i = 0; i < 40; i++) log.append('claude', { type: 'assistant', text: big });
     expect(rename.mock.calls.length).toBeLessThanOrEqual(2);
@@ -169,7 +173,7 @@ describe('OutputLog at its limit', () => {
   });
 
   it('keeps the title of a title answer when it shortens a long line', () => {
-    const log = new OutputLog(path.join(dir, 'output.jsonl'), 10 * 1024 * 1024);
+    const log = new OutputLog(path.join(dir, 'output.jsonl'), 10 * 1024 * 1024, claudeReader);
     log.append('claude', {
       type: 'control_response',
       response: { subtype: 'success', request_id: 'title:abc', response: { title: '表の並び順が保存されない' } },
@@ -193,7 +197,7 @@ describe('OutputLog at its limit', () => {
 
 describe('a title that is far too long', () => {
   it('is cut to its beginning in a shortened line', () => {
-    const kept = shortened({ type: 'control_response', response: { subtype: 'success', request_id: 'title:abc', response: { title: `始まり${'x'.repeat(1 << 20)}` } } });
+    const kept = claudeReader.shortened({ type: 'control_response', response: { subtype: 'success', request_id: 'title:abc', response: { title: `始まり${'x'.repeat(1 << 20)}` } } });
     const { title } = (kept.response as { response: { title: string } }).response;
     expect(title).toHaveLength(2000);
     expect(title.startsWith('始まり')).toBe(true);
@@ -204,8 +208,8 @@ describe('a title request', () => {
   it('asks claude to name the conversation without making it work, and cuts a long description to 2000 characters', () => {
     const written: Record<string, unknown>[] = [];
     const claude = { takesInput: true, write: async (line: Record<string, unknown>) => { written.push(line); } } as unknown as ClaudeProcess;
-    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0), noSchedules(), () => {});
-    conversation.attach(claude);
+    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, claudeReader), claudeReader, noSchedules());
+    conversation.attach(claudeDriverOf(claude));
     conversation.lastActivity = 123;
     conversation.title('abc', 'あ'.repeat(2100));
     expect(conversation.working).toBe(false);
@@ -221,7 +225,7 @@ describe('a title request', () => {
   });
 
   it('does not take the answer for activity, so that an idle runner still ends in time', () => {
-    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0), noSchedules(), () => {});
+    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, claudeReader), claudeReader, noSchedules());
     conversation.lastActivity = 123;
     for (const answer of [
       { subtype: 'success', request_id: 'title:abc', response: { title: '題名' } },
@@ -235,8 +239,8 @@ describe('a title request', () => {
 
   it('writes nothing once claude takes no input', () => {
     const write = vi.fn(async () => undefined);
-    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0), noSchedules(), () => {});
-    conversation.attach({ takesInput: false, write } as unknown as ClaudeProcess);
+    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, claudeReader), claudeReader, noSchedules());
+    conversation.attach(claudeDriverOf({ takesInput: false, write } as unknown as ClaudeProcess));
     conversation.title('abc', 'hi');
     expect(write).not.toHaveBeenCalled();
   });
@@ -246,7 +250,7 @@ describe('what a conversation counts as going on', () => {
   let dir: string;
   beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azito-conversation-')); });
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const conversationWith = (tracker: ScheduleTracker) => new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0), tracker, () => {});
+  const conversationWith = (tracker: ScheduleTracker) => new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, claudeReader), claudeReader, keeping(tracker));
 
   it('keeps it for what a CLI may have deleted only as long as for an unknown list', () => {
     const job = { id: 'a', description: '', humanSchedule: '', recurring: true, nextFireAt: null, expiresAt: Date.now() + 1e9, survivesRestart: true };
@@ -258,10 +262,47 @@ describe('what a conversation counts as going on', () => {
   });
 
   it.each(['completed', 'cancelled'])('ends the turn of a schedule when it is %s without a result', (state) => {
-    const conversation = conversationWith(noSchedules());
+    const conversation = conversationWith(noSchedules().tracker);
     conversation.onLine({ type: 'command_lifecycle', command_uuid: 'x', state: 'started', wakeup_source: 'schedule_wakeup' });
     expect(conversation.working).toBe(true);
     conversation.onLine({ type: 'command_lifecycle', command_uuid: 'x', state });
     expect(conversation.working).toBe(false);
   });
+});
+
+describe('what is kept of a record too large to keep whole', () => {
+  it('keeps of a line of claude also the fields the runner\'s own records use', () => {
+    const line = { type: 'control_cancel_request', request_id: 'r', reason: 'x', code: 1, message: 'left out' };
+    expect(shortened(claudeReader, 'claude', line)).toEqual({ truncated: true, type: 'control_cancel_request', request_id: 'r', reason: 'x', code: 1 });
+  });
+
+  it('keeps how claude ended whatever the harness reads, with the end of what it said', () => {
+    const ended = { type: 'claude_exit', code: 1, signal: null, stderrTail: `${'x'.repeat(3000)}end`, background: ['t'], selfTurn: true, instance: 2 };
+    expect(shortened(claudeReader, 'runner', ended)).toEqual({ truncated: true, ...ended, stderrTail: ended.stderrTail.slice(-2000) });
+  });
+});
+
+// The one-shot Windows task is named per start: a runner that starts nothing removes its own.
+describe.skipIf(process.platform === 'win32')('a runner that starts nothing', () => {
+  async function taskDeletionOf(harness: string, latest: number): Promise<string> {
+    const runnerDir = path.join(dir, '1');
+    fs.mkdirSync(runnerDir);
+    const deleted = path.join(dir, 'deleted');
+    const schtasks = path.join(dir, 'schtasks');
+    fs.writeFileSync(schtasks, `#!/bin/sh\necho "$@" > '${deleted}.tmp' && mv '${deleted}.tmp' '${deleted}'\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(runnerDir, 'key'), 'k');
+    fs.writeFileSync(path.join(runnerDir, 'instance'), String(latest));
+    const spec = path.join(runnerDir, 'spec-1.json');
+    fs.writeFileSync(spec, JSON.stringify({ protocol: RUNNER_PROTOCOL, instance: 1, harness, windowsTask: { schtasks, name: 'the-task' } }));
+    await runSession(spec, HARNESS_DRIVERS).catch(() => undefined);
+    await vi.waitFor(() => expect(fs.existsSync(deleted)).toBe(true));
+    return fs.readFileSync(deleted, 'utf8').trim();
+  }
+
+  it.each([['a harness it does not have', 'nope', 1], ['a later start having replaced it', 'claude', 2]])(
+    'removes the task that started it: %s',
+    async (_name, harness, latest) => {
+      await expect(taskDeletionOf(harness, latest)).resolves.toBe('/Delete /TN the-task /F');
+    },
+  );
 });

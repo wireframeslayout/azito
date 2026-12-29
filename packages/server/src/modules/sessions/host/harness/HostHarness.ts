@@ -16,6 +16,8 @@ export interface HarnessProcesses {
 
 /** What the machine of a conversation needs to know of its harness to start it. */
 export interface HostHarness extends HarnessProcesses {
+  /** As `RunnerSpec.harness` names it. */
+  name: string;
   command: string[];
   env(platform: NodeJS.Platform, source: Record<string, string | undefined>, configDir: string | null): Record<string, string>;
   /** The arguments that give it the hub's tools, described in `configFile`. */

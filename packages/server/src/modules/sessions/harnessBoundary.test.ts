@@ -18,3 +18,14 @@ describe('the common side of the conversations', () => {
     expect(code(fs.readFileSync(path.join(__dirname, file), 'utf8')).match(CLAUDE_ONLY)?.[0] ?? null).toBeNull();
   });
 });
+
+/** What reads a runner's records, or drives the harness: only the common events, never the shape of a line of Claude Code. */
+const EVENTS_ONLY = ['../../runner/Conversation.ts', '../../runner/HubConnection.ts', '../../runner/runSession.ts', 'applyRunnerRecord.ts', 'requests/SessionRequests.ts'];
+
+const CLAUDE_LINES = /control_(request|response|cancel)|command_(lifecycle|uuid)|can_use_tool|background_tasks|terminal_reason|user_message_uuid|stream_event|wakeup_source|AskUserQuestion|['"](result|init)['"]/;
+
+describe('what only the common events reach', () => {
+  it.each(EVENTS_ONLY)('%s reads no line of Claude Code', (file) => {
+    expect(code(fs.readFileSync(path.join(__dirname, file), 'utf8')).match(CLAUDE_LINES)?.[0] ?? null).toBeNull();
+  });
+});

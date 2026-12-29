@@ -135,6 +135,7 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
       instance: request.instance,
       endpoint: this.endpoint(dir, key, request.instance),
       cwd: request.cwd,
+      harness: harness.name,
       command: harness.command,
       args: mcpFile === null ? request.args : [...request.args, ...harness.toolsArgs(mcpFile)],
       env: mcpFile === null || request.mcp === null ? env : { ...withDirectHost(options.platform, env, request.mcp.directHost), ...request.mcp.env },
