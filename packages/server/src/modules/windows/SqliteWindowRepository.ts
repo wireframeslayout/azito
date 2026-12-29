@@ -1,6 +1,6 @@
 import { currentRunSql } from '../../shared/db/currentRun';
 import type { Database as SqliteDatabase, Statement } from 'better-sqlite3';
-import type { Window, PaneLayout, IWindowRepository } from './Window';
+import type { Window, PaneLayout, IWindowRepository, ClaudeReport, NewClaudeReport } from './Window';
 import { isSameWindowTarget } from '@azito/shared';
 import { type MuxDriverKind, type MuxRef, formatMuxRef, parseMuxRef, muxRefFromTmuxTarget, tmuxTargetFromMuxRef, isMisaoWindowId } from '@azito/shared';
 import { muxWindowTarget } from '../tmux/muxWindowTarget';
@@ -328,6 +328,30 @@ export class SqliteWindowRepository implements IWindowRepository {
       }
     }
     })();
+  }
+
+  recordClaudeReport(windowId: number, { pid, ...said }: NewClaudeReport): void {
+    this.db.transaction(() => {
+      const reports = this.findClaudeReports(windowId);
+      const previous = reports.find((other) => other.pane === said.pane);
+      // `/clear` and a compaction report the same process again: when it was first heard of stays. So it does when the report
+      // before names no process (a harness updated meanwhile): it may be the same one, and what it started must not be missed.
+      const isSame = previous !== undefined && (previous.claude === undefined || previous.claude.pid === pid);
+      const firstAtMs = isSame ? Math.min(previous.claude?.firstAtMs ?? previous.atMs, said.atMs) : said.atMs;
+      const claude = pid === undefined ? undefined : { pid, firstAtMs };
+      let latest: ClaudeReport = { ...said, ...(claude && { claude }) };
+      if (previous && previous.atMs > said.atMs) {
+        if (!claude || previous.claude?.pid !== pid) return;
+        latest = { ...previous, claude };
+      }
+      const rest = reports.filter((other) => other.pane !== said.pane);
+      this.db.prepare('UPDATE windows SET claude_reported_session = ? WHERE id = ?').run(JSON.stringify([...rest, latest]), windowId);
+    })();
+  }
+
+  findClaudeReports(windowId: number): ClaudeReport[] {
+    const row = this.db.prepare('SELECT claude_reported_session FROM windows WHERE id = ?').get(windowId) as { claude_reported_session: string | null } | undefined;
+    return row?.claude_reported_session ? JSON.parse(row.claude_reported_session) as ClaudeReport[] : [];
   }
 
   remove(id: number): void {

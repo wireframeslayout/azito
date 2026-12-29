@@ -612,7 +612,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(fileUploadRoutes, { serverRepo, projectServerRepo, transportFactory, uploadSettingsRepo: wiring.uploadSettingsRepo, stagingRepo: wiring.uploadStagingRepo });
   registerMediaRoutes(app, mediaService);
   await app.register(gitRoutes, { serverRepo, transportFactory, taskRepo, projectServerRepo, worktreeServiceFactory, projectRepo, gitProvider });
-  await app.register(projectsRoutes, { projectRepo, projectServerRepo, taskRepo, gitProvider, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService });
+  await app.register(projectsRoutes, { projectRepo, projectServerRepo, taskRepo, gitProvider, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService, movableToChat: (window) => wiring.sessions.adoption.movable(window) });
   await app.register(unitsRoutes, { unitRepo, taskRepo, logRepo, executeTaskUseCase, projectRepo, projectServerRepo, serverRepo, sidekickLoader: sidekickPackageLoader, unitTypeLoader, muxDriverRegistry });
   await app.register(operationsRoutes, { executeTaskUseCase, agentActivityMonitor, supervisorRegistry, windowRepo, paneHandleResolver });
   await app.register(auditLogRoutes, { auditLogService });
@@ -692,7 +692,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
       }
     },
     misao: {
-      recordClaudeSessionHook: (serverName, paneId, sessionId, configDir, timestamp, explicit) => agentActivityMonitor.recordClaudeSessionHook(serverName, paneId, sessionId, configDir, timestamp, explicit),
+      recordClaudeSessionHook: (serverName, paneId, sessionId, configDir, timestamp, explicit, claudePid) => agentActivityMonitor.recordClaudeSessionHook(serverName, paneId, sessionId, configDir, timestamp, explicit, claudePid),
       // A hook is fire-and-forget: an unreachable daemon is answered like an unknown pane (200, nothing recorded).
       resolvePane: async (serverName, paneId) => {
         const srv = serverRepo.findByName(serverName);
@@ -704,7 +704,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
           return null;
         }
       },
-      recordAgentActivity: (serverName, tmuxTarget, event, sessionId, claudeConfigDir, paneOrdinal, explicit) => agentActivityMonitor.recordResolvedHookSignal(serverName, tmuxTarget, event, sessionId, claudeConfigDir, paneOrdinal, explicit),
+      recordAgentActivity: (serverName, tmuxTarget, event, sessionId, claudeConfigDir, paneOrdinal, explicit, hook) => agentActivityMonitor.recordResolvedHookSignal(serverName, tmuxTarget, event, sessionId, claudeConfigDir, paneOrdinal, explicit, hook),
     },
   });
   await app.register(agentSignalRoutes, { agentSignalService, verifyToken: verifyWebhookToken, auditLogService });
@@ -727,7 +727,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     resolveAssignedSidekickNames: resolveAssignedSidekickNamesForTask,
     scopedAuthEnabled,
   });
-  await app.register(sessionRoutes, { sessionService: wiring.sessions.service, handoff: wiring.sessions.handoff, forks: wiring.sessions.forks, transcript: wiring.sessions.transcript });
+  await app.register(sessionRoutes, { sessionService: wiring.sessions.service, handoff: wiring.sessions.handoff, adoption: wiring.sessions.adoption, forks: wiring.sessions.forks, transcript: wiring.sessions.transcript });
   await app.register(subagentRoutes, { sessionService: wiring.sessions.service, serverRepo, sourceProvider: transcriptSourceProvider });
   await app.register(sessionBrowseRoutes, {
     sessionService: wiring.sessions.service,
