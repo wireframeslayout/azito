@@ -410,6 +410,9 @@ test('returns focus to the image tile when its pending message is recorded after
     await expect(dialog.getByRole('img', { name: 'shot.png' })).toBeVisible();
     await dialog.getByRole('button', { name: '閉じる' }).click();
     await expect(dialog).toHaveCount(0);
+    // Claude may take seconds to start: the record comes long after the lightbox closed.
+    await page.waitForTimeout(2_000);
+    await expect(tile).toBeFocused();
 
     holdTranscript = false;
     releaseTranscript();

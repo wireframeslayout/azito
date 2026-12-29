@@ -84,7 +84,7 @@ export function MediaLightboxProvider({ children, conversationKey = 'default', i
       const pendingKey = imageAliases[index] && pendingTileFocus.current.has(imageAliases[index]!)
         ? imageAliases[index]!
         : key;
-      const pending = role === 'recorded' ? pendingTileFocus.current.get(pendingKey) : undefined;
+      const pending = pendingTileFocus.current.get(pendingKey);
       if (!pending || Date.now() >= pending.expiresAt) continue;
       const active = document.activeElement;
       if (!active || active === document.body) {
@@ -122,7 +122,8 @@ export function MediaLightboxProvider({ children, conversationKey = 'default', i
       return { ...open, images: nextImages, keys, key: nextKey, returnKey: nextReturnKey, returnIndex: returnIndex >= 0 ? returnIndex : open.returnIndex, index, scope: open.scope, role };
     });
     return () => {
-      if (role === 'pending') {
+      // A recorded tile keeps its place. Any other one (a chat's message being sent or queued, a terminal's echo) is replaced.
+      if (role !== 'recorded') {
         const active = document.activeElement;
         const focusedKey = active instanceof Element
           ? active.closest<HTMLElement>('[data-media-image-key]')?.dataset.mediaImageKey
@@ -168,18 +169,30 @@ export function MediaLightboxProvider({ children, conversationKey = 'default', i
     setCurrent(null);
   }, [current, rememberTileFocus]);
 
+  const forgetTileFocus = useCallback((key: string) => {
+    const pending = pendingTileFocus.current.get(key);
+    if (pending) clearTimeout(pending.timer);
+    pendingTileFocus.current.delete(key);
+  }, []);
   const getFocusReturnTarget = useCallback(() => {
     const target = returnTarget.current;
     const tiles = [...(surfaceRef.current?.querySelectorAll<HTMLElement>('[data-media-image-key]') ?? [])];
     if (target) {
       const exact = tiles.find((element) => element.dataset.mediaImageKey === target.key);
-      if (exact) return exact;
+      // Focus is back on a tile: from here only that tile going away while focused may move it.
+      if (exact) {
+        forgetTileFocus(target.key);
+        return exact;
+      }
       const aliased = [...registeredImages.current].find(([, image]) => image.alias === target.key);
       const tile = aliased && tiles.find((element) => element.dataset.mediaImageKey === aliased[0]);
-      if (tile) return tile;
+      if (tile) {
+        forgetTileFocus(target.key);
+        return tile;
+      }
     }
     return focusFallback();
-  }, [focusFallback, surfaceRef]);
+  }, [focusFallback, forgetTileFocus, surfaceRef]);
   const value = useMemo<LightboxController>(() => ({ open, register }), [open, register]);
 
   useEffect(() => {

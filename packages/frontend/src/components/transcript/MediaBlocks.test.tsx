@@ -108,6 +108,34 @@ describe('MediaBlocks', () => {
     await waitFor(() => expect(document.activeElement).toHaveAttribute('data-media-image-key', 'recorded:1'));
   });
 
+  it("keeps focus when a chat's tile being sent is replaced long after its lightbox closed", async () => {
+    const view = render(<MediaHarness><MediaBlocks key="sending" blocks={[image(1)]} imageKeys={['local:0']} role="other" /></MediaHarness>);
+    fireEvent.click(screen.getByRole('button', { name: /media\.open/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'media.close' }));
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-media-image-key', 'local:0'));
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    view.rerender(<MediaHarness><MediaBlocks key="recorded" blocks={[image(1)]} imageKeys={['recorded:0']} imageAliases={['local:0']} role="recorded" /></MediaHarness>);
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-media-image-key', 'recorded:0'));
+  });
+
+  it('keeps focus when a queued tile becomes the one being sent', async () => {
+    const view = render(<MediaHarness><MediaBlocks key="queued" blocks={[image(1)]} imageKeys={['local:0']} role="other" /></MediaHarness>);
+    screen.getByRole('button', { name: /media\.open/ }).focus();
+    view.rerender(<MediaHarness><MediaBlocks key="sending" blocks={[image(1)]} imageKeys={['local:0']} role="other" /></MediaHarness>);
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-media-image-key', 'local:0'));
+  });
+
+  it('does not bring focus back to a tile the person left right after the lightbox closed', async () => {
+    const view = render(<MediaHarness><MediaBlocks key="sending" blocks={[image(1)]} imageKeys={['local:0']} role="other" /></MediaHarness>);
+    fireEvent.click(screen.getByRole('button', { name: /media\.open/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'media.close' }));
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-media-image-key', 'local:0'));
+    (document.activeElement as HTMLElement).blur();
+    view.rerender(<MediaHarness><MediaBlocks key="recorded" blocks={[image(1)]} imageKeys={['recorded:0']} imageAliases={['local:0']} role="recorded" /></MediaHarness>);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('does not take focus from another control when a pending tile is replaced', async () => {
     const view = render(<MediaHarness><button type="button">other</button><MediaBlocks key="pending" blocks={[image(1)]} imageKeys={['local:0']} role="pending" /></MediaHarness>);
     screen.getByRole('button', { name: /media\.open/ }).focus();
