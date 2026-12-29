@@ -160,7 +160,7 @@ export function readIncrementalWindow<T>(
   if (lastNewline === -1) {
     // Still being written when it reaches the end of the file; past the cap it is given up.
     const nextOffset = start + buf.length < size ? start + buf.length : start;
-    return { entries: [], nextOffset, truncated: false, startOffset: start, hasOlder: start > 0 };
+    return { entries: [], nextOffset, truncated: nextOffset > start, startOffset: start, hasOlder: start > 0 };
   }
 
   const entries: T[] = [];

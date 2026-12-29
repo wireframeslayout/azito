@@ -1085,6 +1085,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const sessions = createSessions({
     db,
     windows: repos.windowRepo,
+    // Made further below; asked only when a window is moved.
+    hasPendingQuestion: (windowId) => interactionMonitor.hasNamedQuestion(windowId),
     cliStarts,
     dataDir: dataPaths.dir,
     hostEnv,
@@ -1159,6 +1161,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     conversations: messageConversations,
     carrier: new NoticeRouter({
       conversations: messageConversations,
+      isMoving: (windowId) => sessions.adoption.isMoving(windowId),
       chat: new ChatNoticeCarrier({
         conversations: messageConversations,
         sessions: () => sessions.service,

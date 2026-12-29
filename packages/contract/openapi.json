@@ -1633,6 +1633,9 @@
                           },
                           "createdAt": {
                             "type": "string"
+                          },
+                          "movableToChat": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -7068,6 +7071,9 @@
                           },
                           "createdAt": {
                             "type": "string"
+                          },
+                          "movableToChat": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -12316,7 +12322,7 @@
     },
     "/api/messages": {
       "get": {
-        "summary": "The latest messages sent to or by a conversation, newest first (up to 100). A CLI window number resolves to its chat.",
+        "summary": "The latest messages sent to or by a conversation, newest first (up to 100), narrowed by `with` (a peer) or `ids`. A CLI window number resolves to its chat. Marks nothing read.",
         "parameters": [
           {
             "name": "number",
@@ -12325,6 +12331,23 @@
             "schema": {
               "type": "string",
               "pattern": "^W-[1-9][0-9]*$"
+            }
+          },
+          {
+            "name": "with",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^W-[1-9][0-9]*$"
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -12372,10 +12395,21 @@
                           "number": {
                             "type": "string",
                             "pattern": "^W-[1-9][0-9]*$"
+                          },
+                          "name": {
+                            "type": "string"
                           }
                         },
                         "required": [
-                          "number"
+                          "number",
+                          "name"
+                        ]
+                      },
+                      "direction": {
+                        "type": "string",
+                        "enum": [
+                          "in",
+                          "out"
                         ]
                       },
                       "text": {
@@ -12418,6 +12452,7 @@
                       "replyTo",
                       "from",
                       "to",
+                      "direction",
                       "text",
                       "state",
                       "reason",
@@ -12961,6 +12996,385 @@
                       "sentAt"
                     ]
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string",
+                              "const": "Invalid request"
+                            },
+                            "code": {
+                              "type": "string",
+                              "const": "invalid_request"
+                            },
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "error",
+                            "code",
+                            "issues"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "operation": {
+                              "type": "string"
+                            },
+                            "statusCode": {
+                              "type": "number"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "error"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "Invalid request"
+                        },
+                        "code": {
+                          "type": "string",
+                          "const": "invalid_request"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "issues"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/messages/overview": {
+      "get": {
+        "summary": "Who a conversation has been writing with: its own messaging state and, for each peer, the count and the latest message. `since` is the start of the viewer's day. Marks nothing read.",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^W-[1-9][0-9]*$"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "number": {
+                      "type": "string",
+                      "pattern": "^W-[1-9][0-9]*$"
+                    },
+                    "available": {
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "wakes": {
+                      "type": "boolean"
+                    },
+                    "harness": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "claude",
+                            "codex",
+                            "generic"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "asksPermission": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "countSince": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "peers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "number": {
+                            "type": "string",
+                            "pattern": "^W-[1-9][0-9]*$"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "harness": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "claude",
+                                  "codex",
+                                  "generic"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "exists": {
+                            "type": "boolean"
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "last": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "direction": {
+                                "type": "string",
+                                "enum": [
+                                  "in",
+                                  "out"
+                                ]
+                              },
+                              "excerpt": {
+                                "type": "string"
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "pending",
+                                  "notified",
+                                  "read",
+                                  "failed"
+                                ]
+                              },
+                              "reason": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "createdAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "direction",
+                              "excerpt",
+                              "state",
+                              "reason",
+                              "createdAt"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "number",
+                          "name",
+                          "harness",
+                          "exists",
+                          "count",
+                          "last"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "number",
+                    "available",
+                    "enabled",
+                    "wakes",
+                    "harness",
+                    "asksPermission",
+                    "countSince",
+                    "peers"
+                  ]
                 }
               }
             }
@@ -14753,6 +15167,9 @@
                             },
                             "createdAt": {
                               "type": "string"
+                            },
+                            "movableToChat": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -20114,6 +20531,9 @@
                       },
                       "createdAt": {
                         "type": "string"
+                      },
+                      "movableToChat": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -27957,6 +28377,22 @@
                           }
                         ]
                       },
+                      "formerNumbers": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "leftWindows": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
                       "forkedFrom": {
                         "anyOf": [
                           {
@@ -28199,6 +28635,8 @@
                       "runnerInstance",
                       "title",
                       "problem",
+                      "formerNumbers",
+                      "leftWindows",
                       "forkedFrom",
                       "createdAt",
                       "updatedAt",
@@ -28312,6 +28750,9 @@
                             },
                             "windowId": {
                               "type": "number"
+                            },
+                            "window": {
+                              "type": "string"
                             },
                             "harnessSessionId": {
                               "type": "string"
@@ -28488,6 +28929,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -28645,6 +29089,9 @@
                         "windowId": {
                           "type": "number"
                         },
+                        "window": {
+                          "type": "string"
+                        },
                         "harnessSessionId": {
                           "type": "string"
                         },
@@ -28781,6 +29228,9 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -29072,6 +29522,22 @@
                         }
                       ]
                     },
+                    "formerNumbers": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "leftWindows": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
                     "forkedFrom": {
                       "anyOf": [
                         {
@@ -29314,6 +29780,8 @@
                     "runnerInstance",
                     "title",
                     "problem",
+                    "formerNumbers",
+                    "leftWindows",
                     "forkedFrom",
                     "createdAt",
                     "updatedAt",
@@ -29426,6 +29894,9 @@
                             },
                             "windowId": {
                               "type": "number"
+                            },
+                            "window": {
+                              "type": "string"
                             },
                             "harnessSessionId": {
                               "type": "string"
@@ -29602,6 +30073,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -29759,6 +30233,9 @@
                         "windowId": {
                           "type": "number"
                         },
+                        "window": {
+                          "type": "string"
+                        },
                         "harnessSessionId": {
                           "type": "string"
                         },
@@ -29895,6 +30372,9 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -30145,6 +30625,22 @@
                             }
                           ]
                         },
+                        "formerNumbers": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "leftWindows": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
                         "forkedFrom": {
                           "anyOf": [
                             {
@@ -30387,6 +30883,8 @@
                         "runnerInstance",
                         "title",
                         "problem",
+                        "formerNumbers",
+                        "leftWindows",
                         "forkedFrom",
                         "createdAt",
                         "updatedAt",
@@ -30991,6 +31489,9 @@
                             "windowId": {
                               "type": "number"
                             },
+                            "window": {
+                              "type": "string"
+                            },
                             "harnessSessionId": {
                               "type": "string"
                             },
@@ -31166,6 +31667,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -31323,6 +31827,9 @@
                         "windowId": {
                           "type": "number"
                         },
+                        "window": {
+                          "type": "string"
+                        },
                         "harnessSessionId": {
                           "type": "string"
                         },
@@ -31459,6 +31966,9 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -31762,6 +32272,22 @@
                         }
                       ]
                     },
+                    "formerNumbers": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "leftWindows": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
                     "forkedFrom": {
                       "anyOf": [
                         {
@@ -32004,6 +32530,8 @@
                     "runnerInstance",
                     "title",
                     "problem",
+                    "formerNumbers",
+                    "leftWindows",
                     "forkedFrom",
                     "createdAt",
                     "updatedAt",
@@ -32116,6 +32644,9 @@
                             },
                             "windowId": {
                               "type": "number"
+                            },
+                            "window": {
+                              "type": "string"
                             },
                             "harnessSessionId": {
                               "type": "string"
@@ -32292,6 +32823,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -32449,6 +32983,9 @@
                         "windowId": {
                           "type": "number"
                         },
+                        "window": {
+                          "type": "string"
+                        },
                         "harnessSessionId": {
                           "type": "string"
                         },
@@ -32585,6 +33122,9 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -33018,6 +33558,9 @@
                             "windowId": {
                               "type": "number"
                             },
+                            "window": {
+                              "type": "string"
+                            },
                             "harnessSessionId": {
                               "type": "string"
                             },
@@ -33193,6 +33736,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -33350,6 +33896,9 @@
                         "windowId": {
                           "type": "number"
                         },
+                        "window": {
+                          "type": "string"
+                        },
                         "harnessSessionId": {
                           "type": "string"
                         },
@@ -33486,6 +34035,9 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -33736,6 +34288,9 @@
                             "windowId": {
                               "type": "number"
                             },
+                            "window": {
+                              "type": "string"
+                            },
                             "harnessSessionId": {
                               "type": "string"
                             },
@@ -33911,6 +34466,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -34068,6 +34626,9 @@
                         "windowId": {
                           "type": "number"
                         },
+                        "window": {
+                          "type": "string"
+                        },
                         "harnessSessionId": {
                           "type": "string"
                         },
@@ -34204,6 +34765,9 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -34502,6 +35066,9 @@
                             "windowId": {
                               "type": "number"
                             },
+                            "window": {
+                              "type": "string"
+                            },
                             "harnessSessionId": {
                               "type": "string"
                             },
@@ -34677,6 +35244,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -34833,6 +35403,9 @@
                         },
                         "windowId": {
                           "type": "number"
+                        },
+                        "window": {
+                          "type": "string"
                         },
                         "harnessSessionId": {
                           "type": "string"
@@ -35829,6 +36402,9 @@
                             "windowId": {
                               "type": "number"
                             },
+                            "window": {
+                              "type": "string"
+                            },
                             "harnessSessionId": {
                               "type": "string"
                             },
@@ -36004,6 +36580,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -36160,6 +36739,9 @@
                         },
                         "windowId": {
                           "type": "number"
+                        },
+                        "window": {
+                          "type": "string"
                         },
                         "harnessSessionId": {
                           "type": "string"
@@ -37157,6 +37739,9 @@
                             "windowId": {
                               "type": "number"
                             },
+                            "window": {
+                              "type": "string"
+                            },
                             "harnessSessionId": {
                               "type": "string"
                             },
@@ -37332,6 +37917,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -37488,6 +38076,9 @@
                         },
                         "windowId": {
                           "type": "number"
+                        },
+                        "window": {
+                          "type": "string"
                         },
                         "harnessSessionId": {
                           "type": "string"
@@ -40093,6 +40684,9 @@
                             },
                             "createdAt": {
                               "type": "string"
+                            },
+                            "movableToChat": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -41607,6 +42201,9 @@
                       },
                       "createdAt": {
                         "type": "string"
+                      },
+                      "movableToChat": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -50283,6 +50880,2084 @@
                     },
                     "message": {
                       "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/windows/{id}/session": {
+      "get": {
+        "summary": "Whether the conversation of a terminal window can be moved into a chat now, and what is typed there and not sent. Nothing is ended or written.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "refusal": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "operation": {
+                              "type": "string"
+                            },
+                            "statusCode": {
+                              "type": "number"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "path": {
+                              "type": "string"
+                            },
+                            "launches": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "generation": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "instance": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "generation",
+                                  "instance"
+                                ]
+                              }
+                            },
+                            "reason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "windowId": {
+                              "type": "number"
+                            },
+                            "window": {
+                              "type": "string"
+                            },
+                            "harnessSessionId": {
+                              "type": "string"
+                            },
+                            "tasks": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "schedules": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "seen": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "limit": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "serverName": {
+                              "type": "string"
+                            },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
+                            },
+                            "numbers": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "sessionId": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "error",
+                            "code"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "draft": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "text": {
+                              "type": "string"
+                            },
+                            "truncated": {
+                              "type": "boolean"
+                            },
+                            "fingerprint": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "text",
+                            "truncated",
+                            "fingerprint"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "conversation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "lastMessage": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "lastMessage"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "refusal",
+                    "draft",
+                    "conversation"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string",
+                              "const": "Invalid request"
+                            },
+                            "code": {
+                              "type": "string",
+                              "const": "invalid_request"
+                            },
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "error",
+                            "code",
+                            "issues"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "operation": {
+                              "type": "string"
+                            },
+                            "statusCode": {
+                              "type": "number"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "path": {
+                              "type": "string"
+                            },
+                            "launches": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "generation": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "instance": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "generation",
+                                  "instance"
+                                ]
+                              }
+                            },
+                            "reason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "windowId": {
+                              "type": "number"
+                            },
+                            "window": {
+                              "type": "string"
+                            },
+                            "harnessSessionId": {
+                              "type": "string"
+                            },
+                            "tasks": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "schedules": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "seen": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "limit": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "serverName": {
+                              "type": "string"
+                            },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
+                            },
+                            "numbers": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "sessionId": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "error"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "Invalid request"
+                        },
+                        "code": {
+                          "type": "string",
+                          "const": "invalid_request"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "issues"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "launches": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "generation": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "instance": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "generation",
+                          "instance"
+                        ]
+                      }
+                    },
+                    "reason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "windowId": {
+                      "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
+                    },
+                    "harnessSessionId": {
+                      "type": "string"
+                    },
+                    "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "serverName": {
+                      "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
+                    "numbers": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "sessionId": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "insufficient_resources"
+                        },
+                        "resources": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "resources"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "operation": {
+                          "type": "string"
+                        },
+                        "statusCode": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "launches": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "generation": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "instance": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "generation",
+                              "instance"
+                            ]
+                          }
+                        },
+                        "reason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "windowId": {
+                          "type": "number"
+                        },
+                        "window": {
+                          "type": "string"
+                        },
+                        "harnessSessionId": {
+                          "type": "string"
+                        },
+                        "tasks": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "seen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "serverName": {
+                          "type": "string"
+                        },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
+                        },
+                        "numbers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "sessionId": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "launches": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "generation": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "instance": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "generation",
+                          "instance"
+                        ]
+                      }
+                    },
+                    "reason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "windowId": {
+                      "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
+                    },
+                    "harnessSessionId": {
+                      "type": "string"
+                    },
+                    "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "serverName": {
+                      "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
+                    "numbers": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "sessionId": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Move the conversation of a Claude Code terminal window into a chat: its Claude Code is ended and the window closed. Refusals and their answers (`end`, `endSeen`, `conversation`, `seen`) are those of `POST /api/sessions/:id/chat`; a refusal with `sessionId` left a chat the CLI has, to go on with from there.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "permissionMode": {
+                    "type": "string",
+                    "enum": [
+                      "bypassPermissions",
+                      "default"
+                    ]
+                  },
+                  "end": {
+                    "type": "boolean"
+                  },
+                  "endSeen": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "conversation": {
+                    "type": "string",
+                    "enum": [
+                      "terminal",
+                      "chat"
+                    ]
+                  },
+                  "seen": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "draft": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "projectId",
+                  "permissionMode"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "number"
+                    },
+                    "number": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "taskId": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "projectId": {
+                      "type": "number"
+                    },
+                    "serverName": {
+                      "type": "string"
+                    },
+                    "harness": {
+                      "type": "string"
+                    },
+                    "harnessSessionId": {
+                      "type": "string"
+                    },
+                    "cwd": {
+                      "type": "string"
+                    },
+                    "configDir": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "model": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "effort": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "low",
+                            "medium",
+                            "high",
+                            "xhigh",
+                            "max"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "permissionMode": {
+                      "type": "string",
+                      "enum": [
+                        "bypassPermissions",
+                        "default"
+                      ]
+                    },
+                    "owner": {
+                      "type": "string",
+                      "enum": [
+                        "chat",
+                        "cli",
+                        "none"
+                      ]
+                    },
+                    "generation": {
+                      "type": "number"
+                    },
+                    "windowId": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "cliSessionId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "runnerInstance": {
+                      "type": "number"
+                    },
+                    "title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "problem": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "conversation_conflict",
+                            "fork_point_missing",
+                            "fork_incomplete"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "formerNumbers": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "leftWindows": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "forkedFrom": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "sessionId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "number": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "title": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "open",
+                                "archived",
+                                "deleted"
+                              ]
+                            },
+                            "entryUuid": {
+                              "type": "string"
+                            },
+                            "sourceConversationId": {
+                              "type": "string"
+                            },
+                            "conversationId": {
+                              "type": "string"
+                            },
+                            "pending": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "sessionId",
+                            "number",
+                            "title",
+                            "state",
+                            "entryUuid",
+                            "sourceConversationId",
+                            "conversationId",
+                            "pending"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "activity": {
+                      "type": "string",
+                      "enum": [
+                        "idle",
+                        "running",
+                        "waiting",
+                        "background",
+                        "needs_resolution",
+                        "unreachable"
+                      ]
+                    },
+                    "background": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "description"
+                        ]
+                      }
+                    },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "humanSchedule": {
+                            "type": "string"
+                          },
+                          "recurring": {
+                            "type": "boolean"
+                          },
+                          "nextFireAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "expiresAt": {
+                            "type": "number"
+                          },
+                          "survivesRestart": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "description",
+                          "humanSchedule",
+                          "recurring",
+                          "nextFireAt",
+                          "expiresAt",
+                          "survivesRestart"
+                        ]
+                      }
+                    },
+                    "schedulesUnknown": {
+                      "type": "boolean"
+                    },
+                    "applied": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "model": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "effort": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "permissionMode": {
+                              "type": "string",
+                              "enum": [
+                                "bypassPermissions",
+                                "default"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "model",
+                            "effort",
+                            "permissionMode"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "lastTurn": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "accepted",
+                            "running",
+                            "completed",
+                            "interrupted",
+                            "broken",
+                            "failed"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "lastTurnId": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "lastTurnEndedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "number",
+                    "taskId",
+                    "projectId",
+                    "serverName",
+                    "harness",
+                    "harnessSessionId",
+                    "cwd",
+                    "configDir",
+                    "model",
+                    "effort",
+                    "permissionMode",
+                    "owner",
+                    "generation",
+                    "windowId",
+                    "cliSessionId",
+                    "runnerInstance",
+                    "title",
+                    "problem",
+                    "formerNumbers",
+                    "leftWindows",
+                    "forkedFrom",
+                    "createdAt",
+                    "updatedAt",
+                    "archivedAt",
+                    "activity",
+                    "background",
+                    "schedules",
+                    "schedulesUnknown",
+                    "applied",
+                    "lastTurn",
+                    "lastTurnId",
+                    "lastTurnEndedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string",
+                              "const": "Invalid request"
+                            },
+                            "code": {
+                              "type": "string",
+                              "const": "invalid_request"
+                            },
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "error",
+                            "code",
+                            "issues"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "operation": {
+                              "type": "string"
+                            },
+                            "statusCode": {
+                              "type": "number"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "path": {
+                              "type": "string"
+                            },
+                            "launches": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "generation": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "instance": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "generation",
+                                  "instance"
+                                ]
+                              }
+                            },
+                            "reason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "windowId": {
+                              "type": "number"
+                            },
+                            "window": {
+                              "type": "string"
+                            },
+                            "harnessSessionId": {
+                              "type": "string"
+                            },
+                            "tasks": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "schedules": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "seen": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "limit": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "serverName": {
+                              "type": "string"
+                            },
+                            "scheduled": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "title"
+                                ]
+                              }
+                            },
+                            "numbers": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "sessionId": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "error"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "Invalid request"
+                        },
+                        "code": {
+                          "type": "string",
+                          "const": "invalid_request"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "issues"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "launches": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "generation": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "instance": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "generation",
+                          "instance"
+                        ]
+                      }
+                    },
+                    "reason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "windowId": {
+                      "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
+                    },
+                    "harnessSessionId": {
+                      "type": "string"
+                    },
+                    "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "serverName": {
+                      "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
+                    "numbers": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "sessionId": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "insufficient_resources"
+                        },
+                        "resources": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "resources"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "operation": {
+                          "type": "string"
+                        },
+                        "statusCode": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "launches": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "generation": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "instance": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "generation",
+                              "instance"
+                            ]
+                          }
+                        },
+                        "reason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "windowId": {
+                          "type": "number"
+                        },
+                        "window": {
+                          "type": "string"
+                        },
+                        "harnessSessionId": {
+                          "type": "string"
+                        },
+                        "tasks": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "seen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "serverName": {
+                          "type": "string"
+                        },
+                        "scheduled": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "title"
+                            ]
+                          }
+                        },
+                        "numbers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "sessionId": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "launches": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "generation": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "instance": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "generation",
+                          "instance"
+                        ]
+                      }
+                    },
+                    "reason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "windowId": {
+                      "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
+                    },
+                    "harnessSessionId": {
+                      "type": "string"
+                    },
+                    "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "serverName": {
+                      "type": "string"
+                    },
+                    "scheduled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "title"
+                        ]
+                      }
+                    },
+                    "numbers": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "sessionId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -63455,6 +66130,9 @@
                             "windowId": {
                               "type": "number"
                             },
+                            "window": {
+                              "type": "string"
+                            },
                             "harnessSessionId": {
                               "type": "string"
                             },
@@ -63630,6 +66308,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -63787,6 +66468,9 @@
                         "windowId": {
                           "type": "number"
                         },
+                        "window": {
+                          "type": "string"
+                        },
                         "harnessSessionId": {
                           "type": "string"
                         },
@@ -63923,6 +66607,9 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -64413,6 +67100,9 @@
                             "windowId": {
                               "type": "number"
                             },
+                            "window": {
+                              "type": "string"
+                            },
                             "harnessSessionId": {
                               "type": "string"
                             },
@@ -64588,6 +67278,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -64745,6 +67438,9 @@
                         "windowId": {
                           "type": "number"
                         },
+                        "window": {
+                          "type": "string"
+                        },
                         "harnessSessionId": {
                           "type": "string"
                         },
@@ -64881,6 +67577,9 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -65165,6 +67864,22 @@
                         }
                       ]
                     },
+                    "formerNumbers": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "leftWindows": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
                     "forkedFrom": {
                       "anyOf": [
                         {
@@ -65407,6 +68122,8 @@
                     "runnerInstance",
                     "title",
                     "problem",
+                    "formerNumbers",
+                    "leftWindows",
                     "forkedFrom",
                     "createdAt",
                     "updatedAt",
@@ -65519,6 +68236,9 @@
                             },
                             "windowId": {
                               "type": "number"
+                            },
+                            "window": {
+                              "type": "string"
                             },
                             "harnessSessionId": {
                               "type": "string"
@@ -65695,6 +68415,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -65852,6 +68575,9 @@
                         "windowId": {
                           "type": "number"
                         },
+                        "window": {
+                          "type": "string"
+                        },
                         "harnessSessionId": {
                           "type": "string"
                         },
@@ -65988,6 +68714,9 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -66270,6 +68999,9 @@
                             "windowId": {
                               "type": "number"
                             },
+                            "window": {
+                              "type": "string"
+                            },
                             "harnessSessionId": {
                               "type": "string"
                             },
@@ -66445,6 +69177,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -66602,6 +69337,9 @@
                         "windowId": {
                           "type": "number"
                         },
+                        "window": {
+                          "type": "string"
+                        },
                         "harnessSessionId": {
                           "type": "string"
                         },
@@ -66738,6 +69476,9 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -67020,6 +69761,22 @@
                         }
                       ]
                     },
+                    "formerNumbers": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "leftWindows": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
                     "forkedFrom": {
                       "anyOf": [
                         {
@@ -67262,6 +70019,8 @@
                     "runnerInstance",
                     "title",
                     "problem",
+                    "formerNumbers",
+                    "leftWindows",
                     "forkedFrom",
                     "createdAt",
                     "updatedAt",
@@ -67374,6 +70133,9 @@
                             },
                             "windowId": {
                               "type": "number"
+                            },
+                            "window": {
+                              "type": "string"
                             },
                             "harnessSessionId": {
                               "type": "string"
@@ -67550,6 +70312,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -67707,6 +70472,9 @@
                         "windowId": {
                           "type": "number"
                         },
+                        "window": {
+                          "type": "string"
+                        },
                         "harnessSessionId": {
                           "type": "string"
                         },
@@ -67843,6 +70611,9 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -68085,6 +70856,9 @@
                             "windowId": {
                               "type": "number"
                             },
+                            "window": {
+                              "type": "string"
+                            },
                             "harnessSessionId": {
                               "type": "string"
                             },
@@ -68260,6 +71034,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -68417,6 +71194,9 @@
                         "windowId": {
                           "type": "number"
                         },
+                        "window": {
+                          "type": "string"
+                        },
                         "harnessSessionId": {
                           "type": "string"
                         },
@@ -68553,6 +71333,9 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -69029,6 +71812,9 @@
                             "windowId": {
                               "type": "number"
                             },
+                            "window": {
+                              "type": "string"
+                            },
                             "harnessSessionId": {
                               "type": "string"
                             },
@@ -69204,6 +71990,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -69361,6 +72150,9 @@
                         "windowId": {
                           "type": "number"
                         },
+                        "window": {
+                          "type": "string"
+                        },
                         "harnessSessionId": {
                           "type": "string"
                         },
@@ -69497,6 +72289,9 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -69754,6 +72549,9 @@
                             "windowId": {
                               "type": "number"
                             },
+                            "window": {
+                              "type": "string"
+                            },
                             "harnessSessionId": {
                               "type": "string"
                             },
@@ -69929,6 +72727,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -70086,6 +72887,9 @@
                         "windowId": {
                           "type": "number"
                         },
+                        "window": {
+                          "type": "string"
+                        },
                         "harnessSessionId": {
                           "type": "string"
                         },
@@ -70222,6 +73026,9 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -70791,6 +73598,9 @@
                             "windowId": {
                               "type": "number"
                             },
+                            "window": {
+                              "type": "string"
+                            },
                             "harnessSessionId": {
                               "type": "string"
                             },
@@ -70966,6 +73776,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -71123,6 +73936,9 @@
                         "windowId": {
                           "type": "number"
                         },
+                        "window": {
+                          "type": "string"
+                        },
                         "harnessSessionId": {
                           "type": "string"
                         },
@@ -71259,6 +74075,9 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -71830,6 +74649,9 @@
                             "windowId": {
                               "type": "number"
                             },
+                            "window": {
+                              "type": "string"
+                            },
                             "harnessSessionId": {
                               "type": "string"
                             },
@@ -72005,6 +74827,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -72162,6 +74987,9 @@
                         "windowId": {
                           "type": "number"
                         },
+                        "window": {
+                          "type": "string"
+                        },
                         "harnessSessionId": {
                           "type": "string"
                         },
@@ -72298,6 +75126,9 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -72562,6 +75393,9 @@
                             "windowId": {
                               "type": "number"
                             },
+                            "window": {
+                              "type": "string"
+                            },
                             "harnessSessionId": {
                               "type": "string"
                             },
@@ -72737,6 +75571,9 @@
                     "windowId": {
                       "type": "number"
                     },
+                    "window": {
+                      "type": "string"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -72894,6 +75731,9 @@
                         "windowId": {
                           "type": "number"
                         },
+                        "window": {
+                          "type": "string"
+                        },
                         "harnessSessionId": {
                           "type": "string"
                         },
@@ -73030,6 +75870,9 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"

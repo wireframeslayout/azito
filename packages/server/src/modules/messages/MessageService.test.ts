@@ -313,7 +313,7 @@ describe('numbers, windows and the operator view', () => {
     const second = service.send(b.id, { to: number, text: 'two' });
     expect(service.list(number).map((item) => item.id)).toEqual([second.id, first.id]);
     expect(service.list(number)[0]).toMatchObject({
-      threadId: second.id, replyTo: null, from: { number: `W-${b.number}`, name: 'Beta' }, to: { number }, text: 'two', state: 'pending', reason: null,
+      threadId: second.id, replyTo: null, from: { number: `W-${b.number}`, name: 'Beta' }, to: { number, name: 'Alpha' }, direction: 'in', text: 'two', state: 'pending', reason: null,
     });
     expect(service.setEnabled(`W-${b.number}`, false)).toEqual({ number: `W-${b.number}`, enabled: false, restartNeeded: false });
     expect(errorOf(() => service.setEnabled('W-9999', true))).toMatchObject({ status: 404, code: 'conversation_not_found' });

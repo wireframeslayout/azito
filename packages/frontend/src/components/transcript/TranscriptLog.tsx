@@ -9,6 +9,7 @@ import { nextNearBottom } from './scrollFollow';
 import BubbleEntry from './styles/BubbleEntry';
 import ReplyActions, { type ReplyActionsModel } from './ReplyActions';
 import { InsertedRow } from './styles/InsertedRow';
+import { MessageRow } from '../messages/inline/MessageRow';
 import SendingBubble, { type ProvisionalMessage } from './SendingBubble';
 import { dateKeyOf, formatDateSeparator } from './transcriptFormat';
 import type { TranscriptEntry } from './transcriptTypes';
@@ -401,9 +402,10 @@ function renderDays(entries: TranscriptEntry[], language: string, agentLabel: st
       {day.items.map(({ group, prevTimestamp }) => {
         // The last line of the reply the group ends with: what `/fork` takes too.
         const reply = replyActions && [...group.entries].reverse().find((entry) => entry.turnEnd);
-        const body = isInserted(group.entries[0])
-          ? <InsertedRow entry={group.entries[0]} />
-          : <BubbleEntry group={group} prevTimestamp={prevTimestamp} agentLabel={agentLabel} />;
+        const [first] = group.entries;
+        const body = first.conversationMessage ? <MessageRow entry={{ ...first, conversationMessage: first.conversationMessage }} />
+          : isInserted(first) ? <InsertedRow entry={first} />
+            : <BubbleEntry group={group} prevTimestamp={prevTimestamp} agentLabel={agentLabel} />;
         return (
           <div key={group.entries[0].uuid} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}>
             {reply ? <ReplyActions {...replyActions(reply.uuid)}>{body}</ReplyActions> : body}

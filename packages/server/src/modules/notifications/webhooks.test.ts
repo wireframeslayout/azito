@@ -601,7 +601,7 @@ describe('hook webhooks from a misao pane (misaoPaneId)', () => {
 
     expect(res.statusCode).toBe(200);
     expect(misao.resolvePane).toHaveBeenCalledWith('local', PANE_ID);
-    expect(misao.recordAgentActivity).toHaveBeenCalledWith('local', resolvedWindow.tmuxTarget, 'start', undefined, undefined, 1, undefined);
+    expect(misao.recordAgentActivity).toHaveBeenCalledWith('local', resolvedWindow.tmuxTarget, 'start', undefined, undefined, 1, undefined, { pane: PANE_ID, timestamp: undefined });
     expect(options.recordAgentActivity).not.toHaveBeenCalled();
   });
 
@@ -827,7 +827,7 @@ describe('agent-activity sessionId handling', () => {
     const res = await post({ serverName: 'local', misaoPaneId: MISAO_PANE_ID, event: 'session', sessionId: SESSION_ID });
 
     expect(res.statusCode).toBe(200);
-    expect(misao.recordAgentActivity).toHaveBeenCalledWith('local', resolved.tmuxTarget, 'session', SESSION_ID, undefined, 1, undefined);
+    expect(misao.recordAgentActivity).toHaveBeenCalledWith('local', resolved.tmuxTarget, 'session', SESSION_ID, undefined, 1, undefined, { pane: MISAO_PANE_ID, timestamp: undefined });
   });
 });
 

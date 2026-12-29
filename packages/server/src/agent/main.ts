@@ -297,7 +297,8 @@ async function main(): Promise<void> {
         const groupId = rawGroupId && /^[A-Za-z0-9_-]{1,64}$/.test(rawGroupId) ? rawGroupId : 'default';
         const rawTabId = url.searchParams.get('page');
         const tabId = rawTabId && /^[A-Za-z0-9_-]{1,64}$/.test(rawTabId) ? rawTabId : 't1';
-        handleBrowserConnection(socket, browserSessionManager, 'agent', groupId, tabId, hubOrigin);
+        const resume = url.searchParams.get('resume') === '1';
+        handleBrowserConnection(socket, browserSessionManager, 'agent', groupId, tabId, hubOrigin, resume);
         return;
       }
 

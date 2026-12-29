@@ -120,6 +120,15 @@ const transcriptRoutes: FastifyPluginCallback<AgentTranscriptRoutesOptions> = (f
     return readers.find((r) => r.agentType === agentType);
   }
 
+  fastify.get<{ Params: { agent: string; id: string }; Querystring: { since?: string } }>(`${prefix}/:id/background`, async (request, reply) => {
+    const reader = findReader(request.params.agent);
+    if (!reader?.runningBackground) return reply.status(404).send({ error: 'unknown_agent' });
+    const since = Number(request.query.since);
+    if (!/^\d{1,16}$/.test(request.query.since ?? '')) return reply.status(400).send({ error: 'invalid_since' });
+    if (!reader.getSessionCwd(request.params.id)) return reply.status(404).send({ error: AGENT_SESSION_NOT_FOUND });
+    return reader.runningBackground(request.params.id, since) ?? reply.status(404).send({ error: AGENT_SESSION_NOT_FOUND });
+  });
+
   fastify.get<{ Params: { agent: string }; Querystring: { limit?: string; metadata?: string } }>(prefix, async (request, reply) => {
     const reader = findReader(request.params.agent);
     if (!reader) return reply.status(404).send({ error: 'unknown_agent' });

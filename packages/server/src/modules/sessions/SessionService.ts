@@ -51,6 +51,10 @@ export interface ForkedFrom {
 
 export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'cliRecordOffset' | 'seenConversations' | 'windowState' | 'titleSource' | 'forkedFromSessionId' | 'forkSource' | 'forStep' | 'lastResult' | 'schedulesLeft'> {
   forkedFrom: ForkedFrom | null;
+  /** Numbers of windows that name this conversation too (it was taken from them). */
+  formerNumbers: number[];
+  /** Windows it was the last chat to be open in (by the order the chats were made). */
+  leftWindows: number[];
   activity: SessionActivity;
   applied: AppliedSettings | null;
   /** The state of the latest message, for a list to show what went wrong. Null before the first one. */
@@ -693,6 +697,6 @@ export class SessionService {
         const runner = this.deps.runners.get(session.id);
     const applied = runner ? conversationHarness(session.harness).settings.applied(runner.launchSignature) : null;
     const latest = this.deps.turns.latest(session.id);
-    return { ...shown, forkedFrom: this.forkedFrom(forkedFromSessionId, forkSource), activity, background, schedules, schedulesUnknown, applied, lastTurn: latest?.state ?? null, lastTurnId: latest?.id ?? null, lastTurnEndedAt: latest?.endedAt ?? null };
+    return { ...shown, forkedFrom: this.forkedFrom(forkedFromSessionId, forkSource), formerNumbers: this.deps.sessions.forwardedWindowsOf(session.id), leftWindows: this.deps.sessions.leftWindowsOf(session.id), activity, background, schedules, schedulesUnknown, applied, lastTurn: latest?.state ?? null, lastTurnId: latest?.id ?? null, lastTurnEndedAt: latest?.endedAt ?? null };
   }
 }

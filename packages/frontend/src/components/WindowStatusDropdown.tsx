@@ -13,6 +13,8 @@ import { fetchSessionListing, type SessionListing } from '../lib/fetchServerSess
 import { useAgentDefinitions } from '../hooks/useAgentDefinitions';
 import { AgentIcon } from './ui/AgentIcons';
 import { Icon } from './ui/Icon';
+import { MenuItemContent } from './ui/MenuItemContent';
+import type { ContextMenuItem } from './ContextMenu';
 import { resolveWindowTitle, formatWindowTitleLine } from '@azito/shared';
 
 interface WindowStatusDropdownProps {
@@ -32,6 +34,8 @@ interface WindowStatusDropdownProps {
   onOpenTask?: (taskId: number, title: string) => void;
   /** Called after this dropdown registers a window or changes its type. */
   onChanged?: () => void;
+  /** Turns the window's messaging on and off; null or absent where that is not offered. */
+  messaging?: ContextMenuItem | null;
 }
 
 export function findWindow(serverName: string, target: string, project: Project | null, allTasks: Task[], terminalRef?: TerminalRef): Window | null {
@@ -170,7 +174,7 @@ function ActionButton({ label, icon, onClick, loading, disabled, title }: { labe
   );
 }
 
-export function WindowStatusDropdown({ serverName, target, sessions, muxKind, terminalRef, project, allTasks, taskId, projectId, onOpenTask, onChanged }: WindowStatusDropdownProps) {
+export function WindowStatusDropdown({ serverName, target, sessions, muxKind, terminalRef, project, allTasks, taskId, projectId, onOpenTask, onChanged, messaging }: WindowStatusDropdownProps) {
   const { showToast } = useToast();
   const { t } = useTranslation(['workspace', 'common']);
   const [open, setOpen] = useState(false);
@@ -495,6 +499,22 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
                       <span style={{ color: 'var(--text-dim)' }}>—</span>
                     )}
                   </InfoRow>
+                </div>
+              )}
+
+              {messaging && (
+                <div style={{ padding: 'var(--space-1)', borderTop: '1px solid var(--border)' }}>
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={messaging.selected}
+                    disabled={messaging.disabled}
+                    className="menu-item row-hover"
+                    // The focus goes to what stays on the screen: a dialog gives it back there.
+                    onClick={() => { btnRef.current?.focus(); setOpen(false); messaging.onClick(); }}
+                  >
+                    <MenuItemContent item={messaging} />
+                  </button>
                 </div>
               )}
 

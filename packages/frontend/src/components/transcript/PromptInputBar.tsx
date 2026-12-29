@@ -75,7 +75,7 @@ export default function PromptInputBar({ windowId, serverName, paneId, agentDete
       if (onAccepted && afterOffset !== null) onAccepted(text, afterOffset, overInput !== undefined);
       return null;
     }
-    if (outcome.kind === 'unknown') return { message: t('promptBar.outcomeUnknown') };
+    if (outcome.kind === 'unknown') return { message: t('promptBar.outcomeUnknown'), unknown: true };
     if (!isErrorResponse(outcome.body)) return { message: t('promptBar.sendError') };
     const { code, error, numbers, input } = outcome.body;
     if (!code) return { message: error };

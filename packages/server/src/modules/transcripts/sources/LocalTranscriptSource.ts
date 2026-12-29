@@ -3,7 +3,7 @@ import type {
   ReadSessionResult,
   ListSessionsOptions,
   SessionSummary,
-  SessionTailState,
+  SessionTailState, BackgroundTasks,
   TranscriptReader,
   SubagentSummary,
   TranscriptSource,
@@ -62,6 +62,11 @@ export class LocalTranscriptSource implements TranscriptSource {
 
   async getSessionCreatedMs(sessionId: string): Promise<number | null> {
     return this.reader.getSessionCreatedMs(sessionId);
+  }
+
+  async runningBackground(sessionId: string, since: number): Promise<BackgroundTasks | null> {
+    if (!this.reader.runningBackground) throw new Error(`${this.reader.agentType} records do not tell what runs in the background`);
+    return this.reader.runningBackground(sessionId, since);
   }
 
   getSessionTailState(sessionId: string, heldToolUseId?: string): Promise<SessionTailState> {
