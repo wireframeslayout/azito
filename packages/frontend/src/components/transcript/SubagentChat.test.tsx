@@ -79,6 +79,20 @@ const parent = () => document.querySelector<HTMLElement>('.chat-body-main')!;
 const parentReads = () => read.filter((url) => url.startsWith('/api/transcripts/claude/')).length;
 const log = () => parent().querySelector<HTMLElement>('.transcript-scroll')!;
 
+it('does not read the subagents while the tab is hidden, and reads them once when it is shown', async () => {
+  const chat = (isVisible: boolean) => <SubagentChat windowId={5} serverName="srv" sessionId="s" agentType="claude" paneId="%1" agentDetected isVisible={isVisible} onParentChanged={() => {}} headerSlot={document.body} />;
+  const lists = () => read.filter((url) => url.includes('/subagents?')).length;
+  const view = render(chat(true), { wrapper: HotkeyProvider });
+  await pass(50);
+  view.rerender(chat(false));
+  const before = lists();
+  await pass(30_000);
+  expect(lists()).toBe(before);
+  view.rerender(chat(true));
+  await pass(50);
+  expect(lists()).toBe(before + 1);
+});
+
 describe("a chat's subagents", () => {
   it('shows no button and no band where there are none', async () => {
     await open();

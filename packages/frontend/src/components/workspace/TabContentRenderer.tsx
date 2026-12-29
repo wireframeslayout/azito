@@ -163,6 +163,7 @@ export default function TabContentRenderer({
       style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', visibility: isVisible ? 'visible' : 'hidden', pointerEvents: isVisible ? 'auto' : 'none' }}>
       {isTerminal && (
         <TerminalContainer
+              isVisible={isVisible}
               isAgent={isAgentWindow(terminalWindow?.id ?? null, terminalWindow?.windowType, entries.values())}
               serverName={tab.serverName!}
               target={tab.target!}
@@ -348,6 +349,7 @@ export default function TabContentRenderer({
         <ChatTab
           projectId={tab.projectId}
           sessionId={tab.chatData?.sessionId}
+          isVisible={isVisible}
           onOpenSession={(sessionId, title) => openChat(tab.projectId!, sessionId, title)}
           onTitle={(title) => renameTab(tab.id, title)}
         />
