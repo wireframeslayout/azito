@@ -2,11 +2,17 @@
 // sessions. A request that names another protocol version (the newer protocol asks first, with `server/discover`) is
 // answered 400, on which a client falls back to `initialize`.
 import { z } from 'zod';
+import { ActionError } from '../actions/Action';
 import { MessageError } from '../messages/ConversationMessage';
+import { ThreadToolError } from '../threads/ConversationThreadTools';
+import { ThreadNoteError } from '../threads/notes/ThreadNote';
+import { ThreadReferenceError } from '../threads/references/ThreadReference';
+import { ThreadError } from '../threads/Thread';
 import { WikiError } from '../wiki/wikiTypes';
 import { StepReportError } from '../workflows/steps/errors';
 import { MESSAGE_TOOLS, type MessageToolServices } from './messageTools';
 import { STEP_REPORT_TOOL, type StepToolServices } from './stepTools';
+import { THREAD_TOOL_NAMES, THREAD_TOOLS, type ThreadToolServices } from './threadTools';
 import { MCP_SERVER_NAME, WIKI_TOOLS, type SessionAccess, type WikiToolServices } from './wikiTools';
 
 /** Newest first: the one offered to a client that asks for a version not here. */
@@ -23,10 +29,29 @@ export interface McpDeps {
   wiki: WikiToolServices;
   messages: MessageToolServices;
   steps: StepToolServices;
+  threads: ThreadToolServices;
   /** What a conversation is told when it starts: how to use the wiki, and its table of contents. */
   instructions(access: SessionAccess): Promise<string>;
   warn(message: string): void;
 }
+
+/** A tool with the services it works on already given to it. */
+interface BoundTool {
+  name: string;
+  description: string;
+  input: z.ZodType;
+  run(access: SessionAccess, args: unknown): unknown;
+}
+
+function bound<S, A>(
+  services: S,
+  tools: ReadonlyArray<{ name: string; description: string; input: z.ZodType; run(services: S, access: SessionAccess, args: A): unknown }>,
+): BoundTool[] {
+  return tools.map(({ name, description, input, run }) => ({ name, description, input, run: (access, args) => run(services, access, args as A) }));
+}
+
+/** What a tool may answer a conversation with when it does not do what was asked. */
+const REFUSALS = [WikiError, MessageError, StepReportError, ActionError, ThreadError, ThreadToolError, ThreadReferenceError, ThreadNoteError];
 
 const messageSchema = z.object({
   jsonrpc: z.literal('2.0'),
@@ -47,7 +72,16 @@ const textResult = (text: string, isError = false): Record<string, unknown> =>
   ({ content: [{ type: 'text', text }], ...(isError && { isError: true }) });
 
 export class McpProtocol {
-  constructor(private readonly deps: McpDeps) {}
+  private readonly tools: BoundTool[];
+
+  constructor(private readonly deps: McpDeps) {
+    this.tools = [
+      ...bound(deps.wiki, WIKI_TOOLS),
+      ...bound(deps.messages, MESSAGE_TOOLS),
+      ...bound(deps.threads, THREAD_TOOLS),
+      ...bound(deps.steps, [STEP_REPORT_TOOL]),
+    ];
+  }
 
   /** `version`: the `MCP-Protocol-Version` header; the first request of a handshake has none. */
   async handle(access: SessionAccess, raw: unknown, version: string | undefined): Promise<McpAnswer> {
@@ -62,7 +96,7 @@ export class McpProtocol {
     switch (method) {
       case 'initialize': return this.initialize(access, id, params);
       case 'ping': return result(id, {});
-      case 'tools/list': return result(id, { tools: listTools(this.deps.steps.hasRunningStep(access.sessionId)) });
+      case 'tools/list': return result(id, { tools: this.list(access.sessionId) });
       case 'tools/call': return this.call(access, id, params);
       default: return rpcError(200, id, JSON_RPC.methodNotFound, 'Method not found');
     }
@@ -78,12 +112,23 @@ export class McpProtocol {
     });
   }
 
+  private list(sessionId: number): Array<Record<string, unknown>> {
+    const withThreads = this.deps.threads.isOffered(sessionId);
+    const withStep = this.deps.steps.hasRunningStep(sessionId);
+    return this.tools
+      .filter(({ name }) => (THREAD_TOOL_NAMES.includes(name) ? withThreads : name !== STEP_REPORT_TOOL.name || withStep))
+      .map(({ name, description, input }) => ({
+        name,
+        description,
+        inputSchema: z.toJSONSchema(input, { io: 'input' }),
+        // Claude Code otherwise holds MCP tools back until the model searches for them.
+        _meta: { 'anthropic/alwaysLoad': true },
+      }));
+  }
+
   private async call(access: SessionAccess, id: string | number, params: Record<string, unknown>): Promise<McpAnswer> {
-    const wiki = WIKI_TOOLS.find((t) => t.name === params.name);
-    const messages = MESSAGE_TOOLS.find((t) => t.name === params.name);
-    // Answered for a conversation without a step too: it is told why nothing is recorded.
-    const step = params.name === STEP_REPORT_TOOL.name ? STEP_REPORT_TOOL : undefined;
-    const found = wiki ?? messages ?? step;
+    // A tool that was not listed for this conversation is found too: it answers why it does nothing.
+    const found = this.tools.find((t) => t.name === params.name);
     if (!found) return rpcError(200, id, JSON_RPC.invalidParams, 'Unknown tool');
     // What is wrong with the arguments is for the model to read and put right: a tool result, not a protocol error.
     const args = found.input.safeParse(params.arguments ?? {});
@@ -92,24 +137,20 @@ export class McpProtocol {
       return result(id, textResult(`invalid_input: ${issue.path.join('.') || 'arguments'}: ${issue.message}`, true));
     }
     try {
-      const value = wiki ? await wiki.run(this.deps.wiki, access, args.data)
-        : messages ? await messages.run(this.deps.messages, access, args.data)
-          : await step!.run(this.deps.steps, access, args.data as Parameters<typeof STEP_REPORT_TOOL.run>[2]);
-      return result(id, textResult(JSON.stringify(value)));
+      return result(id, textResult(JSON.stringify(await found.run(access, args.data))));
     } catch (err) {
-      if (err instanceof WikiError || err instanceof MessageError || err instanceof StepReportError) return result(id, textResult(`${err.code}: ${err.message}`, true));
-      this.deps.warn(`[mcp] ${found.name} failed for conversation ${access.sessionId}: ${err instanceof Error ? err.message : String(err)}`);
+      if (REFUSALS.some((refusal) => err instanceof refusal)) {
+        const { code, message } = err as InstanceType<(typeof REFUSALS)[number]>;
+        return result(id, textResult(`${code}: ${message}`, true));
+      }
+      this.deps.warn(`[mcp] ${found.name} failed for conversation ${access.sessionId}: ${failureOf(found.name, err)}`);
       return result(id, textResult('internal_error: the hub could not do this (see its log)', true));
     }
   }
 }
 
-function listTools(withStep: boolean): Array<Record<string, unknown>> {
-  return [...WIKI_TOOLS, ...MESSAGE_TOOLS, ...(withStep ? [STEP_REPORT_TOOL] : [])].map(({ name, description, input }) => ({
-    name,
-    description,
-    inputSchema: z.toJSONSchema(input, { io: 'input' }),
-    // Claude Code otherwise holds MCP tools back until the model searches for them.
-    _meta: { 'anthropic/alwaysLoad': true },
-  }));
+/** For the log. A failure of a thread tool is named only: its message may carry what was written. */
+function failureOf(tool: string, err: unknown): string {
+  if (!THREAD_TOOL_NAMES.includes(tool)) return err instanceof Error ? err.message : String(err);
+  return err instanceof Error ? `${err.name} ${(err as { code?: string }).code ?? ''}`.trimEnd() : typeof err;
 }

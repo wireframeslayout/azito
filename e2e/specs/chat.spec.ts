@@ -357,17 +357,67 @@ test('keeps an enlarged image open when a pending message enters the record afte
   const tile = log.getByRole('button', { name: 'shot.png を拡大' });
   try {
     await expect(tile).toBeVisible();
+    const pendingTile = await tile.elementHandle();
     await tile.click();
     const dialog = page.getByRole('dialog', { name: 'shot.png' });
     await expect(dialog.getByRole('img', { name: 'shot.png' })).toBeVisible();
 
     holdTranscript = false;
     releaseTranscript();
+    await expect.poll(() => pendingTile!.evaluate((element) => element.isConnected)).toBe(false);
     await expect(log.getByRole('img', { name: 'shot.png' })).toBeVisible();
     await expect(dialog.getByRole('img', { name: 'shot.png' })).toBeVisible();
     const updatedTile = log.getByRole('button', { name: 'shot.png を拡大' });
     await dialog.getByRole('button', { name: '閉じる' }).click();
     await expect(updatedTile).toBeFocused();
+  } finally {
+    holdTranscript = false;
+    releaseTranscript();
+  }
+});
+
+test('returns focus to the image tile when its pending message is recorded after the lightbox closes', async ({ page }) => {
+  test.setTimeout(120_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  const chat = await hub.harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  await open(page, chat.id);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await page.locator('input[type="file"]').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByRole('list', { name: '添付' }).getByRole('img', { name: 'shot.png' })).toBeVisible();
+  await page.reload();
+  const log = page.getByRole('region', { name: '会話ログ' });
+  await expect(log.getByText('このセッションにはまだメッセージがありません')).toBeVisible();
+
+  let releaseTranscript!: () => void;
+  const transcriptGate = new Promise<void>((resolve) => { releaseTranscript = resolve; });
+  let holdTranscript = false;
+  await page.route('**/api/sessions/*/transcript?*', async (route) => {
+    if (holdTranscript) await transcriptGate;
+    await route.continue();
+  });
+  holdTranscript = true;
+  await say(page, 'を見て');
+  await expect.poll(async () => {
+    const detail = await hub.harness.api<{ turns: Array<{ state: string }> }>(`/sessions/${chat.id}`);
+    return detail.turns.some((turn) => turn.state === 'accepted' || turn.state === 'running');
+  }, { timeout: 30_000 }).toBe(true);
+  const tile = log.getByRole('button', { name: 'shot.png を拡大' });
+  try {
+    await expect(tile).toBeVisible();
+    const pendingTile = await tile.elementHandle();
+    await tile.click();
+    const dialog = page.getByRole('dialog', { name: 'shot.png' });
+    await expect(dialog.getByRole('img', { name: 'shot.png' })).toBeVisible();
+    await dialog.getByRole('button', { name: '閉じる' }).click();
+    await expect(dialog).toHaveCount(0);
+    // Claude may take seconds to start: the record comes long after the lightbox closed.
+    await page.waitForTimeout(2_000);
+    await expect(tile).toBeFocused();
+
+    holdTranscript = false;
+    releaseTranscript();
+    await expect.poll(() => pendingTile!.evaluate((element) => element.isConnected)).toBe(false);
+    await expect(log.getByRole('button', { name: 'shot.png を拡大' })).toBeFocused();
   } finally {
     holdTranscript = false;
     releaseTranscript();

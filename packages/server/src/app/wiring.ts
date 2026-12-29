@@ -12,6 +12,8 @@ import { execFileSync } from 'child_process';
 import { hkdfSync } from 'node:crypto';
 import { getDistributionInfo } from '../shared/distributionInfo';
 import { ActionService } from '../modules/actions/ActionService';
+import { ConversationThreadTools } from '../modules/threads/ConversationThreadTools';
+import { ThreadNoteService } from '../modules/threads/notes/ThreadNoteService';
 import { HeldAnswerService, SEND_DELAY_MS, systemClock } from '../modules/held-answers/HeldAnswerService';
 import { SqliteHeldAnswerRepository } from '../modules/held-answers/SqliteHeldAnswerRepository';
 import { actionSource } from '../modules/held-answers/sources/actionSource';
@@ -415,6 +417,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   /** The wiki's services; the routes and (later) MCP share them. */
   wiki: WikiModule;
   actionService: ActionService;
+  threadNoteService: ThreadNoteService;
   heldAnswers: HeldAnswerService;
   waitingItems: WaitingItems;
   waitingItemsWatcher: WaitingItemsWatcher;
@@ -1116,10 +1119,24 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     infra.notificationBus.emit({ type: 'action:updated', payload: { actionId: action.id, threadId: action.threadId } });
   });
 
+  const threadNoteService = new ThreadNoteService(repos.threadNoteRepo, infra.notificationBus);
+  const conversationThreadTools = new ConversationThreadTools({
+    findSession: (id) => repos.headlessConversations.find(id),
+    servers: repos.serverRepo,
+    threads: repos.threadRepo,
+    // The archive service is made below; asked only when an agent creates a subthread.
+    archive: { underParent: (parentId, work) => threadArchiveService.underParent(parentId, work) },
+    actions: actionService,
+    references: repos.threadReferenceRepo,
+    notes: threadNoteService,
+    notificationBus: infra.notificationBus,
+  });
+
   const mcp = createMcpModule({
     db,
     wiki,
     messages: messageService,
+    threads: conversationThreadTools,
     // The conversations are made below; asked only when an agent reports.
     steps: stepToolServices(new StepReports(new SqliteStepSessionRepository(db), new SqliteStepsRunStore(db)), (sessionId) => sessions.service.catchUp(sessionId)),
     serverRepo: repos.serverRepo,
@@ -1357,6 +1374,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   return {
     wiki,
     actionService,
+    threadNoteService,
     heldAnswers,
     waitingItems,
     waitingItemsWatcher,

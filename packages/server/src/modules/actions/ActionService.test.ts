@@ -28,8 +28,8 @@ const make = (change: Partial<NewAction> = {}, at = thread, origin = nobody): Ac
 
 function session(): number {
   const made = db
-    .prepare("INSERT INTO sessions (task_id, project_id, server_name, harness, harness_session_id, cwd, permission_mode) VALUES (?, 1, 'local', 'claude', 'h', '/w', 'default')")
-    .run(thread);
+    .prepare("INSERT INTO sessions (task_id, project_id, server_name, harness, harness_session_id, cwd, permission_mode) VALUES (?, 1, 'local', 'claude', ?, '/w', 'default')")
+    .run(thread, randomUUID());
   return Number(made.lastInsertRowid);
 }
 
@@ -254,5 +254,25 @@ describe('lists', () => {
     make();
     db.prepare('DELETE FROM tasks WHERE id = ?').run(thread);
     expect(count()).toBe(0);
+  });
+});
+
+describe('ActionService.create of a conversation', () => {
+  it('gives a conversation only its own action by requestId; the API reads any of the thread', () => {
+    const origin = { sessionId: session(), runId: null };
+    const requestId = randomUUID();
+    const made = make({ requestId }, thread, origin);
+    expect(service.create(thread, input({ requestId }), origin).created).toBe(false);
+    expect(service.create(thread, input({ requestId }), nobody).action.id).toBe(made.id);
+    expect(refusal(() => make({ requestId }, thread, { sessionId: session(), runId: null })).code).toBe('id_reused');
+  });
+
+  it('asks before inserting a new one, and writes nothing when that refuses', () => {
+    const requestId = randomUUID();
+    const refuse = () => { throw new ActionError(409, 'full', 'full'); };
+    expect(refusal(() => service.create(thread, input({ requestId }), nobody, refuse)).code).toBe('full');
+    expect(count()).toBe(0);
+    make({ requestId });
+    expect(service.create(thread, input({ requestId }), nobody, refuse).created).toBe(false);
   });
 });

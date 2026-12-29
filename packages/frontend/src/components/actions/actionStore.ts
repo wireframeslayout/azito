@@ -178,6 +178,8 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     /** The requests that send an answer, by its ID, and the IDs that were taken back: a late reply must not undo that. */
     inflight: new Map<string, Promise<unknown>>(),
     takenBack: new Set<string>(),
+    /** IDs made here that no request has gone out with: the hub cannot have them. */
+    neverSent: new Set<string>(),
     dismissElsewhere: () => update({ elsewhere: 0 }),
     dismissSaveFailed: () => update({ saveFailed: false }),
   };

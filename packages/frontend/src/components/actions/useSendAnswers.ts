@@ -34,6 +34,7 @@ async function hold(store: ActionStore, key: string): Promise<Outcome> {
   if (!item || !draft || !isSelected(item, draft, held[key])) return 'failed';
   const holdId = draft.holdId!;
   store.setNote(key, null);
+  store.neverSent.delete(holdId);
   const body = { id: holdId, source: item.source, itemId: item.itemId, rev: draft.rev, answer: draft.answer };
   const request = withTimeout((signal) => callApiWithStatus(
     'POST /api/held-answers',
@@ -91,6 +92,7 @@ function lineUp(store: ActionStore, key: string): string | null {
   const draft = store.getState().drafts[key];
   if (!draft) return null;
   const holdId = draft.holdId ?? randomUuid();
+  if (draft.holdId === null) store.neverSent.add(holdId);
   store.setDraft(key, { ...draft, holdId, accepted: false, returned: false });
   store.setSending(key, holdId);
   return holdId;
@@ -138,7 +140,9 @@ async function takeBack(store: ActionStore, key: string, id: string): Promise<bo
     }
     const { status, body } = response;
     const draft = store.getState().drafts[key];
-    if (status === 200) {
+    // The hub does not have it and nothing is on its way there: it was only waiting its turn.
+    const onlyInLine = status === 404 && !sending && store.getState().sending[key] === id;
+    if (status === 200 || onlyInLine) {
       store.takenBack.add(id);
       if (store.getState().sending[key] === id) store.setSending(key, null);
       if (draft?.holdId === id) store.setDraft(key, { ...draft, holdId: null, accepted: false });
@@ -170,7 +174,8 @@ function cancelOne(store: ActionStore, key: string): Promise<boolean> | null {
   if (held[key]?.state === 'held') return takeBack(store, key, held[key].id);
   const id = sending[key];
   if (!id) return null;
-  if (store.inflight.has(id)) return takeBack(store, key, id);
+  // An ID of an earlier send whose reply was lost may be with the hub, whatever waits here.
+  if (!store.neverSent.has(id)) return takeBack(store, key, id);
   store.setSending(key, null);
   return Promise.resolve(true);
 }

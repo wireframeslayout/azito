@@ -512,6 +512,19 @@ function press_(way: Way, element: () => HTMLElement) {
 const button = (name: RegExp | string) => () => screen.getByRole('button', { name });
 const CHANGED = 'It changed. Choose again.';
 
+it('goes on checking a press while another key or finger is lifted', async () => {
+  hub.items = [confirmation(1)];
+  await mount();
+  const release = press_('key', button(/Yes 1$/));
+  fireEvent.keyUp(document.body, { key: 'Shift' });
+  fireEvent.pointerUp(document.body, { pointerId: 9 });
+  await wait(400);
+  hub.items = [confirmation(1, { rev: '2', title: 'Question 1' })];
+  await notify();
+  await release();
+  expect(screen.getByRole('button', { name: /Yes 1$/ })).toHaveAttribute('aria-pressed', 'false');
+});
+
 describe.each<Way>(['mouse', 'touch', 'key'])('pressing with a %s', (way) => {
   it('keeps the places until the click has come', async () => {
     hub.items = [confirmation(1), confirmation(2)];
@@ -704,6 +717,39 @@ describe('answers that wait their turn', () => {
     await reply();
     expect(hub.posts.map((post) => post.itemId)).toEqual(['1', '3']);
     expect(screen.getByText('Sending 2 answers')).toBeInTheDocument();
+  });
+
+  it('takes one back from the hub when an earlier send of it, whose reply was lost, may have come there', async () => {
+    hub.items = [confirmation(1), confirmation(2)];
+    await mount();
+    await choose('Yes 2');
+    hub.lose = 'after';
+    hub.listFails = true;
+    await press('Send 1');
+    hub.lose = null;
+    await choose('Yes 1');
+    hub.replyGate = new Promise<void>(() => {});
+    await press('Send 2');
+    expect(hub.held.map((held) => held.itemId)).toEqual(['2', '1']);
+    await press('Undo', row('Question 2'));
+    expect(hub.cancels).toEqual([hub.posts[0].id]);
+    expect(hub.held.map((held) => held.itemId)).toEqual(['1']);
+  });
+
+  it('only leaves the line when the hub never had what an earlier send lost', async () => {
+    hub.items = [confirmation(1), confirmation(2)];
+    await mount();
+    await choose('Yes 2');
+    hub.lose = 'before';
+    await press('Send 1');
+    hub.lose = null;
+    await choose('Yes 1');
+    hub.replyGate = new Promise<void>(() => {});
+    await press('Send 2');
+    await press('Undo', row('Question 2'));
+    expect(row('Question 2')).not.toHaveTextContent('Waiting to be sent');
+    expect(row('Question 2')).not.toHaveTextContent('No such held answer');
+    expect(hub.held.map((held) => held.itemId)).toEqual(['1']);
   });
 
   it('takes all of them back from the bar, the one that has gone out too', async () => {

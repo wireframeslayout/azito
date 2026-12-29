@@ -488,3 +488,16 @@ describe('ThreadArchiveService and conversations', () => {
     }
   });
 });
+
+describe('ThreadArchiveService.underParent', () => {
+  it('runs the work in one transaction, and not at all under an archived parent', async () => {
+    const root = parent();
+    await expect(service.underParent(root.id, () => db.inTransaction)).resolves.toBe(true);
+    await expect(service.underParent(root.id, () => { child(root.id); throw new Error('after the write'); })).rejects.toThrow('after the write');
+    expect(repo.list({ parentId: root.id })).toEqual([]);
+    repo.markArchived(root.id, false);
+    const work = vi.fn();
+    await expect(service.underParent(root.id, work)).rejects.toMatchObject({ code: 'parent_archived' });
+    expect(work).not.toHaveBeenCalled();
+  });
+});

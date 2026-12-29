@@ -114,8 +114,11 @@ async function startHub(db: SqliteDatabase, dataDir: string, claudeEnv: Record<s
     repo: new SqliteMessageRepository(db), conversations: new Conversations(db), nudge: () => {},
     listSessions: () => sessions.service.list({ archived: false }),
   });
+  // Every conversation of a trial is a step's, which is given no thread tool.
+  const noThreadTool = (): never => { throw new Error('A trial has no thread tools'); };
   const mcp = createMcpModule({
     db, wiki, messages, serverRepo, warn,
+    threads: { isOffered: () => false, act: noThreadTool, addReference: noThreadTool, updateNote: noThreadTool, createSubthread: noThreadTool },
     steps: new StepReports(new SqliteStepSessionRepository(db), new SqliteStepsRunStore(db)),
     hubAddress: () => ({ url, host: '127.0.0.1' }),
     holdsRunner: (id) => sessions.holdsRunner(id),

@@ -23,6 +23,8 @@ export function pressValue(...value: PressValue): string {
 interface Press {
   button: HTMLElement | null;
   value: string | undefined;
+  /** The pointer or the key it was made with. */
+  by: number | string;
 }
 
 const rowKeyOf = (value: string): string => (JSON.parse(value) as PressValue)[1];
@@ -40,7 +42,9 @@ export function usePressGuard(onRefused: (key: string, pressedKey: string | unde
 
   // Lifted and no click came (lifted elsewhere): the press is over, and a later click without one is not checked against it.
   useEffect(() => {
-    const lifted = () => {
+    const lifted = (event: globalThis.PointerEvent | globalThis.KeyboardEvent) => {
+      // Another finger or key is no end of it.
+      if (press.current?.by !== ('key' in event ? event.key : event.pointerId)) return;
       clearTimeout(forgetting.current);
       forgetting.current = setTimeout(() => { press.current = null; }, CLICK_WAIT_MS);
     };
@@ -53,10 +57,10 @@ export function usePressGuard(onRefused: (key: string, pressedKey: string | unde
     };
   }, []);
 
-  const begin = (target: EventTarget) => {
+  const begin = (target: EventTarget, by: Press['by']) => {
     clearTimeout(forgetting.current);
     const button = buttonOf(target);
-    press.current = { button, value: button?.dataset.press };
+    press.current = { button, value: button?.dataset.press, by };
   };
 
   const click = (event: MouseEvent) => {
@@ -85,11 +89,11 @@ export function usePressGuard(onRefused: (key: string, pressedKey: string | unde
     /** What the button said when the press that is now a click began. */
     valueAtPress: (button: HTMLElement): string => (taken.current?.button === button ? taken.current.value! : button.dataset.press!),
     handlers: {
-      onPointerDownCapture: (event: PointerEvent) => begin(event.target),
+      onPointerDownCapture: (event: PointerEvent) => begin(event.target, event.pointerId),
       onPointerCancelCapture: () => { press.current = null; },
       onKeyDownCapture: (event: KeyboardEvent) => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
-        if (!event.repeat) begin(event.target);
+        if (!event.repeat) begin(event.target, event.key);
         // A key held down would press again and again what has come to its place.
         else if (buttonOf(event.target)) event.preventDefault();
       },
