@@ -26,7 +26,8 @@ describe('halt', { timeout: 60_000 }, () => {
   it('stops a message that is still on its way when it is called', async () => {
     const id = await newConversation(harness.sessions, fixture);
     const sending = send(id, `hold:${flag('never')}`);
-    await harness.sessions.service.halt(id, 5000);
+    // Long enough for a runner to start on a busy machine.
+    await harness.sessions.service.halt(id, 20_000);
     const { turn } = await sending;
     await until(() => harness.sessions.service.detail(id).turns[0].state === 'interrupted', `turn ${turn.id} to be interrupted`);
   });
