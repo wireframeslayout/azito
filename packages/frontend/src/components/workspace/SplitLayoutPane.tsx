@@ -13,6 +13,7 @@ interface SplitLayoutPaneProps {
   onFocusPane: (paneId: string) => void;
   onDrop: (paneId: string, zone: DropZone, index?: number) => void;
   onPaneBodyRef?: (paneId: string, el: HTMLDivElement | null, detachingEl?: HTMLDivElement | null) => void;
+  dropZones?: readonly DropZone[];
 }
 
 function toRect(el: Element): PaneRect {
@@ -31,7 +32,7 @@ function zoneOverlayRect(zone: Exclude<DropZone, 'tabbar'>): React.CSSProperties
 }
 
 export function SplitLayoutPane({
-  pane, showFocusRing, drag, paneIds, renderPaneBar, renderPaneEmpty, onFocusPane, onDrop, onPaneBodyRef,
+  pane, showFocusRing, drag, paneIds, renderPaneBar, renderPaneEmpty, onFocusPane, onDrop, onPaneBodyRef, dropZones,
 }: SplitLayoutPaneProps): React.JSX.Element {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -54,7 +55,8 @@ export function SplitLayoutPane({
   const computeZone = (e: React.DragEvent): DropZone | null => {
     if (!wrapperRef.current || !barRef.current) return null;
     const barHeight = barRef.current.getBoundingClientRect().height;
-    return pickDropZone(toRect(wrapperRef.current), barHeight, e.clientX, e.clientY);
+    const zone = pickDropZone(toRect(wrapperRef.current), barHeight, e.clientX, e.clientY);
+    return !dropZones || dropZones.includes(zone) ? zone : 'center';
   };
 
   const handleDragOver = (e: React.DragEvent) => {
