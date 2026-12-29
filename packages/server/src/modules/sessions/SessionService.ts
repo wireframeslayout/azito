@@ -93,6 +93,8 @@ export interface CreateSessionInput {
   permissionMode: PermissionMode;
   /** For a workflow step, under this name. */
   step?: { title: string };
+  /** The sender's ID: the same one makes one conversation. */
+  requestId?: string;
 }
 
 /** Where a conversation stands with one of its messages: what a workflow step waits on. */
@@ -377,11 +379,19 @@ export class SessionService {
   }
 
   async create(input: CreateSessionInput): Promise<SessionView> {
+    const { requestId, ...asked } = input;
+    // What the sender chose: the settings may differ when it is sent again, the place may not.
+    const createRequest = requestId === undefined ? undefined
+      : { id: requestId, asked: JSON.stringify([asked.projectId, asked.serverName, asked.cwd, asked.taskId]) };
     const location = await this.deps.locations.resolve(input.projectId, input.serverName, input.cwd);
     assertTrusted(this.deps.sessions, input.projectId, location.server.name, location.root);
+    // Looked at after the last wait: of two that come at once, the second finds what the first wrote.
+    const made = createRequest && this.madeBy(createRequest);
+    if (made) return made;
     const place = { threadId: input.taskId, projectId: input.projectId, forStep: input.step !== undefined };
     const session = addToThread(this.deps.threads, place, (threadId) => this.deps.sessions.create({
-      ...input,
+      ...asked,
+      createRequest,
       taskId: threadId,
       serverName: location.server.name,
       cwd: location.cwd,
@@ -392,6 +402,16 @@ export class SessionService {
     }));
     this.deps.changed(session.id);
     return this.view(session);
+  }
+
+  /** The conversation this request made before. One that asked for another place is told which one that made. */
+  private madeBy({ id, asked }: { id: string; asked: string }): SessionView | null {
+    const before = this.deps.sessions.findByCreateRequest(id);
+    if (!before) return null;
+    if (before.asked !== asked) {
+      throw new SessionError(409, 'id_reused', 'This request ID already made another conversation', { sessionId: before.session.id });
+    }
+    return this.view(before.session);
   }
 
   /** The user's answer to "do you trust this folder?". `path` is the folder that was shown. */

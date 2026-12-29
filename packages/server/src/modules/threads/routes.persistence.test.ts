@@ -165,10 +165,11 @@ describe('/api/threads', () => {
     expect(child.json()).toMatchObject({ parentId: id, title: 'Child' });
 
     createSession.mockResolvedValueOnce({ ...session, taskId: id });
-    const conversation = await app.inject({ method: 'POST', url: `/api/threads/${id}/conversations`, payload: { serverName: 'local' } });
+    const conversation = await app.inject({ method: 'POST', url: `/api/threads/${id}/conversations`, payload: { serverName: 'local', requestId: '0f8fad5b-d9cb-469f-a165-70867728950e' } });
     expect(conversation.statusCode).toBe(201);
     expect(createSession).toHaveBeenLastCalledWith({
       projectId: 1, serverName: 'local', cwd: null, taskId: id, model: null, effort: null, permissionMode: 'bypassPermissions',
+      requestId: '0f8fad5b-d9cb-469f-a165-70867728950e',
     });
   });
 
