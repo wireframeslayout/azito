@@ -96,6 +96,13 @@ describe('getStat with a real git', () => {
     expect(await service.getStat(server, repo, 'main')).toMatchObject({ problem: null, branch: null, files: 0 });
   });
 
+  it('throws, rather than answering a count, in a repository with no commit yet', async () => {
+    const unborn = join(root, 'unborn');
+    mkdirSync(unborn);
+    execFileSync('git', ['init', '-q'], { cwd: unborn });
+    await expect(service.getStat(server, unborn, null)).rejects.toThrow('git diff failed');
+  });
+
   it('tells a folder that is not there from one that is not a repository', async () => {
     expect(await service.getStat(server, join(root, 'nowhere'), null)).toEqual({ problem: 'gone' });
     const plain = join(root, 'plain');
