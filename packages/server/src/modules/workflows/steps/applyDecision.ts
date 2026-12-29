@@ -23,7 +23,7 @@ type AskAction = Extract<StepAction, { type: 'start' | 'hold' }>;
 /** `caused_by` names one row only; the comment keeps the other failures the run went back for. */
 function commentFor(action: AskAction, sendBack: SendBack | undefined): string | null {
   if (sendBack?.stepId === action.stepId) return sendBack.comment;
-  return action.causes.length > 1 ? `also_caused_by: ${action.causes.slice(1).join(',')}` : null;
+  return action.causes.length > 1 ? `${ALSO_CAUSED_BY}${action.causes.slice(1).join(',')}` : null;
 }
 
 function rowsFor(run: RunRef, action: AskAction, sendBack: SendBack | undefined): NewStepRow[] {
@@ -38,6 +38,15 @@ function rowsFor(run: RunRef, action: AskAction, sendBack: SendBack | undefined)
   return action.profiles.map((profile, lane) => ({ ...shared, lane, state: 'running', profile, reason: null }));
 }
 
+const ALSO_CAUSED_BY = 'also_caused_by: ';
+
+/** What a row was asked with, read back from how `rowsFor` wrote it. */
+export function recordedRequest(row: StepRow): { comment: string | null; causes: number[] } {
+  if (row.causedBy === null) return { comment: row.comment, causes: [] };
+  const others = row.comment?.startsWith(ALSO_CAUSED_BY) ? row.comment.slice(ALSO_CAUSED_BY.length).split(',').map(Number) : [];
+  return { comment: null, causes: [row.causedBy, ...others] };
+}
+
 function previousOf(step: SnapshotStep, rows: StepRow[], steps: readonly SnapshotStep[]): PreviousResult[] {
   const progress = stepProgress(steps, rows);
   return step.after.flatMap((id) => progress.get(id)!.rows.map((row) => ({
@@ -49,6 +58,24 @@ function previousOf(step: SnapshotStep, rows: StepRow[], steps: readonly Snapsho
   })));
 }
 
+/** What the partner of a recorded row is given. `rows` are all the run's. */
+export function startOfRow(
+  snapshot: WorkflowRunSnapshot,
+  run: RunRef,
+  rows: StepRow[],
+  row: StepRow,
+  { comment, causes }: { comment: string | null; causes: number[] },
+): StepStart {
+  const step = snapshot.steps.find((s) => s.id === row.stepId)!;
+  const retry = causes.map((id) => {
+    const cause = rows.find((other) => other.id === id)!;
+    return { stepId: cause.stepId, lane: cause.lane, reason: cause.reason };
+  });
+  return stepKindOf(step)!.buildStart({
+    snapshot, step, taskId: run.taskId, row, comment, previous: previousOf(step, rows, snapshot.steps), retry,
+  });
+}
+
 function startsFor(
   repository: SqliteRunStepRepository,
   run: RunRef,
@@ -57,19 +84,10 @@ function startsFor(
   sendBack: SendBack | undefined,
 ): StepStart[] {
   const rows = repository.list(run.runId);
-  const byId = new Map(rows.map((row) => [row.id, row]));
   return asked.flatMap(({ action, rowIds }) => {
     if (action.type !== 'start') return [];
-    const step = snapshot.steps.find((s) => s.id === action.stepId)!;
-    const previous = previousOf(step, rows, snapshot.steps);
-    const retry = action.causes.map((id) => {
-      const cause = byId.get(id)!;
-      return { stepId: cause.stepId, lane: cause.lane, reason: cause.reason };
-    });
-    const comment = sendBack?.stepId === step.id ? sendBack.comment : null;
-    return rowIds.map((rowId) => stepKindOf(step)!.buildStart({
-      snapshot, step, taskId: run.taskId, row: byId.get(rowId)!, comment, previous, retry,
-    }));
+    const comment = sendBack?.stepId === action.stepId ? sendBack.comment : null;
+    return rowIds.map((rowId) => startOfRow(snapshot, run, rows, rows.find((row) => row.id === rowId)!, { comment, causes: action.causes }));
   });
 }
 

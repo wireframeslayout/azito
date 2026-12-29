@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { KeyedMutex } from '../../../../shared/keyedMutex';
-import { REQUEST_QUESTION_PREFIX, type StepEnd } from '../StepRuntime';
+import { REQUEST_QUESTION_PREFIX, type RestoredStep, type StepEnd } from '../StepRuntime';
 import { decideStepEnd, type StepEndDecision } from './decideStepEnd';
 import type { StepConversations, StepTurn } from './StepConversations';
 import { askAgainMessage } from './stepPrompt';
@@ -63,7 +63,6 @@ export class StepEndWatcher {
   }
 
   /** The row's message goes to this conversation: what runs there from now on is the row's. */
-  // `hadBackground` is kept in memory only: a row taken up again after a restart of the hub has to start with `true`.
   expect(rowId: number, sessionId: number): Watched {
     let watched = this.watched.get(rowId);
     if (!watched) {
@@ -74,6 +73,18 @@ export class StepEndWatcher {
       this.watched.set(rowId, watched);
     }
     return watched;
+  }
+
+  /**
+   * A row taken up after a restart of the hub. What was seen of it is gone: it is taken to have had background work. One
+   * watched already keeps what is known.
+   */
+  restore(rowId: number, sessionId: number, restored: Pick<RestoredStep, 'told' | 'requestId'>): void {
+    if (this.watched.has(rowId)) return;
+    const watched = this.expect(rowId, sessionId);
+    watched.hadBackground = true;
+    watched.told = restored.told;
+    watched.requestId = restored.requestId;
   }
 
   /** The row's message was handed over to this conversation. */
@@ -165,9 +176,10 @@ export class StepEndWatcher {
   private async askAgain(row: StepSessionRow, watched: Watched): Promise<void> {
     this.clearQuiet(watched);
     const commandId = randomUUID();
-    if (!this.deps.rows.nextCommand(row.run, row.id, commandId, true)) return this.forget(row.id);
+    const text = askAgainMessage(row.reportCode!);
+    if (!this.deps.rows.nextCommand(row.run, row.id, commandId, true, text)) return this.forget(row.id);
     try {
-      await this.deps.sender.send({ run: row.run, rowId: row.id, sessionId: watched.sessionId, commandId, text: askAgainMessage(row.reportCode!) });
+      await this.deps.sender.send({ run: row.run, rowId: row.id, sessionId: watched.sessionId, commandId, text });
     } catch (err) {
       // Called off meanwhile: nobody waits for this end.
       if (!this.watched.has(row.id)) return;
@@ -177,9 +189,10 @@ export class StepEndWatcher {
     }
     // Called off or ended while it was being sent: a stop that came then found nothing of it to stop.
     if (this.watched.get(row.id) === watched) return;
-    const other = this.deps.rows.running(watched.sessionId);
-    // A conversation another row has gone on with is that row's now.
-    if (!other || other.id === row.id) await this.stopLeftovers(watched.sessionId);
+    // Only that message: what another row or a person has written to the conversation since is theirs.
+    await this.deps.conversations.stopMessage(watched.sessionId, commandId).catch((err: unknown) => {
+      this.deps.warn(`[steps] asking conversation ${watched.sessionId} again could not be stopped: ${messageOf(err)}`);
+    });
   }
 
   private async end(row: StepSessionRow, watched: Watched, look: StepTurn, end: StepEnd): Promise<void> {

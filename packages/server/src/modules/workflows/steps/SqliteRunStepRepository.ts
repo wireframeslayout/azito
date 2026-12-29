@@ -57,6 +57,8 @@ export class SqliteRunStepRepository {
     const changed = CHANGE_COLUMNS.filter(([field]) => change[field] !== undefined);
     const sets: string[] = changed.map(([, column]) => `${column} = ?`);
     if (change.ended) sets.push("ended_at = datetime('now')");
+    // Nothing is sent for a row that no longer runs.
+    if (change.state !== undefined && change.state !== 'running') sets.push('command_text = NULL');
     this.db.prepare(`UPDATE run_steps SET ${sets.join(', ')} WHERE id = ?`).run(...changed.map(([field]) => change[field]), id);
   }
 

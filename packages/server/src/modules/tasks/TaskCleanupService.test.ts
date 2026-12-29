@@ -25,7 +25,8 @@ function setup(hostProfile: HostProfile | null, repoDir: string, gone: (p: strin
     logRepo: { findByTask: () => [] },
     taskTempFiles: {},
   } as unknown as TaskCleanupDeps;
-  const task = (worktreePath: string): Task => ({ id: 3, projectId: 1, serverName: 's', worktreePath } as unknown as Task);
+  const task = (worktreePath: string, worktreeBranch: string | null = 'task/3'): Task =>
+    ({ id: 3, projectId: 1, serverName: 's', worktreePath, worktreeBranch } as unknown as Task);
   return { service: new TaskCleanupService(deps), remove, warn, task };
 }
 
@@ -33,6 +34,13 @@ const linux: HostProfile = { platform: 'linux', arch: 'x64' };
 const win32: HostProfile = { platform: 'win32', arch: 'x64' };
 
 describe('TaskCleanupService worktree removal', () => {
+  it('leaves what is at a place that was only planned: the worktree was never written down as made', async () => {
+    const { service, remove, warn, task } = setup(linux, '/home/user/project');
+    await service.cleanup(task('/home/user/project/.worktrees/task-3', null), { warn });
+    expect(remove).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['/home/user/project', '/home/user/project/.worktrees/task-3'],
     ['~/workspace/repo', '~/workspace/repo/.worktrees/task-3'],

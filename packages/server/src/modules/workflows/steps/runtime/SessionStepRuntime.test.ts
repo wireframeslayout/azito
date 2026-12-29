@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createStepExecution } from '../../../../app/createStepExecution';
+import { createStepExecution, type StepExecution } from '../../../../app/createStepExecution';
 import { WorktreeServiceFactory } from '../../../git/WorktreeServiceFactory';
 import type { IContentExtractor } from '../../../llm/ContentExtractor';
 import type { RunRef } from '../../../runs/Run';
@@ -14,14 +14,15 @@ import {
 import { SqliteTaskRepository } from '../../../tasks/SqliteTaskRepository';
 import { hashRunSnapshot } from '../../snapshot/fingerprint';
 import type { SnapshotStep, WorkflowRunSnapshot } from '../../snapshot/RunSnapshotContent';
-import type { StepRunner } from '../StepRunner';
+import { StepRunner } from '../StepRunner';
+import { FakeStepRuntime } from '../testing/fakeStepRuntime';
 import { step } from '../testing/snapshotSteps';
 import { SqliteStepSessionRepository } from './SqliteStepSessionRepository';
 import { StepReports, type StepReportInput } from './StepReports';
 
 let fixture: Fixture;
 let harness: Harness;
-let execution: { runner: StepRunner; close(): void };
+let execution: StepExecution;
 let reports: StepReports;
 let warnings: string[];
 
@@ -68,7 +69,9 @@ const flag = (name: string): string => path.join(fixture.root, name);
 const release = (name: string): void => fs.writeFileSync(flag(name), '');
 
 /** A run whose steps each have a skill of their own; `bodies` are what the fake claude is told to do. */
-function makeRun(steps: SnapshotStep[], bodies: Record<string, string>, permissionMode: 'bypassPermissions' | 'default' = 'bypassPermissions'): RunRef {
+function makeRun(
+  steps: SnapshotStep[], bodies: Record<string, string>, permissionMode: 'bypassPermissions' | 'default' = 'bypassPermissions', workBranch = 'task/steps',
+): RunRef {
   const profile = { harness: 'claude' as const, model: null, effort: null, permissionMode, extraArgs: [], id: 1, rev: 1 };
   /** `deep` differs in a setting that needs claude to be started again. */
   const profileOf = (name: string) => (name === 'deep' ? { ...profile, effort: 'high' as const } : profile);
@@ -84,7 +87,7 @@ function makeRun(steps: SnapshotStep[], bodies: Record<string, string>, permissi
         name: 'local', workingDirectory: fixture.project, branch: 'main', type: 'local', host: null, agentPort: null, sshHost: null,
         isolationIntent: false, distributeCode: false, distributionRepositoryId: null,
       },
-      branches: { base: 'main', target: '', work: 'task/steps' },
+      branches: { base: 'main', target: '', work: workBranch },
       task: { title: 't', description: '', workingDirectory: null, skipPr: false, selfReviewMaxAttempts: null },
       project: { sidekickPrompt: null },
       repository: null,
@@ -507,7 +510,347 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     expect(fork.forStep).toBe(false);
     expect(harness.sessions.service.list({ archived: false }).map((session) => session.id)).toEqual([fork.id]);
     await harness.sessions.service.send(fork.id, { id: randomUUID(), text: 'go on', kind: 'typed' });
-    await until(() => startedClaudes().length === 2, 'the fork to start');
+    // The message is taken before claude has written that it started.
+    await until(() => startedClaudes().length === 2, 'claude of the fork to start');
     expect(startedClaudes().at(-1)!.start).not.toContain('--disallowed-tools');
+  });
+
+  describe('after a restart of the hub', () => {
+    /** The hub goes away (its runners stay) and is put together again, picking the conversations up. */
+    async function restartHub(options: HarnessOptions = {}): Promise<void> {
+      execution.close();
+      await harness.sessions.stop();
+      harness.db.close();
+      await start(options);
+    }
+    /** Twice, as nothing may come of the second. */
+    const recover = async (): Promise<void> => {
+      await execution.recover();
+      await execution.recover();
+    };
+    const commandText = (id: number): string | null =>
+      (harness.db.prepare('SELECT command_text AS text FROM run_steps WHERE id = ?').get(id) as { text: string | null }).text;
+    const sessionCount = (): number => (harness.db.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n;
+
+    it('watches a turn that is still going, and takes a report made before the steps are taken up', async () => {
+      await start();
+      const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+      await execution.runner.begin(run);
+      const a = await handedOver('a');
+      expect(commandText(a.id)).toBeNull();
+      await restartHub();
+      report(a);
+      await recover();
+      release('a');
+      await stateIs('a', 'done');
+      expect(deliveries(fixture, a.commandId!)).toBe(1);
+      expect(rowOf('a')).toMatchObject({ commandId: a.commandId, askedAgain: 0 });
+      expect(runStatus(run)).toBe('review');
+    });
+
+    it('uses a report made before the hub stopped', async () => {
+      await start();
+      const run = makeRun([step('a'), step('b', ['a'])], { a: `hold:${flag('a')}`, b: `hold:${flag('b')}` });
+      await execution.runner.begin(run);
+      const a = await handedOver('a');
+      report(a);
+      execution.close();
+      release('a');
+      await until(() => harness.sessions.service.progress(a.sessionId!, a.commandId!).turn?.state === 'completed', 'the turn to end');
+      await restartHub();
+      await recover();
+      const b = await handedOver('b');
+      expect(rowOf('a')!.state).toBe('done');
+      expect(deliveries(fixture, b.commandId!)).toBe(1);
+      expect(rows()).toHaveLength(2);
+    });
+
+    it('waits for background work that a turn left behind', async () => {
+      await start();
+      const run = makeRun([step('a')], { a: `bg:${flag('a')}` });
+      await execution.runner.begin(run);
+      const a = await handedOver('a');
+      await until(() => harness.sessions.service.progress(a.sessionId!, a.commandId!).turn?.state === 'completed', 'the first turn to end');
+      await restartHub();
+      await recover();
+      expect(rowOf('a')).toMatchObject({ state: 'running', askedAgain: 0 });
+      release('a');
+      await until(() => harness.sessions.service.progress(a.sessionId!, a.commandId!).working, 'the turn of its own');
+      report(a);
+      release('a.done');
+      await stateIs('a', 'done');
+      expect(deliveries(fixture, a.commandId!)).toBe(1);
+    });
+
+    // Windows has no SIGSTOP to hold a runner with.
+    it.skipIf(process.platform === 'win32')('asks nothing again while the runner cannot be reached', async () => {
+      await start();
+      const run = makeRun([step('a')], { a: `bg:${flag('a')}` });
+      await execution.runner.begin(run);
+      const a = await handedOver('a');
+      await until(() => harness.sessions.service.progress(a.sessionId!, a.commandId!).turn?.state === 'completed', 'the first turn to end');
+      execution.close();
+      const { pid } = runnerRecord(fixture, a.sessionId!);
+      process.kill(pid, 'SIGSTOP');
+      try {
+        await restartHub();
+        await recover();
+        expect(harness.sessions.service.progress(a.sessionId!, a.commandId!).working).toBe(true);
+        // Longer than the quiet that leads to asking again.
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        expect(rowOf('a')).toMatchObject({ state: 'running', askedAgain: 0, commandId: a.commandId });
+      } finally {
+        process.kill(pid, 'SIGCONT');
+      }
+    });
+
+    it('hands over an answer that had not reached the conversation', async () => {
+      await start();
+      const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+      await execution.runner.begin(run);
+      const a = await handedOver('a');
+      report(a, { outcome: 'question', question: 'Which color?' });
+      release('a');
+      await until(() => runStatus(run) === 'waiting_input', 'the question');
+      const [question] = JSON.parse((harness.db.prepare('SELECT pending_questions AS q FROM runs WHERE id = ?').get(run.runId) as { q: string }).q) as
+        Array<{ questionId: string }>;
+      execution.close();
+      // As `answer` leaves it when the hub goes away before the answer is handed over.
+      harness.db.prepare('UPDATE run_steps SET answered_question_id = ?, delivering_answer = ? WHERE id = ?')
+        .run(question.questionId, JSON.stringify({ question: 'Which color?', answer: `hold:${flag('second')}` }), a.id);
+      harness.db.prepare("UPDATE runs SET pending_questions = NULL, status = 'running' WHERE id = ?").run(run.runId);
+      await restartHub();
+      await recover();
+      await until(() => rowOf('a')!.commandId !== a.commandId, 'the answer to be made');
+      report(await handedOver('a'));
+      release('second');
+      await stateIs('a', 'done');
+      expect(deliveries(fixture, rowOf('a')!.commandId!)).toBe(1);
+      expect(harness.db.prepare('SELECT delivering_answer AS d FROM run_steps WHERE id = ?').get(a.id)).toEqual({ d: null });
+    });
+
+    it('does not tell of a question the run holds already', async () => {
+      await start();
+      const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+      await execution.runner.begin(run);
+      const a = await handedOver('a');
+      report(a, { outcome: 'question', question: 'Which?' });
+      release('a');
+      await until(() => runStatus(run) === 'waiting_input', 'the question');
+      const questions = () => (harness.db.prepare('SELECT pending_questions AS q FROM runs WHERE id = ?').get(run.runId) as { q: string }).q;
+      const before = questions();
+      await restartHub();
+      await recover();
+      expect(questions()).toBe(before);
+      expect(rowOf('a')).toMatchObject({ state: 'running', commandId: a.commandId });
+    });
+
+    it('keeps a permission request the run was told of, and takes it back once answered', async () => {
+      await start();
+      const run = makeRun([step('a')], { a: 'permit:ls' }, 'default');
+      await execution.runner.begin(run);
+      await until(() => runStatus(run) === 'waiting_input', 'the request to reach the run');
+      const a = rowOf('a')!;
+      const questions = () => (harness.db.prepare('SELECT pending_questions AS q FROM runs WHERE id = ?').get(run.runId) as { q: string }).q;
+      const before = questions();
+      await restartHub();
+      await recover();
+      expect(questions()).toBe(before);
+      const [request] = harness.sessions.service.detail(a.sessionId!).requests;
+      expect(request.state).toBe('open');
+      await harness.sessions.service.answer(a.sessionId!, request.id, { action: 'allow', scope: 'once' });
+      await until(() => runStatus(run) !== 'waiting_input', 'the question to be taken back');
+      expect(deliveries(fixture, a.commandId!)).toBe(1);
+    });
+
+    it('sends the kept message once when a place is free, to a row that was waiting for one', async () => {
+      await start({ maxChatsOf: () => 1 });
+      const run = makeRun([step('a', [], { profiles: ['p1', 'p2'] })], { a: `hold:${flag('a')}{{selfReview.attempt}}` });
+      void execution.runner.begin(run);
+      await until(() => rows().some((row) => row.reason === 'waiting_for_place'), 'one partner to wait');
+      const waiting = rows().find((row) => row.reason === 'waiting_for_place')!;
+      const other = rows().find((row) => row.id !== waiting.id)!;
+      await handedOver('a', other.lane);
+      await restartHub({ maxChatsOf: () => 1 });
+      expect(commandText(waiting.id)).toContain('step_report');
+      await recover();
+      report(rowOf('a', other.lane)!);
+      release('a1');
+      const second = await handedOver('a', waiting.lane);
+      await until(() => commandText(waiting.id) === null, 'the message to be dropped');
+      expect(second.commandId).toBe(waiting.commandId);
+      expect(deliveries(fixture, second.commandId!)).toBe(1);
+      expect(sessionCount()).toBe(2);
+    });
+
+    it('stops the turn of a run that was stopped just before', async () => {
+      await start();
+      const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+      await execution.runner.begin(run);
+      const a = await handedOver('a');
+      execution.close();
+      // As `stop` leaves it when the hub goes away before the conversation is stopped.
+      harness.db.prepare("UPDATE run_steps SET state = 'cancelled' WHERE id = ?").run(a.id);
+      harness.db.prepare("UPDATE runs SET status = 'failed' WHERE id = ?").run(run.runId);
+      await restartHub();
+      await recover();
+      await until(() => harness.sessions.service.detail(a.sessionId!).turns[0].state === 'interrupted', 'the turn to be interrupted');
+      expect(deliveries(fixture, a.commandId!)).toBe(1);
+    });
+
+    it('asks a row that was given no conversation from the start, once', async () => {
+      await start();
+      const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+      // A partner that never gets to it: the row is recorded and nothing else.
+      const silent = new FakeStepRuntime();
+      silent.onStart = () => new Promise<void>(() => {});
+      void new StepRunner(harness.db, silent).begin(run);
+      await until(() => rows().length === 1, 'the row');
+      await restartHub();
+      await recover();
+      const a = await handedOver('a');
+      expect(sessionCount()).toBe(1);
+      expect(deliveries(fixture, a.commandId!)).toBe(1);
+    });
+
+    it('leaves a row to a person whose conversation was archived meanwhile', async () => {
+      await start();
+      const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+      await execution.runner.begin(run);
+      const a = await handedOver('a');
+      report(a);
+      execution.close();
+      release('a');
+      await until(() => harness.sessions.service.progress(a.sessionId!, a.commandId!).turn?.state === 'completed', 'the turn to end');
+      await harness.sessions.service.archive(a.sessionId!, false);
+      await restartHub();
+      await recover();
+      await stateIs('a', 'confirm');
+      expect(rowOf('a')!.reason).toBe('conversation_archived');
+    });
+
+    const plannedWorktree = (run: RunRef): string => path.join(fixture.project, '.worktrees', `g2-${run.taskId}`);
+    const recordedPath = (run: RunRef): string | null =>
+      (harness.db.prepare('SELECT worktree_path AS p FROM runs WHERE id = ?').get(run.runId) as { p: string | null }).p;
+
+    /** As the hub leaves a run when it stops between writing down where the worktree goes and writing down that it is made. */
+    const writeClaim = (run: RunRef, branch = 'task/steps'): void => {
+      harness.db.prepare('UPDATE runs SET worktree_path = ?, worktree_planned_branch = ? WHERE id = ?').run(plannedWorktree(run), branch, run.runId);
+    };
+    const madeBranch = (run: RunRef): string | null =>
+      (harness.db.prepare('SELECT worktree_branch AS b FROM runs WHERE id = ?').get(run.runId) as { b: string | null }).b;
+    const branchOf = (dir: string): string => execFileSync('git', ['-C', dir, 'branch', '--show-current'], { encoding: 'utf8' }).trim();
+    const uncommitted = (run: RunRef): string => path.join(plannedWorktree(run), 'not-committed.txt');
+
+    async function claimedRun(workBranch?: string): Promise<RunRef> {
+      await start();
+      return makeRun([step('a')], { a: `hold:${flag('a')}` }, 'bypassPermissions', workBranch);
+    }
+
+    it('makes the worktree when nothing is at the place written down', async () => {
+      const run = await claimedRun();
+      writeClaim(run);
+      await execution.runner.begin(run);
+      await handedOver('a');
+      expect(branchOf(plannedWorktree(run))).toBe('task/steps');
+      expect(madeBranch(run)).toBe('task/steps');
+    });
+
+    it('makes it on the branch name written down with the place', async () => {
+      const run = await claimedRun('');
+      const branch = `task/g2-${run.taskId}-written-before`;
+      writeClaim(run, branch);
+      await execution.runner.begin(run);
+      await handedOver('a');
+      expect(branchOf(plannedWorktree(run))).toBe(branch);
+    });
+
+    it('goes on in the worktree a stop left unrecorded, with what was not committed in it', async () => {
+      const run = await claimedRun();
+      git('worktree', 'add', '-b', 'task/steps', plannedWorktree(run), 'main');
+      fs.writeFileSync(uncommitted(run), 'kept');
+      writeClaim(run);
+      await execution.runner.begin(run);
+      await handedOver('a');
+      expect(fs.readFileSync(uncommitted(run), 'utf8')).toBe('kept');
+      expect(madeBranch(run)).toBe('task/steps');
+    });
+
+    it('makes again a worktree git was still making, which holds no file', async () => {
+      const run = await claimedRun();
+      // What is there when git is cut off before it checks anything out: registered, locked, and only its own pointer.
+      git('worktree', 'add', '--no-checkout', '--lock', '-b', 'task/steps', plannedWorktree(run), 'main');
+      writeClaim(run);
+      await execution.runner.begin(run);
+      await handedOver('a');
+      expect(madeBranch(run)).toBe('task/steps');
+    });
+
+    it('does not remove a repository put where the worktree was being made, though it holds nothing but its .git', async () => {
+      const run = await claimedRun();
+      const place = plannedWorktree(run);
+      git('worktree', 'add', '--no-checkout', '--lock', '-b', 'task/steps', place, 'main');
+      fs.rmSync(place, { recursive: true });
+      execFileSync('git', ['init', '-q', '-b', 'task/steps', place]);
+      writeClaim(run);
+      await execution.runner.begin(run);
+      expect(rowOf('a')!.state).toBe('confirm');
+      expect(fs.existsSync(path.join(place, '.git', 'HEAD'))).toBe(true);
+    });
+
+    it.each([
+      ['a worktree on another branch, made there meanwhile', (dir: string) => git('worktree', 'add', '-b', 'someone-else', dir, 'main')],
+      ['a repository of its own', (dir: string) => execFileSync('git', ['init', '-q', '-b', 'task/steps', dir])],
+      ['a folder git does not know', (dir: string) => fs.mkdirSync(dir, { recursive: true })],
+      ['a worktree git was still making, with a file in it',
+        (dir: string) => git('worktree', 'add', '--no-checkout', '--lock', '-b', 'task/steps', dir, 'main')],
+    ])('leaves alone %s, and puts the row to a person', async (_name, make) => {
+      const run = await claimedRun();
+      make(plannedWorktree(run));
+      fs.writeFileSync(uncommitted(run), 'kept');
+      writeClaim(run);
+      await execution.runner.begin(run);
+      expect(rowOf('a')!.state).toBe('confirm');
+      expect(rowOf('a')!.reason).toContain('start_failed: worktree_not_taken: ');
+      expect(fs.readFileSync(uncommitted(run), 'utf8')).toBe('kept');
+      // Not called this run's any more: nothing that clears up the run removes it.
+      expect(recordedPath(run)).toBeNull();
+    });
+
+    it('drops the wait for a place from a row whose message the conversation has', async () => {
+      await start();
+      const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+      await execution.runner.begin(run);
+      const a = await handedOver('a');
+      execution.close();
+      // As a hub leaves it that stops between the conversation taking the message and the wait being cleared.
+      harness.db.prepare("UPDATE run_steps SET reason = 'waiting_for_place', command_text = 'x' WHERE id = ?").run(a.id);
+      await restartHub();
+      await recover();
+      await until(() => rowOf('a')!.reason === null, 'the wait to be over');
+      expect(commandText(a.id)).toBeNull();
+      expect(deliveries(fixture, a.commandId!)).toBe(1);
+    });
+
+    it('does not take a folder that was there before anything was written down', async () => {
+      await start();
+      const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+      git('worktree', 'add', '-b', 'someone-else', plannedWorktree(run), 'main');
+      await execution.runner.begin(run);
+      expect(rowOf('a')!.state).toBe('confirm');
+      expect(rowOf('a')!.reason).toContain('is not recorded as the worktree');
+      expect(recordedPath(run)).toBeNull();
+      expect(fs.existsSync(plannedWorktree(run))).toBe(true);
+    });
+
+    it('lets go of the place when nothing could be made there', async () => {
+      await start();
+      const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+      // The branch the run is to work from is gone.
+      git('branch', '-m', 'main', 'renamed');
+      await execution.runner.begin(run);
+      expect(rowOf('a')!.state).toBe('confirm');
+      expect(recordedPath(run)).toBeNull();
+    });
   });
 });

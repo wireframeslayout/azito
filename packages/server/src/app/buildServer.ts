@@ -751,6 +751,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   });
   app.addHook('onClose', async () => {
     wiring.messages.dispatcher.stop();
+    // Before the conversations: what stopping them makes fail is not written on a step.
+    wiring.stepExecution.close();
     await wiring.sessions.stop();
   });
   await app.register(inputCandidateRoutes, {

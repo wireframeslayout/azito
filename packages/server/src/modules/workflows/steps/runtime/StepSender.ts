@@ -14,6 +14,7 @@ export interface StepMessage {
 /** Sends what a step says to its conversation, waiting for a place when every one is taken. */
 export class StepSender {
   private waiting = new Map<number, AbortController>();
+  private closed = false;
 
   constructor(private conversations: StepConversations, private rows: SqliteStepSessionRepository, private retryMs: number) {}
 
@@ -35,8 +36,22 @@ export class StepSender {
       }
     } finally {
       this.waiting.delete(rowId);
-      this.rows.setWaitingForPlace(run, rowId, false);
+      // A hub that stops leaves the row as it is, for the next start to go on from.
+      if (!this.closed) {
+        this.rows.setWaitingForPlace(run, rowId, false);
+        this.rows.clearRecordedText(run, rowId);
+      }
     }
+  }
+
+  /** Whether the message of the row is on its way. */
+  isSending(rowId: number): boolean {
+    return this.waiting.has(rowId);
+  }
+
+  close(): void {
+    this.closed = true;
+    for (const controller of this.waiting.values()) controller.abort();
   }
 
   /** The row is called off: it stops waiting. */

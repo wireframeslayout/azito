@@ -260,6 +260,14 @@ export class SessionRunners {
     return this.lostRunners.has(sessionId);
   }
 
+  /**
+   * A conversation that had a runner before the hub started: it may be at work until the hub is connected to it or its
+   * process is seen to be gone, so it counts as lost until then.
+   */
+  markUnreached(sessionId: number): void {
+    if (!this.live.has(sessionId) && !this.lostRunners.has(sessionId)) this.lostRunners.set(sessionId, false);
+  }
+
   /** Whether a lost runner was at a turn of its own or had background work, which no message of the hub speaks for. */
   hasLostWork(sessionId: number): boolean {
     return this.lostRunners.get(sessionId) === true;
@@ -726,7 +734,7 @@ export class SessionRunners {
     };
     this.live.set(session.id, runner);
     // Reached again: it says itself what it is at.
-    this.lostRunners.delete(session.id);
+    if (this.lostRunners.delete(session.id)) this.events.changed(session.id);
     this.slots.occupy(session.id);
     this.deps.tools.runnerAlive(session.id, session.generation, instance);
     // Before what it wrote is read: that may mark the conversation again.

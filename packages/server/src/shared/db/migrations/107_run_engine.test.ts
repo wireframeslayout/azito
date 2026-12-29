@@ -31,7 +31,8 @@ describe('migration 107: a run says which execution system carries it out', () =
     database.prepare("UPDATE runs SET current_phase = 'planning', tmux_window = 'w1', started_at = datetime('now') WHERE id = ?").run(first);
     const before = database.prepare('SELECT * FROM runs ORDER BY id').all() as Array<Record<string, unknown>>;
 
-    applyMigrations(database, {});
+    // Up to 107 only: what later migrations add to `runs` is theirs to show.
+    applyMigrations(database, {}, 108);
 
     const after = database.prepare('SELECT * FROM runs ORDER BY id').all() as Array<Record<string, unknown>>;
     expect(after.map((row) => row.engine)).toEqual(['legacy', 'legacy']);

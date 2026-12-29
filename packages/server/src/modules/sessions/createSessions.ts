@@ -317,7 +317,11 @@ export function createSessions(deps: SessionsDeps): Sessions {
       }
       if (stopped) return;
       const open = sessions.list({ archived: false });
-      for (const session of open) if (session.runnerInstance > 0) reconnectLater(session.id);
+      for (const session of open) {
+        if (session.runnerInstance === 0) continue;
+        if (session.owner !== 'cli') runners.markUnreached(session.id);
+        reconnectLater(session.id);
+      }
       for (const session of open) {
         await reconcile(session.id);
         // The hub may be going down already (recovering waits on the hosts).
