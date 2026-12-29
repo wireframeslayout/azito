@@ -36,9 +36,23 @@ Settings → Appearance → "Screen" chooses the outermost frame of the workspac
 - With unsaved file edits or an open input form, you are asked first, with their names. Half-typed input inside panels may be lost too.
 - Back on the current screen, tabs, splits and the sidebar are as they were. A half-written chat message and a message being sent are kept on either screen. Terminals reconnect.
 - Each screen remembers its own selected project.
-- The left side of the new screen is a one-column sidebar: search and settings, the destinations (Projects and Environments; the "+" of Environments adds a server), Active Windows, and "Back to the current screen". It stays while a global page such as Settings or Environments is open. There is no list of threads yet.
+- The left side of the new screen is a one-column sidebar: search and settings, the destinations (New thread, Actions, Projects and Environments; the "+" of Environments adds a server), Active Windows, and "Back to the current screen". It stays while a global page such as Settings or Environments is open. There is no list of threads yet.
 - The sidebar can be folded away. Its width is 200–600px (320px at first): drag its right edge or use the left and right arrow keys, and double-click to reset. Both are saved in the browser. At 768px and below it opens in a sheet from "Menu" at the top.
 - When search, a notification or Active Windows asks to open a task or terminal there, you can choose "Open in the current screen". A chat opens in the tab of the thread it belongs to.
+
+### New thread (the new screen)
+
+"New thread" in the sidebar, or the button of the same name when no tab is open. There is only one such tab: if it is already open it is selected. Write what you want done, choose the project, server, folder, model and effort, and permissions, and send: the thread and its first conversation are made at once and your text is sent as the first message. The tab turns into that thread's tab in the same place. If it cannot be made, neither is left behind.
+
+- "Across projects" in the project field makes a thread without a project. A conversation needs a registered folder, so you also choose the project of the first conversation. Such a thread does not appear in the task list of the current screen.
+- No title is asked for. The thread follows the conversation's title; rename it from the "⋯" of its tab.
+- The project you last made a thread in is chosen to begin with. Model, effort and permissions are shared with "New chat".
+- What you wrote stays when you switch or close the tab or reload, and is cleared once sent.
+- While it is being sent, the text and the choices cannot be changed. If it cannot be made, you can write again.
+- If it is made while you look at another tab (or after the tab is closed), the selection stays, your first message is sent right away and a notice offers "Open". If the message could not be sent, the notice says so and you can send it again after opening.
+- A tab closed while sending and opened again shows "Sending…" until it is done, and then the reason if it failed (with the tab left closed, a notice says it).
+- If the connection is lost before the answer, sending again uses the same thread, also after closing the tab or reloading, as long as the destination and the text are the same. Changing either makes another thread.
+- Read-only devices are not offered it.
 
 ### Thread tabs (the new screen)
 

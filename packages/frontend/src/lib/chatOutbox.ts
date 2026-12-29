@@ -131,8 +131,8 @@ function store(sessionId: number, item: Outgoing): boolean {
 
 /** Only while it is there: a late answer must not bring back a message another tab has finished with. */
 function change(sessionId: number, id: string, patch: Partial<Outgoing>): void {
-  const item = read(sessionId).find((other) => other.id === id);
-  if (item) store(sessionId, { ...item, ...patch });
+  // More than one where two tabs kept the same message at once.
+  for (const item of read(sessionId).filter((other) => other.id === id)) store(sessionId, { ...item, ...patch });
   publish(sessionId);
 }
 
@@ -166,9 +166,12 @@ function add(sessionId: number, message: { id: string; text: string }): boolean 
   return kept;
 }
 
-/** For a message written where there is no input yet (a new conversation's first). False: it could not be kept. */
-export function enqueue(sessionId: number, text: string): boolean {
-  return add(sessionId, { id: randomUuid(), text });
+/**
+ * For a message written where there is no input yet (a new conversation's first). Under an ID that is kept already, it is
+ * that message: it is kept and sent once. False: it could not be kept.
+ */
+export function enqueue(sessionId: number, text: string, id: string): boolean {
+  return read(sessionId).some((item) => item.id === id) || add(sessionId, { id, text });
 }
 
 const settle = (box: Box, id: string, outcome: Submitted) => {
@@ -288,14 +291,17 @@ async function pump(sessionId: number): Promise<void> {
   await inTurn(sessionId, turn);
 }
 
-/** The view of the conversation says how to send; what is left from before and not old goes out again under its ID. */
-export function connectOutbox(sessionId: number, handlers: OutboxHandlers): void {
+/**
+ * The view of the conversation says how to send; what is left from before and not old goes out again under its ID.
+ * Settles when this round of sending has ended.
+ */
+export function connectOutbox(sessionId: number, handlers: OutboxHandlers): Promise<void> {
   const box = boxOf(sessionId);
   box.handlers = handlers;
   // Kept by builds before the first release with chats, in another form: not read.
   localStorage.removeItem(`azito:chat-pending:${sessionId}`);
   for (const item of read(sessionId)) if (!item.accepted && Date.now() - Date.parse(item.at) <= RESEND_LIMIT_MS) box.retry.add(item.id);
-  void pump(sessionId);
+  return pump(sessionId);
 }
 
 /** `cannotKeep`: said when this browser cannot keep it, and then it is not sent (a reload would lose its ID). */

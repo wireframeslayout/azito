@@ -192,6 +192,34 @@ describe('a request to open something', () => {
   });
 });
 
+describe('the tab of a new thread', () => {
+  const form = () => screen.getAllByRole('tab', { name: 'New thread' });
+
+  it('is opened from the empty screen', async () => {
+    await mount('/workspace/3');
+    await drawn();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New thread' })); });
+    expect(form()).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Create a project' })).toBeInTheDocument();
+  });
+
+  it('is opened once by the location, which is then cleared', async () => {
+    const router = await mount({ pathname: '/', state: { openNewThread: {} } });
+    await act(async () => { await router.navigate('/', { state: { openNewThread: {} } }); });
+    expect(form()).toHaveLength(1);
+    expect(form()[0]).toHaveAttribute('aria-selected', 'true');
+    expect(router.state.location.state).toEqual({});
+  });
+});
+
+describe('a request to open a thread from what goes away', () => {
+  it('takes the keyboard to the tab', async () => {
+    await mount({ pathname: '/', state: { openThread: { threadId: 7, focus: true } } });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(screen.getByRole('tabpanel')).toHaveFocus();
+  });
+});
+
 describe('a request to open a conversation', () => {
   const chat = { projectId: 3, sessionId: 9, title: 'Hi' };
   const tab = () => screen.getByRole('tab', { name: 'Hi' });

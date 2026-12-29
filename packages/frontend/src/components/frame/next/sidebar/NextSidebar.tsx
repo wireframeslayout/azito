@@ -59,7 +59,7 @@ export default function NextSidebar({ onSearch, onAddEnvironment, collapse, onOp
           </IconButton>
         )}
       </div>
-      <SidebarNav onAddEnvironment={readOnly ? null : onAddEnvironment} />
+      <SidebarNav onAddEnvironment={readOnly ? null : onAddEnvironment} onOpen={onOpen} />
       {/* The list of threads goes here (#1027). */}
       <div className="next-sidebar-threads" />
       <NextActiveWindows onOpen={onOpen} />

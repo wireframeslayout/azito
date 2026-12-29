@@ -36,7 +36,7 @@ describe('a message of a turn that has ended', () => {
 
 it('draws the view again when a message stops being said to be on its way', async () => {
   vi.useFakeTimers();
-  enqueue(9, 'left by a closed tab');
+  enqueue(9, 'left by a closed tab', crypto.randomUUID());
   const view = renderHook(() => usePendingMessages(9, [], [], async () => true));
   expect(view.result.current.entries).toHaveLength(1);
   await act(async () => { vi.advanceTimersByTime(61_000); });

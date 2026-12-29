@@ -10,7 +10,7 @@ import type { IconName } from '../../../ui/Icon';
 import { useReportUnsavedNames } from '../../unsavedWork';
 import { kindFor, TAB_KINDS } from './tabKinds';
 import { TAB_TITLE_IS_PRIVATE } from './tabKindsPrivacy';
-import { activeKey, closeTab, focusPane as focusTabPane, forgetTitles, mergePanes, moveTab, moveToSide, openTab, resizeSplit, selectTab, setTabData, setTabTitle, type Side } from './tabsState';
+import { activeKey, closeTab, focusPane as focusTabPane, forgetTitles, mergePanes, moveTab, moveToSide, openTab, replaceTab, resizeSplit, selectTab, setTabData, setTabTitle, type Side } from './tabsState';
 import { renameServers } from './tabsRename';
 import { loadTabs, saveTabs, TABS_KEY } from './tabsStorage';
 import type { KnownTab, NextTab, OpenTab, TabBodyProps, TabData, TabKind, TabKindName, TabsLayout, TabsState } from './tabTypes';
@@ -33,6 +33,8 @@ export interface NextTabs {
   /** The selected tab of the pane last touched. */
   activeId: string | null;
   open: OpenTab;
+  /** Puts another tab where the tab `key` is. */
+  replace: <K extends TabKindName>(key: string, kind: K, data: TabData[K], title?: string | null) => void;
   select: (key: string) => void;
   close: (key: string) => void;
   /** Reorders within the pane of the tab. */
@@ -129,6 +131,10 @@ export function useNextTabs(): NextTabs {
     const key = (TAB_KINDS[kind] as TabKind<TabData[K]>).idOf(data);
     setState((current) => openTab(current, { key, kind, data, title }));
   }, [setState]);
+  const replace = useCallback(<K extends TabKindName>(replaced: string, kind: K, data: TabData[K], title: string | null = null) => {
+    const key = (TAB_KINDS[kind] as TabKind<TabData[K]>).idOf(data);
+    setState((current) => replaceTab(current, replaced, { key, kind, data, title }));
+  }, [setState]);
   const select = useCallback((key: string) => setState((current) => selectTab(current, key)), [setState]);
   const move = useCallback((key: string, toIndex: number) => setState((current) => moveTab(current, key, toIndex)), [setState]);
   const moveTo = useCallback((key: string, side: Side, index?: number) => setState((current) => moveToSide(current, key, side, index)), [setState]);
@@ -178,5 +184,5 @@ export function useNextTabs(): NextTabs {
   useEffect(() => { setActiveTabId(shownId); }, [shownId, setActiveTabId]);
   useEffect(() => () => setActiveTabId(null), [setActiveTabId]);
 
-  return { items, layout: state.layout, activeId, open: open as OpenTab, select, close, move, moveTo, merge, focusPane, resize, setTitle, setData, setDirty, setFailed };
+  return { items, layout: state.layout, activeId, open: open as OpenTab, replace, select, close, move, moveTo, merge, focusPane, resize, setTitle, setData, setDirty, setFailed };
 }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import '../i18n';
 import { ToastProvider, useToast, type ToastOptions } from './useToast';
 import { OPERATOR_REQUIRED_EVENT } from '../api/operatorRequired';
@@ -40,5 +40,27 @@ describe('トーストの読み上げ', () => {
     render(<ToastProvider><div /></ToastProvider>);
     act(() => { window.dispatchEvent(new CustomEvent(OPERATOR_REQUIRED_EVENT, { detail: { operation: 'x.y' } })); });
     expect(screen.getByRole('alert')).toHaveTextContent('x.y');
+  });
+});
+
+describe('操作のあるトースト', () => {
+  const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+
+  it('長く残り、フォーカスがある間は消えず、押すと閉じる', () => {
+    vi.useFakeTimers();
+    const onClick = vi.fn();
+    render(<ToastProvider><Trigger message="made" options={{ action: { label: 'Open', onClick } }} /></ToastProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'made' }));
+    wait(9000);
+    const open = screen.getByRole('button', { name: 'Open' });
+    act(() => { open.focus(); });
+    wait(60_000);
+    expect(open).toBeInTheDocument();
+    act(() => { open.blur(); });
+    wait(9000);
+    fireEvent.click(open);
+    expect(onClick).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
+    vi.useRealTimers();
   });
 });

@@ -173,6 +173,7 @@ describe('what each tool adds', () => {
     expect(count('sessions')).toBe(sessions);
     moveTo(id, child);
     await refused(key, 'create_subthread', { title: 'one deeper' }, 'too_deep');
+    await refused(key, 'create_subthread', {}, 'invalid_input');
   });
 });
 

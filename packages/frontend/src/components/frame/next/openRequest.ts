@@ -24,6 +24,8 @@ export interface ThreadRequest {
   /** Not set: the conversation the thread's tab already had, or the thread's own first one. */
   sessionId?: number;
   title?: string | null;
+  /** The keyboard goes to the tab: what asked for it is gone. */
+  focus?: boolean;
 }
 
 export interface ActionsRequest {
@@ -31,7 +33,13 @@ export interface ActionsRequest {
   threadId?: number;
 }
 
+export interface NewThreadRequest {
+  /** The project it is asked for from. */
+  projectId?: number;
+}
+
 interface LocationState {
+  openNewThread?: NewThreadRequest;
   openActions?: ActionsRequest;
   openThread?: ThreadRequest;
   openTaskId?: number;
@@ -59,6 +67,11 @@ const positiveId = (value: string | null): number | undefined => {
 /** The list of actions the location asks to open. Only the new screen has it. */
 export function actionsRequestFromLocation(state: unknown): ActionsRequest | null {
   return (state as LocationState | null)?.openActions ?? null;
+}
+
+/** The form for a new thread, if the location asks for it. Only the new screen has it. */
+export function newThreadRequestFromLocation(state: unknown): NewThreadRequest | null {
+  return (state as LocationState | null)?.openNewThread ?? null;
 }
 
 /** The thread the location asks to open. Only the new screen has tabs for threads. */

@@ -15,6 +15,8 @@ export interface TabData {
   diff: { serverName: string; path: string; baseBranch?: string; projectId?: number };
   /** What waits to be decided: all of it, or what is of one thread and its sub-threads. */
   actions: { threadId?: number };
+  /** The form for a new thread. `projectId`: the project it was asked for from, until the form has taken it. */
+  'new-thread': { projectId?: number };
 }
 
 export type TabKindName = keyof TabData;
@@ -32,6 +34,8 @@ export interface TabBodyProps<D> {
   isVisible: boolean;
   open: OpenTab;
   close(): void;
+  /** Puts another tab where this one is, in its pane; the selection stays where it was. */
+  replace: OpenTab;
   /** Changes what this tab keeps, without selecting it: a field named with `undefined` is let go. */
   setData(data: D): void;
   setTitle(title: string): void;

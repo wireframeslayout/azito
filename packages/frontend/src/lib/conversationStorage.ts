@@ -25,6 +25,7 @@ const KEPT = new Set([
   'azito.moveToChat.skipConfirm',
   'azito.moveToChat.permissionMode',
   'azito.frame.next.activeProject',
+  'azito.frame.next.newThread',
   'azito.frame.next.sidebar',
   'azito.frame.next.activeWindowsCollapsed',
   'browser-auto-open',
@@ -59,6 +60,7 @@ const FORGOTTEN_PREFIXES = [
   'azito.transcript.attachments.',
   'azito.transcript.sentAttachments.',
   'azito.transcript.handOver.',
+  'azito.transcript.newRequest.',
   'azito:chat-outbox:',
   'azito:chat-pending:',
   // Tabs as earlier versions kept them, and a saved value set aside as unreadable.

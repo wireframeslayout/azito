@@ -6,8 +6,12 @@ import ChatTab from '../../../chat/ChatTab';
 import { DiffViewer } from '../../../diff';
 import { fileIconFor } from '../../../files/fileIconFor';
 import FileTabContent from '../../../files/FileTabContent';
+import ReadScopeGate from '../../../ReadScopeGate';
 import StorageFilePreview from '../../../StorageFilePreview';
+import NewThread from '../../../threads/NewThread';
 import ThreadView from '../../../threads/ThreadView';
+import { panelDomId } from './domIds';
+import { focusWhenUsable } from './focusWhenUsable';
 import type { CloseConfirm, KnownTab, TabBodyProps, TabData, TabKind, TabKindName } from './tabTypes';
 
 type Guard = (value: unknown) => boolean;
@@ -69,10 +73,33 @@ const threadTabId = (data: TabData['thread']): string => `thread:${data.threadId
 const storageFileId = (data: TabData['storage-file']): string => `storage-file:${data.projectId}:${data.filename}`;
 const diffId = (data: TabData['diff']): string => `diff:${data.serverName}:${data.path}:${data.baseBranch || 'HEAD'}`;
 
+/** The one tab there is for making a thread. */
+export const NEW_THREAD_TAB = 'new-thread';
+
 const actionsId = (data: TabData['actions']): string => (data.threadId === undefined ? 'actions' : `actions:${data.threadId}`);
 
 function ActionsBody({ data }: TabBodyProps<TabData['actions']>) {
   return <ActionsTab threadId={data.threadId} />;
+}
+
+function NewThreadBody({ data, isVisible, close, replace, setData }: TabBodyProps<TabData['new-thread']>) {
+  return (
+    <ReadScopeGate>
+      <NewThread
+        projectId={data.projectId}
+        isVisible={isVisible}
+        onProjectTaken={() => setData({ projectId: undefined })}
+        onMade={(thread, title) => {
+          // The keyboard goes with the tab when it was in the form (a send leaves it on nothing).
+          const focused = document.activeElement;
+          const had = focused === document.body || !!document.getElementById(panelDomId(NEW_THREAD_TAB))?.contains(focused);
+          replace('thread', thread, title);
+          if (had) focusWhenUsable(() => document.getElementById(panelDomId(threadTabId(thread))));
+        }}
+        onCancel={close}
+      />
+    </ReadScopeGate>
+  );
 }
 
 const renameServerField = <D extends { serverName: string }>(data: D, currentName: (name: string) => string): D =>
@@ -189,6 +216,17 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     icon: () => ({ name: 'circle-check' }),
     Body: ActionsBody,
     // What was chosen is kept: nothing is lost by closing.
+    closeConfirm: () => null,
+  },
+  'new-thread': {
+    parse: shape<TabData['new-thread']>({ projectId: optional(count) }),
+    idOf: () => NEW_THREAD_TAB,
+    watchedId: () => NEW_THREAD_TAB,
+    renameServer: (data) => data,
+    title: (_data, _savedTitle, { t }) => t('workspace:newThread.title'),
+    icon: () => ({ name: 'plus' }),
+    Body: NewThreadBody,
+    // What was written is kept as a draft.
     closeConfirm: () => null,
   },
 };
