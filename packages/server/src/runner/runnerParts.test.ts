@@ -13,6 +13,7 @@ import { ScheduleTracker } from '../shared/sessionRunner/scheduleTracker';
 import { claudeDriverOf } from './harness/claudeDriver';
 import { HARNESS_DRIVERS } from './harness/harnessDrivers';
 import { claudeReader } from '../shared/sessionRunner/harness/claudeEvents';
+import { shortened } from './outputRecords';
 
 let dir: string;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azito-runner-')); });
@@ -266,5 +267,17 @@ describe('what a conversation counts as going on', () => {
     expect(conversation.working).toBe(true);
     conversation.onLine({ type: 'command_lifecycle', command_uuid: 'x', state });
     expect(conversation.working).toBe(false);
+  });
+});
+
+describe('what is kept of a record too large to keep whole', () => {
+  it('keeps of a line of claude also the fields the runner\'s own records use', () => {
+    const line = { type: 'control_cancel_request', request_id: 'r', reason: 'x', code: 1, message: 'left out' };
+    expect(shortened(claudeReader, 'claude', line)).toEqual({ truncated: true, type: 'control_cancel_request', request_id: 'r', reason: 'x', code: 1 });
+  });
+
+  it('keeps how claude ended whatever the harness reads, with the end of what it said', () => {
+    const ended = { type: 'claude_exit', code: 1, signal: null, stderrTail: `${'x'.repeat(3000)}end`, background: ['t'], selfTurn: true, instance: 2 };
+    expect(shortened(claudeReader, 'runner', ended)).toEqual({ truncated: true, ...ended, stderrTail: ended.stderrTail.slice(-2000) });
   });
 });

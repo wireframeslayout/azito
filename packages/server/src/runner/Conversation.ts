@@ -258,14 +258,7 @@ export class Conversation {
   private track(events: HarnessEvent[]): void {
     const commands = eventOf(events, 'commands');
     const began = eventOf(events, 'turn_began');
-    for (const id of commands?.ids ?? []) {
-      // The turn of a schedule is announced under an ID of its own: no message of ours.
-      if (commands!.started && !began?.schedule) this.started.add(id);
-      if (!commands!.end) continue;
-      if (id === this.scheduledTurn) this.selfTurn = this.scheduledTurn = null;
-      this.openCommands.delete(id);
-      if (commands!.released) this.started.delete(id);
-    }
+    if (commands) this.trackCommands(commands, Boolean(began?.schedule));
     // A turn that begins with no message of ours is one the agent started by itself.
     if (began && this.started.size === 0) {
       this.selfTurn ??= `self-${randomUUID()}`;
@@ -276,6 +269,17 @@ export class Conversation {
     this.background = eventOf(events, 'background')?.tasks ?? this.background;
     const mode = eventOf(events, 'mode_answer');
     if (mode) this.endModeChange(mode.requestId, mode.refused);
+  }
+
+  /** `scheduled`: the line is of the turn of a schedule, announced under an ID of its own: no message of ours. */
+  private trackCommands({ ids, started, end, released }: Extract<HarnessEvent, { kind: 'commands' }>, scheduled: boolean): void {
+    for (const id of ids) {
+      if (started && !scheduled) this.started.add(id);
+      if (!end) continue;
+      if (id === this.scheduledTurn) this.selfTurn = this.scheduledTurn = null;
+      this.openCommands.delete(id);
+      if (released) this.started.delete(id);
+    }
   }
 
   private endModeChange(requestId: string, refused: string | null): void {

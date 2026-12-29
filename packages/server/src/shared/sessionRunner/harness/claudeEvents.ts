@@ -72,7 +72,7 @@ function isEssential(data: Record<string, unknown>): boolean {
 /** What the hub reads of a line: IDs, how it ended, whether it failed, usage. Text is cut, everything else left out. */
 const KEPT_FIELDS = [
   'type', 'subtype', 'uuid', 'session_id', 'request_id', 'command_uuid', 'state', 'user_message_uuid', 'user_message_uuids',
-  'is_error', 'terminal_reason', 'usage',
+  'is_error', 'terminal_reason', 'usage', 'code', 'signal', 'background', 'selfTurn', 'reason', 'instance', 'stderrTail', 'descriptions',
 ];
 
 function shortened(data: Record<string, unknown>): Record<string, unknown> {

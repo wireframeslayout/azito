@@ -47,4 +47,15 @@ describe('the descendants of claude on Windows', () => {
     await subject.finish();
     expect(wasUnverified()).toBe(true);
   });
+
+  it('still ends what lived below the process before, once the harness runs another', async () => {
+    const running = [CLAUDE, process_(20, 10, 11_000)];
+    const { subject, ended } = tracker(running);
+    await subject.look();
+    running.splice(0, 1, process_(11, 1, 14_000)); // the process of the next turn; the one before is gone
+    subject.moveTo(11);
+    running.push(process_(22, 11, 15_000));
+    await subject.finish();
+    expect(ended.sort()).toEqual([20, 22]);
+  });
 });

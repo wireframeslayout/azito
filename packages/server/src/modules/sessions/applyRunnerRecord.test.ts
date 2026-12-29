@@ -50,3 +50,14 @@ describe('the last result of a conversation', () => {
     expect(lastResult()).toMatchObject({ end: 'broken' });
   });
 });
+
+describe('a permission request of a conversation', () => {
+  const suggestions = [{ type: 'addRules', behavior: 'allow', rules: [{ toolName: 'Bash', ruleContent: 'ls *' }] }];
+
+  it('offers nothing of its suggestions where the harness is one this version does not have', () => {
+    apply('claude', { type: 'control_request', request_id: 'r', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: {}, permission_suggestions: suggestions } });
+    expect(stores.requests.list(id)[0]).toMatchObject({ canAllowForSession: true });
+    const later = new SessionRequests(new SqliteRequestRepository(db), () => 'other');
+    expect(later.list(id)[0]).toMatchObject({ tool: 'Bash', canAllowForSession: false, sessionAllowance: null });
+  });
+});

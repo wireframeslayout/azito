@@ -3,7 +3,7 @@
 
 export type CommandEnd = 'completed' | 'interrupted' | 'failed';
 
-export interface ClaudeEvent {
+interface ClaudeEvent {
   /** IDs of the user messages the line is about. */
   commandIds: string[];
   started: boolean;

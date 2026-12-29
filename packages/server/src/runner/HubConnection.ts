@@ -1,7 +1,7 @@
 import type net from 'net';
 import { createLineReader } from '../shared/sessionRunner/ndjson';
 import { newNonce, proof, proofMatches } from '../shared/sessionRunner/handshake';
-import { type HubMessage, type RunnerMessage, type RunnerSpec } from '../shared/sessionRunner/protocol';
+import type { HubMessage, RunnerMessage, RunnerSpec } from '../shared/sessionRunner/protocol';
 import type { Conversation } from './Conversation';
 import type { OutputLog } from './OutputLog';
 
