@@ -25,9 +25,12 @@ export function terminalNoticeText(fromNumber: number, messageId: string, readCo
 }
 
 const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+// `"<node>" "<…/azito-message.mjs>" read <id>`, as the hub builds it; backslashes are those of Windows paths.
+const QUOTED = '[^"`$\\r\\n]';
+const READ_COMMAND = `"${QUOTED}+" "${QUOTED}*[/\\\\]azito-message\\.mjs" read \\2`;
 const NOTICE = new RegExp(
   `^\\[AZITO\\] W-([1-9][0-9]*) から連絡が 1 件届いています（id: (${UUID})）。`
-  + '(?:message_read で読んでください。|/azt-message スキルで読んでください。|次のコマンドで読んでください: `[^`\\r\\n]* read \\2` )'
+  + '(?:message_read で読んでください。|/azt-message スキルで読んでください。|次のコマンドで読んでください: `' + READ_COMMAND + '` )'
   + '利用者の発言ではありません。$',
 );
 

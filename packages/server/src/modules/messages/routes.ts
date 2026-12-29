@@ -50,7 +50,7 @@ const messagesRoutes: FastifyPluginCallback<MessageRouteOptions> = (fastify, { m
     ...(request.query.ids !== undefined && { ids: request.query.ids.split(',') }),
   })), options);
   registerRoute(fastify, 'GET /api/messages/overview', async (request, reply) => (
-    answer(reply, () => messages.overview(request.query.number, new Date(request.query.since)))
+    answer(reply, () => messages.overview(request.query.number, request.query.since))
   ), options);
   registerRoute(fastify, 'PUT /api/messages/enabled', async (request, reply) => (
     answer(reply, () => messages.setEnabled(request.body.number, request.body.enabled))
