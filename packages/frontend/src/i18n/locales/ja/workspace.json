@@ -433,7 +433,17 @@
       "settings": "設定",
       "back": "いまの画面に戻す",
       "emptyTitle": "ここには、まだ何もありません",
-      "emptyDescription": "新しい画面は作成中です。作業は、いまの画面で続けられます。"
+      "emptyDescription": "新しい画面は作成中です。作業は、いまの画面で続けられます。",
+      "tabs": {
+        "label": "開いているタブ",
+        "close": "{{name}} を閉じる",
+        "closeTab": "タブを閉じる",
+        "unsaved": "未保存",
+        "unknownTitle": "開けないタブ",
+        "cannotOpen": "このタブは、この版では開けません",
+        "renderFailed": "このタブを表示できません",
+        "saveFailed": "このブラウザーに保存できないため、タブは再読み込みすると戻りません。"
+      }
     },
     "loadFailed": {
       "title": "画面を読み込めません",

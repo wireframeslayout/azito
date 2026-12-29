@@ -56,12 +56,53 @@ test('keeps the tabs and a half-written message across the new screen and a relo
   expect(hub.given('こんにちは')).toBe(1);
   expect(hub.given('書きかけの発言')).toBe(0);
 
+  // In the new screen the same conversation opens in a tab, with the same half-written message.
   await toNewScreen(page);
   const [{ id }] = await hub.harness.api<{ id: number }[]>(`/sessions?projectId=${hub.projectId}`);
   await page.goto(`${hub.harness.baseUrl}/workspace/${hub.projectId}?chat=${id}`);
-  const notice = page.getByRole('alertdialog', { name: '新しい画面では、まだ開けません' });
-  await notice.getByRole('button', { name: 'いまの画面で開く' }).click();
+  await expect(page.getByRole('tab')).toHaveCount(1);
   await expect(composer(page)).toHaveValue('書きかけの発言');
+  await expect(page).toHaveURL(new RegExp(`/workspace/${hub.projectId}$`));
+});
+
+test('opens a chat found by search in a tab, which a reload brings back beside one it cannot read', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('azito.workspaceFrame', 'next'));
+  await open(page, `/workspace/${hub.projectId}`);
+  await expect(newScreen(page)).toBeVisible();
+  const [{ number }] = await hub.harness.api<{ number: number }[]>(`/sessions?projectId=${hub.projectId}`);
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('Shift');
+  await page.keyboard.press('Shift');
+  const search = page.getByRole('combobox', { name: '検索' });
+  await search.fill(`W-${number}`);
+  await expect(page.getByRole('option', { name: new RegExp(`W-${number}`) })).toBeVisible();
+  await search.press('Enter');
+  await expect(page.getByRole('tab')).toHaveCount(1);
+  await composer(page).fill('新しい画面の書きかけ');
+
+  await page.reload();
+  await expect(page.getByRole('tab', { selected: true })).toHaveCount(1);
+  await expect(composer(page)).toHaveValue('新しい画面の書きかけ');
+
+  const newer = { id: 'board:1', kind: 'board', title: '新しい種類', openerId: null, data: { boardId: 1 } };
+  await page.evaluate((entry) => {
+    const value = JSON.parse(localStorage.getItem('azito.frame.next.tabs')!);
+    localStorage.setItem('azito.frame.next.tabs', JSON.stringify({ ...value, tabs: [...value.tabs, entry], activeId: entry.id }));
+  }, newer);
+  await page.reload();
+  await expect(page.getByText('このタブは、この版では開けません')).toBeVisible();
+  // Only the selected tab is loaded.
+  await expect(composer(page)).toHaveCount(0);
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByRole('tab', { selected: true }).focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Enter');
+  await expect(composer(page)).toHaveValue('新しい画面の書きかけ');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('azito.frame.next.tabs')!).tabs.at(-1))).toEqual(newer);
+  await page.keyboard.press('Delete');
+  await expect(page.getByRole('tab')).toHaveCount(1);
 });
 
 test('comes back to the same terminal, which takes input again', async ({ page }) => {

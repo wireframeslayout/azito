@@ -8,10 +8,14 @@ export function getUnsavedWork(): readonly string[] {
   return names;
 }
 
+export function useReportUnsavedNames(unsaved: readonly string[]): void {
+  useEffect(() => {
+    names = unsaved;
+    return () => { names = []; };
+  }, [unsaved]);
+}
+
 /** Form tabs carry no dirty mark, so an open one counts. */
 export function useReportUnsavedWork(tabs: readonly PersistedTab[]): void {
-  useEffect(() => {
-    names = tabs.filter((tab) => tab.dirty || FORM_TAB_TYPES.includes(tab.type)).map((tab) => tab.label);
-    return () => { names = []; };
-  }, [tabs]);
+  useReportUnsavedNames(tabs.filter((tab) => tab.dirty || FORM_TAB_TYPES.includes(tab.type)).map((tab) => tab.label));
 }

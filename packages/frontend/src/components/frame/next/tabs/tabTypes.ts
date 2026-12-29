@@ -1,0 +1,80 @@
+import type { ComponentType } from 'react';
+import type { TFunction } from 'i18next';
+import type { ChatSession } from '../../../chat/sessionTypes';
+import type { IconName } from '../../../ui/Icon';
+
+/** What each kind of tab keeps. A kind added here does not type-check until the table has its entry. */
+export interface TabData {
+  /** A conversation, or (without `sessionId`) the project's list of them. */
+  chat: { projectId: number; sessionId?: number };
+  file: { serverName: string; path: string; projectId?: number; line?: number };
+  'storage-file': { projectId: number; filename: string; originalName: string };
+  diff: { serverName: string; path: string; baseBranch?: string; projectId?: number };
+}
+
+export type TabKindName = keyof TabData;
+
+export type OpenTab = <K extends TabKindName>(kind: K, data: TabData[K], title?: string | null) => void;
+
+export interface CloseConfirm {
+  title: string;
+  message: string;
+  confirmLabel: string;
+}
+
+export interface TabBodyProps<D> {
+  data: D;
+  isVisible: boolean;
+  open: OpenTab;
+  close(): void;
+  setTitle(title: string): void;
+  setDirty(dirty: boolean): void;
+}
+
+export interface TabTitleContext {
+  t: TFunction;
+  /** The open conversations: a tab not drawn yet follows a rename too. */
+  chats: readonly ChatSession[];
+}
+
+export interface TabKind<D> {
+  /** Reads a saved value; null when its shape is not this kind's (the tab is kept as it is). */
+  parse(data: unknown): D | null;
+  /** The same thing has the same string. */
+  idOf(data: D): string;
+  title(data: D, savedTitle: string | null, context: TabTitleContext): string;
+  icon(data: D, title: string): { name: IconName; color?: string };
+  Body: ComponentType<TabBodyProps<D>>;
+  /** What to ask before closing; null to close without asking. */
+  closeConfirm(state: { dirty: boolean; name: string; t: TFunction }): CloseConfirm | null;
+}
+
+interface TabCommon {
+  /** Unique among the tabs; a readable tab's is the `idOf` of its data. */
+  key: string;
+  title: string | null;
+  openerId: string | null;
+}
+
+export type KnownTab = {
+  [K in TabKindName]: TabCommon & {
+    status: 'ok';
+    kind: K;
+    data: TabData[K];
+    /** The entry as it was saved, so that fields a newer version added are written back. */
+    raw: Record<string, unknown> | null;
+  };
+}[TabKindName];
+
+/** A saved entry this version cannot read: written back exactly as it was. */
+export interface UnknownTabEntry extends TabCommon {
+  status: 'unknown';
+  raw: unknown;
+}
+
+export type NextTab = KnownTab | UnknownTabEntry;
+
+export interface TabsState {
+  tabs: NextTab[];
+  activeId: string | null;
+}

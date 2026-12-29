@@ -7,6 +7,11 @@ import { useWorkspaceCatalog } from '../../../hooks/useWorkspaceCatalog';
 import { Button, EmptyState } from '../../ui';
 import { useReturnToCurrentFrame } from '../useReturnToCurrentFrame';
 import { readNextProjectId, saveNextProjectId } from './nextFrameStorage';
+import { chatRequestFromLocation } from './openRequest';
+import NextTabBar from './tabs/NextTabBar';
+import TabHost from './tabs/TabHost';
+import { useNextTabs } from './tabs/useNextTabs';
+import type { OpenTab } from './tabs/tabTypes';
 
 /** The project of the URL, else the one this screen remembered. It also gives the terminal theme its project. */
 function useNextProject(urlId: string | undefined): string | null {
@@ -24,6 +29,18 @@ function useNextProject(urlId: string | undefined): string | null {
   return projectId;
 }
 
+/** Opens a tab for a conversation that search, a notification or a URL asks for, and takes the request off the location. */
+function useChatRequests(open: OpenTab): void {
+  const { pathname, search, state } = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    const chat = chatRequestFromLocation(search, state, projectIdOfPath(pathname));
+    if (!chat) return;
+    open('chat', { projectId: chat.projectId, sessionId: chat.sessionId }, chat.title);
+    navigate(pathname, { replace: true, state: {} });
+  }, [pathname, search, state, navigate, open]);
+}
+
 /** The new screen (still being built): the place of its one-column sidebar and of the content. */
 export default function NextFrame() {
   const { t } = useTranslation(['workspace', 'common']);
@@ -33,6 +50,8 @@ export default function NextFrame() {
   const projectId = useNextProject(urlId);
   const { allProjects, projectsLoaded, error } = useWorkspaceCatalog();
   const returnToCurrent = useReturnToCurrentFrame();
+  const tabs = useNextTabs();
+  useChatRequests(tabs.open);
 
   const project = allProjects.find((p) => String(p.id) === projectId);
   const projectLabel = project?.name
@@ -53,8 +72,15 @@ export default function NextFrame() {
           <Button variant="primary" onClick={returnToCurrent}>{t('workspace:frame.next.back')}</Button>
         </div>
       </aside>
-      <main className="next-frame-content">
-        <EmptyState title={t('workspace:frame.next.emptyTitle')} description={t('workspace:frame.next.emptyDescription')} />
+      <main className={tabs.items.length > 0 ? 'next-frame-content has-tabs' : 'next-frame-content'}>
+        {tabs.items.length > 0 ? (
+          <>
+            <NextTabBar items={tabs.items} activeId={tabs.activeId} onSelect={tabs.select} onClose={tabs.close} onMove={tabs.move} />
+            <TabHost tabs={tabs} />
+          </>
+        ) : (
+          <EmptyState title={t('workspace:frame.next.emptyTitle')} description={t('workspace:frame.next.emptyDescription')} />
+        )}
       </main>
       <style>{`
         .next-frame { position: absolute; inset: 0; display: flex; overflow: hidden; }
@@ -69,10 +95,12 @@ export default function NextFrame() {
         .next-frame-project dd { margin: var(--space-1) 0 0; font-size: var(--font-md); color: var(--text); overflow-wrap: anywhere; }
         .next-frame-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
         .next-frame-content { flex: 1; min-width: 0; overflow-y: auto; }
+        .next-frame-content.has-tabs { display: flex; flex-direction: column; overflow: hidden; }
         @media (max-width: 768px) {
           .next-frame { flex-direction: column; overflow-y: auto; }
           .next-frame-sidebar { flex: 0 0 auto; overflow: visible; }
           .next-frame-content { flex: 1 0 auto; overflow: visible; }
+          .next-frame-content.has-tabs { flex: 1 0 80%; overflow: hidden; }
         }
       `}</style>
     </div>

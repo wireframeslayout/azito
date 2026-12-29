@@ -11,11 +11,17 @@ export interface OpenRequest {
   state?: unknown;
 }
 
+interface ChatRequest {
+  projectId: number;
+  sessionId: number;
+  title: string | null;
+}
+
 interface LocationState {
   openTaskId?: number;
   openTaskTitle?: string;
   from?: 'global' | 'workspace';
-  openChat?: { projectId: number; sessionId: number; title: string | null };
+  openChat?: ChatRequest;
 }
 
 export function taskRequest(taskId: number, projectId?: number): OpenRequest {
@@ -27,6 +33,17 @@ export function terminalRequest(req: TerminalOpenTarget, projectId?: string): Op
     ? { windowId: String(req.windowId), server: req.serverName }
     : { server: req.serverName, target: req.target };
   return { projectId, search: `?${new URLSearchParams(params)}` };
+}
+
+/** The conversation the location asks to open, if that is what it asks for first. */
+export function chatRequestFromLocation(search: string, state: unknown, projectId?: string): ChatRequest | null {
+  const asked = state as LocationState | null;
+  if (asked?.openChat) return asked.openChat;
+  const params = new URLSearchParams(search);
+  if (asked?.openTaskId || params.get('task')) return null;
+  const sessionId = Number(params.get('chat'));
+  if (!Number.isInteger(sessionId) || sessionId <= 0 || projectId === undefined) return null;
+  return { projectId: Number(projectId), sessionId, title: null };
 }
 
 /** What the location asks to open, in the order the current screen reads it. */
