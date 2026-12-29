@@ -144,7 +144,7 @@ export const sessionRequestSchema = z.object({
 });
 
 /** `answer` (a question: one entry per question, in order), `allow` (a permission request) or `deny` (either). */
-const answerSchema = z.union([
+export const answerSchema = z.union([
   z.object({
     action: z.literal('answer'),
     answers: z.array(z.object({ selected: z.array(z.string().max(1000)).max(20), text: z.string().max(10_000).optional() })).min(1).max(10),

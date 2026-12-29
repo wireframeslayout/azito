@@ -97,6 +97,27 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 
 質問と入力の中身は会話の本文なので、問い合わせが閉じたら DB から消す。
 
+### 預けた答え（5 秒後に送る）
+
+答えをハブに 5 秒預け、その間は取り消せる。対象は、会話の質問と許可の求め（`session_request`）と、スレッドの確認と ToDo（`action`）。`POST /api/sessions/:id/requests/:requestId/answer` は別の口で、いままでどおりすぐ届く。operator だけが使える（タスクの鍵・会話の鍵・読むだけの端末は使えない）。
+
+| API | 内容 |
+|---|---|
+| `POST /api/held-answers` `{ id, source, itemId, rev, answer, openedDetail? }` | 預ける。201。同じ `id` の 2 回目は 200（中身が違えば 409 `id_reused`） |
+| `GET /api/held-answers` | `held`・`sending`・`returned` の一覧。残りの時間は `remainingMs` |
+| `POST /api/held-answers/:id/cancel` | 取り消す。渡し始めたあとは 409 `already_sending` |
+| `POST /api/held-answers/:id/dismiss` | 戻ってきたもの（`returned`）を片付ける |
+
+- `id` は送る側が作る UUID。`itemId` は、`session_request` なら `GET /api/sessions/:id` の `requests[].id`、`action` なら確認・ToDo の `id`。
+- `rev` は読んだときの中身を表す文字で、預けるときと渡すときの両方で比べる。`action` は `GET /api/actions` の `rev` を文字にしたもの。`session_request` の `rev` を返す API はまだ無い（画面の件で足す）。
+- 取り返しのつかないもの（許可の求めと、`irreversible` の確認）は、`openedDetail: true` が無ければ 409 `open_detail_first`。
+- 1 つのものに預けられる答えは 1 つ（409 `already_held`）。形や選択肢が合わない答えは、預けるときに 400。
+- 渡せなかった答えは `returned` になり、理由（`reasonCode`）と答えを持ったまま残る。自動では送り直さない。`dismiss` するか、同じものに答え直すと消える。
+- 預けている間に直接答えると、直接の答えが届き、預けた方は `returned`（`already_answered`）。確認と ToDo は、先に答えられていれば `already_answered`、取り下げられていれば `withdrawn`。
+- ハブが止まっても預けた答えは残り、起動し直すと（会話の復旧のあとに）渡る。同じ `id` の答えは 1 回しか入らない。更新の確認待ちと、前の版に戻す処理の間は渡さない。
+- 渡した・取り消した・片付けたあとは、答えと題を DB から消す。
+- 知らせは `held-answer:updated`（`id`・`source`・`itemId`・`state`）。
+
 ## 裏の作業
 
 `run_in_background` のコマンドなどは、発言が完了したあとも動き、終わると `claude` が自分で次の回を始める。動いている間は、無活動でも終わらせない。終わりの無いもの（開発サーバーなど）は勝手に終わらせず、`background` に出して、止める操作を用意する（使う人が頼んだ作業を黙って消さないため）。裏の作業がある間はアーカイブできない。設定を変えたあとの発言も、止めるまで断る。例外は、ハブが 24 時間つながらないときで、いまの回を終えたら裏の作業ごと終わり、次につながったときに発言へ `background_ended` の印を付ける。
