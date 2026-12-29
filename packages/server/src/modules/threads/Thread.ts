@@ -1,3 +1,6 @@
+/** `chat`: made by the hub for a conversation. `thread`: made as a thread. */
+export type ThreadOrigin = 'chat' | 'thread';
+
 /** A row of `tasks` used as a thread: no project for a cross-project thread, a project otherwise. */
 export interface Thread {
   id: number;
@@ -7,6 +10,8 @@ export interface Thread {
   mainSessionId: number | null;
   archivedAt: string | null;
   archivedWithParent: boolean;
+  /** Null: made as a task. Otherwise the task list shows it only once it has a run. */
+  origin: ThreadOrigin | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -37,6 +42,7 @@ export type ThreadErrorCode =
   | 'session_not_in_thread'
   | 'parent_archived'
   | 'thread_archived'
+  | 'project_mismatch'
   | 'approval_conflict';
 
 export class ThreadError extends Error {

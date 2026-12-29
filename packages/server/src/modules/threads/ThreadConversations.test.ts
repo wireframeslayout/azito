@@ -1,0 +1,167 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
+import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
+import { SqliteThreadRepository } from './SqliteThreadRepository';
+import { ThreadConversations, type ConversationPlace } from './ThreadConversations';
+
+let db: SqliteDatabase;
+let threads: SqliteThreadRepository;
+let sessions: SqliteSessionRepository;
+let conversations: ThreadConversations;
+let made = 0;
+
+beforeEach(() => {
+  db = openDatabase(':memory:');
+  threads = new SqliteThreadRepository(db);
+  sessions = new SqliteSessionRepository(db);
+  conversations = new ThreadConversations(db);
+  db.prepare("INSERT INTO projects (id, name, slug) VALUES (1, 'one', 'one'), (2, 'two', 'two')").run();
+});
+
+afterEach(() => db.close());
+
+function write(taskId: number | null, projectId = 1, step?: { title: string }) {
+  return sessions.create({
+    taskId, projectId, serverName: 'local', harnessSessionId: `h${++made}`, cwd: '/work', configDir: null,
+    model: null, effort: null, permissionMode: 'default', step,
+  });
+}
+
+function add(place: Partial<ConversationPlace> = {}) {
+  const full: ConversationPlace = { threadId: null, projectId: 1, forStep: false, ...place };
+  return conversations.add(full, (threadId) => write(threadId, full.projectId, full.forStep ? { title: 'step' } : undefined));
+}
+
+const rows = (table: 'tasks' | 'sessions') => db.prepare(`SELECT * FROM ${table} ORDER BY id`).all();
+
+function expectRefusal(fn: () => unknown, code: string): void {
+  const before = [rows('tasks'), rows('sessions')];
+  expect(fn).toThrowError(expect.objectContaining({ name: 'ThreadError', code }));
+  expect([rows('tasks'), rows('sessions')]).toEqual(before);
+}
+
+describe('ThreadConversations.add', () => {
+  it('makes a thread for a conversation given none, as its main one', () => {
+    const session = add();
+    expect(threads.find(session.taskId!)).toMatchObject({ projectId: 1, origin: 'chat', mainSessionId: session.id, title: '' });
+  });
+
+  it('keeps the first conversation as the main one and follows its name only', () => {
+    const first = add();
+    const second = add({ threadId: first.taskId });
+    sessions.nameIfUnnamed(second.id, 'second');
+    sessions.nameIfUnnamed(first.id, 'from the message');
+    sessions.nameByTitle(first.id, 'generated');
+    expect(threads.find(first.taskId!)).toMatchObject({ mainSessionId: first.id, title: 'generated' });
+    sessions.update(first.id, { title: 'mine', model: null, effort: null, permissionMode: 'default' });
+    expect(threads.find(first.taskId!)!.title).toBe('mine');
+  });
+
+  it('stops following once the thread is renamed', () => {
+    const session = add();
+    threads.rename(session.taskId!, 'thread name');
+    sessions.update(session.id, { title: 'chat name', model: null, effort: null, permissionMode: 'default' });
+    expect(threads.find(session.taskId!)!.title).toBe('thread name');
+  });
+
+  it('takes the conversations of any project into a thread of none, without renaming it', () => {
+    const thread = threads.create({ title: 'across', projectId: null });
+    const one = add({ threadId: thread.id, projectId: 1 });
+    add({ threadId: thread.id, projectId: 2 });
+    sessions.nameIfUnnamed(one.id, 'one');
+    expect(threads.find(thread.id)).toMatchObject({ origin: 'thread', mainSessionId: one.id, title: 'across' });
+  });
+
+  it('never makes a step conversation the main one', () => {
+    const thread = threads.create({ title: 't', projectId: 1 });
+    add({ threadId: thread.id, forStep: true });
+    expect(threads.find(thread.id)!.mainSessionId).toBeNull();
+    const chat = add({ threadId: thread.id });
+    expect(threads.find(thread.id)!.mainSessionId).toBe(chat.id);
+  });
+
+  it('refuses another project, an archived thread and a missing one', () => {
+    const thread = threads.create({ title: 't', projectId: 1 });
+    expectRefusal(() => add({ threadId: thread.id, projectId: 2 }), 'project_mismatch');
+    expectRefusal(() => add({ threadId: 999 }), 'thread_not_found');
+    threads.markArchived(thread.id, false);
+    expectRefusal(() => add({ threadId: thread.id }), 'thread_archived');
+  });
+
+  it('writes no thread when the conversation cannot be written', () => {
+    expect(() => conversations.add({ threadId: null, projectId: 1, forStep: false }, () => { throw new Error('no room'); })).toThrow('no room');
+    expect(rows('tasks')).toEqual([]);
+  });
+});
+
+describe('ThreadConversations.adoptLoose', () => {
+  function setTimes(id: number, archivedAt: string | null): void {
+    db.prepare("UPDATE sessions SET created_at = '2026-01-01 00:00:00', updated_at = '2026-02-02 00:00:00', archived_at = ? WHERE id = ?").run(archivedAt, id);
+  }
+
+  it('gives every loose conversation a thread of its own, once', () => {
+    const task = threads.create({ title: 'task', projectId: 1 });
+    const attached = write(task.id);
+    const loose = write(null);
+    sessions.nameIfUnnamed(loose.id, 'loose');
+    const archived = write(null, 2);
+    setTimes(loose.id, null);
+    setTimes(archived.id, '2026-03-03 00:00:00');
+    const fork = write(null);
+    db.prepare('UPDATE sessions SET forked_from_session_id = ? WHERE id = ?').run(loose.id, fork.id);
+    const step = write(task.id, 1, { title: 'step' });
+    const orphanStep = write(null, 1, { title: 'orphan' });
+    const order = () => sessions.list({ archived: false }).map((s) => [s.id, s.updatedAt]);
+    const before = order();
+
+    expect(conversations.adoptLoose()).toBe(3);
+    expect(conversations.adoptLoose()).toBe(0);
+
+    expect(order()).toEqual(before);
+    expect(sessions.find(attached.id)!.taskId).toBe(task.id);
+    expect(sessions.find(step.id)!.taskId).toBe(task.id);
+    expect(sessions.find(orphanStep.id)!.taskId).toBeNull();
+    expect(new Set([loose, archived, fork].map((s) => sessions.find(s.id)!.taskId)).size).toBe(3);
+    expect(threads.find(sessions.find(loose.id)!.taskId!)).toMatchObject({
+      title: 'loose', origin: 'chat', projectId: 1, mainSessionId: loose.id, archivedAt: null,
+      createdAt: '2026-01-01 00:00:00', updatedAt: '2026-02-02 00:00:00',
+    });
+    expect(threads.find(sessions.find(archived.id)!.taskId!)).toMatchObject({
+      projectId: 2, mainSessionId: archived.id, archivedAt: '2026-03-03 00:00:00', updatedAt: '2026-02-02 00:00:00',
+    });
+    expect(db.prepare('SELECT id FROM sessions WHERE archived_with_thread = 1').pluck().all()).toEqual([archived.id]);
+    // The task that was there before gets a main conversation and keeps its title.
+    expect(threads.find(task.id)).toMatchObject({ title: 'task', mainSessionId: attached.id });
+  });
+
+  it('picks the oldest conversation that is not archived, else the oldest, and none among steps', () => {
+    const mixed = threads.create({ title: 'mixed', projectId: 1 });
+    const old = write(mixed.id);
+    const open = write(mixed.id);
+    setTimes(old.id, '2026-03-03 00:00:00');
+    const closed = threads.create({ title: 'closed', projectId: 1 });
+    const first = write(closed.id);
+    const second = write(closed.id);
+    setTimes(first.id, '2026-03-03 00:00:00');
+    setTimes(second.id, '2026-03-03 00:00:00');
+    const stepsOnly = threads.create({ title: 'steps', projectId: 1 });
+    write(stepsOnly.id, 1, { title: 'step' });
+
+    conversations.adoptLoose();
+
+    expect(threads.find(mixed.id)!.mainSessionId).toBe(open.id);
+    expect(threads.find(closed.id)!.mainSessionId).toBe(first.id);
+    expect(threads.find(stepsOnly.id)!.mainSessionId).toBeNull();
+  });
+
+  it('writes nothing when it fails part way', () => {
+    write(null);
+    const second = write(null);
+    db.exec(`CREATE TRIGGER fail_second BEFORE UPDATE OF task_id ON sessions WHEN OLD.id = ${second.id} BEGIN SELECT RAISE(ABORT, 'stopped'); END`);
+
+    expect(() => conversations.adoptLoose()).toThrow('stopped');
+
+    expect(rows('tasks')).toEqual([]);
+    expect(sessions.list({ archived: false }).map((s) => s.taskId)).toEqual([null, null]);
+  });
+});

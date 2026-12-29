@@ -1,0 +1,96 @@
+import type { SqliteDatabase } from '../../shared/db/Database';
+import { followMainTitle } from './SqliteThreadRepository';
+import { ThreadError } from './Thread';
+
+export interface ConversationPlace {
+  /** Null: a thread is made for the conversation. */
+  threadId: number | null;
+  projectId: number;
+  /** A workflow step's conversation: it needs a thread and is never the one to open first. */
+  forStep: boolean;
+}
+
+interface LooseConversation {
+  id: number;
+  project_id: number;
+  title: string | null;
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+}
+
+/** The oldest conversation of a thread that is not a step's; one that is not archived before one that is. */
+const FIRST_CONVERSATION =
+  '(SELECT s.id FROM sessions s WHERE s.task_id = tasks.id AND s.for_step = 0 ORDER BY s.archived_at IS NOT NULL, s.id LIMIT 1)';
+
+/**
+ * Which thread a conversation is in (`sessions.task_id`). Takes no `ThreadGate` lock: nothing is awaited between the
+ * checks and the write, and a step's conversation is made from inside a run that may hold it.
+ */
+export class ThreadConversations {
+  constructor(private readonly db: SqliteDatabase) {}
+
+  /** Writes a conversation into its thread in one transaction; `insert` gets the thread's id and writes the row. */
+  add<T extends { id: number }>(place: ConversationPlace, insert: (threadId: number) => T): T {
+    return this.db.transaction((): T => {
+      const threadId = place.threadId === null ? this.makeThread(place.projectId) : this.openThread(place.threadId, place.projectId);
+      const conversation = insert(threadId);
+      // A step's conversation is never picked (`FIRST_CONVERSATION`).
+      this.fillMain(threadId);
+      return conversation;
+    })();
+  }
+
+  /** Gives every conversation without a thread one of its own, and a thread without a main conversation its first one. Returns how many threads were made. */
+  adoptLoose(): number {
+    return this.db.transaction((): number => {
+      const loose = this.db
+        .prepare('SELECT id, project_id, title, created_at, updated_at, archived_at FROM sessions WHERE task_id IS NULL AND for_step = 0 ORDER BY id')
+        .all() as LooseConversation[];
+      for (const conversation of loose) this.adopt(conversation);
+      const unfilled = this.db
+        .prepare(`SELECT id FROM tasks WHERE main_session_id IS NULL AND ${FIRST_CONVERSATION} IS NOT NULL`)
+        .all() as Array<{ id: number }>;
+      for (const { id } of unfilled) this.fillMain(id);
+      return loose.length;
+    })();
+  }
+
+  private openThread(threadId: number, projectId: number): number {
+    const thread = this.db.prepare('SELECT project_id, archived_at FROM tasks WHERE id = ?').get(threadId) as
+      | { project_id: number | null; archived_at: string | null }
+      | undefined;
+    if (!thread) throw new ThreadError('thread_not_found', `Thread ${threadId} does not exist`);
+    if (thread.archived_at !== null) throw new ThreadError('thread_archived', `Thread ${threadId} is archived; restore the thread first`);
+    if (thread.project_id !== null && thread.project_id !== projectId) {
+      throw new ThreadError('project_mismatch', `Thread ${threadId} is of another project`);
+    }
+    return threadId;
+  }
+
+  private makeThread(projectId: number): number {
+    const made = this.db
+      .prepare("INSERT INTO tasks (project_id, title, thread_origin, title_from_main) VALUES (?, '', 'chat', 1)")
+      .run(projectId);
+    return Number(made.lastInsertRowid);
+  }
+
+  /** The conversation's `updated_at` is left alone: the list of conversations is ordered by it. */
+  private adopt(conversation: LooseConversation): void {
+    const made = this.db
+      .prepare(
+        "INSERT INTO tasks (project_id, title, thread_origin, title_from_main, created_at, updated_at, archived_at) VALUES (?, ?, 'chat', 1, ?, ?, ?)",
+      )
+      .run(conversation.project_id, conversation.title ?? '', conversation.created_at, conversation.updated_at, conversation.archived_at);
+    this.db
+      .prepare('UPDATE sessions SET task_id = ?, archived_with_thread = ? WHERE id = ?')
+      .run(Number(made.lastInsertRowid), conversation.archived_at === null ? 0 : 1, conversation.id);
+  }
+
+  private fillMain(threadId: number): void {
+    const filled = this.db
+      .prepare(`UPDATE tasks SET main_session_id = ${FIRST_CONVERSATION} WHERE id = ? AND main_session_id IS NULL`)
+      .run(threadId);
+    if (filled.changes > 0) followMainTitle(this.db, threadId);
+  }
+}
