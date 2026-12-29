@@ -12,7 +12,7 @@ export interface MigratableFileTab {
 }
 
 /** Whether a file tab is already in the form its server's OS keeps (its id, path and label as `normalizeFileTabs` leaves them). */
-export function isFileTabSettled(tab: MigratableFileTab, pathApi: HostPathApi | null): boolean {
+export function isFileTabSettled(tab: Pick<MigratableFileTab, 'id' | 'serverName' | 'filePath'>, pathApi: HostPathApi | null): boolean {
   if (!pathApi || tab.serverName === undefined || tab.filePath === undefined) return false;
   return tab.id === `file:${tab.serverName}:${fileTabPath(pathApi, tab.filePath)}`;
 }

@@ -7,10 +7,10 @@ import { useWorkspaceTargets } from '../../../hooks/useWorkspaceTargets';
 import ConfirmDialog from '../../ConfirmDialog';
 import { useFrame } from '../FrameProvider';
 import { useReadCurrentProjectId } from '../useReturnToCurrentFrame';
-import { destinationFor, requestFromLocation, taskRequest, terminalRequest, type OpenRequest } from './openRequest';
+import { chatRequestFromLocation, destinationFor, requestFromLocation, taskRequest, terminalRequest, type OpenRequest } from './openRequest';
 
-/** Takes what search, notifications and URLs ask to open. */
-function useOpenRequests(): [OpenRequest | null, () => void] {
+/** Takes what search, notifications and URLs ask to open. A chat is the new screen's own, unless that cannot be shown. */
+function useOpenRequests(takesChat: boolean): [OpenRequest | null, () => void] {
   const location = useLocation();
   const navigate = useNavigate();
   const { setOnOpenTask, setOnOpenInTerminal } = useWorkspaceTargets();
@@ -28,25 +28,26 @@ function useOpenRequests(): [OpenRequest | null, () => void] {
   }, [setOnOpenTask, setOnOpenInTerminal]);
 
   useEffect(() => {
+    if (!takesChat && chatRequestFromLocation(location.search, location.state, urlIdRef.current)) return;
     const incoming = requestFromLocation(location.search, location.state, urlIdRef.current);
     if (!incoming) return;
     setRequest(incoming);
     navigate(location.pathname, { replace: true, state: {} });
-  }, [location.search, location.state, location.pathname, navigate]);
+  }, [takesChat, location.search, location.state, location.pathname, navigate]);
 
   return [request, () => setRequest(null)];
 }
 
 /**
- * The new screen cannot show any of it yet: it says so, and offers to open it in the current one. It stands apart from
+ * The new screen cannot show this yet: it says so, and offers to open it in the current one. It stands apart from
  * the new screen's own file, so that a request is kept also while that loads or when it fails.
  */
-export default function OpenElsewhereNotice() {
+export default function OpenElsewhereNotice({ takesChat }: { takesChat: boolean }) {
   const { t } = useTranslation('workspace');
   const { allTasks } = useWorkspaceCatalog();
   const { switchFrame } = useFrame();
   const readCurrentProjectId = useReadCurrentProjectId();
-  const [request, closeRequest] = useOpenRequests();
+  const [request, closeRequest] = useOpenRequests(takesChat);
 
   const openInCurrent = () => {
     if (!request) return;
