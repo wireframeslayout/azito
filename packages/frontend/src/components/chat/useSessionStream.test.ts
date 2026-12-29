@@ -16,6 +16,7 @@ beforeEach(() => { opened.length = 0; vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 const push = (event: unknown) => act(() => { opened.at(-1)?.onmessage?.({ data: JSON.stringify({ type: 'partial', event }) }); });
+const pushOn = (index: number, event: unknown) => act(() => { opened[index]?.onmessage?.({ data: JSON.stringify({ type: 'partial', event }) }); });
 const delta = (text: string) => push({ type: 'content_block_delta', delta: { type: 'text_delta', text } });
 const frame = () => act(() => { vi.advanceTimersByTime(100); });
 
@@ -34,23 +35,52 @@ it('is already listening when a turn starts, and leaves nothing for the next one
   expect(opened).toHaveLength(1);
 });
 
-it('keeps a partial reply and continues it when the conversation becomes visible again mid-turn', () => {
+it('does not join text across a hidden interval when a reply continues', () => {
   const owner = renderHook(({ enabled, running }) => useSessionStream(1, running, undefined, enabled), { initialProps: { enabled: true, running: true } });
   const shown = renderHook(() => useStreaming(owner.result.current));
   push({ type: 'message_start', message: { id: 'm1' } });
-  delta('partial reply');
+  delta('AAA');
   frame();
-  expect(shown.result.current.text).toBe('partial reply');
+  expect(shown.result.current.text).toBe('AAA');
 
   owner.rerender({ enabled: false, running: true });
-  expect(shown.result.current.text).toBe('partial reply');
+  expect(shown.result.current.text).toBe('');
   expect(opened[0].close).toHaveBeenCalledOnce();
+  pushOn(0, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'BBB' } });
+  expect(shown.result.current.text).toBe('');
 
   owner.rerender({ enabled: true, running: true });
   expect(opened).toHaveLength(2);
-  delta(' continued');
+  delta('CCC');
   frame();
-  expect(shown.result.current.text).toBe('partial reply continued');
+  expect(shown.result.current.text).toBe('');
+  push({ type: 'message_start', message: { id: 'm2' } });
+  delta('new reply');
+  frame();
+  expect(shown.result.current.text).toBe('new reply');
+});
+
+it('ignores later-message deltas when that message starts while hidden', () => {
+  const owner = renderHook(({ enabled, running }) => useSessionStream(1, running, undefined, enabled), { initialProps: { enabled: true, running: true } });
+  const shown = renderHook(() => useStreaming(owner.result.current));
+  push({ type: 'message_start', message: { id: 'm1' } });
+  delta('first reply');
+  frame();
+  expect(shown.result.current.text).toBe('first reply');
+
+  owner.rerender({ enabled: false, running: true });
+  pushOn(0, { type: 'message_start', message: { id: 'm2' } });
+  pushOn(0, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'second reply' } });
+  expect(shown.result.current.text).toBe('');
+
+  owner.rerender({ enabled: true, running: true });
+  delta(' continuation');
+  frame();
+  expect(shown.result.current.text).toBe('');
+  push({ type: 'message_start', message: { id: 'm3' } });
+  delta('third reply');
+  frame();
+  expect(shown.result.current.text).toBe('third reply');
 });
 
 it('drops a partial reply when the turn finishes while hidden', () => {

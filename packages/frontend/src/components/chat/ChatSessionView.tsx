@@ -106,7 +106,7 @@ function Conversation({ detail, refresh, onOpen, isVisible }: { detail: SessionD
   const shown = earlier ?? session.harnessSessionId;
   const fetchSubagents = useCallback(() => callApiWithStatus('GET /api/sessions/:id/subagents', { params: { id: String(session.id) } }), [session.id]);
   // The hub reads the subagents of the current conversation only: an earlier one shows none.
-  const subagents = useSubagents({ fetchList: fetchSubagents, sessionId: session.harnessSessionId, enabled: earlier === null, onParentChanged: refresh });
+  const subagents = useSubagents({ fetchList: fetchSubagents, sessionId: session.harnessSessionId, enabled: earlier === null, isVisible, onParentChanged: refresh });
   const { logRef, feed, failure } = useSessionTranscript(session.id, shown, subagents.selected !== null || !isVisible);
   // A turn that waits for an answer is still going on.
   const running = session.activity === 'running' || session.activity === 'waiting';

@@ -85,6 +85,7 @@ export function useSessionStream(sessionId: number, running: boolean, onRequests
     const attach = (opened: WebSocket) => {
       socket = opened;
       opened.onmessage = (message) => {
+        if (stopped) return;
         try {
           const data = JSON.parse(message.data as string) as { type?: string; event?: unknown };
           if (data.type === 'partial') store.update((current) => applyStreamEvent(current, data.event));
@@ -93,7 +94,7 @@ export function useSessionStream(sessionId: number, running: boolean, onRequests
         } catch { /* not ours */ }
       };
       // What was written while disconnected is not sent again: this message is left to the transcript.
-      opened.onclose = () => { store.update(() => NOTHING); retry(); };
+      opened.onclose = () => { store.clear(); retry(); };
     };
     function connect() {
       if (stopped) return;
@@ -107,7 +108,8 @@ export function useSessionStream(sessionId: number, running: boolean, onRequests
       stopped = true;
       cancelOpening?.();
       if (timer !== undefined) clearTimeout(timer);
-      if (socket) { socket.onclose = null; socket.close(); }
+      store.clear();
+      if (socket) { socket.onmessage = null; socket.onclose = null; socket.close(); }
     };
   }, [sessionId, store, enabled, documentVisible]);
 
