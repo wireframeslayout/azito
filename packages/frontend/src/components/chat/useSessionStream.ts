@@ -52,15 +52,8 @@ export function useStreaming(store: StreamStore): Streaming {
  */
 export function useSessionStream(sessionId: number, running: boolean, onRequests?: () => void, enabled = true): StreamStore {
   const [store] = useState(createStreamStore);
-  const [documentVisible, setDocumentVisible] = useState(() => document.visibilityState === 'visible');
   const onRequestsRef = useRef(onRequests);
   onRequestsRef.current = onRequests;
-
-  useEffect(() => {
-    const update = () => setDocumentVisible(document.visibilityState === 'visible');
-    document.addEventListener('visibilitychange', update);
-    return () => document.removeEventListener('visibilitychange', update);
-  }, []);
 
   // A turn that is over leaves nothing behind for the next one.
   const wasRunning = useRef(running);
@@ -76,7 +69,9 @@ export function useSessionStream(sessionId: number, running: boolean, onRequests
   }, [sessionId, store]);
 
   useEffect(() => {
-    if (!enabled || !documentVisible) return;
+    // Only for a tab of ours that is not shown: another tab of the browser is often looked at for a moment, and what was
+    // written so far could not be shown again until the message is over.
+    if (!enabled) return;
     let stopped = false;
     let socket: WebSocket | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -111,7 +106,7 @@ export function useSessionStream(sessionId: number, running: boolean, onRequests
       store.clear();
       if (socket) { socket.onmessage = null; socket.onclose = null; socket.close(); }
     };
-  }, [sessionId, store, enabled, documentVisible]);
+  }, [sessionId, store, enabled]);
 
   return store;
 }

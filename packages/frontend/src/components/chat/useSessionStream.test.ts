@@ -98,18 +98,22 @@ it('drops a partial reply when the turn finishes while hidden', () => {
   expect(shown.result.current.text).toBe('');
 });
 
-it('also stops and resumes with browser visibility', () => {
-  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+it('goes on receiving while another tab of the browser is looked at, so that nothing of the reply is missing', () => {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
   const owner = renderHook(() => useSessionStream(1, true));
-  expect(opened).toHaveLength(0);
-
-  visibility.mockReturnValue('visible');
-  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
-  expect(opened).toHaveLength(1);
-
+  const shown = renderHook(() => useStreaming(owner.result.current));
+  push({ type: 'message_start', message: { id: 'm1' } });
+  delta('AAA');
   visibility.mockReturnValue('hidden');
   act(() => { document.dispatchEvent(new Event('visibilitychange')); });
-  expect(opened[0].close).toHaveBeenCalledOnce();
+  delta('BBB');
+  visibility.mockReturnValue('visible');
+  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  delta('CCC');
+  frame();
+  expect(shown.result.current.text).toBe('AAABBBCCC');
+  expect(opened).toHaveLength(1);
+  expect(opened[0].close).not.toHaveBeenCalled();
   owner.unmount();
 });
 
