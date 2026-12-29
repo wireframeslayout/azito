@@ -631,7 +631,8 @@
     "source": {
       "action": "confirmations and to-dos",
       "session_request": "questions and permissions of conversations",
-      "wiki_proposal": "wiki proposals"
+      "wiki_proposal": "wiki proposals",
+      "execution_approval": "execution approvals"
     },
     "notice": {
       "stale": "Could not read again. The list shown may be old.",

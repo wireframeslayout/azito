@@ -14347,7 +14347,8 @@
                           "action",
                           "session_request",
                           "wiki_proposal",
-                          "run_decision"
+                          "run_decision",
+                          "execution_approval"
                         ]
                       },
                       "itemId": {
@@ -14902,6 +14903,74 @@
                       "source",
                       "answer"
                     ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "itemId": {
+                        "type": "string",
+                        "pattern": "^[1-9][0-9]*$"
+                      },
+                      "rev": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "openedDetail": {
+                        "type": "boolean"
+                      },
+                      "source": {
+                        "type": "string",
+                        "const": "execution_approval"
+                      },
+                      "answer": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "action": {
+                                "type": "string",
+                                "const": "approve"
+                              },
+                              "fingerprint": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "action",
+                              "fingerprint"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "action": {
+                                "type": "string",
+                                "const": "deny"
+                              }
+                            },
+                            "required": [
+                              "action"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "itemId",
+                      "rev",
+                      "source",
+                      "answer"
+                    ]
                   }
                 ]
               }
@@ -14925,7 +14994,8 @@
                         "action",
                         "session_request",
                         "wiki_proposal",
-                        "run_decision"
+                        "run_decision",
+                        "execution_approval"
                       ]
                     },
                     "itemId": {
@@ -15013,7 +15083,8 @@
                         "action",
                         "session_request",
                         "wiki_proposal",
-                        "run_decision"
+                        "run_decision",
+                        "execution_approval"
                       ]
                     },
                     "itemId": {
@@ -15216,7 +15287,8 @@
                             "action",
                             "session_request",
                             "wiki_proposal",
-                            "run_decision"
+                            "run_decision",
+                            "execution_approval"
                           ]
                         },
                         "itemId": {
@@ -15241,7 +15313,8 @@
                           "type": "string",
                           "enum": [
                             "step",
-                            "plan"
+                            "plan",
+                            "execution"
                           ]
                         },
                         "open": {
@@ -60269,7 +60342,8 @@
                               "action",
                               "session_request",
                               "wiki_proposal",
-                              "run_decision"
+                              "run_decision",
+                              "execution_approval"
                             ]
                           },
                           "itemId": {
@@ -60294,7 +60368,8 @@
                             "type": "string",
                             "enum": [
                               "step",
-                              "plan"
+                              "plan",
+                              "execution"
                             ]
                           },
                           "open": {
@@ -60456,7 +60531,8 @@
                               "action",
                               "session_request",
                               "wiki_proposal",
-                              "run_decision"
+                              "run_decision",
+                              "execution_approval"
                             ]
                           },
                           "itemId": {
@@ -60534,7 +60610,8 @@
                           "action",
                           "session_request",
                           "wiki_proposal",
-                          "run_decision"
+                          "run_decision",
+                          "execution_approval"
                         ]
                       }
                     },
@@ -60642,7 +60719,8 @@
                 "action",
                 "session_request",
                 "wiki_proposal",
-                "run_decision"
+                "run_decision",
+                "execution_approval"
               ]
             }
           },
@@ -60694,7 +60772,8 @@
                               "type": "string",
                               "enum": [
                                 "step",
-                                "plan"
+                                "plan",
+                                "execution"
                               ]
                             },
                             "open": {
@@ -61139,7 +61218,8 @@
                               "type": "string",
                               "enum": [
                                 "step",
-                                "plan"
+                                "plan",
+                                "execution"
                               ]
                             },
                             "open": {
@@ -61498,7 +61578,8 @@
                               "type": "string",
                               "enum": [
                                 "step",
-                                "plan"
+                                "plan",
+                                "execution"
                               ]
                             },
                             "open": {
@@ -61933,7 +62014,8 @@
                               "type": "string",
                               "enum": [
                                 "step",
-                                "plan"
+                                "plan",
+                                "execution"
                               ]
                             },
                             "open": {
@@ -62160,6 +62242,469 @@
                             "plan",
                             "questions",
                             "questionsReadable"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "item",
+                        "detail"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "item": {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "string",
+                              "const": "execution_approval"
+                            },
+                            "itemId": {
+                              "type": "string"
+                            },
+                            "threadId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "projectId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "titleKey": {
+                              "type": "string",
+                              "enum": [
+                                "step",
+                                "plan",
+                                "execution"
+                              ]
+                            },
+                            "open": {
+                              "type": "boolean"
+                            },
+                            "rev": {
+                              "type": "string"
+                            },
+                            "irreversible": {
+                              "type": "boolean"
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "confirm",
+                                "todo"
+                              ]
+                            },
+                            "openFirst": {
+                              "type": "boolean"
+                            },
+                            "choices": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "recommended": {
+                                    "type": "boolean"
+                                  },
+                                  "answer": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "recommended",
+                                  "answer"
+                                ]
+                              }
+                            },
+                            "sessionId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "thread": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "number"
+                                    },
+                                    "title": {
+                                      "type": "string"
+                                    },
+                                    "parent": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "number"
+                                            },
+                                            "title": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "title"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "title",
+                                    "parent"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "project": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "number"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "name"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "itemId",
+                            "threadId",
+                            "projectId",
+                            "title",
+                            "open",
+                            "rev",
+                            "irreversible",
+                            "createdAt",
+                            "kind",
+                            "openFirst",
+                            "choices",
+                            "sessionId",
+                            "thread",
+                            "project"
+                          ]
+                        },
+                        "detail": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "taskId": {
+                                  "type": "number"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "description": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "inputTrust": {
+                                  "type": "string",
+                                  "enum": [
+                                    "trusted",
+                                    "untrusted"
+                                  ]
+                                },
+                                "pendingOperation": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "execute",
+                                        "resume",
+                                        "resume_await_answer",
+                                        "resume_await_plan_review",
+                                        "follow_up",
+                                        "restore",
+                                        "respawn",
+                                        "recover_session_legacy"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "inputPolicy": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "deny",
+                                        "manual-approval",
+                                        "allow"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "allowDegradedReason": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "not_isolated",
+                                        "verification_missing",
+                                        "verification_expired",
+                                        "scoped_auth_disabled",
+                                        "verification_failed"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "fingerprint": {
+                                  "type": "string"
+                                },
+                                "execution": {
+                                  "type": "object",
+                                  "properties": {
+                                    "unitId": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
+                                    },
+                                    "unitName": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "serverName": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "workingDirectory": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "branches": {
+                                      "type": "object",
+                                      "properties": {
+                                        "base": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "target": {
+                                          "type": "string"
+                                        },
+                                        "work": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "base",
+                                        "target",
+                                        "work"
+                                      ]
+                                    },
+                                    "phases": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "phase": {
+                                            "type": "string"
+                                          },
+                                          "sidekickName": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "phase",
+                                          "sidekickName"
+                                        ]
+                                      }
+                                    },
+                                    "repository": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "number"
+                                            },
+                                            "provider": {
+                                              "type": "string"
+                                            },
+                                            "url": {
+                                              "type": "string"
+                                            },
+                                            "owner": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "repoName": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "tokenDigest": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "provider",
+                                            "url",
+                                            "owner",
+                                            "repoName",
+                                            "tokenDigest"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "isolationIntent": {
+                                      "type": "boolean"
+                                    },
+                                    "baseBranchUnresolvable": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "unitId",
+                                    "unitName",
+                                    "serverName",
+                                    "workingDirectory",
+                                    "branches",
+                                    "phases",
+                                    "repository",
+                                    "isolationIntent",
+                                    "baseBranchUnresolvable"
+                                  ]
+                                },
+                                "secretNames": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "pendingFollowUpPreview": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "pendingFollowUpPhases": {
+                                  "anyOf": [
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "pendingFollowUpBody": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "taskId",
+                                "title",
+                                "description",
+                                "inputTrust",
+                                "pendingOperation",
+                                "inputPolicy",
+                                "allowDegradedReason",
+                                "fingerprint",
+                                "execution",
+                                "secretNames",
+                                "pendingFollowUpPreview",
+                                "pendingFollowUpPhases",
+                                "pendingFollowUpBody"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "error": {
+                                  "type": "string"
+                                },
+                                "code": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "error",
+                                "code"
+                              ]
+                            }
                           ]
                         }
                       },
@@ -71846,7 +72391,8 @@
                         "action",
                         "session_request",
                         "wiki_proposal",
-                        "run_decision"
+                        "run_decision",
+                        "execution_approval"
                       ]
                     },
                     "itemId": {
@@ -72084,7 +72630,8 @@
                         "action",
                         "session_request",
                         "wiki_proposal",
-                        "run_decision"
+                        "run_decision",
+                        "execution_approval"
                       ]
                     },
                     "itemId": {
@@ -109582,7 +110129,8 @@
                       "action",
                       "session_request",
                       "wiki_proposal",
-                      "run_decision"
+                      "run_decision",
+                      "execution_approval"
                     ]
                   },
                   "itemId": {

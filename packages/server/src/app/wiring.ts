@@ -18,6 +18,7 @@ import { actionSource } from '../modules/held-answers/sources/actionSource';
 import { sessionRequestSource } from '../modules/held-answers/sources/sessionRequestSource';
 import { wikiProposalSource } from '../modules/held-answers/sources/wikiProposalSource';
 import { runDecisionSource } from '../modules/held-answers/sources/runDecisionSource';
+import { executionApprovalSource } from '../modules/held-answers/sources/executionApprovalSource';
 import { SqliteWaitingNamesRepository } from '../modules/waiting-items/SqliteWaitingNamesRepository';
 import { WaitingItems } from '../modules/waiting-items/WaitingItems';
 import { WaitingItemsWatcher } from '../modules/waiting-items/WaitingItemsWatcher';
@@ -1276,6 +1277,32 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   messageDispatcher = messageDispatcherInstance;
   sessions.events.subscribe((sessionId) => messageDispatcherInstance.conversationChanged(sessionId));
 
+  const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);
+  const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
+  const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor, cliStarts);
+  executeTaskUseCase.setActivitySource(agentActivityMonitor);
+  const taskCleanupService = new TaskCleanupService({
+    serverRepo: repos.serverRepo,
+    worktreeServiceFactory: infra.worktreeServiceFactory,
+    transportFactory: infra.transportFactory,
+    projectServerRepo: repos.projectServerRepo,
+    projectRepo: repos.projectRepo,
+    muxDriverRegistry: infra.muxDriverRegistry,
+    windowRepo: repos.windowRepo,
+    logRepo: repos.logRepo,
+    taskTempFiles: infra.taskTempFiles,
+  });
+  const taskThreadRunCloser = new TaskThreadRunCloser({
+    taskRepo: repos.taskRepo,
+    taskCleanupService,
+    executeTaskUseCase,
+    windowRepo: repos.windowRepo,
+    projectRepo: repos.projectRepo,
+    logRepo: repos.logRepo,
+    auditLog: repos.auditLogService,
+    log: { warn: (message) => console.warn(message) },
+  });
+  const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, sessions.putAway, appServices.threadGate);
   const answerSources = {
     action: actionSource({ actions: actionService, threads: repos.threadRepo, warn: (message) => console.warn(message) }),
     session_request: sessionRequestSource({
@@ -1286,6 +1313,14 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       db, taskRepo: repos.taskRepo, unitRepo: repos.unitRepo, projectRepo: repos.projectRepo,
       projectServerRepo: repos.projectServerRepo, serverRepo: repos.serverRepo, logRepo: repos.logRepo,
       executeTaskUseCase, warn: (message) => console.warn(message),
+    }),
+    execution_approval: executionApprovalSource({
+      db, taskRepo: repos.taskRepo, logRepo: repos.logRepo, unitRepo: repos.unitRepo, projectRepo: repos.projectRepo,
+      projectServerRepo: repos.projectServerRepo, serverRepo: repos.serverRepo, projectSecretRepo: repos.projectSecretRepo,
+      unitTypeLoader: infra.unitTypeLoader, sidekickLoader: infra.sidekickPackageLoader, windowRepo: repos.windowRepo,
+      respawnService: appServices.windowRespawnService, executeTaskUseCase, taskRestoreService: appServices.taskRestoreService,
+      threadArchiveService, auditLog: repos.auditLogService, transportFactory: infra.transportFactory, scopedAuthEnabled,
+      warn: (message) => console.warn(message),
     }),
   };
   const heldAnswers = new HeldAnswerService({
@@ -1316,32 +1351,6 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   infra.notificationBus.on(({ type }) => {
     if (type === 'action:updated' || type === 'agent-session:updated' || type === 'thread:updated' || type === 'task:status') watcher.touch();
   });
-  const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);
-  const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
-  const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor, cliStarts);
-  executeTaskUseCase.setActivitySource(agentActivityMonitor);
-  const taskCleanupService = new TaskCleanupService({
-    serverRepo: repos.serverRepo,
-    worktreeServiceFactory: infra.worktreeServiceFactory,
-    transportFactory: infra.transportFactory,
-    projectServerRepo: repos.projectServerRepo,
-    projectRepo: repos.projectRepo,
-    muxDriverRegistry: infra.muxDriverRegistry,
-    windowRepo: repos.windowRepo,
-    logRepo: repos.logRepo,
-    taskTempFiles: infra.taskTempFiles,
-  });
-  const taskThreadRunCloser = new TaskThreadRunCloser({
-    taskRepo: repos.taskRepo,
-    taskCleanupService,
-    executeTaskUseCase,
-    windowRepo: repos.windowRepo,
-    projectRepo: repos.projectRepo,
-    logRepo: repos.logRepo,
-    auditLog: repos.auditLogService,
-    log: { warn: (message) => console.warn(message) },
-  });
-  const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, sessions.putAway, appServices.threadGate);
   const threadViews = new ThreadViews(new SqliteThreadViewRepository(db), (sessionIds) => sessions.service.activitiesOf(sessionIds));
   const threadChanges = new ThreadChanges({
     places: new SqliteThreadPlaceRepository(db),

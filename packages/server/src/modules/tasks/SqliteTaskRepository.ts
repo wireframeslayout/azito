@@ -461,7 +461,7 @@ export class SqliteTaskRepository implements ITaskRepository, ITaskDecisionRepos
     return true;
   }
 
-  consumePendingApproval(run: RunRef, fields: { status?: TaskStatus; executionApprovedFingerprintHash?: string }): boolean {
+  consumePendingApproval(run: RunRef, fields: { status?: TaskStatus; executionApprovedFingerprintHash?: string; decisionAnswerId?: string | null }): boolean {
     // A deny decision can land the task on 'failed'/'archived' (see
     // ExecutionApprovalDecision.ts's denyStatus) in this same guarded
     // UPDATE, never through updateStatus(). Route it through the same
@@ -475,9 +475,14 @@ export class SqliteTaskRepository implements ITaskRepository, ITaskDecisionRepos
       // statement serves both the approve branch (fingerprint, status left alone) and the deny branch (status,
       // fingerprint left alone) of ExecutionApprovalDecision.ts's approve-execution handler.
       return this.db.prepare(
-        "UPDATE runs SET status = COALESCE(?, status), execution_approved_fingerprint_hash = COALESCE(?, execution_approved_fingerprint_hash), pending_operation = NULL, pending_operation_window_id = NULL, pending_operation_prior_status = NULL, pending_follow_up_body = NULL, pending_follow_up_phases = NULL WHERE id = ? AND status = 'pending_approval' AND pending_operation IS NOT NULL",
-      ).run(fields.status ?? null, fields.executionApprovedFingerprintHash ?? null, run.runId).changes;
+        "UPDATE runs SET status = COALESCE(?, status), execution_approved_fingerprint_hash = COALESCE(?, execution_approved_fingerprint_hash), decision_answer_id = COALESCE(?, decision_answer_id), pending_operation = NULL, pending_operation_window_id = NULL, pending_operation_prior_status = NULL, pending_follow_up_body = NULL, pending_follow_up_phases = NULL WHERE id = ? AND status = 'pending_approval' AND pending_operation IS NOT NULL",
+      ).run(fields.status ?? null, fields.executionApprovedFingerprintHash ?? null, fields.decisionAnswerId ?? null, run.runId).changes;
     }, fields.status), { archivedStatusWrite: fields.status === 'archived' && fields.executionApprovedFingerprintHash === undefined });
+  }
+
+  findDecisionAnswerId(run: RunRef): string | null {
+    const row = this.db.prepare('SELECT decision_answer_id AS id FROM runs WHERE id = ? AND task_id = ?').get(run.runId, run.taskId) as { id: string | null } | undefined;
+    return row ? row.id : null;
   }
 
   recordExecutionGateBlock(

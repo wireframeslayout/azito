@@ -23,7 +23,7 @@ const heldAnswerRoutes: FastifyPluginCallback<HeldAnswerRouteOptions> = (fastify
   const options = { preHandler: requireOperator('held_answers.manage') };
 
   registerRoute(fastify, 'POST /api/held-answers', async (request, reply) => answer(reply, () => {
-    const { answer: held, created } = heldAnswerService.hold(request.body);
+    const { answer: held, created } = heldAnswerService.hold(request.body, request.principal!);
     void reply.status(created ? 201 : 200);
     return held;
   }), options);

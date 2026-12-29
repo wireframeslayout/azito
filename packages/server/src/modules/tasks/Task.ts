@@ -423,7 +423,9 @@ export interface ITaskRepository {
    * neither needs to clear an existing hash, so the type no longer offers a
    * capability ("pass null to clear") the implementation doesn't provide.
    */
-  consumePendingApproval(run: RunRef, fields: { status?: TaskStatus; executionApprovedFingerprintHash?: string }): boolean;
+  consumePendingApproval(run: RunRef, fields: { status?: TaskStatus; executionApprovedFingerprintHash?: string; decisionAnswerId?: string | null }): boolean;
+  /** The ID of the held answer that last decided something of the run. */
+  findDecisionAnswerId(run: RunRef): string | null;
   /**
    * Atomically records that the untrusted-input execution gate has blocked
    * `id` pending human approval (Issue #328 review round) — the compare-and-

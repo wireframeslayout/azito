@@ -221,6 +221,7 @@ describe('archived_at follows the latest run across archive and restore (real DB
       },
       task,
       null,
+      null,
     );
     expect(outcome).toEqual({ consumed: true, status: 'archived' });
     expect(taskRepo.findById(id)).toMatchObject({ status: 'archived', pendingOperation: null });

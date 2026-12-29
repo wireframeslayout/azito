@@ -816,6 +816,7 @@ describe('runEngine isolation (real SQLite)', () => {
       },
       ctx.taskRepo.findById(taskId)!,
       UNIT_ID,
+      null,
     );
     expect(denied).toEqual({ consumed: true, status: 'failed' });
     expect(runsForTask(ctx.db, taskId)[2]).toMatchObject({ id: legacy.id, status: 'failed', started_at: null, end_reason: null });

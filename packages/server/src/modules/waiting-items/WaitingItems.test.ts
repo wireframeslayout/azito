@@ -68,6 +68,7 @@ beforeEach(() => {
     session_request: sessionRequestSource({ requests, warn: () => {}, sessions: new SqliteSessionRepository(db), service: { answer: async () => { throw new Error('not used'); } } }),
     wiki_proposal: stub(),
     run_decision: stub(),
+    execution_approval: stub(),
   };
   warnings = [];
   items = new WaitingItems({ sources, names: new SqliteWaitingNamesRepository(db), held: () => [], warn: (message) => warnings.push(message) });

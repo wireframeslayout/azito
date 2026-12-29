@@ -1,4 +1,5 @@
 // Held answers to the questions and permission requests of a real runner (with the fake claude).
+import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
 import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunnerUnreachableError } from '../../sessions/host/RunnerLink';
@@ -31,7 +32,7 @@ beforeEach(async () => {
   clock = new FakeClock();
   source = sessionRequestSource({ requests: hub.sessions.requests, service: hub.sessions.service, sessions: new SqliteSessionRepository(hub.db), warn: () => {} });
   service = new HeldAnswerService({
-    repo: new SqliteHeldAnswerRepository(hub.db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source }, blocked: () => null,
+    repo: new SqliteHeldAnswerRepository(hub.db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, execution_approval: source }, blocked: () => null,
     clock, delayMs: 5000, changed: () => {}, warn: () => {},
   });
 });
@@ -53,7 +54,7 @@ async function ask(text = 'ask'): Promise<{ itemId: string; rev: string }> {
 }
 
 const hold = (item: { itemId: string; rev: string }, answer: unknown = GOOD, openedDetail?: boolean) => (
-  service.hold({ id: randomUUID(), source: 'session_request', ...item, answer, openedDetail }).answer
+  service.hold({ id: randomUUID(), source: 'session_request', ...item, answer, openedDetail }, OPERATOR_PRINCIPAL).answer
 );
 
 async function sendNow(state: 'sent' | 'returned', id: string): Promise<void> {
@@ -73,7 +74,7 @@ describe('a held answer to a question', () => {
     await until(() => requests().at(-1)!.state === 'delivered', 'delivery');
     expect(responses()).toHaveLength(1);
     // Given again with the same ID after the request is closed: it is in, and nothing is written.
-    await expect(source.answer(item.itemId, { rev: item.rev, answer: GOOD, answerId: held.id })).resolves.toBeUndefined();
+    await expect(source.answer(item.itemId, { rev: item.rev, answer: GOOD, answerId: held.id, actor: OPERATOR_PRINCIPAL })).resolves.toBeUndefined();
     expect(responses()).toHaveLength(1);
   });
 
@@ -98,7 +99,7 @@ describe('a held answer to a question', () => {
 
   it('is not taken for a request that reads otherwise than it was read', async () => {
     const item = await ask();
-    await expect(source.answer(item.itemId, { rev: 'earlier', answer: GOOD, answerId: randomUUID() })).rejects.toMatchObject({ code: 'changed' });
+    await expect(source.answer(item.itemId, { rev: 'earlier', answer: GOOD, answerId: randomUUID(), actor: OPERATOR_PRINCIPAL })).rejects.toMatchObject({ code: 'changed' });
     expect(requests().at(-1)!.state).toBe('open');
   });
 
@@ -121,13 +122,13 @@ describe('a failure on the way to claude', () => {
       await hub.sessions.service.answer(...args);
       throw new RunnerUnreachableError();
     });
-    await expect(failingAfter.answer(item.itemId, { rev: item.rev, answer: GOOD, answerId: randomUUID() })).resolves.toBeUndefined();
+    await expect(failingAfter.answer(item.itemId, { rev: item.rev, answer: GOOD, answerId: randomUUID(), actor: OPERATOR_PRINCIPAL })).resolves.toBeUndefined();
   });
 
   it('is a refusal when nothing was written down', async () => {
     const item = await ask();
     const failingBefore = sourceOver(async () => { throw new RunnerUnreachableError(); });
-    await expect(failingBefore.answer(item.itemId, { rev: item.rev, answer: GOOD, answerId: randomUUID() }))
+    await expect(failingBefore.answer(item.itemId, { rev: item.rev, answer: GOOD, answerId: randomUUID(), actor: OPERATOR_PRINCIPAL }))
       .rejects.toMatchObject({ code: 'unreachable' });
     expect(requests().at(-1)!.state).toBe('open');
   });

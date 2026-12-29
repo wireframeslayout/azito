@@ -631,7 +631,8 @@
     "source": {
       "action": "確認と ToDo",
       "session_request": "会話の質問と許可",
-      "wiki_proposal": "Wiki の提案"
+      "wiki_proposal": "Wiki の提案",
+      "execution_approval": "実行の承認"
     },
     "notice": {
       "stale": "読み直せませんでした。出ている一覧は古いことがあります。",

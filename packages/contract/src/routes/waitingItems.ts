@@ -4,6 +4,7 @@ import type { RouteDefinition } from '../route';
 import { actionSchema } from './actions';
 import { sessionRequestSchema } from './agentSessions';
 import { heldAnswerSchema, heldAnswerSourceSchema, itemSchema } from './heldAnswers';
+import { approvalSchema } from './tasks';
 import { proposalDetailSchema } from './wiki';
 
 // Everything that waits for the user, wherever it is kept. Answered through `POST /api/held-answers`. `access`: the operator only.
@@ -34,6 +35,15 @@ const detailSchema = z.union([
       questions: z.array(z.object({ text: z.string(), type: z.string(), options: z.array(z.string()).optional() })).nullable(),
       questionsReadable: z.boolean(),
     }),
+  }),
+  z.object({
+    item: itemOf('execution_approval'),
+    detail: z.union([
+      /** What `GET /api/tasks/:id/execution-approval` answers, with the whole follow-up that would be sent. */
+      approvalSchema.extend({ pendingFollowUpBody: z.string().nullable() }),
+      /** Nothing to approve: it cannot be put together (it can still be denied), or it is closed. */
+      z.object({ error: z.string(), code: z.string() }),
+    ]),
   }),
 ]);
 
