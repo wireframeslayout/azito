@@ -2,6 +2,7 @@ import type { CSSProperties, Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useIsReadOnly } from '../../../../hooks/useAuthSelf';
+import { usePressedTarget } from '../../../../hooks/usePressedTarget';
 import { matchSettingsPath, paths } from '../../../../paths';
 import ReadScopeGate from '../../../ReadScopeGate';
 import ThreadTree from '../../../threads/ThreadTree';
@@ -32,9 +33,10 @@ export default function NextSidebar({ onSearch, onAddEnvironment, collapse, onOp
   const readOnly = useIsReadOnly();
   const returnToCurrent = useReturnToCurrentFrame();
   const onSettings = matchSettingsPath(pathname) !== null;
+  const pressGuard = usePressedTarget();
 
   return (
-    <div className="next-sidebar-body">
+    <div className="next-sidebar-body" {...pressGuard}>
       <div className="next-sidebar-top">
         <div className="next-sidebar-brand">
           <h2>azito</h2>

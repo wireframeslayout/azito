@@ -260,6 +260,26 @@ it('applies what waited once the mouse has rested, after a press that is going o
   vi.useRealTimers();
 });
 
+it.each([
+  ['the mouse', async () => { mouseIn(); }],
+  ['the arrows', async () => { act(() => item('thread 2').focus()); await key('ArrowUp'); }],
+])('shows each later change 3 seconds after it comes while %s is left still', async (_name, hold) => {
+  vi.useFakeTimers();
+  mocks.list = listed(byActivity(20, 10));
+  const view = await mount();
+  await hold();
+  await act(async () => { vi.advanceTimersByTime(10_000); });
+  for (const [first, second, expected] of [[20, 30, ['thread 2', 'thread 1']], [40, 30, ['thread 1', 'thread 2']]] as const) {
+    const before = names();
+    await redrawWith(view, byActivity(first, second));
+    act(() => { vi.advanceTimersByTime(2_000); });
+    expect(names()).toEqual(before);
+    await act(async () => { vi.advanceTimersByTime(1_000); });
+    expect(names()).toEqual(expected);
+  }
+  vi.useRealTimers();
+});
+
 it('is worked with the arrows and Enter, with one tab stop', async () => {
   await mount();
   act(() => item('thread 1').focus());
