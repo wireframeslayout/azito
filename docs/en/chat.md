@@ -32,7 +32,7 @@ While the server cannot be reached, its chats show **Unreachable**. Work goes on
 
 Every chat has a W-number, in the same running sequence as windows (`W-1025`). A titled chat shows its number as a chip beside the title; a chat with no title yet is shown as **Chat W-1025**. The number never changes and is not reused after a chat is archived or removed. Global Search and the objects list's filter find a chat by `W-1025`, `w1025` or `1025` (full-width forms work too).
 
-A chat you have not named is titled by the first line of its first message. When Claude Code makes a title from that message and returns it, the title replaces that name, on the list and in the header even while the chat is open. If no title comes back or the request fails, the first line stays. A name you gave is never replaced. Rename it, or change the model and permissions, under **Chat actions → Settings** (model, effort and permissions apply from the next start).
+A chat you have not named is titled by the first line of its first message. When Claude Code makes a title from that message and returns it, the title replaces that name, on the list and in the header even while the chat is open. If no title comes back or the request fails, the first line stays. A name you gave is never replaced. Rename it, or change the model and permissions, under **Chat actions → Settings** (model and effort apply from the next start; permissions take effect at once, or from the next start when they cannot).
 
 ### Operating the hub from a chat
 
@@ -52,6 +52,15 @@ After the UI token is changed, a running conversation keeps the old one until it
 - Loading, no conversation yet, and unreadable states look the same in both entry points.
 - The text of a headless chat is Claude Code's record on the conversation's server, in the conversation's configuration folder. When it cannot be read, the reason is shown. If the server cannot be reached or its agent is too old, it is read again by itself and appears once the server is back (the agent is updated); text already on screen stays, with the reason below it. A record that was there and is not found is said as "The conversation's record was not found".
 - On an agent server, reading a conversation kept in a configuration folder other than the default needs an up-to-date agent.
+
+## Messages between conversations
+
+A message to or from another conversation is a row in the log, the same in a terminal window's chat and in a headless chat.
+
+- A received one reads "Message from <name>". Its body is open; past 800 characters, "Show more" shows the rest.
+- A sent one reads "Sent a message to <name>" and sits where it was sent. Its body is folded. Its state (Waiting, Delivered, Read, Not sent) is on the right, and while it has not arrived the reason and what to do are readable without opening it.
+- A sent message older than the records loaded is not shown; loading older records brings it in. Only the latest 100 messages of the conversation are read for sent rows.
+- A `read` device reads no messages: there are no sent rows, and a received one says its body could not be loaded. In a Codex window the notice stays as the message it was recorded as.
 
 ## Send, wait, stop
 
@@ -110,6 +119,15 @@ Type `/`, `$` or `@` in the input to see suggestions from the harness. They are 
 - On sending, the hub looks up each number and gives the agent the name, project, server and state as data after your message; the conversation does not show it. The name given is the chat's title or the name of the window (the screen may show the terminal's title instead; the number is the same). When a number names nothing, or there are more than 10, the message is not sent: the reason is shown and the text stays in the input.
 - A sent `@W-41` is drawn with the current name and opens it when pressed; one that is gone says **Not found**.
 - Reaching the other side is the agent's work (the `azt-message` skill): naming it sends nothing by itself.
+
+## Messages with other conversations
+
+Chats and terminal windows can send messages to each other. This is off at first.
+
+- **Turn on**: choose “Exchange messages with other conversations” in the “…” menu of a chat’s heading, or in the status menu of a terminal window. You are asked first: conversations can then write to each other, and an arriving message makes the conversation work on its own and use your usage allowance. A CLI that is already open gets messages on its own only after it is started again. A terminal window can be started again from that dialog (what is running there stops); for a chat opened in the CLI, go back to the chat and open it in the CLI again.
+- **The list**: a conversation that has messaging on, or has messages, shows a count button in its heading. It lists the other conversations with their counts, the last message and its state, and today’s count. Choose one to read the exchange in order of time; “Open conversation” takes you there. It is read-only.
+- **Turn off**: the same menu item, or the switch under the list. No confirmation.
+- Not offered in split panes or on read-only devices.
 
 ## Questions and permissions
 
@@ -213,6 +231,20 @@ A chat on an agent server opens in a window on that server. The wiki tools work 
 2. While it is in the CLI, the chat is read only. **Show CLI** shows the window.
 3. To come back, choose **Back to chat** in the chat or in the CLI window. If something is running there, you are asked first. Only the Claude of this conversation (and what it started) is ended; anything else running in the window is left running and the window stays open.
 4. If the conversation changed in the CLI (`/clear` and so on), choose which one to continue. If it is not known which conversation the CLI is in (the harness on that machine is old or missing), you can only go back with this chat's own; what was done in another conversation is not carried over.
+
+## Move a conversation started in a terminal into a chat
+
+On a Claude Code window (not a task's window, not an isolated server), pressing "Chat" in the Terminal / Chat switch moves the conversation into a chat without a terminal. On any other window (Codex and so on) it only changes the view, as before. Opening a window whose remembered view is Chat, reloading, or opening it on a phone never moves it. That view offers "Move to a chat without a terminal".
+
+- You are asked first. The permission mode starts at the one you chose last. With "Don't ask again" later moves start at once (you are still asked when something other than Claude Code runs in the window).
+- Moving ends Claude Code in the terminal. The window is closed when nothing else runs in it. Text typed in the terminal and not sent is lost (the dialog tells you; with "Don't ask again" you are still asked when the input shows text). "Open in CLI" brings the conversation back to a terminal.
+- Schedules (`CronCreate`) start running after your first message in the chat.
+- What you wrote and attached in the window's "Chat" input appears in the input of the chat it moves to (after anything already written there). The same goes for a window opened with "Open in CLI" when you choose "Back to chat". It is not moved while a file is being uploaded, a message is being sent, or it is not known whether a message arrived; you are told why. Drafts are kept in the browser, so those of the browser you are using are taken along.
+- **The conversation gets a new number (`W-n`).** Whether messaging is on, and the messages received and sent, go to the new number. Messages, replies and `@W-n` naming the old number reach the chat too (also when the window stays; nothing in that window can read or write messages as the moved conversation, and its screen has no messaging button). The original input takes nothing while the move, or "Back to chat", waits for its answer.
+- The conversation's ID and location are the ones Claude Code's hook reported. A server without the harness, or a Claude Code not restarted since it was installed, cannot be moved. One whose command line has no conversation ID (typed as just `claude`, or after `/clear` or `/resume`) has to be ended in the terminal first.
+- It is not moved while it is answering, waiting on a question or running background work, when the window has more than one Claude Code, another window that names the same conversation runs one, or when the folder is not registered or trusted. You see why and what to do, and nothing is ended.
+- When a move fails after Claude Code was ended, a chat that is "in use in the CLI" remains. Go on with its "Back to chat".
+- On an agent server a conversation kept in another configuration folder (`CLAUDE_CONFIG_DIR`) cannot be moved.
 
 ## Restarting or updating the hub
 

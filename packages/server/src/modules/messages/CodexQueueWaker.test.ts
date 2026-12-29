@@ -8,7 +8,8 @@ import { CommandSpawnError, CommandTimeoutError, type CommandResult, type Comman
 import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
 import { CodexTranscriptSource } from '../transcripts/sources/CodexTranscriptSource';
 import { CodexQueueWaker, type CodexQueueWakerDeps } from './CodexQueueWaker';
-import { terminalNoticeText, type ConversationMessage } from './ConversationMessage';
+import { terminalNoticeText } from '@azito/shared';
+import type { ConversationMessage } from './ConversationMessage';
 import { Conversations } from './Conversations';
 import { MessageDispatcher, UNREAD_IN_TERMINAL_MS, type CarryOutcome } from './MessageDispatcher';
 import { MessageService } from './MessageService';
@@ -639,7 +640,7 @@ describe('CodexQueueWaker with the message ledger', () => {
 
   function makeSender(): { id: number; number: number } {
     const session = sessionsRepo.create({
-      projectId: 1, serverName: 'local', taskId: null, harnessSessionId: randomUUID(), cwd: '/tmp',
+      projectId: 1, serverName: 'local', taskId: null, harness: 'claude', harnessSessionId: randomUUID(), cwd: '/tmp',
       configDir: null, model: null, effort: null, permissionMode: 'default',
     });
     db.prepare('UPDATE sessions SET messaging_enabled = 1 WHERE id = ?').run(session.id);

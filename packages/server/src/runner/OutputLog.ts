@@ -1,5 +1,6 @@
 import fs from 'fs';
 import { readOutputRecords } from '../shared/sessionRunner/outputFile';
+import type { HarnessReader } from '../shared/sessionRunner/harness/HarnessEvents';
 import type { OutputRecord } from '../shared/sessionRunner/protocol';
 import { isEssential, shortened } from './outputRecords';
 import { replaceFile } from '../shared/fs/replaceFile';
@@ -23,7 +24,7 @@ export class OutputLog {
   private compactedSize = 0;
   private dropping = false;
 
-  constructor(private readonly file: string, private readonly maxBytes: number, from = 0) {
+  constructor(private readonly file: string, private readonly maxBytes: number, private readonly reader: HarnessReader, from = 0) {
     this.lastSeq = Math.max(readOutputRecords(file, 0).at(-1)?.seq ?? 0, from);
     this.size = fs.existsSync(file) ? fs.statSync(file).size : 0;
   }
@@ -43,10 +44,10 @@ export class OutputLog {
   /** Writes a record and returns it with its number; null when it is not kept (nothing is recorded from such a kind). */
   append(source: OutputRecord['source'], data: Record<string, unknown>): OutputRecord | null {
     this.limit();
-    if (this.dropping && !isEssential(source, data)) return null;
+    if (this.dropping && !isEssential(this.reader, source, data)) return null;
     const record: OutputRecord = { seq: this.lastSeq + 1, source, data };
     let line = JSON.stringify(record);
-    if (this.dropping || line.length > MAX_RECORD_BYTES) line = JSON.stringify({ ...record, data: shortened(data) });
+    if (this.dropping || line.length > MAX_RECORD_BYTES) line = JSON.stringify({ ...record, data: shortened(this.reader, source, data) });
     this.write(line);
     return record;
   }

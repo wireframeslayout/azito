@@ -23,7 +23,7 @@ beforeEach(() => {
   sessionId = Number(db.prepare(
     "INSERT INTO sessions (number, project_id, server_name, harness, harness_session_id, cwd, permission_mode, title) VALUES (1, 1, 'local', 'claude', 'h', '/w', 'default', 'Talk')",
   ).run().lastInsertRowid);
-  requests = new SessionRequests(new SqliteRequestRepository(db));
+  requests = new SessionRequests(new SqliteRequestRepository(db), () => 'claude');
   warnings = [];
   source = sessionRequestSource({ requests, sessions, warn: (message) => warnings.push(message), service: { answer: async () => { throw new Error('not used'); } } });
 });
@@ -32,7 +32,7 @@ afterEach(() => db.close());
 
 function ask(tool: string, input: Record<string, unknown>): string {
   requests.receive({ sessionId, turnId: null, generation: 1, runnerInstance: 1 }, {
-    request_id: `r${source.list().length}`, request: { subtype: 'can_use_tool', tool_name: tool, input },
+    kind: 'request', requestId: `r${source.list().length}`, requestKind: tool === 'AskUserQuestion' ? 'question' : 'permission', tool, input, suggestions: [],
   });
   return source.list().at(-1)!.itemId;
 }

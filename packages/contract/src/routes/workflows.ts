@@ -13,6 +13,7 @@ const layerSchema = z.enum(['builtin', 'global', 'project']);
 const overrideLayerSchema = z.enum(['builtin', 'global']);
 
 const stepSchema = z.object({
+  kind: z.string().min(1),
   id: z.string(),
   label: z.string(),
   skill: z.string(),
@@ -20,6 +21,7 @@ const stepSchema = z.object({
   confirm: z.boolean(),
   writes: z.boolean(),
   conversation: z.enum(['run', 'new']),
+  count: z.number().optional(),
   profiles: z.array(z.string()).optional(),
   onFail: z.string().optional(),
   maxRetries: z.number().optional(),

@@ -18,6 +18,7 @@
 - agent サーバー: ランナーは agent の機械で動き、ハブは agent を通して起こし、つなぐ。ファイルはその機械の `~/.azito/agent-sessions/<ハブの ID>/`（ハブの ID はデータの場所の `hub-id`）。agent を再起動しても、版を上げても、会話は終わらない。agent が古いと `agent_outdated`。Linux で agent が利用者の systemd で動くときは linger が要る（`loginctl enable-linger`。無いと理由を付けて起動を断る）。Windows の agent では、ランナーは agent の機械のタスクスケジューラの 1 回きりのタスク（`AzitoRunner-…`）で起こすので、agent のタスクを終わらせても（再起動・更新）残る。利用者がログオンしている間だけ。agent の削除は、このハブの会話に作業がある間は断り、止まっている会話のプロセス・ファイル・タスクを先に片付ける（ほかのハブのものには触れない）。「CLI で開く」は Windows の agent ではまだ使えない。利用者のシェルだけで設定した `ANTHROPIC_*` は渡らない
 - agent サーバーの条件と後始末:
   - ハーネスのフックが会話より古いサーバーでは始めない（`harness_outdated`。サーバーの設定からハーネスを更新する）
+  - ハブは、プロセスを見分ける頼みと起動の頼みに、会話のハーネスの名前を付ける。名前の無い頼み（前の版のハブ）を agent は Claude Code とみなす。Claude Code の会話は、前の版の agent でもそのまま動く。ほかのハーネスは、始める前に `harness-home` で agent が扱えるかを確かめる（前の版の agent は `agent_outdated`、扱えない agent は `harness_unsupported` で、何も起こさない）。起動の返事の名前が違えば、起こしたものを止めて失敗にする。agent が知らない名前は、起動する・終わらせる頼みと `harness-home` では断り、調べるだけの頼みでは「会話の ID をコマンド行に持つプロセスなら、どのプログラムでも開いている」とみなす（版を戻したあとも、ランナーが終わった会話はしまえる）。CLI を持たないハーネスの会話は「CLI で開く」が `terminal_unsupported` になり、チャットのまま。
   - つながらなくなってもランナーは作業を続け、戻りしだいハブからつなぎ直す。10 分つながらないと、ランナーは新しい質問と許可の求めを断り、裏の作業も予約も無ければ今の発言を終えてから終わる（あれば 24 時間まで続ける）
   - サーバーの削除と agent 以外への変更は、そこの会話に作業がある間は断る。止まっている会話のプロセスとファイルは先に片付ける。届かないサーバーは、ハブの記録に作業が無ければ外せる（残ったランナーは自分で終わる）。隔離の宣言も、会話のプロセスがある間は断る。サーバーのアドレスやトークンを変えると、会話はつなぎ直す
   - ハブに無くなった会話のファイルは、次の起動で agent から消す
@@ -45,7 +46,7 @@
 | `POST /api/sessions/:id/chat` | チャットに戻る。CLI のウィンドウを閉じる。`end`（この会話の claude を終わらせる）と `endSeen`（`terminal_running` の断りの `running`）、`conversation`（`terminal`・`chat`）、`seen` |
 | `POST /api/sessions/:id/confirm-stopped` | `unconfirmed_processes` で断られたあと、人が確かめた起動（`launches`。断りの返りのもの）を指定して続ける（何も終わらせない） |
 | `POST /api/sessions/:id/background/stop` | 裏の作業を 1 つ止める（`taskId`） |
-| `PATCH /api/sessions/:id` | 名前、モデル、考える深さ、許可の方式（次の起動から効く） |
+| `PATCH /api/sessions/:id` | 名前、モデル、考える深さ（次の起動から効く）、許可の方式（その場で効く。効かないときは次の起動から） |
 | `POST /api/sessions/:id/archive` | 止まっている会話をアーカイブする |
 | `POST /api/sessions/:id/turns/:turnId/resolve` | 途切れた発言を続ける（`continue`）か終える（`end`） |
 | `/ws?mode=session&sessionId=` | 書いている途中の文（保存しない） |
@@ -197,6 +198,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 - 番号は `W-<1 以上の整数>`（`^W-[1-9][0-9]*$`）。`sessions.number` を先に引き、無ければ `windows.id` を見る（番号は `windows` の AUTOINCREMENT を `sessions` と共有する）
 - `sessions.window_id = windows.id` のウィンドウ（CLI で開いた会話）は、その会話の正規の番号（`sessions.number`）に寄せる。ほかのウィンドウは端末ターゲット
 - アーカイブ済みの会話は `conversation_not_found`
+- 端末の会話をチャットに移すと（`session_windows`）、前のウィンドウの番号はそのチャットを指す。台帳の `fromNumber` / `toNumber` は移すときに新しい番号へ付け替え（`requestedToNumber` は書かれたまま）、移すのをやめたら戻す。連絡の設定も引き継ぐ。1 つのウィンドウから 2 回移した場合は、移している間も含めて最初のチャットを指す（台帳と連絡の設定を受け継ぐのも最初のチャット）。ウィンドウの `messaging_enabled` は移すときに 0 にする。そのウィンドウの番号の `overview` は `available: false` で相手なし、`PUT /api/messages/enabled` は 404 `conversation_moved`。残ったウィンドウでの `whoami` は 404 `conversation_moved`。移している途中の知らせは `conversation_moving` で待つ
 - `message_peers`・`GET /api/messages/peers`・`azito-message.mjs peers` が返す `number` は `W-n` で、そのまま送り先に渡せる。`message_send` などは `^W-[1-9][0-9]*$` の形だけを受け付ける
 
 ### 相手の一覧
@@ -308,7 +310,9 @@ Codex のウィンドウには起動引数を足さない（`codex queue` で動
 
 すべて operator だけ（`messages.manage`。task token では呼べない）。`from` と `as` は呼び出し元が名乗る番号で、証明ではない（operator のトークンを持つ者が別の番号を名乗れる）。端末のエージェントは、ペインの環境にある `AZITO_URL` と `AZITO_UI_TOKEN` で自分のペインから `whoami` を引いて自分の番号を知り、残りを呼ぶ。
 
-- `GET /api/messages?number=W-41`: その番号の会話が送った・受け取った連絡を新しい順に最大 100 件（本文・状態・理由・時刻を含む）
+- `GET /api/messages?number=W-41[&with=W-52][&ids=<UUID>,<UUID>]`: その番号の会話が送った・受け取った連絡を新しい順に最大 100 件。`with` は 1 つの相手（CLI で開いたウィンドウの番号はチャットの番号に読み替える）、`ids` は指定した連絡（100 個まで。この会話が送っても受け取ってもいない ID は返さない）に絞る。1 件は `{ id, threadId, replyTo, from: { number, name }, to: { number, name }, direction, text, state, reason, createdAt, notifiedAt, readAt }`。`from.name` は送ったときの名前、`to.name` はいまの名前、`direction` は `in` / `out`。時刻は UTC の `YYYY-MM-DD HH:MM:SS`
+- `GET /api/messages/overview?number=W-41&since=<ISO 8601>`: 連絡の一覧。`since`（必須。時差つきも可）は見ている人の今日の始まり。`{ number, available, enabled, wakes, harness, asksPermission, countSince, peers }` を返す。`available` はオンにできるか、`asksPermission` は端末のウィンドウでは `null`、`countSince` は `since` 以降（ちょうどを含む）に送った数と届いた数の合計。`peers` は最後の連絡が新しい順で、`{ number, name, harness, exists, count, last: { id, direction, excerpt, state, reason, createdAt } }`。`excerpt` は本文の先頭 120 文字（改行は空白）。相手の会話が無くなっても件数と最後の 1 件は残り、`exists: false`（しまった会話も `false`）
+- `list` と `overview` はアーカイブした会話でも読める。どちらも連絡を読んだことにしない
 - `PUT /api/messages/enabled` に `{ number, enabled }`: 連絡の設定を変える。`{ number, enabled, restartNeeded }` を返す（`restartNeeded: true` は、`wakePath === 'claude_socket'` の端末のウィンドウまたは CLI で開いているチャットで、無効から有効に変わったときだけ。無効にしたときやヘッドレスの会話・Codex のウィンドウでは `false`）。有効にすると届け待ちの配達を促す
 - `GET /api/messages/whoami?server=<名前>&pane=<ペインの番号>`: そのペインのウィンドウの会話を `{ number, kind, name, project, enabled }` で返す。`server` はフックと同じく別名（`server_aliases`）を通してから引く。ペインは tmux の `%N`（`TMUX_PANE`）か misao の `p_<ULID>`（`MISAO_PANE_ID`）。無ければ 404。番号を持つのは 1 番目のペインだけなので、分けたペインは 404 `pane_has_no_number`（「分けたペインからは使えません」）にする
 - `GET /api/messages/peers?as=W-41`: その番号から連絡できる相手の一覧（`message_peers` と同じ形。`harness`・`wakes` を含む）

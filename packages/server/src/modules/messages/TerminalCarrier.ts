@@ -1,5 +1,6 @@
 import type { WakePath } from '../../shared/terminalMessaging';
-import { noticeText, terminalNoticeText, type ConversationMessage } from './ConversationMessage';
+import { noticeText, terminalNoticeText } from '@azito/shared';
+import type { ConversationMessage } from './ConversationMessage';
 import type { Conversations } from './Conversations';
 import type { CarryContext, CarryOutcome, NoticeCarrier } from './MessageDispatcher';
 
@@ -91,7 +92,7 @@ export class TerminalCarrier implements NoticeCarrier {
       const conversationId = target.cliSessionId ?? target.harnessSessionId;
       // The window row of a CLI chat stores the harness session id; the running claude may use the CLI-side id. A second row
       // claiming either one makes the window this conversation belongs to ambiguous.
-      if ([conversationId, target.harnessSessionId].some((id) => this.deps.conversations.hasOtherWindowWithAgentSession(id, target.windowId))) {
+      if ([conversationId, target.harnessSessionId].some((id) => this.deps.conversations.hasForeignWindowWithAgentSession(id, target.id))) {
         this.warnNotSent(message, 'session_ambiguous');
         return { outcome: 'later', reason: 'session_ambiguous' };
       }

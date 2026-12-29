@@ -2,6 +2,7 @@
 import fs from 'fs';
 import path from 'path';
 import { RUNNER_FILES } from '../shared/sessionRunner/sessionFiles';
+import { HARNESS_DRIVERS } from './harness/harnessDrivers';
 import { runSession } from './runSession';
 
 const specFile = process.argv[2];
@@ -20,4 +21,4 @@ function fail(err: unknown): void {
 process.on('uncaughtException', fail);
 // The hub that started it going away (a closed pipe, a hang-up) is not the runner's end.
 process.on('SIGHUP', () => undefined);
-runSession(specFile).then(() => process.exit(0), fail);
+runSession(specFile, HARNESS_DRIVERS).then(() => process.exit(0), fail);

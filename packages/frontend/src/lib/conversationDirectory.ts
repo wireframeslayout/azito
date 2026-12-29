@@ -17,6 +17,8 @@ export interface DirectoryEntry {
   sessionId?: number;
   /** A window's own ID, or the CLI window a chat is bound to. */
   windowId?: number;
+  /** Set for a chat: numbers of windows that name it too. */
+  formerNumbers?: number[];
   /** Set for a window. */
   tmuxTarget?: string;
   /** Epoch ms of the last use known to this screen; 0 when none is. */
@@ -64,6 +66,7 @@ export function buildDirectory({ projects, tasks, chats, sessions, untitled, isW
     return [{
       ...shared, kind: 'chat', number: chat.number, sessionId: chat.id, serverName: chat.serverName,
       ...(chat.windowId !== null && { windowId: chat.windowId }),
+      formerNumbers: chat.formerNumbers,
       state: cliWindow ? windowState(cliWindow) : isWorkingChat(chat) ? 'responding' : 'idle',
       // The hub's times are UTC without saying so.
       recent: Date.parse(`${chat.updatedAt.replace(' ', 'T')}Z`),
@@ -71,16 +74,25 @@ export function buildDirectory({ projects, tasks, chats, sessions, untitled, isW
   });
 }
 
-/** What a number names, looked up in the hub's order: a chat, then the chat of a CLI window, then a window. */
+/** What a number names, looked up in the hub's order: a chat, the chat taken from a window, a CLI window's chat, a window. */
 export function findByNumber(entries: readonly DirectoryEntry[], number: number): DirectoryEntry | null {
   return entries.find((e) => e.kind === 'chat' && e.number === number)
+    ?? entries.find((e) => e.formerNumbers?.includes(number))
     ?? entries.find((e) => e.kind === 'chat' && e.windowId === number)
     ?? entries.find((e) => e.kind === 'terminal' && e.number === number)
     ?? null;
 }
 
 export function findSender(entries: readonly DirectoryEntry[], sender: ReferenceSender): DirectoryEntry | null {
-  if ('windowId' in sender) return findByNumber(entries, sender.windowId);
+  if ('windowId' in sender) {
+    const bound = entries.find((e) => e.kind === 'chat' && e.windowId === sender.windowId);
+    if (bound) return bound;
+    const named = findByNumber(entries, sender.windowId);
+    // A window left open after its conversation was moved is not that chat.
+    return named?.formerNumbers?.includes(sender.windowId)
+      ? entries.find((e) => e.kind === 'terminal' && e.number === sender.windowId) ?? null
+      : named;
+  }
   return entries.find((e) => e.sessionId === sender.sessionId) ?? null;
 }
 

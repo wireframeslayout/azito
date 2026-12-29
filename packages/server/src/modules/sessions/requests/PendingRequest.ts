@@ -1,6 +1,8 @@
+import type { RequestKind } from '../../../shared/sessionRunner/harness/HarnessEvents';
 import type { SessionAllowanceItem } from './sessionAllowance';
 
-export type RequestKind = 'question' | 'permission';
+export type { RequestKind };
+
 /** `answered`: written down and not yet known to be with claude. */
 export type RequestState = 'open' | 'answered' | 'delivered' | 'expired';
 

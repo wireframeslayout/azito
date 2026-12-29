@@ -134,6 +134,63 @@ export function askTmux(tmuxPane) {
   });
 }
 
+// Claude Code itself, told as the hub tells it (`isClaudeProcess` in modules/sessions/host/commandLine.ts): the program is
+// claude, or an interpreter whose script is claude's, behind options known here.
+const PROGRAM_ITSELF = /(^|[\\/])claude(\.exe)?$|[\\/]claude[\\/]versions[\\/][^\\/]+$/i;
+const INTERPRETER = /(^|[\\/])(node|bun)(\.exe)?$/i;
+const CLAUDE_SCRIPT = /@anthropic-ai[\\/]claude-code[\\/][^\\/]+\.[cm]?js$|(^|[\\/])claude(\.[cm]?js)?$/i;
+const TAKES_VALUE = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions']);
+const STANDS_ALONE = /^(--(max-old-space-size|max-semi-space-size|stack-size)=\d+|--(enable-source-maps|no-warnings|no-deprecation|trace-warnings|trace-deprecation|expose-gc|preserve-symlinks|preserve-symlinks-main))$/;
+const PROCESS_LIST_TIMEOUT_MS = 5000;
+
+function listProcesses(platform) {
+  const [file, args] = platform === 'win32'
+    ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.CommandLine)" }']]
+    : ['ps', ['-A', '-o', 'pid=,ppid=,command=']];
+  return new Promise((resolve) => {
+    execFile(file, args, { timeout: PROCESS_LIST_TIMEOUT_MS, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => resolve(err ? '' : stdout));
+  });
+}
+
+function isClaudeProcess(commandLine) {
+  const argv = [...commandLine.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
+  if (argv.length === 0) return false;
+  if (PROGRAM_ITSELF.test(argv[0])) return true;
+  if (!INTERPRETER.test(argv[0])) return false;
+  for (let i = 1; i < argv.length; i++) {
+    if (!argv[i].startsWith('-')) return CLAUDE_SCRIPT.test(argv[i]);
+    if (TAKES_VALUE.has(argv[i])) i++;
+    else if (!STANDS_ALONE.test(argv[i])) return false;
+  }
+  return false;
+}
+
+/**
+ * The `claude` that runs this hook: the first one above it (`pid`, null when there is none). `nested`: it was started by
+ * another one (`claude -p` from its Bash tool), that is, above it there is another, with some other program (a shell) in
+ * between. A wrapper that starts the program itself as its child is one Claude Code. A list that cannot be read says nothing.
+ */
+export async function claudeAbove(platform = process.platform, parent = process.ppid, list = listProcesses) {
+  const byPid = new Map();
+  for (const line of (await list(platform)).split(/\r?\n/)) {
+    const found = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    if (found) byPid.set(Number(found[1]), { ppid: Number(found[2]), commandLine: found[3] });
+  }
+  let first = null;
+  let between = false;
+  const seen = new Set();
+  for (let pid = parent; byPid.has(pid) && !seen.has(pid); pid = byPid.get(pid).ppid) {
+    seen.add(pid);
+    if (!isClaudeProcess(byPid.get(pid).commandLine)) {
+      between = first !== null;
+    } else {
+      if (between) return { pid: first, nested: true };
+      first ??= pid;
+    }
+  }
+  return { pid: first, nested: false };
+}
+
 /**
  * Who the pane is for the hub: `{ misaoPaneId }` for a misao pane (no $TMUX_PANE), or the tmux session / window / pane fields.
  * Null when the pane cannot be identified (the hook then sends nothing).
@@ -225,7 +282,7 @@ function claudeConfigDir({ env, homeDir, platform, cwd }) {
  * Decides what one hook invocation sends. Returns `{ url, token, body, timeoutMs }`, or null when nothing is to be sent.
  * Everything the invocation depends on is a parameter so the rules can be tested without a process.
  */
-export async function planHook({ args, env, homeDir, stdinText, readFile = (p) => fs.readFileSync(p, 'utf8'), tmux = askTmux, hostname = os.hostname, platform = process.platform, now = Date.now, cwd = process.cwd }) {
+export async function planHook({ args, env, homeDir, stdinText, readFile = (p) => fs.readFileSync(p, 'utf8'), tmux = askTmux, hostname = os.hostname, platform = process.platform, now = Date.now, cwd = process.cwd, above = claudeAbove }) {
   const { kind, event, prefix } = args;
 
   // A headless conversation of AZITO (its runner sets this) is reported by the runner itself; only the completion notice goes.
@@ -267,6 +324,10 @@ export async function planHook({ args, env, homeDir, stdinText, readFile = (p) =
     body = Array.from(candidate).length <= MAX_QUESTION_PAYLOAD_CHARS
       ? candidate
       : buildBody({ serverName, identity, event: hookEvent, occurredAtMs, contentDropped: 'too_large', toolUseId });
+  }
+  if (kind === 'session') {
+    const { pid, nested } = await above(platform);
+    body = JSON.stringify({ ...JSON.parse(body), ...(pid !== null ? { claudePid: pid } : {}), ...(nested ? { claudeNested: true } : {}) });
   }
   const route = kind === 'subagent' ? 'agent-subagent' : kind === 'activity' || kind === 'session' ? 'agent-activity' : 'agent-interaction';
   return { url: `${url}/api/webhooks/${route}`, token, body, timeoutMs: DELIVER_TIMEOUT_MS };

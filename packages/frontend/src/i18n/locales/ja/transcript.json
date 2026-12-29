@@ -26,6 +26,12 @@
     "peerMessageFrom": "別のセッションからの連絡: {{name}}",
     "compactSummary": "会話の要約（Claude Code が作成）",
     "insertedText": "自動で入った文",
+    "messageFrom": "<peer/> からの連絡",
+    "messageSentTo": "<peer/> へ連絡しました",
+    "messageLoading": "読み込んでいます",
+    "messageFailed": "本文を読み込めませんでした",
+    "messageShowMore": "続きを表示",
+    "messageShowLess": "たたむ",
     "taskNotification": "バックグラウンドタスク: {{summary}}",
     "taskNotificationNoSummary": "バックグラウンドタスク通知",
     "question": "質問",
@@ -100,6 +106,7 @@
     "sendCtrlCHint": "エージェントのプロセスが終了する可能性があります"
   },
   "promptBar": {
+    "handingOver": "会話を引き継いでいます。終わるまで、入力・添付・送信はできません。",
     "threadPlaceholderShort": "指示を書く",
     "threadPlaceholder": "指示を書く、または / でコマンド",
     "placeholder": "プロンプトを入力…",

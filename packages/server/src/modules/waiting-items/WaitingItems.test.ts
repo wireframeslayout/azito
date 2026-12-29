@@ -48,7 +48,7 @@ function action(threadId: number, title = 'do it'): number {
 
 function ask(requestId: string): void {
   requests.receive({ sessionId, turnId: null, generation: 1, runnerInstance: 1 }, {
-    request_id: requestId, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'secret-command' } },
+    kind: 'request', requestId, requestKind: 'permission', tool: 'Bash', input: { command: 'secret-command' }, suggestions: [],
   });
 }
 
@@ -59,7 +59,7 @@ beforeEach(() => {
   parent = threads.create({ title: 'Parent', projectId: 1 }).id;
   child = threads.create({ title: 'Child', projectId: 1, parentId: parent }).id;
   actions = new ActionService(new SqliteActionRepository(db), threads, () => {});
-  requests = new SessionRequests(new SqliteRequestRepository(db));
+  requests = new SessionRequests(new SqliteRequestRepository(db), () => 'claude');
   sessionId = Number(db.prepare(
     "INSERT INTO sessions (number, task_id, project_id, server_name, harness, harness_session_id, cwd, permission_mode) VALUES (1, ?, 1, 'local', 'claude', 'h', '/w', 'default')",
   ).run(child).lastInsertRowid);

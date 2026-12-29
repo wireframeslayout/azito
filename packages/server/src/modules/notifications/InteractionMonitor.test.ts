@@ -122,6 +122,15 @@ describe('InteractionMonitor', () => {
     }
   });
 
+  it('tells a question a hook named from a bare signal, which an idle Claude Code sends too', () => {
+    monitor.recordSignal(makeSignal({ timestamp: T0 }));
+    expect(monitor.getPendingSnapshot(1)).toBeDefined();
+    expect(monitor.hasNamedQuestion(1)).toBe(false);
+
+    monitor.recordSignal(makeSignal({ timestamp: T0 + 1, toolUseId: 'toolu_1' }));
+    expect(monitor.hasNamedQuestion(1)).toBe(true);
+  });
+
   it('recordSignal reports how many windows matched, 0 for a signal naming none', () => {
     expect(monitor.recordSignal(makeSignal({ timestamp: T0 }))).toBe(1);
     findAll.mockReturnValue([]);

@@ -34,7 +34,7 @@ describe('reading the list', () => {
     db.prepare("INSERT INTO projects (id, name) VALUES (1, 'p')").run();
     const threads = new SqliteThreadRepository(db);
     const actions = new ActionService(new SqliteActionRepository(db), threads, () => {});
-    const requests = new SessionRequests(new SqliteRequestRepository(db));
+    const requests = new SessionRequests(new SqliteRequestRepository(db), () => 'claude');
     const sessions = new SqliteSessionRepository(db);
     const warn = (message: string): void => { throw new Error(message); };
     const items = new WaitingItems({
@@ -58,7 +58,7 @@ describe('reading the list', () => {
         requestId: crypto.randomUUID(), kind: 'todo', title: 'do it', irreversible: false, evidence: [{ type: 'reason', text: 'why' }],
       }, { sessionId: null, runId: null });
       requests.receive({ sessionId, turnId: null, generation: 1, runnerInstance: 1 }, {
-        request_id: `r${n}`, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls' } },
+        kind: 'request', requestId: `r${n}`, requestKind: 'permission', tool: 'Bash', input: { command: 'ls' }, suggestions: [],
       });
       const pageId = `p${n}`;
       let { version } = await createPage(fx.wiki, { pageId, title: `Page ${n}`, body: 'a\n' });

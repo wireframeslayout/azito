@@ -40,8 +40,8 @@ describe('parseWorkflowToml: defaults', () => {
     expect(w.target).toEqual({ many: false });
     expect(w.run).toEqual({ each: 'subthread', whenWaiting: 'start_next', maxParallel: 3 });
     expect(w.steps).toEqual([
-      { id: 'plan', label: 'plan', skill: 's', after: [], confirm: true, writes: false, conversation: 'run' },
-      { id: 'implement', label: 'implement', skill: 's', after: ['plan'], confirm: false, writes: true, conversation: 'run' },
+      { id: 'plan', label: 'plan', kind: 'agent', skill: 's', after: [], confirm: true, writes: false, conversation: 'run' },
+      { id: 'implement', label: 'implement', kind: 'agent', skill: 's', after: ['plan'], confirm: false, writes: true, conversation: 'run' },
     ]);
     expect('profiles' in w.steps[0]).toBe(false);
     expect('onFail' in w.steps[0]).toBe(false);
@@ -90,6 +90,30 @@ ${TWO_STEPS}`));
 label = "x"
 ${TWO_STEPS}`));
     expect(message).toContain('input.kind');
+  });
+
+  it('normalizes an explicit agent kind the same as an omitted kind', () => {
+    const implicit = parseWorkflowToml(doc('[[steps]]\nid = "a"\nskill = "s"'));
+    const explicit = parseWorkflowToml(doc('[[steps]]\nid = "a"\nkind = "agent"\nskill = "s"'));
+    expect(implicit.steps[0]).toEqual(explicit.steps[0]);
+    expect(explicit.steps[0].kind).toBe('agent');
+  });
+
+  it('names an unknown kind and the available kinds', () => {
+    const message = errorOf(doc('[[steps]]\nid = "review"\nkind = "choice"\nprofiles = "x"'));
+    expect(message).toContain('steps[0] (review).kind');
+    expect(message).toContain('unknown kind "choice" (available: agent)');
+    expect(message).not.toContain('profiles');
+  });
+
+  it('requires skill for agent', () => {
+    expect(errorOf(doc('[[steps]]\nid = "agent-step"'))).toContain('steps[0] (agent-step).skill');
+  });
+
+  it('reports a field that is not allowed for the selected kind', () => {
+    const message = errorOf(doc('[[steps]]\nid = "a"\nskill = "s"\nunknown = true'));
+    expect(message).toContain('steps[0] (a).unknown');
+    expect(message).toContain('not allowed for kind "agent"');
   });
 });
 
@@ -179,8 +203,79 @@ after = ["plan"]
 conversation = "new"
 writes = true
 `));
-    expect(message).toContain('steps[2] (b).writes');
-    expect(message).toContain('"a"');
+    expect(message).toContain('steps[1] (a).writes');
+    expect(message).toContain('parallel with "b": writes = true cannot run in parallel');
+  });
+
+  it('rejects a writing step in parallel with a read-only step', () => {
+    const message = errorOf(doc(`
+[[steps]]
+id = "a"
+skill = "s"
+confirm = true
+
+[[steps]]
+id = "write"
+skill = "s"
+after = ["a"]
+conversation = "new"
+writes = true
+
+[[steps]]
+id = "read"
+skill = "s"
+after = ["a"]
+conversation = "new"
+`));
+    expect(message).toContain('steps[1] (write).writes');
+    expect(message).toContain('parallel with "read": writes = true cannot run in parallel');
+  });
+
+  it('points to the writing step when it follows the read-only branch', () => {
+    const message = errorOf(doc(`
+[[steps]]
+id = "a"
+skill = "s"
+confirm = true
+
+[[steps]]
+id = "read"
+skill = "s"
+after = ["a"]
+conversation = "new"
+
+[[steps]]
+id = "write"
+skill = "s"
+after = ["a"]
+conversation = "new"
+writes = true
+`));
+    expect(message).toContain('steps[2] (write).writes');
+    expect(message).toContain('parallel with "read": writes = true cannot run in parallel');
+  });
+
+  it('allows a writing step followed by a read-only step', () => {
+    const workflow = parseWorkflowToml(doc(`
+[[steps]]
+id = "a"
+skill = "s"
+confirm = true
+
+[[steps]]
+id = "write"
+skill = "s"
+after = ["a"]
+conversation = "new"
+writes = true
+
+[[steps]]
+id = "read"
+skill = "s"
+after = ["write"]
+conversation = "new"
+`));
+    expect(workflow.steps.map((step) => step.id)).toEqual(['a', 'write', 'read']);
   });
 
   it('rejects two parallel steps that both use conversation = "run"', () => {
@@ -553,6 +648,35 @@ ${extra}
     const message = errorOf(withProfiles('profiles = ["review-a", "review-a"]', 'conversation = "new"'));
     expect(message).toContain('steps[2] (review).profiles');
     expect(message).toContain('duplicate profile');
+  });
+
+  it('keeps a count from 1 to 5, and none that is not written', () => {
+    for (const count of [1, 5]) {
+      const w = parseWorkflowToml(withProfiles(`count = ${count}`, 'conversation = "new"'));
+      expect(w.steps[2].count).toBe(count);
+    }
+    expect('count' in parseWorkflowToml(withProfiles('')).steps[2]).toBe(false);
+    for (const count of [0, 6, 1.5]) {
+      expect(errorOf(withProfiles(`count = ${count}`, 'conversation = "new"'))).toContain('steps[2] (review).count');
+    }
+  });
+
+  it('accepts a count with one profile, and refuses it with two', () => {
+    const one = parseWorkflowToml(withProfiles('count = 2\nprofiles = ["review-a"]', 'conversation = "new"'));
+    expect(one.steps[2]).toMatchObject({ count: 2, profiles: ['review-a'] });
+    const message = errorOf(withProfiles('count = 2\nprofiles = ["review-a", "review-b"]', 'conversation = "new"'));
+    expect(message).toContain('steps[2] (review).count');
+  });
+
+  it('asks of a count of 2 or more what it asks of two profiles', () => {
+    expect(errorOf(withProfiles('count = 2'))).toContain('steps[2] (review).conversation: count of 2 or more needs');
+    expect(errorOf(withProfiles('count = 2', 'conversation = "new"\nwrites = true'))).toContain('steps[2] (review).writes');
+    expect(parseWorkflowToml(withProfiles('count = 1', 'writes = true')).steps[2].count).toBe(1);
+  });
+
+  it('refuses more than 5 profiles', () => {
+    const names = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => `"${name}"`).join(', ');
+    expect(errorOf(withProfiles(`profiles = [${names}]`, 'conversation = "new"'))).toContain('steps[2] (review).profiles');
   });
 });
 

@@ -64,4 +64,21 @@ describe('createReconnectCounter', () => {
     counter.onClose(10);
     expect(counter.isFirstAttempt()).toBe(false);
   });
+
+  it('keeps trying with maxAttempts null, capping the delay at maxDelayMs', () => {
+    const counter = createReconnectCounter({ ...opts, maxAttempts: null });
+    const delays: number[] = [];
+    for (let i = 0; i < 20; i++) {
+      const d = counter.onClose(i);
+      expect(d.action).toBe('reconnect');
+      if (d.action === 'reconnect') delays.push(d.delayMs);
+    }
+    expect(delays).toEqual([1000, 2000, 4000, 8000, ...Array(16).fill(15000)]);
+  });
+
+  it('resets to the first delay after a stable connection with maxAttempts null', () => {
+    const counter = createReconnectCounter({ ...opts, maxAttempts: null });
+    for (let i = 0; i < 12; i++) counter.onClose(i);
+    expect(openThenClose(counter, 100, 5000)).toEqual({ action: 'reconnect', attempt: 1, delayMs: 1000 });
+  });
 });

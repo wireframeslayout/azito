@@ -32,6 +32,7 @@ vi.mock('./useSessionStream', () => ({ useSessionStream: () => ({}) }));
 vi.mock('./useSessionComposer', () => ({ useSessionComposer: () => ({}) }));
 vi.mock('./useSessionControls', () => ({ useSessionControls: () => ({ archive: archived }) }));
 vi.mock('./SessionSchedules', () => ({ default: () => null }));
+vi.mock('../messages/panel/useMessagingView', () => ({ useMessagingView: () => ({ button: null, menuItem: null, dialog: null }) }));
 vi.mock('./useHandoff', () => ({ useHandoff: () => ({ openCli: vi.fn(), refusal: null, choosing: null }) }));
 vi.mock('../transcript/TranscriptLog', () => ({
   NO_OLDER_ENTRIES: {},

@@ -1,14 +1,13 @@
+import type { HarnessEvent } from '../../../shared/sessionRunner/harness/HarnessEvents';
+import type { HarnessRequests } from '../harness/ConversationHarness';
+import { conversationHarness, findConversationHarness } from '../harness/conversationHarnesses';
 import { SessionError } from '../Session';
 import type { Unreadable } from '../../../shared/readEach';
 import type { Answer, OpenRequest, PendingRequest, RequestView } from './PendingRequest';
-import { replyTo } from './answers';
 import { requestRev } from './requestRev';
-import { isGranted, sessionUpdates } from './permissionGrants';
-import { sessionAllowance } from './sessionAllowance';
 import type { SqliteRequestRepository } from './SqliteRequestRepository';
 
 const SHOWN = 50;
-const QUESTION_TOOL = 'AskUserQuestion';
 
 export interface AskedBy {
   sessionId: number;
@@ -16,6 +15,8 @@ export interface AskedBy {
   generation: number;
   runnerInstance: number;
 }
+
+export type Asked = Extract<HarnessEvent, { kind: 'request' }>;
 
 /** An answer that was held: its ID, and what was asked as it was read. */
 export interface HeldReply {
@@ -28,11 +29,12 @@ export interface Response {
   response: Record<string, unknown>;
 }
 
-function view(request: PendingRequest): RequestView {
+/** `rules`: null for a harness this version does not have; nothing is offered of its suggestions then. */
+function view(request: PendingRequest, rules: HarnessRequests | null): RequestView {
   const { id, turnId, kind, tool, input, state, reason, createdAt, answeredAt, suggestions } = request;
-  const canAllowForSession = kind === 'permission' && sessionUpdates(suggestions).length > 0;
-  const allowance = canAllowForSession ? sessionAllowance(suggestions) : null;
-  return { id, turnId, kind, tool, input, state, reason, canAllowForSession, sessionAllowance: allowance, createdAt, answeredAt };
+  const allowance = kind === 'permission' && rules ? rules.allowance(suggestions) : null;
+  const canAllowForSession = allowance?.canAllow ?? false;
+  return { id, turnId, kind, tool, input, state, reason, canAllowForSession, sessionAllowance: allowance?.items ?? null, createdAt, answeredAt };
 }
 
 /**
@@ -40,19 +42,12 @@ function view(request: PendingRequest): RequestView {
  * before it is sent, taken once, and sent again until the runner says claude has it.
  */
 export class SessionRequests {
-  constructor(private readonly repo: SqliteRequestRepository) {}
+  constructor(private readonly repo: SqliteRequestRepository, private readonly harnessOf: (sessionId: number) => string) {}
 
-  /** A `control_request` of claude for a tool. One already allowed for the conversation is answered at once. */
-  receive(asked: AskedBy, data: Record<string, unknown>): boolean {
-    const request = data.request as { subtype?: unknown; tool_name?: unknown; input?: unknown; permission_suggestions?: unknown } | undefined;
-    if (request?.subtype !== 'can_use_tool' || typeof data.request_id !== 'string') return false;
-    const tool = String(request.tool_name);
-    const input = typeof request.input === 'object' && request.input !== null ? (request.input as Record<string, unknown>) : null;
-    const suggestions = Array.isArray(request.permission_suggestions) ? (request.permission_suggestions as Record<string, unknown>[]) : [];
-    const kind = tool === QUESTION_TOOL ? 'question' : 'permission';
-    const row = this.repo.add({ ...asked, requestId: data.request_id, kind, tool, input, suggestions });
+  /** A question or a permission request. One already allowed for the conversation is answered at once. */
+  receive(asked: AskedBy, { requestId, requestKind: kind, tool, input, suggestions }: Asked): void {
+    const row = this.repo.add({ ...asked, requestId, kind, tool, input, suggestions });
     if (kind === 'permission' && row.state === 'open' && row.input !== null) this.allowIfGranted(row, row.input);
-    return true;
   }
 
   delivered(sessionId: number, requestId: string): boolean {
@@ -90,14 +85,14 @@ export class SessionRequests {
   answer(sessionId: number, id: number, answer: Answer, held: HeldReply | null): void {
     const row = this.requireOpen(sessionId, id);
     if (held && requestRev(row) !== held.rev) throw new SessionError(409, 'changed', 'The request has changed since it was read');
-    const { response, grants } = replyTo(row, answer);
+    const { response, grants } = conversationHarness(this.harnessOf(sessionId)).requests.replyTo(row, answer);
     if (!this.repo.answer(id, response, held?.answerId ?? null)) this.assertOpen(this.repo.find(sessionId, id)!);
     if (grants.length > 0) this.repo.grant(sessionId, grants);
   }
 
   /** Whether the answer could be given now. Writes nothing. */
   check(sessionId: number, id: number, answer: Answer): void {
-    replyTo(this.requireOpen(sessionId, id), answer);
+    conversationHarness(this.harnessOf(sessionId)).requests.replyTo(this.requireOpen(sessionId, id), answer);
   }
 
   /** Whether the request was answered with the held answer of this ID. */
@@ -121,7 +116,8 @@ export class SessionRequests {
 
   /** The requests that just started waiting for the user. */
   takeUnannounced(sessionId: number): RequestView[] {
-    return this.repo.takeUnannounced(sessionId).map(view);
+    const rules = this.rulesShownFor(sessionId);
+    return this.repo.takeUnannounced(sessionId).map((row) => view(row, rules));
   }
 
   isWaitingForUser(sessionId: number): boolean {
@@ -136,11 +132,12 @@ export class SessionRequests {
   }
 
   one(sessionId: number, id: number): RequestView {
-    return view(this.repo.find(sessionId, id)!);
+    return view(this.repo.find(sessionId, id)!, this.rulesShownFor(sessionId));
   }
 
   list(sessionId: number): RequestView[] {
-    return this.repo.list(sessionId, SHOWN).map(view);
+    const rules = this.rulesShownFor(sessionId);
+    return this.repo.list(sessionId, SHOWN).map((row) => view(row, rules));
   }
 
   /** An answer with rules for the conversation is about to be given to that start of the runner. */
@@ -171,8 +168,12 @@ export class SessionRequests {
   }
 
   private allowIfGranted(row: PendingRequest, input: Record<string, unknown>): void {
-    const updates = sessionUpdates(row.suggestions);
-    if (!isGranted(this.repo.grants(row.sessionId), updates)) return;
-    this.repo.answer(row.id, { behavior: 'allow', updatedInput: input, updatedPermissions: updates }, null);
+    const rules = conversationHarness(this.harnessOf(row.sessionId)).requests;
+    const response = rules.allowedBefore(row, input, this.repo.grants(row.sessionId));
+    if (response) this.repo.answer(row.id, response, null);
+  }
+
+  private rulesShownFor(sessionId: number): HarnessRequests | null {
+    return findConversationHarness(this.harnessOf(sessionId))?.requests ?? null;
   }
 }

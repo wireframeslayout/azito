@@ -6,7 +6,7 @@ import { Button } from '../ui';
 import type { useHandoff } from './useHandoff';
 
 /** The CLI is in another conversation: which one does the chat go on with? */
-export function ConversationChoice({ handoff }: { handoff: ReturnType<typeof useHandoff> }) {
+export function ConversationChoice({ handoff }: { handoff: Pick<ReturnType<typeof useHandoff>, 'choosing' | 'choose' | 'cancelChoice' | 'serverName'> }) {
   const { t } = useTranslation('chat');
   if (!handoff.choosing) return null;
   return (

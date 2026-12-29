@@ -24,7 +24,7 @@ afterEach(() => db.close());
 
 function write(taskId: number | null, projectId = 1, step?: { title: string }) {
   return sessions.create({
-    taskId, projectId, serverName: 'local', harnessSessionId: `h${++made}`, cwd: '/work', configDir: null,
+    taskId, projectId, serverName: 'local', harness: 'claude', harnessSessionId: `h${++made}`, cwd: '/work', configDir: null,
     model: null, effort: null, permissionMode: 'default', step,
   });
 }

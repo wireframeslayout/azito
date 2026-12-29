@@ -37,6 +37,8 @@ export interface Window {
   workingDirectory?: string;
   paneLayout?: WindowPaneLayout;
   sleeping?: boolean;
+  /** Whether "chat" moves its conversation into a chat (a project's windows say it). */
+  movableToChat?: boolean;
 }
 export interface Repository { id: number; url: string; name?: string; provider?: string; owner?: string; repoName?: string; }
 export interface ProjectListItem {

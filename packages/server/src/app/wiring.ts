@@ -78,7 +78,6 @@ import { ConversationGate } from '../modules/sessions/ConversationGate';
 import { CURRENT_GENERATION } from '../shared/db/generation/generations';
 import { cliToolsFiles, type CliToolsFor } from '../modules/sessions/terminal/cliTools';
 import { conversationFiles } from '../modules/sessions/conversationExists';
-import { ensureClaudeTrust } from '../modules/agents/claude/ensureClaudeTrust';
 import { claudeFolders } from '../modules/sessions/claudeFolder';
 import { remoteCliTarget, remoteHubEndpoint } from '../modules/sessions/remoteTools';
 import { readHubId } from '../modules/sessions/host/hubId';
@@ -676,7 +675,7 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   };
   const conversationGate = new ConversationGate({
     sessions: repos.headlessConversations, mutex: infra.sessionMutex, claudeCommand: ['claude'],
-    claudeFolder: (serverName) => claudeFolder(serverOf(serverName)),
+    folder: (terminal, serverName) => terminal.folderOf({ claudeFolder }, serverOf(serverName)),
     terminalTarget: (serverName) => {
       const server = serverOf(serverName);
       return { platform: infra.transportFactory.hostProfileFor(server)?.platform ?? null, serverType: server.type, ownerType: 'project' };
@@ -1141,6 +1140,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const sessions = createSessions({
     db,
     windows: repos.windowRepo,
+    // Made further below; asked only when a window is moved.
+    hasPendingQuestion: (windowId) => interactionMonitor.hasNamedQuestion(windowId),
     cliStarts,
     dataDir: dataPaths.dir,
     hostEnv,
@@ -1165,7 +1166,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       uiTokenEnv: (server) => uiTokenEnvForServer(uiToken, server),
       claudeCommand: ['claude'],
       claudeFolder: claudeFolders(infra.transportFactory, localAgentHomesFromEnv(process.env).claudeConfigDir),
-      trustFolder: (server, folder, configDir) => ensureClaudeTrust(infra.transportFactory.getTransport(server), folder, configDir),
+      trustFolder: (terminal, server, folder, configDir) => terminal.trustFolder(infra.transportFactory.getTransport(server), folder, configDir),
       cliTools,
       warn: (message) => console.warn(message),
       windowsChanged: (serverName) => {
@@ -1216,6 +1217,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     conversations: messageConversations,
     carrier: new NoticeRouter({
       conversations: messageConversations,
+      isMoving: (windowId) => sessions.adoption.isMoving(windowId),
       chat: new ChatNoticeCarrier({
         conversations: messageConversations,
         sessions: () => sessions.service,
