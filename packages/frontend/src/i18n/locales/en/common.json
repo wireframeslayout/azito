@@ -348,5 +348,10 @@
     "newer": "A new version is running. Reload to use it.",
     "reload": "Reload",
     "refused": "The hub went back to an earlier version, so this could not be completed. Reload and check whether it was applied."
+  },
+  "scopeUnknown": {
+    "lead": "What this device may do could not be checked.",
+    "hint": "The app opens as soon as the hub answers.",
+    "retry": "Try again"
   }
 }

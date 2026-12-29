@@ -1,9 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useApi } from './useApi';
-import { callApi } from '../api/contractClient';
+import { callApiWithStatus } from '../api/contractClient';
 import { setReadableRoutes } from '../api/readScope';
 import { isClientToken, getUiToken } from '../api/token';
+import { confirmedScope } from '../lib/browserScope';
 import { applyStorageScope } from '../lib/conversationStorage';
+import ScopeUnknownScreen from '../components/system/ScopeUnknownScreen';
 import { LoadingState } from '../components/ui/LoadingState';
 import type { AuthSelf } from '../types/client';
 
@@ -21,33 +23,67 @@ function asSelf(data: AuthSelf | null): AuthSelf | null {
   return data && (data.kind === 'operator' || (data.kind === 'client' && data.client)) ? data : null;
 }
 
+/** How long to wait before asking again while the app is held back; the last one repeats. */
+export const RETRY_DELAYS_MS = [1_000, 2_000, 5_000, 10_000];
+
+interface Asked {
+  self: AuthSelf | null;
+  /** No answer yet. */
+  loading: boolean;
+  checking: boolean;
+  /** The app is not drawn: a device token whose scope was never learnt. */
+  blocked: boolean;
+  failures: number;
+}
+
 /**
- * Asks once who this token is, around the whole app. With a device token nothing inside is mounted until the answer is in, so that a
- * `read` device never starts a request it may not make. The UI token waits for nothing.
+ * Asks who this token is, around the whole app. With a device token nothing inside is mounted until the answer is in, so that a
+ * `read` device never starts a request it may not make. Where the hub cannot say, the app opens only if it had said before what
+ * this key may do (or has no such question to answer); otherwise it is asked again. The UI token waits for nothing.
  */
 export function AuthSelfProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<{ self: AuthSelf | null; loading: boolean }>({ self: null, loading: true });
+  const [state, setState] = useState<Asked>({ self: null, loading: true, checking: true, blocked: false, failures: 0 });
   const [gated] = useState(() => isClientToken(getUiToken()));
 
   const load = useCallback(() => {
-    const settle = (self: AuthSelf | null) => {
-      // Before the children mount and read what is kept. Unknown: nothing is touched.
-      if (self) applyStorageScope(self.kind === 'client' && self.client.scope === 'read' ? 'read' : 'full');
+    const asked = getUiToken();
+    setState((current) => ({ ...current, checking: true }));
+    const settle = (self: AuthSelf | null, unanswerable = false) => {
+      // Said of another token: the screen is being made again for the new one.
+      if (getUiToken() !== asked) return;
+      const known = self ? (self.kind === 'client' && self.client.scope === 'read' ? 'read' : 'full') : confirmedScope();
+      // Before the children mount and read what is kept.
+      if (known) applyStorageScope(known);
       // Before the state update, so that it is in place when the children mount.
       setReadableRoutes(self?.kind === 'client' ? self.readableRoutes ?? null : null);
-      setState({ self, loading: false });
+      setState((current) => ({
+        self, loading: false, checking: false,
+        blocked: gated && !known && !unanswerable,
+        failures: self ? 0 : current.failures + 1,
+      }));
     };
-    (callApi('GET /api/auth/me') as Promise<unknown> as Promise<AuthSelf>).then((body) => settle(asSelf(body)), () => settle(null));
-  }, []);
+    callApiWithStatus('GET /api/auth/me').then(
+      // A hub from before this route has nothing to say, ever.
+      ({ status, body }) => settle(status === 200 ? asSelf(body as unknown as AuthSelf) : null, status === 404),
+      () => settle(null),
+    );
+  }, [gated]);
 
   useEffect(() => {
     load();
     return () => setReadableRoutes(null);
   }, [load]);
 
+  useEffect(() => {
+    if (!state.blocked || state.checking) return;
+    const timer = setTimeout(load, RETRY_DELAYS_MS[Math.min(state.failures, RETRY_DELAYS_MS.length) - 1]);
+    return () => clearTimeout(timer);
+  }, [state, load]);
+
+  if (state.blocked) return <ScopeUnknownScreen onRetry={load} checking={state.checking} />;
   if (gated && state.loading) return <LoadingState />;
   const failed = !state.loading && state.self === null;
-  return <AuthSelfContext.Provider value={{ ...state, failed, refresh: load }}>{children}</AuthSelfContext.Provider>;
+  return <AuthSelfContext.Provider value={{ self: state.self, loading: state.loading, failed, refresh: load }}>{children}</AuthSelfContext.Provider>;
 }
 
 /** Whose token this screen is using. */

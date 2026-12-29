@@ -65,8 +65,15 @@ test('leaves no title and nothing said once the key is read-only, and names them
   const offer = page.getByRole('dialog');
   await expect(offer.getByText('未送信の書きかけ: 1 件')).toBeVisible();
   await offer.getByLabel('端末の名前').fill('閲覧だけ');
+  // Right after the change the hub does not say what the new key may do: nothing kept is drawn until it does.
+  let down = true;
+  await page.route('**/api/auth/me', (route) => (down ? route.abort() : route.continue()));
   await offer.getByRole('button', { name: '登録', exact: true }).click();
-  await page.waitForFunction(() => localStorage.getItem('azito.browserScope') === 'read');
+  await expect(page.getByText('この端末でできることを確認できません。')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.outerHTML)).not.toContain(MARK);
+  down = false;
+  await page.waitForFunction(() => localStorage.getItem('azito.browserScope')?.includes('"read"'));
+  await page.unroute('**/api/auth/me');
 
   for (const url of [workspace, `${base}/settings/devices`, workspace]) {
     await page.goto(url);
@@ -79,7 +86,7 @@ test('leaves no title and nothing said once the key is read-only, and names them
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('UI トークン').fill(hub.harness.uiToken);
   await dialog.getByRole('button', { name: '変更' }).click();
-  await page.waitForFunction(() => localStorage.getItem('azito.browserScope') === 'full');
+  await page.waitForFunction(() => localStorage.getItem('azito.browserScope')?.includes('"full"'));
   await page.goto(workspace);
   await expect(page.getByText(MARK, { exact: false }).first()).toBeVisible();
 });

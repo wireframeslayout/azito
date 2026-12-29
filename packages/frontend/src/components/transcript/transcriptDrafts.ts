@@ -24,7 +24,8 @@ export function loadDraft(sessionId: string): string {
 export function saveDraft(sessionId: string, text: string): boolean {
   try {
     if (text === '') localStorage.removeItem(draftKey(sessionId));
-    else if (!conversationWritesClosed()) localStorage.setItem(draftKey(sessionId), text);
+    else if (conversationWritesClosed()) return false;
+    else localStorage.setItem(draftKey(sessionId), text);
     return true;
   } catch {
     // 上記と同様、保存できなくても入力自体は継続する。
@@ -67,7 +68,8 @@ export function loadAttachments(sessionId: string): DraftAttachment[] {
 export function saveAttachments(sessionId: string, attachments: DraftAttachment[]): boolean {
   try {
     if (attachments.length === 0) localStorage.removeItem(`${ATTACHMENTS_KEY_PREFIX}${sessionId}`);
-    else if (!conversationWritesClosed()) localStorage.setItem(`${ATTACHMENTS_KEY_PREFIX}${sessionId}`, JSON.stringify(attachments));
+    else if (conversationWritesClosed()) return false;
+    else localStorage.setItem(`${ATTACHMENTS_KEY_PREFIX}${sessionId}`, JSON.stringify(attachments));
     return true;
   } catch {
     return false;

@@ -5,7 +5,7 @@
 import { TAB_TITLE_IS_PRIVATE } from '../components/frame/next/tabs/tabKindsPrivacy';
 import { unsentDraftCount } from '../components/transcript/transcriptDrafts';
 import i18n from '../i18n';
-import { BROWSER_SCOPE_KEY, type BrowserScope } from './browserScope';
+import { BROWSER_SCOPE_KEY, confirmedScope, recordScope, type BrowserScope } from './browserScope';
 import { unsentOutboxCount } from './chatOutbox';
 
 /** Settings, layouts and IDs: nothing in them was said in a conversation. */
@@ -22,6 +22,8 @@ const KEPT = new Set([
   'azito-editor-vim-mode',
   'azito:chat-defaults',
   'azito.workspaceFrame',
+  'azito.moveToChat.skipConfirm',
+  'azito.moveToChat.permissionMode',
   'azito.frame.next.activeProject',
   'azito.frame.next.sidebar',
   'azito.frame.next.activeWindowsCollapsed',
@@ -51,11 +53,12 @@ const REWRITTEN: Record<string, (saved: string) => string | null> = {
 };
 
 /** Deleted like anything unlisted. Listed so that whoever adds a key has to say which it is. */
-const FORGOTTEN = new Set(['active-windows-finished', 'azito.transcript.inputHistory', 'azito-notifications', 'azito_ui_token_probe']);
+const FORGOTTEN = new Set(['active-windows-finished', 'azito.transcript.inputHistory', 'azito-notifications', 'azito_ui_token_probe', 'azito.actions.drafts']);
 const FORGOTTEN_PREFIXES = [
   'azito.transcript.draft.',
   'azito.transcript.attachments.',
   'azito.transcript.sentAttachments.',
+  'azito.transcript.handOver.',
   'azito:chat-outbox:',
   'azito:chat-pending:',
   // Tabs as earlier versions kept them, and a saved value set aside as unreadable.
@@ -129,16 +132,16 @@ function trySet(storage: Storage, key: string, value: string): void {
 }
 
 /**
- * Called with what the hub says the key may do, before anything reads what is kept. Sweeps when this browser, or this tab, was
- * last used with a key that could do more; a `read` device that is only loaded again keeps its own tabs and notices.
+ * Called with what the hub says the key in use may do, before anything reads what is kept. A `read` key sweeps unless it was
+ * already known as one, and this tab not last used with a key that could do more: a `read` device that is only loaded again
+ * keeps its own tabs and notices.
  */
 export function applyStorageScope(scope: BrowserScope): void {
-  const changed = localStorage.getItem(BROWSER_SCOPE_KEY) !== 'read' || sessionStorage.getItem(BROWSER_SCOPE_KEY) === 'full';
-  if (scope === 'read' && changed) {
+  if (scope === 'read' && (confirmedScope() !== 'read' || sessionStorage.getItem(BROWSER_SCOPE_KEY) === 'full')) {
     sweep(localStorage);
     sweep(sessionStorage);
   }
-  trySet(localStorage, BROWSER_SCOPE_KEY, scope);
+  recordScope(scope);
   trySet(sessionStorage, BROWSER_SCOPE_KEY, scope);
 }
 
