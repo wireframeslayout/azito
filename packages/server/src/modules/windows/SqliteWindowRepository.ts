@@ -334,8 +334,10 @@ export class SqliteWindowRepository implements IWindowRepository {
     this.db.transaction(() => {
       const reports = this.findClaudeReports(windowId);
       const previous = reports.find((other) => other.pane === said.pane);
-      // `/clear` and a compaction report the same process again: when it was first heard of stays.
-      const firstAtMs = previous?.claude && previous.claude.pid === pid ? Math.min(previous.claude.firstAtMs, said.atMs) : said.atMs;
+      // `/clear` and a compaction report the same process again: when it was first heard of stays. So it does when the report
+      // before names no process (a harness updated meanwhile): it may be the same one, and what it started must not be missed.
+      const isSame = previous !== undefined && (previous.claude === undefined || previous.claude.pid === pid);
+      const firstAtMs = isSame ? Math.min(previous.claude?.firstAtMs ?? previous.atMs, said.atMs) : said.atMs;
       const claude = pid === undefined ? undefined : { pid, firstAtMs };
       let latest: ClaudeReport = { ...said, ...(claude && { claude }) };
       if (previous && previous.atMs > said.atMs) {

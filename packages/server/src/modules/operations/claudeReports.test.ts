@@ -72,6 +72,15 @@ describe('what a window\'s hooks said of its claude', () => {
     await expect.poll(processes).toEqual([{ pid: 42, firstAtMs: 9_000 }]);
   });
 
+  it('keeps the time of a report that named no process when the harness is updated while claude runs', async () => {
+    await start('%1', ONE, { at: 1_000 });
+    await start('%1', ONE, { at: 60_000, claudePid: 41 });
+    await expect.poll(processes).toEqual([{ pid: 41, firstAtMs: 1_000 }]);
+
+    await start('%1', ONE, { at: 90_000, claudePid: 41 });
+    await expect.poll(processes).toEqual([{ pid: 41, firstAtMs: 1_000 }]);
+  });
+
   // A hub on the same machine drops a late hook before it gets here; one for an agent server does not.
   it('keeps the first time of a process whose earlier report arrives late', () => {
     const record = (sessionId: string, atMs: number) => new SqliteWindowRepository(db).recordClaudeReport(windowId, { pane: '%1', sessionId, configDir: '/c', atMs, pid: 41 });
