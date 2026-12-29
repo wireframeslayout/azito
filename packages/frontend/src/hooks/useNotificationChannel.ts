@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { AgentActivityPayload, BrowserOpenedPayload, FirewallDiagnosis, NotificationEvent, WindowRenamedPayload, SessionWaitingPayload } from '../types/notification';
+import type { AgentActivityPayload, BrowserOpenedPayload, FirewallDiagnosis, HeldAnswerUpdatedPayload, NotificationEvent, WindowRenamedPayload, SessionWaitingPayload } from '../types/notification';
 import { openSocket } from '../api/wsUrl';
 
 export interface NotificationHandlers {
@@ -9,6 +9,10 @@ export interface NotificationHandlers {
   /** A headless conversation changed (its state, turns or name). */
   onAgentSessionUpdated?: (sessionId: number) => void;
   onAgentSessionWaiting?: (payload: SessionWaitingPayload) => void;
+  /** What waits for the user is no longer what it was. */
+  onWaitingItemsUpdated?: () => void;
+  /** A held answer changed its state. */
+  onHeldAnswerUpdated?: (payload: HeldAnswerUpdatedPayload) => void;
   /** A thread was made, renamed, archived or given a conversation. */
   onThreadUpdated?: (threadId: number) => void;
   /** A confirmation or a to-do of a thread was made or changed. */
@@ -130,6 +134,12 @@ export function useNotificationChannel(handlers: NotificationHandlers): void {
           break;
         case 'action:updated':
           h.onActionUpdated?.(event.payload);
+          break;
+        case 'waiting-items:updated':
+          h.onWaitingItemsUpdated?.();
+          break;
+        case 'held-answer:updated':
+          h.onHeldAnswerUpdated?.(event.payload);
           break;
         case 'thread:updated':
           h.onThreadUpdated?.(event.payload.threadId);

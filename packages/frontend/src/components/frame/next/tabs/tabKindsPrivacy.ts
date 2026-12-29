@@ -7,4 +7,5 @@ export const TAB_TITLE_IS_PRIVATE: Record<TabKindName, boolean> = {
   file: false,
   'storage-file': false,
   diff: false,
+  actions: false,
 };

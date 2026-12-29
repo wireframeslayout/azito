@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import ActionsTab from '../../../actions/ActionsTab';
 import { useServerPathApi } from '../../../../hooks/useServerPath';
 import { fileDisplayName, fileTabPath, joinRelative } from '../../../../lib/serverPath';
 import ChatTab from '../../../chat/ChatTab';
@@ -67,6 +68,12 @@ const chatId = (data: TabData['chat']): string => (data.sessionId === undefined 
 const threadTabId = (data: TabData['thread']): string => `thread:${data.threadId}`;
 const storageFileId = (data: TabData['storage-file']): string => `storage-file:${data.projectId}:${data.filename}`;
 const diffId = (data: TabData['diff']): string => `diff:${data.serverName}:${data.path}:${data.baseBranch || 'HEAD'}`;
+
+const actionsId = (data: TabData['actions']): string => (data.threadId === undefined ? 'actions' : `actions:${data.threadId}`);
+
+function ActionsBody({ data }: TabBodyProps<TabData['actions']>) {
+  return <ActionsTab threadId={data.threadId} />;
+}
 
 const renameServerField = <D extends { serverName: string }>(data: D, currentName: (name: string) => string): D =>
   ({ ...data, serverName: currentName(data.serverName) });
@@ -170,6 +177,19 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     icon: () => ({ name: 'kanban' }),
     Body: DiffBody,
     closeConfirm: confirmDirtyClose,
+  },
+  actions: {
+    parse: shape<TabData['actions']>({ threadId: optional(count) }),
+    idOf: actionsId,
+    watchedId: actionsId,
+    renameServer: (data) => data,
+    title: (data, _savedTitle, { t }) => (data.threadId === undefined
+      ? t('workspace:actions.title')
+      : t('workspace:actions.titleOf', { id: data.threadId })),
+    icon: () => ({ name: 'circle-check' }),
+    Body: ActionsBody,
+    // What was chosen is kept: nothing is lost by closing.
+    closeConfirm: () => null,
   },
 };
 

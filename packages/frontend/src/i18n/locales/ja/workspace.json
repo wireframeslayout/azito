@@ -432,7 +432,8 @@
       "nav": {
         "label": "行き先",
         "projects": "プロジェクト",
-        "environments": "環境"
+        "environments": "環境",
+        "actions": "アクション"
       },
       "addEnvironment": "環境を追加",
       "search": "検索",
@@ -537,6 +538,112 @@
     "openFailed": "開けません",
     "checking": "状態を確かめています…",
     "readTimedOut": "ハブが 10 秒返事をしないため、やめました。何も変えていません。",
-    "answerLost": "返事が届きませんでした"
+    "answerLost": "返事が届きませんでした",
+    "actions": "このスレッドのアクション"
+  },
+  "actions": {
+    "title": "アクション",
+    "titleOf": "アクション #{{id}}",
+    "kind": {
+      "label": "確認と ToDo",
+      "confirm": "確認 {{count}}",
+      "todo": "ToDo {{count}}",
+      "confirmUnknown": "確認",
+      "todoUnknown": "ToDo"
+    },
+    "empty": "いま決めることはありません",
+    "emptyTodo": "ToDo はありません",
+    "loading": "読み込んでいます",
+    "loadFailed": "一覧を読み込めません",
+    "noAnswer": "ハブから返事がありません",
+    "retry": "もう一度",
+    "group": {
+      "wiki": "Wiki の提案",
+      "wikiOf": "Wiki の提案（{{name}}）",
+      "other": "スレッドのないもの",
+      "orphan": "一覧にない答え",
+      "count_one": "{{count}} 件",
+      "count_other": "{{count}} 件",
+      "selected_one": "{{count}} 件選択中",
+      "selected_other": "{{count}} 件選択中"
+    },
+    "choices": "選択肢",
+    "choicesFor": "「{{title}}」の答え",
+    "recommended": "おすすめ",
+    "open": "開く",
+    "answerElsewhere": "この版では、いまの画面で答えてください",
+    "sendingIn": "送信します（あと {{seconds}} 秒）",
+    "sendingNow": "送信しています…",
+    "previous": "前の答えを送信中:",
+    "cancel": "取り消す",
+    "resend": "もう一度送る",
+    "dismiss": "片付ける",
+    "returned": "戻ってきました: {{reason}}",
+    "youChose": "（選んでいた答え: {{answer}}）",
+    "answerUnknown": "表示できません",
+    "reason": {
+      "changed": "内容が変わっていました",
+      "already_answered": "ほかで答えが出ていました",
+      "withdrawn": "取り下げられていました",
+      "not_found": "項目がなくなっていました",
+      "unreachable": "会話のある端末に届きませんでした",
+      "failed": "送れませんでした"
+    },
+    "note": {
+      "changed": "選んだあとに内容が変わりました",
+      "elsewhere": "ほかで答えが出ました",
+      "alreadySent": "もう送りました",
+      "unreachable": "送れませんでした",
+      "cancelFailed": "取り消せませんでした",
+      "refused": "送れませんでした: {{reason}}",
+      "pressedChanged": "内容が変わりました。もう一度選んでください"
+    },
+    "gone": {
+      "sent": "送信しました",
+      "elsewhere": "ほかで答えが出ました",
+      "answered": "答えが出ました",
+      "unread": "読み込めません"
+    },
+    "bar": {
+      "selected_one": "{{count}} 件を選択",
+      "selected_other": "{{count}} 件を選択",
+      "send_one": "{{count}} 件を送信",
+      "send_other": "{{count}} 件を送信",
+      "cancel_one": "{{count}} 件を取り消す",
+      "cancel_other": "{{count}} 件を取り消す"
+    },
+    "announce": {
+      "sent_one": "{{count}} 件を送信します",
+      "sent_other": "{{count}} 件を送信します",
+      "sentPartly_one": "{{count}} 件を送信します。{{failed}} 件は送れませんでした",
+      "sentPartly_other": "{{count}} 件を送信します。{{failed}} 件は送れませんでした",
+      "cancelled_one": "{{count}} 件を取り消しました",
+      "cancelled_other": "{{count}} 件を取り消しました",
+      "elsewhere_one": "ほかで答えが出ました（{{count}} 件）",
+      "elsewhere_other": "ほかで答えが出ました（{{count}} 件）",
+      "notCancelled_one": "{{count}} 件は取り消せませんでした",
+      "notCancelled_other": "{{count}} 件は取り消せませんでした",
+      "returned_one": "{{count}} 件の答えが戻ってきました",
+      "returned_other": "{{count}} 件の答えが戻ってきました",
+      "pressedChanged_one": "内容が変わりました。もう一度選んでください",
+      "pressedChanged_other": "内容が変わりました。もう一度選んでください"
+    },
+    "source": {
+      "action": "確認と ToDo",
+      "session_request": "会話の質問と許可",
+      "wiki_proposal": "Wiki の提案"
+    },
+    "notice": {
+      "stale": "読み直せませんでした。出ている一覧は古いことがあります。",
+      "unavailable": "読み込めなかったもの: {{names}}",
+      "separator": "、",
+      "truncated_one": "ほかの {{count}} 件は、この一覧に出ていません。",
+      "truncated_other": "ほかの {{count}} 件は、この一覧に出ていません。",
+      "elsewhere_one": "選んでいた {{count}} 件は、ほかで答えが出ました。",
+      "elsewhere_other": "選んでいた {{count}} 件は、ほかで答えが出ました。",
+      "saveFailed": "このブラウザーに保存できないため、選んだ答えは再読み込みすると戻りません。",
+      "close": "閉じる"
+    },
+    "queued": "送信待ち"
   }
 }
