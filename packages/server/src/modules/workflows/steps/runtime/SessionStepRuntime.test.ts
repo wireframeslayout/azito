@@ -530,7 +530,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     release('a');
     const b = await handedOver('b');
     expect(rowOf('a')!.state).toBe('done');
-    expect(isAlive(startedClaudes()[0].pid)).toBe(false);
+    // On Windows a process that has ended may be seen for a moment more.
+    await until(() => !isAlive(startedClaudes()[0].pid), 'the first claude to be gone');
     expect(b.sessionId).not.toBe(a.sessionId);
     expect(b.note).toBe(`new_conversation: conversation ${a.sessionId} can take no message`);
     expect(harness.sessions.service.summary(b.sessionId!).schedules).toEqual([]);
@@ -546,7 +547,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     release('a');
     const b = await handedOver('b');
     expect(b.sessionId).toBe(a.sessionId);
-    expect(isAlive(startedClaudes()[0].pid)).toBe(false);
+    // On Windows a process that has ended may be seen for a moment more.
+    await until(() => !isAlive(startedClaudes()[0].pid), 'the first claude to be gone');
   });
 
   it('forks a step\'s conversation into an ordinary chat', async () => {
