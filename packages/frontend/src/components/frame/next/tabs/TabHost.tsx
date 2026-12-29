@@ -47,7 +47,7 @@ function TabFailure({ item, tabs }: { item: TabItem; tabs: NextTabs }) {
       <UnknownTab
         message={t('frame.next.tabs.renderFailed')}
         detail={lostEdit ? t('frame.next.tabs.editLost') : undefined}
-        onClose={() => tabs.close(key)}
+        onClose={item.closable ? () => tabs.close(key) : undefined}
       />
     </div>
   );
@@ -68,7 +68,8 @@ function TabContent({ item, isVisible, tabs }: { item: TabItem; isVisible: boole
         close={close}
         setData={(data) => tabs.setData(key, data)}
         setTitle={(title) => tabs.setTitle(key, title)}
-        setDirty={(dirty) => tabs.setDirty(key, dirty)}
+        setDirty={(dirty, names) => tabs.setDirty(key, dirty, names)}
+        setWatched={(id) => tabs.setWatched(key, id)}
       />
     </FrameErrorBoundary>
   );
@@ -80,10 +81,16 @@ interface TabHostProps {
   panes: PaneNode[];
   rects: PaneRectMap;
   isDragging: boolean;
+  /** See `tabDomId`. */
+  scope: string;
+  /** Whether a row of tabs names the panels. */
+  hasRow: boolean;
+  /** Set for tabs inside a tab: whether that one is seen. */
+  nested?: { isVisible: boolean };
 }
 
 /** The content of the tabs, laid over the panes: it stays where it is in the page when a tab changes pane. */
-export default function TabHost({ tabs, panes, rects, isDragging }: TabHostProps) {
+export default function TabHost({ tabs, panes, rects, isDragging, scope, hasRow, nested }: TabHostProps) {
   const shown = panes.flatMap((pane) => (pane.activeTabId === null ? [] : [pane.activeTabId]));
   const drawn = useDrawnTabs(tabs.items, shown);
   const lastRect = useLastRects();
@@ -92,7 +99,7 @@ export default function TabHost({ tabs, panes, rects, isDragging }: TabHostProps
     if (pane) tabs.focusPane(pane.id);
   };
   return (
-    <div className="next-tab-panels">
+    <div className={isDragging ? 'next-tab-panels is-dragging' : 'next-tab-panels'}>
       {drawn.map((key) => {
         const item = tabs.items.find((i) => i.key === key)!;
         const isVisible = shown.includes(key);
@@ -100,9 +107,9 @@ export default function TabHost({ tabs, panes, rects, isDragging }: TabHostProps
         return (
           <div
             key={key}
-            role="tabpanel"
-            id={panelDomId(key)}
-            aria-labelledby={tabDomId(key)}
+            role={hasRow ? 'tabpanel' : undefined}
+            id={panelDomId(scope, key)}
+            aria-labelledby={hasRow ? tabDomId(scope, key) : undefined}
             className="next-tab-panel"
             tabIndex={-1}
             inert={!isVisible}
@@ -112,11 +119,12 @@ export default function TabHost({ tabs, panes, rects, isDragging }: TabHostProps
             style={{
               // The same properties measured or not, so none is left over from the other.
               ...(rect ?? { top: 0, left: 0, width: '100%', height: '100%' }),
-              visibility: isVisible ? 'visible' : 'hidden',
+              // `visible` inside a tab would show it through that tab while it is hidden.
+              visibility: isVisible ? (nested ? 'inherit' : 'visible') : 'hidden',
               pointerEvents: isVisible && !isDragging ? 'auto' : 'none',
             }}
           >
-            <TabContent item={item} isVisible={isVisible} tabs={tabs} />
+            <TabContent item={item} isVisible={isVisible && (nested?.isVisible ?? true)} tabs={tabs} />
           </div>
         );
       })}

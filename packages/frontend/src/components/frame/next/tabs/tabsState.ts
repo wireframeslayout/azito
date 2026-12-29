@@ -4,19 +4,43 @@ import {
   findPane,
   findPaneByTab,
   listPanes,
-  mergePaneIntoNext,
   moveTab as moveInTree,
   openTab as openInTree,
   setActiveTab,
   setRatio,
   splitPane,
+  type DropZone,
   type LayoutNode,
   type PaneNode,
 } from '../../../../hooks/paneLayoutTree';
+import { UPPER_RULES } from './tabRules';
 import type { KnownTab, NextTab, TabsState } from './tabTypes';
 
 export type NewTab = Pick<KnownTab, 'key' | 'kind' | 'data' | 'title'>;
-export type Side = 'left' | 'right';
+/** A side of a pane: where a neighbour is looked for, or a new pane made. */
+export type Side = Exclude<DropZone, 'tabbar' | 'center'>;
+
+const WAY: Record<Side, { dir: 'row' | 'col'; after: boolean }> = {
+  left: { dir: 'row', after: false },
+  right: { dir: 'row', after: true },
+  top: { dir: 'col', after: false },
+  bottom: { dir: 'col', after: true },
+};
+
+/** The pane of the subtree nearest to whoever comes to it going that way. */
+function nearestPane(node: LayoutNode, dir: 'row' | 'col', after: boolean): PaneNode {
+  if (node.type === 'pane') return node;
+  return nearestPane(node.dir === dir && !after ? node.b : node.a, dir, after);
+}
+
+export function neighborPane(root: LayoutNode, paneId: string, side: Side): PaneNode | null {
+  if (root.type === 'pane') return null;
+  const inFirst = findPane(root.a, paneId) !== null;
+  const closer = neighborPane(inFirst ? root.a : root.b, paneId, side);
+  const { dir, after } = WAY[side];
+  if (closer || root.dir !== dir || inFirst !== after) return closer;
+  return nearestPane(inFirst ? root.b : root.a, dir, after);
+}
 
 export function emptyState(): TabsState {
   const pane = createPane();
@@ -54,6 +78,19 @@ function withData(tab: KnownTab, data: KnownTab['data']): KnownTab {
 }
 
 /**
+ * Splits `paneId` on that side and puts the tab in the new pane. Null when that would leave a pane empty or make more
+ * than `maxPanes`.
+ */
+export function splitWith(state: TabsState, key: string, paneId: string, side: Side, maxPanes: number): TabsState | null {
+  const { root } = state.layout;
+  const from = findPaneByTab(root, key);
+  if (!from || (from.id === paneId && from.tabIds.length < 2)) return null;
+  const split = splitPane(root, paneId, side, key, from.id);
+  if (listPanes(split).length > maxPanes) return null;
+  return arrange(state.tabs, split, findPaneByTab(split, key)!.id);
+}
+
+/**
  * Selects the tab of the same id where it is, taking over what the request newly says (a line); else adds one to the
  * pane last touched.
  */
@@ -64,6 +101,16 @@ export function openTab(state: TabsState, tab: NewTab): TabsState {
     return arrange([...state.tabs, added], root, paneId);
   }
   return selectTab(setTabData(state, tab.key, definedFields(tab.data) as KnownTab['data']), tab.key);
+}
+
+/** As `openTab`, but a new tab goes to the pane on that side of the one last touched, made when there is none. */
+export function openTabBeside(state: TabsState, tab: NewTab, side: Side, maxPanes: number): TabsState {
+  if (state.tabs.some((t) => t.key === tab.key)) return openTab(state, tab);
+  const { root, focusedPaneId } = state.layout;
+  const beside = neighborPane(root, focusedPaneId, side);
+  if (beside) return openTab(focusPane(state, beside.id), tab);
+  const opened = openTab(state, tab);
+  return splitWith(opened, tab.key, focusedPaneId, side, maxPanes) ?? opened;
 }
 
 /** Takes over what `data` says without selecting the tab. A tab this version cannot read keeps its saved value. */
@@ -108,32 +155,28 @@ export function moveTab(state: TabsState, key: string, toIndex: number): TabsSta
   return withLayout(state, setActiveTab(moved, pane.id, pane.activeTabId!), state.layout.focusedPaneId);
 }
 
-/**
- * Moves the tab to the other side, which becomes the pane last touched. With one pane, that splits it, which takes a
- * second tab to stay behind.
- */
-export function moveToSide(state: TabsState, key: string, side: Side, index?: number): TabsState {
-  const { root } = state.layout;
-  const from = findPaneByTab(root, key);
-  if (!from) return state;
-  const panes = listPanes(root);
-  if (panes.length > 1) {
-    const to = panes[side === 'left' ? 0 : 1];
-    return to.id === from.id ? state : arrange(state.tabs, moveInTree(root, key, from.id, to.id, index), to.id);
-  }
-  if (from.tabIds.length < 2) return state;
-  const split = splitPane(root, from.id, side, key, from.id);
-  return arrange(state.tabs, split, findPaneByTab(split, key)!.id);
+/** Moves the tab to another pane, which becomes the one last touched. */
+export function moveToPane(state: TabsState, key: string, paneId: string, index?: number): TabsState {
+  const from = findPaneByTab(state.layout.root, key);
+  if (!from || from.id === paneId) return state;
+  return arrange(state.tabs, moveInTree(state.layout.root, key, from.id, paneId, index), paneId);
 }
 
-/** Puts both panes into one, left before right, keeping what was selected. */
+/** Moves the tab to the pane on that side of its own, splitting its own when there is none. */
+export function moveToSide(state: TabsState, key: string, side: Side, index?: number, maxPanes = UPPER_RULES.maxPanes): TabsState {
+  const from = findPaneByTab(state.layout.root, key);
+  if (!from) return state;
+  const to = neighborPane(state.layout.root, from.id, side);
+  if (to) return moveToPane(state, key, to.id, index);
+  return splitWith(state, key, from.id, side, maxPanes) ?? state;
+}
+
+/** Puts all panes into the first, in the order they are in, keeping what was selected. */
 export function mergePanes(state: TabsState): TabsState {
   const panes: PaneNode[] = listPanes(state.layout.root);
   if (panes.length < 2) return state;
-  const [left, right] = panes;
-  const selected = activeKey(state)!;
-  const merged = mergePaneIntoNext(state.layout.root, right.id);
-  return arrange(state.tabs, setActiveTab(merged, left.id, selected), left.id);
+  const merged: PaneNode = { ...panes[0], tabIds: panes.flatMap((pane) => pane.tabIds), activeTabId: activeKey(state) };
+  return arrange(state.tabs, merged, merged.id);
 }
 
 export function focusPane(state: TabsState, paneId: string): TabsState {

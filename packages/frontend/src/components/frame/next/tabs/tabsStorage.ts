@@ -1,6 +1,7 @@
-import { createPane, findPane, listPanes, normalizeLayout, reconcile, reseedPaneIdCounter, type LayoutNode } from '../../../../hooks/paneLayoutTree';
+import { createPane, findPane, findPaneByTab, listPanes, normalizeLayout, reconcile, reseedPaneIdCounter, type LayoutNode } from '../../../../hooks/paneLayoutTree';
 import { asRecord, isKindName, kindFor, TAB_KINDS } from './tabKinds';
-import { activeKey, arrange, emptyState, selectTab } from './tabsState';
+import { UPPER_RULES, type TabRules } from './tabRules';
+import { activeKey, arrange, selectTab } from './tabsState';
 import type { KnownTab, NextTab, TabsLayout, TabsState, UnknownTabEntry } from './tabTypes';
 
 export const TABS_KEY = 'azito.frame.next.tabs';
@@ -8,16 +9,18 @@ export const TABS_KEY = 'azito.frame.next.tabs';
 const textOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 const isTextOrAbsent = (value: unknown): boolean => value === undefined || value === null || typeof value === 'string';
 
-/** Null when this version cannot read the entry: an unknown kind, or a shape that is not the kind's. */
-function readKnown(entry: unknown): KnownTab | null {
+/** Null when the entry cannot be read here: a kind unknown or not taken, or a shape that is not the kind's. */
+function readKnown(entry: unknown, rules: TabRules): KnownTab | null {
   const raw = asRecord(entry);
   if (!raw || !isKindName(raw.kind) || !isTextOrAbsent(raw.title) || !isTextOrAbsent(raw.openerId)) return null;
+  const { level } = TAB_KINDS[raw.kind];
+  if (level !== 'any' && level !== rules.level) return null;
   const data = TAB_KINDS[raw.kind].parse(raw.data);
   if (!data || kindFor({ kind: raw.kind }).idOf(data) !== raw.id) return null;
   return { status: 'ok', key: raw.id as string, kind: raw.kind, data, title: textOrNull(raw.title), openerId: textOrNull(raw.openerId), raw } as KnownTab;
 }
 
-function readEntries(entries: unknown[]): NextTab[] {
+function readEntries(entries: unknown[], rules: TabRules): NextTab[] {
   const used = new Set<string>();
   const unique = (wanted: string): string => {
     let key = wanted;
@@ -26,7 +29,7 @@ function readEntries(entries: unknown[]): NextTab[] {
     return key;
   };
   return entries.map((entry, index): NextTab => {
-    const known = readKnown(entry);
+    const known = readKnown(entry, rules);
     // A second entry of one id is not merged away: it stays as it was saved.
     if (known && !used.has(known.key)) {
       used.add(known.key);
@@ -44,24 +47,43 @@ function readEntries(entries: unknown[]): NextTab[] {
   });
 }
 
-/** One pane, or two side by side with a tab in each: the only shapes the new screen draws. */
-function isDrawable(root: LayoutNode): boolean {
+/**
+ * The entries with exactly one of the tab that is always there: the saved one, else a new one at the front. Every other
+ * entry of its kind goes.
+ */
+function withFixed(tabs: NextTab[], fixed: NonNullable<TabRules['fixed']>): NextTab[] {
+  const kept = tabs.find((tab) => tab.status === 'ok' && tab.key === fixed.key);
+  const rest = tabs.filter((tab) => tab === kept || asRecord(tab.raw)?.kind !== fixed.kind);
+  return kept ? rest : [{ ...fixed, status: 'ok', openerId: null, raw: null } as KnownTab, ...rest];
+}
+
+/** Whether the screen can draw the panes: no more than allowed, split only the ways allowed, none of them empty. */
+function isDrawable(root: LayoutNode, rules: TabRules): boolean {
   if (root.type === 'pane') return true;
-  return root.dir === 'row' && [root.a, root.b].every((side) => side.type === 'pane' && side.tabIds.length > 0);
+  const dirsAllowed = (node: LayoutNode): boolean => node.type === 'pane' || (rules.dirs.includes(node.dir) && dirsAllowed(node.a) && dirsAllowed(node.b));
+  const panes = listPanes(root);
+  return panes.length <= rules.maxPanes && panes.every((pane) => pane.tabIds.length > 0) && dirsAllowed(root);
+}
+
+/** The tree with `key` first in its first pane. */
+function withFirst(node: LayoutNode, key: string): LayoutNode {
+  if (node.type === 'split') return { ...node, a: withFirst(node.a, key) };
+  return { ...node, tabIds: [key, ...node.tabIds], activeTabId: node.activeTabId ?? key };
 }
 
 /**
  * The saved panes, fitted to the tabs that are there (an older version opens and closes without them). One pane when
  * none were saved, or what was saved cannot be drawn.
  */
-function readLayout(saved: unknown, keys: string[]): TabsLayout {
+function readLayout(saved: unknown, keys: string[], rules: TabRules): TabsLayout {
   const record = asRecord(saved);
-  const root = record && normalizeLayout(record.root);
-  if (!root || !isDrawable(root)) {
+  let root = record && normalizeLayout(record.root);
+  if (!record || !root || !isDrawable(root, rules)) {
     const pane = createPane(keys, keys[0] ?? null);
     return { root: pane, focusedPaneId: pane.id };
   }
   reseedPaneIdCounter(root);
+  if (rules.fixed && !findPaneByTab(root, rules.fixed.key)) root = withFirst(root, rules.fixed.key);
   const focused = typeof record.focusedPaneId === 'string' ? findPane(root, record.focusedPaneId) : null;
   const focusedPaneId = (focused ?? listPanes(root)[0]).id;
   return { root: reconcile(root, keys, focusedPaneId), focusedPaneId };
@@ -73,7 +95,16 @@ interface Saved {
   envelope: Record<string, unknown>;
 }
 
-function read(saved: string): Saved | null {
+function build(envelope: Record<string, unknown>, entries: unknown[], rules: TabRules): Saved {
+  const read = readEntries(entries, rules);
+  const tabs = rules.fixed ? withFixed(read, rules.fixed) : read;
+  const layout = readLayout(envelope.layout, tabs.map((t) => t.key), rules);
+  const state = arrange(tabs, layout.root, layout.focusedPaneId);
+  // The selection an older version wrote wins over the panes it did not know of.
+  return { state: typeof envelope.activeId === 'string' ? selectTab(state, envelope.activeId) : state, envelope };
+}
+
+function read(saved: string, rules: TabRules): Saved | null {
   let value: unknown;
   try {
     value = JSON.parse(saved);
@@ -82,20 +113,16 @@ function read(saved: string): Saved | null {
   }
   const envelope = asRecord(value);
   if (!envelope || envelope.v !== 1 || !Array.isArray(envelope.tabs)) return null;
-  const tabs = readEntries(envelope.tabs);
-  const layout = readLayout(envelope.layout, tabs.map((t) => t.key));
-  const state = arrange(tabs, layout.root, layout.focusedPaneId);
-  // The selection an older version wrote wins over the panes it did not know of.
-  return { state: typeof envelope.activeId === 'string' ? selectTab(state, envelope.activeId) : state, envelope };
+  return build(envelope, envelope.tabs, rules);
 }
 
 /** `canSave` is false when writing would destroy a saved value that could not be read or copied. */
-export function loadTabs(storageKey: string): Saved & { canSave: boolean } {
-  const empty: Saved = { state: emptyState(), envelope: {} };
+export function loadTabs(storageKey: string, rules: TabRules = UPPER_RULES): Saved & { canSave: boolean } {
+  const empty = build({}, [], rules);
   try {
     const saved = localStorage.getItem(storageKey);
     if (saved === null) return { ...empty, canSave: true };
-    const found = read(saved);
+    const found = read(saved, rules);
     if (found) return { ...found, canSave: true };
     localStorage.setItem(`${storageKey}.broken`, saved);
     return { ...empty, canSave: true };

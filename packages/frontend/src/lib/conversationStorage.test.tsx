@@ -181,8 +181,9 @@ const COMPUTED: Record<string, string[]> = {
   'api/token.ts probe': ['azito_ui_token_probe'],
   'components/ResizablePane.tsx storageKey': [],
   'components/chat/useMoveToChat.ts key': ['azito.moveToChat.skipConfirm', 'azito.moveToChat.permissionMode'],
-  'components/frame/next/tabs/tabsStorage.ts storageKey': [],
-  'components/frame/next/tabs/tabsStorage.ts `${storageKey}.broken`': ['azito.frame.next.tabs.broken'],
+  'components/frame/next/tabs/tabsStorage.ts storageKey': ['azito.frame.next.tabs', 'azito.frame.next.thread.1'],
+  'components/frame/next/tabs/tabsStorage.ts `${storageKey}.broken`': ['azito.frame.next.tabs.broken', 'azito.frame.next.thread.1.broken'],
+  'components/threads/useThreadTabs.ts key': ['azito.frame.next.thread.1'],
   'components/workspace/ActiveWindowsSection.tsx storageKey': ['active-windows-collapsed', 'azito.frame.next.activeWindowsCollapsed'],
   'components/transcript/transcriptDrafts.ts draftKey(sessionId)': ['azito.transcript.draft.session-1'],
   'hooks/usePaneLayout.ts storageKey': ['workspace-layout'],
@@ -278,7 +279,7 @@ describe('every key this app writes', () => {
   });
 
   it('has no entry here for a call that is gone', () => {
-    const present = new Set(directWrites.map(({ file, argument }) => `${nameOf(file)} ${argument}`));
+    const present = new Set([...directWrites, ...givenKeys].map(({ file, argument }) => `${nameOf(file)} ${argument}`));
     expect(Object.keys(COMPUTED).filter((name) => !present.has(name))).toEqual([]);
   });
 

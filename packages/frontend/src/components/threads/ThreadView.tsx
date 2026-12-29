@@ -11,16 +11,18 @@ import ThreadArchivedBar from './ThreadArchivedBar';
 import ThreadComposer from './ThreadComposer';
 import ThreadFailureNotice from './ThreadFailureNotice';
 import ThreadHeader from './ThreadHeader';
+import ThreadPanes from './ThreadPanes';
 import type { ThreadDetail } from './threadTypes';
 import { useShownConversation } from './useShownConversation';
 import { useThreadArchive } from './useThreadArchive';
 import { useThreadCompose } from './useThreadCompose';
 import { useThreadDetail } from './useThreadDetail';
+import { useThreadTabs, type ThreadTabHost } from './useThreadTabs';
 import '../chat/chat.css';
 import '../transcript/transcript.css';
 import './threads.css';
 
-interface ThreadViewProps {
+interface ThreadViewProps extends ThreadTabHost {
   threadId: number;
   /** The conversation the tab remembers or was asked for. */
   sessionId?: number;
@@ -57,7 +59,7 @@ function NoConversation({ thread }: { thread: ThreadDetail }) {
   return <EmptyState title={t('thread.noConversations')} action={<OpenTaskButton thread={thread} />} />;
 }
 
-function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onClose }: ThreadViewProps) {
+function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched }: ThreadViewProps) {
   const { t } = useTranslation('workspace');
   const idPrefix = useId();
   // Asked for as search does: the request finds the conversation's thread, this one or another.
@@ -69,15 +71,17 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
   const compose = useThreadCompose(data, sessionId, readOnly);
   const archive = useThreadArchive(refresh);
   const addRef = useRef<HTMLButtonElement>(null);
+  const tabs = useThreadTabs(threadId, { open, setDirty, setWatched });
   useEffect(() => {
     if (data) onTitle(data.title);
     // The callback is made anew at every render; the name is what changes.
   }, [data?.title]);
 
-  // Also over what was read before: the thread is gone.
-  if (error?.code === 'thread_not_found') {
-    return <EmptyState title={t('thread.notFound')} action={<Button onClick={onClose}>{t('frame.next.tabs.closeTab')}</Button>} />;
-  }
+  const gone = error?.code === 'thread_not_found';
+  const closeButton = <Button size="sm" onClick={onClose}>{t('frame.next.tabs.closeTab')}</Button>;
+  const notFound = <EmptyState title={t('thread.notFound')} action={closeButton} />;
+  // Also over what was read before: the thread is gone. What was opened beside its conversations is not taken with it.
+  if (gone && !(data && tabs.items.length > 1)) return notFound;
   const retry = <Button size="sm" onClick={detail.refresh}>{t('chat:retry')}</Button>;
   if (!data) {
     return error
@@ -101,15 +105,13 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
     requestAnimationFrame(() => addRef.current?.focus());
   };
 
-  return (
+  const openRight = (id: number) => {
+    const { projectId, title } = data.conversationList.find((c) => c.id === id)!;
+    tabs.open('chat', { projectId, sessionId: id }, title, 'right');
+  };
+
+  const chat = (chatVisible: boolean) => gone ? notFound : (
     <div className="thread-view">
-      <ThreadHeader thread={data} shown={selected ?? null} archive={archive} onChanged={refresh} />
-      <ThreadFailureNotice archive={archive} parent={data.parent} />
-      {error && (
-        <div className="thread-notice">
-          <Notice tone="danger" role="alert" sub={error.error} action={retry}>{t('thread.loadFailed')}</Notice>
-        </div>
-      )}
       {hasConversations && (
         <ConversationTabs
           conversations={data.conversationList}
@@ -117,6 +119,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
           onSelect={select}
           idPrefix={idPrefix}
           add={archived || readOnly ? undefined : { onAdd: compose.show, active: compose.front, ref: addRef }}
+          openRight={{ open: openRight, isPossible: () => tabs.canOpen('right') }}
         />
       )}
       <div className="thread-body">
@@ -124,7 +127,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
           conversations={data.conversationList}
           selected={selected}
           inPlaceOfInput={archivedBar}
-          isVisible={isVisible}
+          isVisible={chatVisible}
           idPrefix={idPrefix}
           threadTitle={data.title}
           onOpenSession={openChat}
@@ -148,7 +151,22 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
           </div>
         )}
       </div>
-      {selected === null && !compose.front && archivedBar?.(isVisible)}
+      {selected === null && !compose.front && archivedBar?.(chatVisible)}
+    </div>
+  );
+
+  return (
+    <div className="thread-view">
+      <ThreadHeader thread={data} shown={selected ?? null} archive={archive} onChanged={refresh} />
+      <ThreadFailureNotice archive={archive} parent={data.parent} />
+      {error && (
+        <div className="thread-notice">
+          {gone
+            ? <Notice tone="warning" role="alert" action={closeButton}>{t('thread.gone')}</Notice>
+            : <Notice tone="danger" role="alert" sub={error.error} action={retry}>{t('thread.loadFailed')}</Notice>}
+        </div>
+      )}
+      <ThreadPanes threadId={threadId} tabs={tabs} isVisible={isVisible} renderChat={chat} />
     </div>
   );
 }

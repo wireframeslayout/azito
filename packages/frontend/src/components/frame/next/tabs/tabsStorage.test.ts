@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listPanes } from '../../../../hooks/paneLayoutTree';
 import { kindFor, TAB_KINDS } from './tabKinds';
 import { activeKey, closeTab, emptyState, moveToSide, openTab, resizeSplit, selectTab } from './tabsState';
+import { threadRules } from '../../../threads/threadRules';
 import { loadTabs, saveTabs, TABS_KEY } from './tabsStorage';
 import type { TabData, TabKindName } from './tabTypes';
 
@@ -15,6 +16,7 @@ const SAMPLES: { [K in TabKindName]: TabData[K] } = {
   'storage-file': { projectId: 1, filename: 'f1', originalName: 'note.md' },
   diff: { serverName: 'local', path: '/work', baseBranch: 'main', projectId: 1 },
   actions: { threadId: 612 },
+  conversations: { threadId: 612 },
 };
 /** Kinds whose data may be empty. */
 const ALL_OPTIONAL: TabKindName[] = ['actions'];
@@ -31,7 +33,8 @@ describe('the table of kinds', () => {
   it.each(KINDS)('brings a %s tab back as it was saved, in order and with the selection', (kind) => {
     const state = openTab(openTab(EMPTY, { key: idOf(kind), kind, data: SAMPLES[kind], title: 'T' } as never), { key: 'chat:9', kind: 'chat', data: { projectId: 1, sessionId: 9 }, title: null });
     saveTabs(TABS_KEY, { state: selectTab(state, idOf(kind)), envelope: {} });
-    const loaded = loadTabs(TABS_KEY).state;
+    // Read back where the kind may be.
+    const loaded = loadTabs(TABS_KEY, kindFor({ kind }).level === 'thread' ? threadRules(612) : undefined).state;
     expect(activeKey(loaded)).toBe(idOf(kind));
     expect(loaded.tabs).toMatchObject([{ status: 'ok', kind, data: SAMPLES[kind], title: 'T' }, { key: 'chat:9', openerId: idOf(kind) }]);
   });
