@@ -26,13 +26,11 @@ interface PendingTileFocus {
 
 interface RegisteredImage {
   token: symbol;
-  mediaId: string;
   alias?: string;
 }
 
 interface FocusTarget {
   key: string;
-  mediaId: string;
 }
 
 const LightboxContext = createContext<LightboxController | null>(null);
@@ -82,7 +80,7 @@ export function MediaLightboxProvider({ children, conversationKey = 'default', i
     for (let index = 0; index < images.length; index += 1) {
       const key = keys[index];
       if (!key) continue;
-      registeredImages.current.set(key, { token, mediaId: images[index].mediaId, alias: imageAliases[index] });
+      registeredImages.current.set(key, { token, alias: imageAliases[index] });
       const pendingKey = imageAliases[index] && pendingTileFocus.current.has(imageAliases[index]!)
         ? imageAliases[index]!
         : key;
@@ -165,7 +163,7 @@ export function MediaLightboxProvider({ children, conversationKey = 'default', i
   const close = useCallback(() => {
     const open = current;
     if (!open) return;
-    returnTarget.current = { key: open.returnKey, mediaId: open.images[open.returnIndex]?.mediaId ?? open.images[open.index].mediaId };
+    returnTarget.current = { key: open.returnKey };
     rememberTileFocus(open.returnKey);
     setCurrent(null);
   }, [current, rememberTileFocus]);
@@ -174,8 +172,7 @@ export function MediaLightboxProvider({ children, conversationKey = 'default', i
     const target = returnTarget.current;
     const tiles = [...(surfaceRef.current?.querySelectorAll<HTMLElement>('[data-media-image-key]') ?? [])];
     if (target) {
-      const exact = tiles.find((element) => element.dataset.mediaImageKey === target.key
-        && registeredImages.current.get(target.key)?.mediaId === target.mediaId);
+      const exact = tiles.find((element) => element.dataset.mediaImageKey === target.key);
       if (exact) return exact;
       const aliased = [...registeredImages.current].find(([, image]) => image.alias === target.key);
       const tile = aliased && tiles.find((element) => element.dataset.mediaImageKey === aliased[0]);

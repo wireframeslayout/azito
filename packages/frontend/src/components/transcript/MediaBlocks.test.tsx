@@ -147,6 +147,15 @@ describe('MediaBlocks', () => {
     await waitFor(() => expect(document.activeElement).toHaveAttribute('data-media-image-key', 'recorded:0'));
   });
 
+  it('resolves a lightbox return target by key when the image ID changes', async () => {
+    const view = render(<MediaHarness><MediaBlocks key="pending" blocks={[image(1)]} imageKeys={['message:0']} role="pending" /></MediaHarness>);
+    await waitFor(() => expect(screen.getByRole('button', { name: /media\.open/ })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /media\.open/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'media.close' }));
+    view.rerender(<MediaHarness><MediaBlocks key="recorded" blocks={[image(2)]} imageKeys={['message:0']} role="recorded" /></MediaHarness>);
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-media-image-key', 'message:0'));
+  });
+
   it('returns focus to the owning conversation when another tab has the same image key', async () => {
     render(
       <HotkeyProvider>
