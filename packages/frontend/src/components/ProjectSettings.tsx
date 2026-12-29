@@ -62,12 +62,15 @@ interface Session { name: string; windows: TmuxWindow[]; }
 export type SettingsSection = 'general' | 'repositories' | 'servers' | 'windows' | 'secrets' | 'danger';
 
 export function useProjectSettings(
-  projectId: number,
+  /** Null on a page with no project: nothing is asked about one. */
+  projectId: number | null,
   tabs: PersistedTab[],
   closeTab: (id: string) => void,
 ) {
   const navigate = useNavigate();
-  const { data: project, refresh } = useApi<Project>(`/projects/${projectId}`);
+  const { data: answer, refresh } = useApi<Project | { error: string }>(projectId === null ? null : `/projects/${projectId}`);
+  // A refusal ("not found") is answered as a body; it is not a project.
+  const project = answer && !('error' in answer) ? answer : null;
   const { data: servers } = useApi<Server[]>('/servers');
   const { data: unitsData } = useApi<Unit[]>('/units');
   const units = unitsData || [];

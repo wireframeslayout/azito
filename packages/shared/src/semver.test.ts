@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareVersions, isNewer } from '../semver';
+import { compareVersions, isNewer } from './semver';
 
 describe('semver comparison', () => {
   it('orders stable versions by major, minor, and patch', () => {
