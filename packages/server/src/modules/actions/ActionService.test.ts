@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
 import { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
@@ -12,15 +13,13 @@ let service: ActionService;
 let changes: Action[];
 let thread: number;
 let loose: number;
-let requests = 0;
 
 const nobody: ActionOrigin = { sessionId: null, runId: null };
 const reason = { type: 'reason' as const, text: 'why' };
 
 function input(change: Partial<NewAction> = {}): NewAction {
-  requests += 1;
   return {
-    requestId: `request-${requests}`, kind: 'confirm', title: 'Which one', irreversible: false, evidence: [reason],
+    requestId: randomUUID(), kind: 'confirm', title: 'Which one', irreversible: false, evidence: [reason],
     options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], ...change,
   };
 }
@@ -61,6 +60,36 @@ beforeEach(() => {
 });
 
 afterEach(() => db.close());
+
+describe('what a caller inside the hub may hand over', () => {
+  it('refuses a request without a proper id, and knows the same id in any case', () => {
+    expect(refusal(() => service.create(thread, input({ requestId: '' }), nobody)).code).toBe('invalid_action');
+    expect(refusal(() => service.create(thread, { ...input(), requestId: undefined } as unknown as NewAction, nobody)).code).toBe('invalid_action');
+    const requestId = randomUUID();
+    const first = make({ requestId });
+    expect(service.create(thread, input({ requestId: requestId.toUpperCase() }), nobody)).toMatchObject({ created: false, action: { id: first.id } });
+    expect(count()).toBe(1);
+  });
+
+  it.each(['\u200b', '\u3164', '\0', ' \u3000\ufeff'])('takes text that shows nothing (%j) for no reason at all', (text) => {
+    expect(refusal(() => make({ evidence: [{ type: 'reason', text }] })).code).toBe('evidence_required');
+  });
+
+  it('refuses an answer that is blank or holds more than an answer', () => {
+    const { id } = make();
+    for (const answer of [{ action: 'comment', comment: '  ' }, { action: 'choose', optionId: 'a', more: 1 }]) {
+      expect(refusal(() => service.answer(id, { rev: 1, answer: answer as never, answerId: 'x' })).code).toBe('invalid_answer');
+    }
+    expect(service.require(id).state).toBe('open');
+  });
+
+  it('keeps the kind, and takes a field without a value for no change', () => {
+    const { id, rev } = make();
+    expect(refusal(() => service.edit(id, { rev, kind: 'todo', options: [], recommended: null } as never)).code).toBe('invalid_action');
+    const options = [{ id: 'a', label: 'A', description: undefined }, { id: 'b', label: 'B' }];
+    expect(service.edit(id, { rev, options }).rev).toBe(rev);
+  });
+});
 
 describe('create', () => {
   it('makes an open action at rev 1, in a thread with or without a project', () => {

@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { z } from 'zod';
 import { actionWithdrawReasonSchema } from '@azito/contract';
 import type { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
 import { ThreadError } from '../threads/Thread';
@@ -33,8 +34,10 @@ export class ActionService {
 
   /** `created: false`: the `requestId` had already made this action, which is returned as it is now. */
   create(threadId: number, input: NewAction, origin: ActionOrigin): { action: Action; created: boolean } {
+    if (!z.uuid().safeParse(input.requestId).success) throw new ActionError(400, 'invalid_action', 'The requestId is not a UUID');
+    const requestId = input.requestId.toLowerCase();
     const result = this.actions.transaction(() => {
-      const existing = this.actions.findByRequestId(input.requestId);
+      const existing = this.actions.findByRequestId(requestId);
       if (existing) {
         if (existing.threadId !== threadId) {
           throw new ActionError(409, 'id_reused', 'This requestId was used in another thread');
@@ -42,7 +45,7 @@ export class ActionService {
         return { action: existing, created: false };
       }
       this.assertThreadActive(threadId);
-      const { requestId, detail = '', options = [], recommended = null, blocks = null, ...required } = input;
+      const { requestId: _requestId, detail = '', options = [], recommended = null, blocks = null, ...required } = input;
       const content = assertContent({ ...required, detail, options, recommended, blocks });
       return { action: this.require(this.actions.insert(threadId, requestId, content, origin)), created: true };
     });
@@ -55,8 +58,9 @@ export class ActionService {
     const current = this.require(id);
     assertOpen(current);
     if (current.rev !== rev) throw changedSince(current);
-    const content = assertContent({ ...contentOf(current), ...fields });
-    if (isDeepStrictEqual(content, contentOf(current))) return current;
+    const content = assertContent({ ...contentOf(current), ...fields, kind: current.kind });
+    // As they are kept: a field that is there without a value is no change.
+    if (isDeepStrictEqual(JSON.parse(JSON.stringify(content)), contentOf(current))) return current;
     this.actions.edit(id, rev, content);
     return this.announce(id);
   }

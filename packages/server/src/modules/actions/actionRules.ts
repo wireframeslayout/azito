@@ -1,10 +1,11 @@
-import { actionContentSchema } from '@azito/contract';
+import { actionAnswerSchema, actionContentSchema } from '@azito/contract';
 import { ActionError, type Action, type ActionAnswer, type ActionContent } from './Action';
 
 // Error messages and details name fields only: what was written stays out of them.
 
+/** Nothing in it can be seen: white space, control and format characters, and the letters drawn as nothing. */
 function isBlank(value: string): boolean {
-  return value.trim() === '';
+  return value.replace(/[\s\p{Cc}\p{Cf}\u115f\u1160\u3164\uffa0]/gu, '') === '';
 }
 
 function invalid(message: string, details?: Record<string, unknown>): ActionError {
@@ -48,5 +49,5 @@ export function assertAnswerFits(action: Action, answer: ActionAnswer): void {
   const fits = action.kind === 'todo'
     ? answer.action === 'done'
     : answer.action === 'comment' || (answer.action === 'choose' && action.options.some((option) => option.id === answer.optionId));
-  if (!fits) throw new ActionError(400, 'invalid_answer', 'The answer does not fit this action');
+  if (!fits || !actionAnswerSchema.safeParse(answer).success) throw new ActionError(400, 'invalid_answer', 'The answer does not fit this action');
 }
