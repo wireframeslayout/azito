@@ -12,8 +12,14 @@ import { runStatus } from './runStatus';
 import { SqliteRunStepRepository, type StepRowChange } from './SqliteRunStepRepository';
 import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 import type { StepRow } from './StepRow';
-import { confirmRev, previousSummaries } from './waitingRev';
+import { confirmRev, previousSummaries, questionRev } from './waitingRev';
 import { REQUEST_QUESTION_PREFIX, type StepEnd, type StepRuntime, type StepStart } from './StepRuntime';
+
+/** The question that was answered, and what the person had read with it (`questionRev`) when that is known. */
+export interface ShownQuestion {
+  questionId: string;
+  rev?: string;
+}
 
 /** The confirmation a person was shown: the decision is for exactly these rows, and for this `rev` of them. */
 export interface ConfirmTarget {
@@ -133,13 +139,13 @@ export class StepRunner {
   }
 
   async answer(stepRowId: number, questionId: string, answer: string): Promise<void> {
-    const handover = await this.writeAnswer(stepRowId, questionId, answer, null);
+    const handover = await this.writeAnswer(stepRowId, { questionId }, answer, null);
     await handover?.();
   }
 
   /** As `answer`, under the same rules as `decide`. */
-  async takeAnswer(stepRowId: number, questionId: string, answer: string, answerId: string): Promise<void> {
-    const handover = await this.writeAnswer(stepRowId, questionId, answer, answerId);
+  async takeAnswer(stepRowId: number, shown: ShownQuestion, answer: string, answerId: string): Promise<void> {
+    const handover = await this.writeAnswer(stepRowId, shown, answer, answerId);
     if (!handover) throw new Error('The hub is stopping: the answer was not written');
     this.launch(handover(), stepRowId);
   }
@@ -172,7 +178,7 @@ export class StepRunner {
 
   /** What hands the written answer over (nothing for one taken before), or null when the hub is stopping. */
   private async writeAnswer(
-    stepRowId: number, questionId: string, answer: string, answerId: string | null,
+    stepRowId: number, { questionId, rev }: ShownQuestion, answer: string, answerId: string | null,
   ): Promise<(() => Promise<void>) | null> {
     if (questionId.startsWith(REQUEST_QUESTION_PREFIX)) {
       throw new StepRequestOutdatedError('answer_in_conversation', 'This request is answered in the conversation of the step');
@@ -187,8 +193,16 @@ export class StepRunner {
       if (pending?.questionId !== questionId || !this.store.isActive(run) || row?.state !== 'running') {
         throw new StepRequestOutdatedError('answer_outdated', `Step row ${stepRowId} no longer waits for this answer`);
       }
-      if (answerId !== null && !this.store.snapshot(run)) {
+      const snapshot = answerId === null ? null : this.store.snapshot(run);
+      if (answerId !== null && !snapshot) {
         throw new StepRequestOutdatedError('snapshot_mismatch', `The snapshot of run ${run.runId} cannot be trusted`);
+      }
+      // What the person read, also of the steps before, may have changed while this waited for the run's lock.
+      if (snapshot && rev !== undefined) {
+        const step = snapshot.steps.find((s) => s.id === row.stepId)!;
+        if (rev !== questionRev(questionId, pending.text, previousSummaries(snapshot, step, this.rows.list(run.runId)))) {
+          throw new StepRequestOutdatedError('answer_outdated', `Step row ${stepRowId} is not as it was shown`);
+        }
       }
       // Kept until it is handed over: a hub that goes away in between leaves what was to be said.
       const deliveringAnswer = JSON.stringify({ question: pending.text, answer });

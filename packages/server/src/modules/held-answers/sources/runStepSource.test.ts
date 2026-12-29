@@ -151,6 +151,26 @@ describe('a confirmation in the list', () => {
     expect(runtime.answers).toEqual([]);
   });
 
+  it('does not take an answer to a question whose earlier step returns something while the answer waits for the run', async () => {
+    runtime.failStart = (start) => (start.stepId === 'a' ? new Error('no place') : null);
+    await begin([step('a'), step('b', ['a'], { confirm: true })]);
+    const earlier = runtime.starts[0].stepRowId;
+    await source.answer(only().itemId, { rev: only().rev, answer: approve, answerId: randomUUID() });
+    await runner.onEnd(rowId('b'), question('q1'));
+    const item = only();
+
+    // Both at once: the answer is read before the result is written, and written after it.
+    const late = runner.onEnd(earlier, { ...done, summary: 'something else' });
+    const given = source.answer(item.itemId, { rev: item.rev, answer: say, answerId: randomUUID() });
+
+    await expect(given).rejects.toMatchObject({ code: 'changed' });
+    await late;
+    expect(runtime.answers).toEqual([]);
+    expect(only()).toMatchObject({ itemId: item.itemId });
+    await source.answer(item.itemId, { rev: only().rev, answer: say, answerId: randomUUID() });
+    expect(runtime.answers).toHaveLength(1);
+  });
+
   it.each<[string, (run: RunRef) => Promise<void> | void]>([
     ['the run was stopped', (run) => runner.stop(run)],
     ['a new run has begun', (run) => {

@@ -92,7 +92,7 @@ export function runStepSource({ waiting, runner }: RunStepSourceDeps): AnswerSou
           // Not the question that was shown: the one answered last, which the runner takes only as the same answer again.
           const questionId = entry.type === 'question' && entry.rev === rev ? entry.question!.questionId : entry.rows[0].answeredQuestionId;
           if (questionId === null) throw outdated(itemId);
-          return await runner.takeAnswer(entry.rowId, questionId, answer.text, answerId);
+          return await runner.takeAnswer(entry.rowId, { questionId, rev }, answer.text, answerId);
         }
         const rowIds = entry.type === 'confirm' ? entry.rows.map((row) => row.id) : [];
         const target = { stepId: entry.stepId, attempt: entry.attempt, rowIds, rev };
