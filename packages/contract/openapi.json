@@ -68183,71 +68183,147 @@
                               "steps": {
                                 "type": "array",
                                 "items": {
-                                  "type": "object",
-                                  "properties": {
-                                    "kind": {
-                                      "type": "string",
-                                      "minLength": 1
-                                    },
-                                    "id": {
-                                      "type": "string"
-                                    },
-                                    "label": {
-                                      "type": "string"
-                                    },
-                                    "skill": {
-                                      "type": "string"
-                                    },
-                                    "after": {
-                                      "type": "array",
-                                      "items": {
-                                        "type": "string"
-                                      }
-                                    },
-                                    "confirm": {
-                                      "type": "boolean"
-                                    },
-                                    "writes": {
-                                      "type": "boolean"
-                                    },
-                                    "conversation": {
-                                      "type": "string",
-                                      "enum": [
-                                        "run",
-                                        "new"
+                                  "oneOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "label": {
+                                          "type": "string"
+                                        },
+                                        "after": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "confirm": {
+                                          "type": "boolean"
+                                        },
+                                        "when": {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "profiles": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "onFail": {
+                                          "type": "string"
+                                        },
+                                        "maxRetries": {
+                                          "type": "number"
+                                        },
+                                        "kind": {
+                                          "type": "string",
+                                          "const": "agent"
+                                        },
+                                        "skill": {
+                                          "type": "string"
+                                        },
+                                        "writes": {
+                                          "type": "boolean"
+                                        },
+                                        "conversation": {
+                                          "type": "string",
+                                          "enum": [
+                                            "run",
+                                            "new"
+                                          ]
+                                        },
+                                        "count": {
+                                          "type": "number"
+                                        },
+                                        "verify": {
+                                          "type": "string",
+                                          "enum": [
+                                            "push"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "label",
+                                        "after",
+                                        "confirm",
+                                        "kind",
+                                        "skill",
+                                        "writes",
+                                        "conversation"
                                       ]
                                     },
-                                    "count": {
-                                      "type": "number"
-                                    },
-                                    "profiles": {
-                                      "type": "array",
-                                      "items": {
-                                        "type": "string"
-                                      }
-                                    },
-                                    "onFail": {
-                                      "type": "string"
-                                    },
-                                    "maxRetries": {
-                                      "type": "number"
-                                    },
-                                    "verify": {
-                                      "type": "string",
-                                      "enum": [
-                                        "push"
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "label": {
+                                          "type": "string"
+                                        },
+                                        "after": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "confirm": {
+                                          "type": "boolean"
+                                        },
+                                        "when": {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "profiles": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "onFail": {
+                                          "type": "string"
+                                        },
+                                        "maxRetries": {
+                                          "type": "number"
+                                        },
+                                        "kind": {
+                                          "type": "string",
+                                          "const": "evaluate"
+                                        },
+                                        "question": {
+                                          "type": "string"
+                                        },
+                                        "choices": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "label",
+                                        "after",
+                                        "confirm",
+                                        "kind",
+                                        "question",
+                                        "choices"
                                       ]
                                     }
-                                  },
-                                  "required": [
-                                    "kind",
-                                    "id",
-                                    "label",
-                                    "skill",
-                                    "after",
-                                    "confirm",
-                                    "writes",
-                                    "conversation"
                                   ]
                                 }
                               }
@@ -68606,71 +68682,147 @@
                             "steps": {
                               "type": "array",
                               "items": {
-                                "type": "object",
-                                "properties": {
-                                  "kind": {
-                                    "type": "string",
-                                    "minLength": 1
-                                  },
-                                  "id": {
-                                    "type": "string"
-                                  },
-                                  "label": {
-                                    "type": "string"
-                                  },
-                                  "skill": {
-                                    "type": "string"
-                                  },
-                                  "after": {
-                                    "type": "array",
-                                    "items": {
-                                      "type": "string"
-                                    }
-                                  },
-                                  "confirm": {
-                                    "type": "boolean"
-                                  },
-                                  "writes": {
-                                    "type": "boolean"
-                                  },
-                                  "conversation": {
-                                    "type": "string",
-                                    "enum": [
-                                      "run",
-                                      "new"
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "after": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "confirm": {
+                                        "type": "boolean"
+                                      },
+                                      "when": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "profiles": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "onFail": {
+                                        "type": "string"
+                                      },
+                                      "maxRetries": {
+                                        "type": "number"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "agent"
+                                      },
+                                      "skill": {
+                                        "type": "string"
+                                      },
+                                      "writes": {
+                                        "type": "boolean"
+                                      },
+                                      "conversation": {
+                                        "type": "string",
+                                        "enum": [
+                                          "run",
+                                          "new"
+                                        ]
+                                      },
+                                      "count": {
+                                        "type": "number"
+                                      },
+                                      "verify": {
+                                        "type": "string",
+                                        "enum": [
+                                          "push"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label",
+                                      "after",
+                                      "confirm",
+                                      "kind",
+                                      "skill",
+                                      "writes",
+                                      "conversation"
                                     ]
                                   },
-                                  "count": {
-                                    "type": "number"
-                                  },
-                                  "profiles": {
-                                    "type": "array",
-                                    "items": {
-                                      "type": "string"
-                                    }
-                                  },
-                                  "onFail": {
-                                    "type": "string"
-                                  },
-                                  "maxRetries": {
-                                    "type": "number"
-                                  },
-                                  "verify": {
-                                    "type": "string",
-                                    "enum": [
-                                      "push"
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "after": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "confirm": {
+                                        "type": "boolean"
+                                      },
+                                      "when": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "profiles": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "onFail": {
+                                        "type": "string"
+                                      },
+                                      "maxRetries": {
+                                        "type": "number"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "evaluate"
+                                      },
+                                      "question": {
+                                        "type": "string"
+                                      },
+                                      "choices": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label",
+                                      "after",
+                                      "confirm",
+                                      "kind",
+                                      "question",
+                                      "choices"
                                     ]
                                   }
-                                },
-                                "required": [
-                                  "kind",
-                                  "id",
-                                  "label",
-                                  "skill",
-                                  "after",
-                                  "confirm",
-                                  "writes",
-                                  "conversation"
                                 ]
                               }
                             }

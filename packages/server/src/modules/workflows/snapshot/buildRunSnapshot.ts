@@ -83,13 +83,6 @@ function sortedRecord<T>(entries: Map<string, T>): Record<string, T> {
   return Object.fromEntries([...entries.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) as Record<string, T>;
 }
 
-function skillName(step: WorkflowStep): string | null {
-  const rule = stepKindRule(step.kind);
-  if (!rule?.skillField) return null;
-  const value = (step as unknown as Record<string, unknown>)[rule.skillField];
-  return typeof value === 'string' ? value : null;
-}
-
 export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSources): RunSnapshotResult {
   const target = structuredClone(input.target);
   let targetProblem: RunSnapshotProblem | null = null;
@@ -245,7 +238,7 @@ export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSo
 
   for (let index = 0; index < workflowSteps.length; index++) {
     const step = workflowSteps[index];
-    const name = skillName(step);
+    const name = stepKindRule(step.kind)!.skillName(step);
     if (name === null) continue;
     let outcome = skillCache.get(name);
     if (!outcome) {
@@ -259,11 +252,11 @@ export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSo
   const moduleCache = new Map<string, string | null>();
   const modules = new Map<string, string>();
   for (const step of workflowSteps) {
-    const name = skillName(step);
-    if (name === null) continue;
-    const outcome = skillCache.get(name);
-    if (!outcome || outcome.body === null) continue;
-    for (const moduleName of moduleNamesIn(outcome.body)) {
+    const rule = stepKindRule(step.kind)!;
+    const name = rule.skillName(step);
+    const text = name === null ? rule.ownText(step) : skillCache.get(name)?.body ?? null;
+    if (text === null) continue;
+    for (const moduleName of moduleNamesIn(text)) {
       if (!moduleCache.has(moduleName)) moduleCache.set(moduleName, sources.module(moduleName));
       const content = moduleCache.get(moduleName) ?? null;
       if (content === null) {
@@ -271,7 +264,7 @@ export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSo
           stepId: step.id,
           code: 'module_not_found',
           name: moduleName,
-          message: `Prompt module "${moduleName}" was not found (used by skill "${name}")`,
+          message: `Prompt module "${moduleName}" was not found (used by ${name === null ? `step "${step.id}"` : `skill "${name}"`})`,
         });
         continue;
       }
