@@ -94,6 +94,26 @@ function sendPrompt(mode: Mode, kind: 'phase' | 'follow_up', { done = false, fil
   return { outputFilePath };
 }
 
+/** The first plan is being made; `finishFirstPlan` is the agent finishing it later. */
+function sendUnfinishedFirstPlan(mode: Mode): { doneMarker: string; signalFilePath: string | undefined } {
+  sendPrompt(mode, 'phase');
+  const log = logRepo.findByRun(run).filter((l) => l.type === 'command').at(-1);
+  return JSON.parse(log?.content ?? '{}') as { doneMarker: string; signalFilePath: string | undefined };
+}
+
+function finishFirstPlan(mode: Mode, plan: string, { doneMarker, signalFilePath }: { doneMarker: string; signalFilePath: string | undefined }): void {
+  if (signalFilePath) {
+    const log = logRepo.findByRun(run).find((l) => l.content.includes('phase_prompt'));
+    fs.writeFileSync((JSON.parse(log?.content ?? '{}') as { outputFilePath: string }).outputFilePath, plan);
+    fs.writeFileSync(signalFilePath, `${doneMarker}\n`);
+    return;
+  }
+  const turn = turnRepo.findLatestByRunPhase(run, 'planning');
+  if (!turn) throw new Error(`no planning turn (${mode})`);
+  turnRepo.markEnded(turn.id, { status: 'completed', completionSource: 'azitoctl', confidence: 'explicit' });
+  turnRepo.appendEvent(turn.id, { type: 'complete', payload: JSON.stringify({ output: plan }), source: 'http' });
+}
+
 function startFollowUp(instruction: string): void {
   taskRepo.updateStatus(run, 'in_progress');
   logRepo.append(run, 1, 'status_change', { status: 'follow_up_started', comment: instruction });
@@ -299,6 +319,27 @@ describe.each<Mode>(['tmux-pipe', 'http-signal'])('startup recovery around a pla
       expectAwaitingApproval('second plan');
     });
 
+    it('shows the first plan when a follow-up was sent while it was being made', async () => {
+      const { doneMarker, signalFilePath } = sendUnfinishedFirstPlan(mode);
+      startFollowUp('Add a test');
+      finishFirstPlan(mode, 'first plan', { doneMarker, signalFilePath });
+
+      await recover(mode);
+
+      expectAwaitingApproval('first plan');
+      expect(messages().at(-1)).toContain('Instruction: "Add a test"');
+    });
+
+    it('quotes only what the person wrote when phases were chosen for the follow-up', async () => {
+      secondPlan(mode);
+      startFollowUp('## Phase: planning\nA long skill text\n\n## User Instructions\nSplit step two');
+
+      await recover(mode);
+
+      expect(messages().at(-1)).toContain('Instruction: "Split step two"');
+      expect(messages().at(-1)).not.toContain('A long skill text');
+    });
+
     it('says so when the hub died before a follow-up instruction was recorded', async () => {
       secondPlan(mode);
       taskRepo.updateStatus(run, 'in_progress');
@@ -324,6 +365,25 @@ describe.each<Mode>(['tmux-pipe', 'http-signal'])('startup recovery around a pla
       expect(taskRepo.findById(taskId)).toMatchObject({ status: 'running', currentPhase: 'implementing' });
       expect(resumeStateMachine).toHaveBeenCalledWith(1, run);
     });
+  });
+
+  it('still reviews requested changes when the hub dies again at any write of the recovery, with approval switched off', async () => {
+    createTask(true);
+    reviewedFirstPlan(mode);
+    requestChanges();
+    taskRepo.update(taskId, { requirePlanApproval: false });
+    for (const write of [
+      vi.spyOn(taskRepo, 'updateStatus'),
+      vi.spyOn(logRepo, 'append'),
+    ]) {
+      write.mockImplementationOnce(() => { throw new Error('the hub died'); });
+      await recover(mode).catch(() => undefined);
+      write.mockRestore();
+    }
+
+    await recover(mode);
+
+    expectAwaitingApproval('first plan');
   });
 
   it('reviews requested changes even when approval was switched off afterwards', async () => {

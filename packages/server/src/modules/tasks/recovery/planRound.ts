@@ -1,5 +1,6 @@
 import type { RunRef } from '../../runs/Run';
 import type { ExecutionLog, IExecutionLogRepository } from '../ExecutionLog';
+import { userInstructionsOf } from '../followUpText';
 import type { AgentTurn } from '../turns/AgentTurn';
 import type { SqliteAgentTurnRepository } from '../turns/SqliteAgentTurnRepository';
 
@@ -68,7 +69,7 @@ function afterStatus(round: LoggedRound, entry: Entry): LoggedRound {
   }
   if (entry.status === 'follow_up_started') {
     // An answer given while a revision is being made is still part of that revision.
-    const instruction = round.instruction?.isRevision ? round.instruction : { text: String(entry.comment), isRevision: false };
+    const instruction = round.instruction?.isRevision ? round.instruction : { text: userInstructionsOf(String(entry.comment)), isRevision: false };
     return { ...round, followedUp: true, instruction, prompt: null };
   }
   if (entry.status === 'phase_review') return { followedUp: true, presented: true, instruction: null, prompt: null };
@@ -91,12 +92,12 @@ export function readPlanRound({ logRepo, turnRepo }: PlanRoundSource, run: RunRe
   return { ...round, followUpTurn };
 }
 
-/** How far the answer to an interrupted instruction got: it replaced the plan, ended unread, left a file, or left nothing. */
+/** How far the answer to an interrupted instruction got: it replaced the plan, ended with nothing left to read, left a file, or left nothing. */
 export type InterruptedOutcome = 'saved' | 'finished' | 'started' | 'unknown';
 
 const OUTCOMES: Record<InterruptedOutcome, string> = {
   saved: 'The revised plan was already written and is ready for review.',
-  finished: 'The agent finished, but its output could not be read: check that the plan reflects it.',
+  finished: 'The agent finished. The plan may already have been replaced by the revised one: check that it reflects the request.',
   started: 'The revised plan may be partly or fully written: check what the agent wrote before sending it again.',
   unknown: 'The request may not have reached the agent: if the plan does not reflect it, send it again.',
 };

@@ -315,20 +315,22 @@ export class RecoverStuckTasksUseCase {
         return;
       }
     }
-    // The phase's own output is the plan only while nothing came after its prompt.
-    const ownPlan = round !== null && !round.followedUp;
+    // The phase's own output is the plan while nothing came after its prompt, or while nobody was ever shown one.
+    const ownPlan = round !== null && (!round.followedUp || (!round.presented && !task.planMarkdown));
+    const instruction = round?.instruction ?? null;
 
     if (usesHttpSignalPath(unit.workerExecutionMode)) {
       const turn = this.turnRepo.findLatestByRunPhase(task.run, phase);
-      if (turn && this.applyTurnRecovery(task, phase, turn, unit, phaseDef, unitType, ownPlan)) return;
+      if (turn && this.applyTurnRecovery(task, phase, turn, unit, phaseDef, unitType, ownPlan, instruction)) return;
     }
 
     const complete = await this.isPhaseComplete(task, phase, unit, phaseDef.pushVerify);
 
     if (complete) {
       if (phaseDef.planApproval && task.requirePlanApproval) {
-        if (ownPlan && round.prompt) this.savePlan(task, await this.readRecordedOutput(task, server, round.prompt));
-        this.awaitPlanApproval(task);
+        const prompt = ownPlan ? lastPhasePrompt(this.logRepo.findByRun(task.run), phase) : null;
+        if (prompt) this.savePlan(task, await this.readRecordedOutput(task, server, prompt));
+        this.reviewOwnPlan(task, unit, instruction);
         return;
       }
       const phaseIdx = phaseNames.indexOf(phase);
@@ -362,9 +364,9 @@ export class RecoverStuckTasksUseCase {
       .catch((err: Error) => this.logger.warn(`Recovery resume failed for task ${task.id}: ${err.message}`));
   }
 
-  private applyTurnRecovery(task: StuckTask, phase: string, turn: AgentTurn, unit: Unit, phaseDef: UnitTypePhase, unitType: UnitType, ownPlan: boolean): boolean {
+  private applyTurnRecovery(task: StuckTask, phase: string, turn: AgentTurn, unit: Unit, phaseDef: UnitTypePhase, unitType: UnitType, ownPlan: boolean, instruction: OpenInstruction | null): boolean {
     if (turn.status === 'questions') return this.recoverQuestions(task, turn);
-    if (phaseDef.planApproval && turn.status === 'completed') return this.recoverCompletedPlanning(task, turn, ownPlan);
+    if (phaseDef.planApproval && turn.status === 'completed') return this.recoverCompletedPlanning(task, turn, unit, ownPlan, instruction);
     if (phaseDef.testFailedRollbackTo && turn.status === 'test_failed') {
       this.recoverTestFailed(task, unit, phaseDef, unitType);
       return true;
@@ -381,11 +383,17 @@ export class RecoverStuckTasksUseCase {
     return true;
   }
 
-  private recoverCompletedPlanning(task: StuckTask, turn: AgentTurn, ownPlan: boolean): boolean {
+  private recoverCompletedPlanning(task: StuckTask, turn: AgentTurn, unit: Unit, ownPlan: boolean, instruction: OpenInstruction | null): boolean {
     if (ownPlan) this.savePlan(task, this.readTurnOutput(turn.id));
     if (!task.requirePlanApproval) return false;
-    this.awaitPlanApproval(task);
+    this.reviewOwnPlan(task, unit, instruction);
     return true;
+  }
+
+  /** An instruction sent while the first plan was still being made is not in that plan for certain: say so. */
+  private reviewOwnPlan(task: StuckTask, unit: Unit, instruction: OpenInstruction | null): void {
+    if (instruction) this.returnToReview(task, unit, instruction, 'unknown');
+    else this.awaitPlanApproval(task);
   }
 
   private async readFollowUp(task: StuckTask, unit: Unit, server: ServerConfig, round: PlanRound): Promise<{ done: boolean; text: string | null }> {
@@ -399,11 +407,13 @@ export class RecoverStuckTasksUseCase {
 
   /** The agent is not resumed: a new planning prompt would not carry what was asked, so a person decides. */
   private returnToReview(task: StuckTask, unit: Unit, instruction: OpenInstruction | null, outcome: InterruptedOutcome): void {
+    // The status comes first: this record closes the instruction for the next recovery, so the hub must not die between
+    // the two with the task still running.
+    this.awaitPlanApproval(task);
     // A task in progress was taken up again after the review, even when nothing of the instruction got recorded.
     if (instruction || task.status === 'in_progress') {
       this.logRepo.append(task.run, unit.id, 'status_change', { status: 'phase_review', message: interruptedPlanMessage(instruction, outcome) });
     }
-    this.awaitPlanApproval(task);
   }
 
   private awaitPlanApproval(task: StuckTask): void {
