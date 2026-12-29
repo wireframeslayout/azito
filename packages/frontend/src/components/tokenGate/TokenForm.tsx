@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { FormInput } from '../ui/FormInput';
 import { Button } from '../ui/Button';
 import { setUiToken, validateTokenInput } from '../../api/token';
+import UnsentWorkNotice from './UnsentWorkNotice';
 
 /** Signing in by pasting the UI token. */
 export default function TokenForm() {
@@ -33,6 +34,7 @@ export default function TokenForm() {
         aria-describedby={error ? 'token-gate-error' : undefined}
       />
       {error && <p id="token-gate-error" role="alert" className="token-gate-error">{error}</p>}
+      <UnsentWorkNotice />
       <div className="token-gate-actions">
         <Button variant="primary" type="submit">{t('actions.connect')}</Button>
       </div>

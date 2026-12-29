@@ -7,6 +7,7 @@ import { canStoreToken, setUiToken } from '../../api/token';
 import { discardPairingCode } from '../../lib/pairingLink';
 import { guessDevice } from '../../lib/deviceIdentity';
 import { claimPairingCode } from './claimPairingCode';
+import UnsentWorkNotice from './UnsentWorkNotice';
 
 /** Registering this device with a pairing code; the hub answers with the device's own token. */
 interface PairingFormProps {
@@ -99,6 +100,7 @@ export default function PairingForm({ initialCode, onRegistered, onCancel, onSen
         />
       </div>
       {error && error.field !== 'neverExpires' && <p id="pairing-error" role="alert" className="token-gate-error">{error.message}</p>}
+      <UnsentWorkNotice />
       <div className="token-gate-actions">
         {onCancel && <Button type="button" onClick={onCancel} disabled={sending}>{t('actions.cancel')}</Button>}
         <Button variant="primary" type="submit" loading={sending} loadingLabel={t('tokenGate.pairing.registering')}>

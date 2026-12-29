@@ -3,6 +3,7 @@ import { useApi } from './useApi';
 import { callApi } from '../api/contractClient';
 import { setReadableRoutes } from '../api/readScope';
 import { isClientToken, getUiToken } from '../api/token';
+import { applyStorageScope } from '../lib/conversationStorage';
 import { LoadingState } from '../components/ui/LoadingState';
 import type { AuthSelf } from '../types/client';
 
@@ -30,6 +31,8 @@ export function AuthSelfProvider({ children }: { children: ReactNode }) {
 
   const load = useCallback(() => {
     const settle = (self: AuthSelf | null) => {
+      // Before the children mount and read what is kept. Unknown: nothing is touched.
+      if (self) applyStorageScope(self.kind === 'client' && self.client.scope === 'read' ? 'read' : 'full');
       // Before the state update, so that it is in place when the children mount.
       setReadableRoutes(self?.kind === 'client' ? self.readableRoutes ?? null : null);
       setState({ self, loading: false });
