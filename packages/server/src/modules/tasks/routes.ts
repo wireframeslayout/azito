@@ -7,6 +7,7 @@ import type { IProjectRepository } from '../projects/Project';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
 import { resolveEffectiveInputPolicy } from '../projects/ProjectServer';
 import type { IExecutionLogRepository } from './ExecutionLog';
+import { userInstructionsOf } from './followUpText';
 import type { ExecuteTaskUseCase } from './execution/ExecuteTaskUseCase';
 import type { IUnitRepository, SubagentConfig } from '../units/Unit';
 import type { IServerRepository } from '../servers/Server';
@@ -554,9 +555,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         secretNames,
         pendingFollowUpPreview: (() => {
           if (!task.pendingFollowUpBody) return null;
-          const marker = '## User Instructions\n';
-          const idx = task.pendingFollowUpBody.indexOf(marker);
-          const userPart = idx >= 0 ? task.pendingFollowUpBody.slice(idx + marker.length) : task.pendingFollowUpBody;
+          const userPart = userInstructionsOf(task.pendingFollowUpBody);
           return userPart.slice(0, 200) + (userPart.length > 200 ? '…' : '');
         })(),
         pendingFollowUpPhases: task.pendingFollowUpPhases
