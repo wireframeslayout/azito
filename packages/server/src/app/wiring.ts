@@ -108,6 +108,7 @@ import { SqliteThreadRepository } from '../modules/threads/SqliteThreadRepositor
 import { ThreadArchiveService } from '../modules/threads/ThreadArchiveService';
 import { ThreadGate } from '../modules/threads/ThreadGate';
 import { SqliteRunRepository } from '../modules/runs/SqliteRunRepository';
+import { SqliteThreadReferenceRepository } from '../modules/threads/references/SqliteThreadReferenceRepository';
 import { SqliteTaskTokenRepository } from '../modules/tasks/tokens/SqliteTaskTokenRepository';
 import { SqliteExecutionLogRepository } from '../modules/tasks/SqliteExecutionLogRepository';
 import { SqliteProjectServerRepository } from '../modules/projects/SqliteProjectServerRepository';
@@ -240,6 +241,7 @@ export interface Repositories {
   taskRepo: SqliteTaskRepository;
   threadRepo: SqliteThreadRepository;
   runRepo: SqliteRunRepository;
+  threadReferenceRepo: SqliteThreadReferenceRepository;
   taskTokenRepo: SqliteTaskTokenRepository;
   logRepo: SqliteExecutionLogRepository;
   projectServerRepo: SqliteProjectServerRepository;
@@ -457,6 +459,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
   const taskRepo = new SqliteTaskRepository(db, taskTokenRepo);
   const threadRepo = new SqliteThreadRepository(db);
   const runRepo = new SqliteRunRepository(db);
+  const threadReferenceRepo = new SqliteThreadReferenceRepository(db);
   const logRepo = new SqliteExecutionLogRepository(db);
   const projectServerRepo = new SqliteProjectServerRepository(db);
   const projectSecretRepo = new SqliteProjectSecretRepository(db);
@@ -483,6 +486,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
     taskRepo,
     threadRepo,
     runRepo,
+    threadReferenceRepo,
     taskTokenRepo,
     logRepo,
     projectServerRepo,

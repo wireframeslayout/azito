@@ -305,6 +305,11 @@ export const routeAccess = {
   'GET /api/tasks/:id/runs': { who: 'operator', read: true, task: { operation: 'tasks.detail', conditional: true } },
   'GET /api/tasks/:id/windows': readable,
   'POST /api/tasks/:id/windows': operator,
+  // thread references
+  'GET /api/threads/:id/references': operatorAlways,
+  'POST /api/threads/:id/references': operatorAlways,
+  'DELETE /api/threads/:id/references/:referenceId': operatorAlways,
+  'PATCH /api/threads/:id/references/:referenceId': operatorAlways,
   // transcripts
   'GET /api/transcripts': operator,
   'GET /api/transcripts/:agent/:id': operator,

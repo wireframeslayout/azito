@@ -3,6 +3,7 @@ import { currentRunSql } from '../../shared/db/currentRun';
 import type { Task, ITaskRepository, TaskRequestUpdate, TaskRunUpdate, ThreadTask } from './Task';
 import type { RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
 import { SqliteRunRepository } from '../runs/SqliteRunRepository';
+import { SqliteThreadReferenceRepository } from '../threads/references/SqliteThreadReferenceRepository';
 import type { TaskStatus } from './TaskStatus';
 import type { SubagentConfig } from '../units/Unit';
 import type { ITaskTokenRepository } from './tokens/TaskToken';
@@ -154,6 +155,7 @@ function parseSubagentConfig(raw: unknown): SubagentConfig | null {
 
 export class SqliteTaskRepository implements ITaskRepository {
   private readonly runs: SqliteRunRepository;
+  private readonly references: SqliteThreadReferenceRepository;
   private listStmt;
   private listByProjectStmt;
   private listByUnitStmt;
@@ -180,6 +182,7 @@ export class SqliteTaskRepository implements ITaskRepository {
   private updateStatusIfWindowMatchesWithWorktreeStmt;
   constructor(private db: SqliteDatabase, private taskTokenRepo: ITaskTokenRepository) {
     this.runs = new SqliteRunRepository(db);
+    this.references = new SqliteThreadReferenceRepository(db);
     this.listStmt = db.prepare(`${SELECT_TASKS} ${BY_PRIORITY}`);
     this.listByProjectStmt = db.prepare(`${SELECT_TASKS} AND t.project_id = ? ${BY_PRIORITY}`);
     this.listByUnitStmt = db.prepare(`${SELECT_TASKS} AND t.unit_id = ? ${BY_PRIORITY}`);
@@ -336,6 +339,8 @@ export class SqliteTaskRepository implements ITaskRepository {
     return this.db.transaction((): RunRef => {
       const run = this.runs.continuation(taskId);
       this.syncArchivedAt(taskId);
+      // A successor taken away takes the pull request it was handed with it.
+      this.references.syncAutomatic(taskId);
       return run;
     })();
   }
@@ -377,6 +382,7 @@ export class SqliteTaskRepository implements ITaskRepository {
         if (field !== 'status' && field !== 'selfReviewCount' && data[field] != null) Object.assign(state, { [field]: data[field] });
       }
       if (Object.keys(state).length > 0) this.updateRun(this.runs.current(taskId), state);
+      this.references.syncAutomatic(taskId);
       return taskId;
     })();
   }
@@ -413,27 +419,30 @@ export class SqliteTaskRepository implements ITaskRepository {
     const current = this.getStmt.get(id) as TaskRow | undefined;
     if (!current) return;
     const json = (value: unknown, kept: unknown): unknown => (value === undefined ? kept : value === null ? null : JSON.stringify(value));
-    this.updateStmt.run(
-      data.title ?? current.title,
-      data.description ?? current.description,
-      data.unitId !== undefined ? data.unitId : current.unit_id,
-      data.serverName !== undefined ? data.serverName : current.server_name,
-      data.priority ?? current.priority,
-      data.selfReviewMaxAttempts !== undefined ? data.selfReviewMaxAttempts : current.self_review_max_attempts,
-      data.requirePlanApproval !== undefined ? (data.requirePlanApproval ? 1 : 0) : current.require_plan_approval,
-      data.source !== undefined ? data.source : current.source,
-      data.sourceRef !== undefined ? data.sourceRef : current.source_ref,
-      data.baseBranch !== undefined ? data.baseBranch : current.base_branch,
-      data.targetBranch !== undefined ? data.targetBranch : current.target_branch,
-      data.skipPr !== undefined ? (data.skipPr ? 1 : 0) : current.skip_pr,
-      data.workingDirectory !== undefined ? data.workingDirectory : current.working_directory,
-      data.branch !== undefined ? data.branch : current.branch,
-      json(data.reviewSubagent, current.review_subagent),
-      json(data.implementSubagent, current.implement_subagent),
-      data.sleepAfterPush !== undefined ? (data.sleepAfterPush != null ? (data.sleepAfterPush ? 1 : 0) : null) : current.sleep_after_push,
-      data.inputTrust !== undefined ? data.inputTrust : current.input_trust,
-      id,
-    );
+    this.db.transaction(() => {
+      this.updateStmt.run(
+        data.title ?? current.title,
+        data.description ?? current.description,
+        data.unitId !== undefined ? data.unitId : current.unit_id,
+        data.serverName !== undefined ? data.serverName : current.server_name,
+        data.priority ?? current.priority,
+        data.selfReviewMaxAttempts !== undefined ? data.selfReviewMaxAttempts : current.self_review_max_attempts,
+        data.requirePlanApproval !== undefined ? (data.requirePlanApproval ? 1 : 0) : current.require_plan_approval,
+        data.source !== undefined ? data.source : current.source,
+        data.sourceRef !== undefined ? data.sourceRef : current.source_ref,
+        data.baseBranch !== undefined ? data.baseBranch : current.base_branch,
+        data.targetBranch !== undefined ? data.targetBranch : current.target_branch,
+        data.skipPr !== undefined ? (data.skipPr ? 1 : 0) : current.skip_pr,
+        data.workingDirectory !== undefined ? data.workingDirectory : current.working_directory,
+        data.branch !== undefined ? data.branch : current.branch,
+        json(data.reviewSubagent, current.review_subagent),
+        json(data.implementSubagent, current.implement_subagent),
+        data.sleepAfterPush !== undefined ? (data.sleepAfterPush != null ? (data.sleepAfterPush ? 1 : 0) : null) : current.sleep_after_push,
+        data.inputTrust !== undefined ? data.inputTrust : current.input_trust,
+        id,
+      );
+      if (data.source !== undefined || data.sourceRef !== undefined) this.references.syncAutomatic(id);
+    })();
   }
 
   updateRun(run: RunRef, data: TaskRunUpdate): void {
@@ -453,6 +462,8 @@ export class SqliteTaskRepository implements ITaskRepository {
         values.push(value);
       }
       if (columns.length > 0) this.db.prepare(`UPDATE runs SET ${columns.join(', ')} WHERE id = ?`).run(...values, run.runId);
+      // An earlier run's pull request counts too.
+      if (data.prUrl !== undefined) this.references.syncAutomatic(run.taskId);
       if (!isCurrent) return;
       this.touchStmt.run(run.taskId);
       if (data.status) {

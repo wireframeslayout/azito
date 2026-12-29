@@ -88,6 +88,7 @@ import { handleTerminalConnection } from '../modules/tmux/ws/terminalHandler';
 import { handleTaskLogStream } from '../modules/tasks/ws/taskLogHandler';
 import { handleNotificationStream } from '../modules/notifications/ws/notificationHandler';
 import sessionRoutes from '../modules/sessions/routes';
+import threadReferenceRoutes from '../modules/threads/references/routes';
 import sessionBrowseRoutes from '../modules/sessions/browseRoutes';
 import { StartFolders } from '../modules/sessions/StartFolders';
 import { StartLocationPolicy } from '../modules/sessions/StartLocationPolicy';
@@ -611,6 +612,10 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(pairingRoutes, { pairingService });
   await app.register(wsTicketRoute, { tickets: wsTickets });
   await app.register(runsRoutes, { runRepo: wiring.runRepo, taskExists: (id) => taskRepo.findById(id) !== null });
+  await app.register(threadReferenceRoutes, {
+    referenceRepo: wiring.threadReferenceRepo,
+    changed: (threadId) => notificationBus.emit({ type: 'thread-references:updated', payload: { threadId } }),
+  });
   await app.register(tasksRoutes, {
     muxDriverRegistry,
     taskRepo, threadArchiveService, threadGate, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles,

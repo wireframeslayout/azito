@@ -18,6 +18,7 @@ export const notificationEventSchema = z.discriminatedUnion('type', [
       networkCategory: z.string().nullable(),
     }),
   })),
+  event('thread-references:updated', z.object({ threadId: z.number() })),
   event('subagents:updated', z.object({ windowId: z.number(), sessionId: z.string() })),
   event('sessions:updated', z.object({ serverName: z.string() })),
   event('task:status', z.object({ taskId: z.number(), status: z.string(), title: z.string().optional(), projectId: z.number().optional(), reason: z.string().optional() })),
