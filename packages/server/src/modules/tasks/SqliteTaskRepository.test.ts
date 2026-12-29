@@ -87,6 +87,18 @@ describe('SqliteTaskRepository.consumePendingApproval (Issue #328 ninth-round re
     expect(task?.status).toBe('pending_approval');
   });
 
+  it('persists a decision answer id on its run and consumes a plan rejection only once', () => {
+    const run = repo.currentRun(taskId);
+    repo.updateRun(run, { decisionAnswerId: 'answer-1' });
+    expect(db.prepare('SELECT decision_answer_id FROM runs WHERE id = ?').get(run.runId)).toEqual({ decision_answer_id: 'answer-1' });
+
+    repo.updateStatus(run, 'phase_review');
+    repo.updateRun(run, { planMarkdown: 'plan' });
+    expect(repo.rejectPlan(run, 'plan', 'answer-2')).toBe(true);
+    expect(repo.rejectPlan(run, 'plan', 'answer-2')).toBe(false);
+    expect(db.prepare('SELECT status, decision_answer_id FROM runs WHERE id = ?').get(run.runId)).toEqual({ status: 'failed', decision_answer_id: 'answer-2' });
+  });
+
   it('a SECOND call for the same task (double-submitted approval) is rejected — the compare-and-clear affects zero rows', () => {
     const first = repo.consumePendingApproval(repo.currentRun(taskId), { executionApprovedFingerprintHash: 'abc123' });
     const second = repo.consumePendingApproval(repo.currentRun(taskId), { executionApprovedFingerprintHash: 'should-not-apply' });
