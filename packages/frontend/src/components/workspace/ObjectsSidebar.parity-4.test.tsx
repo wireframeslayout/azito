@@ -15,7 +15,7 @@ vi.mock('../../hooks/useTerminalTargetOpener', () => ({ useOpenTerminalTarget: (
 vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats }));
 vi.mock('../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openChat: vi.fn() }) }));
 
-const chat = { id: 90, number: 1025, serverName: 'local', projectId: 1, cwd: '/tmp/x', title: '会話', owner: 'chat', windowId: null, activity: 'idle', problem: null, lastTurn: null, lastTurnId: null, updatedAt: '2026-01-01 00:00:00' };
+const chat = { id: 90, number: 1025, serverName: 'local', projectId: 1, cwd: '/tmp/x', title: '会話', owner: 'chat', windowId: null, activity: 'idle', problem: null, lastTurn: null, lastTurnId: null, schedules: [] as { id: string }[], updatedAt: '2026-01-01 00:00:00' };
 const win = (id: number, label: string, over: object = {}) => ({ id, ownerType: 'project', serverName: 'local', tmuxTarget: `main:${id}`, windowType: 'terminal', label, labelSource: 'user', isPrimary: false, ...over });
 const windows = [win(1, 'うごく'), win(2, 'まつ'), win(3, 'まつ別', { serverName: 'other' }), win(4, 'ねる', { sleeping: true }), win(5, 'きえた')];
 const session = (ids: number[]) => [{ name: 'main', windows: ids.map((id) => ({ index: id, name: `w${id}`, windowId: id, ref: `{"kind":"tmux","workspace":"main","window":"w${id}"}`, panes: [{ index: 0, ordinal: 1, title: '', command: 'sh', active: true }] })) }];
@@ -88,6 +88,13 @@ it('P0171: 検索欄で絞り込み、該当なしは検索語を出し、Esc �
   fireEvent.keyDown(field, { key: 'Escape' });
   expect(field).toHaveValue('');
   expect(screen.getByText('うごく')).toBeInTheDocument();
+});
+
+it('予約のあるチャットの行にだけ「予約あり」を出す', () => {
+  mocks.chats = [chat, { ...chat, id: 91, number: 1026, title: '予約つき', schedules: [{ id: 'a' }] }];
+  view();
+  expect(screen.getAllByText('予約あり')).toHaveLength(1);
+  expect(screen.getByText('予約あり').closest('button')).toHaveTextContent('予約つき');
 });
 
 it('P0173: チャットは番号のどの書き方でも絞り込め、未題は「チャット W-番号」で出す', () => {

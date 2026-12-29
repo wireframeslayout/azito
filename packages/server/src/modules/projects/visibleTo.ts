@@ -1,5 +1,5 @@
 import type { Principal } from '../../shared/auth/Principal';
-import { sanitizeDiscoveredRemoteUrl } from '../git/sanitizeDiscoveredRemoteUrl';
+import { sanitizeDiscoveredRemoteUrl } from '../../shared/sanitizeDiscoveredRemoteUrl';
 
 interface WithRepositoryUrls {
   repositoryUrl: string | null;

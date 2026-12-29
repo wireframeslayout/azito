@@ -21,7 +21,7 @@ describe('a hub that stops while a machine has not answered', () => {
     fixture = createFixture();
     hub = await startHarness(fixture);
     const session = await newConversation(hub.sessions, fixture);
-    await hub.sessions.service.send(session, { id: randomUUID(), text: `hold:${path.join(fixture.root, 'never')}` });
+    await hub.sessions.service.send(session, { id: randomUUID(), text: `hold:${path.join(fixture.root, 'never')}`, kind: 'typed' });
     await until(() => hub.sessions.service.detail(session).turns[0].state === 'running', 'the work');
     const { pid, claudePid } = runnerRecord(fixture, session);
     hub.close();

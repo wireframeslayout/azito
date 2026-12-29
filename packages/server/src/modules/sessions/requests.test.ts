@@ -38,7 +38,7 @@ const service = () => hub.sessions.service;
 const detail = () => service().detail(session);
 const requests = () => detail().requests;
 const turns = () => detail().turns;
-const send = (text: string) => service().send(session, { id: randomUUID(), text });
+const send = (text: string) => service().send(session, { id: randomUUID(), text, kind: 'typed' });
 const finished = () => until(() => !['accepted', 'running'].includes(turns().at(-1)!.state), 'the turn');
 const open = () => until(() => requests().at(-1)?.state === 'open', 'a request');
 const delivered = () => until(() => requests().at(-1)?.state === 'delivered', `delivery (${requests().at(-1)?.state})`);

@@ -1,0 +1,56 @@
+name = "dev-standard"
+label = "開発の標準"
+description = "1 つの依頼を、計画から PR まで進める"
+
+[input]
+kind = "request"
+label = "依頼内容"
+required = true
+example = "一覧を日付で絞り込みたい"
+
+[trigger]
+allow = ["now", "schedule", "event"]
+default = "now"
+events = ["issue.labeled"]
+
+[target]
+many = false
+
+[run]
+each = "subthread"
+when_waiting = "start_next"
+max_parallel = 3
+
+[[steps]]
+id = "plan"
+label = "計画"
+skill = "planning-default"
+confirm = true
+
+[[steps]]
+id = "implement"
+label = "実装"
+skill = "implementing-default"
+writes = true
+
+[[steps]]
+id = "review"
+label = "レビュー"
+skill = "reviewing-default"
+conversation = "new"
+on_fail = "implement"
+max_retries = 2
+
+[[steps]]
+id = "test"
+label = "テスト"
+skill = "testing-default"
+on_fail = "implement"
+max_retries = 2
+
+[[steps]]
+id = "push"
+label = "PR 作成"
+skill = "pushing-default"
+writes = true
+verify = "push"

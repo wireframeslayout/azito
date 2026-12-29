@@ -14,6 +14,7 @@ import type { SupervisorEntry } from '../modules/supervisors/SupervisorRegistry'
 import type { UpdateProgressResponse, UpdateStatusResponse, VersionEntry } from '../modules/system/SystemUpdateService';
 import type { ExecutionLog } from '../modules/tasks/ExecutionLog';
 import type { Unit } from '../modules/units/Unit';
+import type { WorkflowList } from '../modules/workflows/WorkflowLoader';
 import type { Task } from '../modules/tasks/Task';
 import type { Window } from '../modules/windows/Window';
 import type { SessionSummary, SubagentSummary, TranscriptEntry } from '../modules/transcripts/sources/TranscriptSource';
@@ -42,6 +43,7 @@ import type { ProjectDetail } from '../modules/projects/Project';
 import type { ProjectServer } from '../modules/projects/ProjectServer';
 import type { ProjectServerDistributionInfo } from '../modules/projects/routes';
 import type { ProjectSecret } from '../modules/projects/SqliteProjectSecretRepository';
+import type { ExecutionProfile } from '../modules/profiles/ExecutionProfile';
 
 /** Every key of every object, at any depth, as dotted paths: a missing optional field shows too. */
 type Keys<T> = T extends readonly (infer I)[] ? Keys<I>
@@ -95,6 +97,8 @@ describe('contract types against the domain types', () => {
     expectTypeOf<Keys<RouteResponse<'GET /api/units/:id/logs'>>>().toEqualTypeOf<Keys<ExecutionLog[]>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/audit-log'>>>().toEqualTypeOf<Keys<AuditLogRow[]>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/supervisors'>>>().toEqualTypeOf<Keys<SupervisorEntry[]>>();
+    expectTypeOf<RouteResponse<'GET /api/workflows'>>().toEqualTypeOf<WorkflowList>();
+    expectTypeOf<RouteResponse<'GET /api/execution-profiles'>>().toEqualTypeOf<ExecutionProfile[]>();
     expectTypeOf<Keys<RouteResponse<'GET /api/operations'>>>().toEqualTypeOf<Keys<RunningOperation[]>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/agent-activity'>>>().toEqualTypeOf<Keys<AgentActivityEntry[]>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/debug/activity'>>>().toEqualTypeOf<Keys<ActivityDiagnosticRow[]>>();
@@ -118,11 +122,12 @@ describe('contract types against the domain types', () => {
 
 describe('contract types against the domain types (tasks, agents)', () => {
   it('have the same fields', () => {
-    type Detail = Task & { windows: Window[]; paneAlive: boolean | null; unitType: { name: string; phases: { name: string; label: string }[] } | null };
+    type TaskDetailFields = Omit<Task, 'runEngine' | 'runStarted'>;
+    type Detail = TaskDetailFields & { windows: Window[]; paneAlive: boolean | null; unitType: { name: string; phases: { name: string; label: string }[] } | null };
     expectTypeOf<Keys<RouteResponse<'GET /api/tasks/:id'>>>().toEqualTypeOf<Keys<Detail>>();
     expectTypeOf<RouteResponse<'GET /api/tasks/:id'>['status']>().toEqualTypeOf<Task['status']>();
     expectTypeOf<RouteResponse<'GET /api/tasks/:id'>['pendingOperation']>().toEqualTypeOf<Task['pendingOperation']>();
-    expectTypeOf<Keys<RouteResponse<'GET /api/tasks'>>>().toEqualTypeOf<Keys<(Omit<Task, 'planMarkdown' | 'description' | 'summaryJson' | 'changedFiles'> & { windows: Window[] })[]>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/tasks'>>>().toEqualTypeOf<Keys<(Omit<Task, 'planMarkdown' | 'description' | 'summaryJson' | 'changedFiles' | 'runEngine' | 'runStarted'> & { windows: Window[] })[]>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/tasks/:id/logs'>>>().toEqualTypeOf<Keys<ExecutionLog[]>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/providers'>>>().toEqualTypeOf<Keys<LlmProvider[]>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/agents'>>>().toEqualTypeOf<Keys<(AgentDefinition & { launchCommand: string | null })[]>>();

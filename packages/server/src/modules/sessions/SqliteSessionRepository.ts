@@ -1,7 +1,7 @@
 import { conversationKey } from './startMode';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { takeWindowNumber } from '../../shared/db/windowNumber';
-import type { Effort, PermissionMode, Session, SessionOwner, WindowState } from './Session';
+import type { Effort, ForkSource, LastResult, PermissionMode, Session, SessionOwner, TitleSource, WindowState } from './Session';
 
 export interface NewSession {
   taskId: number | null;
@@ -13,6 +13,17 @@ export interface NewSession {
   model: string | null;
   effort: Effort | null;
   permissionMode: PermissionMode;
+  /** For a workflow step, under this name. */
+  step?: { title: string };
+}
+
+export interface NewFork {
+  forkedFromSessionId: number;
+  requestId: string;
+  source: Omit<ForkSource, 'target' | 'verified' | 'requestedTitle'>;
+  /** The name chosen for it; null: the first message names it. */
+  title: string | null;
+  schedulesUnknown: boolean;
 }
 
 export interface SessionSettings {
@@ -43,23 +54,32 @@ interface SessionRow {
   cli_config_dir: string | null;
   cli_window: string | null;
   cli_opened: number;
+  cli_record_offset: number | null;
+  schedules_unknown: number;
   switching: string | null;
   seen_conversations: string | null;
   title: string | null;
+  title_source: TitleSource | null;
   problem: Session['problem'];
+  forked_from_session_id: number | null;
+  fork_source: string | null;
+  messaging_enabled: number;
   created_at: string;
   updated_at: string;
   archived_at: string | null;
+  for_step: number;
+  schedules_left: number;
+  last_result: string | null;
 }
 
 function toSession(row: SessionRow): Session {
   if (row.number == null) throw new Error(`Session ${row.id} has no number`);
   return {
-    id: row.id, number: row.number, taskId: row.task_id, projectId: row.project_id, serverName: row.server_name, harness: row.harness,
+    id: row.id, number: row.number, forStep: row.for_step === 1, schedulesLeft: row.schedules_left === 1, lastResult: row.last_result ? (JSON.parse(row.last_result) as LastResult) : null, taskId: row.task_id, projectId: row.project_id, serverName: row.server_name, harness: row.harness,
     harnessSessionId: row.harness_session_id, cwd: row.cwd, configDir: row.config_dir, model: row.model, effort: row.effort,
     permissionMode: row.permission_mode, owner: row.owner, generation: row.generation, runnerInstance: row.runner_instance,
-    windowId: row.window_id, cliSessionId: row.cli_session_id, cliConfigDir: row.cli_config_dir, cliWindow: row.cli_window, cliOpened: row.cli_opened === 1, windowState: row.switching as WindowState, seenConversations: row.seen_conversations ? (JSON.parse(row.seen_conversations) as string[]) : [],
-    title: row.title, problem: row.problem, createdAt: row.created_at, updatedAt: row.updated_at, archivedAt: row.archived_at,
+    windowId: row.window_id, cliSessionId: row.cli_session_id, cliConfigDir: row.cli_config_dir, cliWindow: row.cli_window, cliOpened: row.cli_opened === 1, cliRecordOffset: row.cli_record_offset, schedulesUnknown: row.schedules_unknown === 1, windowState: row.switching as WindowState, seenConversations: row.seen_conversations ? (JSON.parse(row.seen_conversations) as string[]) : [],
+    title: row.title, titleSource: row.title_source, problem: row.problem, forkedFromSessionId: row.forked_from_session_id, forkSource: row.fork_source ? (JSON.parse(row.fork_source) as ForkSource) : null, messagingEnabled: row.messaging_enabled === 1, createdAt: row.created_at, updatedAt: row.updated_at, archivedAt: row.archived_at,
   };
 }
 
@@ -70,15 +90,44 @@ export class SqliteSessionRepository {
     return this.db.transaction(() => {
       const number = takeWindowNumber(this.db);
       const result = this.db.prepare(`
-        INSERT INTO sessions (number, task_id, project_id, server_name, harness, harness_session_id, cwd, config_dir, model, effort, permission_mode)
-        VALUES (@number, @taskId, @projectId, @serverName, 'claude', @harnessSessionId, @cwd, @configDir, @model, @effort, @permissionMode)
+        INSERT INTO sessions (number, task_id, project_id, server_name, harness, harness_session_id, cwd, config_dir, model, effort, permission_mode, for_step, title)
+        VALUES (@number, @taskId, @projectId, @serverName, 'claude', @harnessSessionId, @cwd, @configDir, @model, @effort, @permissionMode, @forStep, @title)
       `).run({
         number, taskId: data.taskId, projectId: data.projectId, serverName: data.serverName,
         harnessSessionId: data.harnessSessionId, cwd: data.cwd, configDir: data.configDir,
         model: data.model, effort: data.effort, permissionMode: data.permissionMode,
+        forStep: data.step ? 1 : 0, title: data.step?.title ?? null,
       });
       return this.find(Number(result.lastInsertRowid))!;
     })();
+  }
+
+  /** A conversation that starts as a copy of another one up to a reply. */
+  createFork(data: NewSession, fork: NewFork): Session {
+    return this.db.transaction(() => {
+      const { id } = this.create(data);
+      const source: ForkSource = { ...fork.source, requestedTitle: fork.title, target: data.harnessSessionId, verified: false };
+      this.db.prepare(`
+        UPDATE sessions SET forked_from_session_id = ?, fork_source = ?, fork_request_id = ?, title = ?, title_source = ?,
+          schedules_unknown = ?
+        WHERE id = ?
+      `).run(fork.forkedFromSessionId, JSON.stringify(source), fork.requestId, fork.title, fork.title === null ? null : 'user', Number(fork.schedulesUnknown), id);
+      return this.find(id)!;
+    })();
+  }
+
+  findByForkRequest(requestId: string): Session | null {
+    const row = this.db.prepare('SELECT * FROM sessions WHERE fork_request_id = ?').get(requestId) as SessionRow | undefined;
+    return row ? toSession(row) : null;
+  }
+
+  /** The conversations forked from this one, oldest first. */
+  forksOf(id: number): Session[] {
+    return (this.db.prepare('SELECT * FROM sessions WHERE forked_from_session_id = ? ORDER BY id').all(id) as SessionRow[]).map(toSession);
+  }
+
+  markForkVerified(id: number): void {
+    this.db.prepare("UPDATE sessions SET fork_source = json_set(fork_source, '$.verified', json('true')) WHERE id = ? AND fork_source IS NOT NULL").run(id);
   }
 
   find(id: number): Session | null {
@@ -96,8 +145,16 @@ export class SqliteSessionRepository {
   }
 
   update(id: number, settings: SessionSettings): void {
+    // Only a name the user changed is theirs; a settings save that sends back the same name leaves the source alone.
     this.db.prepare(`
-      UPDATE sessions SET title = @title, model = @model, effort = @effort, permission_mode = @permissionMode, updated_at = datetime('now')
+      UPDATE sessions SET
+        title = @title,
+        title_source = CASE
+          WHEN @title IS title THEN title_source
+          WHEN @title IS NULL OR @title = '' THEN NULL
+          ELSE 'user'
+        END,
+        model = @model, effort = @effort, permission_mode = @permissionMode, updated_at = datetime('now')
       WHERE id = @id
     `).run({ id, ...settings });
   }
@@ -109,6 +166,14 @@ export class SqliteSessionRepository {
         cli_session_id = NULL, cli_config_dir = NULL, updated_at = datetime('now')
       WHERE id = ?
     `).run(owner, cliWindow, id);
+  }
+
+  setCliRecordOffset(id: number, offset: number | null): void {
+    this.db.prepare('UPDATE sessions SET cli_record_offset = ? WHERE id = ?').run(offset, id);
+  }
+
+  setSchedulesUnknown(id: number, unknown: boolean): void {
+    this.db.prepare('UPDATE sessions SET schedules_unknown = ? WHERE id = ?').run(Number(unknown), id);
   }
 
   /** Kept in the column `switching`. */
@@ -131,7 +196,20 @@ export class SqliteSessionRepository {
       // A window that was given another conversation before is this one's now.
       this.db.prepare('UPDATE sessions SET window_id = NULL WHERE window_id = ?').run(windowId);
       this.db.prepare('UPDATE sessions SET window_id = ?, cli_opened = 1 WHERE id = ?').run(windowId, id);
+      this.db.prepare('INSERT OR IGNORE INTO session_windows (session_id, window_id) VALUES (?, ?)').run(id, windowId);
     })();
+  }
+
+  /** Every window the conversation has been open in, closed ones too. */
+  windowsOf(id: number): number[] {
+    return (this.db.prepare('SELECT window_id AS windowId FROM session_windows WHERE session_id = ? ORDER BY window_id').all(id) as { windowId: number }[])
+      .map((row) => row.windowId);
+  }
+
+  /** Every conversation that has been open in the window. */
+  sessionsOfWindow(windowId: number): number[] {
+    return (this.db.prepare('SELECT session_id AS sessionId FROM session_windows WHERE window_id = ? ORDER BY session_id').all(windowId) as { sessionId: number }[])
+      .map((row) => row.sessionId);
   }
 
   /** Every conversation that is not archived, with every ID it has had or its CLI is in. */
@@ -158,7 +236,12 @@ export class SqliteSessionRepository {
 
   /** Names a conversation that has no name; one a person gave stays. */
   nameIfUnnamed(id: number, title: string): void {
-    this.db.prepare('UPDATE sessions SET title = ? WHERE id = ? AND title IS NULL').run(title, id);
+    this.db.prepare("UPDATE sessions SET title = ?, title_source = 'first_message' WHERE id = ? AND title IS NULL").run(title, id);
+  }
+
+  /** Replaces only a name AZITO made from the first message: never one the user gave, however late the title comes. */
+  nameByTitle(id: number, title: string): boolean {
+    return this.db.prepare("UPDATE sessions SET title = ?, title_source = 'generated' WHERE id = ? AND title_source = 'first_message'").run(title, id).changes > 0;
   }
 
   touch(id: number): void {
@@ -171,14 +254,18 @@ export class SqliteSessionRepository {
 
   /**
    * The conversation goes on under another ID (and, from a terminal, maybe in another configuration folder): the row follows
-   * it and the old pair is kept. False: another row has it.
+   * it and the old pair is kept. False: another row has it. `cli_record_offset` was of the record left behind: it goes
+   * back to 0 in the same write.
    */
   changeConversation(id: number, previous: string, next: string, configDir?: string | null): boolean {
     try {
       this.db.transaction(() => {
-        this.db.prepare('INSERT OR IGNORE INTO session_conversations (session_id, harness_session_id, config_dir) SELECT id, ?, config_dir FROM sessions WHERE id = ?')
-          .run(previous, id);
-        this.db.prepare("UPDATE sessions SET harness_session_id = ?, config_dir = IIF(?, ?, config_dir), updated_at = datetime('now') WHERE id = ?")
+        // Left a second time: it is where it was left this time.
+        this.db.prepare(`
+          INSERT INTO session_conversations (session_id, harness_session_id, config_dir) SELECT id, ?, config_dir FROM sessions WHERE id = ?
+          ON CONFLICT (session_id, harness_session_id) DO UPDATE SET config_dir = excluded.config_dir, ended_at = excluded.ended_at
+        `).run(previous, id);
+        this.db.prepare("UPDATE sessions SET harness_session_id = ?, config_dir = IIF(?, ?, config_dir), cli_record_offset = 0, updated_at = datetime('now') WHERE id = ?")
           .run(next, configDir === undefined ? 0 : 1, configDir ?? null, id);
       })();
       return true;
@@ -191,7 +278,7 @@ export class SqliteSessionRepository {
   /** The same conversation is kept in another configuration folder now. False: another row has that pair. */
   moveConfigDir(id: number, configDir: string | null): boolean {
     try {
-      this.db.prepare("UPDATE sessions SET config_dir = ?, updated_at = datetime('now') WHERE id = ?").run(configDir, id);
+      this.db.prepare("UPDATE sessions SET config_dir = ?, cli_record_offset = 0, updated_at = datetime('now') WHERE id = ?").run(configDir, id);
       return true;
     } catch (err) {
       if ((err as { code?: string }).code !== 'SQLITE_CONSTRAINT_UNIQUE') throw err;
@@ -207,6 +294,14 @@ export class SqliteSessionRepository {
     const key = conversationKey(harnessSessionId, configDir);
     if (session.seenConversations.includes(key)) return;
     this.db.prepare('UPDATE sessions SET seen_conversations = ? WHERE id = ?').run(JSON.stringify([...session.seenConversations, key]), id);
+  }
+
+  markSchedulesLeft(id: number): void {
+    this.db.prepare('UPDATE sessions SET schedules_left = 1 WHERE id = ?').run(id);
+  }
+
+  setLastResult(id: number, result: LastResult): void {
+    this.db.prepare('UPDATE sessions SET last_result = ? WHERE id = ?').run(JSON.stringify(result), id);
   }
 
   setProblem(id: number, problem: NonNullable<Session['problem']>): void {
@@ -227,9 +322,9 @@ export class SqliteSessionRepository {
     `).get({ id: harnessSessionId }) !== undefined;
   }
 
-  conversations(id: number): { harnessSessionId: string; endedAt: string }[] {
-    return this.db.prepare('SELECT harness_session_id AS harnessSessionId, ended_at AS endedAt FROM session_conversations WHERE session_id = ? ORDER BY rowid')
-      .all(id) as { harnessSessionId: string; endedAt: string }[];
+  conversations(id: number): { harnessSessionId: string; configDir: string | null; endedAt: string }[] {
+    return this.db.prepare('SELECT harness_session_id AS harnessSessionId, config_dir AS configDir, ended_at AS endedAt FROM session_conversations WHERE session_id = ? ORDER BY ended_at, rowid')
+      .all(id) as { harnessSessionId: string; configDir: string | null; endedAt: string }[];
   }
 
   /** The number of the next runner of this conversation, saved before it is started. */

@@ -4,7 +4,7 @@ import { logoutEndsRunners } from '../../../agent/linger';
 
 const host = (answer: RunnerAgent['runnerCall']) => new AgentRunnerHost({
   serverName: 'box', hubId: '00000000-0000-4000-8000-000000000000', dbGeneration: 2,
-  timing: { idleMs: 1, hublessMs: 1, maxOutputBytes: 1 }, conversationIds: () => ['c'],
+  timing: { idleMs: 1, hublessMs: 1, hublessWorkMs: 120_000, maxOutputBytes: 1 }, conversationIds: () => ['c'],
   agent: { runnerCall: answer, connectRunnerRelay: async () => { throw new Error('not reached'); } },
 });
 

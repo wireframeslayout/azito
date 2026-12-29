@@ -12,6 +12,7 @@ export class SqliteTaskTokenRepository implements ITaskTokenRepository {
   private insertStmt;
   private findActiveHashesByTaskStmt;
   private revokeAllForTaskStmt;
+  private revokeLegacyForTaskStmt;
   private revokeByIdStmt;
   private nextGenerationStmt;
   private activeGenerationStmt;
@@ -25,6 +26,10 @@ export class SqliteTaskTokenRepository implements ITaskTokenRepository {
     );
     this.revokeAllForTaskStmt = db.prepare(
       "UPDATE task_tokens SET revoked_at = datetime('now'), revoke_reason = ? WHERE task_id = ? AND revoked_at IS NULL",
+    );
+    this.revokeLegacyForTaskStmt = db.prepare(
+      "UPDATE task_tokens SET revoked_at = datetime('now'), revoke_reason = ? WHERE task_id = ? AND revoked_at IS NULL "
+      + "AND (run_id IS NULL OR run_id IN (SELECT id FROM runs WHERE task_id = ? AND engine = 'legacy'))",
     );
     this.revokeByIdStmt = db.prepare(
       "UPDATE task_tokens SET revoked_at = datetime('now'), revoke_reason = ? WHERE id = ? AND revoked_at IS NULL",
@@ -63,6 +68,11 @@ export class SqliteTaskTokenRepository implements ITaskTokenRepository {
 
   revokeAllForTask(taskId: number, reason: string): number {
     const result = this.revokeAllForTaskStmt.run(reason, taskId);
+    return result.changes;
+  }
+
+  revokeLegacyForTask(taskId: number, reason: string): number {
+    const result = this.revokeLegacyForTaskStmt.run(reason, taskId, taskId);
     return result.changes;
   }
 

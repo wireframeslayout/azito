@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { referencedNumbers, referenceSpans } from '@azito/shared';
+import { useConversationDirectory } from '../../hooks/useConversationDirectory';
+import { suggestConversations, type ReferenceSender } from '../../lib/conversationDirectory';
+import { ReferenceRow } from './ReferenceRow';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
@@ -6,52 +10,68 @@ import { FilePickButton } from '../ui/FilePickButton';
 import { Spinner } from '../ui/Spinner';
 import { TerminalChatToggle } from '../ui/TerminalChatToggle';
 import type { WindowViewMode } from '../../lib/windowViewMode';
-import { appendToDraft, clearDraft, createDebouncedDraftSaver, loadDraft, changeDraft, subscribeToDraftChanges, subscribeToDraftAppends } from './transcriptDrafts';
-import { TEXT_SEPARATOR, type Submitted } from '../../lib/chatOutbox';
+import {
+  beginSend, dismissRestored, endComposing, getDraft, giveBack, recallAttachments, removeAttachment, saveNow,
+  setAttachmentCheck, setSendError, startComposing, takeForSubmit, useComposerDraft, writeDraft, type ChosenOption,
+} from './composerDraftStore';
+import { textWithoutWord } from './suggestWords';
+import type { Submitted } from '../../lib/chatOutbox';
 import { loadHistory, pushHistory } from './inputHistory';
+import { InputBlockedNotice } from './InputBlockedNotice';
+import { useBlockedSend, type BlockedSend } from './useBlockedSend';
+import type { VisibleInput } from './transcriptTypes';
 import { HistoryPopover } from './HistoryPopover';
-import { StyleSwitcher } from './StyleSwitcher';
-import { useTranscriptStyle } from './transcriptStyle';
-import { CommandPalette, type CommandPaletteStage } from './CommandPalette';
-import FileMentionPalette from './FileMentionPalette';
-import { useFileMention } from './useFileMention';
-import { completeMention } from '../../lib/fileMention';
-import { AttachmentStatus } from './AttachmentStatus';
+import InputSuggest, { inputSuggestListId, inputSuggestOptionId } from './InputSuggest';
+import { useInputCandidates, type InputCandidatesTarget } from './useInputCandidates';
+import { MAX_CONVERSATION_ROWS, useInputSuggest, type ComposerAction } from './useInputSuggest';
+import type { TextReplacement } from './suggestWords';
+import { ComposerAttachmentRow } from './ComposerAttachmentRow';
+import { sendBlockOf, storedOf } from './composerAttachments';
+import { isAttachedIn } from '../../lib/messageAttachments';
+import { attachFiles, type UploadAttachment } from './composerUploads';
 import { useFileDropTarget } from '../../hooks/useFileDropTarget';
 import { useIsMobile } from '../../hooks/useIsMobile';
-import { useAttachments } from '../../hooks/useAttachments';
-import { appendPaths, insertAtSelection } from '../../lib/windowAttachment';
-import { extractCommandQuery, filterChatCommands, expandCommandOutput, textCommandInsertion, type ChatCommand } from './chatCommands';
 import { isImeKey } from '../../lib/ime';
 
-const TEXTAREA_MIN_HEIGHT = 38;
 const THREAD_BUTTON_SIZE = 32;
 const TEXTAREA_MAX_HEIGHT = 120;
-const DRAFT_SAVE_DEBOUNCE_MS = 300;
 const RESTORED_HINT_MS = 1500;
+
+/** Why a message was not taken. `input`: what the agent's input shows, when the message can be sent over it. */
+export interface SendRefusal {
+  message: string;
+  input?: VisibleInput;
+}
 
 export interface ChatComposerProps {
   /** Set: nothing can be typed or sent, and this says why. */
   readOnlyReason?: string;
   /** What can be done about it, on the same line as the reason. */
   readOnlyActions?: ReactNode;
-  /** Which conversation the text being written belongs to (drafts and input history). */
+  /** Which text this input shows and writes; inputs with the same key show the same one (`composerDraftStore`). */
   draftKey: string;
-  /** Sends one message: null when it was taken, otherwise why not (the text then stays). Not used where `submit` is set. */
-  send?: (text: string) => Promise<string | null>;
+  /** The conversation this input writes in. Set: `@` also offers chats and windows. */
+  self?: ReferenceSender;
+  /** AZITO's own operations offered beside the agent's commands. */
+  actions?: readonly ComposerAction[];
+  /**
+   * Sends one message: null when it was taken, otherwise why not (the text then stays). Not used where `submit` is set.
+   * `overInput` is the fingerprint of the refusal's `input`, given only when the person chose to send anyway.
+   */
+  send?: (text: string, overInput?: string) => Promise<SendRefusal | null>;
+  /** Where `send` sends to. A refusal is not offered to be sent again once this differs. */
+  sendTarget?: string;
   /**
    * Takes a message off the input at once, to be shown as being sent; the next one can be written and sent meanwhile. Set
    * instead of `send` where the view shows what is on its way.
    */
   submit?: (text: string) => Promise<Submitted>;
   /** Stores an attached file where the agent can read it. */
-  upload: (file: File) => Promise<{ path: string }>;
-  /** The `/` commands offered. Empty: no palette. */
-  commands: ChatCommand[];
+  upload: UploadAttachment;
+  /** What the suggestions are fetched for: the conversation or the window. */
+  inputTarget?: InputCandidatesTarget;
   /** Finds files of the conversation's folder for `@…`. Not set: `@` is ordinary text. */
-  searchFiles?: (query: string) => Promise<string[]>;
-  /** The chat conversation's form of the input: one box with attach, text and send in it. */
-  thread?: boolean;
+  searchFiles?: (query: string, signal: AbortSignal) => Promise<string[]>;
   /** With `submit`: why a message that nobody waited for was given back to this input. */
   refusal?: string | null;
   /** Under the input: where this conversation runs and how. */
@@ -80,275 +100,249 @@ export interface ChatComposerProps {
  * 送信内容自体は会話の記録の読み取りで反映される。記録に現れる前の表示は、`submit` を渡す画面の側が持つ。
  * textarea＋履歴🕘＋送信↑ の1行構成（SP実機の高さ節約のため）。
  */
-export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, send, submit, refusal, upload, commands: availableCommands, searchFiles, thread, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
+export default function ChatComposer({ actions, readOnlyReason, readOnlyActions, draftKey, self, send, sendTarget, submit, refusal, upload, inputTarget, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
   const { t } = useTranslation('transcript');
-  const [style, setStyle] = useTranscriptStyle();
   const [historyOpen, setHistoryOpen] = useState(false);
-  // The draft from the start: a value that is not yet the draft must never be saved over it (StrictMode saves at once).
-  const [text, setText] = useState(() => loadDraft(draftKey));
-  const [textKey, setTextKey] = useState(draftKey);
-  // Another conversation: its draft takes the input before anything is saved under its key.
-  if (textKey !== draftKey) {
-    setTextKey(draftKey);
-    setText(loadDraft(draftKey));
-  }
-  const [historyIndex, setHistoryIndex] = useState(-1); // -1 = 履歴を辿っていない
-  const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
-  const [showRestoredHint, setShowRestoredHint] = useState(false);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const draftSaverRef = useRef(createDebouncedDraftSaver(DRAFT_SAVE_DEBOUNCE_MS));
-
-  // ─── ファイル添付: ホストの利用者のホーム（~/.azito/attachments）へ置き、その絶対パスをカーソル位置へ差し込む ───
-  const isMobile = useIsMobile();
-  // 送信中に終わったアップロードのパスは、送信の結果が出るまで取っておく（成功で入力欄ごと消されるのを避ける）。
-  const sendingRef = useRef(false);
-  const queuedPathsRef = useRef<{ draftKey: string; path: string }[]>([]);
-  // アップロードを始めた時点の会話（draftKey）と、いまの会話・マウント状態を比べるための最新値。
-  const currentDraftKeyRef = useRef(draftKey);
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    currentDraftKeyRef.current = draftKey;
-  }, [draftKey]);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
-
-  // 入力欄が作り直された（アンマウントして再マウント）あとに、古い入力欄で始めたアップロードが終わると、パスは appendToDraft で
-  // この会話の下書きへ足される。マウント中のこの入力欄へはその通知で届く（送信中なら結果が出るまで取っておく）。
-  useEffect(() => subscribeToDraftAppends(draftKey, (paths) => {
-    if (sendingRef.current) {
-      for (const path of paths) queuedPathsRef.current.push({ draftKey, path });
-      return;
-    }
-    setText((cur) => appendPaths(cur, paths));
+  const draft = useComposerDraft(draftKey);
+  const { text, attachments } = draft;
+  // The cursor counts only for the text it was seen in: a change from elsewhere opens no suggestions.
+  const [cursor, setCursor] = useState({ caret: 0, text });
+  const caret = cursor.text === text ? cursor.caret : 0;
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const keyRef = useRef(draftKey);
+  keyRef.current = draftKey;
+  // Seen from the conversation the input shows now: an upload goes on for the one it was attached in.
+  const attach = (files: File[]) => {
     setHistoryIndex(-1);
-  }), [draftKey]);
-
-  // この関数はアップロードを始めた描画のもの（draftKey はそのときの会話）。終わるまでに状況が変わっても、そのまま呼ばれる。
-  const insertAttachedPath = (path: string) => {
-    if (!mountedRef.current || currentDraftKeyRef.current !== draftKey) {
-      appendToDraft(draftKey, [path]);
-      return;
-    }
-    if (sendingRef.current) {
-      queuedPathsRef.current.push({ draftKey, path });
-      return;
-    }
-    const el = textareaRef.current;
-    if (!el) {
-      appendToDraft(draftKey, [path]);
-      return;
-    }
-    const inserted = insertAtSelection(el.value, el.selectionStart, el.selectionEnd, path);
-    // 同期で反映する: 続けて届く次のファイルのパスが、更新前の入力値へ差し込まれないようにする。
-    flushSync(() => {
-      setText(inserted.text);
-      setHistoryIndex(-1);
-    });
-    el.focus();
-    el.setSelectionRange(inserted.caret, inserted.caret);
+    void attachFiles(draftKey, files, upload);
   };
-  const attachments = useAttachments({ upload, onStored: insertAttachedPath });
+  const composingRef = useRef<string | null>(null);
+  const [historyIndex, setHistoryIndex] = useState(-1); // -1 = 履歴を辿っていない
+  /** The key this input sent for and has no answer to: it is disabled until then. */
+  const [sendingKey, setSendingKey] = useState<string | null>(null);
+  const sending = sendingKey === draftKey;
+  const write = (next: string, nextCaret = next.length, replaced?: { start: number; end: number }) => {
+    setCursor({ caret: nextCaret, text: next });
+    writeDraft(draftKey, next, replaced);
+  };
+  const writeRef = useRef(write);
+  writeRef.current = write;
+  /** What was selected just before an edit of the input. */
+  const replacedRef = useRef<{ start: number; end: number } | undefined>(undefined);
+
+  // ─── ファイル添付: ホストの利用者のホーム（~/.azito/attachments）へ置き、入力欄の下に並べる。パスは送るときに文の後ろへ足す ───
+  const isMobile = useIsMobile();
   // スマホではドロップを無効にする（ボタンと貼り付けのみ）。FileDropZone 側も mobile では何もしない。
-  const dropTarget = useFileDropTarget({ enabled: !isMobile && !readOnlyReason, onFiles: (files) => { void attachments.attach(files); } });
+  const dropTarget = useFileDropTarget({ enabled: !isMobile && !readOnlyReason, onFiles: attach });
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const files = Array.from(e.clipboardData.files);
     if (files.length === 0) return; // テキストの貼り付けは既定の動きのまま
     e.preventDefault();
-    void attachments.attach(files);
+    attach(files);
   };
 
-  // ─── 設定駆動コマンドパレット（Issue #338 フェーズC）───
-  const [activeCommand, setActiveCommand] = useState<ChatCommand | null>(null); // select型: 第2段（options）へ進んだコマンド
-  const [paletteDismissed, setPaletteDismissed] = useState(false); // Esc/外側タップで閉じた状態（同じクエリの間は再表示しない）
-  const [highlightIndex, setHighlightIndex] = useState(0);
-  const [caret, setCaret] = useState(0);
-  const files = useFileMention(text, caret, searchFiles);
-  const selectFile = (path: string) => {
-    if (!files.mention) return;
-    const completed = completeMention(text, files.mention, path);
-    flushSync(() => { setText(completed.text); setCaret(completed.caret); });
-    textareaRef.current?.focus();
-    textareaRef.current?.setSelectionRange(completed.caret, completed.caret);
-  };
+  // ─── 入力の候補（`/`・`$`・`@`）───
+  const inputCandidates = useInputCandidates(inputTarget);
 
-  const commandQuery = extractCommandQuery(text);
-  const paletteCommands = commandQuery !== null ? filterChatCommands(availableCommands, commandQuery) : [];
-  const paletteStage: CommandPaletteStage | 'closed' =
-    commandQuery === null ? 'closed'
-    : activeCommand ? 'options'
-    : paletteDismissed || paletteCommands.length === 0 ? 'closed'
-    : 'commands';
-
-  const dismissPalette = useCallback(() => {
-    if (activeCommand) {
-      // options 段からは1段階戻る（コマンド一覧へ）。
-      setActiveCommand(null);
-      setHighlightIndex(0);
-    } else {
-      setPaletteDismissed(true);
-    }
-  }, [activeCommand]);
-
-  const selectCommand = useCallback((command: ChatCommand) => {
-    if (command.type === 'select') {
-      setActiveCommand(command);
-      setHighlightIndex(0);
-      return;
-    }
-    setText(textCommandInsertion(command));
-    setHistoryIndex(-1);
-    textareaRef.current?.focus();
-  }, []);
-
-  // セッション切り替え時は前セッションの送信エラー表示を持ち越さない。パレットの開閉状態も引き継がない。
-  useEffect(() => {
-    setSendError(null);
-    setActiveCommand(null);
-    setPaletteDismissed(false);
-    setHighlightIndex(0);
-  }, [draftKey]);
-
-  // セッション切り替え時に下書きを復元する（F2）。復元があった場合のみ短時間ヒントを出す。
-  // 直前のセッションでタイマーが残っていてもここで必ず setShowRestoredHint を再設定するため、
-  // 「復元」表示が次のセッションに残留することはない（クリーンアップでタイマーは毎回破棄される）。
-  useEffect(() => {
-    const draft = loadDraft(draftKey);
-    setHistoryIndex(-1);
-    setShowRestoredHint(draft !== '');
-    if (draft !== '') {
-      const timer = setTimeout(() => setShowRestoredHint(false), RESTORED_HINT_MS);
-      return () => clearTimeout(timer);
-    }
-    return undefined;
-  }, [draftKey]);
-
-  // 入力変更を300msデバウンスして下書き保存する（F2）。
-  useEffect(() => {
-    draftSaverRef.current.schedule(draftKey, text);
-  }, [draftKey, text]);
-
-  // アンマウント時・セッション切り替え時は、保留中の保存を cancel せず flush する
-  // （300ms未満での離脱・切り替えによる最新下書きの取りこぼしを防ぐ）。
-  useEffect(() => {
-    const saver = draftSaverRef.current;
-    return () => {
-      saver.flush();
+  useLayoutEffect(() => {
+    // An input drawn with text has its cursor in front of it: what is typed would go there.
+    const el = inputRef.current!;
+    el.setSelectionRange(el.value.length, el.value.length);
+    // The browser's own event, which every kind of edit sends before changing the text.
+    const noteReplaced = () => { replacedRef.current = { start: el.selectionStart, end: el.selectionEnd }; };
+    // Backspace right behind a reference takes the whole of it. During a conversion it is the IME's.
+    const deleteReference = (event: InputEvent) => {
+      if (event.inputType !== 'deleteContentBackward' || event.isComposing || composingRef.current !== null) return;
+      if (el.selectionStart !== el.selectionEnd) return;
+      const span = referenceSpans(el.value).find((s) => s.end === el.selectionStart);
+      if (!span) return;
+      event.preventDefault();
+      replacedRef.current = { start: span.start, end: span.end };
+      el.setSelectionRange(span.start, span.end);
+      // The browser's own delete keeps Ctrl+Z working; where it cannot be used the text is written here.
+      if (document.execCommand?.('delete')) return;
+      flushSync(() => writeRef.current(el.value.slice(0, span.start) + el.value.slice(span.end), span.start, span));
+      el.setSelectionRange(span.start, span.start);
     };
-  }, [draftKey]);
-
-  // 再読み込み・タブを閉じる前に、保留中の保存を書き出す。スマホでは pagehide が来ないことがあるので、隠れた時点でも。
-  useEffect(() => {
-    const saver = draftSaverRef.current;
-    const onHidden = () => { if (document.visibilityState === 'hidden') saver.flush(); };
-    window.addEventListener('pagehide', saver.flush);
-    document.addEventListener('visibilitychange', onHidden);
+    el.addEventListener('beforeinput', noteReplaced);
+    el.addEventListener('beforeinput', deleteReference);
     return () => {
-      window.removeEventListener('pagehide', saver.flush);
-      document.removeEventListener('visibilitychange', onHidden);
+      el.removeEventListener('beforeinput', noteReplaced);
+      el.removeEventListener('beforeinput', deleteReference);
+      // Drawn away while converting: no end of the conversion will come.
+      if (composingRef.current !== null) endComposing(composingRef.current);
     };
   }, []);
+  useEffect(() => setHistoryIndex(-1), [draftKey]);
 
-  useEffect(() => subscribeToDraftChanges(draftKey, (change) => setText(change)), [draftKey]);
+  // 下書きから戻した文の「復元」は短時間だけ出す。
+  useEffect(() => {
+    if (!draft.restored) return undefined;
+    const timer = setTimeout(() => dismissRestored(draftKey), RESTORED_HINT_MS);
+    return () => clearTimeout(timer);
+  }, [draftKey, draft.restored]);
 
   // テキスト内容に応じて textarea の高さを追従させる（ユーザー入力・履歴挿入・送信後クリアの全経路）。
   useEffect(() => {
-    const el = textareaRef.current;
+    const el = inputRef.current;
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = Math.min(el.scrollHeight, TEXTAREA_MAX_HEIGHT) + 'px';
   }, [text]);
 
-  // 送信中に届いたパスを、送信の結果が出たところで入力欄へ渡す。成功なら送った文は消えているので空の入力欄へ、失敗なら残っている文の末尾へ。
-  // 送信中に会話が切り替わっていた分は、始めた会話の下書きへ入れる。
-  const releaseQueuedPaths = useCallback((sent: boolean) => {
-    const queued = queuedPathsRef.current.splice(0);
-    if (queued.length === 0) return;
-    const here = queued.filter((q) => q.draftKey === currentDraftKeyRef.current).map((q) => q.path);
-    for (const key of new Set(queued.filter((q) => q.draftKey !== currentDraftKeyRef.current).map((q) => q.draftKey))) {
-      appendToDraft(key, queued.filter((q) => q.draftKey === key).map((q) => q.path));
-    }
-    if (here.length === 0 || !mountedRef.current) {
-      if (here.length > 0) appendToDraft(currentDraftKeyRef.current, here);
-      return;
-    }
-    setText((cur) => appendPaths(sent ? '' : cur, here));
-    setHistoryIndex(-1);
-  }, []);
-
-  /** `submit` の送信: 入力欄はすぐ空く。送れなかった文は、その後に書いた文の前へ戻す。 */
+  /** `submit` の送信: 送る文は置き場から外してある（入力欄はすぐ空く）。送れなかった文は、その後に書いた文の前へ戻す。 */
   const detached = async (value: string, take: (text: string) => Promise<Submitted>) => {
-    setText('');
     setHistoryIndex(-1);
-    setSendError(null);
-    setActiveCommand(null);
-    setPaletteDismissed(false);
-    setHighlightIndex(0);
-    // At once, not when the input is drawn again: a reload right now must not bring the sent text back as a draft.
-    draftSaverRef.current.schedule(draftKey, '');
-    draftSaverRef.current.flush();
     const taking = take(value);
     onSent();
     let outcome: Submitted;
     try {
       outcome = await taking;
     } catch (err) {
-      outcome = { error: err instanceof Error ? err.message : t('promptBar.sendError'), restore: value };
+      outcome = { error: err instanceof Error ? err.message : t('promptBar.sendError'), restore: [value] };
     }
     if (outcome === null) { pushHistory(value); return; }
     if (outcome === 'returned') return;
     const { error, restore } = outcome;
-    // 入力欄がもう無くても（タブを離れた、別の会話になった）、その会話の入力欄か下書きへ戻る。
-    changeDraft(draftKey, (current) => (current.trim() ? `${restore}${TEXT_SEPARATOR}${current}` : restore));
-    if (mountedRef.current && currentDraftKeyRef.current === draftKey) setSendError(error);
+    // 入力欄がもう無くても（タブを離れた、別の会話になった）、その会話の文へ戻る。
+    giveBack(draftKey, restore);
+    setSendError(draftKey, error);
   };
 
-  // value を明示指定できる送信本体（コマンドパレットの option 選択時は textarea の内容ではなく
-  // 展開済みの output テキストを直接送るため、text state 経由にしない）。
-  const sendText = useCallback(async (value: string) => {
-    const trimmed = value.trim();
-    if (!trimmed || sending || readOnlyReason) return;
+  /** AZITO の操作: claude には送らない。できたら入力欄には `rest` だけが残り、できなければ理由を出して文は残る。 */
+  const runAction = (action: ComposerAction, argument: string, rest: string) => {
+    const refused = action.run(argument);
+    setSendError(draftKey, refused);
+    if (refused !== null) return;
+    suggestions.stayClosedFor(rest);
+    replaceAll(rest);
+    setHistoryIndex(-1);
+    saveNow(draftKey);
+  };
+
+  // 送る文は置き場が決める（`option` は候補の選択肢: その文だけを送る）。描画のときの `text` は送らない。
+  const sendText = async (option?: ChosenOption) => {
+    if (readOnlyReason) return;
+    // By the first word, whatever follows it: that is AZITO's own operation, never a message to the agent.
+    const [, word, argument = ''] = (option ? null : /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(getDraft(draftKey).text.trim())) ?? [];
+    const action = actions?.find((candidate) => candidate.name === word);
+    if (action) {
+      runAction(action, argument, '');
+      return;
+    }
     if (submit) {
-      void detached(trimmed, submit);
+      const taken = takeForSubmit(draftKey, option);
+      if (taken !== null) void detached(taken, submit);
       return;
     }
 
-    setSending(true);
-    sendingRef.current = true;
-    setSendError(null);
-    let sent = false;
-    try {
-      const refusal = await send!(trimmed);
-      if (refusal !== null) {
-        setSendError(refusal);
-        return;
-      }
-      setText('');
-      setHistoryIndex(-1);
-      clearDraft(draftKey);
-      pushHistory(trimmed);
-      setActiveCommand(null);
-      setPaletteDismissed(false);
-      setHighlightIndex(0);
-      sent = true;
-      onSent();
-    } catch (err) {
-      setSendError(err instanceof Error ? err.message : t('promptBar.sendError'));
-    } finally {
-      sendingRef.current = false;
-      setSending(false);
-      releaseQueuedPaths(sent);
+    await dispatch(option);
+  };
+
+  /** Sends what the store gives and waits for the answer. `resend`: the refusal the person chose to send anyway. */
+  const dispatch = async (option?: ChosenOption, resend?: BlockedSend) => {
+    const started = beginSend(draftKey, option);
+    if (!started) return;
+    // Something that waited went in just now: what would be sent is not the message that was refused.
+    if (resend && started.text !== resend.value) {
+      started.settle(t('promptBar.reject.input_not_empty'));
+      blocked.setBlocked(null);
+      return;
     }
-  }, [sending, readOnlyReason, send, submit, draftKey, onSent, releaseQueuedPaths, t]);
+    const { revision } = getDraft(draftKey);
+    // The notice stays, with its button busy, over the send it started itself.
+    if (resend) {
+      blocked.focusAfterSend();
+      blocked.setBlocked({ ...resend, revision: getDraft(draftKey).revision });
+    } else {
+      blocked.setBlocked(null);
+    }
+    setSendingKey(draftKey);
+    let refusal: SendRefusal | null;
+    try {
+      refusal = await (resend ? send!(started.text, resend.input.fingerprint) : send!(started.text));
+    } catch (err) {
+      refusal = { message: err instanceof Error ? err.message : t('promptBar.sendError') };
+    }
+    setSendingKey(null);
+    started.settle(refusal === null ? null : refusal.message);
+    // An answer that arrives under another conversation leaves that one's notice alone.
+    if (keyRef.current === draftKey) {
+      const after = getDraft(draftKey);
+      // Not offered when the text or what is attached changed during the send: only the reason is shown.
+      blocked.setBlocked(refusal?.input && after.revision === revision
+        ? { value: started.text, option, draft: after.text, revision, target: sendTarget, draftKey, input: refusal.input, changed: resend !== undefined }
+        : null);
+    }
+    if (refusal !== null) return;
+    setHistoryIndex(-1);
+    pushHistory(started.text);
+    onSent();
+  };
 
-  const handleSend = useCallback(() => sendText(text), [sendText, text]);
+  const handleSend = () => sendText();
 
-  const selectOption = useCallback((value: string) => {
-    if (!activeCommand) return;
-    sendText(expandCommandOutput(activeCommand, value));
-  }, [activeCommand, sendText]);
+  const busy = sending || draft.sending;
+  const blocked = useBlockedSend({ draft: text, revision: draft.revision, target: sendTarget, draftKey, readOnly: !!readOnlyReason, busy, inputRef });
+  const shownBlocked = blocked.shown;
+  // The notice says why, so the line is not shown with it.
+  const errorText = shownBlocked ? null : draft.sendError ?? refusal;
+  const suggestId = useId();
+  const suggestTargetKey = `${inputTarget ? ('sessionId' in inputTarget ? `session:${inputTarget.sessionId}` : `window:${inputTarget.windowId}`) : 'none'}:${draftKey}`;
+  const replaceSuggestText = (next: TextReplacement): void => {
+    flushSync(() => {
+      write(next.text, next.caret);
+      setHistoryIndex(-1);
+    });
+    const el = inputRef.current;
+    if (el) {
+      el.focus();
+      el.setSelectionRange(next.caret, next.caret);
+    }
+  };
+  // ─── 相手（`@W-41`）───
+  const directory = useConversationDirectory();
+  const references = directory && self ? { directory, self } : null;
+  const isNaming = references !== null && text.includes('@');
+  useEffect(() => {
+    if (isNaming) return directory?.readTitles();
+  }, [isNaming]);
+  const findConversations = references ? (query: string) => suggestConversations(references.directory.entries, query, references.self, MAX_CONVERSATION_ROWS)
+    .map((entry) => ({
+      number: entry.number,
+      name: entry.name,
+      isNumbered: entry.item.untitled === true,
+      description: [t(`references.kinds.${entry.kind}`), entry.projectName, entry.serverName, t(`references.states.${entry.state}`)].join(' · '),
+    })) : undefined;
+  const removeReference = (number: number) => {
+    let next = text;
+    for (const span of referenceSpans(text).filter((s) => s.number === number).reverse()) {
+      next = next.slice(0, span.start) + next.slice(span.end).replace(/^ /, '');
+    }
+    write(next);
+    inputRef.current?.focus();
+  };
+
+  const suggestions = useInputSuggest({
+    text,
+    caret,
+    targetKey: suggestTargetKey,
+    enabled: !readOnlyReason && !sending,
+    candidates: inputCandidates.candidates,
+    status: inputCandidates.status,
+    searchFiles,
+    findConversations,
+    actions,
+    onRunAction: runAction,
+    onReplaceText: replaceSuggestText,
+    onSendOption: (value, word) => {
+      // Nothing can be sent while a send has no answer: what is written stays as it is.
+      if (busy) return;
+      suggestions.stayClosedFor(textWithoutWord(text, word));
+      void sendText({ value, word, seen: text });
+    },
+    reload: () => { inputCandidates.reload(); inputRef.current?.focus(); },
+  });
 
   // 履歴の優先順位（Issue #69 仕様調整4）: 会話トランスクリプトの user 発話（contextHistory）を
   // 主ソースとし、それが0件のとき（セッション未確立の pane-only モード等）のみ localStorage の
@@ -358,12 +352,23 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     [contextHistory],
   );
 
-  const insertFromHistory = useCallback((value: string) => {
-    setText(value);
+  /** An earlier message in place of what is written: its text, and its attachments as attachments. */
+  const recall = (message: string) => {
+    // The history spans other conversations too: only what was attached in this one becomes an attachment again.
+    const value = recallAttachments(draftKey, message, self ? isAttachedIn(self) : () => false);
+    suggestions.stayClosedFor(value);
+    replaceAll(value);
+  };
+
+  const insertFromHistory = (message: string) => {
+    recall(message);
     setHistoryIndex(-1);
     setHistoryOpen(false);
-    textareaRef.current?.focus();
-  }, []);
+    inputRef.current?.focus();
+  };
+
+  /** Puts another text in place of all that is written. */
+  const replaceAll = (next: string) => write(next, next.length, { start: 0, end: text.length });
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     // IME変換中のキー（確定、矢印での候補選択）は変換の操作: 送信・履歴・パレットの対象外とする。
@@ -374,53 +379,18 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       return;
     }
 
-    if (files.mention) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); files.move(e.key === 'ArrowDown' ? 1 : -1); return; }
-      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); selectFile(files.files[files.highlight]); return; }
-      if (e.key === 'Escape') { e.preventDefault(); files.dismiss(); return; }
-    }
+    // 候補が開いているときだけ ↑↓/Enter/Tab/Esc を候補の操作に使う。閉じているときは履歴や既定の動きに任せる。
+    if (suggestions.onKeyDown(e)) return;
 
-    // コマンドパレット表示中は ↑↓/Enter/Esc をパレット操作に割り当てる（既存の送信 Enter・履歴
-    // ナビゲーションと衝突しないよう、パレットが閉じているときのみ以降の既存ロジックに委譲する）。
-    if (paletteStage !== 'closed') {
-      const list = paletteStage === 'commands' ? paletteCommands : (activeCommand?.options ?? []);
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setHighlightIndex((i) => Math.min(i + 1, Math.max(list.length - 1, 0)));
-        return;
-      }
-      if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setHighlightIndex((i) => Math.max(i - 1, 0));
-        return;
-      }
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        const boundedIndex = Math.min(highlightIndex, list.length - 1);
-        if (paletteStage === 'commands') {
-          const command = paletteCommands[boundedIndex];
-          if (command) selectCommand(command);
-        } else {
-          const option = activeCommand?.options?.[boundedIndex];
-          if (option) selectOption(option.value);
-        }
-        return;
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        dismissPalette();
-        return;
-      }
-    }
-
-    if (e.key === 'ArrowUp' && (text.length === 0 || historyIndex !== -1)) {
+    // Not over files attached here: the message recalled would take their place.
+    if (e.key === 'ArrowUp' && ((text.length === 0 && attachments.length === 0) || historyIndex !== -1)) {
       const history = activeHistory();
       if (history.length === 0) return;
       const nextIndex = Math.min(historyIndex + 1, history.length - 1);
       if (nextIndex === historyIndex) return;
       e.preventDefault();
       setHistoryIndex(nextIndex);
-      setText(history[nextIndex]);
+      recall(history[nextIndex]);
       return;
     }
     if (e.key === 'ArrowDown' && historyIndex !== -1) {
@@ -428,35 +398,27 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       const nextIndex = historyIndex - 1;
       if (nextIndex < 0) {
         setHistoryIndex(-1);
-        setText('');
+        recall('');
         return;
       }
-      const history = activeHistory();
       setHistoryIndex(nextIndex);
-      setText(history[nextIndex] ?? '');
+      recall(activeHistory()[nextIndex] ?? '');
     }
   };
 
-  const canSend = text.trim().length > 0 && !sending && !readOnlyReason;
+  const sendBlock = sendBlockOf(attachments);
+  const sendBlockId = useId();
+  const canSend = (text.trim().length > 0 || storedOf(attachments).length > 0) && sendBlock === null && !busy && !readOnlyReason;
+  // A file whose presence could not be asked about does not stop the send, and that is said.
+  const sendNote = sendBlock ? t(`promptBar.attach.blocked.${sendBlock}`)
+    : storedOf(attachments).some((item) => item.check !== 'ok') ? t('promptBar.attach.blocked.unconfirmed') : null;
   // 「/」誘導ヒント（実装C、Issue #338 followup）: 送信はブロックしない非ブロッキング注記。
   // slashCommandsUnseen（例: codex）のときのみ、入力が「/」で始まる間だけ表示する。
-  // 定義済みコマンドパレットが表示されている間はパレットを優先し、ヒントは出さない
-  // （フェーズC: 「定義に一致しない/入力の挙動は従来どおり」＝パレット非表示時のみヒントの出番）。
-  const showSlashCommandHint = slashCommandsUnseen === true && text.trimStart().startsWith('/') && paletteStage === 'closed';
+  // 候補が表示されている間は候補を優先し、ヒントは出さない。
+  const showSlashCommandHint = slashCommandsUnseen === true && text.trimStart().startsWith('/') && !suggestions.open;
 
   return (
-    <div
-      className={thread ? 'thread-composer' : undefined}
-      style={thread ? undefined : {
-        position: 'relative',
-        flexShrink: 0,
-        borderTop: '1px solid var(--border)',
-        background: 'var(--bg-card)',
-        // safe-area は下段の MobileStatusBar が一括確保する（Issue #338 T13）
-        padding: '8px 16px',
-      }}
-      {...dropTarget.handlers}
-    >
+    <div className="thread-composer" {...dropTarget.handlers}>
       {dropTarget.isDragging && (
         <div
           className="raised-surface"
@@ -481,33 +443,10 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           {t('promptBar.attach.dropHint')}
         </div>
       )}
-      {/* 設定駆動コマンドパレット（Issue #338 フェーズC）。「/」入力かつ定義済みコマンドに前方一致
-          するとき、入力欄上部にポップオーバー表示する（浮遊UIのため --bg-elevated 必須）。 */}
-      {!readOnlyReason && paletteStage !== 'closed' && (
-        <CommandPalette
-          stage={paletteStage}
-          commands={paletteCommands}
-          activeCommand={activeCommand ?? undefined}
-          activeValue={
-            paletteStage === 'commands'
-              ? paletteCommands[Math.min(highlightIndex, paletteCommands.length - 1)]?.name
-              : activeCommand?.options?.[Math.min(highlightIndex, (activeCommand.options?.length ?? 1) - 1)]?.value
-          }
-          onSelectCommand={selectCommand}
-          onSelectOption={selectOption}
-          onDismiss={dismissPalette}
-        />
-      )}
-
-      {!readOnlyReason && files.failed && (
-        <div role="alert" style={{ marginBottom: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{t('promptBar.fileSearchFailed')}</div>
-      )}
-      {!readOnlyReason && files.mention && (
-        <FileMentionPalette files={files.files} highlight={files.highlight} onSelect={selectFile} onDismiss={files.dismiss} />
-      )}
+      <InputSuggest idPrefix={suggestId} view={suggestions} />
 
       {/* 復元注記はレイアウト幅に影響させないよう、バー上に絶対配置の1.5秒オーバーレイとして表示する（F2/SP狭幅対策）。 */}
-      {!readOnlyReason && showRestoredHint && (
+      {!readOnlyReason && draft.restored && (
         <div className="raised-surface"
           role="status"
           style={{
@@ -589,66 +528,43 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           {readOnlyActions && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>{readOnlyActions}</div>}
         </div>
       )}
-      <div className={thread ? 'thread-input' : undefined} style={thread ? undefined : { display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+      <div className="thread-input">
         <FilePickButton
           label={t('promptBar.attach.label')}
-          onFiles={(files) => { void attachments.attach(files); }}
+          onFiles={attach}
           disabledReason={readOnlyReason}
-          busy={attachments.progress.total > 0}
-          icon={thread ? 'plus' : undefined}
-          size={thread ? THREAD_BUTTON_SIZE : TEXTAREA_MIN_HEIGHT}
+          busy={sendBlock === 'uploading'}
+          icon="plus"
+          size={THREAD_BUTTON_SIZE}
         />
         <textarea
-          ref={textareaRef}
+          ref={inputRef}
           value={text}
           onChange={(e) => {
-            setText(e.target.value);
-            setCaret(e.target.selectionStart);
+            write(e.target.value, e.target.selectionStart, replacedRef.current);
+            replacedRef.current = undefined;
             setHistoryIndex(-1);
-            // 再入力したらパレットの明示的な閉じ状態・ハイライト位置をリセットする（フィルタ結果が
-            // 変わるたびに毎回追従させる。commands 段でのみ意味を持つ操作だが options 段では
-            // text をユーザーが編集すること自体が想定外なので副作用は無害）。
-            setPaletteDismissed(false);
-            setHighlightIndex(0);
           }}
-          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          onSelect={(e) => setCursor({ caret: e.currentTarget.selectionStart, text: e.currentTarget.value })}
+          onCompositionStart={() => { composingRef.current = draftKey; startComposing(draftKey); }}
+          onCompositionEnd={() => { endComposing(composingRef.current!); composingRef.current = null; }}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           rows={1}
           disabled={sending || !!readOnlyReason}
-          placeholder={t(thread ? (isMobile ? 'promptBar.threadPlaceholderShort' : 'promptBar.threadPlaceholder') : 'promptBar.placeholder')}
+          placeholder={t(isMobile ? 'promptBar.threadPlaceholderShort' : 'promptBar.threadPlaceholder')}
           aria-label={t('promptBar.placeholder')}
-          className={thread ? 'thread-textarea' : undefined}
-          style={thread ? undefined : {
-            flex: 1,
-            minWidth: 0,
-            background: 'var(--bg)',
-            border: '1px solid var(--border)',
-            borderRadius: 'var(--radius-md)',
-            padding: '8px 12px',
-            color: 'var(--text)',
-            fontSize: 'var(--font-base)',
-            fontFamily: 'inherit',
-            outline: 'none',
-            resize: 'none',
-            minHeight: TEXTAREA_MIN_HEIGHT,
-            maxHeight: TEXTAREA_MAX_HEIGHT,
-          }}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={suggestions.open}
+          aria-controls={suggestions.open && suggestions.rows.length > 0 ? inputSuggestListId(suggestId) : undefined}
+          aria-activedescendant={suggestions.open && suggestions.highlight >= 0 ? inputSuggestOptionId(suggestId, suggestions.highlight) : undefined}
+          className="thread-textarea"
         />
-
-        {/* 🎨 表示スタイル切替（Issue #69 S8）: SP コンテンツヘッダーから撤去し、🕘 履歴の隣へ
-            移設。viewMode が渡されている＝チャット表示中（TerminalContainer 経由）のときのみ
-            描画する — デスクトップの ConversationView 単体埋め込み等、viewMode 制御がない
-            経路では従来どおり TerminalContainer 側のツールバーが担う。 */}
-        {viewMode !== undefined && onChangeViewMode && (
-          <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-            <StyleSwitcher value={style} onChange={setStyle} compact />
-          </div>
-        )}
 
         <div style={{ position: 'relative', flexShrink: 0 }}>
           <button
-            className={thread ? 'thread-tool' : historyOpen ? 'raised-surface' : undefined}
+            className="thread-tool"
             type="button"
             onClick={() => setHistoryOpen((o) => !o)}
             disabled={!!readOnlyReason}
@@ -656,18 +572,6 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
             aria-expanded={historyOpen}
             aria-label={t('promptBar.history')}
             title={t('promptBar.history')}
-            style={thread ? undefined : {
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: 38,
-              height: TEXTAREA_MIN_HEIGHT,
-              background: historyOpen ? 'var(--bg-hover)' : 'var(--bg)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--radius-md)',
-              color: 'var(--text-dim)',
-              cursor: 'pointer',
-            }}
           >
             <Icon name="history" size={16} />
           </button>
@@ -681,31 +585,38 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           onClick={handleSend}
           disabled={!canSend}
           aria-label={t('promptBar.sendWithShortcut')}
+          aria-describedby={sendBlock ? sendBlockId : undefined}
           title={t('promptBar.sendWithShortcut')}
-          className={thread ? 'thread-send' : undefined}
-          style={thread ? undefined : {
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: 38,
-            height: TEXTAREA_MIN_HEIGHT,
-            flexShrink: 0,
-            background: canSend ? 'var(--accent)' : 'var(--bg)',
-            border: `1px solid ${canSend ? 'var(--accent)' : 'var(--border)'}`,
-            borderRadius: 'var(--radius-md)',
-            color: canSend ? 'var(--bg-solid)' : 'var(--text-dim)',
-            cursor: canSend ? 'pointer' : 'not-allowed',
-            opacity: canSend ? 1 : 0.6,
-          }}
+          className="thread-send"
         >
-          {sending ? <Spinner size={14} color={canSend && !thread ? 'var(--bg-solid)' : undefined} /> : <Icon name="arrow-up" size={16} />}
+          {busy ? <Spinner size={14} /> : <Icon name="arrow-up" size={16} />}
         </button>
       </div>
 
-      <AttachmentStatus progress={attachments.progress} failures={attachments.failures} onDismissFailures={attachments.dismissFailures} />
+      {references && !readOnlyReason && (
+        <ReferenceRow numbers={referencedNumbers(text)} directory={references.directory} onRemove={removeReference} disabled={busy} />
+      )}
 
-      {(sendError ?? refusal) && (
-        <div role="alert" style={{ marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{sendError ?? refusal}</div>
+      <ComposerAttachmentRow
+        attachments={attachments}
+        onRemove={(id) => { setHistoryIndex(-1); removeAttachment(draftKey, id); inputRef.current?.focus(); }}
+        onChecked={(id, check, size) => setAttachmentCheck(draftKey, id, check, size)}
+        disabled={busy}
+      />
+      <div id={sendBlockId} className="attachment-note" role="status">{sendNote}</div>
+
+      {shownBlocked && (
+        <InputBlockedNotice
+          text={shownBlocked.input.text}
+          truncated={shownBlocked.input.truncated}
+          changed={shownBlocked.changed}
+          sending={busy}
+          onSendAnyway={() => { void dispatch(shownBlocked.option, shownBlocked); }}
+        />
+      )}
+
+      {errorText && (
+        <div role="alert" style={{ marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{errorText}</div>
       )}
       {footer}
     </div>

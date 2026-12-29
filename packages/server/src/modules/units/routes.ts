@@ -18,6 +18,7 @@ import { replyToExecutionGateError } from '../tasks/execution/ExecutionGate';
 import { OutdatedStartError } from '../tasks/execution/OutdatedStartError';
 import { TaskNotFoundError } from '../tasks/execution/TaskNotFoundError';
 import { RunReplacedError } from '../../shared/runReplaced';
+import { assertLegacyContinuation, assertLegacyStart, replyToRunEngineError } from '../runs/runEngine';
 import { resolveTaskServerName } from '../tasks/execution/TaskExecutionEnv';
 import { appendLogAndEmit, failAsyncTaskOperation } from '../tasks/execution/AppendLog';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
@@ -270,6 +271,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       try {
         const task = taskRepo.findById(taskId);
         if (task) {
+          assertLegacyStart(task);
           const sn = resolveTaskServerName(task, projectServerRepo);
           if (sn) {
             const srv = serverRepo.findByName(sn);
@@ -288,6 +290,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
         if (err instanceof ResourceExhaustedError)
           return reply.status(409).send({ error: 'insufficient_resources', resources: err.status });
         if (replyToExecutionGateError(err, reply)) return reply;
+        if (replyToRunEngineError(err, reply)) return reply;
         // Same answer as mapAppError gives: the reason in `error`, the kind in `code` (the UI words it as a host OS limit).
         if (err instanceof HostProfileError)
           return reply.status(501).send({ error: err.message, code: err.code });
@@ -308,6 +311,8 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       const { taskId, comment, phaseNames } = request.body as { taskId?: number; comment?: string; phaseNames?: string[] };
       if (!taskId) return reply.status(400).send({ error: 'taskId required' });
       if (!comment || !comment.trim()) return reply.status(400).send({ error: 'comment required' });
+      const task = taskRepo.findById(taskId);
+      if (task) assertLegacyContinuation(task);
 
       // Build the final message: resolved Sidekick bodies for the selected phases + user comment.
       // `phaseNames` is the primary parameter (array of phase name strings).
@@ -342,6 +347,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
         if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived'))
           return reply.status(409).send({ error: err.message, code: err.code });
         if (replyToExecutionGateError(err, reply)) return reply;
+        if (replyToRunEngineError(err, reply)) return reply;
         // Same answer as mapAppError gives (the reason in `error`, `unsupported_os` in `code`), as the execute route does.
         if (err instanceof HostProfileError)
           return reply.status(501).send({ error: err.message, code: err.code });
@@ -383,6 +389,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       if (!task || task.status !== ('phase_review' as TaskStatus)) {
         return reply.status(400).send({ error: 'Task is not in phase_review state' });
       }
+      assertLegacyContinuation(task);
 
       // Both branches below that actually resume a worker (feedback-driven
       // followUp / approved resumeStateMachine) need the resolved server for

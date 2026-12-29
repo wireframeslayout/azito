@@ -47,7 +47,7 @@ describe('a message that could not be sent', () => {
 function launching(thrown: Error) {
   const runnerEnded = vi.fn();
   const deps = {
-    maxRunners: 1,
+    maxChatsOf: () => 1,
     host: { launch: async () => { throw thrown; } },
     sessions: { nextRunnerInstance: () => 2 },
     requests: { forgetLaunches: () => {} },

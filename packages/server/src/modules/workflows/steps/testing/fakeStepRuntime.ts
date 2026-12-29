@@ -1,0 +1,54 @@
+import type { RestoredStep, StepRecoveryFacts, StepRuntime, StepStart } from '../StepRuntime';
+
+/** A partner that only writes down what it is asked. `failStart` / `failAnswer` / `failCancel` make it refuse. */
+export class FakeStepRuntime implements StepRuntime {
+  readonly starts: StepStart[] = [];
+  readonly answers: Array<[number, string, string]> = [];
+  readonly cancels: number[] = [];
+  readonly resumes: Array<[number, RestoredStep]> = [];
+  /** What is known of a row's conversation; a row not named here was never given one. */
+  readonly facts = new Map<number, Partial<StepRecoveryFacts>>();
+  failResume: Error | null = null;
+  failStart: (start: StepStart) => Error | null = () => null;
+  failAnswer: Error | null = null;
+  failCancel: Error | null = null;
+  onStart: (start: StepStart) => Promise<void> = async () => undefined;
+  onAnswer: () => Promise<void> = async () => undefined;
+  onCancel: (stepRowId: number) => Promise<void> = async () => undefined;
+
+  async start(step: StepStart): Promise<void> {
+    this.starts.push(step);
+    await this.onStart(step);
+    const failure = this.failStart(step);
+    if (failure) throw failure;
+  }
+
+  async answer(stepRowId: number, questionId: string, answer: string): Promise<void> {
+    await this.onAnswer();
+    if (this.failAnswer) throw this.failAnswer;
+    this.answers.push([stepRowId, questionId, answer]);
+  }
+
+  async cancel(stepRowId: number): Promise<void> {
+    this.cancels.push(stepRowId);
+    await this.onCancel(stepRowId);
+    if (this.failCancel) throw this.failCancel;
+  }
+
+  inspect(stepRowId: number): StepRecoveryFacts {
+    return {
+      sessionId: null, commandId: null, hasText: false, recorded: false, toldQuestionId: null, reportQuestionId: null,
+      answer: null, absence: null, busy: false, ...this.facts.get(stepRowId),
+    };
+  }
+
+  async resume(stepRowId: number, restored: RestoredStep): Promise<void> {
+    this.resumes.push([stepRowId, restored]);
+    if (this.failResume) throw this.failResume;
+  }
+
+  /** `step#attempt.lane` of every request, in order. */
+  asked(): string[] {
+    return this.starts.map((s) => `${s.stepId}#${s.attempt}.${s.lane}`);
+  }
+}

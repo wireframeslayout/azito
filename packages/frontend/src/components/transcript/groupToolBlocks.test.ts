@@ -51,3 +51,25 @@ describe('groupToolBlocks', () => {
     expect(segments[0].blocks[0].thinkingSeconds).toBe(2);
   });
 });
+
+describe('buildBlockSegments with pictures', () => {
+  const media = { kind: 'media', mediaId: 'm', name: 'image.png', mediaType: 'image/png', size: 1, state: 'ready' } as const;
+
+  it('puts the pictures of a run of tools after the run, without splitting it', () => {
+    const entries: TranscriptEntry[] = [
+      { uuid: 'a', type: 'tool', timestamp: null, blocks: [use] },
+      { uuid: 'b', type: 'tool', timestamp: null, blocks: [result, media] },
+      { uuid: 'c', type: 'tool', timestamp: null, blocks: [use] },
+      { uuid: 'd', type: 'tool', timestamp: null, blocks: [result] },
+    ];
+    const segments = buildBlockSegments(entries, null);
+    expect(segments.map(({ isToolRun, isMedia, blocks }) => [isToolRun, isMedia, blocks.length])).toEqual([[true, false, 4], [false, true, 1]]);
+  });
+
+  it('keeps the pictures of a message together, after its text or alone', () => {
+    const segments = (blocks: TranscriptEntry['blocks']) => buildBlockSegments([{ uuid: 'u', type: 'user', timestamp: null, blocks }], null)
+      .map(({ isMedia, blocks: held }) => [isMedia, held.length]);
+    expect(segments([text, media, media])).toEqual([[false, 1], [true, 2]]);
+    expect(segments([media])).toEqual([[true, 1]]);
+  });
+});

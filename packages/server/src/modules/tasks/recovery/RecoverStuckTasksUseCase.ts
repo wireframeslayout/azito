@@ -96,12 +96,21 @@ export class RecoverStuckTasksUseCase {
     return { ...task, run: this.taskRepo.currentRun(task.id) };
   }
 
+  /** A run of the new execution system is not looked at or touched by this recovery. */
+  private legacyOnly(tasks: Task[]): Task[] {
+    return tasks.filter((task) => task.runEngine === 'legacy');
+  }
+
+  private findLegacyByStatus(status: TaskStatus): Task[] {
+    return this.legacyOnly(this.taskRepo.findByStatus(status));
+  }
+
   private failOrphanedTasks(running: RunningExecutions): void {
     const runningTaskIds = collectRunningTaskIds(running);
     const now = Date.now();
     // in_progress is intentionally excluded: it can be set manually from the UI
     // and is never registered as an execution run.
-    for (const task of this.taskRepo.findByStatus('running')) {
+    for (const task of this.findLegacyByStatus('running')) {
       if (runningTaskIds.has(task.id)) continue;
       const updatedAtMs = Date.parse(`${task.updatedAt.replace(' ', 'T')}Z`);
       if (now - updatedAtMs < ORPHAN_GRACE_MS) continue;
@@ -147,7 +156,7 @@ export class RecoverStuckTasksUseCase {
   private async doRun(onlyTaskIds?: ReadonlySet<number>): Promise<void> {
     const stuckTasks: Task[] = [];
     for (const status of RECOVERABLE_STATUSES) {
-      stuckTasks.push(...this.taskRepo.findByStatus(status));
+      stuckTasks.push(...this.findLegacyByStatus(status));
     }
     if (onlyTaskIds) {
       const wanted = stuckTasks.filter((t) => onlyTaskIds.has(t.id));
@@ -164,7 +173,18 @@ export class RecoverStuckTasksUseCase {
 
     this.logger.info(`Startup recovery: found ${candidates.length} stuck task(s)`);
 
-    const tasks = candidates.map((task) => () => this.recoverTask(this.pinRun(task)));
+    const tasks = candidates.map((task) => {
+      const selectedRun = this.taskRepo.currentRun(task.id);
+      return async () => {
+        // A task that waited its turn may have been taken over by another run while queued: re-read before pinning
+        // and send nothing to a terminal unless it is still the same legacy run selected when the recovery began, and still stuck.
+        const fresh = this.taskRepo.findById(task.id);
+        if (!fresh || fresh.runEngine !== 'legacy' || !RECOVERABLE_STATUSES.includes(fresh.status)) return;
+        const pinned = this.pinRun(fresh);
+        if (pinned.run.runId !== selectedRun.runId) return;
+        await this.recoverTask(pinned);
+      };
+    });
     await throttled(tasks, MAX_CONCURRENT);
   }
 

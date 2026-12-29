@@ -31,3 +31,19 @@ it('continues a cut-off message after the person has checked the earlier process
   expect(calls[2].body).toEqual(calls[0].body);
   expect(showToast).not.toHaveBeenCalled();
 });
+
+it.each([[true, 2], [false, 1]])('asks when the hub finds schedules the screen did not know of (agreed: %s)', async (agreed, requests) => {
+  const calls: unknown[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, options: RequestInit) => {
+    calls.push(options.body ? JSON.parse(options.body as string) : null);
+    return calls.length === 1
+      ? new Response(JSON.stringify({ error: 'x', code: 'schedules_active', schedules: ['look'] }), { status: 409 })
+      : new Response('{"archived":true}', { status: 200 });
+  }));
+  const agree = vi.fn(async () => agreed);
+  const view = renderHook(() => useSessionControls(7, () => {}));
+  await act(async () => { await view.result.current.archive(false, agree); });
+  expect(agree).toHaveBeenCalledWith(['look']);
+  expect(calls).toEqual([null, { endSchedules: true }].slice(0, requests));
+  expect(showToast).not.toHaveBeenCalled();
+});

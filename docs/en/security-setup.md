@@ -437,7 +437,7 @@ npm run dev
 
 Open `http://localhost:5173` (or `http://<tailscale-host>:3001`) and you will get a token prompt. Enter the `AZITO_UI_TOKEN` from Step 2.
 
-> The token is kept in this browser (`localStorage`) for 60 days, extended on each use; closing the tab does not remove it.
+> The token is kept in this browser (`localStorage`) for 60 days, extended on each use; closing the tab does not remove it. A [registered device](devices.md) can remove that expiry (the UI token keeps it). If the browser deletes the site's data, enter the token again.
 
 ### Step 7. Re-run harness setup (every server)
 

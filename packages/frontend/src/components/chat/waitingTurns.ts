@@ -5,7 +5,7 @@ type Turn = SessionDetail['turns'][number];
 
 /** The messages behind the one being answered. */
 export function waitingTurns(turns: readonly Turn[]): Turn[] {
-  return turns.filter((turn) => turn.state === 'accepted' || turn.state === 'running').slice(1);
+  return turns.filter((turn) => turn.kind !== 'notice' && (turn.state === 'accepted' || turn.state === 'running')).slice(1);
 }
 
 /**

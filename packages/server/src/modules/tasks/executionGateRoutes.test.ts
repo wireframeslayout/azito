@@ -25,6 +25,8 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     title: 'Test task',
     description: null,
     status: 'open',
+    runEngine: overrides.runEngine ?? 'legacy',
+    runStarted: overrides.runStarted ?? !['open', 'pending_approval'].includes(overrides.status ?? 'open'),
     currentPhase: null,
     selfReviewCount: 0,
     priority: 0,
@@ -141,7 +143,7 @@ function makeOpts(existingTask: Task): { opts: WithTaskKeyedRepo<TasksRouteOptio
     })) } as unknown as TasksRouteOptions['muxDriverRegistry'],
     serverRepo: {
       findAll: vi.fn(() => []),
-      findByName: vi.fn(() => ({ name: 'test-server', type: 'local' as const, host: '', agentPort: null, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '' })),
+      findByName: vi.fn(() => ({ name: 'test-server', type: 'local' as const, host: '', agentPort: null, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '' })),
       create: vi.fn(),
       update: vi.fn(),
       updateAgentVersion: vi.fn(), updateHostProfile: vi.fn(),
@@ -149,6 +151,7 @@ function makeOpts(existingTask: Task): { opts: WithTaskKeyedRepo<TasksRouteOptio
       clearFingerprint: vi.fn(), updateIsolationIntent: vi.fn(),
       findMetaByNames: vi.fn(() => []),
       delete: vi.fn(),
+      setMaxChats: vi.fn(),
     },
     worktreeServiceFactory: { create: vi.fn() } as unknown as TasksRouteOptions['worktreeServiceFactory'],
     transportFactory: { getTransport: vi.fn(() => ({})), hostProfileFor: vi.fn(() => null) } as unknown as TasksRouteOptions['transportFactory'],
@@ -636,7 +639,7 @@ describe('recover-session and restore — a host that cannot run a worker in a p
   it('recover-session (window-record path) answers 501 unsupported_os', async () => {
     const { opts } = makeOpts(makeTask({ status: 'review' }));
     opts.windowRepo.findByTask = vi.fn(() => [
-      { id: 1, ownerType: 'task' as const, projectId: null, taskId: 1, serverName: 'test-server', tmuxTarget: 'azito:task-1.1', label: 'task-1', labelSource: 'auto' as const, isPrimary: true, windowType: 'agent' as const, workerType: 'claude', workerModel: 'opus', agentSessionId: null, launchCommand: null, workingDirectory: null, paneLayout: null, sleeping: false, createdAt: '' },
+      { id: 1, ownerType: 'task' as const, projectId: null, taskId: 1, serverName: 'test-server', tmuxTarget: 'azito:task-1.1', label: 'task-1', labelSource: 'auto' as const, isPrimary: true, windowType: 'agent' as const, workerType: 'claude', workerModel: 'opus', agentSessionId: null, launchCommand: null, workingDirectory: null, paneLayout: null, sleeping: false, messagingEnabled: false, createdAt: '' },
     ]);
     opts.respawnService = { respawn: vi.fn(async () => { throw refuse(); }) } as unknown as TasksRouteOptions['respawnService'];
     const res = await (await appWith(opts)).inject({ method: 'POST', url: '/api/tasks/1/recover-session' });
@@ -666,7 +669,7 @@ describe('POST /api/tasks/:id/recover-session — execution gate (Issue #328)', 
   it('translates WindowRespawnService gate errors into the same HTTP shape as /execute (window-record path)', async () => {
     const { opts } = makeOpts(makeTask({ inputTrust: 'untrusted', status: 'pending_approval' }));
     opts.windowRepo.findByTask = vi.fn(() => [
-      { id: 1, ownerType: 'task' as const, projectId: null, taskId: 1, serverName: 'test-server', tmuxTarget: 'azito:task-1.1', label: 'task-1', labelSource: 'auto' as const, isPrimary: true, windowType: 'agent' as const, workerType: 'claude', workerModel: 'opus', agentSessionId: null, launchCommand: null, workingDirectory: null, paneLayout: null, sleeping: false, createdAt: '' },
+      { id: 1, ownerType: 'task' as const, projectId: null, taskId: 1, serverName: 'test-server', tmuxTarget: 'azito:task-1.1', label: 'task-1', labelSource: 'auto' as const, isPrimary: true, windowType: 'agent' as const, workerType: 'claude', workerModel: 'opus', agentSessionId: null, launchCommand: null, workingDirectory: null, paneLayout: null, sleeping: false, messagingEnabled: false, createdAt: '' },
     ]);
     opts.respawnService = {
       respawn: vi.fn(async () => { throw new ExecutionGateDeniedError(1); }),

@@ -274,13 +274,15 @@ export class TaskPaneEnvironmentService {
   }
 
   /**
-   * Revokes every currently-active token generation for `taskId`. Unlike
-   * {@link revokeGeneration}, this is for callers that are NOT rolling back
-   * one specific `createRotatedWindow`/`buildEnvForNewWindow` issuance they
-   * hold the `tokenId` for — e.g. an operator killing a task's tmux window
-   * directly from the terminal UI (`onTaskWindowDestroyed`,
-   * `revokeTaskWindowGeneration` in app/buildServer.ts) — where whatever
-   * generation is currently active for the task, known or not, needs to go.
+   * Revokes the currently-active token generation of the legacy window
+   * destroyed for `taskId`. Unlike {@link revokeGeneration}, this is for
+   * callers that are NOT rolling back one specific
+   * `createRotatedWindow`/`buildEnvForNewWindow` issuance they hold the
+   * `tokenId` for — e.g. an operator killing a task's tmux window directly
+   * from the terminal UI (`onTaskWindowDestroyed`,
+   * `revokeTaskWindowGeneration` in app/buildServer.ts). The revocation is
+   * limited to the legacy side (see `revokeLegacyForTask`), so a token
+   * belonging to a `steps` run is not taken down with the old window.
    * Kept alongside `revokeGeneration` rather than folded into it: using this
    * broader form from a rotation-rollback path is exactly the Issue #28
    * third-party review finding `revokeGeneration` exists to avoid (see its
@@ -288,7 +290,7 @@ export class TaskPaneEnvironmentService {
    * `revokeGeneration`, not this method.
    */
   revokeForDestroyedWindow(taskId: number, reason: string): void {
-    const revokedCount = this.taskTokenRepo.revokeAllForTask(taskId, reason);
+    const revokedCount = this.taskTokenRepo.revokeLegacyForTask(taskId, reason);
     if (revokedCount > 0) {
       recordAuditBestEffort(this.auditLogService, {
         actorClass: 'task',

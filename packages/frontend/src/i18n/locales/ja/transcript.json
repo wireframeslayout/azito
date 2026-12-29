@@ -72,10 +72,23 @@
       "chooseAllToSend": "すべての質問で選択肢を選ぶと、「送信」で回答を送れます",
       "failedIncomplete": "端末の画面が途中で想定と変わったため、回答を確定せずに止めました。もう一度「送信」すると最初の質問から入れ直します。端末で続けることもできます。"
     },
-    "toolRun_one": "ツール {{count}} 件",
-    "toolRun_other": "ツール {{count}} 件",
+    "toolRun_one": "{{count}} 件の操作",
+    "toolRun_other": "{{count}} 件の操作",
     "toolRunErrors_one": "失敗 {{count}} 件",
-    "toolRunErrors_other": "失敗 {{count}} 件"
+    "toolRunErrors_other": "失敗 {{count}} 件",
+    "sending": "送信中",
+    "toolRunGap": "　",
+    "toolRunSeparator": "、",
+    "toolKinds": {
+      "read": "読み取り",
+      "search": "検索",
+      "edit": "編集",
+      "run": "実行",
+      "other": "その他"
+    }
+  },
+  "speaker": {
+    "you": "あなた"
   },
   "liveStatus": {
     "stop": "停止",
@@ -85,18 +98,6 @@
     "sendEscapeHint": "生成のみ中断します（エージェントのプロセスは終了しません）",
     "sendCtrlC": "Ctrl+C を送信",
     "sendCtrlCHint": "エージェントのプロセスが終了する可能性があります"
-  },
-  "styleSwitcher": {
-    "ariaLabel": "トランスクリプトの表示スタイル",
-    "option": {
-      "bubble": "バブル",
-      "flow": "フロー",
-      "rail": "ログ",
-      "tui": "TUI"
-    },
-    "flow": {
-      "userLabel": "あなた"
-    }
   },
   "promptBar": {
     "threadPlaceholderShort": "指示を書く",
@@ -116,25 +117,45 @@
       "codex_update_prompt": "Codex の更新確認を操作してから送信してください。",
       "codex_trust_prompt": "Codex のフォルダー信頼確認を操作してから送信してください。",
       "not_ready": "エージェントが入力待ちではありません。",
-      "input_not_empty": "入力欄に候補または下書きがある可能性があります。端末で確認し、内容を送るか消してからもう一度お試しください。"
+      "input_not_empty": "入力欄に候補または下書きがある可能性があります。端末で確認し、内容を送るか消してからもう一度お試しください。",
+      "input_unreadable": "入力欄の状態を読み取れません。端末で確認してください。",
+      "reference_not_found": "{{numbers}} の相手が見つからないため、送りませんでした。",
+      "too_many_references": "相手は 1 つの発言に 10 件までです。{{numbers}} を減らしてください。"
+    },
+    "blocked": {
+      "title": "エージェントの入力欄に文字が見えているため、送っていません。",
+      "changed": "入力欄の中身が変わったため、送っていません。いまの中身を確かめてください。",
+      "hint": "入力の候補なら、そのまま送れます。書きかけの文なら、その続きとして一緒に送られます。",
+      "sendAnyway": "それでも送信"
     },
     "sendError": "送信に失敗しました",
+    "outcomeUnknown": "届いたか確認できません。端末を確かめてください",
     "retry": "再試行",
     "history": "過去のプロンプト",
     "historyEmpty": "過去のプロンプトはまだありません",
     "draftRestored": "下書きを復元しました",
     "agentNotDetectedWarning": "このウィンドウでエージェントが起動していない可能性があります。送信内容はシェルにそのまま入力されます。",
     "slashCommandHint": "スラッシュコマンドの結果はチャットに反映されません。ターミナルモードでの実行を推奨します",
-    "commandPalette": {
-      "ariaLabel": "コマンドパレット",
-      "empty": "一致するコマンドがありません"
+    "inputSuggest": {
+      "ariaLabel": "入力の候補",
+      "listLabel": "候補の一覧",
+      "optionsLabel": "{{name}} の選択肢",
+      "loading": "候補を読み込んでいます…",
+      "unavailable": "ハーネスから候補を取得できませんでした",
+      "retry": "もう一度",
+      "kinds": {
+        "command": "コマンド",
+        "skill": "スキル",
+        "agent": "エージェント",
+        "file": "ファイル",
+        "conversation": "チャットとウィンドウ",
+        "azito": "azito"
+      }
     },
     "attach": {
       "label": "ファイルを添付",
-      "uploading": "アップロード中 {{done}} / {{total}}",
       "dropHint": "ドロップして添付",
-      "dismiss": "エラーを閉じる",
-      "failed": "{{name}}: {{reason}}",
+      "failed": "送られません: {{reason}}",
       "error": {
         "too_large": "ファイルが大きすぎます（上限 {{size}}）",
         "empty": "空のファイルは添付できません",
@@ -150,10 +171,22 @@
         "unsafe_folder_outside": "保存先のフォルダ（~/.azito/attachments）の実体が、添付用のフォルダの外を指しているため使えません。リンクや別のマウントを外してください",
         "network": "アップロードに失敗しました（{{message}}）",
         "unsafe_folder_permission_denied": "保存先のフォルダ（~/.azito/attachments）を作る権限がありません。ホームフォルダの書き込み権限を確認してください",
-        "unsafe_folder_cannot_create": "保存先のフォルダ（~/.azito/attachments）を作れませんでした。ホームフォルダの書き込み権限とディスクの空きを確認してください"
+        "unsafe_folder_cannot_create": "保存先のフォルダ（~/.azito/attachments）を作れませんでした。ホームフォルダの書き込み権限とディスクの空きを確認してください",
+        "bad_path": "保存先のパスが使えない形です"
+      },
+      "list": "添付",
+      "remove": "「{{name}}」の添付を外す",
+      "uploadingName": "「{{name}}」をアップロード中",
+      "checking": "確認中…",
+      "unavailable": "表示できません。外すまで送れません",
+      "unconfirmed": "ファイルを確認できません。このまま送れます",
+      "blocked": {
+        "uploading": "添付のアップロードが終わるまで送れません",
+        "checking": "添付を確認しています。終わるまで送れません",
+        "unavailable": "表示できない添付を外すまで送れません",
+        "unconfirmed": "確認できない添付がありますが、そのまま送れます"
       }
     },
-    "filePalette": "ファイルの候補",
     "fileSearchFailed": "ファイルを検索できませんでした。"
   },
   "windowChat": {
@@ -180,14 +213,67 @@
   },
   "subagents": {
     "title": "サブエージェント",
+    "button": "サブエージェント {{count}}",
+    "buttonWithError": "{{label}}（一覧を取れません）",
+    "filter": "名前・種類・内容で絞り込む",
+    "noMatch": "一致するサブエージェントはありません。",
+    "groups": {
+      "unknown": "終了を確認できていない",
+      "finished": "終了"
+    },
     "parent": "親の会話",
-    "loading": "サブエージェントを読み込み中…",
-    "empty": "サブエージェントはありません。",
+    "previous": "前のサブエージェント",
+    "next": "次のサブエージェント",
+    "waiting": "親の会話が返事を待っています",
+    "openFromCall": "このサブエージェントを開く",
     "error": "サブエージェントを読み込めませんでした。",
-    "readOnly": "この会話は読み取り専用です。送信するには親の会話に戻ってください。",
-    "status": {
-      "finished": "完了",
-      "unknown": "不明"
+    "readOnly": "閲覧のみ。送信するには親の会話に戻ってください。"
+  },
+  "references": {
+    "label": "この発言の相手",
+    "notFound": "見つかりません",
+    "remove": "{{number}} {{name}} を外す",
+    "open": "{{name}}（{{number}}）を開く",
+    "overLimit": "相手は 1 つの発言に {{max}} 件までです",
+    "kinds": {
+      "chat": "チャット",
+      "terminal": "ウィンドウ"
+    },
+    "states": {
+      "responding": "応答中",
+      "idle": "待機中",
+      "sleeping": "スリープ中"
     }
+  },
+  "fork": {
+    "fromHere": "ここからフォーク",
+    "fromThisReply_one": "ここから分かれた会話 {{count}}",
+    "fromThisReply_other": "ここから分かれた会話 {{count}}",
+    "sheetTitle": "この返事",
+    "showInherited": "引き継いだ会話を表示",
+    "hideInherited": "引き継いだ会話をたたむ"
+  },
+  "media": {
+    "loading": "読み込み中…",
+    "retry": "もう一度",
+    "open": "{{name}} を拡大",
+    "openMore": "{{name}} を拡大（ほか {{count}} 枚）",
+    "save": "保存",
+    "close": "閉じる",
+    "previous": "前へ",
+    "next": "次へ",
+    "saveOnly": "保存のみ",
+    "openFile": "{{name}} をプレビュー（{{note}}）",
+    "saveFile": "{{name}} を保存（{{note}}）",
+    "agentOutdated": "画像とファイルを表示するには、エージェントの更新が必要です",
+    "failure": {
+      "media_gone": "表示できません（保存期間を過ぎたか、ファイルがありません）",
+      "agent_outdated": "エージェントの更新が必要です",
+      "agent_unreachable": "サーバーに接続できません",
+      "too_large": "大きすぎて表示できません",
+      "failed": "読み込めませんでした",
+      "unreadable": "表示できません（ファイルを読めません）"
+    },
+    "openRest": "ほかの {{count}} 枚を開く"
   }
 }

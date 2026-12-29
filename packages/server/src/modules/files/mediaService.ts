@@ -13,11 +13,25 @@ import { signUrlToken, verifyUrlToken } from '../../shared/auth/signedUrl';
 const targetSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('server'), projectId: z.number().int().positive(), server: z.string().min(1), path: z.string().min(1) }).strict(),
   z.object({ kind: z.literal('storage'), projectId: z.number().int().positive(), key: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal('conversation'), scope: z.enum(['session', 'window']), id: z.number().int().positive(), mediaId: z.string().min(1).max(1000) }).strict(),
 ]);
 const MEDIA_TYPES: Record<string, string> = { mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/mp4' };
 export function mediaType(path: string): string { return MEDIA_TYPES[path.split('.').pop()?.toLowerCase() ?? ''] || 'application/octet-stream'; }
 export type MediaTarget = z.infer<typeof targetSchema>;
+type ConversationTarget = Extract<MediaTarget, { kind: 'conversation' }>;
+type ProjectTarget = Exclude<MediaTarget, ConversationTarget>;
+
+/** The pictures and files of conversations, which their own module reads. */
+export interface ConversationMediaPort {
+  exists(target: ConversationTarget): boolean;
+  read(target: ConversationTarget): Promise<
+    | { ok: true; data: Buffer; name: string }
+    | { ok: false; status: 404 | 413 | 501 | 502 | 503; error: string }
+  >;
+}
+
 export interface MediaDependencies {
+  conversationMedia: ConversationMediaPort;
   projectRepo: IProjectRepository;
   projectServerRepo: IProjectServerRepository;
   serverRepo: IServerRepository;
@@ -38,7 +52,9 @@ export class MediaService {
     catch { return null; }
   }
 
-  async validate(target: MediaTarget): Promise<string | undefined> {
+  get conversations(): ConversationMediaPort { return this.deps.conversationMedia; }
+
+  async validate(target: ProjectTarget): Promise<string | undefined> {
     if (!this.deps.projectRepo.findById(target.projectId)) throw new Error('Project not found');
     const path = target.kind === 'storage' ? target.key : target.path;
     const extension = path.split('.').pop()?.toLowerCase();
@@ -54,6 +70,11 @@ export class MediaService {
   }
 
   async issue(target: MediaTarget): Promise<string> {
+    // Read when the URL is used: the bytes are not fetched twice to say first that they are there.
+    if (target.kind === 'conversation') {
+      if (!this.deps.conversationMedia.exists(target)) throw new Error('Invalid media target');
+      return this.sign(target);
+    }
     const realPath = await this.validate(target);
     if (target.kind === 'storage') await this.storage(target.projectId).statMedia(this.storagePath(target));
     else {
@@ -64,6 +85,10 @@ export class MediaService {
       const stat = await ops.stat(realPath);
       if (!stat || stat.kind !== 'file' || stat.size > MAX_DOWNLOAD_SIZE) throw new Error('Invalid media file');
     }
+    return this.sign(target);
+  }
+
+  private sign(target: MediaTarget): string {
     return `/api/media/${signUrlToken(this.deps.key, 'media', JSON.stringify(target), Date.now() + 600_000)}`;
   }
 

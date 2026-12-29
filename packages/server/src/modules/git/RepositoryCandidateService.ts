@@ -3,7 +3,7 @@ import type { IProjectRepository } from '../projects/Project';
 import type { RemoteRepositorySummary } from './providers/types';
 import type { RepositoryProvider } from './parseRemoteUrl';
 import { normalizeRemoteUrl } from './parseRemoteUrl';
-import { sanitizeDiscoveredRemoteUrl } from './sanitizeDiscoveredRemoteUrl';
+import { sanitizeDiscoveredRemoteUrl } from '../../shared/sanitizeDiscoveredRemoteUrl';
 
 /** プロジェクト作成ウィザードで提示する1件のリポジトリ候補。 */
 export interface RepositoryCandidate {

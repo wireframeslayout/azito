@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentRunners } from './agentRunners';
 
 const SCOPE = { hubId: '00000000-0000-4000-8000-000000000000', dbGeneration: 2 };
-const timing = { idleMs: 1000, hublessMs: 1000, maxOutputBytes: 1000 };
+const timing = { idleMs: 1000, hublessMs: 1000, hublessWorkMs: 120_000, maxOutputBytes: 1000 };
 
 let home: string;
 beforeEach(() => { home = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-win-')); });
@@ -30,7 +30,7 @@ function windowsAgent() {
 
 const request = {
   // A Windows path: the task names it.
-  ref: { sessionId: 4, sessionGeneration: 1 }, instance: 1, cwd: 'C:\\work', args: [], configDir: null, launchSignature: '', env: {}, outputFrom: 0, mcp: null,
+  ref: { sessionId: 4, sessionGeneration: 1 }, instance: 1, cwd: 'C:\\work', args: [], configDir: null, launchSignature: '', env: {}, outputFrom: 0, schedulesUnknown: false, mcp: null,
 };
 
 /** The fake task never ran: what it would have recorded is written as "ended", so that nothing is taken to hold it. */

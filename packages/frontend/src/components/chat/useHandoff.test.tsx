@@ -129,3 +129,13 @@ it('tells an older harness apart from a CLI that has said nothing yet', async ()
   await act(async () => { await view.result.current.backToChat(); });
   expect(view.result.current.choosing).toMatchObject({ canTakeCli: false, oldHarness: true });
 });
+
+it.each([[true, 2], [false, 1]])('asks about the schedules before opening the CLI (agreed: %s)', async (agreed, requests) => {
+  answers = [json(409, { error: 'x', code: 'schedules_active', schedules: ['look'] }), json(200, { windowId: 12 })];
+  confirm.mockResolvedValue(agreed);
+  const view = open();
+  await act(async () => { await view.result.current.openCli(); });
+  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ message: 'schedules.cliWarning\nlook' }));
+  expect(calls.map((c) => c.body)).toEqual([null, { endSchedules: true }].slice(0, requests));
+  expect(view.result.current.refusal).toBeNull();
+});

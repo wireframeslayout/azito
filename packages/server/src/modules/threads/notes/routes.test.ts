@@ -43,16 +43,15 @@ afterEach(async () => {
 });
 
 describe('thread note routes', () => {
-  it('requires an operator for both reading and writing', async () => {
-    const { app } = setup();
+  it.each(['task', 'read', 'conversation'])('refuses %s on every route', async (principal) => {
+    const { app, events } = setup();
     await app.ready();
-    expect((await app.inject({ method: 'GET', url: '/api/threads/1/note', headers: { 'x-principal': 'task' } })).statusCode).toBe(403);
-    expect((await app.inject({ method: 'PUT', url: '/api/threads/1/note', headers: { 'x-principal': 'task' }, payload: { body: 'x', baseVersion: 0 } })).statusCode).toBe(403);
-    expect((await app.inject({ method: 'GET', url: '/api/threads/1/note', headers: { 'x-principal': 'read' } })).statusCode).toBe(403);
-    expect((await app.inject({ method: 'PUT', url: '/api/threads/1/note', headers: { 'x-principal': 'read' }, payload: { body: 'x', baseVersion: 0 } })).statusCode).toBe(403);
+    const headers = { 'x-principal': principal };
     for (const url of ['/api/threads/1/note', '/api/threads/1/note/versions', '/api/threads/1/note/versions/1']) {
-      expect((await app.inject({ method: 'GET', url, headers: { 'x-principal': 'conversation' } })).statusCode).toBe(403);
+      expect((await app.inject({ method: 'GET', url, headers })).statusCode).toBe(403);
     }
+    expect((await app.inject({ method: 'PUT', url: '/api/threads/1/note', headers, payload: { body: 'x', baseVersion: 0 } })).statusCode).toBe(403);
+    expect(events).toEqual([]);
   });
 
   it('returns current notes, versions and a body-free version list', async () => {

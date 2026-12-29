@@ -12,7 +12,7 @@ export const baseInputStyle: React.CSSProperties = {
   outline: 'none',
 };
 
-export function FormInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
+export function FormInput(props: React.ComponentPropsWithRef<'input'>) {
   const { style, ...rest } = props;
   return <input style={{ ...baseInputStyle, ...style }} {...rest} />;
 }

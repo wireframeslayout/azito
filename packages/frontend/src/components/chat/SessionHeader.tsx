@@ -1,8 +1,8 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, FormSelect, MenuButton } from '../ui';
 import { Icon } from '../ui/Icon';
-import { StyleSwitcher } from '../transcript/StyleSwitcher';
-import { useTranscriptStyle } from '../transcript/transcriptStyle';
+import type { ChatCapabilities } from '../transcript/chatCapabilities';
 import type { SessionDetail } from './sessionTypes';
 import { ChatTitle } from './ChatTitle';
 
@@ -15,11 +15,13 @@ interface SessionHeaderProps {
   onArchive: () => void;
   /** Absent where the conversation cannot be opened there (already there, archived, stopped). */
   onOpenCli?: () => void;
+  capabilities: ChatCapabilities;
+  /** The button of the conversation's subagents. */
+  subagents: ReactNode;
 }
 
-export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli }: SessionHeaderProps) {
+export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli, capabilities, subagents }: SessionHeaderProps) {
   const { t } = useTranslation('chat');
-  const [style, setStyle] = useTranscriptStyle('bubble');
   const { session, conversations } = detail;
   return (
     <header className="chat-header">
@@ -32,16 +34,16 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
           ))}
         </FormSelect>
       )}
+      {subagents}
       {!session.archivedAt && (
         <>
-          {onOpenCli && <Button size="sm" onClick={onOpenCli}>{t('cli.open')}</Button>}
-          <StyleSwitcher value={style} onChange={setStyle} compact />
+          {capabilities.handoff === 'to_cli' && onOpenCli && <Button size="sm" onClick={onOpenCli}>{t('cli.open')}</Button>}
           <MenuButton
             label={t('menu')}
             className="icon-btn toolbar-btn"
             items={[
               { label: t('settings'), onClick: onSettings },
-              { label: t('archive'), onClick: onArchive, disabled: session.activity !== 'idle' || session.owner === 'cli' },
+              { label: t('archive'), onClick: onArchive, disabled: session.activity !== 'idle' || capabilities.handoff !== 'to_cli' },
             ]}
           >
             <Icon name="more" size={16} />

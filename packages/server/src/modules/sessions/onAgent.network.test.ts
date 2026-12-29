@@ -25,7 +25,7 @@ async function begin(): Promise<void> {
   session = await newConversation(hub.sessions, fixture);
 }
 
-const send = async (text: string) => (await hub.sessions.service.send(session, { id: randomUUID(), text })).turn;
+const send = async (text: string) => (await hub.sessions.service.send(session, { id: randomUUID(), text, kind: 'typed' })).turn;
 const turns = () => hub.sessions.service.detail(session).turns;
 const detail = () => hub.sessions.service.detail(session).session;
 const release = (name: string) => path.join(fixture.root, name);
@@ -58,7 +58,7 @@ describe.each([
     lose();
     const id = randomUUID();
     // Refused before it is written down when the hub cannot look, or kept and sent later: the sender may send it again.
-    const sendIt = () => hub.sessions.service.send(session, { id, text: 'while away' });
+    const sendIt = () => hub.sessions.service.send(session, { id, text: 'while away', kind: 'typed' });
     const accepted = await sendIt().then(() => true, () => false);
     await pause(1000);
     networkOf(fixture).restore();

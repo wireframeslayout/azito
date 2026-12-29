@@ -1,7 +1,14 @@
 // Claude / Codex 両ソースで共有する正規化ヘルパー（トリム制限・型ガード）。
 
+import { stripReferenceBlock } from '@azito/shared';
 import type { SessionTailState, TranscriptEntry } from './TranscriptSource';
 import { readBeforeWindow } from './jsonlWindowReader';
+
+/** A person's message without the block of references the hub added to it; every other entry as it is. */
+export function withoutReferences(entry: TranscriptEntry): TranscriptEntry {
+  if (entry.type !== 'user') return entry;
+  return { ...entry, blocks: entry.blocks.map((block) => (block.kind === 'text' ? { ...block, text: stripReferenceBlock(block.text) } : block)) };
+}
 
 export const TOOL_USE_INPUT_LIMIT = 2000;
 export const TOOL_RESULT_TEXT_LIMIT = 4000;

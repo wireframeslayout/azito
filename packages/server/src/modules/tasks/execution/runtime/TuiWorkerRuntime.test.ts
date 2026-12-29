@@ -42,6 +42,7 @@ function makeLaunchCtx(tmux: any) {
     workerExecutionMode: 'tmux-pipe' as const,
     dialect: posixDialect,
     startedAsProgram: false,
+    asksShellFirst: false,
   };
 }
 
@@ -100,6 +101,21 @@ describe('TuiWorkerRuntime.launch — waitForTuiReady', () => {
     const ctx = { ...makeLaunchCtx(tmux), agentKind: 'codex' as const, effectiveLaunchCommand: 'codex --dangerously-bypass-approvals-and-sandbox' };
     await expect(runtime.launch(ctx)).rejects.toMatchObject({ name: 'TuiNotReadyError', reason: 'worker_exited_to_shell' });
   }, 15_000);
+
+  it('waits for a launch that asks the shell first (a slow `codex --help`) while the pane is still at the shell', async () => {
+    const atShell = 'user@host:~/wt$ ';
+    const { runtime, tmux } = makeRuntime([atShell, atShell, atShell, '› Ask Codex to do anything\n  ? for shortcuts                100% context left'], 'bash');
+    const ctx = { ...makeLaunchCtx(tmux), asksShellFirst: true, agentKind: 'codex' as const, effectiveLaunchCommand: 'codex' };
+    await expect(runtime.launch(ctx)).resolves.toBeDefined();
+  }, 15_000);
+
+  it('still stops with worker_exited_to_shell when a launch that asks the shell first stays at it for 10 seconds', async () => {
+    const { runtime, tmux } = makeRuntime(['user@host:~/wt$ '], 'bash');
+    const ctx = { ...makeLaunchCtx(tmux), asksShellFirst: true, agentKind: 'codex' as const, effectiveLaunchCommand: 'codex' };
+    const started = Date.now();
+    await expect(runtime.launch(ctx)).rejects.toMatchObject({ reason: 'worker_exited_to_shell' });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(10_000);
+  }, 25_000);
 
   it('does NOT poll or throw for generic worker', async () => {
     const { runtime, tmux } = makeRuntime([]);
@@ -281,6 +297,16 @@ describe('TuiWorkerRuntime.sendPrompt — the worker has to be at an empty input
     expect(h.promptFiles.stage).not.toHaveBeenCalled();
     expect(h.workerInput.typePrompt).not.toHaveBeenCalled();
   });
+  it('sends over the captured retry notice', async () => {
+    const h = sendHarness('claude', { idle: fixture('claude-2.1.358-linux-api-error.ansi') });
+    expect(await h.send()).toBeNull();
+    expect(h.workerInput.typePrompt).toHaveBeenCalledTimes(1);
+  });
+  it('refuses the words of the retry notice typed by a person', async () => {
+    const h = sendHarness('claude', { idle: fixture('claude-2.1.358-linux-api-error-typed.ansi') });
+    expect(await h.send()).toMatchObject({ name: 'TuiNotReadyError', reason: 'input_not_empty' });
+    expect(h.workerInput.typePrompt).not.toHaveBeenCalled();
+  });
   it('currently times out on the captured Claude suggestion', async () => {
     const h = sendHarness('claude', { idle: fixture('claude-2.1.319-tmux-ghost.ansi') });
     expect(await h.send()).toMatchObject({ name: 'TuiNotReadyError', reason: 'input_not_empty' });
@@ -344,6 +370,22 @@ describe('TuiWorkerRuntime.sendPrompt — the worker has to be at an empty input
     expect(await h.send()).toMatchObject({ name: 'TuiNotReadyError', reason: 'input_not_empty' });
     expect(h.promptFiles.stage).not.toHaveBeenCalled();
     expect(h.workerInput.typePrompt).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['model', 'input_not_empty'], ['permissions', 'input_not_empty'], ['approve', 'not_ready'],
+  ])('refuses the Codex %s screen under a leftover footer, nothing typed', async (name, reason) => {
+    const h = sendHarness('codex', { idle: `? for shortcuts\n${fixture(`codex-0.164-linux-${name}.ansi`)}` });
+    expect(await h.send()).toMatchObject({ name: 'TuiNotReadyError', reason });
+    expect(h.promptFiles.stage).not.toHaveBeenCalled();
+    expect(h.workerInput.typePrompt).not.toHaveBeenCalled();
+  });
+
+  it.each(['esc latest                    ⚠ 1 warning · f2 to view', 'New activity · esc latest'])('sends while the Codex history is scrolled up (footer "%s")', async (footer) => {
+    const h = sendHarness('codex', { typed: `• an earlier answer\n\n› ${LINE}\n\n  ${footer}` });
+    expect(await h.send()).toBeNull();
+    expect(h.workerInput.typePrompt).toHaveBeenCalledTimes(1);
+    expect(h.workerInput.submitPrompt).toHaveBeenCalled();
   });
 
   it('stops after the ready grace when a busy Codex input is unreadable', async () => {

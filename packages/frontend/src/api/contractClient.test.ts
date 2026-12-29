@@ -25,17 +25,17 @@ describe('callApi', () => {
 
   it('hands back the status for callApiWithStatus', async () => {
     vi.mocked(apiWithStatus).mockResolvedValue({ status: 400, body: { error: 'x' } });
-    await expect(callApiWithStatus('GET /api/chat-commands', { query: { worker_type: 'a b' } }))
+    await expect(callApiWithStatus('GET /api/messages/peers', { query: { as: 'W 1' } }))
       .resolves.toEqual({ status: 400, body: { error: 'x' } });
-    expect(apiWithStatus).toHaveBeenCalledWith('/chat-commands?worker_type=a%20b');
+    expect(apiWithStatus).toHaveBeenCalledWith('/messages/peers?as=W%201');
   });
 
   it('is checked against the contract at compile time', () => {
     const misuse = () => {
       // @ts-expect-error the path parameter is required
       void callApi('GET /api/servers/:name/resources');
-      // @ts-expect-error worker_type is required
-      void callApiWithStatus('GET /api/chat-commands', { query: {} });
+      // @ts-expect-error as is required
+      void callApiWithStatus('GET /api/messages/peers', { query: {} });
       // @ts-expect-error not a route of the contract
       void callApi('GET /api/nope');
       // @ts-expect-error a multipart route is not called with a JSON body
@@ -51,10 +51,10 @@ describe('callApi', () => {
 
   it('types the body by the status', () => {
     const read = async () => {
-      const result = await callApiWithStatus('GET /api/chat-commands', { query: { worker_type: 'a' } });
-      if (result.status === 200) return result.body.commands.length;
-      // @ts-expect-error an error body has no commands
-      void result.body.commands;
+      const result = await callApiWithStatus('GET /api/messages/peers', { query: { as: 'W-1' } });
+      if (result.status === 200) return result.body.length;
+      // @ts-expect-error an error body has no peers
+      void result.body.length;
       return result.body.error;
     };
     const conflict = async () => {

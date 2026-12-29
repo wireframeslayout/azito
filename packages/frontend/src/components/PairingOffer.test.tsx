@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import PairingOffer from './PairingOffer';
 import { HotkeyProvider } from '../hooks/useHotkeys';
-import { getUiToken, setUiToken } from '../api/token';
+import { getUiToken, isTokenNeverExpiring, setUiToken } from '../api/token';
 
 vi.mock('react-i18next', async (importOriginal) => {
   const t = (key: string) => key;
@@ -32,8 +32,10 @@ it('asks a signed-in browser before it becomes the new device, then reloads with
   expect(screen.getByRole('dialog')).toBeInTheDocument();
   expect(getUiToken()).toBe('a'.repeat(64));
   expect(screen.getByText('pairingOffer.fromManagement')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'tokenGate.pairing.neverExpires' }));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'tokenGate.pairing.register' })); });
   expect(getUiToken()).toBe('azt.client.1.x');
+  expect(isTokenNeverExpiring()).toBe(true);
   expect(reload).toHaveBeenCalled();
 });
 
@@ -63,6 +65,22 @@ it('does not register when this browser cannot keep the token', async () => {
   expect(fetch).not.toHaveBeenCalled();
   expect(reload).not.toHaveBeenCalled();
   expect(screen.getByRole('alert')).toHaveTextContent('tokenGate.pairing.cannotStore');
+  vi.restoreAllMocks();
+});
+
+it('keeps the token it had when the device is registered but its token cannot be saved', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+    return new Response(JSON.stringify({ token: 'azt.client.1.x' }), { status: 200 });
+  }));
+  window.location.hash = '';
+  render(<HotkeyProvider><PairingOffer /></HotkeyProvider>);
+  window.location.hash = '#pair=ABCD-EFGH';
+  act(() => { window.dispatchEvent(new Event('hashchange')); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'tokenGate.pairing.register' })); });
+  expect(screen.getByRole('alert')).toHaveTextContent('tokenGate.pairing.registeredNotStored');
+  expect(getUiToken()).toBe('a'.repeat(64));
+  expect(reload).not.toHaveBeenCalled();
   vi.restoreAllMocks();
 });
 

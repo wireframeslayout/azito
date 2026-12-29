@@ -1,4 +1,5 @@
 // A chat from the screen, through a real hub and a runner, with a scripted `claude` (fixtures/chatHub.ts).
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
@@ -11,15 +12,15 @@ let hub: ChatHub;
 test.beforeAll(async () => { hub = await startChatHub(); });
 test.afterAll(async () => { await hub.stop(); });
 
-async function open(page: Page): Promise<void> {
+async function open(page: Page, chatId?: number): Promise<void> {
   await page.addInitScript(([token]) => {
     sessionStorage.setItem('azito_ui_token', token);
     localStorage.setItem('azito-language', 'ja');
   }, [hub.harness.uiToken]);
-  await page.goto(`${hub.harness.baseUrl}/workspace/${hub.projectId}`);
+  await page.goto(`${hub.harness.baseUrl}/workspace/${hub.projectId}${chatId === undefined ? '' : `?chat=${chatId}`}`);
 }
 
-const box = (page: Page) => page.getByRole('textbox', { name: 'プロンプトを入力…' });
+const box = (page: Page) => page.getByRole('combobox', { name: 'プロンプトを入力…' });
 async function say(page: Page, text: string): Promise<void> {
   await box(page).fill(text);
   await page.getByRole('button', { name: '送信（Ctrl/Cmd+Enter）' }).click();
@@ -88,6 +89,26 @@ test('starts a chat, answers what it asks, stops it, and goes on across a restar
   await expect(page.getByText('done', { exact: true })).toHaveCount(3);
   // Each message was given to claude once.
   expect(hub.given('戻った')).toBe(1);
+});
+
+test('replaces the first line of the first message with the title Claude makes, in the header and in the list', async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  await open(page);
+  await page.getByRole('button', { name: 'チャット', exact: true }).click();
+  await page.getByRole('button', { name: '新しいチャット' }).click();
+  await page.getByRole('textbox', { name: '最初の発言' }).fill('最初の行です title-newline');
+  await page.getByRole('button', { name: '開始' }).click();
+  const header = page.locator('.chat-title');
+  await expect(header).toContainText('一行目', { timeout: 30_000 });
+  await expect(header).not.toContainText('最初の行です');
+
+  const lister = await browser.newPage();
+  await open(lister);
+  await lister.getByRole('button', { name: 'チャット', exact: true }).click();
+  await expect(lister.locator('.list-row').filter({ hasText: '一行目' })).toBeVisible({ timeout: 30_000 });
+  await expect(lister.locator('.list-row').filter({ hasText: '最初の行です' })).toHaveCount(0);
+  await lister.close();
 });
 
 test('shows what was sent at once, also while Claude Code is slow to start, once, and gives back what was refused', async ({ page }) => {
@@ -193,4 +214,180 @@ test('has one tab send at a time, and another takes over under the same ID when 
   await expect(log.getByText('送信中')).toHaveCount(0, { timeout: 30_000 });
   await expect(log.getByText('引き継ぐ発言', { exact: true })).toHaveCount(1);
   await expect(box(other)).toHaveValue('');
+});
+
+test('forks a chat from a finished reply: the fork takes over up to there, and both lead to each other', async ({ page }) => {
+  test.setTimeout(90_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  const source = await hub.harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  await open(page, source.id);
+  const log = page.getByRole('region', { name: '会話ログ' });
+  await say(page, '分かれる前の発言');
+  await expect(log.getByText('done', { exact: true })).toHaveCount(1);
+  await say(page, '分かれたあとの発言');
+  await expect(log.getByText('done', { exact: true })).toHaveCount(2);
+
+  await log.getByRole('button', { name: 'ここからフォーク' }).first().click();
+  const dialog = page.getByRole('dialog', { name: '会話をフォーク' });
+  await expect(dialog.getByText('ファイルは共有します', { exact: false })).toBeVisible();
+  await dialog.getByRole('textbox', { name: '名前' }).fill('別の案');
+  await dialog.getByRole('button', { name: 'フォーク', exact: true }).click();
+
+  // The new chat: what was taken over is folded, and ends at the reply it was forked from.
+  const fork = page.locator('.chat-session:visible');
+  await expect(fork.getByRole('button', { name: '引き継いだ会話を表示' })).toBeVisible();
+  await fork.getByRole('button', { name: '引き継いだ会話を表示' }).click();
+  await expect(fork.getByText('分かれる前の発言', { exact: true })).toBeVisible();
+  await expect(fork.getByText('分かれたあとの発言', { exact: true })).toHaveCount(0);
+  await say(page, '分かれた先の発言');
+  await expect(fork.getByText('分かれた先の発言', { exact: true })).toBeVisible();
+  await expect(fork.getByText('done', { exact: true })).toHaveCount(2);
+
+  // The same after a reload, and back to the source, which lists the fork under the reply.
+  await page.reload();
+  const again = page.locator('.chat-session:visible');
+  await expect(again.getByRole('button', { name: '引き継いだ会話を表示' })).toBeVisible();
+  await again.getByRole('button', { name: '元の会話へ' }).click();
+  await expect(page.locator('.chat-session:visible').getByRole('button', { name: 'ここから分かれた会話 1' })).toBeVisible();
+});
+
+test('shows a message from another conversation as a notice row, not as a bubble of the user', async ({ page }) => {
+  test.setTimeout(90_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  type Chat = { id: number; number: number; harnessSessionId: string };
+  const sender = await hub.harness.api<Chat>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  const receiver = await hub.harness.api<Chat>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  const sendTurn = (id: number, text: string) => hub.harness.api(`/sessions/${id}/turns`, { method: 'POST', body: JSON.stringify({ id: randomUUID(), text }) });
+  await sendTurn(sender.id, '送り主のチャット');
+  await sendTurn(receiver.id, '受け取り手のチャット');
+  await expect.poll(() => hub.given('送り主のチャット')).toBe(1);
+  await expect.poll(() => hub.given('受け取り手のチャット')).toBe(1);
+  await hub.enableMessaging(sender.number);
+  await hub.enableMessaging(receiver.number);
+  const sent = await hub.mcpTool(sender.harnessSessionId, 'message_send', { to: `W-${receiver.number}`, text: '連絡の本文です' });
+  expect(sent.isError).toBeUndefined();
+  await expect.poll(async () => {
+    const detail = await hub.harness.api<{ turns: Array<{ kind: string }> }>(`/sessions/${receiver.id}`);
+    return detail.turns.some((turn) => turn.kind === 'notice');
+  }, { timeout: 30_000 }).toBe(true);
+  // Let the notice turn end so that the record has it.
+  await expect.poll(async () => {
+    const detail = await hub.harness.api<{ session: { activity: string }; turns: Array<{ kind: string; state: string }> }>(`/sessions/${receiver.id}`);
+    const notice = detail.turns.find((turn) => turn.kind === 'notice');
+    return notice !== undefined && notice.state === 'completed' && detail.session.activity === 'idle';
+  }, { timeout: 30_000 }).toBe(true);
+
+  await open(page, receiver.id);
+  const log = page.getByRole('region', { name: '会話ログ' });
+  const notice = log.locator('.inserted-row').filter({ hasText: '別のセッションからの連絡' });
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toHaveAttribute('open', '');
+  await expect(notice).toContainText('利用者の発言ではありません');
+  await expect(log.locator('.thread-bubble').filter({ hasText: '利用者の発言ではありません' })).toHaveCount(0);
+});
+
+test('shows an attached picture in the conversation, without its path, and enlarges it', async ({ page }) => {
+  const chat = await hub.harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  await open(page, chat.id);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await page.locator('input[type="file"]').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png });
+  const attached = page.getByRole('list', { name: '添付' });
+  await expect(attached.getByRole('img', { name: 'shot.png' })).toBeVisible();
+  await expect(box(page)).toHaveValue('');
+  // Kept across a reload, and read back from the hub.
+  await page.reload();
+  await expect(attached.getByRole('img', { name: 'shot.png' })).toBeVisible();
+  await say(page, 'を見て');
+  await expect(attached).toHaveCount(0);
+
+  const log = page.getByRole('region', { name: '会話ログ' });
+  await expect(log.getByRole('img', { name: 'shot.png' })).toBeVisible();
+  await expect(log.locator('.thread-bubble').filter({ hasText: 'を見て' }).first()).toBeVisible();
+  await expect(log.locator('.thread-bubble').filter({ hasText: 'attachments' })).toHaveCount(0);
+
+  await page.reload();
+  await log.getByRole('button', { name: 'shot.png を拡大' }).click();
+  const dialog = page.getByRole('dialog', { name: 'shot.png' });
+  await expect(dialog.getByRole('img', { name: 'shot.png' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '保存' })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
+
+test('names another chat with @, sends its number and draws it as a token, also at 320px', async ({ page }) => {
+  test.setTimeout(90_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  type Chat = { id: number; number: number };
+  const create = () => hub.harness.api<Chat>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  const other = await create();
+  const writer = await create();
+  await open(page, writer.id);
+  await box(page).pressSequentially(`相手は @${other.number}`);
+  await page.getByRole('option', { name: new RegExp(`W-${other.number}`) }).click();
+  await expect(box(page)).toHaveValue(`相手は @W-${other.number} `);
+  const chips = page.getByRole('list', { name: 'この発言の相手' });
+  await expect(chips).toContainText(`W-${other.number}`);
+  // Backspace behind the number takes all of it, and the browser can undo that.
+  await box(page).press('Backspace');
+  await box(page).press('Backspace');
+  await expect(box(page)).toHaveValue('相手は ');
+  await box(page).press('ControlOrMeta+z');
+  await expect(box(page)).toHaveValue(`相手は @W-${other.number}`);
+  await box(page).press('End');
+  await box(page).pressSequentially(' ');
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByRole('button', { name: '送信（Ctrl/Cmd+Enter）' }).click();
+  const log = page.getByRole('region', { name: '会話ログ' });
+  await expect(log.getByRole('button', { name: new RegExp(`@W-${other.number}`) })).toBeVisible({ timeout: 30_000 });
+  await expect(log).not.toContainText('azito-references');
+});
+
+test('sends a file with no words, and names the chat after it', async ({ page }) => {
+  const chat = await hub.harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  await open(page, chat.id);
+  await page.locator('input[type="file"]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') });
+  const send = page.getByRole('button', { name: '送信（Ctrl/Cmd+Enter）' });
+  await expect(send).toBeEnabled();
+  await send.click();
+
+  const log = page.getByRole('region', { name: '会話ログ' });
+  await expect(log.getByRole('button', { name: /notes\.txt/ })).toBeVisible();
+  await expect(log.locator('.thread-bubble').filter({ hasText: 'attachments' })).toHaveCount(0);
+  await expect.poll(async () => (await hub.harness.api<{ session: { title: string | null } }>(`/sessions/${chat.id}`)).session.title).toBe('notes.txt');
+});
+
+test('lists what is scheduled, asks to stop it, and asks before archiving, also at 320px', async ({ page }) => {
+  test.setTimeout(90_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  const chat = await hub.harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await open(page, chat.id);
+  const session = page.locator('.chat-session:visible');
+  const scheduled = session.getByRole('region', { name: '予約' });
+  await say(page, 'cron:3600000');
+  await expect(scheduled.getByRole('listitem')).toContainText(['job 3600000']);
+  await expect(scheduled.getByRole('listitem')).toContainText(['次回']);
+  const beyond = () => page.evaluate(() => [...document.querySelectorAll('.chat-schedules, .chat-schedules *')]
+    .filter((element) => element.getBoundingClientRect().right > 320.5).length);
+  expect(await beyond()).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  // By keyboard: asked about, then sent as an ordinary message.
+  await scheduled.getByRole('button', { name: 'すべて止める' }).press('Enter');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'すべて止める' }).press('Enter');
+  const log = page.getByRole('region', { name: '会話ログ' });
+  await expect(log.getByText('このチャットの予約をすべて取り消してください', { exact: false })).toBeVisible();
+  // This `claude` does not cancel for it: what is left stays on the list, and can be asked for again.
+  await expect(scheduled.getByRole('button', { name: 'すべて止める' })).toBeEnabled();
+  await expect(scheduled.getByRole('listitem')).toHaveCount(1);
+
+  await session.getByRole('button', { name: 'チャットの操作' }).click();
+  await page.getByRole('menuitem', { name: 'アーカイブ' }).click();
+  const archive = page.getByRole('alertdialog');
+  await expect(archive).toContainText('アーカイブすると、このチャットの予約は動かなくなります。');
+  await archive.getByRole('button', { name: 'キャンセル' }).click();
+
+  await say(page, 'cron-delete');
+  await expect(scheduled).toHaveCount(0);
 });

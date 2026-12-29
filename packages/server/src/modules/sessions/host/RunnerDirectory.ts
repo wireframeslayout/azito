@@ -13,6 +13,7 @@ import { isClaudeCommand, opensConversation, splitCommandLine } from './commandL
 import { isLocked } from './isLocked';
 import type { InspectProcesses, ProcessInfo } from './processInspect';
 import { RunnerLink, RunnerUnreachableError, type RunnerLinkHandlers, type Welcome } from './RunnerLink';
+import { replaceFile } from '../../../shared/fs/replaceFile';
 
 /** A runner that has not taken its lock this long after it was launched is not coming. */
 const STARTING_MS = 60_000;
@@ -72,7 +73,7 @@ export interface RunnerState {
   work: RunnerWork;
 }
 
-const IGNORE: RunnerLinkHandlers = { onRecord: () => {}, onPartial: () => {}, onWork: () => {}, onClose: () => {} };
+const IGNORE: RunnerLinkHandlers = { onRecord: () => {}, onPartial: () => {}, onSettings: () => {}, onWork: () => {}, onClose: () => {} };
 
 /** A process without a readable command line that may be claude (which is `node` when installed with npm). */
 const mayBeClaude = ({ name }: ProcessInfo): boolean => /^(claude|node)(\.exe)?$/i.test(name);
@@ -264,7 +265,7 @@ export class RunnerDirectory {
   private writeChecked(sessionId: number, checked: Checked): void {
     const file = path.join(this.sessionDir(sessionId), CHECKED_FILE);
     fs.writeFileSync(`${file}.tmp`, JSON.stringify(checked), { mode: 0o600 });
-    fs.renameSync(`${file}.tmp`, file);
+    replaceFile(`${file}.tmp`, file);
   }
 
   /** Who a runner recorded, with their start times as this machine's clock tells them now; no one of before it was restarted. */
