@@ -15,10 +15,19 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   drawn: [] as string[],
   chats: [] as { id: number; number: number; title: string | null }[],
+  platform: null as 'win32' | null,
 }));
 
 vi.mock('../../../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
 vi.mock('../../../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats }));
+vi.mock('../../../../hooks/useServerPath', async () => {
+  const { serverPathApi } = await import('../../../../lib/serverPath');
+  return { useServerPathApi: () => () => (mocks.platform ? serverPathApi(mocks.platform) : null) };
+});
+vi.mock('../../../diff', () => ({
+  DiffViewer: ({ onOpenFile }: { onOpenFile: (path: string) => void }) => <button type="button" onClick={() => onOpenFile('src/a.ts')}>open src/a.ts</button>,
+}));
+vi.mock('../../../files/FileTabContent', () => ({ default: ({ filePath }: { filePath: string }) => <p>file {filePath}</p> }));
 vi.mock('../../../StorageFilePreview', () => ({
   default: function Editor({ originalName, onDirtyChange }: { originalName: string; onDirtyChange: (dirty: boolean) => void }) {
     const [value, setValue] = useState('');
@@ -60,6 +69,7 @@ beforeEach(async () => {
   mocks.toast.mockClear();
   mocks.drawn = [];
   mocks.chats = [];
+  mocks.platform = null;
   Element.prototype.scrollIntoView = () => {};
   vi.stubGlobal('CSS', { escape: (value: string) => value });
   await i18n.changeLanguage('en');
@@ -111,6 +121,40 @@ describe('the tabs on screen', () => {
     await press('c.md', 'Delete');
     expect(names()).toEqual(['a.md', 'b.md']);
     expect(tab('a.md')).toHaveFocus();
+  });
+
+  it('leaves the focus with the tab chosen after a move past the end of the row', async () => {
+    mount(['a.md', 'b.md'], 'b.md');
+    tab('b.md').focus();
+    await press('b.md', 'ArrowRight', { altKey: true, shiftKey: true });
+    tab('a.md').focus();
+    await act(async () => { fireEvent.click(tab('a.md')); });
+    expect(tab('a.md')).toHaveFocus();
+  });
+
+  it('is reordered by dragging a tab onto another', () => {
+    mount(['a.md', 'b.md', 'c.md']);
+    const dataTransfer = { setData: vi.fn() };
+    fireEvent.dragStart(tab('c.md'), { dataTransfer });
+    fireEvent.drop(tab('a.md'), { dataTransfer });
+    expect(names()).toEqual(['c.md', 'a.md', 'b.md']);
+  });
+
+  it('opens a file from a diff under the path its server writes, once the server\'s OS is known', async () => {
+    const diff = { id: 'diff:win:C:\\w:HEAD', kind: 'diff', title: null, openerId: null, data: { serverName: 'win', path: 'C:\\w' } };
+    localStorage.setItem(TABS_KEY, JSON.stringify({ v: 1, tabs: [diff], activeId: diff.id }));
+    const view = <HotkeyProvider><ConfirmProvider><Screen /></ConfirmProvider></HotkeyProvider>;
+    const { unmount } = render(view);
+    fireEvent.click(screen.getByRole('button', { name: 'open src/a.ts' }));
+    expect(screen.getAllByRole('tab')).toHaveLength(1);
+    unmount();
+
+    mocks.platform = 'win32';
+    render(view);
+    fireEvent.click(screen.getByRole('button', { name: 'open src/a.ts' }));
+    expect(screen.getByRole('tab', { selected: true })).toHaveAttribute('title', 'a.ts');
+    expect(screen.getByText('file C:\\w\\src\\a.ts')).toBeInTheDocument();
+    expect(tabs.activeId).toBe('file:win:C:\\w\\src\\a.ts');
   });
 
   it('keeps a failure to its own tab', async () => {

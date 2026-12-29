@@ -43,8 +43,11 @@ export default function NextTabBar({ items, activeId, onSelect, onClose, onMove 
     const { key } = items[index];
     const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
     if (step !== 0 && event.altKey && event.shiftKey) {
-      refocus.current = { moved: key };
-      onMove(key, index + step);
+      // Past an end nothing moves, and a focus still owed would be paid at the next change of selection.
+      if (items[index + step]) {
+        refocus.current = { moved: key };
+        onMove(key, index + step);
+      }
     } else if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
       return;
     } else if (step !== 0) {
