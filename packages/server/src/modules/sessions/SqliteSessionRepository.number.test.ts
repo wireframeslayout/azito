@@ -1,6 +1,11 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
-import { applyMigrations } from '../../shared/db/Database';
+import { applyMigrations, openDatabase } from '../../shared/db/Database';
+import { Conversations } from '../messages/Conversations';
+import type { SecretFileGuard } from '../../shared/os/secretFileGuardTypes';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
 
 let db: Database.Database | undefined;
@@ -98,5 +103,38 @@ describe('SqliteSessionRepository titles', () => {
 
     repo.update(chat.id, { title: null, model: null, effort: null, permissionMode: 'default' });
     expect(repo.find(chat.id)).toMatchObject({ title: null, titleSource: null });
+  });
+});
+
+describe('SqliteSessionRepository numbers of a moved window', () => {
+  it('stay right after an earlier release has run on the database and this one again', () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'azito-numbers-')), 'data.db');
+    const open = (below?: number): SqliteDatabase => {
+      db?.close();
+      db = new Database(file);
+      db.pragma('foreign_keys = ON');
+      applyMigrations(db, {}, below);
+      return db;
+    };
+    let database = open();
+    database.prepare("INSERT INTO projects (name) VALUES ('p')").run();
+    const windowId = addWindow(database);
+    database.prepare('UPDATE windows SET messaging_enabled = 1 WHERE id = ?').run(windowId);
+    database.prepare(`INSERT INTO conversation_messages (id, thread_id, from_number, to_number, requested_to_number, from_name, body, notice_id, state)
+      VALUES ('m', 'm', ?, 900, 900, 'mine', 'x', 'n', 'pending')`).run(windowId);
+    const chat = new SqliteSessionRepository(database).createInCli(newSession('a'), { windowId, configDir: '/c', title: null })!;
+
+    // v0.14.0-rc.6 knows no migration from 100 on: it takes numbers for its windows as before.
+    database = open(100);
+    const later = addWindow(database);
+    // This release again, as the hub opens it.
+    database.close();
+    db = openDatabase(file, { secretFileGuard: { prepareFile: () => {}, repairFile: () => {} } as unknown as SecretFileGuard });
+    database = db;
+
+    expect(later).toBeGreaterThan(chat.number);
+    expect(database.prepare('SELECT from_number, to_number FROM conversation_messages').get()).toEqual({ from_number: chat.number, to_number: 900 });
+    expect(new Conversations(database, 'linux').resolveNumber(windowId)).toMatchObject({ kind: 'session', number: chat.number, enabled: true });
+    fs.rmSync(path.dirname(file), { recursive: true });
   });
 });

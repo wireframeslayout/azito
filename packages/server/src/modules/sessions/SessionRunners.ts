@@ -171,7 +171,7 @@ export class SessionRunners {
     this.slots = new RunnerSlots((machine) => deps.maxChatsOf(machine), {
       // The server's name stands for its machine (a local server's rows are one since the merge of servers).
       machineOf: (id) => deps.machineOf(id),
-      isRunning: (id) => deps.host.isRunning(id),
+      isRunning: (id) => this.holdsSlot(id),
       isConnected: (id) => this.live.has(id),
       existing: (id) => this.existing(deps.machineOf(id)),
       endIdle: (id) => this.endIdle(id),
@@ -219,11 +219,16 @@ export class SessionRunners {
     return true;
   }
 
+  /** Whether a conversation counts toward the limit. One opened in the CLI is not a chat that runs, though its `claude` is there. */
+  private async holdsSlot(sessionId: number): Promise<boolean> {
+    return this.deps.sessions.find(sessionId)?.owner !== 'cli' && this.deps.host.isRunning(sessionId);
+  }
+
   /** The conversations with a process from before this hub started: they count toward the limit whether or not they answer. */
   private async existing(machine: string): Promise<number[]> {
     const found: number[] = [];
     // A machine that cannot be asked keeps its places: they are not known to be free, and the others' starts go on.
-    for (const id of await this.deps.storedOnMachine(machine)) if (await this.deps.host.isRunning(id).catch(() => true)) found.push(id);
+    for (const id of await this.deps.storedOnMachine(machine)) if (await this.holdsSlot(id).catch(() => true)) found.push(id);
     return found;
   }
 

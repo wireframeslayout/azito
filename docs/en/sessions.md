@@ -45,7 +45,7 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 | `POST /api/sessions/:id/chat` | Back to the chat, closing the CLI window. `end` with `endSeen` (the `running` of the `terminal_running` refusal), `conversation` (`terminal` / `chat`), `seen` |
 | `POST /api/sessions/:id/confirm-stopped` | After a refusal with `unconfirmed_processes`, continue for the checked `launches` the refusal named (ends nothing) |
 | `POST /api/sessions/:id/background/stop` | Stop one background task (`taskId`) |
-| `PATCH /api/sessions/:id` | Name, model, effort, permission mode (from the next start) |
+| `PATCH /api/sessions/:id` | Name, model and effort (from the next start), permission mode (at once, or from the next start when it cannot) |
 | `POST /api/sessions/:id/archive` | Archive an idle conversation |
 | `POST /api/sessions/:id/turns/:turnId/resolve` | `continue` or `end` a broken turn |
 | `/ws?mode=session&sessionId=` | Text as it is being written (not stored) |
@@ -149,6 +149,7 @@ A terminal agent uses the harness command `azito-message.mjs` (skill `/azt-messa
 - A number is `W-<positive integer>` (`^W-[1-9][0-9]*$`). `sessions.number` is looked up first, then `windows.id` (numbers share the `windows` AUTOINCREMENT with `sessions`)
 - A window with `sessions.window_id = windows.id` (a conversation opened in the CLI) maps to that conversation's canonical number (`sessions.number`); any other window is a terminal target
 - An archived conversation is `conversation_not_found`
+- After a terminal conversation is moved into a chat (`session_windows`), the old window's number names that chat. The ledger's `fromNumber` / `toNumber` are rewritten to the new number as it moves (`requestedToNumber` stays as written) and put back when the move is refused, and the messaging setting goes along. A window moved from twice names the first chat, also while the second move is under way (the ledger and the setting are the first chat's too). The window's `messaging_enabled` is set to 0 as it moves; `overview` of that number answers `available: false` with no peers, and `PUT /api/messages/enabled` answers 404 `conversation_moved`. `whoami` in a window that stayed answers 404 `conversation_moved`. Notices wait with `conversation_moving` while a move is under way
 - The `number` returned by `message_peers`, `GET /api/messages/peers` and `azito-message.mjs peers` is `W-n` and can be passed directly as a destination. Sending and replying accept only the `^W-[1-9][0-9]*$` form
 
 ### Peers
@@ -259,7 +260,9 @@ A message with `notified_via = 'terminal'` that is still `notified` and unread a
 
 All are operator only (`messages.manage`; a task token cannot call them). `from` and `as` are numbers the caller declares, not proof (anyone holding an operator token can claim another number). A terminal agent calls `whoami` with its pane and the `AZITO_URL` / `AZITO_UI_TOKEN` in its environment to learn its own number, then calls the rest.
 
-- `GET /api/messages?number=W-41`: up to 100 messages sent or received by that numbered conversation, newest first (body, state, reason, timestamps included)
+- `GET /api/messages?number=W-41[&with=W-52][&ids=<UUID>,<UUID>]`: up to 100 messages sent or received by that numbered conversation, newest first. `with` narrows them to one peer (a CLI window number is read as its chat's), `ids` to those messages (up to 100; an ID this conversation neither sent nor received is left out). Each is `{ id, threadId, replyTo, from: { number, name }, to: { number, name }, direction, text, state, reason, createdAt, notifiedAt, readAt }`. `from.name` is the name it was sent under, `to.name` the name now, `direction` `in` / `out`. Times are UTC `YYYY-MM-DD HH:MM:SS`
+- `GET /api/messages/overview?number=W-41&since=<ISO 8601>`: who the conversation has been writing with. `since` (required, an offset is accepted) is the start of the viewer's day. Answers `{ number, available, enabled, wakes, harness, asksPermission, countSince, peers }`. `available` says whether messaging can be turned on, `asksPermission` is `null` for a terminal window, `countSince` counts messages sent and received at or after `since`. `peers` has the one written with last first, as `{ number, name, harness, exists, count, last: { id, direction, excerpt, state, reason, createdAt } }`. `excerpt` is the first 120 characters (line breaks as spaces). A peer that is gone keeps its count and last message, with `exists: false` (also for an archived one)
+- The list and the overview can be read for an archived conversation. Neither marks a message read
 - `PUT /api/messages/enabled` with `{ number, enabled }`: turns messaging on or off, answering `{ number, enabled, restartNeeded }` (`restartNeeded: true` only when a terminal window with `wakePath === 'claude_socket'` or a chat opened in the CLI changes from off to on; `false` when disabling, for a headless chat or for a Codex window). Turning it on prompts delivery of what waits
 - `GET /api/messages/whoami?server=<name>&pane=<pane handle>`: the conversation of the window at that pane as `{ number, kind, name, project, enabled }`. `server` goes through the alias table (`server_aliases`) as the hooks do. A pane handle is tmux's `%N` (`TMUX_PANE`) or misao's `p_<ULID>` (`MISAO_PANE_ID`); 404 when none. Only the first pane carries the window's number; a split pane is refused with 404 `pane_has_no_number` ("分けたペインからは使えません")
 - `GET /api/messages/peers?as=W-41`: the peers of that numbered conversation (same shape as `message_peers`, including `harness` and `wakes`)

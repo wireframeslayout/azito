@@ -480,7 +480,7 @@ describe('a conversation', () => {
     const release = path.join(fixture.root, 'release');
     const text = `hold:${release}\nplain \`@W-7\`,\r\n  a@W-7 and spaces  `;
     const compose = createReferenceComposer({
-      conversations: { resolveNumber: () => null, resolveSession: () => null },
+      conversations: { resolveNumber: () => null, resolveSession: () => null, atWindow: () => null },
       isWindowSleeping: () => false, isWindowWorking: () => false, chatActivity: () => 'idle',
     });
     await restartWith({ composeReferences: (written, sessionId) => compose(written, { sessionId }) });

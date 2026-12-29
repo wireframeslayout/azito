@@ -19,6 +19,7 @@ export const EXECUTION_ROUTES: Readonly<Record<string, StartsWork>> = {
   'POST /api/tasks/:id/recover-session': always,
   'POST /api/tasks/:id/restore': always,
   'POST /api/windows/:id/launch-agent': always,
+  'POST /api/windows/:id/session': always,
   'POST /api/windows/:id/respawn': always,
   'POST /api/windows/:id/panes/:ordinal/send-keys': always,
   'POST /api/servers/:name/sessions': withCommand,

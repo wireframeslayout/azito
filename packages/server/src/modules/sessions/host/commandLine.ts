@@ -67,11 +67,16 @@ export function isClaudeProcess(argv: string[]): boolean {
   return false;
 }
 
-/** Opened to create or continue one of these conversations. A fork only reads the one it resumes: it has its own ID. */
-export function opensConversation(argv: string[], ids: ReadonlySet<string>): boolean {
+/** The conversations a `claude` was opened to create or continue. A fork only reads the one it resumes: it has its own ID. */
+export function openedConversations(argv: string[]): string[] {
   const opening = argv.includes('--fork-session') ? ['--session-id'] : ['--session-id', '--resume', '-r'];
-  return argv.some((arg, i) => {
+  return argv.flatMap((arg, i) => {
     const [flag, value] = arg.includes('=') ? [arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)] : [arg, argv[i + 1]];
-    return opening.includes(flag) && value !== undefined && ids.has(value);
+    return opening.includes(flag) && value !== undefined && !value.startsWith('-') ? [value] : [];
   });
+}
+
+/** Opened to create or continue one of these conversations. */
+export function opensConversation(argv: string[], ids: ReadonlySet<string>): boolean {
+  return openedConversations(argv).some((id) => ids.has(id));
 }

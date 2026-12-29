@@ -98,6 +98,11 @@ export class BrowserSession {
     return () => { this.emitter.off('group-tabs-changed', listener); };
   }
 
+  /** For a change of the group's listed tabs that no page of this session caused. */
+  notifyGroupTabsChanged(groupId: string): void {
+    this.emitter.emit('group-tabs-changed', groupId);
+  }
+
   async start(): Promise<void> {
     if (this._running) return;
 
@@ -233,8 +238,8 @@ export class BrowserSession {
       // still in flight creates a fresh page instead of returning the one
       // being torn down.
       this.pageMap.delete(key);
-      await page.close().catch(() => {});
       this.emitter.emit('group-tabs-changed', groupId);
+      await page.close().catch(() => {});
     }
   }
 

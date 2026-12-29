@@ -120,7 +120,7 @@ const NO_TOOLS: ConversationTools = {
 };
 
 const unused = async (): Promise<never> => { throw new Error('This test has no terminal'); };
-const NO_TERMINAL: ISessionTerminal = { open: unused, locate: unused, exists: unused, find: unused, end: unused, close: unused };
+const NO_TERMINAL: ISessionTerminal = { open: unused, locate: unused, exists: unused, find: unused, inspect: unused, end: unused, close: unused };
 
 /** The fake claude's files as conversation logs: every one of the fixture's project. */
 function fakeTranscripts(fixture: Fixture) {
@@ -133,6 +133,9 @@ function fakeTranscripts(fixture: Fixture) {
     readSession: (id: string, offset?: number) => records.readSession(id, offset),
     readSessionBefore: (id: string, before: number) => records.readSessionBefore(id, before),
     sessionExists: async (id: string) => fs.existsSync(fileOf(id)),
+    getSessionCwd: async (id: string) => records.getSessionCwd(id),
+    getSessionTailState: async (id: string) => records.getSessionTailState(id),
+    runningBackground: async (id: string, since: number) => records.runningBackground(id, since),
     getSessionMtimeMs: async (id: string) => statOf(id)?.mtimeMs ?? null,
     getSessionCreatedMs: async (id: string) => statOf(id)?.birthtimeMs ?? null,
     listSessions: async () => fs.readdirSync(fixture.fakeStore).filter((name) => name.endsWith('.jsonl'))
@@ -184,6 +187,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
       },
     } as unknown as TranscriptSourceProvider,
     windows: new SqliteWindowRepository(db),
+    hasPendingQuestion: () => false,
     cliStarts: options.cliStarts?.(db) ?? { settle: async () => true },
     taskBelongsTo: options.taskBelongsTo ?? (() => false),
     composeReferences: options.composeReferences ?? ((text) => ({ text })),

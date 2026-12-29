@@ -12,6 +12,7 @@ import type { MuxPaneInfo } from '@azito/shared';
 import transcriptsRoutes from './routes';
 import { WindowSessionResolver } from './WindowSessionResolver';
 import { HostTranscriptSourceProvider } from './sources/TranscriptSourceProvider';
+import { AgentTranscriptSource } from './sources/AgentTranscriptSource';
 import { LocalTranscriptSource } from './sources/LocalTranscriptSource';
 import { ClaudeTranscriptSource } from './sources/ClaudeTranscriptSource';
 import { CodexTranscriptSource } from './sources/CodexTranscriptSource';
@@ -171,6 +172,14 @@ describe('chat API over a real agent process', () => {
       if (child && child.exitCode === null) child.kill('SIGTERM');
     }
     fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('asks the agent what still runs in the background of a conversation it has', async () => {
+    const source = new AgentTranscriptSource('claude', SERVER_NAME, transport);
+
+    // Its record ends with a message nothing has answered.
+    expect(await source.runningBackground(SID_LIVE, 0)).toEqual({ running: [], unidentified: false, midTurn: true });
+    expect(await source.runningBackground('33333333-3333-3333-3333-333333333333', 0)).toBeNull();
   });
 
   it('reads the current parent’s subagents through the agent', async () => {

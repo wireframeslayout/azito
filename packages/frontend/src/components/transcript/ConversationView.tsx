@@ -12,6 +12,7 @@ import WindowStopButton from './WindowStopButton';
 import { deriveLiveStatus } from './liveStatus';
 import { selectCard, terminalCardQuestions } from './pendingQuestion';
 import PromptInputBar from './PromptInputBar';
+import { windowDraftKey } from './composerDraftStore';
 import type { WindowViewMode } from '../../lib/windowViewMode';
 import type { PendingQuestion } from './transcriptTypes';
 import type { TranscriptLogHandle } from './TranscriptLog';
@@ -20,6 +21,8 @@ import { useWindowEchoes } from './useWindowEchoes';
 import { terminalCapabilities } from './chatCapabilities';
 import ChatSurface from './ChatSurface';
 import { MediaScopeContext } from './mediaScope';
+import { placeMessages } from '../messages/inline/placeMessages';
+import { useInlineMessages } from '../messages/inline/useInlineMessages';
 
 interface ConversationViewProps {
   windowId: number;
@@ -79,7 +82,10 @@ export default function ConversationView({ windowId, serverName, sessionId, agen
   // 非表示化は LiveStatusRow 側の責務（親の再レンダーを entries 更新時のみに抑えるため）。
   // 履歴（Issue #69 仕様調整4）: ↑↓/🕘 履歴の主ソースは会話トランスクリプトの user 発話。
   // entries が更新されるたびに再計算する（新しい発話をすぐ履歴に反映するため）。
-  const contextHistory = useMemo(() => deriveContextHistory(entries), [entries]);
+  // The log and the history show messages between conversations as rows; everything else counts the record as it is.
+  const messages = useInlineMessages(windowId, entries, { paused: Boolean(cover) });
+  const shownEntries = useMemo(() => placeMessages(entries, messages, { closed: false }), [entries, messages]);
+  const contextHistory = useMemo(() => deriveContextHistory(shownEntries), [shownEntries]);
 
   // 回答カードに出す質問。オープン中の質問（サーバーが答えられると判定した形）を優先し、無ければ
   // 送信直後の余韻ぶんを出す。答えられない形の質問は内容を出して端末へ誘導し（terminalQuestion）、
@@ -103,7 +109,7 @@ export default function ConversationView({ windowId, serverName, sessionId, agen
         log={{
           ref: logRef,
           mediaUnsupported: feed.mediaUnsupported,
-          entries,
+          entries: shownEntries,
           provisional: echoes.provisional,
           loading,
           notFound,
@@ -154,7 +160,7 @@ export default function ConversationView({ windowId, serverName, sessionId, agen
             windowId={windowId}
             serverName={serverName}
             paneId={paneId}
-            draftKey={`window-${windowId}`}
+            draftKey={windowDraftKey(windowId)}
             agentDetected={agentDetected}
             slashCommandsVisibleInLog={slashCommandsVisibleInLog}
             agentType={agentType}

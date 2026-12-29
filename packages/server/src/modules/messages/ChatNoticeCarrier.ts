@@ -1,7 +1,8 @@
 import { SessionError } from '../sessions/Session';
 import type { SessionService } from '../sessions/SessionService';
 import { chatNoticeOutcome } from './chatNoticeOutcome';
-import { noticeText, type ConversationMessage } from './ConversationMessage';
+import { noticeText } from '@azito/shared';
+import type { ConversationMessage } from './ConversationMessage';
 import type { Conversations } from './Conversations';
 import type { CarryOutcome, NoticeCarrier } from './MessageDispatcher';
 

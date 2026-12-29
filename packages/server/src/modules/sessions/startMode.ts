@@ -35,6 +35,6 @@ export function resumesConversation(session: Session, fileExists: boolean): bool
 }
 
 /** A folder a CLI reported, written as the row writes it when it is the same folder (null stands for the default one). */
-export function asRecorded(session: Session, reported: string, defaultConfigDir: string): string | null {
+export function asRecorded(session: Pick<Session, 'configDir'>, reported: string, defaultConfigDir: string): string | null {
   return path.resolve(reported) === path.resolve(session.configDir ?? defaultConfigDir) ? session.configDir : reported;
 }

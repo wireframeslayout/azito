@@ -1,0 +1,37 @@
+{
+  "state": {
+    "pending": "Waiting",
+    "notified": "Delivered",
+    "read": "Read",
+    "failed": "Not sent"
+  },
+  "reason": {
+    "stalled": "The other conversation is stopped partway",
+    "busy": "The limit of conversations running at once is reached",
+    "serverUnreachable": "The other server cannot be reached",
+    "agentNotRunning": "The other agent is not running",
+    "notNow": "It could not be delivered just now",
+    "openTwice": "The same conversation is open in two places",
+    "outdated": "The other side runs a version too old to deliver to",
+    "noWake": "The other side cannot receive it by itself",
+    "unread": "Not read yet",
+    "messagingOff": "Messaging is off for the other conversation or this one",
+    "gone": "The other conversation is not there",
+    "deliveryUnknown": "Whether it arrived is not known",
+    "notDelivered": "Not delivered yet",
+    "failed": "It could not be delivered"
+  },
+  "next": {
+    "stalled": "Open the other conversation and check it",
+    "busy": "It is delivered when one is free",
+    "serverUnreachable": "It is delivered when the server is reachable",
+    "agentNotRunning": "It is delivered when the agent is started",
+    "notNow": "Delivery is tried again after a while",
+    "openTwice": "It is delivered when one of them is closed",
+    "outdated": "It is delivered after an update",
+    "noWake": "In the other conversation, ask it to read its messages",
+    "unread": "The other terminal may be waiting for an approval",
+    "messagingOff": "Turn it on and ask for the message to be sent again",
+    "deliveryUnknown": "Open the other conversation and check it"
+  }
+}

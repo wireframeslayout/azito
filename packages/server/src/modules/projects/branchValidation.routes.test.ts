@@ -98,6 +98,7 @@ function makeOpts(overrides: Partial<ProjectsRouteOptions> = {}): ProjectsRouteO
       findManyByRepositoryIds: vi.fn(() => []),
     },
     fetchDistributionService: null,
+    movableToChat: () => false,
     ...overrides,
   };
 }

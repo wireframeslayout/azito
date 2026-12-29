@@ -84,6 +84,7 @@ export const routeAccess = {
   'POST /api/sessions/:id/turns/:turnId/resolve': operatorAlways,
   // messages
   'GET /api/messages': operatorAlways,
+  'GET /api/messages/overview': operatorAlways,
   'PUT /api/messages/enabled': operatorAlways,
   'GET /api/messages/whoami': operatorAlways,
   'GET /api/messages/peers': operatorAlways,
@@ -361,6 +362,8 @@ export const routeAccess = {
   'POST /api/windows/:id/attachments': operatorAlways,
   'GET /api/windows/:id/media-url': operator,
   'GET /api/windows/:id/files': operatorAlways,
+  'GET /api/windows/:id/session': operatorAlways,
+  'POST /api/windows/:id/session': operatorAlways,
   'POST /api/windows/:id/capture-panes': operator,
   'POST /api/windows/:id/capture-session': operator,
   'POST /api/windows/:id/focus': operator,

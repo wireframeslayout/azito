@@ -13,7 +13,11 @@
     "connected": "Connected",
     "connecting": "Connecting...",
     "error": "Error",
-    "disconnected": "Disconnected"
+    "disconnected": "Disconnected",
+    "reconnecting": "Reconnecting...",
+    "retry": "Reconnect",
+    "refused": "You don't have permission to open this browser",
+    "serverNotFound": "Server not found"
   },
   "newTab": "New Tab",
   "closeTab": "Close tab",
@@ -23,6 +27,11 @@
   "fileReadFailed": "Failed to read file",
   "devtoolsOpenFailed": "Failed to open DevTools",
   "keyboardInputAriaLabel": "Browser keyboard input",
+  "fileChooser": {
+    "prompt": "A file is requested",
+    "select": "Choose file",
+    "cancel": "Dismiss"
+  },
   "historyAriaLabel": "Browsing history",
   "dialog": {
     "inputAriaLabel": "Dialog input",
