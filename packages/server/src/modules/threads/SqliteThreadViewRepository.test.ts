@@ -30,13 +30,23 @@ function addConversation(taskId: number, projectId: number, { updatedAt, archive
 }
 
 describe('SqliteThreadViewRepository', () => {
-  it('does not expose ordinary tasks as threads', () => {
+  it('shows ordinary tasks as threads and counts only unarchived subthreads', () => {
     const parent = threads.create({ title: 'Thread parent', projectId: 1 });
     const ordinaryTask = Number(db.prepare("INSERT INTO tasks (project_id, parent_id, title) VALUES (1, ?, 'ordinary task')").run(parent.id).lastInsertRowid);
-    expect(views.find(ordinaryTask)).toBeNull();
-    expect(views.children(parent.id)).toEqual([]);
-    expect(views.find(parent.id)?.subthreadCount).toBe(0);
-    expect(views.list({ archived: false, limit: 10, offset: 0 }).threads.map(({ id }) => id)).not.toContain(ordinaryTask);
+    const archivedChild = threads.create({ title: 'Archived child', projectId: 1, parentId: parent.id });
+    db.prepare("UPDATE tasks SET archived_at = '2025-01-01 00:00:00' WHERE id = ?").run(archivedChild.id);
+
+    expect(views.find(ordinaryTask)).toMatchObject({ id: ordinaryTask, title: 'ordinary task', parentId: parent.id });
+    const children = views.children(parent.id).map(({ id }) => id);
+    expect(children).toHaveLength(2);
+    expect(children).toEqual(expect.arrayContaining([ordinaryTask, archivedChild.id]));
+    expect(views.find(parent.id)?.openSubthreads).toBe(1);
+    expect(views.list({ archived: false, limit: 10, offset: 0 }).threads.map(({ id }) => id)).toContain(ordinaryTask);
+  });
+
+  it('loads conversation rows with one JSON parameter above SQLite bind limits', () => {
+    const taskIds = Array.from({ length: 32_768 }, (_, index) => index + 1);
+    expect(views.conversations(taskIds)).toEqual([]);
   });
 
   it('filters project, parent and archive state, and pages by newest thread or conversation activity', () => {

@@ -45656,7 +45656,7 @@
                               "waiting"
                             ]
                           },
-                          "subthreadCount": {
+                          "openSubthreads": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -45710,7 +45710,7 @@
                           "updatedAt",
                           "lastActivityAt",
                           "conversations",
-                          "subthreadCount",
+                          "openSubthreads",
                           "run"
                         ]
                       }
@@ -46005,7 +46005,7 @@
                         "waiting"
                       ]
                     },
-                    "subthreadCount": {
+                    "openSubthreads": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -46162,7 +46162,7 @@
                               "waiting"
                             ]
                           },
-                          "subthreadCount": {
+                          "openSubthreads": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -46216,7 +46216,7 @@
                           "updatedAt",
                           "lastActivityAt",
                           "conversations",
-                          "subthreadCount",
+                          "openSubthreads",
                           "run"
                         ]
                       }
@@ -46292,7 +46292,7 @@
                     "updatedAt",
                     "lastActivityAt",
                     "conversations",
-                    "subthreadCount",
+                    "openSubthreads",
                     "run",
                     "parent",
                     "subthreads",
@@ -46647,7 +46647,7 @@
                         "waiting"
                       ]
                     },
-                    "subthreadCount": {
+                    "openSubthreads": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -46804,7 +46804,7 @@
                               "waiting"
                             ]
                           },
-                          "subthreadCount": {
+                          "openSubthreads": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -46858,7 +46858,7 @@
                           "updatedAt",
                           "lastActivityAt",
                           "conversations",
-                          "subthreadCount",
+                          "openSubthreads",
                           "run"
                         ]
                       }
@@ -46934,7 +46934,7 @@
                     "updatedAt",
                     "lastActivityAt",
                     "conversations",
-                    "subthreadCount",
+                    "openSubthreads",
                     "run",
                     "parent",
                     "subthreads",
@@ -47217,7 +47217,7 @@
                         "waiting"
                       ]
                     },
-                    "subthreadCount": {
+                    "openSubthreads": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -47374,7 +47374,7 @@
                               "waiting"
                             ]
                           },
-                          "subthreadCount": {
+                          "openSubthreads": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -47428,7 +47428,7 @@
                           "updatedAt",
                           "lastActivityAt",
                           "conversations",
-                          "subthreadCount",
+                          "openSubthreads",
                           "run"
                         ]
                       }
@@ -47504,7 +47504,7 @@
                     "updatedAt",
                     "lastActivityAt",
                     "conversations",
-                    "subthreadCount",
+                    "openSubthreads",
                     "run",
                     "parent",
                     "subthreads",
@@ -87441,7 +87441,7 @@
                         "waiting"
                       ]
                     },
-                    "subthreadCount": {
+                    "openSubthreads": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -87598,7 +87598,7 @@
                               "waiting"
                             ]
                           },
-                          "subthreadCount": {
+                          "openSubthreads": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -87652,7 +87652,7 @@
                           "updatedAt",
                           "lastActivityAt",
                           "conversations",
-                          "subthreadCount",
+                          "openSubthreads",
                           "run"
                         ]
                       }
@@ -87728,7 +87728,7 @@
                     "updatedAt",
                     "lastActivityAt",
                     "conversations",
-                    "subthreadCount",
+                    "openSubthreads",
                     "run",
                     "parent",
                     "subthreads",
@@ -89294,7 +89294,7 @@
                         "waiting"
                       ]
                     },
-                    "subthreadCount": {
+                    "openSubthreads": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -89451,7 +89451,7 @@
                               "waiting"
                             ]
                           },
-                          "subthreadCount": {
+                          "openSubthreads": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -89505,7 +89505,7 @@
                           "updatedAt",
                           "lastActivityAt",
                           "conversations",
-                          "subthreadCount",
+                          "openSubthreads",
                           "run"
                         ]
                       }
@@ -89581,7 +89581,7 @@
                     "updatedAt",
                     "lastActivityAt",
                     "conversations",
-                    "subthreadCount",
+                    "openSubthreads",
                     "run",
                     "parent",
                     "subthreads",
@@ -89936,7 +89936,7 @@
                         "waiting"
                       ]
                     },
-                    "subthreadCount": {
+                    "openSubthreads": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -90093,7 +90093,7 @@
                               "waiting"
                             ]
                           },
-                          "subthreadCount": {
+                          "openSubthreads": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -90147,7 +90147,7 @@
                           "updatedAt",
                           "lastActivityAt",
                           "conversations",
-                          "subthreadCount",
+                          "openSubthreads",
                           "run"
                         ]
                       }
@@ -90223,7 +90223,7 @@
                     "updatedAt",
                     "lastActivityAt",
                     "conversations",
-                    "subthreadCount",
+                    "openSubthreads",
                     "run",
                     "parent",
                     "subthreads",

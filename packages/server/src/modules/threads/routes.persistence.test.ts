@@ -22,7 +22,6 @@ let notificationBus: NotificationBus;
 let principal: Principal;
 let createSession: ReturnType<typeof vi.fn>;
 let absence: ReturnType<typeof vi.fn>;
-let activityOf: (id: number) => 'idle';
 let emitted: Array<{ type: string; payload: unknown }>;
 let nextSession = 1;
 
@@ -42,7 +41,6 @@ beforeEach(async () => {
   principal = OPERATOR_PRINCIPAL;
   createSession = vi.fn(async () => session);
   absence = vi.fn(() => null);
-  activityOf = () => 'idle';
   nextSession = 1;
   notificationBus = new NotificationBus();
   emitted = [];
@@ -56,8 +54,8 @@ beforeEach(async () => {
   await app.register(threadRoutes, {
     threadArchiveService: archive,
     threadRepo,
-    threadViews: new ThreadViews(new SqliteThreadViewRepository(db), (ids) => new Map(ids.map((id) => [id, activityOf(id)]))),
-    sessionService: { create: createSession, absence, activityOf } as never,
+    threadViews: new ThreadViews(new SqliteThreadViewRepository(db), (ids) => new Map(ids.map((id) => [id, 'idle' as const]))),
+    sessionService: { create: createSession, absence } as never,
     notificationBus,
   });
 });
@@ -152,11 +150,21 @@ describe('/api/threads', () => {
     expect((await app.inject({ method: 'POST', url: `/api/threads/${root}/conversations`, payload: { serverName: 'local' } })).json().code).toBe('thread_archived');
   });
 
-  it('does not expose or archive an ordinary task through thread routes', async () => {
+  it('exposes an ordinary task as a thread and allows subthreads and conversations', async () => {
     const id = Number(db.prepare("INSERT INTO tasks (project_id, title) VALUES (1, 'Ordinary task')").run().lastInsertRowid);
-    expect((await app.inject({ method: 'GET', url: `/api/threads/${id}` })).statusCode).toBe(404);
-    expect((await app.inject({ method: 'POST', url: `/api/threads/${id}/archive` })).statusCode).toBe(404);
-    expect((db.prepare('SELECT archived_at FROM tasks WHERE id = ?').get(id) as { archived_at: string | null }).archived_at).toBeNull();
+    expect((await app.inject({ method: 'GET', url: '/api/threads' })).json().threads.map((thread: { id: number }) => thread.id)).toContain(id);
+    expect((await app.inject({ method: 'GET', url: `/api/threads/${id}` })).json()).toMatchObject({ id, title: 'Ordinary task' });
+
+    const child = await app.inject({ method: 'POST', url: `/api/threads/${id}/subthreads`, payload: { title: 'Child' } });
+    expect(child.statusCode).toBe(201);
+    expect(child.json()).toMatchObject({ parentId: id, title: 'Child' });
+
+    createSession.mockResolvedValueOnce({ ...session, taskId: id });
+    const conversation = await app.inject({ method: 'POST', url: `/api/threads/${id}/conversations`, payload: { serverName: 'local' } });
+    expect(conversation.statusCode).toBe(201);
+    expect(createSession).toHaveBeenLastCalledWith({
+      projectId: 1, serverName: 'local', cwd: null, taskId: id, model: null, effort: null, permissionMode: 'bypassPermissions',
+    });
   });
 
   it('announces a child whose archive state changed before a later archive failure', async () => {

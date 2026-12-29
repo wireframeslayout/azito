@@ -15,7 +15,7 @@ export interface ThreadView {
   updatedAt: string;
   lastActivityAt: string;
   conversations: { open: number; working: number; waiting: number };
-  subthreadCount: number;
+  openSubthreads: number;
   run: { id: number; status: TaskStatus } | null;
 }
 
@@ -97,7 +97,7 @@ export class ThreadViews {
       if (activity === 'running' || activity === 'background') working += 1;
       if (activity === 'waiting' || activity === 'needs_resolution') waiting += 1;
     }
-    const mainSessionId = active.some(({ id }) => id === thread.mainSessionId) ? thread.mainSessionId : active[0]?.id ?? null;
+    const mainSessionId = thread.mainSessionId ?? active[0]?.id ?? null;
     return {
       id: thread.id,
       title: thread.title,
@@ -110,7 +110,7 @@ export class ThreadViews {
       updatedAt: thread.updatedAt,
       lastActivityAt: thread.lastActivityAt,
       conversations: { open: active.length, working, waiting },
-      subthreadCount: thread.subthreadCount,
+      openSubthreads: thread.openSubthreads,
       run: thread.run,
     };
   }

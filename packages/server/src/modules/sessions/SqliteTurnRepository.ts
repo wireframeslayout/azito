@@ -157,7 +157,7 @@ export class SqliteTurnRepository {
   activitySignals(sessionIds: number[]): Map<number, { unresolved: boolean; unfinished: boolean }> {
     const result = new Map(sessionIds.map((id) => [id, { unresolved: false, unfinished: false }]));
     if (sessionIds.length === 0) return result;
-    const rows = this.db.prepare(`SELECT session_id, state, resolution FROM session_turns WHERE session_id IN (${sessionIds.map(() => '?').join(',')}) AND (state = 'broken' OR ${UNFINISHED})`).all(...sessionIds) as Array<{session_id:number;state:string;resolution:string|null}>;
+    const rows = this.db.prepare(`SELECT session_id, state, resolution FROM session_turns WHERE session_id IN (SELECT value FROM json_each(?)) AND (state = 'broken' OR ${UNFINISHED})`).all(JSON.stringify(sessionIds)) as Array<{session_id:number;state:string;resolution:string|null}>;
     for (const row of rows) {
       const flags = result.get(row.session_id);
       if (!flags) continue;

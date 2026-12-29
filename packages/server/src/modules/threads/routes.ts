@@ -37,7 +37,7 @@ async function answer<T>(reply: FastifyReply, work: () => T | Promise<T>): Promi
 
 function requireThread(threadRepo: SqliteThreadRepository, id: number) {
   const thread = threadRepo.find(id);
-  if (!thread || thread.origin === null) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
+  if (!thread) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
   return thread;
 }
 

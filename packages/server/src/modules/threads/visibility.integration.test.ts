@@ -16,7 +16,7 @@ import threadRoutes from './routes';
 import tasksRoutes from '../tasks/routes';
 
 describe('thread visibility and batched activity', () => {
-  it('shows a real unrun chat in threads but not task lists for either operator or read-only client, with fixed activity query count', async () => {
+  it('shows named and automatically created chats in threads but not task lists for either client scope', async () => {
     const fixture = createFixture();
     const harness = await startHarness(fixture);
     const db = harness.db;
@@ -29,10 +29,12 @@ describe('thread visibility and batched activity', () => {
     for (let i = 0; i < 8; i++) {
       conversationIds.push((await harness.sessions.service.create({ projectId: 1, serverName: 'local', cwd: null, taskId: thread.id, model: null, effort: null, permissionMode: 'bypassPermissions' })).id);
     }
+    const automaticallyThreaded = await harness.sessions.service.create({ projectId: 1, serverName: 'local', cwd: null, taskId: null, model: null, effort: null, permissionMode: 'bypassPermissions' });
+    const threadIds = [thread.id, automaticallyThreaded.taskId!];
 
     const prepare = vi.spyOn(db, 'prepare');
     const views = new ThreadViews(new SqliteThreadViewRepository(db), (ids) => harness.sessions.service.activitiesOf(ids));
-    expect(views.list({ archived: false, limit: 200, offset: 0 }).threads[0]?.conversations.open).toBe(8);
+    expect(views.list({ archived: false, limit: 200, offset: 0 }).threads.find(({ id }) => id === thread.id)?.conversations.open).toBe(8);
     expect(prepare).toHaveBeenCalledTimes(5); // count, page, conversations, turn activity, request activity
     prepare.mockRestore();
 
@@ -52,10 +54,12 @@ describe('thread visibility and batched activity', () => {
     } as never);
     app.addHook('onRequest', async (request) => { request.principal = principal; });
     try {
-      expect((await app.inject({ method: 'GET', url: '/api/threads' })).json().threads.map((item: { id: number }) => item.id)).toContain(thread.id);
-      expect((await app.inject({ method: 'GET', url: '/api/tasks' })).json().map((item: { id: number }) => item.id)).not.toContain(thread.id);
+      expect((await app.inject({ method: 'GET', url: '/api/threads' })).json().threads.map((item: { id: number }) => item.id)).toEqual(expect.arrayContaining(threadIds));
+      const operatorTaskIds = (await app.inject({ method: 'GET', url: '/api/tasks' })).json().map((item: { id: number }) => item.id);
+      for (const id of threadIds) expect(operatorTaskIds).not.toContain(id);
       principal = { class: 'client', id: 2, scope: 'read' };
-      expect((await app.inject({ method: 'GET', url: '/api/tasks' })).json().map((item: { id: number }) => item.id)).not.toContain(thread.id);
+      const readTaskIds = (await app.inject({ method: 'GET', url: '/api/tasks' })).json().map((item: { id: number }) => item.id);
+      for (const id of threadIds) expect(readTaskIds).not.toContain(id);
     } finally {
       notifications.destroy();
       await app.close();

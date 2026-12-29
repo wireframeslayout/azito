@@ -13,7 +13,7 @@ export interface ThreadViewRow {
   createdAt: string;
   updatedAt: string;
   lastActivityAt: string;
-  subthreadCount: number;
+  openSubthreads: number;
   run: { id: number; status: TaskStatus } | null;
 }
 
@@ -46,7 +46,7 @@ interface ThreadDbRow {
   created_at: string;
   updated_at: string;
   last_activity_at: string;
-  subthread_count: number;
+  open_subthreads: number;
   run_id: number | null;
   run_status: TaskStatus | null;
 }
@@ -73,7 +73,7 @@ function threadView(row: ThreadDbRow): ThreadViewRow {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     lastActivityAt: row.last_activity_at,
-    subthreadCount: row.subthread_count,
+    openSubthreads: row.open_subthreads,
     run: row.run_id === null || row.run_status === null ? null : { id: row.run_id, status: row.run_status },
   };
 }
@@ -82,7 +82,7 @@ const THREAD_SELECT = `
   SELECT t.id, t.title, t.project_id, t.parent_id, t.main_session_id, t.archived_at, t.archived_with_parent,
     t.created_at, t.updated_at,
     MAX(t.updated_at, COALESCE((SELECT MAX(s.updated_at) FROM sessions s WHERE s.task_id = t.id AND s.for_step = 0), t.updated_at)) AS last_activity_at,
-    (SELECT COUNT(*) FROM tasks child WHERE child.parent_id = t.id AND child.thread_origin IS NOT NULL) AS subthread_count,
+    (SELECT COUNT(*) FROM tasks child WHERE child.parent_id = t.id AND child.archived_at IS NULL) AS open_subthreads,
     ${currentRunSql('t.id')} AS run_id,
     (SELECT r.status FROM runs r WHERE r.id = ${currentRunSql('t.id')}) AS run_status
   FROM tasks t`;
@@ -99,24 +99,23 @@ export class SqliteThreadViewRepository {
   }
 
   find(id: number): ThreadViewRow | null {
-    const row = this.db.prepare(`${THREAD_SELECT} WHERE t.id = ? AND t.thread_origin IS NOT NULL`).get(id) as ThreadDbRow | undefined;
+    const row = this.db.prepare(`${THREAD_SELECT} WHERE t.id = ?`).get(id) as ThreadDbRow | undefined;
     return row ? threadView(row) : null;
   }
 
   children(parentId: number): ThreadViewRow[] {
-    const rows = this.db.prepare(`${THREAD_SELECT} WHERE t.parent_id = ? AND t.thread_origin IS NOT NULL ORDER BY last_activity_at DESC, t.id DESC`)
+    const rows = this.db.prepare(`${THREAD_SELECT} WHERE t.parent_id = ? ORDER BY last_activity_at DESC, t.id DESC`)
       .all(parentId) as ThreadDbRow[];
     return rows.map(threadView);
   }
 
   conversations(taskIds: number[]): ThreadConversationRow[] {
     if (taskIds.length === 0) return [];
-    const marks = taskIds.map(() => '?').join(',');
     const rows = this.db.prepare(`
       SELECT id, task_id, number, title, project_id, archived_at, updated_at
-      FROM sessions WHERE for_step = 0 AND task_id IN (${marks})
+      FROM sessions WHERE for_step = 0 AND task_id IN (SELECT value FROM json_each(?))
       ORDER BY task_id, id
-    `).all(...taskIds) as ConversationDbRow[];
+    `).all(JSON.stringify(taskIds)) as ConversationDbRow[];
     return rows.map((row) => ({
       id: row.id,
       taskId: row.task_id,
@@ -129,7 +128,7 @@ export class SqliteThreadViewRepository {
   }
 
   private where(filter: ThreadViewFilter): { where: string; params: Array<number> } {
-    const conditions: string[] = ['t.thread_origin IS NOT NULL'];
+    const conditions: string[] = [];
     const params: number[] = [];
     if (filter.projectId !== undefined) {
       conditions.push(filter.projectId === null ? 't.project_id IS NULL' : 't.project_id = ?');

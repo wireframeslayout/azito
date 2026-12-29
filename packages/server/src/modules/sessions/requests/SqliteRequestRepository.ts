@@ -60,7 +60,7 @@ export class SqliteRequestRepository {
 
   waitingForUserOf(sessionIds: number[]): Set<number> {
     if (sessionIds.length === 0) return new Set();
-    const rows = this.db.prepare(`SELECT DISTINCT session_id FROM pending_requests WHERE session_id IN (${sessionIds.map(() => '?').join(',')}) AND state = 'open'`).all(...sessionIds) as Array<{session_id:number}>;
+    const rows = this.db.prepare(`SELECT DISTINCT session_id FROM pending_requests WHERE session_id IN (SELECT value FROM json_each(?)) AND state = 'open'`).all(JSON.stringify(sessionIds)) as Array<{session_id:number}>;
     return new Set(rows.map(({session_id}) => session_id));
   }
 

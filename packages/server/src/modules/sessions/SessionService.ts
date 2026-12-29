@@ -333,12 +333,6 @@ export class SessionService {
     return this.view(this.require(id));
   }
 
-  /** The activity shown for a conversation, using the same runner and request state as its session view. */
-  activityOf(id: number): SessionActivity {
-    this.require(id);
-    return this.activitiesOf([id]).get(id)!;
-  }
-
   activitiesOf(ids: number[]): Map<number, SessionActivity> {
     const turns = this.deps.turns.activitySignals(ids);
     const waiting = this.deps.requests.waitingForUserOf(ids);

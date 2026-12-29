@@ -146,7 +146,7 @@ describe('a conversation', () => {
       .get(session) as { task_id: number; main_session_id: number | null };
     expect(row.task_id).toBeGreaterThan(0);
     expect(row.main_session_id).toBe(session);
-    expect(service().activityOf(session)).toBe(service().detail(session).session.activity);
+    expect(service().activitiesOf([session]).get(session)).toBe(service().detail(session).session.activity);
   });
 
   it('names an unnamed conversation after its first message, and leaves a name a person gave', async () => {
