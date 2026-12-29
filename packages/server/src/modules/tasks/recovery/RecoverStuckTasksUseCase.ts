@@ -28,7 +28,8 @@ import { muxWindowTarget } from '../../tmux/muxWindowTarget';
 import { taskWindowRef } from '../../tmux/windowIdentity';
 import { taskResourceName } from '../../../shared/resourceNames';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
-import { recordedSignalFilePath } from '../recordedTempFiles';
+import { isTaskTempFilePath, recordedSignalFilePath } from '../recordedTempFiles';
+import { lastPhasePrompt, readPlanRound, type PromptRecord } from './planRound';
 import { AmbiguousWindowKindError, resolveStoredWindowKind } from '../../tmux/storedWindowKind';
 
 export interface RecoveryLogger {
@@ -304,6 +305,15 @@ export class RecoverStuckTasksUseCase {
     await driver.sendKeysToHandle(server, handle, ['Escape']);
     await sleep(500);
 
+    const needsPlanApproval = phaseDef.planApproval && task.requirePlanApproval;
+    if (needsPlanApproval) {
+      const round = readPlanRound(this.logRepo.findByRun(task.run), phase);
+      if (round.requestedChanges !== null) {
+        this.returnRevisionToReview(task, unit, round.requestedChanges, round.prompt);
+        return;
+      }
+    }
+
     if (usesHttpSignalPath(unit.workerExecutionMode)) {
       const turn = this.turnRepo.findLatestByRunPhase(task.run, phase);
       if (turn && this.applyTurnRecovery(task, phase, turn, unit, phaseDef, unitType)) return;
@@ -312,6 +322,12 @@ export class RecoverStuckTasksUseCase {
     const complete = await this.isPhaseComplete(task, phase, unit, phaseDef.pushVerify);
 
     if (complete) {
+      if (needsPlanApproval) {
+        const prompt = lastPhasePrompt(this.logRepo.findByRun(task.run), phase);
+        if (prompt) this.savePlan(task, this.readRecordedOutput(task, prompt));
+        this.awaitPlanApproval(task);
+        return;
+      }
       const phaseIdx = phaseNames.indexOf(phase);
       const isLastPhase = phaseIdx === phaseNames.length - 1;
       if (isLastPhase) {
@@ -363,17 +379,58 @@ export class RecoverStuckTasksUseCase {
   }
 
   private recoverCompletedPlanning(task: StuckTask, turn: AgentTurn): boolean {
-    const output = this.readTurnOutput(turn.id);
-    if (output !== null) {
-      const { cleanOutput } = extractPhaseSummary(output);
-      if (cleanOutput) {
-        this.taskRepo.updateRun(task.run, { planMarkdown: cleanOutput });
-      }
-    }
+    this.savePlan(task, this.readTurnOutput(turn.id));
     if (!task.requirePlanApproval) return false;
-    this.taskRepo.updateStatus(task.run, 'phase_review');
-    this.logger.info(`Recovery: task ${task.id} planning complete -> phase_review (awaiting approval)`);
+    this.awaitPlanApproval(task);
     return true;
+  }
+
+  /** The agent is not resumed: a new planning prompt would not carry the requested changes, so a person decides. */
+  private returnRevisionToReview(task: StuckTask, unit: Unit, requestedChanges: string, prompt: PromptRecord | null): void {
+    const revised = prompt !== null && this.savePlan(task, this.readRevisedOutput(task, unit, prompt));
+    const outcome = revised
+      ? 'The revised plan was already written and is ready for review.'
+      : 'The request may not have reached the agent: if the plan does not reflect it, send it again.';
+    this.logRepo.append(task.run, unit.id, 'status_change', {
+      status: 'phase_review',
+      message: `The hub restarted after plan changes were requested. ${outcome} Requested changes: "${requestedChanges}"`,
+    });
+    this.awaitPlanApproval(task);
+  }
+
+  private awaitPlanApproval(task: StuckTask): void {
+    this.taskRepo.updateStatus(task.run, 'phase_review');
+    this.logger.info(`Recovery: task ${task.id} -> phase_review (plan awaiting approval)`);
+  }
+
+  /** Keeps the current plan when there is no text to replace it with; returns whether it was replaced. */
+  private savePlan(task: StuckTask, output: string | null): boolean {
+    if (output === null) return false;
+    const { cleanOutput } = extractPhaseSummary(output);
+    if (!cleanOutput) return false;
+    this.taskRepo.updateRun(task.run, { planMarkdown: cleanOutput });
+    return true;
+  }
+
+  private readRevisedOutput(task: StuckTask, unit: Unit, prompt: PromptRecord): string | null {
+    if (!usesHttpSignalPath(unit.workerExecutionMode)) {
+      return this.findDoneMarkerInSignalFiles(task, prompt) ? this.readRecordedOutput(task, prompt) : null;
+    }
+    const turn = this.turnRepo.findLatestFollowUpByRun(task.run);
+    // The nonce ties the turn to this prompt: an earlier request's follow-up is not this one's answer.
+    if (!turn || turn.status !== 'completed' || !prompt.doneMarker?.endsWith(`_${turn.nonce}`)) return null;
+    return this.readTurnOutput(turn.id);
+  }
+
+  private readRecordedOutput(task: StuckTask, prompt: PromptRecord): string | null {
+    const file = prompt.outputFilePath;
+    if (typeof file !== 'string' || !isTaskTempFilePath(file, TaskTempFiles.prefixesForTask(task.id))) return null;
+    try {
+      return fs.readFileSync(file, 'utf-8');
+    } catch (err) {
+      this.logger.warn(`[recovery] Could not read the plan output of task ${task.id}: ${(err as Error).message}`);
+      return null;
+    }
   }
 
   private recoverTestFailed(task: StuckTask, unit: Unit, phaseDef: UnitTypePhase, unitType: UnitType): void {
@@ -449,8 +506,8 @@ export class RecoverStuckTasksUseCase {
       if (latestTurn.status === 'completed') return true;
       if (!pushVerify) return false;
     } else if (unit.workerExecutionMode === 'tmux-pipe') {
-      const found = this.findDoneMarkerInSignalFiles(task, phase);
-      if (found) return true;
+      const prompt = lastPhasePrompt(this.logRepo.findByRun(task.run), phase);
+      if (prompt && this.findDoneMarkerInSignalFiles(task, prompt)) return true;
       if (!pushVerify) return false;
     } else if (!pushVerify) {
       return false;
@@ -463,30 +520,13 @@ export class RecoverStuckTasksUseCase {
     return false;
   }
 
-  private findDoneMarkerInSignalFiles(task: StuckTask, phase: string): boolean {
-    const logs = this.logRepo.findByRun(task.run);
-    const phasePromptLogs = logs
-      .filter((l) => l.type === 'command')
-      .map((l) => {
-        try {
-          return { ...l, parsed: JSON.parse(l.content) as Record<string, unknown> };
-        } catch {
-          return null;
-        }
-      })
-      .filter((l): l is NonNullable<typeof l> =>
-        l !== null && l.parsed.type === 'phase_prompt' && l.parsed.phase === phase,
-      );
-
-    const lastPrompt = phasePromptLogs[phasePromptLogs.length - 1];
-    if (!lastPrompt) return false;
-
-    const doneMarker = lastPrompt.parsed.doneMarker as string | undefined;
+  private findDoneMarkerInSignalFiles(task: StuckTask, prompt: PromptRecord): boolean {
+    const { doneMarker } = prompt;
     if (!doneMarker) return false;
 
     // The path the phase recorded when it started wins; the folders the hub places signal files in (including the legacy
     // Unix /tmp) cover phases started before the path was recorded.
-    const recorded = recordedSignalFilePath(lastPrompt.parsed.signalFilePath, task.id);
+    const recorded = recordedSignalFilePath(prompt.signalFilePath, task.id);
     const candidates = recorded ? [recorded] : [];
     // A file counts only if it holds this phase's marker (with its nonce), so reading the older form too is safe.
     const sigPrefixes = TaskTempFiles.signalPrefixesForTask(task.id);
