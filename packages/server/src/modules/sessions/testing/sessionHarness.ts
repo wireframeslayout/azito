@@ -275,6 +275,16 @@ export function liveClaudes(fixture: Fixture): number[] {
   return fakeLog(fixture).filter((entry) => entry.start).map((entry) => Number(entry.pid)).filter(isAlive);
 }
 
+/** Ends the runner, then its claude, which may already have ended with it: it reads the runner's pipe. */
+export function killRunnerAndClaude({ pid, claudePid }: { pid: number; claudePid: number }): void {
+  process.kill(pid, 'SIGKILL');
+  try {
+    process.kill(claudePid, 'SIGKILL');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
+  }
+}
+
 export function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);

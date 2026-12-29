@@ -7,7 +7,7 @@ import { ConversationGate } from './ConversationGate';
 import { ForkPoints } from './forkPoint';
 import { SessionHandoff } from './SessionHandoff';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
-import { createFixture, destroyFixture, fakeLog, isAlive, newConversation, openDb, runnerRecord, startHarness, until, type Fixture, type Harness } from './testing/sessionHarness';
+import { createFixture, destroyFixture, fakeLog, isAlive, killRunnerAndClaude, newConversation, openDb, runnerRecord, startHarness, until, type Fixture, type Harness } from './testing/sessionHarness';
 
 // Each test starts real processes; on a busy machine that takes well over the default timeout.
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
@@ -108,7 +108,7 @@ describe('a conversation of an unknown harness', () => {
     const { pid, claudePid } = runnerRecord(fixture, id);
     rename(id);
     hub.close();
-    for (const target of ended === 'the runner' ? [pid] : [pid, claudePid]) process.kill(target, 'SIGKILL');
+    if (ended === 'the runner') process.kill(pid, 'SIGKILL'); else killRunnerAndClaude({ pid, claudePid });
     await until(() => !isAlive(pid) && (ended === 'the runner' || !isAlive(claudePid)), 'them to be gone');
     const readUpTo = () => hub.db.prepare('SELECT * FROM session_cursors WHERE session_id = ?').all(id);
     const before = fixtureCursor(id);
