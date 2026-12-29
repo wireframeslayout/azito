@@ -34,13 +34,18 @@ describe('writeSkillFile', () => {
     await writeSkillFile(target, file('echo hi\n'));
     fs.writeFileSync(target, 'ech');
     fs.writeFileSync(path.join(dir, 'scripts', '.run.sh.azito-tmp'), 'left by a stop');
-    const reader = fs.openSync(target, 'r');
     await writeSkillFile(target, file('echo hi\n'));
-    // What a reader had open is not cut short under it.
-    expect(fs.readFileSync(reader, 'utf8')).toBe('ech');
-    fs.closeSync(reader);
     expect(fs.readFileSync(target, 'utf8')).toBe('echo hi\n');
     expect(fs.readdirSync(path.dirname(target))).toEqual(['run.sh']);
+  });
+
+  // Windows does not rename over a file that is open.
+  it.skipIf(process.platform === 'win32')('does not cut a file short under a reader that has it open', async () => {
+    await writeSkillFile(target, file('old content\n'));
+    const reader = fs.openSync(target, 'r');
+    await writeSkillFile(target, file('new\n'));
+    expect(fs.readFileSync(reader, 'utf8')).toBe('old content\n');
+    fs.closeSync(reader);
   });
 
   it.skipIf(process.platform === 'win32')('writes again for another executable mark', async () => {

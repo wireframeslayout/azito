@@ -48,7 +48,7 @@ describe('stepPrompt', () => {
   it('tells a step that does not write so after the skill and what came before, and no other', () => {
     const skill = { name: 'sk', layer: 'builtin', body: 'Fix any problems directly.', files: [] };
     const text = stepPrompt(start({ skill, comment: 'again' }), place, 'c');
-    const rule = text.indexOf('do not change files, commit or push');
+    const rule = text.indexOf('in this step do not change files, commit or push');
     expect(rule).toBeGreaterThan(text.indexOf('again'));
     expect(rule).toBeLessThan(text.indexOf('## How to report this step'));
     expect(text).not.toContain('reading this same folder');

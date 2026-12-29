@@ -32,8 +32,8 @@ export const askAgainMessage = (code: string): string => (
 );
 
 /** The skill may say to fix what it finds, so these say which of the two holds. */
-const READ_ONLY_RULE = 'This takes precedence over any instruction above: do not change files, commit or push. '
-  + 'If there is a problem that should be fixed, report `outcome` "failed" and write all of it in `reason`.';
+const READ_ONLY_RULE = 'This takes precedence over any instruction above: in this step do not change files, commit or push. '
+  + 'If the work you are checking has a problem that should be fixed, report `outcome` "failed" and write all of it in `reason`.';
 const SHARED_FOLDER_RULE = 'Other conversations are reading this same folder at the same time. '
   + 'Avoid what would get in their way, such as rebuilding build output.';
 

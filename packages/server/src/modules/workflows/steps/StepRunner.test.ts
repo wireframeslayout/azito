@@ -118,6 +118,14 @@ describe('StepRunner', () => {
     expect(states()).toEqual(['a#1.0:done', 'b#1.0:done']);
   });
 
+  it('hands what every partner of a step returned to the next one', async () => {
+    const run = makeRun([step('a', [], { profiles: ['p1', 'p1'] }), step('b', ['a'])]);
+    await runner.begin(run);
+    await runner.onEnd(idOf('a', 0), done);
+    await runner.onEnd(idOf('a', 1), done);
+    expect(runtime.starts.at(-1)!.previous).toMatchObject([{ lane: 0, lanes: 2, profile: 'p1' }, { lane: 1, lanes: 2, profile: 'p1' }]);
+  });
+
   it('does nothing for the same end twice', async () => {
     const run = makeRun([step('a'), step('b', ['a'])]);
     await runner.begin(run);
