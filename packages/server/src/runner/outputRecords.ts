@@ -1,4 +1,5 @@
 import type { OutputRecord } from '../shared/sessionRunner/protocol';
+import { isTitleAnswer } from '../shared/sessionRunner/records';
 
 /** Kinds the hub records turns from. They are kept even when the output file is at its limit. */
 export function isEssential(source: OutputRecord['source'], data: Record<string, unknown>): boolean {
@@ -11,7 +12,7 @@ export function isEssential(source: OutputRecord['source'], data: Record<string,
 /** What the hub reads of a line: IDs, how it ended, whether it failed, usage. Text is cut, everything else left out. */
 const KEPT_FIELDS = [
   'type', 'subtype', 'uuid', 'session_id', 'request_id', 'command_uuid', 'state', 'user_message_uuid', 'user_message_uuids',
-  'is_error', 'terminal_reason', 'usage', 'code', 'signal', 'background', 'selfTurn', 'reason', 'instance', 'stderrTail',
+  'is_error', 'terminal_reason', 'usage', 'code', 'signal', 'background', 'selfTurn', 'reason', 'instance', 'stderrTail', 'descriptions',
 ];
 const MAX_TEXT = 2000;
 
@@ -25,5 +26,12 @@ export function shortened(data: Record<string, unknown>): Record<string, unknown
   if (Array.isArray(data.errors)) kept.errors = data.errors.slice(0, 3).map(cut);
   const request = data.request as { subtype?: unknown; tool_name?: unknown } | undefined;
   if (request) kept.request = { subtype: request.subtype, tool_name: request.tool_name };
+  // A title `claude` made: small, and the only thing of a `control_response` the hub still reads.
+  const answer = data.response as { subtype?: unknown; request_id?: unknown; response?: { title?: unknown } } | undefined;
+  if (answer && isTitleAnswer(data)) {
+    const title = answer.response && typeof answer.response === 'object' && typeof answer.response.title === 'string'
+      ? answer.response.title.slice(0, MAX_TEXT) : null;
+    kept.response = { subtype: answer.subtype, request_id: answer.request_id, response: { title } };
+  }
   return kept;
 }

@@ -4,7 +4,8 @@ import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ChatComposer from './ChatComposer';
-import { changeDraft, loadDraft, saveDraft } from './transcriptDrafts';
+import { forgetDrafts, giveBack } from './composerDraftStore';
+import { loadDraft, saveAttachments, saveDraft, saveSentPaths } from './transcriptDrafts';
 
 vi.mock('react-i18next', async (importOriginal) => {
   const t = (key: string) => key;
@@ -12,10 +13,10 @@ vi.mock('react-i18next', async (importOriginal) => {
 });
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 
-afterEach(() => { cleanup(); localStorage.clear(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); forgetDrafts(); localStorage.clear(); vi.useRealTimers(); });
 
-const composer = (draftKey: string) => <ChatComposer draftKey={draftKey} send={async () => null} upload={vi.fn()} commands={[]} contextHistory={[]} onSent={() => {}} />;
-const box = () => screen.getByRole('textbox') as HTMLTextAreaElement;
+const composer = (draftKey: string) => <ChatComposer draftKey={draftKey} send={async () => null} upload={vi.fn()} contextHistory={[]} onSent={() => {}} />;
+const box = () => screen.getByRole('combobox') as HTMLTextAreaElement;
 const type = (value: string) => fireEvent.change(box(), { target: { value } });
 
 describe('the draft of a conversation', () => {
@@ -58,7 +59,83 @@ describe('the draft of a conversation', () => {
   it('takes a change made from outside into the input that is there', () => {
     render(composer('a'));
     type('mine');
-    act(() => changeDraft('a', (current) => `returned\n\n${current}`));
+    act(() => giveBack('a', ['returned']));
     expect(box().value).toBe('returned\n\nmine');
+  });
+});
+
+describe('the attachments of a draft', () => {
+  const path = '/h/.azito/attachments/g2-s1/1700000000000_0123abcd_a.txt';
+  const kept = { path, name: 'a.txt', size: 3, mediaType: 'application/octet-stream' };
+  const recalled = '/h/.azito/attachments/g2-s1/1700000000000_0123abcd_old.txt';
+  const withHistory = <ChatComposer draftKey="a" self={{ sessionId: 1 }} send={async () => null} upload={vi.fn()} contextHistory={[`before ${recalled}`]} onSent={() => {}} />;
+  const names = () => screen.queryAllByRole('listitem').map((item) => item.querySelector('.reference-name')?.textContent);
+
+  it('come back after a reload, and those of another conversation do not', () => {
+    saveAttachments('a', [kept]);
+    const view = render(composer('a'));
+    expect(names()).toEqual(['a.txt']);
+    view.rerender(composer('b'));
+    expect(names()).toEqual([]);
+    view.rerender(composer('a'));
+    expect(names()).toEqual(['a.txt']);
+  });
+
+  it('reads a text backed up before there were attachments as the text', () => {
+    localStorage.setItem('azito.transcript.draft.a', '["not", "a list of files"]');
+    render(composer('a'));
+    expect(box().value).toBe('["not", "a list of files"]');
+    expect(names()).toEqual([]);
+  });
+
+  it("leaves another conversation's path of the history in the text", () => {
+    const other = recalled.replace('g2-s1', 'g2-w7');
+    render(<ChatComposer draftKey="a" self={{ sessionId: 1 }} send={async () => null} upload={vi.fn()} contextHistory={[`see ${other}`]} onSent={() => {}} />);
+    fireEvent.keyDown(box(), { key: 'ArrowUp' });
+    expect(box().value).toBe(`see ${other}`);
+    expect(names()).toEqual([]);
+  });
+
+  it('keeps a path the person wrote in the text of a message given back', () => {
+    saveSentPaths('a', [recalled]);
+    render(composer('a'));
+    const written = recalled.replace('g2-s1', 'g2-w7');
+    act(() => giveBack('a', [`compare ${written} ${recalled}`]));
+    expect(box().value).toBe(`compare ${written}`);
+    expect(names()).toEqual(['old.txt']);
+  });
+
+  it('shows a backed up path of another form as failed, and does not send it', () => {
+    saveAttachments('a', [{ ...kept, path: '/data/azito/attachments/g2-s1/1700000000000_0123abcd_a.txt' }]);
+    render(composer('a'));
+    expect(screen.getByRole('alert')).toHaveTextContent('promptBar.attach.failed');
+    expect(screen.getByRole('button', { name: 'promptBar.sendWithShortcut' })).toBeDisabled();
+  });
+
+  it('come back with a message given back, in front of what was attached since', () => {
+    saveAttachments('a', [kept]);
+    saveSentPaths('a', [recalled]);
+    render(composer('a'));
+    act(() => giveBack('a', [`one ${recalled}`, 'two']));
+    expect(box().value).toBe('one\n\ntwo');
+    expect(names()).toEqual(['old.txt', 'a.txt']);
+  });
+
+  it('are recalled from the history as attachments, and leave with it', () => {
+    render(withHistory);
+    fireEvent.keyDown(box(), { key: 'ArrowUp' });
+    expect(box().value).toBe('before');
+    expect(names()).toEqual(['old.txt']);
+    fireEvent.keyDown(box(), { key: 'ArrowDown' });
+    expect(box().value).toBe('');
+    expect(names()).toEqual([]);
+  });
+
+  it('are not replaced by the history when only files are attached', () => {
+    saveAttachments('a', [kept]);
+    render(withHistory);
+    fireEvent.keyDown(box(), { key: 'ArrowUp' });
+    expect(box().value).toBe('');
+    expect(names()).toEqual(['a.txt']);
   });
 });

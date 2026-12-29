@@ -1,5 +1,7 @@
 // GET /api/transcripts, GET /api/transcripts/:agent/:id のレスポンス型。
 // サーバー側の型（packages/server/src/modules/transcripts/sources/TranscriptSource.ts）とフィールドを一致させる。
+import type { ContractTranscriptBlock } from '@azito/contract';
+import type { MessageState } from '../messages/messageStatus';
 
 export interface SessionSummary {
   sessionId: string;
@@ -12,11 +14,10 @@ export interface SessionSummary {
   preview: string;
 }
 
-export type TranscriptBlock =
-  | { kind: 'text'; text: string }
-  | { kind: 'thinking'; text: string }
-  | { kind: 'tool_use'; name: string; input: string; truncated: boolean }
-  | { kind: 'tool_result'; text: string; truncated: boolean; isError?: boolean };
+export type TranscriptBlock = ContractTranscriptBlock;
+
+/** A picture or a file of the conversation. */
+export type MediaBlock = Extract<TranscriptBlock, { kind: 'media' }>;
 
 export type TranscriptEntryType = 'user' | 'assistant' | 'system' | 'tool' | 'other' | 'interrupted' | 'command' | 'interaction';
 
@@ -84,7 +85,16 @@ export interface TranscriptEntry {
   peerName?: string;
   /** type === 'assistant' のときのみ: API のメッセージ ID。流れてきた文と記録の対応に使う。 */
   messageId?: string;
+  /** The text a turn ended with: a conversation can be forked from here. */
+  turnEnd?: true;
+  /** Put in by the screen only: the entry is a message between conversations (`messages/inline/placeMessages.ts`). */
+  conversationMessage?: ConversationMessageView;
 }
+
+export type ConversationMessageView = { peerName: string } & (
+  | { direction: 'in'; load: 'loading' | 'failed' | 'loaded' }
+  | { direction: 'out'; state: MessageState; reason: string | null }
+);
 
 export interface ReadSessionResult {
   entries: TranscriptEntry[];
@@ -104,6 +114,8 @@ export interface ReadSessionResult {
   pendingQuestion?: PendingQuestion;
   /** pendingInteraction が true で質問内容が無いとき、その理由が分かっていれば設定される（バナーに添える）。 */
   pendingContentIssue?: PendingContentIssue;
+  /** 会話のあるサーバーのエージェントが古く、画像とファイルが出ない。 */
+  mediaUnsupported?: true;
 }
 
 /** サーバー側 interactionContent.ts の DigitKeyBlocker と同じ値。 */
@@ -181,11 +193,23 @@ export interface ReadSessionBeforeResult {
   prevOffset: number;
   /** prevOffset より前にまだ読んでいないデータがあるか。 */
   hasOlder: boolean;
+  /** {@link ReadSessionResult.mediaUnsupported} */
+  mediaUnsupported?: true;
+}
+
+/** What a send refused over the agent's input shows of it (server: `chatInputGuard.ts`). */
+export interface VisibleInput {
+  text: string;
+  truncated: boolean;
+  fingerprint: string;
 }
 
 export interface TranscriptErrorResponse {
   error: string;
   code?: string;
+  input?: VisibleInput;
+  /** The `@W-` references that stopped the message. */
+  numbers?: string[];
 }
 
 /**

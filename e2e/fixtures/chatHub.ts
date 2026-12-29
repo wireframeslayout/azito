@@ -8,7 +8,7 @@ import { Harness } from './harness';
 
 const FAKE = path.resolve(__dirname, '..', '..', 'packages', 'server', 'src', 'runner', 'testing', 'fakeClaude.js');
 
-// What `fakeClaude.js` writes is also kept where Claude Code keeps a conversation, in its shape: the hub reads it from there.
+// `fakeClaude.js` is told to keep its conversations where Claude Code keeps them: the hub reads them from there.
 const launcher = `#!/usr/bin/env node
 'use strict';
 const fs = require('fs');
@@ -16,23 +16,14 @@ const path = require('path');
 const argv = process.argv.slice(2);
 if (!argv.includes('-p')) {
   process.stdout.write('fake claude CLI ' + argv.join(' ') + '\\n');
+  // An empty input between its rules, as Claude Code waits for a message.
+  process.stdout.write('\\u2500'.repeat(20) + '\\n> \\n' + '\\u2500'.repeat(20) + '\\n');
   setInterval(() => {}, 1000);
 } else {
   const store = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'));
   fs.mkdirSync(store, { recursive: true });
   process.env.FAKE_CLAUDE_STORE = store;
   process.env.FAKE_CLAUDE_LOG = path.join(path.dirname(__filename), 'claude.log');
-  const flag = argv.indexOf('--resume') >= 0 ? '--resume' : '--session-id';
-  const session = argv[argv.indexOf(flag) + 1];
-  const write = process.stdout.write.bind(process.stdout);
-  process.stdout.write = (chunk, ...rest) => {
-    for (const line of String(chunk).split('\\n').filter(Boolean)) {
-      const message = JSON.parse(line);
-      if (message.type !== 'assistant') continue;
-      fs.appendFileSync(path.join(store, session + '.jsonl'), JSON.stringify({ ...message, uuid: require('crypto').randomUUID(), sessionId: session, cwd: process.cwd(), timestamp: new Date().toISOString() }) + '\\n');
-    }
-    return write(chunk, ...rest);
-  };
   const start = () => {
     require(${JSON.stringify(FAKE)});
   };
@@ -51,6 +42,12 @@ export interface ChatHub {
   slowStart(ms: number): void;
   /** How many times a message with this text was handed to `claude`. */
   given(text: string): number;
+  /** The MCP key the chat's claude was last given (read from `claude.log`). */
+  sessionKey(harnessSessionId: string): string;
+  /** Calls one MCP tool with the key of that conversation's claude. */
+  mcpTool(harnessSessionId: string, name: string, args: object): Promise<{ isError?: boolean; text: string }>;
+  /** Turns messaging on or off for a chat (`PUT /api/messages/enabled`). */
+  enableMessaging(number: number, enabled?: boolean): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -66,10 +63,32 @@ export async function startChatHub(): Promise<ChatHub> {
   fs.mkdirSync(projectDir);
   const projectId = await harness.createProject('chat');
   await harness.api(`/projects/${projectId}/servers/local`, { method: 'PUT', body: JSON.stringify({ working_directory: projectDir }) });
+  const claudeLog = path.join(bin, 'claude.log');
+  const entries = () => (fs.existsSync(claudeLog) ? fs.readFileSync(claudeLog, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>) : []);
+  const sessionKey = (harnessSessionId: string): string => {
+    const starts = entries().filter((entry) => Array.isArray(entry.start) && entry.start.includes(harnessSessionId) && typeof entry.key === 'string');
+    const key = starts.at(-1)?.key;
+    if (typeof key !== 'string') throw new Error(`No claude key for conversation ${harnessSessionId}`);
+    return key;
+  };
   return {
     harness, projectDir, projectId,
     slowStart: (ms) => fs.writeFileSync(path.join(bin, 'slow'), String(ms)),
-    given: (text) => fs.readFileSync(path.join(bin, 'claude.log'), 'utf8').split('\n').filter((line) => line.includes(`"text":${JSON.stringify(text)}`)).length,
+    given: (text) => (fs.existsSync(claudeLog) ? fs.readFileSync(claudeLog, 'utf8').split('\n').filter((line) => line.includes(`"text":${JSON.stringify(text)}`)).length : 0),
+    sessionKey,
+    mcpTool: async (harnessSessionId, name, args) => {
+      const res = await fetch(`${harness.baseUrl}/api/mcp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionKey(harnessSessionId)}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+      });
+      const body = await res.json() as { error?: { message: string }; result?: { isError?: boolean; content: Array<{ text: string }> } };
+      if (!res.ok || !body.result) throw new Error(`MCP ${name} failed: ${JSON.stringify(body)}`);
+      return { isError: body.result.isError, text: body.result.content[0]!.text };
+    },
+    enableMessaging: async (number, enabled = true) => {
+      await harness.api('/messages/enabled', { method: 'PUT', body: JSON.stringify({ number: `W-${number}`, enabled }) });
+    },
     stop: async () => {
       await harness.stop();
       fs.rmSync(bin, { recursive: true, force: true });

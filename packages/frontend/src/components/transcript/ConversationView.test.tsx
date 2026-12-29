@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import '../../i18n';
 import ConversationView from './ConversationView';
 
+vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 
@@ -25,7 +26,7 @@ beforeEach(() => {
   localStorage.clear();
   vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
     requests.push({ url, body: typeof options?.body === 'string' ? JSON.parse(options.body) : undefined });
-    const { status = 200, body } = url.includes('chat-commands') ? { body: { commands: [] } } : answer(url);
+    const { status = 200, body } = url.includes('input-candidates') ? { body: { candidates: [], state: 'ready' } } : answer(url);
     return new Response(JSON.stringify(body), { status });
   }));
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
@@ -43,7 +44,7 @@ afterEach(() => {
 
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const show = async () => {
-  const view = render(<ConversationView windowId={5} sessionId="s1" agentType="claude" paneId="%1" agentDetected />);
+  const view = render(<ConversationView windowId={5} serverName="srv" sessionId="s1" agentType="claude" paneId="%1" agentDetected />);
   await pass(50);
   return view;
 };
@@ -79,7 +80,7 @@ it('offers a retry after a failed load, and says when the conversation is gone',
   fail = false;
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: /再試行|Retry/ })); });
   await pass(10);
-  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('combobox')).toBeNull();
 });
 
 it('sends to the pane, keeps the text with the reason when refused, and clears it when taken', async () => {
@@ -88,7 +89,7 @@ it('sends to the pane, keeps the text with the reason when refused, and clears i
     ? refuse ? { status: 409, body: { error: 'the pane is a shell' } } : { body: { ok: true } }
     : { body: page([entry('a', 'user', 'first')]) });
   await show();
-  const input = screen.getByRole('textbox') as HTMLTextAreaElement;
+  const input = screen.getByRole('combobox') as HTMLTextAreaElement;
   fireEvent.change(input, { target: { value: 'hello' } });
   await act(async () => { fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true }); });
   expect(screen.getByRole('alert')).toHaveTextContent('the pane is a shell');

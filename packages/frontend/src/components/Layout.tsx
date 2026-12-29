@@ -8,6 +8,7 @@ import ProjectSidebar from './ProjectSidebar';
 import { WorkspaceTargetsProvider } from '../hooks/useWorkspaceTargets';
 import { AgentActivityProvider } from '../hooks/useAgentActivity';
 import { ChatSessionsProvider } from '../hooks/useChatSessions';
+import { ConversationDirectoryProvider } from '../hooks/useConversationDirectory';
 import { NotificationCenterProvider } from '../hooks/useNotificationCenter';
 import { ToastProvider } from '../hooks/useToast';
 import { FileUploadProvider } from './files/upload/FileUploadProvider';
@@ -52,6 +53,7 @@ export default function Layout() {
     <CrossProjectNavigationProvider>
       <AgentActivityProvider>
       <ChatSessionsProvider>
+      <ConversationDirectoryProvider>
       <NotificationCenterProvider>
       <GlobalSearchProvider>
       <ServerResourcesProvider servers={servers}>
@@ -125,6 +127,7 @@ export default function Layout() {
       </ServerResourcesProvider>
       </GlobalSearchProvider>
       </NotificationCenterProvider>
+      </ConversationDirectoryProvider>
       </ChatSessionsProvider>
       </AgentActivityProvider>
     </CrossProjectNavigationProvider>

@@ -26,6 +26,12 @@
     "peerMessageFrom": "Message from another session: {{name}}",
     "compactSummary": "Summary of the conversation (written by Claude Code)",
     "insertedText": "Inserted automatically",
+    "messageFrom": "Message from <peer/>",
+    "messageSentTo": "Sent a message to <peer/>",
+    "messageLoading": "Loading",
+    "messageFailed": "Couldn't load the message",
+    "messageShowMore": "Show more",
+    "messageShowLess": "Show less",
     "taskNotification": "Background task: {{summary}}",
     "taskNotificationNoSummary": "Background task notification",
     "question": "Question",
@@ -72,10 +78,23 @@
       "chooseAllToSend": "Choose an option for every question, then press Send to answer",
       "failedIncomplete": "The terminal was not as expected partway through, so the answers were not submitted. Press Send to fill them in again from the first question, or continue in the terminal."
     },
-    "toolRun_one": "{{count}} tool call",
-    "toolRun_other": "{{count}} tool calls",
+    "toolRun_one": "{{count}} operation",
+    "toolRun_other": "{{count}} operations",
     "toolRunErrors_one": "{{count}} failed",
-    "toolRunErrors_other": "{{count}} failed"
+    "toolRunErrors_other": "{{count}} failed",
+    "sending": "Sending",
+    "toolRunGap": " · ",
+    "toolRunSeparator": ", ",
+    "toolKinds": {
+      "read": "Read",
+      "search": "Search",
+      "edit": "Edit",
+      "run": "Run",
+      "other": "Other"
+    }
+  },
+  "speaker": {
+    "you": "You"
   },
   "liveStatus": {
     "stop": "Stop",
@@ -86,19 +105,8 @@
     "sendCtrlC": "Send Ctrl+C",
     "sendCtrlCHint": "May terminate the agent process"
   },
-  "styleSwitcher": {
-    "ariaLabel": "Transcript display style",
-    "option": {
-      "bubble": "Bubble",
-      "flow": "Flow",
-      "rail": "Log",
-      "tui": "TUI"
-    },
-    "flow": {
-      "userLabel": "You"
-    }
-  },
   "promptBar": {
+    "handingOver": "Handing the conversation over. Nothing can be typed, attached or sent until that ends.",
     "threadPlaceholderShort": "Write an instruction",
     "threadPlaceholder": "Write an instruction, or / for commands",
     "placeholder": "Type a prompt…",
@@ -116,25 +124,45 @@
       "codex_update_prompt": "Resolve the Codex update dialog before sending.",
       "codex_trust_prompt": "Resolve the Codex folder trust dialog before sending.",
       "not_ready": "The agent is not ready for input.",
-      "input_not_empty": "The input may contain a suggestion or a draft. Check it in the terminal and clear or submit it before trying again."
+      "input_not_empty": "The input may contain a suggestion or a draft. Check it in the terminal and clear or submit it before trying again.",
+      "input_unreadable": "Cannot read the agent's input. Check it in the terminal.",
+      "reference_not_found": "Not sent: {{numbers}} was not found.",
+      "too_many_references": "A message can name 10 chats or windows at most. Remove some of {{numbers}}."
+    },
+    "blocked": {
+      "title": "Not sent: the agent's input shows some text.",
+      "changed": "Not sent: the agent's input has changed. Check what it shows now.",
+      "hint": "If it is a suggestion, you can send anyway. If it is a draft, your message is added to it and both are sent.",
+      "sendAnyway": "Send anyway"
     },
     "sendError": "Failed to send",
+    "outcomeUnknown": "Could not confirm whether it arrived. Check the terminal.",
     "retry": "Retry",
     "history": "Prompt history",
     "historyEmpty": "No prompts yet",
     "draftRestored": "Draft restored",
     "agentNotDetectedWarning": "This window may not have an agent running yet. What you type will be sent to the shell as-is.",
     "slashCommandHint": "Slash command results won't show up in this chat. We recommend running it in Terminal mode instead.",
-    "commandPalette": {
-      "ariaLabel": "Command palette",
-      "empty": "No matching commands"
+    "inputSuggest": {
+      "ariaLabel": "Input suggestions",
+      "listLabel": "Suggestions",
+      "optionsLabel": "Choices for {{name}}",
+      "loading": "Loading suggestions…",
+      "unavailable": "Could not get suggestions from the harness",
+      "retry": "Try again",
+      "kinds": {
+        "command": "Commands",
+        "skill": "Skills",
+        "agent": "Agents",
+        "file": "Files",
+        "conversation": "Chats and windows",
+        "azito": "azito"
+      }
     },
     "attach": {
       "label": "Attach file",
-      "uploading": "Uploading {{done}} / {{total}}",
       "dropHint": "Drop to attach",
-      "dismiss": "Dismiss errors",
-      "failed": "{{name}}: {{reason}}",
+      "failed": "Will not be sent: {{reason}}",
       "error": {
         "too_large": "The file is too large (limit {{size}})",
         "empty": "An empty file cannot be attached",
@@ -150,10 +178,22 @@
         "unsafe_folder_outside": "The attachment folder (~/.azito/attachments)'s real location is outside the attachments folder, so it is not used. Remove the link or the extra mount",
         "network": "Upload failed ({{message}})",
         "unsafe_folder_permission_denied": "You do not have permission to create the attachment folder (~/.azito/attachments). Check the write permission of the home folder",
-        "unsafe_folder_cannot_create": "The attachment folder (~/.azito/attachments) could not be created. Check the write permission of the home folder and the free disk space"
+        "unsafe_folder_cannot_create": "The attachment folder (~/.azito/attachments) could not be created. Check the write permission of the home folder and the free disk space",
+        "bad_path": "The stored path is not in a usable form"
+      },
+      "list": "Attachments",
+      "remove": "Remove {{name}}",
+      "uploadingName": "Uploading {{name}}",
+      "checking": "Checking…",
+      "unavailable": "Cannot be shown. Remove it to send",
+      "unconfirmed": "Could not check the file. You can still send it",
+      "blocked": {
+        "uploading": "You can send when the uploads have finished",
+        "checking": "Checking the attachments. You can send when that is done",
+        "unavailable": "Remove the attachment that cannot be shown to send",
+        "unconfirmed": "An attachment could not be checked; you can still send"
       }
     },
-    "filePalette": "Files",
     "fileSearchFailed": "Could not search the files."
   },
   "windowChat": {
@@ -180,14 +220,67 @@
   },
   "subagents": {
     "title": "Subagents",
+    "button": "Subagents {{count}}",
+    "buttonWithError": "{{label}} (the list cannot be read)",
+    "filter": "Filter by name, type or task",
+    "noMatch": "No subagent matches.",
+    "groups": {
+      "unknown": "Not seen to have ended",
+      "finished": "Finished"
+    },
     "parent": "Parent conversation",
-    "loading": "Loading subagents…",
-    "empty": "No subagents found.",
+    "previous": "Previous subagent",
+    "next": "Next subagent",
+    "waiting": "The parent conversation is waiting for your answer",
+    "openFromCall": "Open this subagent",
     "error": "Could not load subagents.",
-    "readOnly": "This conversation is read-only. Return to the parent conversation to send a message.",
-    "status": {
-      "finished": "Finished",
-      "unknown": "Unknown"
+    "readOnly": "View only. Return to the parent conversation to send a message."
+  },
+  "references": {
+    "label": "Named in this message",
+    "notFound": "Not found",
+    "remove": "Remove {{number}} {{name}}",
+    "open": "Open {{name}} ({{number}})",
+    "overLimit": "A message can name {{max}} at most",
+    "kinds": {
+      "chat": "Chat",
+      "terminal": "Window"
+    },
+    "states": {
+      "responding": "Responding",
+      "idle": "Idle",
+      "sleeping": "Sleeping"
     }
+  },
+  "fork": {
+    "fromHere": "Fork from here",
+    "fromThisReply_one": "{{count}} conversation forked here",
+    "fromThisReply_other": "{{count}} conversations forked here",
+    "sheetTitle": "This reply",
+    "showInherited": "Show what was taken over",
+    "hideInherited": "Hide what was taken over"
+  },
+  "media": {
+    "loading": "Loading…",
+    "retry": "Try again",
+    "open": "Enlarge {{name}}",
+    "openMore": "Enlarge {{name}} ({{count}} more)",
+    "save": "Save",
+    "close": "Close",
+    "previous": "Previous",
+    "next": "Next",
+    "saveOnly": "save only",
+    "openFile": "Preview {{name}} ({{note}})",
+    "saveFile": "Save {{name}} ({{note}})",
+    "agentOutdated": "Update the agent to see pictures and files",
+    "failure": {
+      "media_gone": "Cannot be shown (past the retention period, or the file is gone)",
+      "agent_outdated": "The agent needs an update",
+      "agent_unreachable": "The server cannot be reached",
+      "too_large": "Too large to show",
+      "failed": "Could not be loaded",
+      "unreadable": "Cannot be shown (the file cannot be read)"
+    },
+    "openRest": "Open the {{count}} other pictures"
   }
 }

@@ -82,7 +82,7 @@ function runnerHost(dir: string): LocalRunnerHost {
     listProcesses: async () => [],
     conversationIds: () => [],
     inspect: async () => new Map(),
-    timing: { idleMs: 120_000, hublessMs: 120_000, maxOutputBytes: 1024 * 1024 },
+    timing: { idleMs: 120_000, hublessMs: 120_000, hublessWorkMs: 120_000, maxOutputBytes: 1024 * 1024 },
     windows: tools(hostEnv),
   });
 }
@@ -111,7 +111,7 @@ async function parent(dir: string): Promise<void> {
   const wmi = `(Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${commandLine}' }).ProcessId`;
   const created = spawnSync(path.join(process.env.SystemRoot!, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), powershellEncodedArgs(wmi), { encoding: 'utf-8' });
   fs.writeFileSync(path.join(dir, 'others.json'), JSON.stringify({ parent: process.pid, detached: child.pid, wmi: Number(created.stdout.trim()), wmiError: created.stderr }));
-  await runnerHost(dir).launch({ ref: REF, instance: 1, cwd, args: ['--session-id', randomUUID()], configDir: null, launchSignature: 'smoke', env: {}, outputFrom: 0, mcp: { config: '{"mcpServers":{}}', env: {}, directHost: '127.0.0.1' }, toolsUnavailable: (reason) => step(`without the hub's tools: ${reason}`) });
+  await runnerHost(dir).launch({ ref: REF, instance: 1, cwd, args: ['--session-id', randomUUID()], configDir: null, launchSignature: 'smoke', env: {}, outputFrom: 0, schedulesUnknown: false, mcp: { config: '{"mcpServers":{}}', env: {}, directHost: '127.0.0.1' }, toolsUnavailable: (reason) => step(`without the hub's tools: ${reason}`) });
   setInterval(() => {}, 1000);
 }
 
@@ -147,7 +147,7 @@ async function main(): Promise<void> {
     step(`after /End: WMI process ${others!.wmi > 0 && alive(others!.wmi) ? 'SURVIVED' : 'ended'}${others!.wmiError ? ` (${others!.wmiError.trim()})` : ''}`);
     step(`after /End: detached child ${alive(others!.detached) ? 'SURVIVED' : 'ended'}`);
 
-    const { link } = await host.connect(REF, 1, 0, { onRecord: (record) => records.push(record), onPartial: () => {}, onWork: () => {}, onClose: () => {} });
+    const { link } = await host.connect(REF, 1, 0, { onRecord: (record) => records.push(record), onPartial: () => {}, onSettings: () => {}, onWork: () => {}, onClose: () => {} });
     const receipt = await link.command({ id: randomUUID(), kind: 'user', text: 'hi' });
     assert(receipt.outcome === 'delivered', `The runner did not take the message: ${JSON.stringify(receipt)}`);
     await until(() => records.some((r) => r.data.type === 'result'), `the result (${await host.errorText(REF)})`);
@@ -201,7 +201,7 @@ async function agent(dir: string): Promise<void> {
 function hubOf(dir: string): AgentRunnerHost {
   const port = (): number => (JSON.parse(fs.readFileSync(path.join(dir, 'agent.json'), 'utf-8')) as { port: number }).port;
   return new AgentRunnerHost({
-    serverName: 'smoke', ...SCOPE, conversationIds: () => [], timing: { idleMs: 120_000, hublessMs: 120_000, maxOutputBytes: 1024 * 1024 },
+    serverName: 'smoke', ...SCOPE, conversationIds: () => [], timing: { idleMs: 120_000, hublessMs: 120_000, hublessWorkMs: 120_000, maxOutputBytes: 1024 * 1024 },
     agent: {
       runnerCall: async (op, body) => {
         const answer = await fetch(`http://127.0.0.1:${port()}${RUNNER_ROUTES_PREFIX}/${op}`, {
@@ -238,7 +238,7 @@ async function throughAnAgent(): Promise<void> {
     if (agentPid !== null) await endAll([agentPid]);
   };
   const send = async (records: OutputRecord[], text: string) => {
-    const { link } = await host.connect(REF, 1, records.at(-1)?.seq ?? 0, { onRecord: (record) => records.push(record), onPartial: () => {}, onWork: () => {}, onClose: () => {} });
+    const { link } = await host.connect(REF, 1, records.at(-1)?.seq ?? 0, { onRecord: (record) => records.push(record), onPartial: () => {}, onSettings: () => {}, onWork: () => {}, onClose: () => {} });
     const before = records.filter((r) => r.data.type === 'result').length;
     const receipt = await link.command({ id: randomUUID(), kind: 'user', text });
     assert(receipt.outcome === 'delivered', `The runner did not take the message: ${JSON.stringify(receipt)}`);
@@ -253,7 +253,7 @@ async function throughAnAgent(): Promise<void> {
     await client.register(AGENT_TASK, runnerTaskXml([process.execPath, '--import', tsx, __filename, 'agent', dir], dir, await userId(), systemRoot));
     await startAgent();
     const cwd = path.join(dir, 'project dir (1)');
-    await host.launch({ ref: REF, instance: 1, cwd, args: ['--session-id', randomUUID()], configDir: null, launchSignature: 'smoke', env: {}, outputFrom: 0, mcp: null, toolsUnavailable: () => {} });
+    await host.launch({ ref: REF, instance: 1, cwd, args: ['--session-id', randomUUID()], configDir: null, launchSignature: 'smoke', env: {}, outputFrom: 0, schedulesUnknown: false, mcp: null, toolsUnavailable: () => {} });
     await until(() => host.hasStarted(REF, 1), 'the runner to start through the agent');
     const records: OutputRecord[] = [];
     (await send(records, 'hi')).close();

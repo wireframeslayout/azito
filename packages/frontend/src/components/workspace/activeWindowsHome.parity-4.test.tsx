@@ -24,7 +24,7 @@ const window = (n: number, over: Partial<AgentActivityPayload> = {}): AgentActiv
 });
 const send = (payload: AgentActivityPayload) => act(() => mocks.send(payload));
 const finish = (n: number, over: Partial<AgentActivityPayload> = {}) => send(window(n, { running: false, reason: 'completed', ...over }));
-const chat = { id: 90, serverName: 'local', projectId: 1, title: '会話', owner: 'chat', windowId: null, activity: 'running', problem: null, lastTurn: null, lastTurnId: 1 };
+const chat = { id: 90, number: 90, serverName: 'local', projectId: 1, title: '会話', owner: 'chat', windowId: null, activity: 'running', problem: null, lastTurn: null, lastTurnId: 1 };
 const titleData = { windowById: new Map(), taskById: new Map() };
 const openTask = vi.fn();
 const onClose = vi.fn();

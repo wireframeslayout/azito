@@ -50,10 +50,14 @@ export function conversationWork(db: SqliteDatabase, runners: ConversationRunner
  * Ends the runners that are left. Each is asked to end only if it is idle (the look before may be out of date), and one
  * that does not end makes this throw: the version is not switched then.
  */
-export async function stopRunners(db: SqliteDatabase, runners: ConversationRunners): Promise<void> {
+export async function stopRunners(db: SqliteDatabase, runners: ConversationRunners, log: (line: string) => void): Promise<void> {
   const terminals = inTerminal(db);
+  let scheduled = 0;
   for (const id of await runners.storedSessionIds()) {
     if (terminals.has(id) || !(await runners.isRunning(id))) continue;
+    // An older runner says nothing of schedules.
+    const work = (await runners.probe(id))?.work;
+    if (work && (work.schedules?.length || work.schedulesUnknown)) scheduled += 1;
     await runners.stop(id, true);
     const deadline = Date.now() + STOP_WAIT_MS;
     while (await runners.isRunning(id)) {
@@ -61,4 +65,5 @@ export async function stopRunners(db: SqliteDatabase, runners: ConversationRunne
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }
   }
+  if (scheduled > 0) log(`${scheduled} conversation(s) with scheduled tasks were ended.`);
 }

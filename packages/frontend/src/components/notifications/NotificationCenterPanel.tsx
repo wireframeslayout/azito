@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '../ui/EmptyState';
 import { Icon } from '../ui/Icon';
-import { notificationIcon, useNotificationCenter } from '../../hooks/useNotificationCenter';
+import { hasLegacyChatTitle, notificationIcon, useNotificationCenter } from '../../hooks/useNotificationCenter';
 import type { AppNotification } from '../../types/notification';
 import { formatRelativeTime } from '../../utils/time';
 
@@ -16,7 +16,10 @@ interface NotificationCenterPanelProps {
 export const NOTIFICATION_PANEL_WIDTH = 340;
 
 export function NotificationRow({ notification, onSelect }: { notification: AppNotification; onSelect: () => void }) {
-  const { t } = useTranslation('notifications');
+  const { t } = useTranslation(['notifications', 'chat']);
+  const messageParams = hasLegacyChatTitle(notification)
+    ? { ...notification.messageParams, title: t('chat:title') }
+    : notification.messageParams;
   return (
     <button
       onClick={onSelect}
@@ -39,7 +42,7 @@ export function NotificationRow({ notification, onSelect }: { notification: AppN
       <span style={{ fontSize: 'var(--font-lg)', lineHeight: 1.3 }}>{notificationIcon(notification.kind)}</span>
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: 'block', fontSize: 'var(--font-sm)', fontWeight: notification.read ? 400 : 600, lineHeight: 1.4 }}>
-          {notification.messageKey ? t(notification.messageKey, notification.messageParams) : (notification.title ?? '')}
+          {notification.messageKey ? t(notification.messageKey, messageParams) : (notification.title ?? '')}
         </span>
         {notification.body && <span style={{ display: 'block', fontSize: 'var(--font-xs)', color: 'var(--text-dim)', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{notification.body}</span>}
         <span style={{ display: 'block', fontSize: 'var(--font-xs)', color: 'var(--text-dim)', marginTop: 2 }}>

@@ -21,6 +21,8 @@ export interface FinishedEntry {
   paneName?: string;
   /** A headless conversation's row: `target` is empty, and `label` is its title. */
   sessionId?: number;
+  /** The conversation's W-number; absent in entries saved before chats had one. */
+  sessionNumber?: number;
   turnId?: number | null;
   failed?: boolean;
 }
@@ -85,6 +87,7 @@ export function mergeFinishedEntry(entry: FinishedEntry, previous?: Omit<Finishe
     taskId: entry.taskId ?? previous?.taskId,
     projectId: entry.projectId ?? previous?.projectId,
     label: entry.label ?? previous?.label,
+    sessionNumber: entry.sessionNumber ?? previous?.sessionNumber,
     labelSource: entry.labelSource ?? previous?.labelSource,
     taskTitle: entry.taskTitle ?? previous?.taskTitle,
     workerType: entry.workerType ?? previous?.workerType,

@@ -17,6 +17,8 @@ import { SqliteProjectServerRepository } from '../../projects/SqliteProjectServe
 import { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
 import type { ResourceGuard } from '../../servers/resources/ResourceGuard';
 import type { TranscriptSourceProvider } from '../../transcripts/sources/TranscriptSourceProvider';
+import { ClaudeTranscriptSource } from '../../transcripts/sources/ClaudeTranscriptSource';
+import { LocalTranscriptSource } from '../../transcripts/sources/LocalTranscriptSource';
 import { createSessions, type Sessions, type SessionsDeps } from '../createSessions';
 import { startTestAgent, type TestAgent } from './agentServer';
 import type { ConversationTools } from '../ConversationTools';
@@ -70,10 +72,13 @@ export function openDb(fixture: Fixture): ReturnType<typeof openDatabase> {
 }
 
 export interface HarnessOptions {
+  composeReferences?: SessionsDeps['composeReferences'];
   timing?: Partial<RunnerTiming>;
   /** Start runners that end themselves at the point named in the fixture's `crash-runner` file. */
   crashableRunner?: boolean;
   maxRunners?: number;
+  /** How many chats may run at once per server; read on every check (null = unlimited). Takes precedence over `maxRunners`. */
+  maxChatsOf?: (serverName: string) => number | null;
   /** False: the hub has started and has not picked anything up yet. */
   recover?: boolean;
   /** Told of each request that starts waiting for the user. */
@@ -93,6 +98,8 @@ export interface HarnessOptions {
   /** Where an agent server reaches the hub. */
   publicHubEndpoint?: { url: string; host: string } | null;
   warn?: (message: string) => void;
+  /** Told of each look for a conversation's file, before it is answered; it may refuse. */
+  lookingIn?: (configDir: string | null) => void;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
 }
@@ -112,15 +119,22 @@ const NO_TOOLS: ConversationTools = {
 };
 
 const unused = async (): Promise<never> => { throw new Error('This test has no terminal'); };
-const NO_TERMINAL: ISessionTerminal = { open: unused, locate: unused, exists: unused, find: unused, end: unused, close: unused };
+const NO_TERMINAL: ISessionTerminal = { open: unused, locate: unused, exists: unused, find: unused, inspect: unused, end: unused, close: unused };
 
 /** The fake claude's files as conversation logs: every one of the fixture's project. */
 function fakeTranscripts(fixture: Fixture) {
   const fileOf = (id: string) => path.join(fixture.fakeStore, `${id}.jsonl`);
   const statOf = (id: string) => (fs.existsSync(fileOf(id)) ? fs.statSync(fileOf(id)) : null);
+  // The fake's store is a folder of the fixture: read as one project's.
+  const records = new LocalTranscriptSource(new ClaudeTranscriptSource(fixture.root));
   return {
     agentType: 'claude',
+    readSession: (id: string, offset?: number) => records.readSession(id, offset),
+    readSessionBefore: (id: string, before: number) => records.readSessionBefore(id, before),
     sessionExists: async (id: string) => fs.existsSync(fileOf(id)),
+    getSessionCwd: async (id: string) => records.getSessionCwd(id),
+    getSessionTailState: async (id: string) => records.getSessionTailState(id),
+    runningBackground: async (id: string, since: number) => records.runningBackground(id, since),
     getSessionMtimeMs: async (id: string) => statOf(id)?.mtimeMs ?? null,
     getSessionCreatedMs: async (id: string) => statOf(id)?.birthtimeMs ?? null,
     listSessions: async () => fs.readdirSync(fixture.fakeStore).filter((name) => name.endsWith('.jsonl'))
@@ -145,9 +159,9 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     claudeCommand: [process.execPath, fixture.fakeClaude],
     mutex: options.mutex ?? new KeyedMutex(),
     terminal: (gate) => options.terminal?.(db, gate) ?? NO_TERMINAL,
-    timing: { idleMs: 60_000, hublessMs: 60_000, maxOutputBytes: 1024 * 1024, ...options.timing },
+    timing: { idleMs: 60_000, hublessMs: 60_000, hublessWorkMs: 120_000, maxOutputBytes: 1024 * 1024, ...options.timing },
     reconcileIntervalMs: 200,
-    maxRunners: options.maxRunners ?? 8,
+    maxChatsOf: options.maxChatsOf ?? (() => options.maxRunners ?? 8),
     harnessPrefix: '',
     publicHubEndpoint: options.publicHubEndpoint ?? null,
     serverLock: options.serverLock ?? new KeyedMutex(),
@@ -160,10 +174,22 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     resourceGuard: { check: async () => { options.duringStartCheck?.(); return { ok: true, skipped: null }; } } as unknown as ResourceGuard,
     transcriptSourceProvider: {
       forServer: () => [fakeTranscripts(fixture)],
+      forConversation: (_server: unknown, configDir: string | null) => {
+        const files = fakeTranscripts(fixture);
+        return {
+          ...files,
+          sessionExists: async (id: string) => {
+            options.lookingIn?.(configDir);
+            return files.sessionExists(id);
+          },
+        };
+      },
     } as unknown as TranscriptSourceProvider,
     windows: new SqliteWindowRepository(db),
+    hasPendingQuestion: () => false,
     cliStarts: options.cliStarts?.(db) ?? { settle: async () => true },
     taskBelongsTo: () => false,
+    composeReferences: options.composeReferences ?? ((text) => ({ text })),
     notify: () => {},
     tools: options.tools?.(db) ?? NO_TOOLS,
     claudeEnv: options.claudeEnv ?? (() => ({})),

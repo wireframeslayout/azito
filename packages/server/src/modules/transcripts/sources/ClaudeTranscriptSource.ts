@@ -1,8 +1,12 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { isRecord, truncateText, scanSessionTailState, TOOL_USE_INPUT_LIMIT, TOOL_RESULT_TEXT_LIMIT } from './entryHelpers';
+import { stripReferenceBlock } from '@azito/shared';
+import { isRecord, truncateText, scanSessionTailState, withoutReferences, TOOL_USE_INPUT_LIMIT, TOOL_RESULT_TEXT_LIMIT } from './entryHelpers';
 import { readAskUserQuestionTail } from './askUserQuestionTail';
+import { withAttachments } from '../media/attachmentMedia';
+import { imageMediaId, parseMediaId, type ImageLine } from '../media/mediaId';
+import { imageAt, imageBlock, imageData, readLineAt } from '../media/transcriptImage';
 import { readChunk, readInitialWindow, readIncrementalWindow, readBeforeWindow } from './jsonlWindowReader';
 import type {
   ReadSessionBeforeResult,
@@ -10,6 +14,7 @@ import type {
   SessionSummary,
   SessionTailState,
   TranscriptBlock,
+  BackgroundTasks,
   TranscriptEntry,
   TranscriptEntryType,
   TranscriptInteraction,
@@ -18,6 +23,7 @@ import type {
   ListSessionsOptions,
   SubagentSummary,
 } from './TranscriptSource';
+import { claudeBackgroundTasks } from './claudeBackground';
 
 // ─── Constants ───
 
@@ -74,6 +80,8 @@ function isSubagentHandBack(content: string): boolean {
 
 const COMMAND_NAME_PATTERN =
   /^<command-name>([^<]*)<\/command-name>\s*<command-message>[^<]*<\/command-message>\s*<command-args>([^<]*)<\/command-args>\s*$/;
+/** The arguments of a command record, however they read. */
+const COMMAND_ARGS_PATTERN = /<command-args>([\s\S]*)<\/command-args>(\s*)$/;
 const LOCAL_COMMAND_STDOUT_PATTERN = /^<local-command-stdout>([\s\S]*)<\/local-command-stdout>\s*$/;
 const LOCAL_COMMAND_STDERR_PATTERN = /^<local-command-stderr>([\s\S]*)<\/local-command-stderr>\s*$/;
 /** SGR エスケープ（例: `\x1b[1m...\x1b[22m`）を除去する。local-command-stdout/stderr の装飾用。 */
@@ -405,6 +413,8 @@ export interface ClaudeTranscriptSourceOptions {
   incrementalReadMaxBytes?: number;
   /** 一覧 preview 生成のためにファイル先頭から読むバイト数（テスト用に上書き可能）。既定値は DEFAULT_PREVIEW_SCAN_BYTES。 */
   previewScanBytes?: number;
+  /** 添付フォルダーのあるホーム（テスト用に上書き可能）。既定値は os.homedir()。 */
+  homeDir?: string;
 }
 
 // ─── Helpers ───
@@ -413,31 +423,83 @@ function resolveProjectsDir(baseDir?: string): string {
   return baseDir ?? path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), 'projects');
 }
 
-/** projects 直下の各プロジェクトディレクトリ直下（maxdepth 1）の *.jsonl のみを列挙する。subagents/ 等の子ディレクトリは含めない。 */
-function listSessionFiles(projectsDir: string): { file: string; projectDir: string }[] {
-  let projectEntries: fs.Dirent[];
+/*
+ * How a conversation's file is found, for the list, for whether it is there and for reading it: `<projects>/<folder>/<id>.jsonl`
+ * (no deeper: subagents/ is not one), links followed as `claude --resume` does.
+ */
+
+/** Whether there is a conversation's file at `file`: false when there is nothing, rejects when that cannot be told. */
+function isSessionFile(file: string): boolean {
+  let stat: fs.Stats;
   try {
-    projectEntries = fs.readdirSync(projectsDir, { withFileTypes: true });
+    stat = fs.statSync(file);
+  } catch (err) {
+    // Only a missing entry (ENOENT: no such file, or a dangling link) is "not there". ENOTDIR here means projects/<entry> is
+    // something that is not a folder (e.g. a link to a file): the storage is not as expected, so it cannot be told.
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw err;
+  }
+  if (!stat.isFile()) throw new Error(`${file} is not a regular file`);
+  return true;
+}
+
+/** The entries of `projects` that may be a project's folder: a folder, or a link to one. */
+const projectFolders = (projects: fs.Dirent[]): fs.Dirent[] => projects.filter((entry) => !entry.isFile());
+
+/**
+ * Every conversation's file, one per ID: of copies, the one `lookForSessionFile` takes (the first folder that has it). A
+ * folder is read once however many names lead to it; what cannot be looked at is left out, as is a name that is no ID.
+ */
+function listSessionFiles(projectsDir: string): { file: string; projectDir: string }[] {
+  let projects: fs.Dirent[];
+  try {
+    projects = fs.readdirSync(projectsDir, { withFileTypes: true });
   } catch {
     return [];
   }
 
+  const listed = new Set<string>();
+  const ids = new Set<string>();
   const results: { file: string; projectDir: string }[] = [];
-  for (const projectEntry of projectEntries) {
-    if (!projectEntry.isDirectory()) continue;
-    const projectPath = path.join(projectsDir, projectEntry.name);
-    let fileEntries: fs.Dirent[];
+  for (const project of projectFolders(projects)) {
+    const projectPath = path.join(projectsDir, project.name);
+    let names: string[];
     try {
-      fileEntries = fs.readdirSync(projectPath, { withFileTypes: true });
+      const real = fs.realpathSync(projectPath);
+      if (listed.has(real)) continue;
+      names = fs.readdirSync(real);
+      listed.add(real);
     } catch {
       continue;
     }
-    for (const fileEntry of fileEntries) {
-      if (!fileEntry.isFile() || !fileEntry.name.endsWith('.jsonl')) continue;
-      results.push({ file: path.join(projectPath, fileEntry.name), projectDir: projectEntry.name });
+    for (const name of names) {
+      const id = name.slice(0, -'.jsonl'.length);
+      if (!name.endsWith('.jsonl') || !SESSION_ID_PATTERN.test(id) || ids.has(id)) continue;
+      const file = path.join(projectPath, name);
+      try {
+        if (!isSessionFile(file)) continue;
+        ids.add(id);
+        results.push({ file, projectDir: project.name });
+      } catch {
+        continue;
+      }
     }
   }
   return results;
+}
+
+/** The file of one conversation. `failure`: the first thing that kept a folder from being looked into; it matters only when no folder has the file. */
+function lookForSessionFile(projectsDir: string, projects: fs.Dirent[], sessionId: string): { file: string | null; failure: unknown } {
+  let failure: unknown = null;
+  for (const project of projectFolders(projects)) {
+    const file = path.join(projectsDir, project.name, `${sessionId}.jsonl`);
+    try {
+      if (isSessionFile(file)) return { file, failure: null };
+    } catch (err) {
+      failure ??= err;
+    }
+  }
+  return { file: null, failure };
 }
 
 function extractPreviewText(content: unknown): string | null {
@@ -507,7 +569,7 @@ function scanSessionMetaOnce(file: string, previewScanBytes: number, metadataOnl
       const message = record.message;
       if (isRecord(message)) {
         const previewText = extractPreviewText(message.content);
-        if (previewText) preview = previewText.slice(0, PREVIEW_LENGTH);
+        if (previewText) preview = stripReferenceBlock(previewText).slice(0, PREVIEW_LENGTH);
       }
     }
 
@@ -542,12 +604,30 @@ function readFirstLineTimestampMs(file: string): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
+/** ファイルの作成時刻。ファイルシステムが持たないときは 1 行目の timestamp。どちらも無ければ null。 */
+function createdMsOf(file: string, stat: fs.Stats): number | null {
+  return stat.birthtimeMs > 0 ? stat.birthtimeMs : readFirstLineTimestampMs(file);
+}
+
+function subagentStartedAtMs(file: string): number | null {
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+  return stat.isFile() ? createdMsOf(file, stat) : null;
+}
+
 /** tool_result の content（文字列 or ブロック配列）を表示用テキストに変換する。 */
 function stringifyToolResultContent(content: unknown): string {
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) {
     const parts: string[] = [];
     for (const block of content) {
+      // Shown as a picture of its own; its base64 is not text of the result.
+      if (imageData(block) !== null) continue;
       if (isRecord(block) && block.type === 'text' && typeof block.text === 'string') {
         parts.push(block.text);
       } else {
@@ -566,23 +646,33 @@ function stringifyToolResultContent(content: unknown): string {
  */
 function normalizeEntryType(rawType: unknown, blocks: TranscriptBlock[]): TranscriptEntryType {
   if (rawType === 'user') {
-    const isToolResultOnly = blocks.every((block) => block.kind === 'tool_result');
+    // A picture a tool gave back stands beside its result; a picture alone is what the user sent.
+    const isToolResultOnly = blocks.some((block) => block.kind === 'tool_result')
+      && blocks.every((block) => block.kind === 'tool_result' || block.kind === 'media');
     return isToolResultOnly ? 'tool' : 'user';
   }
   if (rawType === 'assistant' || rawType === 'system') return rawType;
   return 'other';
 }
 
+/** サブエージェントを起動するツール（`Task` は 2.1 より前の名前）。 */
+const SUBAGENT_TOOL_NAMES: ReadonlySet<string> = new Set(['Agent', 'Task']);
+
 /** message.content の各ブロックを TranscriptBlock に変換する。未知の type はスキップする。 */
-function normalizeBlocks(content: unknown): TranscriptBlock[] {
+function normalizeBlocks(content: unknown, line: ImageLine): TranscriptBlock[] {
   if (typeof content === 'string') {
     return content.length > 0 ? [{ kind: 'text', text: content }] : [];
   }
   if (!Array.isArray(content)) return [];
 
   const blocks: TranscriptBlock[] = [];
-  for (const raw of content) {
+  for (const [index, raw] of content.entries()) {
     if (!isRecord(raw)) continue;
+    const data = imageData(raw);
+    if (data !== null) {
+      blocks.push(imageBlock(data, imageMediaId(line, index, null)));
+      continue;
+    }
     switch (raw.type) {
       case 'text': {
         if (typeof raw.text === 'string') blocks.push({ kind: 'text', text: raw.text });
@@ -596,7 +686,8 @@ function normalizeBlocks(content: unknown): TranscriptBlock[] {
         if (typeof raw.name === 'string') {
           const serialized = JSON.stringify(raw.input ?? {});
           const { text, truncated } = truncateText(serialized, TOOL_USE_INPUT_LIMIT);
-          blocks.push({ kind: 'tool_use', name: raw.name, input: text, truncated });
+          const toolUseId = SUBAGENT_TOOL_NAMES.has(raw.name) && typeof raw.id === 'string' ? raw.id : undefined;
+          blocks.push({ kind: 'tool_use', name: raw.name, input: text, truncated, ...(toolUseId === undefined ? {} : { toolUseId }) });
         }
         break;
       }
@@ -606,6 +697,11 @@ function normalizeBlocks(content: unknown): TranscriptBlock[] {
         const block: TranscriptBlock = { kind: 'tool_result', text, truncated };
         if (typeof raw.is_error === 'boolean') block.isError = raw.is_error;
         blocks.push(block);
+        if (!Array.isArray(raw.content)) break;
+        for (const [inner, item] of raw.content.entries()) {
+          const image = imageData(item);
+          if (image !== null) blocks.push(imageBlock(image, imageMediaId(line, index, inner)));
+        }
         break;
       }
       default:
@@ -631,6 +727,7 @@ function normalizeEntry(
   askUserQuestionCache: Map<string, AskUserQuestionItem[]>,
   allowCacheWrite: boolean,
   keepAskUserQuestionBlocks: boolean,
+  place: RecordPlace,
 ): TranscriptEntry | null {
   if (!isRecord(record)) return null;
   if (record.isSidechain === true) return null;
@@ -644,7 +741,7 @@ function normalizeEntry(
     record.type === 'assistant' ? extractAskUserQuestionToolUse(message.content, askUserQuestionCache, allowCacheWrite) : message.content;
   const content = keepAskUserQuestionBlocks && record.type === 'assistant' ? message.content : strippedContent;
 
-  const blocks = normalizeBlocks(content);
+  const blocks = normalizeBlocks(content, { ...place, key: record.uuid });
   if (blocks.length === 0) return null;
 
   const timestamp = typeof record.timestamp === 'string' ? record.timestamp : null;
@@ -663,7 +760,14 @@ function normalizeEntry(
     blocks,
     ...(model !== undefined ? { model } : {}),
     ...(entryType === 'assistant' && typeof message.id === 'string' ? { messageId: message.id } : {}),
+    ...(entryType === 'assistant' && endsTurn(record, message, blocks) ? { turnEnd: true as const } : {}),
   };
+}
+
+/** The text a turn ended with. The notice of a failed API call is written the same way and is no reply. */
+function endsTurn(record: Record<string, unknown>, message: Record<string, unknown>, blocks: TranscriptBlock[]): boolean {
+  return (message.stop_reason === 'end_turn' || message.stop_reason === 'stop_sequence')
+    && record.isApiErrorMessage !== true && blocks.some((block) => block.kind === 'text');
 }
 
 function stripAnsiEscapes(text: string): string {
@@ -700,7 +804,9 @@ function tryHandleLocalCommandRecord(
     return { handled: true, entry: null, nextPending: null };
   }
 
-  const nameMatch = COMMAND_NAME_PATTERN.exec(content);
+  // The block of references is part of what was typed after the command, and its `<` would keep the record from matching.
+  const nameMatch = COMMAND_NAME_PATTERN.exec(content.replace(COMMAND_ARGS_PATTERN,
+    (_, args: string, tail: string) => `<command-args>${stripReferenceBlock(args)}</command-args>${tail}`));
   if (nameMatch) {
     const entry: TranscriptEntry = {
       uuid: record.uuid,
@@ -738,7 +844,7 @@ function tryHandleLocalCommandRecord(
  * of another session that arrived meanwhile (`origin.kind` `peer`) is shown as one (as where it is a record of its own, see
  * `markInserted`). What else the harness queued (task notifications) is not shown.
  */
-function tryHandleQueuedPromptRecord(record: Record<string, unknown>): TranscriptEntry | null {
+function tryHandleQueuedPromptRecord(record: Record<string, unknown>, place: RecordPlace): TranscriptEntry | null {
   if (record.type !== 'attachment' || record.isSidechain === true || !isRecord(record.attachment)) return null;
   const { type, commandMode, source_uuid: sourceUuid, prompt, origin, isMeta } = record.attachment;
   const peer = isRecord(origin) && origin.kind === 'peer' ? origin : null;
@@ -746,8 +852,10 @@ function tryHandleQueuedPromptRecord(record: Record<string, unknown>): Transcrip
   if (type !== 'queued_command' || commandMode !== 'prompt' || typeof sourceUuid !== 'string' || (!byPerson && !peer)) return null;
   const blocks = typeof prompt === 'string' ? [{ type: 'text', text: prompt }] : Array.isArray(prompt) ? prompt : [];
   const text = blocks.flatMap((block) => (isRecord(block) && block.type === 'text' && typeof block.text === 'string' ? [block.text] : [])).join('\n');
-  if (text.length === 0) return null;
-  const entry: TranscriptEntry = { uuid: sourceUuid, type: 'user', timestamp: typeof record.timestamp === 'string' ? record.timestamp : null, blocks: [{ kind: 'text', text }] };
+  const images = normalizeBlocks(blocks, { ...place, key: sourceUuid }).filter((block) => block.kind === 'media');
+  if (text.length === 0 && images.length === 0) return null;
+  const shown: TranscriptBlock[] = [...(text.length === 0 ? [] : [{ kind: 'text' as const, text }]), ...images];
+  const entry: TranscriptEntry = { uuid: sourceUuid, type: 'user', timestamp: typeof record.timestamp === 'string' ? record.timestamp : null, blocks: shown };
   return peer ? peerMessage(entry, peer) : entry;
 }
 
@@ -770,6 +878,7 @@ function tryHandleQueuedPromptRecord(record: Record<string, unknown>): Transcrip
  */
 function buildParseLine(
   askUserQuestionCache: Map<string, AskUserQuestionItem[]>,
+  source: Pick<ImageLine, 'conversation' | 'subagent'>,
   options: { io?: { fd: number; size: number }; allowCacheWrite?: boolean; keepAskUserQuestionBlocks?: boolean; includeSidechain?: boolean; keepSubagentHandBack?: boolean } = {},
 ): (line: string, lineStart: number) => TranscriptEntry | null {
   const allowCacheWrite = options.allowCacheWrite ?? true;
@@ -804,15 +913,41 @@ function buildParseLine(
     if (taskNotificationEntry) return taskNotificationEntry;
 
     // Not where the end of the conversation is judged: a queued message does not change what the agent is doing.
-    const queuedEntry = options.keepSubagentHandBack ? null : tryHandleQueuedPromptRecord(entryRecord);
-    if (queuedEntry) return queuedEntry;
+    const queuedEntry = options.keepSubagentHandBack ? null : tryHandleQueuedPromptRecord(entryRecord, { ...source, offset: lineStart });
+    if (queuedEntry) return withoutReferences(queuedEntry);
 
     const interactionEntry = tryHandleAskUserQuestionResult(entryRecord, askUserQuestionCache, lineStart, options.io);
     if (interactionEntry) return interactionEntry;
 
-    const entry = normalizeEntry(entryRecord, askUserQuestionCache, allowCacheWrite, keepAskUserQuestionBlocks);
-    return entry && markInserted(entryRecord, entry);
+    const entry = normalizeEntry(entryRecord, askUserQuestionCache, allowCacheWrite, keepAskUserQuestionBlocks, { ...source, offset: lineStart });
+    return entry && withoutReferences(markInserted(entryRecord, entry));
   };
+}
+
+/** Where the record being read stands: what the IDs of its images are made of, besides its own key. */
+type RecordPlace = Omit<ImageLine, 'key'>;
+
+/** What a screen is shown of a message: the block of references is taken off where the line is parsed, then the attached paths here. */
+function asShown(
+  parseLine: (line: string, lineStart: number) => TranscriptEntry | null,
+  attachmentFolders: readonly string[] | undefined,
+  homeDir: string | undefined,
+): (line: string, lineStart: number) => TranscriptEntry | null {
+  if (!attachmentFolders) return parseLine;
+  return (line, lineStart) => {
+    const entry = parseLine(line, lineStart);
+    return entry && withAttachments(entry, attachmentFolders, homeDir);
+  };
+}
+
+/** The record's content that holds images, and the key its image IDs carry. */
+function imageContentOf(record: unknown): { key: string; content: unknown } | null {
+  if (!isRecord(record)) return null;
+  if (record.type === 'attachment' && isRecord(record.attachment)) {
+    const { source_uuid: key, prompt } = record.attachment;
+    return typeof key === 'string' ? { key, content: prompt } : null;
+  }
+  return typeof record.uuid === 'string' && isRecord(record.message) ? { key: record.uuid, content: record.message.content } : null;
 }
 
 // ─── Source ───
@@ -823,6 +958,7 @@ export class ClaudeTranscriptSource implements TranscriptReader {
   private readonly initialReadMaxBytes: number;
   private readonly incrementalReadMaxBytes: number;
   private readonly previewScanBytes: number;
+  private readonly homeDir: string | undefined;
 
   constructor(
     private readonly projectsDirOverride?: string,
@@ -831,14 +967,15 @@ export class ClaudeTranscriptSource implements TranscriptReader {
     this.initialReadMaxBytes = options.initialReadMaxBytes ?? DEFAULT_INITIAL_READ_MAX_BYTES;
     this.incrementalReadMaxBytes = options.incrementalReadMaxBytes ?? DEFAULT_INCREMENTAL_READ_MAX_BYTES;
     this.previewScanBytes = options.previewScanBytes ?? DEFAULT_PREVIEW_SCAN_BYTES;
+    this.homeDir = options.homeDir;
   }
 
   /**
    * sessionId → ファイルパスのキャッシュ（インスタンス寿命内で保持）。CodexTranscriptSource と同じ
    * パターン: getActivityStatus 等が getSessionMtimeMs → getSessionTailState のように findSessionFile を
-   * 連続呼び出しするケースで、全プロジェクト配下の再帰走査を毎回繰り返さないようにする。キャッシュ
+   * 連続呼び出しするケースで、全プロジェクト配下の走査を毎回繰り返さないようにする。キャッシュ
    * ヒット時は fs.existsSync でファイルの生存だけ確認して使い回し、消えていた場合と新規セッション
-   * （キャッシュミス）の場合のみ listSessionFiles() で再走査する。
+   * （キャッシュミス）の場合のみ lookForSessionFile() で探し直す。
    */
   private readonly sessionFileCache = new Map<string, string>();
 
@@ -875,7 +1012,8 @@ export class ClaudeTranscriptSource implements TranscriptReader {
       if (!this.sessionExists(sessionId)) return null;
       throw new Error('Unable to locate session');
     }
-    const parentDir = path.join(path.dirname(parent), sessionId);
+    // Beside the record itself: the file found may be a link into another folder.
+    const parentDir = path.join(path.dirname(fs.realpathSync(parent)), sessionId);
     const subagentsDir = path.join(parentDir, 'subagents');
     for (const dir of [parentDir, subagentsDir]) {
       try {
@@ -918,8 +1056,10 @@ export class ClaudeTranscriptSource implements TranscriptReader {
       if (value.name !== undefined && typeof value.name !== 'string') continue;
       if (value.model !== undefined && typeof value.model !== 'string') continue;
       if (value.finished !== undefined && typeof value.finished !== 'boolean') continue;
+      if (value.toolUseId !== undefined && typeof value.toolUseId !== 'string') continue;
       result.push({ id: match[1], name: typeof value.name === 'string' ? value.name : value.description, description: value.description, agentType: value.agentType,
-        model: typeof value.model === 'string' ? value.model : null, status: value.finished === true ? 'finished' : 'unknown' });
+        model: typeof value.model === 'string' ? value.model : null, status: value.finished === true ? 'finished' : 'unknown',
+        toolUseId: typeof value.toolUseId === 'string' ? value.toolUseId : null, startedAtMs: subagentStartedAtMs(path.join(dir, `agent-${match[1]}.jsonl`)) });
     }
     return result;
   }
@@ -939,13 +1079,13 @@ export class ClaudeTranscriptSource implements TranscriptReader {
     }
     try {
       const size = fs.fstatSync(fd).size;
-      const parseLine = buildParseLine(this.getAskUserQuestionCache(`${sessionId}/${agentId}`), {
+      const parseLine = buildParseLine(this.getAskUserQuestionCache(`${sessionId}/${agentId}`), { conversation: sessionId, subagent: agentId }, {
         io: { fd, size }, includeSidechain: true, allowCacheWrite: before === undefined,
       });
       if (before !== undefined) return readBeforeWindow(fd, size, before, this.incrementalReadMaxBytes, parseLine, budget);
       return offset === undefined
         ? readInitialWindow(fd, size, this.initialReadMaxBytes, parseLine, TAIL_ENTRY_LIMIT)
-        : readIncrementalWindow(fd, size, offset, this.incrementalReadMaxBytes, parseLine);
+        : readIncrementalWindow(fd, size, offset, this.incrementalReadMaxBytes, parseLine, budget);
     } finally { fs.closeSync(fd); }
   }
 
@@ -991,10 +1131,16 @@ export class ClaudeTranscriptSource implements TranscriptReader {
       this.sessionFileCache.delete(sessionId);
     }
 
-    const files = listSessionFiles(this.projectsDir());
-    this.warmSessionFileCache(files);
-    const match = files.find(({ file }) => path.basename(file, '.jsonl') === sessionId);
-    return match ? match.file : null;
+    const projectsDir = this.projectsDir();
+    let projects: fs.Dirent[];
+    try {
+      projects = fs.readdirSync(projectsDir, { withFileTypes: true });
+    } catch {
+      return null;
+    }
+    const { file } = lookForSessionFile(projectsDir, projects, sessionId);
+    if (file) this.sessionFileCache.set(sessionId, file);
+    return file;
   }
 
   /**
@@ -1011,15 +1157,21 @@ export class ClaudeTranscriptSource implements TranscriptReader {
 
   /**
    * `projects/<どのフォルダーでも>/<id>.jsonl` があるか（`claude --resume <id>` が探す範囲と同じ。窓の cwd には頼らない）。
-   * findSessionFile と違い、読めないもの・壊れているものを「無い」にしない:
+   * findSessionFile と探し方は同じ（`lookForSessionFile`）で、違うのは読めないもの・壊れているものを「無い」にしないこと:
    * - 「無い」は、設定フォルダー（projects の親）があり、そこに projects が無い（ENOENT）か、どの projects/<folder>/ にも <id>.jsonl が無い場合だけ。
    * - 設定フォルダー自体が無いのは確かめられない（Claude が使う CLAUDE_CONFIG_DIR は、このプロセスの環境と違う場所かもしれない）ので投げる。
-   * - projects が一覧できない（ENOTDIR・権限・I/O）、<id>.jsonl が通常のファイルでない、stat できない場合も投げる。
+   * - projects が一覧できない（ENOTDIR・権限・I/O）場合は投げる。<id>.jsonl が通常のファイルでない、stat できないフォルダーは、ほかの
+   *   フォルダーにファイルが無いときだけ投げる。
    *
    * 残る制限: 利用者のシェルの rc だけで CLAUDE_CONFIG_DIR を変えていて、しかもこのプロセスの設定フォルダー（既定の ~/.claude）にも
    * projects がある場合は、会話が別の場所にあっても「無い」と答えてしまう。プロセスから pane のシェルの環境は見えない。
    */
   sessionExists(sessionId: string): boolean {
+    return this.locateSession(sessionId) !== null;
+  }
+
+  /** The file `sessionExists` answers about; null when there certainly is none. */
+  locateSession(sessionId: string): string | null {
     if (!SESSION_ID_PATTERN.test(sessionId)) throw new Error(`Invalid session id: ${sessionId}`);
     const projectsDir = this.projectsDir();
     let projects: fs.Dirent[];
@@ -1036,24 +1188,11 @@ export class ClaudeTranscriptSource implements TranscriptReader {
         }
         throw configErr;
       }
-      return false;
+      return null;
     }
-    for (const project of projects) {
-      if (project.isFile()) continue;
-      const file = path.join(projectsDir, project.name, `${sessionId}.jsonl`);
-      let stat: fs.Stats;
-      try {
-        stat = fs.statSync(file);
-      } catch (err) {
-        // Only a missing entry (ENOENT: no such file, or a dangling link) is "not there". ENOTDIR here means projects/<entry> is
-        // something that is not a folder (e.g. a link to a file): the storage is not as expected, so it cannot be told.
-        if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;
-        throw err;
-      }
-      if (!stat.isFile()) throw new Error(`${file} is not a regular file`);
-      return true;
-    }
-    return false;
+    const { file, failure } = lookForSessionFile(projectsDir, projects, sessionId);
+    if (!file && failure) throw failure;
+    return file;
   }
 
   getSessionMtimeMs(sessionId: string): number | null {
@@ -1080,33 +1219,45 @@ export class ClaudeTranscriptSource implements TranscriptReader {
     } catch {
       return null;
     }
-    if (stat.birthtimeMs > 0) return stat.birthtimeMs;
-    return readFirstLineTimestampMs(file);
+    return createdMsOf(file, stat);
   }
 
-  readSession(sessionId: string, offset?: number): ReadSessionResult | null {
-    const file = this.findSessionFile(sessionId);
+  readImage(mediaId: string): Buffer | null {
+    const ref = parseMediaId(mediaId);
+    if (ref?.kind !== 'image' || !SESSION_ID_PATTERN.test(ref.conversation)) return null;
+    let file: string | null;
+    if (ref.subagent === null) file = this.findSessionFile(ref.conversation);
+    else {
+      const dir = this.subagentDirectory(ref.conversation);
+      file = dir && path.join(dir, `agent-${ref.subagent}.jsonl`);
+    }
     if (!file) return null;
-
     let fd: number;
     try {
+      // A subagent's file is a plain file of its conversation's folder, never a way out of it.
+      if (ref.subagent !== null && !fs.lstatSync(file).isFile()) return null;
       fd = fs.openSync(file, 'r');
-    } catch {
-      return null;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw error;
     }
-
     try {
-      const size = fs.fstatSync(fd).size;
-      const parseLine = buildParseLine(this.getAskUserQuestionCache(sessionId), { io: { fd, size } });
-      return offset === undefined
-        ? readInitialWindow(fd, size, this.initialReadMaxBytes, parseLine, TAIL_ENTRY_LIMIT)
-        : readIncrementalWindow(fd, size, offset, this.incrementalReadMaxBytes, parseLine);
+      const line = readLineAt(fd, fs.fstatSync(fd).size, ref.offset);
+      if (line === null) return null;
+      let record: unknown;
+      try {
+        record = JSON.parse(line);
+      } catch {
+        return null;
+      }
+      const holder = imageContentOf(record);
+      return holder?.key === ref.key ? imageAt(holder.content, ref.index, ref.inner) : null;
     } finally {
       fs.closeSync(fd);
     }
   }
 
-  readSessionBefore(sessionId: string, before: number, budget: ReadBudget = {}): ReadSessionBeforeResult | null {
+  readSession(sessionId: string, offset?: number, budget: ReadBudget = {}, attachmentFolders?: readonly string[]): ReadSessionResult | null {
     const file = this.findSessionFile(sessionId);
     if (!file) return null;
 
@@ -1119,7 +1270,35 @@ export class ClaudeTranscriptSource implements TranscriptReader {
 
     try {
       const size = fs.fstatSync(fd).size;
-      const parseLine = buildParseLine(this.getAskUserQuestionCache(sessionId), { io: { fd, size }, allowCacheWrite: false });
+      const parseLine = asShown(
+        buildParseLine(this.getAskUserQuestionCache(sessionId), { conversation: sessionId, subagent: null }, { io: { fd, size } }),
+        attachmentFolders, this.homeDir,
+      );
+      return offset === undefined
+        ? readInitialWindow(fd, size, this.initialReadMaxBytes, parseLine, TAIL_ENTRY_LIMIT)
+        : readIncrementalWindow(fd, size, offset, this.incrementalReadMaxBytes, parseLine, budget);
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
+  readSessionBefore(sessionId: string, before: number, budget: ReadBudget = {}, attachmentFolders?: readonly string[]): ReadSessionBeforeResult | null {
+    const file = this.findSessionFile(sessionId);
+    if (!file) return null;
+
+    let fd: number;
+    try {
+      fd = fs.openSync(file, 'r');
+    } catch {
+      return null;
+    }
+
+    try {
+      const size = fs.fstatSync(fd).size;
+      const parseLine = asShown(
+        buildParseLine(this.getAskUserQuestionCache(sessionId), { conversation: sessionId, subagent: null }, { io: { fd, size }, allowCacheWrite: false }),
+        attachmentFolders, this.homeDir,
+      );
       return readBeforeWindow(fd, size, before, this.incrementalReadMaxBytes, parseLine, budget);
     } finally {
       fs.closeSync(fd);
@@ -1131,6 +1310,11 @@ export class ClaudeTranscriptSource implements TranscriptReader {
    * 実セッションの末尾は attachment 等の大型 housekeeping レコードで埋まることが常態のため、
    * 単発の 16KB 窓では 'unknown' に落ちる（詳細は scanSessionTailState のコメント参照）。
    */
+  runningBackground(sessionId: string, since: number): BackgroundTasks | null {
+    const file = this.findSessionFile(sessionId);
+    return file ? claudeBackgroundTasks(file, since) : null;
+  }
+
   async getSessionTailState(sessionId: string, heldToolUseId?: string): Promise<SessionTailState> {
     const file = this.findSessionFile(sessionId);
     if (!file) return { state: 'unknown', lastEntryTimestampMs: null };
@@ -1144,7 +1328,7 @@ export class ClaudeTranscriptSource implements TranscriptReader {
         // 稼働判定への影響はない（余分な読みを避ける）。allowCacheWrite も既定のまま。
         // keepAskUserQuestionBlocks: 未回答の AskUserQuestion を除去すると直前の text が末尾とみなされ
         // terminal_final になり質問カードが出ないため、tool_use を残して in_progress と分類させる。
-        const parseLine = buildParseLine(this.getAskUserQuestionCache(sessionId), { keepAskUserQuestionBlocks: true, keepSubagentHandBack: true });
+        const parseLine = buildParseLine(this.getAskUserQuestionCache(sessionId), { conversation: sessionId, subagent: null }, { keepAskUserQuestionBlocks: true, keepSubagentHandBack: true });
         return { ...scanSessionTailState(fd, size, parseLine), askUserQuestions: readAskUserQuestionTail(fd, size, heldToolUseId) };
       } finally {
         fs.closeSync(fd);

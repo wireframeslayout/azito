@@ -5,7 +5,9 @@ import { Badge, type BadgeTone, Button, EmptyState, ListRow, ListRowGroup, Loadi
 import NewChatForm from './NewChatForm';
 import { sessionErrorText } from './sessionErrors';
 import SessionMark, { markOf } from './SessionMark';
+import { ChatTitle } from './ChatTitle';
 import type { ChatSession } from './sessionTypes';
+import { familyOrder } from './familyOrder';
 import { folderName, useFolders } from './useStartFolders';
 import { useSessionList } from './useSessions';
 
@@ -35,17 +37,25 @@ export default function ChatList({ projectId, onOpen }: ChatListProps) {
   // Folder names come from one server's list: a folder of another server is named after itself.
   const folders = useFolders(projectId, list.data?.[0]?.serverName ?? '');
 
-  const row = (session: ChatSession) => {
+  const row = ({ session, under }: { session: ChatSession; under: boolean }) => {
     const mark = markOf(session);
+    const from = session.forkedFrom;
+    const where = `${folderName(session.cwd, folders)} · ${relativeTime(session.updatedAt, i18n.language)}`;
     return (
     <ListRow
       key={session.id}
       icon={<SessionMark session={session} />}
       iconTone="plain"
-      title={session.title ?? t('untitled', { id: session.id })}
-      description={<span title={session.cwd}>{`${folderName(session.cwd, folders)} · ${relativeTime(session.updatedAt, i18n.language)}`}</span>}
-      chips={mark === 'idle' && session.owner !== 'cli' ? undefined : (
+      title={<ChatTitle title={session.title} number={session.number} />}
+      description={(
+        <span title={session.cwd}>
+          {from ? `${t('fork.fromReply', { name: from.title ?? t('untitled', { number: from.number }) })} · ${where}` : where}
+        </span>
+      )}
+      style={under ? { paddingLeft: 'var(--space-5)' } : undefined}
+      chips={mark === 'idle' && session.owner !== 'cli' && session.schedules.length === 0 ? undefined : (
         <>
+          {session.schedules.length > 0 && <Badge>{t('schedules.badge')}</Badge>}
           {session.owner === 'cli' && <Badge tone="accent">{t('cli.inUse')}</Badge>}
           {mark !== 'idle' && <Badge tone={MARK_TONES[mark]}>{t(`activity.${mark}`)}</Badge>}
         </>
@@ -65,8 +75,7 @@ export default function ChatList({ projectId, onOpen }: ChatListProps) {
       );
     }
     if (list.data.length === 0) return <EmptyState title={t(archived ? 'emptyArchived' : 'empty')} />;
-    // Most recently used first.
-    return <ListRowGroup>{[...list.data].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id).map(row)}</ListRowGroup>;
+    return <ListRowGroup>{familyOrder(list.data).map(row)}</ListRowGroup>;
   };
 
   // Starting one takes the place of the list; cancelling brings it back.

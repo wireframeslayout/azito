@@ -12,6 +12,7 @@ import { Conversation, type CommandSteps } from './Conversation';
 import { holdConversationLock } from './conversationLock';
 import { HubConnections } from './HubConnection';
 import { OutputLog } from './OutputLog';
+import { ScheduleFile, type ConversationStart } from './scheduleFile';
 
 export interface RunnerSteps extends CommandSteps {
   beforeReceipt?(): void;
@@ -42,11 +43,25 @@ function listen(server: net.Server, endpoint: string): Promise<void> {
   });
 }
 
+/** Which conversation this start is of, as the hub asked `claude` for it. */
+function conversationOf(args: string[]): ConversationStart {
+  const valueOf = (flag: string): string | null => {
+    const at = args.indexOf(flag);
+    return at >= 0 ? args[at + 1] ?? null : null;
+  };
+  // A fork names both: it is a new conversation (`--session-id`) that only reads the one it resumes.
+  const [created, resumed] = [valueOf('--session-id'), valueOf('--resume')];
+  if (created !== null) return { conversationId: created, resumed: false, forkedFrom: args.includes('--fork-session') ? resumed : null };
+  if (resumed !== null) return { conversationId: resumed, resumed: true, forkedFrom: null };
+  throw new Error('The spec names no conversation');
+}
+
 /**
  * One conversation: owns `claude`, numbers its output into a file and takes the hub's commands on a local endpoint. Only
- * one runs at a time (the conversation's lock). It ends when `claude` does, after `idleMs` with nothing to do, or, with no
- * hub for `hublessMs`, when the turn it is in has finished. It never ends while a turn or a request is open, and while a
- * hub is there, not while a background task runs either.
+ * one runs at a time (the conversation's lock). It ends when `claude` does, or after `idleMs` with nothing to do. It never
+ * ends by itself while a turn or a request is open, while a background task runs or while something is scheduled. With no
+ * hub for `hublessMs` new requests are refused, and it ends when the turn it is in has finished and it has no such work,
+ * or has had none of a hub for `hublessWorkMs`.
  */
 export async function runSession(specFile: string, steps: RunnerSteps = {}): Promise<void> {
   const dir = path.dirname(specFile);
@@ -74,7 +89,22 @@ export async function runSession(specFile: string, steps: RunnerSteps = {}): Pro
   const isCurrent = (): boolean => fs.readFileSync(path.join(dir, RUNNER_FILES.instance), 'utf8').trim() === String(spec.instance);
   if (!isCurrent()) return startedNothing(); // a later start replaced this one before it began
   const output = new OutputLog(path.join(dir, RUNNER_FILES.output), spec.maxOutputBytes, spec.outputFrom);
-  const conversation = new Conversation(new CommandLedger(path.join(dir, RUNNER_FILES.ledger)), output, steps);
+  const schedulePath = path.join(dir, '..', RUNNER_FILES.schedules);
+  const scheduleFile = new ScheduleFile(schedulePath, spec.sessionGeneration, (reason) => {
+    process.stderr.write(`The list of schedules could not be written (${schedulePath}): ${reason}\n`);
+    conversation.note({ type: 'schedules_unsaved' });
+  });
+  const { tracker, lost, unreadable, copied } = scheduleFile.open(conversationOf(spec.args), Date.now(), spec.schedulesUnknown);
+  const conversation: Conversation = new Conversation(
+    new CommandLedger(path.join(dir, RUNNER_FILES.ledger)), output, tracker, (state) => scheduleFile.save(state), steps,
+  );
+  scheduleFile.save(tracker.state);
+  if (lost.length > 0) conversation.note({ type: 'schedules_lost', descriptions: lost });
+  if (copied) conversation.note({ type: 'schedules_copied' });
+  if (unreadable !== null) {
+    process.stderr.write(`The list of schedules could not be read (${schedulePath}): ${unreadable}\n`);
+    conversation.note({ type: 'schedules_unreadable' });
+  }
   let finished = (): void => {};
   const done = new Promise<void>((resolve) => { finished = resolve; });
   let claude: ClaudeProcess | null = null;
@@ -86,7 +116,10 @@ export async function runSession(specFile: string, steps: RunnerSteps = {}): Pro
     claude.refuseInput();
     void (descendants?.look() ?? Promise.resolve()).catch(() => undefined).then(() => claude!.end());
   };
-  const shutdown = (ifIdle: boolean): void => { if (!ifIdle || !conversation.busy) stop(); };
+  const shutdown = (ifIdle: boolean, keepSchedules: boolean): void => {
+    if ((ifIdle && conversation.busy) || (keepSchedules && conversation.hasSchedules)) return;
+    stop();
+  };
   const hubs = new HubConnections({ spec, key, conversation, output, isCurrent, shutdown, beforeReceipt: steps.beforeReceipt });
   const server = net.createServer((socket) => hubs.accept(socket));
   await listen(server, spec.endpoint);
@@ -110,7 +143,10 @@ export async function runSession(specFile: string, steps: RunnerSteps = {}): Pro
     }));
     descendants.start();
   }
-  const timer = setInterval(() => tick(spec, conversation, hubs, stop), Math.max(MIN_TICK_MS, Math.min(MAX_TICK_MS, spec.idleMs / 4)));
+  const timer = setInterval(() => {
+    scheduleFile.retry();
+    tick(spec, conversation, hubs, stop);
+  }, Math.max(MIN_TICK_MS, Math.min(MAX_TICK_MS, spec.idleMs / 4)));
   process.on('SIGTERM', stop);
   await done;
   clearInterval(timer);
@@ -122,12 +158,16 @@ export async function runSession(specFile: string, steps: RunnerSteps = {}): Pro
 }
 
 function tick(spec: RunnerSpec, conversation: Conversation, hubs: HubConnections, stop: () => void): void {
+  conversation.expireSchedules(Date.now());
   const now = performance.now();
-  const hubless = hubs.absentSince !== null && now - hubs.absentSince >= spec.hublessMs;
+  const absentFor = hubs.absentSince === null ? null : now - hubs.absentSince;
+  const hubless = absentFor !== null && absentFor >= spec.hublessMs;
   if (hubless) conversation.drain(true);
-  // With no hub, a background task that may never end does not keep the runner: the current turn does.
-  if (hubless && !conversation.working) stop();
-  else if (!conversation.busy && now - conversation.lastActivity >= spec.idleMs) stop();
+  if (conversation.working) return;
+  const hasWork = conversation.hasWork(now, spec.hublessWorkMs);
+  // With no hub, work that may never end does not keep the runner for ever.
+  if (hubless && (!hasWork || absentFor >= spec.hublessWorkMs)) stop();
+  else if (!hasWork && now - conversation.lastActivity >= spec.idleMs) stop();
 }
 
 /** Writes who the runner and claude are (null: none was started), and returns how to add to it later. */

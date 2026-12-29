@@ -31,6 +31,7 @@ function makeWindow(overrides: Partial<Window>): Window {
     workingDirectory: null,
     paneLayout: null,
     sleeping: false,
+    messagingEnabled: false,
     createdAt: '2026-01-01T00:00:00Z',
     ...overrides,
   };
@@ -3115,10 +3116,11 @@ describe('SessionStart pane delivery', () => {
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
     const updateAgentSessionIdByWindow = vi.fn();
     const updateClaudeSessionByPane = vi.fn();
+    const recordClaudeReport = vi.fn();
     const resolver = { getCached: vi.fn().mockReturnValue(null), warm: vi.fn(), invalidatePane: vi.fn(), resolveWindowByPaneHandle: vi.fn() };
     const monitor = new AgentActivityMonitor(
       { getRunning: vi.fn().mockReturnValue({}) } as unknown as ExecuteTaskUseCase,
-      { findAll: () => [makeWindow({ id: 9, tmuxTarget: 'azito:agent-1', agentSessionId: 'old' })], updateAgentSessionIdByWindow, updateClaudeSessionByPane } as unknown as IWindowRepository,
+      { findAll: () => [makeWindow({ id: 9, tmuxTarget: 'azito:agent-1', agentSessionId: 'old' })], updateAgentSessionIdByWindow, updateClaudeSessionByPane, recordClaudeReport } as unknown as IWindowRepository,
       mockRegistry(vi.fn(), vi.fn()),
       { findByName: () => ({ name: 'local', type: 'local' }) } as unknown as IServerRepository,
       { emit: vi.fn() } as unknown as NotificationBus,
@@ -3127,6 +3129,8 @@ describe('SessionStart pane delivery', () => {
     monitor.recordHookSignal({ serverName: 'local', sessionName: 'azito', windowIndex: 3, windowName: 'agent-1', paneIndex: 1, event: 'session', muxPaneRef: '%1', sessionId: 'new', claudeConfigDir: '/config', claudeConfigDirExplicit: true, hookTimestamp: '100' });
     expect(updateAgentSessionIdByWindow).toHaveBeenCalledWith('local', 'azito:agent-1', 'new');
     expect(updateClaudeSessionByPane).not.toHaveBeenCalled();
+    // Kept apart for moving the conversation into a chat, on every host.
+    expect(recordClaudeReport).toHaveBeenCalledWith(9, expect.objectContaining({ configDir: expect.any(String) }));
     expect(resolver.resolveWindowByPaneHandle).not.toHaveBeenCalled();
   });
 
@@ -3159,7 +3163,7 @@ describe('SessionStart pane delivery', () => {
       const resolver = { invalidatePane: vi.fn(), resolveWindowByPaneHandle: vi.fn().mockResolvedValueOnce(null).mockResolvedValue(resolved) };
       const monitor = new AgentActivityMonitor(
         { getRunning: vi.fn().mockReturnValue({}) } as unknown as ExecuteTaskUseCase,
-        { findAll: () => [makeWindow({ id: 9, tmuxTarget: 'azito:agent-1' })], updateClaudeSessionByPane } as unknown as IWindowRepository,
+        { findAll: () => [makeWindow({ id: 9, tmuxTarget: 'azito:agent-1' })], updateClaudeSessionByPane, recordClaudeReport: vi.fn() } as unknown as IWindowRepository,
         mockRegistry(vi.fn(), vi.fn()),
         { findByName: () => ({ name: 'local', type: 'local' }) } as unknown as IServerRepository,
         { emit: vi.fn() } as unknown as NotificationBus,
@@ -3182,7 +3186,7 @@ describe('SessionStart pane delivery', () => {
       const resolver = { invalidatePane: vi.fn(), resolveWindowByPaneHandle: vi.fn().mockResolvedValueOnce(null).mockResolvedValue({ tmuxTarget: 'azito:agent-1', ordinal: 2 }) };
       const monitor = new AgentActivityMonitor(
         { getRunning: vi.fn().mockReturnValue({}) } as unknown as ExecuteTaskUseCase,
-        { findAll: () => [makeWindow({ id: 9, tmuxTarget: 'azito:agent-1' })], updateClaudeSessionByPane } as unknown as IWindowRepository,
+        { findAll: () => [makeWindow({ id: 9, tmuxTarget: 'azito:agent-1' })], updateClaudeSessionByPane, recordClaudeReport: vi.fn() } as unknown as IWindowRepository,
         mockRegistry(vi.fn(), vi.fn()),
         { findByName: () => ({ name: 'local', type: 'local' }) } as unknown as IServerRepository,
         { emit: vi.fn() } as unknown as NotificationBus,

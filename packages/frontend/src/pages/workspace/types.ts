@@ -37,6 +37,8 @@ export interface Window {
   workingDirectory?: string;
   paneLayout?: WindowPaneLayout;
   sleeping?: boolean;
+  /** Whether "chat" moves its conversation into a chat (a project's windows say it). */
+  movableToChat?: boolean;
 }
 export interface Repository { id: number; url: string; name?: string; provider?: string; owner?: string; repoName?: string; }
 export interface ProjectListItem {
@@ -176,6 +178,8 @@ export interface Server {
   isolationIntent?: boolean;
   /** ISO timestamp of the isolation doctor's last passing verification, or null. Used together with `isolationIntent` for the same UI hint. */
   isolationVerifiedAt?: string | null;
+  /** How many chats may run at once on this server; null means unlimited. */
+  maxChats: number | null;
 }
 export interface Pane { /** tmux's number, for target strings only. */ index: MuxPaneIndex; /** 1-based position: what `TerminalRef.pane` and `:ordinal` mean. */ ordinal: number; /** Stable pane handle; unlike `index` it does not shift when a sibling pane is deleted. */ handle?: string; title: string; command: string; width: number; height: number; active: boolean; /** Reported by the misao driver only; absent for tmux panes. */ processState?: MuxPaneProcessState; }
 export interface TmuxWindow { index: number; name: string; panes: Pane[]; activity?: number; ref: string; windowId: number | null; }

@@ -13,7 +13,11 @@
     "connected": "接続済み",
     "connecting": "接続中…",
     "error": "エラー",
-    "disconnected": "切断"
+    "disconnected": "切断",
+    "reconnecting": "つなぎ直しています",
+    "retry": "もう一度つなぐ",
+    "refused": "このブラウザを開く権限がありません",
+    "serverNotFound": "サーバーが見つかりません"
   },
   "newTab": "新しいタブ",
   "closeTab": "タブを閉じる",
@@ -23,6 +27,11 @@
   "fileReadFailed": "ファイルの読み取りに失敗しました",
   "devtoolsOpenFailed": "DevTools を開けませんでした",
   "keyboardInputAriaLabel": "ブラウザキーボード入力",
+  "fileChooser": {
+    "prompt": "ファイルの選択が求められています",
+    "select": "ファイルを選ぶ",
+    "cancel": "取り消す"
+  },
   "historyAriaLabel": "閲覧履歴",
   "dialog": {
     "inputAriaLabel": "ダイアログ入力",

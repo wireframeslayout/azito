@@ -65,6 +65,10 @@ export const WINDOWS_EXCLUDED_UNIT_TESTS: readonly WindowsExcludeEntry[] = [
     reason: 'sessionLifecycle.test.ts を agent の経路で回す（同じ POSIX の前提）',
   },
   {
+    file: 'src/modules/sessions/onAgent.sessionForks.test.ts',
+    reason: 'sessionForks.test.ts を agent の経路で回す（テスト用の agent が process.getuid を使う POSIX の前提）',
+  },
+  {
     file: 'src/modules/sessions/onAgent.requests.test.ts',
     reason: 'requests.test.ts を agent の経路で回す（同じ POSIX の前提）',
   },
@@ -119,5 +123,13 @@ export const WINDOWS_EXCLUDED_UNIT_TESTS: readonly WindowsExcludeEntry[] = [
   {
     file: 'src/modules/sessions/sessionHandoff.test.ts',
     reason: 'sessions.test.ts と同じ。ランナーと端末の見本を POSIX の経路で起こす試験',
+  },
+  {
+    file: 'src/modules/sessions/adoptWindow.test.ts',
+    reason: 'sessionHandoff.test.ts と同じ偽の端末（sh）を使う。Git for Windows の sh はもう 1 つ sh を起こし、「ほかに動いているもの」に数えられる',
+  },
+  {
+    file: 'src/modules/sessions/adoptWindow.messaging.test.ts',
+    reason: 'adoptWindow.test.ts と同じ偽の端末（sh）を使う',
   },
 ];

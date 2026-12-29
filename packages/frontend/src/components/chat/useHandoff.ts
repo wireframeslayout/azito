@@ -3,7 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
+import { draftHoldOf, handOverDraft, lockDraft, sessionDraftKey, windowDraftKey } from '../transcript/composerDraftStore';
+import { clearHandOver, markHandOver } from '../transcript/transcriptDrafts';
 import { refusalOf, sessionErrorText, type SessionRefusal } from './sessionErrors';
+import { scheduleWarning } from './scheduleWarning';
 import { useConfirmStopped } from './useConfirmStopped';
 import type { ChatSession } from './sessionTypes';
 
@@ -51,21 +54,46 @@ export function useHandoff(session: ChatSession, refresh: () => void, onBack?: (
   };
 
   const openCli = () => once(async () => {
-    const { status, body } = await confirmStopped(() => callApiWithStatus('POST /api/sessions/:id/terminal', { params }));
+    const request = (endSchedules: boolean) => confirmStopped(() => callApiWithStatus('POST /api/sessions/:id/terminal', {
+      params, ...(endSchedules && { body: { endSchedules: true } }),
+    }));
+    let { status, body } = await request(false);
+    const asked = refusalOf(body);
+    if (asked?.code === 'schedules_active') {
+      if (!await confirm({ title: t('cli.open'), message: scheduleWarning(t, 'cli', asked.schedules!), confirmLabel: t('cli.open') })) return;
+      ({ status, body } = await request(true));
+    }
     if (status !== 200) return tell(refusalOf(body) ?? { error: `HTTP ${status}` });
     openTerminal({ serverName: session.serverName, target: '', windowId: (body as { windowId: number }).windowId }, session.projectId);
   });
 
-  /** `endSeen`: the person agreed to end what the hub said is running, and that holds for this one request only. */
+  /** The CLI window's chat takes nothing from the check until what is written there has moved, or the hub refused. */
   const goBack = async (conversation?: 'terminal' | 'chat', endSeen?: string): Promise<void> => {
+    const cliDraft = session.windowId === null ? null : windowDraftKey(session.windowId);
+    const hold = cliDraft === null ? null : draftHoldOf(cliDraft);
+    if (hold) return tell({ code: `draft_${hold}`, error: hold });
+    const release = cliDraft === null ? null : lockDraft(cliDraft);
+    try {
+      await askBack(cliDraft, conversation, endSeen);
+    } finally {
+      release?.();
+    }
+  };
+
+  /** `endSeen`: the person agreed to end what the hub said is running, and that holds for this one request only. */
+  const askBack = async (cliDraft: string | null, conversation?: 'terminal' | 'chat', endSeen?: string): Promise<void> => {
+    if (cliDraft !== null) markHandOver(cliDraft);
     const { status, body } = await callApiWithStatus('POST /api/sessions/:id/chat', {
       params, body: { ...(endSeen !== undefined && { end: true, endSeen }), ...(conversation && { conversation, seen: seen.current }) },
     });
     if (status === 200) {
+      if (cliDraft !== null) handOverDraft(cliDraft, sessionDraftKey(session.id));
       onBack?.();
       return;
     }
     const refusal = refusalOf(body) ?? { error: `HTTP ${status}` };
+    // Refused: what is written there stays the window's.
+    if (cliDraft !== null && status < 500) clearHandOver(cliDraft);
     if (refusal.code === 'conversation_changed' || refusal.code === 'conversation_unknown') {
       // Asked about the CLI's conversation again after the chat's own was chosen: it cannot be taken over.
       seen.current = refusal.seen ?? null;

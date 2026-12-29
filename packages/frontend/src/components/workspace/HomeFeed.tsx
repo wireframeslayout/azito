@@ -113,7 +113,7 @@ export default function HomeFeed({ titleData, allTasks, allProjects, openTask, c
 
   const handleActiveGroupClick = (group: ActiveGroupEntry) => {
     if (group.primaryRow.sessionId != null) {
-      openChat(group.projectId!, group.primaryRow.sessionId, group.title);
+      openChat(group.projectId!, group.primaryRow.sessionId, group.primaryRow.sessionTitle ?? null);
       return;
     }
     openActivityTarget(

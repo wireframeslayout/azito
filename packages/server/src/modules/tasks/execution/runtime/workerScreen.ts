@@ -3,6 +3,8 @@
  * runtime decides what to do with the answer. The texts are read from the shipped programs: Claude Code 2.0.50 / 2.1.310, codex
  * rust-v0.149.0 / rust-v0.164.0 (`tui/src/update_prompt.rs`, `onboarding/trust_directory.rs`, `bottom_pane/footer.rs`, `chatwidget.rs`).
  */
+import { CLAUDE_RETRY_NOTICE, retryNoticeState } from './retryNotice';
+import { hasAttributes, isInputDrawnDim } from './screenAttributes';
 
 /** The agent whose screen is read. A generic worker has none. */
 export type TuiAgentKind = 'claude' | 'codex';
@@ -159,9 +161,18 @@ function screenLines(output: string): string[] {
   return lines.map((line) => line.replace(/\s+$/, ''));
 }
 
+const CLAUDE_QUEUED_HINT = 'Press up to';
+/** The hints that say the input is not free, though nothing is typed in it. Compared without white space: a narrow pane wraps them. */
+const CLAUDE_HELD_HINTS = [/^Pressupto/, /^Takingyourmessageback/, /^PressEntertoedittheselectedmessage/, /^Message@.+…$/];
+/**
+ * Below the input while the voice input listens or writes down what was said (what it heard so far is dim until then), or a notice that
+ * can stand in the place of that mark. With their signs and in their own case: a branch or folder may be named after one of the words.
+ */
+const CLAUDE_VOICE = /(?:listening|Transcribing|processing|Pasting)…|[●⏺] REC\b|\bagain to (?:exit|detach|quit)\b/;
+
 /** What Claude Code shows in an empty input: the `Try "..."` hint, and `Press up to edit queued messages` while a message waits for the turn to end. */
 function isClaudePlaceholder(text: string): boolean {
-  return text.startsWith('Try "') || text.startsWith('Press up to');
+  return text.startsWith('Try "') || text.startsWith(CLAUDE_QUEUED_HINT);
 }
 
 function boxOf(text: string, isEmpty: (text: string) => boolean): InputBox {
@@ -169,8 +180,19 @@ function boxOf(text: string, isEmpty: (text: string) => boolean): InputBox {
   return trimmed === '' || isEmpty(trimmed) ? { state: 'empty' } : { state: 'filled', text: trimmed };
 }
 
-function claudeBoxOf(text: string): InputBox {
-  return isClaudePlaceholder(text.trim()) ? { state: 'ambiguous', text: text.trim() } : boxOf(text, () => false);
+/** `frameTop` and `frameBottom` are the rows of the lines that close the input in; `text` is what stands between them. */
+function claudeBoxOf(text: string, output: string, lines: string[], frameTop: number, frameBottom: number): InputBox {
+  const trimmed = text.trim();
+  const squashed = trimmed.replace(/\s+/g, '');
+  if (CLAUDE_HELD_HINTS.some((hint) => hint.test(squashed))) return { state: 'ambiguous', text: trimmed };
+  if (hasAttributes(output)) {
+    const isDictating = lines.slice(frameBottom + 1).some((line) => CLAUDE_VOICE.test(line));
+    if (!isDictating && isInputDrawnDim(output, frameTop, frameBottom)) return { state: 'empty' };
+  } else if (trimmed === CLAUDE_RETRY_NOTICE && frameBottom - frameTop === 2) {
+    const state = retryNoticeState(lines, frameTop);
+    return state === 'empty' ? { state } : { state, text: trimmed };
+  }
+  return isClaudePlaceholder(trimmed) ? { state: 'ambiguous', text: trimmed } : boxOf(text, () => false);
 }
 
 const RULE_LINE = /^─{10,}$/;
@@ -225,11 +247,12 @@ const CODEX_FOOTER_LINE = /\? for shortcuts|context left|esc to interrupt/i;
  * continuation. Claude Code 2.0.x: a frame (`╭──╮ │ > <text> │ ╰──╯`). Anything else is `unknown`: the lines between the rules must
  * start with the prompt, and only a few status lines may follow the lower rule.
  */
-function readClaudeInput(lines: string[]): InputBox {
+function readClaudeInput(output: string, lines: string[]): InputBox {
   const box = claudeRuleBox(lines);
   if (box !== undefined) {
     const inside = lines.slice(box.upper + 1, box.lower).filter((line) => line.trim() !== '');
-    return claudeBoxOf([inside[0].trim().replace(/^[❯>]\s?/, ''), ...inside.slice(1).map((line) => line.trim())].join(''));
+    const text = [inside[0].trim().replace(/^[❯>]\s?/, ''), ...inside.slice(1).map((line) => line.trim())].join('');
+    return claudeBoxOf(text, output, lines, box.upper, box.lower);
   }
   const top = lines.map((line, i) => (line.trim().startsWith('╭') ? i : -1)).filter((i) => i >= 0).pop();
   const bottom = lines.map((line, i) => (line.trim().startsWith('╰') ? i : -1)).filter((i) => i >= 0).pop();
@@ -240,7 +263,7 @@ function readClaudeInput(lines: string[]): InputBox {
   if (top !== undefined && bottom !== undefined && bottom > top + 1 && frameIsCurrent) {
     const inside = lines.slice(top + 1, bottom).map((line) => line.trim().replace(/^│\s?/, '').replace(/\s?│$/, '').trim()).filter((line) => line !== '');
     if (inside.length > 0 && /^[❯>]/.test(inside[0])) {
-      return claudeBoxOf([inside[0].replace(/^[❯>]\s?/, ''), ...inside.slice(1)].join(''));
+      return claudeBoxOf([inside[0].replace(/^[❯>]\s?/, ''), ...inside.slice(1)].join(''), output, lines, top, bottom);
     }
   }
   return UNKNOWN;
@@ -272,7 +295,7 @@ function readCodexInput(lines: string[]): InputBox {
 /** What the input box of `kind`'s worker holds on this screen. */
 export function readInputBox(kind: TuiAgentKind, output: string): InputBox {
   const lines = screenLines(output);
-  return kind === 'claude' ? readClaudeInput(lines) : readCodexInput(lines);
+  return kind === 'claude' ? readClaudeInput(output, lines) : readCodexInput(lines);
 }
 
 /** The file name of the prompt file in a prompt instruction line (what tells our line from any other text in the input). */

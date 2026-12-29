@@ -29,7 +29,10 @@ export const windowSchema = z.object({
     })),
   }).nullable(),
   sleeping: z.boolean(),
+  messagingEnabled: z.boolean(),
   createdAt: z.string(),
+  /** Whether "chat" on this window moves its conversation into a chat, not only what is shown. Given with a project's windows. */
+  movableToChat: z.boolean().optional(),
 });
 
 export const repositoryProviderSchema = z.enum(['github', 'gitlab', 'other']);

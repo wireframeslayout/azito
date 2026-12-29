@@ -85,7 +85,7 @@ function makeOpts(overrides: Partial<ProjectsRouteOptions> = {}): ProjectsRouteO
       findByName: vi.fn(() => ({
         name: 'local', type: 'local' as const, host: null, agentPort: null, agentToken: null, agentVersion: null,
         sshHost: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, hostProfile: null, sshHostFingerprint: null,
-        isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '',
+        isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '',
       })),
       create: vi.fn(),
       update: vi.fn(),
@@ -95,6 +95,7 @@ function makeOpts(overrides: Partial<ProjectsRouteOptions> = {}): ProjectsRouteO
       updateIsolationIntent: vi.fn(),
       findMetaByNames: vi.fn(() => []),
       delete: vi.fn(),
+      setMaxChats: vi.fn(),
     },
     transportFactory: { hostProfileFor: (s: { hostProfile: unknown }) => s.hostProfile } as unknown as ProjectsRouteOptions['transportFactory'],
     projectSecretRepo: {
@@ -110,6 +111,7 @@ function makeOpts(overrides: Partial<ProjectsRouteOptions> = {}): ProjectsRouteO
       findManyByRepositoryIds: vi.fn(() => []),
     },
     fetchDistributionService: null,
+    movableToChat: () => false,
     ...overrides,
   };
 }
@@ -968,10 +970,11 @@ describe('POST clone-local', () => {
         findByName: vi.fn(() => ({
           name: 'remote1', type: 'agent' as const, host: 'x', agentPort: null, agentToken: null, agentVersion: null,
           sshHost: 'x', defaultMux: 'tmux' as const, muxRuntime: 'system' as const, hostProfile: null, sshHostFingerprint: null,
-          isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '',
+          isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '',
         })),
         create: vi.fn(), update: vi.fn(), updateAgentVersion: vi.fn(), updateHostProfile: vi.fn(), updateFingerprint: vi.fn(),
         clearFingerprint: vi.fn(), updateIsolationIntent: vi.fn(), findMetaByNames: vi.fn(() => []), delete: vi.fn(),
+        setMaxChats: vi.fn(),
       },
     });
     const app = Fastify();

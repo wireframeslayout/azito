@@ -38,7 +38,7 @@ const service = () => hub.sessions.service;
 const detail = () => service().detail(session);
 const requests = () => detail().requests;
 const turns = () => detail().turns;
-const send = (text: string) => service().send(session, { id: randomUUID(), text });
+const send = (text: string) => service().send(session, { id: randomUUID(), text, kind: 'typed' });
 const finished = () => until(() => !['accepted', 'running'].includes(turns().at(-1)!.state), 'the turn');
 const open = () => until(() => requests().at(-1)?.state === 'open', 'a request');
 const delivered = () => until(() => requests().at(-1)?.state === 'delivered', `delivery (${requests().at(-1)?.state})`);
@@ -63,7 +63,7 @@ describe('a question', () => {
     await new Promise((resolve) => setTimeout(resolve, 4000));
     expect(detail().session.activity).toBe('waiting');
     expect(requests()).toMatchObject([{ kind: 'question', tool: 'AskUserQuestion', state: 'open', input: { questions: [{ header: 'Color' }, { header: 'Extras', multiSelect: true }] } }]);
-    expect(waiting).toEqual([expect.objectContaining({ sessionId: session, kind: 'question' })]);
+    expect(waiting).toEqual([expect.objectContaining({ sessionId: session, number: detail().session.number, kind: 'question' })]);
   });
 
   it('takes several questions, several choices and free text, in the form claude reads', async () => {

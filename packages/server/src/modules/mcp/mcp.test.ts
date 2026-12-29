@@ -11,6 +11,9 @@ import { AuditLogService } from '../../shared/audit/AuditLogService';
 import { SqliteAuditLogRepository } from '../../shared/audit/AuditLogRepository';
 import { resolveCurrentHostEnv } from '../../shared/os/hostEnv';
 import { SqliteServerRepository } from '../servers/SqliteServerRepository';
+import { Conversations } from '../messages/Conversations';
+import { MessageService } from '../messages/MessageService';
+import { SqliteMessageRepository } from '../messages/SqliteMessageRepository';
 import { createSessions, type Sessions } from '../sessions/createSessions';
 import { createFixture, destroyFixture, fakeLog, newConversation, openDb, sessionsDeps, until, type Fixture } from '../sessions/testing/sessionHarness';
 import { createWikiModule, type WikiModule } from '../wiki/createWikiModule';
@@ -34,6 +37,7 @@ let db: ReturnType<typeof openDb>;
 let wiki: WikiModule;
 let sessions: Sessions;
 let mcp: McpModule;
+let messageConversations: Conversations;
 let app: FastifyInstance;
 let logged: string[];
 /** Holds the next git command of the wiki until released, so that a write is in progress. */
@@ -60,8 +64,16 @@ beforeEach(async () => {
     log: { warn },
   });
   await wiki.init();
+  const messageRepo = new SqliteMessageRepository(db);
+  messageConversations = new Conversations(db, 'linux');
+  const messages = new MessageService({
+    repo: messageRepo,
+    conversations: messageConversations,
+    nudge: () => {},
+    listSessions: () => sessions.service.list({ archived: false }),
+  });
   mcp = createMcpModule({
-    db, wiki, serverRepo: new SqliteServerRepository(db, null), hubAddress: () => ({ url: 'http://127.0.0.1:1', host: '127.0.0.1' }),
+    db, wiki, messages, serverRepo: new SqliteServerRepository(db, null), hubAddress: () => ({ url: 'http://127.0.0.1:1', host: '127.0.0.1' }),
     holdsRunner: (id) => sessions.holdsRunner(id), warn,
     isOpening: () => false,
   });
@@ -97,7 +109,7 @@ const turnsDone = (id: number, count: number) => () => sessions.service.detail(i
 /** A conversation with a runner and a claude, and the key that claude was given. */
 async function running(): Promise<{ id: number; key: string }> {
   const id = await newConversation(sessions, fixture);
-  await sessions.service.send(id, { id: crypto.randomUUID(), text: 'hello' });
+  await sessions.service.send(id, { id: crypto.randomUUID(), text: 'hello', kind: 'typed' });
   await until(turnsDone(id, 1), 'the first turn');
   return { id, key: starts().at(-1)!.key };
 }
@@ -133,7 +145,7 @@ describe('what a conversation\'s claude is given', () => {
     expect(key).toMatch(/^azt\.session\.\d+\.[0-9a-f]{64}$/);
     const config = fs.readFileSync(start[start.indexOf('--mcp-config') + 1]!, 'utf8');
     expect(JSON.parse(config)).toEqual({ mcpServers: { azito: { type: 'http', url: 'http://127.0.0.1:1/api/mcp', headers: { Authorization: 'Bearer ${AZITO_SESSION_TOKEN}' } } } });
-    expect(start[start.indexOf('--allowedTools') + 1]).toBe('mcp__azito__wiki_search,mcp__azito__wiki_read,mcp__azito__wiki_propose');
+    expect(start[start.indexOf('--allowedTools') + 1]).toBe('mcp__azito__wiki_search,mcp__azito__wiki_read,mcp__azito__wiki_propose,mcp__azito__message_peers,mcp__azito__message_send,mcp__azito__message_read,mcp__azito__message_reply');
     expect(start.join(' ')).not.toContain(key.split('.')[3]);
     expect((starts()[0] as unknown as { env: string[] }).env).toContain('NO_PROXY');
     expect(await statusOf(key)).toBe(200);
@@ -149,10 +161,13 @@ describe('the protocol', () => {
     expect(hello).toMatchObject({ protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'azito' } });
     expect(hello.instructions).toContain('How to deploy');
     expect(hello.instructions).not.toContain('The other project');
+    expect(hello.instructions).toContain('message_read');
+    expect(hello.instructions).toContain('not from your user');
+    expect(Buffer.byteLength(hello.instructions, 'utf8')).toBeLessThanOrEqual(4096);
     expect((await post(key, rpc('initialize', { protocolVersion: '2024-11-05' }))).json().result.protocolVersion).toBe('2025-11-25');
     expect((await post(key, { jsonrpc: '2.0', method: 'notifications/initialized' })).statusCode).toBe(202);
     const tools = (await post(key, rpc('tools/list'))).json().result.tools as Array<{ name: string; inputSchema: { type: string }; _meta: object }>;
-    expect(tools.map((t) => [t.name, t.inputSchema.type, t._meta])).toEqual(['wiki_search', 'wiki_read', 'wiki_propose'].map((name) => [name, 'object', { 'anthropic/alwaysLoad': true }]));
+    expect(tools.map((t) => [t.name, t.inputSchema.type, t._meta])).toEqual(['wiki_search', 'wiki_read', 'wiki_propose', 'message_peers', 'message_send', 'message_read', 'message_reply'].map((name) => [name, 'object', { 'anthropic/alwaysLoad': true }]));
   });
 
   it('refuses a version it does not speak with 400, so that a client falls back to the handshake', async () => {
@@ -238,12 +253,12 @@ describe('when a key stops working', () => {
     const { id, key } = await running();
     await sessions.service.update(id, { model: 'another' });
     expect(await statusOf(key)).toBe(401);
-    await sessions.service.send(id, { id: crypto.randomUUID(), text: 'again' });
+    await sessions.service.send(id, { id: crypto.randomUUID(), text: 'again', kind: 'typed' });
     await until(turnsDone(id, 2), 'the second turn');
     const next = starts().at(-1)!.key;
     expect(next).not.toBe(key);
     expect([await statusOf(key), await statusOf(next)]).toEqual([401, 200]);
-    await sessions.service.archive(id);
+    await sessions.service.archive(id, false);
     expect(await statusOf(next)).toBe(401);
   });
 
@@ -265,7 +280,7 @@ describe('when a key stops working', () => {
   it('a new claude for a /clear after an "allow for this conversation" has its own key, and the same three tools', async () => {
     const { id } = await running();
     await sessions.service.update(id, { permissionMode: 'default' });
-    const send = async (text: string) => { await sessions.service.send(id, { id: crypto.randomUUID(), text }); };
+    const send = async (text: string) => { await sessions.service.send(id, { id: crypto.randomUUID(), text, kind: 'typed' }); };
     const finished = (count: number) => until(turnsDone(id, count), `turn ${count}`);
     await send('permit:touch');
     await until(() => sessions.service.detail(id).requests.at(-1)?.state === 'open', 'the request');
@@ -281,7 +296,7 @@ describe('when a key stops working', () => {
     const { key, start } = starts().at(-1)!;
     expect(key).not.toBe(before);
     expect([await statusOf(before), await statusOf(key)]).toEqual([401, 200]);
-    expect(start[start.indexOf('--allowedTools') + 1]).toBe('mcp__azito__wiki_search,mcp__azito__wiki_read,mcp__azito__wiki_propose');
+    expect(start[start.indexOf('--allowedTools') + 1]).toBe('mcp__azito__wiki_search,mcp__azito__wiki_read,mcp__azito__wiki_propose,mcp__azito__message_peers,mcp__azito__message_send,mcp__azito__message_read,mcp__azito__message_reply');
     const grants = db.prepare('SELECT permission_grants FROM sessions WHERE id = ?').pluck().get(id) as string;
     expect(grants).not.toContain('mcp__azito');
   });
@@ -339,7 +354,7 @@ describe('when a key stops working', () => {
     // A hub that was down for longer than a key lasts.
     sessions = createSessions({ ...sessionsDeps(fixture, db), tools: mcp.tools });
     await sessions.recover();
-    await sessions.service.send(1, { id: crypto.randomUUID(), text: 'still there' });
+    await sessions.service.send(1, { id: crypto.randomUUID(), text: 'still there', kind: 'typed' });
     await until(turnsDone(1, 2), 'the next turn');
     expect(starts()).toHaveLength(1);
     expect(await statusOf(key)).toBe(200);
@@ -361,6 +376,40 @@ describe('when a key stops working', () => {
     expect(await statusOf(key)).toBe(200);
     db.prepare(sql).run(id);
     expect(await statusOf(key)).toBe(401);
+  });
+});
+
+describe('the message tools', () => {
+  it('list peers by W-number, send, read and reply between two conversations', async () => {
+    const first = await running();
+    const second = await running();
+    db.prepare('UPDATE sessions SET messaging_enabled = 1 WHERE id IN (?, ?)').run(first.id, second.id);
+    db.prepare("INSERT OR IGNORE INTO servers (name, type) VALUES ('local', 'local')").run();
+    db.prepare(`
+      INSERT INTO windows (id, owner_type, project_id, server_name, tmux_target, label, window_type, worker_type, messaging_enabled)
+      VALUES (900, 'project', 1, 'local', 'm:900', 'Generic Term', 'agent', 'generic', 1)
+    `).run();
+    const numberOf = (id: number) => (db.prepare('SELECT number FROM sessions WHERE id = ?').get(id) as { number: number }).number;
+    const secondNumber = `W-${numberOf(second.id)}`;
+    const peers = JSON.parse((await tool(first.key, 'message_peers', {})).text) as Array<{ number: string; name: string; project: string; harness: string; wakes: boolean }>;
+    expect(peers).toContainEqual(expect.objectContaining({ number: secondNumber, harness: 'claude', wakes: true }));
+    expect(peers).toContainEqual(expect.objectContaining({ number: 'W-900', kind: 'terminal', name: 'Generic Term', harness: 'generic', wakes: false }));
+    const sent = JSON.parse((await tool(first.key, 'message_send', { to: secondNumber, text: 'hello from the first' })).text) as { id: string; state: string; wakes: boolean };
+    expect(sent).toMatchObject({ state: 'pending', wakes: true });
+    const toGeneric = JSON.parse((await tool(first.key, 'message_send', { to: 'W-900', text: 'read it later' })).text) as { id: string; state: string; wakes: boolean };
+    expect(toGeneric).toMatchObject({ state: 'pending', wakes: false });
+    const read = JSON.parse((await tool(second.key, 'message_read', { id: sent.id })).text) as { text: string; from: { number: string }; notice: string };
+    expect(read.text).toBe('hello from the first');
+    expect(read.from.number).toBe(`W-${numberOf(first.id)}`);
+    expect(read.notice).toContain('not from your user');
+    const replyId = crypto.randomUUID();
+    const replied = JSON.parse((await tool(second.key, 'message_reply', { id: sent.id, text: 'back again', newId: replyId })).text) as { id: string; state: string; wakes: boolean };
+    expect(replied).toEqual({ id: replyId, state: 'pending', wakes: true });
+    const row = db.prepare('SELECT reply_to, thread_id FROM conversation_messages WHERE id = ?').get(replyId) as { reply_to: string; thread_id: string };
+    expect(row).toEqual({ reply_to: sent.id, thread_id: sent.id });
+    expect(await tool(first.key, 'message_send', { to: 'W-99999', text: 'nowhere' })).toMatchObject({ isError: true, text: expect.stringContaining('conversation_not_found') });
+    expect(await tool(first.key, 'message_send', { to: '587', text: 'bad number' })).toMatchObject({ isError: true, text: expect.stringContaining('invalid_input') });
+    expect(logged.join('\n')).not.toContain('hello from the first');
   });
 });
 

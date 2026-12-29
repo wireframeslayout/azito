@@ -134,7 +134,7 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
             };
             const handleRowOpen = () => {
               if (row.sessionId != null) {
-                openChat(row.projectId!, row.sessionId, row.title);
+                openChat(row.projectId!, row.sessionId, row.sessionTitle ?? null);
               } else if (taskId != null) {
                 selectTaskTerminal(taskId, { serverName: row.serverName, target: row.target });
                 openTask(taskId, t('tasks:detail.taskRef', { id: taskId }), row.projectId);

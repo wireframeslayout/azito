@@ -1,6 +1,9 @@
 import ChatReturnButton from './chat/ChatReturnButton';
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Button } from './ui/Button';
+import MoveToChatDialog from './chat/MoveToChatDialog';
+import type { MoveTarget } from './chat/useMoveToChat';
 import { IconButton } from './ui/IconButton';
 import { Icon } from './ui/Icon';
 import { SegmentedToggle, type SegmentedToggleOption } from './ui/SegmentedToggle';
@@ -8,8 +11,6 @@ import { WindowStatusDropdown, findWindow, isTaskOwnedWindow } from './WindowSta
 import { TaskOwnedPaneBadge } from './workspace/TaskOwnedPaneBadge';
 import XTermView, { type XTermViewHandle } from './XTermView';
 import WindowChatPanel from './transcript/WindowChatPanel';
-import { StyleSwitcher } from './transcript/StyleSwitcher';
-import { useTranscriptStyle } from './transcript/transcriptStyle';
 import ResourceWarningDialog, { type ResourceStatus } from './ResourceWarningDialog';
 import { TerminalQuickKeyBar } from './workspace/TerminalQuickKeyBar';
 import { TerminalChatToggle } from './ui/TerminalChatToggle';
@@ -24,6 +25,8 @@ import { resolveWindowViewMode, type WindowViewMode } from '../lib/windowViewMod
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useToast } from '../hooks/useToast';
 import { useWorkspaceTargets } from '../hooks/useWorkspaceTargets';
+import { useAgentActivity } from '../hooks/useAgentActivity';
+import { useMessagingView } from './messages/panel/useMessagingView';
 import type { Project, Task, Session } from '../pages/workspace/types';
 import { resolveTerminalTarget, resolveTabTargetRef, type TerminalRef } from '../lib/terminalRef';
 import { PENDING_TERMINAL_OPEN_TTL_MS } from '../lib/terminalTargetOpen';
@@ -176,15 +179,20 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
   const respawnWindowId = dbWindow?.id ?? registeredWindow?.id ?? null;
   const canResume = resumableWindowId(dbWindow ?? registeredWindow) !== null;
 
-  const [style, setStyle] = useTranscriptStyle();
-
   const isMobile = useIsMobile();
   const hasAgent = isAgent ?? currentWindow?.windowType === 'agent';
   const [internalViewMode, selectViewMode] = useWindowViewMode(windowId, isMobile, hasAgent);
+  /** The hub says which windows "chat" moves into a chat; for the others it only changes what is shown. */
+  const moveTarget = windowId !== null && dbWindow?.projectId != null && dbWindow.movableToChat
+    ? { windowId, projectId: dbWindow.projectId, serverName } : null;
+  // The window being moved, kept until the dialog is closed: the hub stops calling it movable as soon as the move begins.
+  const [moving, setMoving] = useState<MoveTarget | null>(null);
   const viewMode = resolveWindowViewMode(windowId, viewModeProp ?? internalViewMode, isMobile, hasAgent);
   const changeViewMode = viewModeProp !== undefined
     ? (mode: WindowViewMode) => onViewModeChange?.(mode)
     : (mode: WindowViewMode) => selectViewMode(mode, windowId);
+  /** A press on "chat". What is remembered, or decided for a phone, never moves anything. */
+  const pressViewMode = (mode: WindowViewMode) => (moveTarget && mode === 'chat' ? setMoving(moveTarget) : changeViewMode(mode));
 
   const viewModeOptions: SegmentedToggleOption<WindowViewMode>[] = useMemo(() => [
     { value: 'terminal', label: t('terminal.viewMode.terminal'), icon: 'terminal' },
@@ -210,7 +218,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
     if (!showQuickKeyBar) setKeyboardOverlayOpen(false);
   }, [showQuickKeyBar, keyboardOverlayOpen]);
 
-  const handleRespawn = useCallback(async function perform(force = false) {
+  const handleRespawn = useCallback(async function perform(force = false, onDone?: () => void) {
     if (respawnWindowId === null) return;
     setRespawning(true);
     setRespawnError(null);
@@ -221,7 +229,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
           resources: res.resources,
           retry: () => {
             setResourceWarning(null);
-            void perform(true);
+            void perform(true, onDone);
           },
         });
         return;
@@ -241,6 +249,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
       setConnectFailed(false);
       setRespawnError(null);
       setXtermKey((k) => k + 1);
+      onDone?.();
       onRetargetTab?.(serverName, respawnWindowId, await fetchSessionsOrUndefined(serverName));
       onWindowChanged?.();
     } catch (err) {
@@ -249,6 +258,17 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
       setRespawning(false);
     }
   }, [respawnWindowId, serverName, onRetargetTab, onWindowChanged, showToast, t]);
+
+  const { activityStatus } = useAgentActivity();
+  const statusMenuRef = useRef<HTMLDivElement>(null);
+  const messaging = useMessagingView({
+    menuRef: statusMenuRef,
+    // The window's number is its first pane's: a split pane is not a conversation of its own.
+    number: windowId !== null && (terminalRef?.pane ?? 1) <= 1 ? formatWindowId(windowId) : null,
+    // The record is not read by the terminal view; the window starting and ending work stands for it.
+    changeSignal: activityStatus(serverName, target),
+    restart: { respawn: (onDone) => void handleRespawn(false, onDone), respawning, error: respawnError },
+  });
 
   // The pane-unavailable notice can open a pane in the window, which needs the window's MuxRef.
   const windowMuxRef = useMemo<string | null>(() => {
@@ -290,6 +310,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
 
   /** Between the header and the body: where the header's chat button says why it was refused. */
   const [noticeSlot, setNoticeSlot] = useState<HTMLDivElement | null>(null);
+  const [subagentSlot, setSubagentSlot] = useState<HTMLDivElement | null>(null);
   const sessionsUpdateCount = useRef(0);
   const everSeen = useRef(false);
   useEffect(() => {
@@ -364,50 +385,64 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
         )}
         <div style={{ marginLeft: (activePaneName && !isMobile) ? undefined : 'auto', display: 'flex', alignItems: 'center', gap: 8, paddingRight: 4, minWidth: 0 }}>
           {isTaskOwnedPane && <TaskOwnedPaneBadge />}
-          {!isMobile && windowId !== null && viewMode === 'chat' && (
-            // チャット表示中のみ表示スタイル切替を出す（Issue #69 調整1）。端末⇄チャットトグルの隣に
-            // 置くのが自然と判断: ConversationView 埋め込み時はページ自前ヘッダーを描画しないため、
-            // このツールバーが唯一の置き場所になる。WindowChatPanel/ConversationView 内部へ置く案も
-            // あったが、分割ペインで同windowを複数開いた場合にも一貫してツールバーに出したいのと、
-            // 端末/チャット切替という「表示モードの制御」の並びに揃えるため、ツールバー側を採用。
-            // SP はこのツールバー自体がコンテンツヘッダーに置き換わり、🎨 は PromptInputBar の
-            // 🕘 隣へ移設済み（Issue #69 S8）— ここでは isMobile を除外する。
-            <StyleSwitcher value={style} onChange={setStyle} compact />
-          )}
+          <div ref={setSubagentSlot} style={{ display: 'contents' }} />
+          {messaging.button}
           {windowId !== null && <ChatReturnButton windowId={windowId} noticeSlot={noticeSlot} />}
           {!isMobile && windowId !== null && viewModeProp === undefined && (
             <SegmentedToggle
               options={viewModeOptions}
               value={viewMode}
-              onChange={changeViewMode}
+              onChange={pressViewMode}
               ariaLabel={t('terminal.viewMode.ariaLabel')}
             />
           )}
-          <WindowStatusDropdown
-            serverName={serverName}
-            target={target}
-            sessions={sessions}
-            terminalRef={terminalRef}
-            muxKind={windowKind}
-            project={project ?? null}
-            allTasks={allTasks ?? []}
-            taskId={taskId}
-            projectId={projectId}
-            onOpenTask={onOpenTask}
-            onChanged={onWindowChanged}
-          />
+          <div ref={statusMenuRef} style={{ display: 'contents' }}>
+            <WindowStatusDropdown
+              serverName={serverName}
+              target={target}
+              sessions={sessions}
+              terminalRef={terminalRef}
+              muxKind={windowKind}
+              project={project ?? null}
+              allTasks={allTasks ?? []}
+              taskId={taskId}
+              projectId={projectId}
+              onOpenTask={onOpenTask}
+              onChanged={onWindowChanged}
+              messaging={messaging.menuItem}
+            />
+          </div>
           {showSplit && onSplitPane && <IconButton title={t('terminal.splitHorizontal')} onClick={() => onSplitPane('h')} size="sm"><Icon name="split-h" size={14} /></IconButton>}
           {showSplit && onSplitPane && <IconButton title={t('terminal.splitVertical')} onClick={() => onSplitPane('v')} size="sm"><Icon name="split-v" size={14} /></IconButton>}
           {isMobile && trailing}
         </div>
       </div>
       <div ref={setNoticeSlot} className="chat-return-notice" />
+      {moveTarget && viewMode === 'chat' && (
+        <div className="chat-move-offer">
+          <Button size="sm" onClick={() => setMoving(moveTarget)}>{t('terminal.moveToChat')}</Button>
+        </div>
+      )}
+      {moving && (
+        <MoveToChatDialog
+          target={moving}
+          onClose={() => setMoving(null)}
+          onLookOnly={() => changeViewMode('chat')}
+          onMoved={() => {
+            setMoving(null);
+            onWindowChanged?.();
+            (onTargetRemoved ?? onCloseTab)?.();
+          }}
+        />
+      )}
       <div style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
         {viewMode === 'chat' && windowId !== null ? (
           <WindowChatPanel
             windowId={windowId}
+            subagentSlot={subagentSlot}
+            serverName={serverName}
             viewMode={isMobile ? viewMode : undefined}
-            onChangeViewMode={isMobile ? changeViewMode : undefined}
+            onChangeViewMode={isMobile ? pressViewMode : undefined}
             onOpenTerminal={() => changeViewMode('terminal')}
           />
         ) : (
@@ -652,9 +687,10 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
           onToggleKeyboard={() => setKeyboardOverlayOpen((open) => !open)}
           onOpenTabSwitcher={() => onOpenTabSwitcher?.()}
           viewMode={windowId !== null ? viewMode : undefined}
-          onChangeViewMode={windowId !== null ? changeViewMode : undefined}
+          onChangeViewMode={windowId !== null ? pressViewMode : undefined}
         />
       )}
+      {messaging.dialog}
       <ResourceWarningDialog
         open={resourceWarning !== null}
         title={t('resourceWarning.title')}

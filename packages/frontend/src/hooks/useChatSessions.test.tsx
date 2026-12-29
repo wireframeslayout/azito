@@ -15,11 +15,11 @@ vi.mock('../api/contractClient', () => ({
   callApi: vi.fn(async () => []),
   callApiWithStatus: mocks.list,
 }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, values?: { id?: number }) => (values?.id ? `${key} ${values.id}` : key) }) }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, values?: { number?: number }) => (key === 'untitled' ? `チャット W-${values?.number}` : key) }) }));
 vi.mock('./useNotificationChannel', () => ({ useNotificationChannel: (handlers: (typeof mocks.handlers)[number]) => { mocks.handlers.push(handlers); } }));
 vi.mock('./useWorkspaceTargets', () => ({ useWorkspaceTargets: () => mocks.targets }));
 
-const chat = (over: object = {}) => ({ id: 1, projectId: 3, serverName: 'local', title: '調べもの', owner: 'chat', windowId: null, activity: 'idle', lastTurn: 'completed', lastTurnId: 1, lastTurnEndedAt: ended(), problem: null, ...over });
+const chat = (over: object = {}) => ({ id: 1, number: 90, projectId: 3, serverName: 'local', title: '調べもの', owner: 'chat', windowId: null, activity: 'idle', lastTurn: 'completed', lastTurnId: 1, lastTurnEndedAt: ended(), problem: null, ...over });
 /** Now, as the hub writes a time. */
 function ended() { return new Date().toISOString().slice(0, 19).replace('T', ' '); }
 const running = (over: object = {}) => chat({ activity: 'running', lastTurn: 'running', lastTurnEndedAt: null, ...over });
@@ -54,16 +54,16 @@ beforeEach(() => {
 
 it('lists a conversation while it works and while it waits, and keeps it as finished until seen', async () => {
   await mount();
-  expect(state().rows).toEqual([['調べもの', 'running', 'working', 'running', 1]]);
+  expect(state().rows).toEqual([['調べもの · W-90', 'running', 'working', 'running', 1]]);
 
   await changed([running({ activity: 'waiting' })]);
-  expect(state()).toMatchObject({ blockedCount: 1, rows: [['調べもの', 'running', 'blocked', 'waiting', 1]] });
+  expect(state()).toMatchObject({ blockedCount: 1, rows: [['調べもの · W-90', 'running', 'blocked', 'waiting', 1]] });
 
   await changed([chat()]);
-  expect(state()).toMatchObject({ totalCount: 1, rows: [['調べもの', 'finished', 'unread', null, 1]] });
+  expect(state()).toMatchObject({ totalCount: 1, rows: [['調べもの · W-90', 'finished', 'unread', null, 1]] });
 
   await act(async () => { screen.getByRole('button', { name: 'seen' }).click(); });
-  expect(state()).toMatchObject({ totalCount: 0, rows: [['調べもの', 'finished', 'seen', null, 1]] });
+  expect(state()).toMatchObject({ totalCount: 0, rows: [['調べもの · W-90', 'finished', 'seen', null, 1]] });
 
   // At work again: one row, not two. Archived: none.
   await changed([running({ lastTurnId: 2 })]);
@@ -75,7 +75,7 @@ it('lists a conversation while it works and while it waits, and keeps it as fini
 it('shows a failed turn as such, and nothing for a conversation its CLI window shows', async () => {
   await mount();
   await changed([chat({ lastTurn: 'failed' })]);
-  expect(state().rows).toEqual([['調べもの', 'finished', 'unread', 'error', 1]]);
+  expect(state().rows).toEqual([['調べもの · W-90', 'finished', 'unread', 'error', 1]]);
   await changed([chat({ owner: 'cli', windowId: 9 })]);
   expect(state().rows).toEqual([]);
 });
@@ -85,7 +85,7 @@ it('takes an answer that finishes in front of the person as seen', async () => {
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   await mount();
   await changed([chat()]);
-  expect(state()).toMatchObject({ totalCount: 0, rows: [['調べもの', 'finished', 'seen', null, 1]] });
+  expect(state()).toMatchObject({ totalCount: 0, rows: [['調べもの · W-90', 'finished', 'seen', null, 1]] });
 });
 
 it('reads once at a time, and once more for what arrived meanwhile', async () => {
@@ -109,11 +109,11 @@ it('counts an answer that came and went between two reads, and not one that only
   listed = [chat()];
   await mount();
   await changed([chat({ lastTurnId: 2 })]);
-  expect(state().rows).toEqual([['調べもの', 'finished', 'unread', null, 1]]);
+  expect(state().rows).toEqual([['調べもの · W-90', 'finished', 'unread', null, 1]]);
   await act(async () => { screen.getByRole('button', { name: 'seen' }).click(); });
   await changed([chat({ lastTurnId: 2, activity: 'unreachable' })]);
   await changed([chat({ lastTurnId: 2 })]);
-  expect(state()).toMatchObject({ totalCount: 0, rows: [['調べもの', 'finished', 'seen', null, 1]] });
+  expect(state()).toMatchObject({ totalCount: 0, rows: [['調べもの · W-90', 'finished', 'seen', null, 1]] });
 });
 
 const kept = (sessionId: number) => ({ sessionId, turnId: 1, serverName: 'local', target: '', projectId: 3, label: '前の会話', finishedAt: Date.now() });
@@ -125,11 +125,24 @@ it('drops a row kept from before a reload when its conversation is no longer lis
   expect(state().rows.map((r: unknown[]) => r[4])).toEqual([1]);
 });
 
+it('gives a row kept from before this version its W-number from the listed conversation', async () => {
+  localStorage.setItem('active-windows-finished', JSON.stringify([kept(1)]));
+  listed = [chat()];
+  await mount();
+  expect(state().rows.map((r: unknown[]) => r[0])).toEqual(['前の会話 · W-90']);
+});
+
+it('shows an untitled conversation as a chat with its W-number', async () => {
+  listed = [running({ title: null })];
+  await mount();
+  expect(state().rows).toEqual([['チャット W-90', 'running', 'working', 'running', 1]]);
+});
+
 it('counts what finished while the page was closed, from what the device had seen', async () => {
   localStorage.setItem('active-windows-chat-endings', JSON.stringify({ 1: '1' }));
   listed = [chat({ lastTurnId: 2 })];
   await mount();
-  expect(state().rows).toEqual([['調べもの', 'finished', 'unread', null, 1]]);
+  expect(state().rows).toEqual([['調べもの · W-90', 'finished', 'unread', null, 1]]);
 });
 
 it('reads again when a project is removed on this screen', async () => {

@@ -104,36 +104,22 @@ function QuestionBlock({ question, index, total, choice, below }: {
 export function PendingQuestionCard({ questions, choice, below, footer }: PendingQuestionCardProps) {
   const { t } = useTranslation('transcript');
   return (
-    <div style={{ display: 'flex', justifyContent: 'center', margin: 'var(--space-3) 0' }}>
-      <div
-        style={{
-          maxWidth: '90%',
-          width: '100%',
-          minWidth: 0,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 'var(--space-4)',
-          padding: 'var(--space-3) var(--space-4)',
-          borderRadius: 'var(--radius-md)',
-          background: 'var(--bg-card)',
-        }}
-      >
-        <div className="sr-only" role="status" aria-live="polite">
-          {t('conversation.pendingQuestion.announce', { count: questions.length })}
-        </div>
-        {questions.map((question, index) => (
-          <QuestionBlock
-            // 同じ質問の間は並びが変わらない（差し替わるとカードごと作り直される）ので、位置が鍵でよい。
-            key={index}
-            question={question}
-            index={index}
-            total={questions.length}
-            choice={choice}
-            below={below?.(index)}
-          />
-        ))}
-        {footer}
+    <div className="chat-request is-question">
+      <div className="sr-only" role="status" aria-live="polite">
+        {t('conversation.pendingQuestion.announce', { count: questions.length })}
       </div>
+      {questions.map((question, index) => (
+        <QuestionBlock
+          // 同じ質問の間は並びが変わらない（差し替わるとカードごと作り直される）ので、位置が鍵でよい。
+          key={index}
+          question={question}
+          index={index}
+          total={questions.length}
+          choice={choice}
+          below={below?.(index)}
+        />
+      ))}
+      {footer}
     </div>
   );
 }

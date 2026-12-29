@@ -90,6 +90,11 @@ export class ChatCommandLoader {
     return merged.sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  /** Names defined in the user layer (also when they override a shipped one). */
+  userDefinedNames(): ReadonlySet<string> {
+    return new Set(loadFile(this.userPath).map((c) => c.name));
+  }
+
   listForAgentType(agentType: string): ChatCommand[] {
     return this.list().filter((c) => c.agentTypes.includes(agentType));
   }

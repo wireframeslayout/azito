@@ -148,7 +148,7 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Wi
     })) } as unknown as TasksRouteOptions['muxDriverRegistry'],
     serverRepo: {
       findAll: vi.fn(() => []),
-      findByName: vi.fn(() => ({ name: 'test-server', type: 'local' as const, host: '', agentPort: null, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '' })),
+      findByName: vi.fn(() => ({ name: 'test-server', type: 'local' as const, host: '', agentPort: null, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: false, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, maxChats: 8, createdAt: '' })),
       create: vi.fn(),
       update: vi.fn(),
       updateAgentVersion: vi.fn(), updateHostProfile: vi.fn(),
@@ -156,6 +156,7 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Wi
       clearFingerprint: vi.fn(), updateIsolationIntent: vi.fn(),
       findMetaByNames: vi.fn(() => []),
       delete: vi.fn(),
+      setMaxChats: vi.fn(),
     },
     worktreeServiceFactory: { create: vi.fn() } as unknown as TasksRouteOptions['worktreeServiceFactory'],
     transportFactory: { getTransport: vi.fn(() => ({})) } as unknown as TasksRouteOptions['transportFactory'],
@@ -177,6 +178,8 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Wi
       remove: vi.fn(),
       removeByServerAndTarget: vi.fn(() => 0),
       updatePaneLayout: vi.fn(),
+      recordClaudeReport: vi.fn(),
+      findClaudeReports: vi.fn(() => []),
       now: vi.fn(() => '2026-01-01 00:00:00'),
     },
     respawnService: {
@@ -248,6 +251,8 @@ describe('POST /api/tasks/:id/answer — untrusted-input execution gate (Issue #
 
     expect(task.pendingQuestions).toBeNull();
     expect(opts.executeTaskUseCase.followUp).toHaveBeenCalledTimes(1);
+    // An answer goes on with the same run: its count of self-reviews is kept (#803).
+    expect(vi.mocked(opts.executeTaskUseCase.followUp).mock.calls[0][3]).toEqual({ answersQuestion: true });
     const [, , followUpComment] = (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(followUpComment).toContain('Option A');
   });

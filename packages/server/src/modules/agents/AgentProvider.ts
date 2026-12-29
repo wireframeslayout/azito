@@ -2,6 +2,7 @@ import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { ISessionStrategy } from './SessionStrategy';
 import type { LocalAgentHomes } from './agentHomes';
 import type { WorkerLaunch } from './WorkerLaunch';
+import type { IInputCatalog, InputCatalogDeps } from './InputCatalog';
 
 // ─── Catalog types (旧 AgentCatalog.AgentDefinition 相当) ───
 
@@ -29,6 +30,8 @@ export interface LaunchOptions {
   extraArgs?: string | null;
   /** When false, omit MCP blocking flags. Default true (fail-closed). */
   blockMcp?: boolean;
+  /** Whether Claude Code is started to accept notices from other conversations. */
+  messagingEnabled?: boolean;
 }
 
 // ─── Session strategy injection ───
@@ -65,4 +68,6 @@ export interface IAgentProvider {
    * 載せられればよいため unknown で受ける。対応しないエージェントは実装を省略してよい。
    */
   collectUsage?(): Promise<unknown>;
+  /** Reads the harness's own input suggestions (`/`, `$`, `@`) for a folder. Omitted by a harness that has none. */
+  createInputCatalog?(deps: InputCatalogDeps): IInputCatalog;
 }

@@ -82,12 +82,12 @@ export function parseSameFileOutput(output: string): 'same' | 'different' | 'unk
 
 /**
  * The command line of a process that is (or may be) an AZITO hub: the release bundle (`azito-hub.cjs`) or the hub's entry, `main.ts` /
- * `main.js` as a path's last part and not the agent's (`agent/main.ts`): `tsx watch ... src/main.ts` run from `packages/server` as
+ * `main.js` as a path's last part and not the agent's or a conversation's runner (`agent/main.ts`, `runner/main.ts`): `tsx watch ... src/main.ts` run from `packages/server` as
  * `npm run dev` does, `node packages/server/dist/main.js`, `node dist/main.js`. Whatever else has such an entry (an editor's extension) is
  * taken for a hub too: it is the side that keeps the misao, since a hub started this way has no task to ask. Written as a .NET regex, which
  * is also a JavaScript one, so a test runs it.
  */
-export const HUB_COMMAND_LINE_PATTERN = 'azito-hub\\.cjs|(?<=[\\s"\'\\\\/])(?<!agent[\\\\/])main\\.(ts|js)(?=[\\s"\']|$)';
+export const HUB_COMMAND_LINE_PATTERN = 'azito-hub\\.cjs|(?<=[\\s"\'\\\\/])(?<!(?:agent|runner)[\\\\/])main\\.(ts|js)(?=[\\s"\']|$)';
 
 export interface MisaoHubInput {
   /** The misao folder to remove. */

@@ -66,6 +66,36 @@ esac
 CONFIG_FIELD=",\"claudeConfigDir\":$(json_string "$CONFIG_DIR")"
 if [[ -n "${CLAUDE_CONFIG_DIR:-}" ]]; then CONFIG_FIELD+=',"claudeConfigDirExplicit":true'; else CONFIG_FIELD+=',"claudeConfigDirExplicit":false'; fi
 SESSION_FIELD+="$CONFIG_FIELD"
+# A claude started by another one (`claude -p` from its Bash tool) is not the conversation of the pane: above the one
+# that runs this hook there is another, with some other program (a shell) in between. A wrapper that starts the program
+# itself as its child is one Claude Code. What is claude is told as azito-hook.mjs and the hub tell it. The processes are
+# listed once: this runs while Claude Code starts. The first claude above is the one that ran the hook: its pid tells the
+# hub which process is speaking.
+ABOVE="$(ps -A -o pid=,ppid=,command= 2>/dev/null | awk -v from="$PPID" '
+  function claude(line,   words, n, i) {
+    n = split(line, words)
+    if (n == 0) return 0
+    if (words[1] ~ /(^|\/)claude(\.exe)?$|\/claude\/versions\/[^\/]+$/) return 1
+    if (words[1] !~ /(^|\/)(node|bun)(\.exe)?$/) return 0
+    for (i = 2; i <= n; i++) {
+      if (words[i] !~ /^-/) return words[i] ~ /@anthropic-ai\/claude-code\/[^\/]+\.[cm]?js$|(^|\/)claude(\.[cm]?js)?$/
+      if (words[i] ~ /^(-r|--require|--import|--loader|--experimental-loader|-C|--conditions)$/) i++
+      else if (words[i] !~ /^(--(max-old-space-size|max-semi-space-size|stack-size)=[0-9]+|--(enable-source-maps|no-warnings|no-deprecation|trace-warnings|trace-deprecation|expose-gc|preserve-symlinks|preserve-symlinks-main))$/) return 0
+    }
+    return 0
+  }
+  { pid = $1; parent[pid] = $2; $1 = ""; $2 = ""; command[pid] = $0 }
+  END {
+    for (pid = from; (pid in parent) && !seen[pid]++; pid = parent[pid]) {
+      if (!claude(command[pid])) between = below
+      else if (between) { nested = 1; break }
+      else { below = 1; if (!first) first = pid }
+    }
+    print first + 0, nested + 0
+  }' || true)"
+read -r CLAUDE_PID NESTED <<< "$ABOVE" || true
+if [[ "${CLAUDE_PID:-}" =~ ^[1-9][0-9]*$ ]]; then SESSION_FIELD+=",\"claudePid\":$CLAUDE_PID"; fi
+if [[ "${NESTED:-}" == 1 ]]; then SESSION_FIELD+=',"claudeNested":true'; fi
 # GNU date provides nanoseconds; BSD date emits a literal N and falls back to seconds.
 HOOK_TIME="$(date +%s%N)"
 if [[ ! "$HOOK_TIME" =~ ^[0-9]+$ ]]; then

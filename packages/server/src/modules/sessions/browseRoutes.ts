@@ -1,5 +1,6 @@
 import type { FastifyPluginCallback } from 'fastify';
 import { requireOperator } from '../../shared/auth/requireOperator';
+import { answerUnlessGone } from '../../shared/http/answerUnlessGone';
 import { registerRoute } from '../../shared/http/registerRoute';
 import type { FileSearchService } from '../files/FileSearchService';
 import { SessionError } from './Session';
@@ -30,12 +31,12 @@ const sessionBrowseRoutes: FastifyPluginCallback<SessionBrowseRouteOptions> = (f
   registerRoute(fastify, 'GET /api/sessions/:id/files', async (request, reply) => {
     let location;
     try {
-      location = await opts.sessionService.location(Number(request.params.id));
+      location = await opts.sessionService.searchLocation(Number(request.params.id));
     } catch (err) {
       if (!(err instanceof SessionError)) throw err;
       return reply.status(err.status).send({ error: err.message, code: err.code });
     }
-    return { files: await opts.searchService.searchNames(location.server, request.query.q, location.cwd) };
+    return answerUnlessGone(reply, async (signal) => ({ files: await opts.searchService.searchNames(location.server, request.query.q, location.cwd, signal) }));
   }, options);
 
   done();

@@ -8,6 +8,8 @@ const noNul = (s: string): boolean => !s.includes('\0');
 
 /** What a name in `env` may be. One rule for every path a spec takes: the schema below and the quoted shell line of an older agent. */
 export const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** A name removed from the inherited environment: the name itself, or a prefix ending in `*`. */
+export const ENV_DROP_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*\*?$/;
 
 export const commandSpecSchema = z.object({
   /** The program: a name looked up on the host's PATH, or a path. Never a shell command line. */
@@ -17,7 +19,19 @@ export const commandSpecSchema = z.object({
   cwd: z.string().min(1).refine(noNul, 'cwd must not contain a NUL byte').optional(),
   /** Added to the host process's own environment. */
   env: z.record(z.string().regex(ENV_NAME_PATTERN, 'an env name must be an identifier'), z.string().refine(noNul, 'an env value must not contain a NUL byte')).optional(),
+  /**
+   * Names taken out of the host process's own environment before `env` is added. An entry is a name, or a prefix ending
+   * in `*` (`AZITO_*`). Matched case-insensitively on Windows.
+   */
+  dropEnv: z.array(z.string().regex(ENV_DROP_PATTERN, 'a dropEnv entry must be a name or a name prefix ending with *')).optional(),
   stdin: z.string().optional(),
+  /**
+   * Keeps stdin open until `stdoutIncludes` appears in stdout, then closes it. Without it stdin is closed right after `stdin`
+   * is written (the original behaviour). A marker split across stdout chunks is still found.
+   */
+  closeStdinWhen: z.object({
+    stdoutIncludes: z.string().min(1).refine(noNul, 'stdoutIncludes must not contain a NUL byte'),
+  }).optional(),
   timeoutMs: z.number().int().positive().max(MAX_COMMAND_TIMEOUT_MS),
   /** stdout and stderr are each capped at this many bytes. */
   maxOutputBytes: z.number().int().positive().max(MAX_COMMAND_OUTPUT_BYTES),
@@ -101,7 +115,7 @@ export class CommandOutputLimitError extends CommandError {
 export const DEFAULT_COMMAND_TIMEOUT_MS = 15_000;
 export const DEFAULT_COMMAND_OUTPUT_BYTES = 16 * 1024 * 1024;
 
-export type CommandSpecOptions = Partial<Pick<CommandSpec, 'cwd' | 'env' | 'stdin' | 'timeoutMs' | 'maxOutputBytes'>>;
+export type CommandSpecOptions = Partial<Pick<CommandSpec, 'cwd' | 'env' | 'dropEnv' | 'stdin' | 'closeStdinWhen' | 'timeoutMs' | 'maxOutputBytes'>>;
 
 /** Builds a spec from a program, its arguments and the options a call cares about. */
 export function buildCommandSpec(file: string, args: string[], options: CommandSpecOptions = {}): CommandSpec {
@@ -110,7 +124,9 @@ export function buildCommandSpec(file: string, args: string[], options: CommandS
     args,
     ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
     ...(options.env !== undefined ? { env: options.env } : {}),
+    ...(options.dropEnv !== undefined ? { dropEnv: options.dropEnv } : {}),
     ...(options.stdin !== undefined ? { stdin: options.stdin } : {}),
+    ...(options.closeStdinWhen !== undefined ? { closeStdinWhen: options.closeStdinWhen } : {}),
     timeoutMs: options.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS,
     maxOutputBytes: options.maxOutputBytes ?? DEFAULT_COMMAND_OUTPUT_BYTES,
   };

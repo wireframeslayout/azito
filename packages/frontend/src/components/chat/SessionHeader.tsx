@@ -1,9 +1,11 @@
+import type { ReactNode, RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, FormSelect, MenuButton } from '../ui';
 import { Icon } from '../ui/Icon';
-import { StyleSwitcher } from '../transcript/StyleSwitcher';
-import { useTranscriptStyle } from '../transcript/transcriptStyle';
+import type { ContextMenuItem } from '../ContextMenu';
+import type { ChatCapabilities } from '../transcript/chatCapabilities';
 import type { SessionDetail } from './sessionTypes';
+import { ChatTitle } from './ChatTitle';
 
 interface SessionHeaderProps {
   detail: SessionDetail;
@@ -14,15 +16,21 @@ interface SessionHeaderProps {
   onArchive: () => void;
   /** Absent where the conversation cannot be opened there (already there, archived, stopped). */
   onOpenCli?: () => void;
+  capabilities: ChatCapabilities;
+  /** The button of the conversation's subagents. */
+  subagents: ReactNode;
+  /** The count of the conversation's messages, and the menu's item that turns them on and off. */
+  messagesButton: ReactNode;
+  messagingItem: ContextMenuItem | null;
+  menuRef: RefObject<HTMLDivElement | null>;
 }
 
-export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli }: SessionHeaderProps) {
+export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli, capabilities, subagents, messagesButton, messagingItem, menuRef }: SessionHeaderProps) {
   const { t } = useTranslation('chat');
-  const [style, setStyle] = useTranscriptStyle('bubble');
   const { session, conversations } = detail;
   return (
     <header className="chat-header">
-      <h2 className="chat-title">{session.title ?? t('untitled', { id: session.id })}</h2>
+      <h2 className="chat-title"><ChatTitle title={session.title} number={session.number} /></h2>
       {conversations.length > 0 && (
         <FormSelect className="chat-conversations" aria-label={t('conversations.label')} value={shown} onChange={(e) => onShow(e.target.value)}>
           <option value={session.harnessSessionId}>{t('conversations.current')}</option>
@@ -31,20 +39,24 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
           ))}
         </FormSelect>
       )}
+      {subagents}
+      {messagesButton}
       {!session.archivedAt && (
         <>
-          {onOpenCli && <Button size="sm" onClick={onOpenCli}>{t('cli.open')}</Button>}
-          <StyleSwitcher value={style} onChange={setStyle} compact />
-          <MenuButton
-            label={t('menu')}
-            className="icon-btn toolbar-btn"
-            items={[
-              { label: t('settings'), onClick: onSettings },
-              { label: t('archive'), onClick: onArchive, disabled: session.activity !== 'idle' || session.owner === 'cli' },
-            ]}
-          >
-            <Icon name="more" size={16} />
-          </MenuButton>
+          {capabilities.handoff === 'to_cli' && onOpenCli && <Button size="sm" onClick={onOpenCli}>{t('cli.open')}</Button>}
+          <div ref={menuRef} style={{ display: 'contents' }}>
+            <MenuButton
+              label={t('menu')}
+              className="icon-btn toolbar-btn"
+              items={[
+                { label: t('settings'), onClick: onSettings },
+                ...(messagingItem ? [messagingItem] : []),
+                { label: t('archive'), onClick: onArchive, disabled: session.activity !== 'idle' || capabilities.handoff !== 'to_cli' },
+              ]}
+            >
+              <Icon name="more" size={16} />
+            </MenuButton>
+          </div>
         </>
       )}
     </header>

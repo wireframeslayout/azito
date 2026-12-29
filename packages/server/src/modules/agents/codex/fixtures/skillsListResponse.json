@@ -1,0 +1,57 @@
+[
+  {
+    "method": "configWarning",
+    "params": { "message": "A notification the hub did not ask for" }
+  },
+  {
+    "id": 1,
+    "result": { "userAgent": "codex/0.164.0" }
+  },
+  {
+    "method": "remoteControl/status/changed",
+    "params": { "status": "off" }
+  },
+  {
+    "id": "{{requestId}}",
+    "result": {
+      "data": [
+        {
+          "cwd": "/work/project",
+          "errors": [],
+          "skills": [
+            {
+              "name": "deploy",
+              "description": "Deploy the service",
+              "enabled": true,
+              "scope": "user"
+            },
+            {
+              "name": "disabled-skill",
+              "description": "Turned off",
+              "enabled": false,
+              "scope": "user"
+            },
+            {
+              "name": "__internal-skill",
+              "description": "Internal",
+              "enabled": true,
+              "scope": "user"
+            },
+            {
+              "name": "review-pr",
+              "description": "Review a pull request",
+              "enabled": true,
+              "scope": "project"
+            },
+            {
+              "name": "yomiyasu:yomiyasu",
+              "description": "A plugin skill",
+              "enabled": true,
+              "scope": "user"
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

@@ -1,5 +1,5 @@
 import type { RouteDefinition, WebSocketDefinition } from './route';
-import { chatCommandRouteContract } from './routes/chatCommands';
+import { inputCandidateRouteContract } from './routes/inputCandidates';
 import { agentRouteContract } from './routes/agents';
 import { auditRouteContract } from './routes/audit';
 import { operationRouteContract } from './routes/operations';
@@ -34,8 +34,10 @@ import { serverRouteContract } from './routes/servers';
 import { sessionRouteContract } from './routes/sessions';
 import { wikiRouteContract } from './routes/wiki';
 import { mcpRouteContract } from './routes/mcp';
+import { messageRouteContract } from './routes/messages';
 export { WIKI_CONFLICTS, WIKI_PAGE_KINDS, WIKI_PROPOSAL_STATUSES } from './routes/wiki';
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
+import { windowFileRouteContract } from './routes/windowFiles';
 import { windowRouteContract } from './routes/windows';
 
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
@@ -51,6 +53,7 @@ export {
 } from './route';
 export { routeAccess, type AccessKey, type RouteAccess, type TaskAccess } from './access';
 export type * from './types';
+export type { ContractTranscriptBlock } from './routes/transcripts';
 
 /** Raised when a change breaks an existing client (adding routes or fields does not). */
 export const API_VERSION = 1;
@@ -60,7 +63,7 @@ export const API_FEATURES: readonly string[] = [];
 
 export const contract = {
   ...healthRouteContract,
-  ...chatCommandRouteContract,
+  ...inputCandidateRouteContract,
   ...fileRouteContract,
   ...fileUploadRouteContract,
   ...gitRouteContract,
@@ -93,7 +96,9 @@ export const contract = {
   ...sessionRouteContract,
   ...wikiRouteContract,
   ...mcpRouteContract,
+  ...messageRouteContract,
   ...windowAttachmentRouteContract,
+  ...windowFileRouteContract,
   ...windowRouteContract,
 } satisfies Record<string, RouteDefinition>;
 

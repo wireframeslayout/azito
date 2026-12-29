@@ -118,6 +118,12 @@ describe('mergeFinishedEntry', () => {
     expect(result).toMatchObject({ paneName: 'Latest', taskTitle: 'Task', paneTitle: 'Pane' });
     expect(JSON.parse(JSON.stringify(result))).toEqual(result);
   });
+
+  it('retains the W-number of a conversation when a later completion omits it', () => {
+    const previous = { serverName: 'local', target: '', sessionId: 1, label: '前の会話', sessionNumber: 90 };
+    const result = mergeFinishedEntry({ serverName: 'local', target: '', sessionId: 1, finishedAt: 1 }, previous);
+    expect(result.sessionNumber).toBe(90);
+  });
 });
 
 describe('confirmed history retention', () => {

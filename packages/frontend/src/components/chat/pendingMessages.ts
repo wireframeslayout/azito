@@ -47,7 +47,8 @@ export const heldOf = (turn: Turn & { text: string }): Held => ({ commandId: tur
 
 /** The turn being answered, when it has a text to show. */
 export function headTurn(turns: readonly Turn[]): (Turn & { text: string }) | null {
-  const head = turns.find((turn) => turn.state === 'accepted' || turn.state === 'running');
+  // A notice from another conversation is not a message the person sent: it is shown from the record as a system row.
+  const head = turns.find((turn) => turn.kind !== 'notice' && (turn.state === 'accepted' || turn.state === 'running'));
   return head?.text ? { ...head, text: head.text } : null;
 }
 
@@ -56,6 +57,8 @@ export const entryOf = (id: string, text: string, at: string): TranscriptEntry =
 export interface Pending {
   /** To show after the recorded entries. */
   entries: TranscriptEntry[];
+  /** The entry still on its way to the hub (drawn as "sending"), when one is drawn as an entry. */
+  sendingEntryId: string | null;
   queued: Queued[];
   /** True while something has not been accepted by the hub yet. */
   sending: boolean;
@@ -73,6 +76,7 @@ export function pendingMessages(recorded: readonly TranscriptEntry[], held: read
   // Behind one whose outcome is not known nothing is sent.
   let blocked = false;
   let sending = false;
+  let sendingEntryId: string | null = null;
   for (const item of outgoing) {
     if (listed.has(item.id) || isRecorded(recorded, { commandId: item.id })) continue;
     const quiet = !item.sending && now - (item.postedAt ?? Date.parse(item.at)) > QUIET_MS;
@@ -85,8 +89,11 @@ export function pendingMessages(recorded: readonly TranscriptEntry[], held: read
     const state = blocked && !item.accepted ? 'waiting' : 'sending';
     sending ||= !item.accepted && state === 'sending';
     if (ahead) queued.push({ key: item.id, text: item.text, state: item.accepted ? 'waiting' : state });
-    else entries.push(entryOf(item.id, item.text, item.at));
+    else {
+      entries.push(entryOf(item.id, item.text, item.at));
+      if (!item.accepted && state === 'sending') sendingEntryId = item.id;
+    }
     ahead = true;
   }
-  return { entries, queued, sending };
+  return { entries, sendingEntryId, queued, sending };
 }

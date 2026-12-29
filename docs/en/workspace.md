@@ -2,7 +2,7 @@
 
 The Workspace is the primary interface for interacting with a project in AZITO. It combines terminal access, agent management, file browsing, and issue tracking into a single, tab-based view.
 
-AZITO disables prompt suggestions when it starts a new Claude Code process. A window started outside AZITO or before this version may still show suggestions; chat may refuse to send and explain why. Check the terminal and submit or clear the input before trying again.
+AZITO disables prompt suggestions when it starts a new Claude Code process. A window started outside AZITO or before this version may still show suggestions; chat may refuse to send and explain why. It then shows the text seen in the input (the first 200 characters) and a Send anyway button. Choosing it sends your message after checking once more that the input still shows the same text. A suggestion is replaced by your message; a draft gets your message added to it and both are sent. If the input has changed, nothing is sent and the new text is shown.
 
 ## Layout
 
@@ -130,6 +130,7 @@ A [chat](chat.md) shows its state in the same places a window does.
 | Active Windows (on a phone, the bar at the bottom and the menu; also **Active** on the home view) | Chats that are responding or working in the background, chats waiting for you (waiting for an answer, cut off, cannot connect), and chats that just finished. A row opens the chat, whatever its project. Order, confirmed history and counts follow the same rules as windows. An answer that ended in a failure says **Error** |
 | **Chats** in the objects list | The project's chats, archived ones left out, most recently used first. A row opens the chat |
 
+- A chat's row shows its `W-number` beside its title (an untitled chat shows **Chat W-number**).
 - While a chat is open in the CLI, its window's row stands for it and the chat gets no row of its own.
 - An answer you stop makes no finished row.
 - A read-only device cannot list chats, so none of this appears there.
@@ -142,9 +143,15 @@ A [chat](chat.md) shows its state in the same places a window does.
 - Tabs are persisted in localStorage per project, so they survive page reloads.
 - **Activity indicator** -- Tabs with an active agent show a neon comet (pink -> purple -> blue gradient) animation and a braille spinner along their bottom edge (falls back to a static indicator when `prefers-reduced-motion` is set).
 
+## Unsent text in a terminal window's chat
+
+There is **one unsent text per window**: the same window opened in two places shows the same text in both inputs. What you wrote before the conversation started, or before `/clear` or resuming another conversation replaced it, or before looking at a subagent, stays in the same input. A copy is also kept in the browser for reloads and view switches. When a message is accepted only the sent text is removed; what you added while waiting stays (nothing is removed if you edited the sent part itself). When it cannot be told whether the message was sent, the text is not removed.
+
+Unsent text that an earlier version stored per conversation for terminal chats is not carried over.
+
 ## Attaching Files in Chat
 
-The chat input bar can hand files to the agent (Claude Code / Codex). The file is saved in the **home folder of the user that runs AZITO on the server that hosts the window**, under `.azito/attachments/w<window id>/` (on Windows `%USERPROFILE%\.azito\attachments\w<window id>\`), and its absolute path is inserted at the caret of the input. The agent reads that path. No storage (MinIO / S3) setup is needed, and it works for windows that belong to no project. The file is never placed in a working directory, so it does not show up as a git change. The folder is created usable by its owner only (0700 on POSIX); a folder that is a link, is open to other users, or really lies outside the attachments folder (`~/.azito/attachments`) is not written to and is reported with its reason. A folder that could not be made (a file with the same name, no permission, ...) is reported the same way. The answer's `problem` is `link`, `not_directory`, `missing`, `open_permissions`, `outside`, `permission_denied` or `cannot_create`, and the screen gives a text and a remedy for each. **Neither the answer nor the screen carries an absolute path of the host or a raw exception text** (they go to the server's log only). **An agent whose home is on a Windows drive under WSL (such as `/mnt/c`) cannot use `chmod` on a mount without the metadata option and so always looks open to other users; it is refused with `open_permissions` every time.** Refusing is correct and is not relaxed; put the home on the Linux file system (`/home/...`; a folder there is fixed with `chmod 700 ~/.azito/attachments`). An agent too old to report its home folder is refused with a request to update it.
+The chat input bar can hand files to the agent (Claude Code / Codex). The file is saved in the **home folder of the user that runs AZITO on the server that hosts the window**, under `.azito/attachments/w<window id>/` (on Windows `%USERPROFILE%\.azito\attachments\w<window id>\`), and a thumbnail (a picture) or a chip (anything else) appears under the input. When you send, the absolute path goes behind the text, and the agent reads that path. No storage (MinIO / S3) setup is needed, and it works for windows that belong to no project. The file is never placed in a working directory, so it does not show up as a git change. The folder is created usable by its owner only (0700 on POSIX); a folder that is a link, is open to other users, or really lies outside the attachments folder (`~/.azito/attachments`) is not written to and is reported with its reason. A folder that could not be made (a file with the same name, no permission, ...) is reported the same way. The answer's `problem` is `link`, `not_directory`, `missing`, `open_permissions`, `outside`, `permission_denied` or `cannot_create`, and the screen gives a text and a remedy for each. **Neither the answer nor the screen carries an absolute path of the host or a raw exception text** (they go to the server's log only). **An agent whose home is on a Windows drive under WSL (such as `/mnt/c`) cannot use `chmod` on a mount without the metadata option and so always looks open to other users; it is refused with `open_permissions` every time.** Refusing is correct and is not relaxed; put the home on the Linux file system (`/home/...`; a folder there is fixed with `chmod 700 ~/.azito/attachments`). An agent too old to report its home folder is refused with a request to update it.
 
 There are three ways in:
 
@@ -152,7 +159,7 @@ There are three ways in:
 - **Paste** -- paste into the input while the clipboard holds files (a screenshot, for example). Pasting text works as usual.
 - **Drag and drop** -- drop files on the input bar (desktop only).
 
-When several files are given, their paths are inserted one by one, separated by spaces. While uploading, "Uploading 1 / 3" is shown below the input. A file that fails is listed with its name and the reason; the files that succeeded are inserted as usual. Sending is still possible during an upload, but the path of an unfinished attachment is not part of the message being sent. The path of an attachment that finishes during the send goes into the emptied input when the send succeeds, and after the text that stays when it fails. One that finishes after the input bar was left or the conversation was switched goes into the draft of the conversation the upload was started in.
+When several files are given, they are listed in that order. An upload shows its percentage, a failed one its reason. You cannot send until the uploads have finished, and a failed file is not sent. If you switch conversations or leave the view during an upload, the finished file goes into the draft of the input it was attached to. See [Chat](chat.md#attachments-in-the-input).
 
 - **Limit** -- 25 MiB per file. A larger file is refused with an error that names the limit. An empty file cannot be attached.
 - **Retention** -- the next time a file is attached to the same window, files in that window's folder that are named like a stored attachment (`<time>_<random>_<name>`) and are older than 7 days are deleted. Age is measured by the server's own clock, and files with other names are left alone. Deleting a window does not remove its folder by itself.
@@ -226,10 +233,10 @@ One palette finds and opens windows, tasks, chats and projects across all projec
 |---|---|
 | Window | Display name, `W-123` (also `w123` or the bare number), server name, project name, the linked task's title and `#number` |
 | Task | Title, `#number`, project name, status, source reference |
-| Chat | Its title (or `#<id>`) |
+| Chat | Its title (or **Chat W-number** when it has none), `W-123` (also `w123` or the bare number) |
 | Project | Name |
 
-Items whose own number or name (or the start of the name) is what you typed come first, ahead of the usual order of kinds; a bare number lists the task with that number, then the window. Words separated by spaces must all match. Case and full-width / half-width forms are ignored. With an empty query the palette lists running windows, recently opened tasks and recent projects.
+Items whose own number or name (or the start of the name) is what you typed come first, ahead of the usual order of kinds; for a bare number a task with that number comes first, and windows and chats match by the same number too. Words separated by spaces must all match. Case and full-width / half-width forms are ignored. With an empty query the palette lists running windows, recently opened tasks and recent projects.
 
 Opening a result from another project switches to that project's workspace first. If the sessions of a server cannot be read, the palette says so at the bottom and offers a retry. Each result is one line with its name and project; a state is shown only when somebody has to act (approval or input needed). Point at a row to see its number, server and other states.
 

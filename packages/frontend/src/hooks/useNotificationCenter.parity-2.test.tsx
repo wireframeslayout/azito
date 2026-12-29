@@ -1,8 +1,8 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { NotificationCenterProvider, useNotificationCenter } from './useNotificationCenter';
 
-const m = vi.hoisted(() => ({ handlers: {} as any, openTask: vi.fn(), openTaskInProject: vi.fn(), openTerminal: vi.fn() }));
+const m = vi.hoisted(() => ({ handlers: {} as any, openTask: vi.fn(), openTaskInProject: vi.fn(), openTerminal: vi.fn(), openChat: vi.fn() }));
 vi.mock('./useAgentActivity', () => ({ useAgentActivity: () => ({ isWatched: () => false }) }));
 vi.mock('./useNotificationChannel', () => ({ useNotificationChannel: (handlers: unknown) => { m.handlers = handlers; } }));
 vi.mock('./useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => m }));
@@ -12,7 +12,8 @@ vi.mock('react-i18next', async (importOriginal) => {
 });
 
 let kinds: string[] = [];
-function View() { kinds = useNotificationCenter().notifications.map((n) => `${n.kind} ${n.messageKey}`); return null; }
+let center: ReturnType<typeof useNotificationCenter>;
+function View() { center = useNotificationCenter(); kinds = center.notifications.map((n) => `${n.kind} ${n.messageKey}`); return null; }
 beforeEach(() => { vi.useFakeTimers(); vi.clearAllMocks(); localStorage.clear(); render(<NotificationCenterProvider><View /></NotificationCenterProvider>); });
 afterEach(() => vi.useRealTimers());
 
@@ -66,4 +67,34 @@ it('P0651: エージェントが API エラーで止まったら知らせる', (
   activity('api_error');
   expect(kinds).toEqual(['agent_finished notifications:kinds.agentApiError']);
   expect(toasts()).toHaveLength(1);
+});
+
+it('P0652: チャットが質問で待ち、題名が無ければ W-番号で知らせる', () => {
+  act(() => m.handlers.onAgentSessionWaiting({ sessionId: 7, number: 1025, projectId: 3, serverName: 'local', title: null, kind: 'question' }));
+  act(() => { vi.advanceTimersByTime(1500); });
+  expect(toasts()).toHaveLength(1);
+  fireEvent.click(toasts()[0]);
+  expect(m.openChat).toHaveBeenCalledWith(3, 7, 'chat:untitled');
+});
+
+it('P0653: 旧形式のチャット通知を開くときは #番号 の題名を渡さない', () => {
+  localStorage.setItem('azito-notifications', JSON.stringify([{
+    id: 'old', kind: 'qa', messageKey: 'notifications:kinds.chatQuestion', messageParams: { title: '#7' },
+    sessionId: 7, projectId: 3, read: false, createdAt: Date.now(),
+  }]));
+  cleanup();
+  render(<NotificationCenterProvider><View /></NotificationCenterProvider>);
+  act(() => center.openNotification(center.notifications[0]));
+  expect(m.openChat).toHaveBeenCalledWith(3, 7, null);
+});
+
+it('P0654: 題名が #番号 でも会話 ID と違えばその題名を渡す', () => {
+  localStorage.setItem('azito-notifications', JSON.stringify([{
+    id: 'titled', kind: 'qa', messageKey: 'notifications:kinds.chatQuestion', messageParams: { title: '#899' },
+    sessionId: 7, projectId: 3, read: false, createdAt: Date.now(),
+  }]));
+  cleanup();
+  render(<NotificationCenterProvider><View /></NotificationCenterProvider>);
+  act(() => center.openNotification(center.notifications[0]));
+  expect(m.openChat).toHaveBeenCalledWith(3, 7, '#899');
 });

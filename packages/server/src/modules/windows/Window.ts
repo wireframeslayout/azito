@@ -25,7 +25,31 @@ export interface Window {
   workingDirectory: string | null;
   paneLayout: PaneLayout | null;
   sleeping: boolean;
+  /** Whether this window's Claude Code accepts notices from other conversations. */
+  messagingEnabled: boolean;
   createdAt: string;
+  /** Only where a project's windows are answered: whether "chat" moves its conversation into a chat. */
+  movableToChat?: boolean;
+}
+
+/** What a SessionStart hook said of a Claude Code in the window: the only record of both that is not a guess. */
+export interface ClaudeReport {
+  /** The mux's handle of the pane it ran in. */
+  pane: string;
+  sessionId: string;
+  configDir: string;
+  /** When the hook ran (epoch ms). */
+  atMs: number;
+  /** The process that said it; absent from a harness that does not send it. */
+  claude?: {
+    pid: number;
+    /** When the first report of this process in this pane ran (epoch ms). */
+    firstAtMs: number;
+  };
+}
+
+export interface NewClaudeReport extends Omit<ClaudeReport, 'claude'> {
+  pid?: number;
 }
 
 export interface PaneLayout {
@@ -93,7 +117,7 @@ export function isPrimaryTaskWindow(win: Pick<Window, 'ownerType' | 'isPrimary'>
 }
 
 export interface IWindowRepository {
-  add(window: Omit<Window, 'id' | 'createdAt' | 'labelSource'>): number;
+  add(window: Omit<Window, 'id' | 'createdAt' | 'labelSource' | 'messagingEnabled'>): number;
   findAll(): Window[];
   findById(id: number): Window | undefined;
   findByProject(projectId: number): Window[];
@@ -148,6 +172,10 @@ export interface IWindowRepository {
   >>): void;
   updateAgentSessionIdByWindow(serverName: string, tmuxTarget: string, sessionId: string): void;
   updateClaudeSessionByPane(serverName: string, tmuxTarget: string, paneOrdinal: number | null, sessionId: string, configDir: string, configDirExplicit: boolean): void;
+  /** Kept for its pane; one older than what is there is dropped. */
+  recordClaudeReport(windowId: number, report: NewClaudeReport): void;
+  /** The latest of each pane. */
+  findClaudeReports(windowId: number): ClaudeReport[];
   remove(id: number): void;
   removeByServerAndTarget(serverName: string, tmuxTarget: string): number;
   updatePaneLayout(id: number, layout: PaneLayout): void;

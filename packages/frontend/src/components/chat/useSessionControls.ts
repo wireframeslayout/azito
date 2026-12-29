@@ -47,6 +47,21 @@ export function useSessionControls(sessionId: number, refresh: () => void) {
         params: { id: String(sessionId), turnId: String(turnId) }, body,
       })));
     },
-    archive: () => told(() => callApiWithStatus('POST /api/sessions/:id/archive', { params })),
+    /** `agree`: asked when the hub refuses for schedules that `endSchedules` was not given for. */
+    archive: async (endSchedules: boolean, agree: (names: string[]) => Promise<boolean>) => {
+      let scheduled: string[] | null = null;
+      const attempt = (end: boolean) => run(async () => {
+        const answer = await callApiWithStatus('POST /api/sessions/:id/archive', { params, ...(end && { body: { endSchedules: true } }) });
+        const refusal = refusalOf(answer.body);
+        if (refusal?.code === 'schedules_active') scheduled = refusal.schedules!;
+        return answer;
+      });
+      let refused = await attempt(endSchedules);
+      if (scheduled !== null) {
+        if (!await agree(scheduled)) return;
+        refused = await attempt(true);
+      }
+      if (refused) showToast(refused, { error: true });
+    },
   };
 }

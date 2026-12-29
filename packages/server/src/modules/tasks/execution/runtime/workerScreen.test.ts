@@ -10,6 +10,87 @@ it('records indistinguishable Claude suggestion and same-text draft at the start
   expect(readInputBox('claude', suggestion)).toEqual({ state: 'filled', text: 'give another tip' });
 });
 
+describe('Claude retry notice', () => {
+  const NOTICE = 'Send a message to try again';
+  const real = fixture('claude-2.1.358-linux-api-error.ansi');
+  const rule = '─'.repeat(80);
+  const status = '  user@host | …/project | …\n  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 2 agents';
+  const plain = (above: string, input = `❯ ${NOTICE}`): string => `${above}\n${rule}\n${input}\n${rule}\n${status}\n`;
+  const error = '∷ API Error: Connection refused — a firewall or proxy may be blocking it\n  (ECONNREFUSED)';
+  const hint = '                                        new task? /clear to save 108.8k tokens';
+  const ambiguous = { state: 'ambiguous', text: NOTICE };
+
+  it('reads the dim notice of the captured screen as an empty input', () => {
+    expect(readInputBox('claude', real)).toEqual({ state: 'empty' });
+  });
+  it('reads the same words typed by a person as a draft, also right after the failure', () => {
+    expect(readInputBox('claude', fixture('claude-2.1.358-linux-api-error-typed.ansi'))).toEqual({ state: 'filled', text: NOTICE });
+  });
+  it('allows the cursor on the first cell of the notice only', () => {
+    const notice = `\x1b[2m${NOTICE}\x1b[0m`;
+    expect(readInputBox('claude', real.replace(notice, `\x1b[7mS\x1b[0;2m${NOTICE.slice(1)}\x1b[0m`))).toEqual({ state: 'empty' });
+    expect(readInputBox('claude', real.replace(notice, `\x1b[7mS\x1b[0m${NOTICE.slice(1)}`))).toEqual({ state: 'filled', text: NOTICE });
+  });
+  it('reads a capture without attributes as empty right after a failed request', () => {
+    expect(readInputBox('claude', plain(`${error}\n${hint}\n\n                    ◐ medium · /effort`))).toEqual({ state: 'empty' });
+  });
+  it('cannot tell without attributes when the conversation does not end in a failed request', () => {
+    expect(readInputBox('claude', plain(''))).toEqual(ambiguous);
+    expect(readInputBox('claude', plain(`${error}\n\n● Done.`))).toEqual(ambiguous);
+    expect(readInputBox('claude', plain('❯ API Error: what does it mean?'))).toEqual(ambiguous);
+    expect(readInputBox('claude', plain('● The log says\n  API Error: Connection refused'))).toEqual(ambiguous);
+  });
+  it('reads the notice in the 2.0.x frame', () => {
+    const frame = (input: string): string => `${error}\n╭${'─'.repeat(40)}╮\n│ > ${input} │\n╰${'─'.repeat(40)}╯\n  bypass permissions on`;
+    expect(readInputBox('claude', frame(NOTICE))).toEqual({ state: 'empty' });
+    expect(readInputBox('claude', frame(`\x1b[2m${NOTICE}\x1b[0m`))).toEqual({ state: 'empty' });
+    expect(readInputBox('claude', frame(`\x1b[39m${NOTICE}`))).toEqual({ state: 'filled', text: NOTICE });
+  });
+  it('leaves other words and a longer input as they were', () => {
+    expect(readInputBox('claude', plain(error, `❯ ${NOTICE} later`))).toEqual({ state: 'filled', text: `${NOTICE} later` });
+    expect(readInputBox('claude', plain(error, `❯ ${NOTICE}\n  `))).toEqual({ state: 'filled', text: NOTICE });
+    expect(readInputBox('claude', plain(error, '❯ Try "hello"'))).toEqual({ state: 'ambiguous', text: 'Try "hello"' });
+  });
+});
+
+describe('what Claude Code suggests as the next message', () => {
+  const real = fixture('claude-2.1.358-linux-suggestion.ansi');
+  const suggestion = '\x1b[2mその提案で直して\x1b[0m';
+  const typed = (text: string): string => {
+    expect(real).toContain(suggestion);
+    return real.replace(suggestion, text);
+  };
+
+  it('reads the dim suggestion of the captured screen as an empty input, also with the cursor over it or in two rows', () => {
+    expect(readInputBox('claude', real)).toEqual({ state: 'empty' });
+    expect(readInputBox('claude', typed('\x1b[7mそ\x1b[0;2mの提案で直して\x1b[0m'))).toEqual({ state: 'empty' });
+    expect(readInputBox('claude', typed('\x1b[2mその提案で\n  直して\x1b[0m'))).toEqual({ state: 'empty' });
+  });
+  it('reads what a person typed as a draft, whatever follows it dim', () => {
+    expect(readInputBox('claude', typed('その提案で直して'))).toEqual({ state: 'filled', text: 'その提案で直して' });
+    expect(readInputBox('claude', typed('/model \x1b[2m[model]\x1b[0m'))).toEqual({ state: 'filled', text: '/model [model]' });
+    expect(readInputBox('claude', typed('\x1b[2mその提案で\x1b[0m\n  直して'))).toMatchObject({ state: 'filled' });
+    expect(readInputBox('claude', typed('\x1b[7mあ\x1b[0m'))).toEqual({ state: 'filled', text: 'あ' });
+  });
+  it.each(['Press up to edit queued messages', 'Press up\n  to edit queued messages', 'Taking your message back…', 'Message @reviewer…',
+    'Press Enter to edit the selected message, Esc to cancel'])('does not read the hint %j as an empty input', (hint) => {
+    expect(readInputBox('claude', typed(`\x1b[2m${hint}\x1b[0m`))).toMatchObject({ state: 'ambiguous' });
+  });
+  it.each(['listening…', 'listening… · tap to send', '● REC · tap to send', '⏺ REC · tap to send', 'Transcribing…', 'processing…', 'Pasting…', 'Press Ctrl-C again to exit', 'ctrl+d again to exit'])('keeps what is being said to the voice input (%s below it)', (mark) => {
+    const said = real.replace('⏵⏵', `${mark} ⏵⏵`);
+    expect(said).toContain(mark);
+    expect(readInputBox('claude', said)).toEqual({ state: 'filled', text: 'その提案で直して' });
+  });
+  it.each(['fix/rec-1', 'REC-12', 'fix/listening-port', 'feature/transcribing', 'data-processing'])('is not misled by a branch named %s', (branch) => {
+    const named = (screen: string): string => {
+      expect(screen).toContain('…/project');
+      return screen.replace('…/project', `…/project (${branch})`);
+    };
+    expect(readInputBox('claude', named(real))).toEqual({ state: 'empty' });
+    expect(readInputBox('claude', named(fixture('claude-2.1.358-linux-api-error.ansi')))).toEqual({ state: 'empty' });
+  });
+});
+
 describe('tuiAgentKindOfWorkerType', () => {
   it('reads the agent from the worker type', () => {
     expect(tuiAgentKindOfWorkerType('claude')).toBe('claude');

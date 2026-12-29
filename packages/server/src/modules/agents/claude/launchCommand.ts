@@ -1,6 +1,6 @@
 import { shellQuote } from '../../../shared/shellQuote';
 import type { LaunchOptions } from '../AgentProvider';
-import { extraArgValues, flag, raw, value, type LaunchArg, type ProgramLaunch } from '../WorkerLaunch';
+import { extraArgValues, flag, raw, splitCommandLine, value, type LaunchArg, type ProgramLaunch } from '../WorkerLaunch';
 import { CLAUDE_LAUNCH_ENV } from './suggestionEnv';
 
 /**
@@ -18,12 +18,58 @@ import { CLAUDE_LAUNCH_ENV } from './suggestionEnv';
  */
 const STRICT_MCP_CONFIG_FLAG = '--strict-mcp-config';
 
+/** Claude Code's setting that lets other sessions on the same OS user send it notices without asking. */
+export const CLAUDE_MESSAGING_SETTINGS = JSON.stringify({ crossSessionInbound: 'accept' });
+
+/** The `--settings` option that turns on {@link CLAUDE_MESSAGING_SETTINGS}. */
+export function claudeMessagingArgs(): LaunchArg[] {
+  return [flag('--settings'), value(CLAUDE_MESSAGING_SETTINGS)];
+}
+
+/** Whether an argument already is `--settings` (with its value as the next word) or `--settings=...`. */
+export function hasClaudeSettingsArg(args: readonly string[]): boolean {
+  return args.some((word) => word === '--settings' || word.startsWith('--settings='));
+}
+
+/**
+ * Whether a command line or an extra-arguments string already names `--settings` (as `--settings x` or `--settings=x`).
+ * Words are split the same way `splitCommandLine` does, so a quoted `'--settings'` is seen too. A string that cannot be
+ * split is treated as already carrying one: adding another option to a line whose words are unclear is not safe.
+ */
+export function hasClaudeSettingsOption(text: string | null | undefined): boolean {
+  const trimmed = text?.trim() ?? '';
+  if (trimmed === '') return false;
+  let words: string[];
+  try {
+    words = splitCommandLine(trimmed);
+  } catch {
+    return true;
+  }
+  return hasClaudeSettingsArg(words);
+}
+
+/** The messaging arguments for a launch that already carries `existingArgs`, or none when off or when it has `--settings`. */
+export function claudeMessagingArgsFor(messagingEnabled: boolean, existingArgs: string | null | undefined): LaunchArg[] {
+  return messagingEnabled && !hasClaudeSettingsOption(existingArgs) ? claudeMessagingArgs() : [];
+}
+
+/**
+ * Adds the messaging option to a Claude command line (launch-agent receives the command as one line). The option is
+ * the one {@link buildClaudeLaunch} adds to a program launch, through the same {@link claudeMessagingArgsFor}.
+ */
+export function withClaudeMessagingSettings(command: string, messagingEnabled: boolean): string {
+  const args = claudeMessagingArgsFor(messagingEnabled, command);
+  if (args.length === 0) return command;
+  const option = args.map((arg) => (arg.kind === 'value' ? shellQuote(arg.text) : arg.text)).join(' ');
+  return `${command} ${option}`;
+}
+
 /**
  * `claude` started fresh, or resumed when `agentSessionId` is given (`claude --resume <id> ...`; a new session's id is added by the caller).
  * With `startNew`, the given id is the one the new conversation is created under (`claude --session-id <id> ...`): for an id whose
  * conversation was never written (Claude creates the file at the first message).
  */
-export function buildClaudeLaunch({ model, extraArgs, blockMcp = true }: LaunchOptions, agentSessionId: string | null = null, startNew = false): ProgramLaunch {
+export function buildClaudeLaunch({ model, extraArgs, blockMcp = true, messagingEnabled = false }: LaunchOptions, agentSessionId: string | null = null, startNew = false): ProgramLaunch {
   return {
     kind: 'program',
     file: 'claude',
@@ -33,6 +79,7 @@ export function buildClaudeLaunch({ model, extraArgs, blockMcp = true }: LaunchO
       flag('--dangerously-skip-permissions'),
       ...(blockMcp ? [flag(STRICT_MCP_CONFIG_FLAG)] : []),
       ...(model ? [flag('--model'), value(model)] : []),
+      ...claudeMessagingArgsFor(messagingEnabled, extraArgs),
       ...(agentSessionId ? resumeExtraArgs(extraArgs) : extraArgValues(extraArgs)),
     ],
   };

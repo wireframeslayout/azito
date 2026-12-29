@@ -19,7 +19,7 @@ function makeServer(hostProfile: HostProfile | null, isolationIntent = false): S
   return {
     name: 'srv', type: 'agent', host: '100.64.0.7', agentPort: 3002, agentToken: 'tok', agentVersion: 'v1', sshHost: 'user@host',
     hostProfile, sshHostFingerprint: null, isolationIntent, isolationVerifiedAt: null, isolationReport: null,
-    isolationCleanupReport: null, defaultMux: 'tmux', muxRuntime: 'managed', createdAt: '2026-01-01T00:00:00Z',
+    isolationCleanupReport: null, maxChats: 8, defaultMux: 'tmux', muxRuntime: 'managed', createdAt: '2026-01-01T00:00:00Z',
   };
 }
 
