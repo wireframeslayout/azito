@@ -2,6 +2,7 @@ import fs from 'fs';
 import { readOutputRecords } from '../shared/sessionRunner/outputFile';
 import type { OutputRecord } from '../shared/sessionRunner/protocol';
 import { isEssential, shortened } from './outputRecords';
+import { replaceFile } from '../shared/fs/replaceFile';
 
 /** The largest line kept whole. A longer one (a huge tool result) keeps only what the hub records turns from. */
 const MAX_RECORD_BYTES = 1024 * 1024;
@@ -76,7 +77,7 @@ export class OutputLog {
     const kept = readOutputRecords(this.file, from).map((r) => `${JSON.stringify(r)}\n`).join('');
     const beside = `${this.file}.tmp`;
     fs.writeFileSync(beside, kept, { mode: 0o600 });
-    fs.renameSync(beside, this.file);
+    replaceFile(beside, this.file);
     this.size = Buffer.byteLength(kept);
     this.compactedAck = this.acked;
     this.compactedSize = this.size;
