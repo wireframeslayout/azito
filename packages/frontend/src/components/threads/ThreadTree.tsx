@@ -5,7 +5,8 @@ import { formatWindowId } from '@azito/shared';
 import { useAgentActivity } from '../../hooks/useAgentActivity';
 import { useHeldStill } from '../../hooks/useHeldStill';
 import { useKeptPlaces } from '../../hooks/useKeptPlaces';
-import { useMouseRest } from '../../hooks/useMouseRest';
+import { OWN_GUARD } from '../../hooks/usePressedTarget';
+import { useRestingHold } from '../../hooks/useRestingHold';
 import { pressValue, usePressGuard } from '../../hooks/usePressGuard';
 import { useChatSessions } from '../../hooks/useChatSessions';
 import { useThreads } from '../../hooks/useThreads';
@@ -74,9 +75,8 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
   const [limit, setLimit] = useState(FIRST_THREADS);
   const { still, pressed, handlers: stillHandlers } = useHeldStill();
   const [usingKeys, setUsingKeys] = useState(false);
-  /** Numbers the times a resting mouse had what waited shown. */
+  /** Numbers the times a list left alone had what waited shown. */
   const [rests, setRests] = useState(0);
-  const mouseRest = useMouseRest(pressed || usingKeys, useCallback(() => setRests((n) => n + 1), []));
   /** Numbers the times a pressed row was found gone, so that each is said. */
   const [goneNotice, setGoneNotice] = useState(0);
   const viewed = useViewed(chats);
@@ -85,9 +85,12 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
   const tree = useMemo(() => buildThreadTree(threads, chats), [threads, chats]);
   const sources = useMemo(() => markSources(entries, finishedEntries), [entries, finishedEntries]);
   const totals = useMemo(() => new Map(tree.map((node) => [node.thread.id, totalSignals(node, sources)])), [tree, sources]);
+  /** Another one whenever there is something new to show. */
+  const changed = useMemo(() => ({ tree, sources }), [tree, sources]);
+  const stir = useRestingHold(still || usingKeys, changed, pressed, useCallback(() => setRests((n) => n + 1), []));
   const projectNames = useMemo(() => new Map(allProjects.map((project) => [project.id, project.name])), [allProjects]);
 
-  // Asking for more, and a mouse left still, lay the list out anew; nothing else does while it is held.
+  // Asking for more, and a list left alone, lay it out anew; nothing else does while it is held.
   const view = `${limit}:${rests}`;
   const placed = (still || usingKeys) && drawn.current.view === view && drawn.current.keys.size > 0 ? drawn.current.keys : null;
   const isViewed = (node: ThreadNode): boolean => node.thread.id === viewed.threadId
@@ -172,20 +175,15 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
   return (
     <div
       className="thread-list"
+      {...{ [OWN_GUARD]: true }}
       {...guard.handlers}
       onPointerDownCapture={(event) => {
         guard.handlers.onPointerDownCapture(event);
         stillHandlers.onPointerDownCapture();
       }}
-      onPointerEnter={(event) => {
-        stillHandlers.onPointerEnter(event);
-        mouseRest.onPointerEnter(event);
-      }}
-      onPointerMove={mouseRest.onPointerMove}
-      onPointerLeave={() => {
-        stillHandlers.onPointerLeave();
-        mouseRest.onPointerLeave();
-      }}
+      onPointerEnter={stillHandlers.onPointerEnter}
+      onPointerMove={(event) => { if (event.pointerType === 'mouse') stir(); }}
+      onPointerLeave={stillHandlers.onPointerLeave}
       onWheel={stillHandlers.onWheel}
     >
       <span className="sr-only" aria-live="polite">
@@ -194,7 +192,15 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
       {staleShown && <p className="thread-list-note" role="status" title={error ?? undefined}>{t('frame.next.threads.stale')}</p>}
       {tree.length === 0 && rows.length === 0 && <p className="thread-list-empty">{t('frame.next.threads.empty')}</p>}
       {rows.length > 0 && (
-        <div role="tree" aria-label={t('frame.next.threads.label')} {...keys.treeProps}>
+        <div
+          role="tree"
+          aria-label={t('frame.next.threads.label')}
+          {...keys.treeProps}
+          onKeyDown={(event) => {
+            keys.treeProps.onKeyDown(event);
+            stir();
+          }}
+        >
           {rows.map((row) => {
             const common = {
               ...keys.itemProps(row.key),

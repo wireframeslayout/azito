@@ -110,15 +110,50 @@ test('keeps the sheet where it is while "Environments" is pressed and the active
   const box = (await environments.boundingBox())!;
   const touch = await context.newCDPSession(page);
   await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
-  // Three conversations start working: each is a row under the list.
+  // Three conversations start working: each is a row under the list. Its title is cut to the start of the message.
+  const working = page.getByRole('dialog').getByRole('button', { name: /hold:/ });
+  const before = await working.count();
   for (let i = 0; i < 3; i++) {
     const { id } = await post<{ id: number }>('/sessions', { projectId: hub.projectId, serverName: 'local' });
     await post(`/sessions/${id}/turns`, { id: randomUUID(), text: `hold:${path.join(hub.harness.rootDir, 'never-ends')}` });
   }
-  await expect.poll(() => page.getByRole('dialog').getByText(/never-ends/).count()).toBeGreaterThanOrEqual(3);
+  await expect.poll(() => working.count()).toBeGreaterThanOrEqual(before + 3);
   expect((await environments.boundingBox())!.y).toBe(box.y);
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await expect(page).toHaveURL(/\/servers$/);
   await expect(page.getByRole('tab', { name: /仕事/ })).toHaveCount(0);
+  await context.close();
+});
+
+test('removes only the history row a finger is on although the rows move before it is lifted, at 390px', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block', locale: 'ja-JP' });
+  const page = await context.newPage();
+  await page.addInitScript(([token]) => {
+    sessionStorage.setItem('azito_ui_token', token);
+    localStorage.setItem('azito-language', 'ja');
+    localStorage.setItem('azito.workspaceFrame', 'next');
+    const past = (id: number) => ({ serverName: 'local', target: `past:${id}`, label: `履歴の${id}件目`, finishedAt: Date.now() - id, seenAt: Date.now() });
+    localStorage.setItem('active-windows-finished', JSON.stringify([past(1), past(2)]));
+  }, [hub.harness.uiToken]);
+  const post = <T,>(url: string, body: object) => hub.harness.api<T>(url, { method: 'POST', body: JSON.stringify(body) });
+  await post('/sessions/trust', { projectId: hub.projectId, serverName: 'local', path: hub.projectDir });
+  await page.goto(hub.harness.baseUrl);
+  await page.getByRole('button', { name: 'メニュー', exact: true }).tap();
+  // The second one: with a row added above, the first one's "×" comes to where the finger is.
+  const remove = page.getByRole('button', { name: '履歴から削除' }).nth(1);
+  await remove.scrollIntoViewIfNeeded();
+  await remove.tap({ trial: true });
+  const box = (await remove.boundingBox())!;
+  const touch = await context.newCDPSession(page);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+  // A conversation starts working: its row comes above the history, which moves down.
+  const working = page.getByRole('dialog').getByRole('button', { name: /hold:/ });
+  const before = await working.count();
+  const { id } = await post<{ id: number }>('/sessions', { projectId: hub.projectId, serverName: 'local' });
+  await post(`/sessions/${id}/turns`, { id: randomUUID(), text: `hold:${path.join(hub.harness.rootDir, 'never-ends')}` });
+  await expect.poll(() => working.count()).toBeGreaterThan(before);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(page.getByRole('dialog').getByText('履歴の2件目')).toHaveCount(0);
+  await expect(page.getByRole('dialog').getByText('履歴の1件目')).toHaveCount(1);
   await context.close();
 });
