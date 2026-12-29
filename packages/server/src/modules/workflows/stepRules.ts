@@ -168,7 +168,9 @@ function checkParallelSteps(steps: readonly StepRuleInput[], deps: StepDependenc
       const a = steps[i];
       const b = steps[j];
       if (a.writes || b.writes) {
-        addIssue({ message: `parallel with "${a.id}": a step with writes = true cannot run in parallel`, path: ['steps', j, 'writes'] });
+        const writerIndex = a.writes ? i : j;
+        const otherId = a.writes ? b.id : a.id;
+        addIssue({ message: `parallel with "${otherId}": writes = true cannot run in parallel`, path: ['steps', writerIndex, 'writes'] });
       }
       if (a.conversation === 'run' && b.conversation === 'run') {
         addIssue({

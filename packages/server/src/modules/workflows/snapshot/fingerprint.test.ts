@@ -399,7 +399,7 @@ describe('parseRunSnapshot', () => {
     const parallelWrites = makeSnapshot();
     parallelWrites.steps[2].after = ['plan'];
     parallelWrites.steps[2].writes = true;
-    expect(() => parseRunSnapshot(JSON.stringify(parallelWrites))).toThrow(/parallel with "implement": a step with writes = true cannot run in parallel/);
+    expect(() => parseRunSnapshot(JSON.stringify(parallelWrites))).toThrow(/parallel with "review": writes = true cannot run in parallel/);
 
     const parallelRead = makeSnapshot();
     parallelRead.steps[2].after = ['plan'];

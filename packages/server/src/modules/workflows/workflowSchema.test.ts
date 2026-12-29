@@ -202,8 +202,8 @@ after = ["plan"]
 conversation = "new"
 writes = true
 `));
-    expect(message).toContain('steps[2] (b).writes');
-    expect(message).toContain('"a"');
+    expect(message).toContain('steps[1] (a).writes');
+    expect(message).toContain('parallel with "b": writes = true cannot run in parallel');
   });
 
   it('rejects a writing step in parallel with a read-only step', () => {
@@ -226,8 +226,32 @@ skill = "s"
 after = ["a"]
 conversation = "new"
 `));
-    expect(message).toContain('steps[2] (read).writes');
-    expect(message).toContain('"write"');
+    expect(message).toContain('steps[1] (write).writes');
+    expect(message).toContain('parallel with "read": writes = true cannot run in parallel');
+  });
+
+  it('points to the writing step when it follows the read-only branch', () => {
+    const message = errorOf(doc(`
+[[steps]]
+id = "a"
+skill = "s"
+confirm = true
+
+[[steps]]
+id = "read"
+skill = "s"
+after = ["a"]
+conversation = "new"
+
+[[steps]]
+id = "write"
+skill = "s"
+after = ["a"]
+conversation = "new"
+writes = true
+`));
+    expect(message).toContain('steps[2] (write).writes');
+    expect(message).toContain('parallel with "read": writes = true cannot run in parallel');
   });
 
   it('allows a writing step followed by a read-only step', () => {
