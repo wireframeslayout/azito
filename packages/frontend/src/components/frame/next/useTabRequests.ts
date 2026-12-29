@@ -4,16 +4,30 @@ import { callApiWithStatus } from '../../../api/contractClient';
 import { useChatSessions } from '../../../hooks/useChatSessions';
 import { projectIdOfPath } from '../../../paths';
 import type { SessionDetail } from '../../chat/sessionTypes';
+import type { ThreadDetail } from '../../threads/threadTypes';
 import { chatRequestFromLocation, threadRequestFromLocation } from './openRequest';
 import type { OpenTab } from './tabs/tabTypes';
 
-/** The thread of a conversation; null when it has none or cannot be read (it then gets a tab of its own, which says why). */
-async function readThreadId(sessionId: number): Promise<number | null> {
+/** Null when it cannot be read: the tab that is then opened says why. */
+async function readSession(sessionId: number): Promise<SessionDetail['session'] | null> {
   try {
     const { status, body } = await callApiWithStatus('GET /api/sessions/:id', { params: { id: String(sessionId) } });
-    return status === 200 ? (body as SessionDetail).session.taskId : null;
+    return status === 200 ? (body as SessionDetail).session : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Whether a thread's tab can show the conversation: a thread does not list all that are in it (a workflow step's), and one
+ * that is not listed would have another shown in its place.
+ */
+async function isListed(threadId: number, sessionId: number): Promise<boolean> {
+  try {
+    const { status, body } = await callApiWithStatus('GET /api/threads/:id', { params: { id: String(threadId) } });
+    return status === 200 && (body as ThreadDetail).conversationList.some((c) => c.id === sessionId);
+  } catch {
+    return false;
   }
 }
 
@@ -33,18 +47,37 @@ export function useTabRequests(open: OpenTab): void {
     if (!thread && !chat) return;
     const mine = ++latest.current;
     navigate(pathname, { replace: true, state: {} });
+    const sessionId = thread ? thread.sessionId : chat!.sessionId;
+    const listed = chatsRef.current.find((c) => c.id === sessionId);
+    const openThread = (threadId: number) => open('thread', { threadId, sessionId }, thread?.title);
+    const openChat = (projectId: number) => open('chat', { projectId, sessionId }, chat?.title);
+    // A listed conversation is one its thread lists too.
     if (thread) {
-      open('thread', { threadId: thread.threadId, sessionId: thread.sessionId }, thread.title);
+      if (sessionId === undefined || listed) {
+        openThread(thread.threadId);
+        return;
+      }
+      void readSession(sessionId).then(async (session) => {
+        // One of another thread is left to the named thread, which chooses one of its own.
+        const hidden = session?.taskId === thread.threadId && !(await isListed(thread.threadId, sessionId));
+        if (mine !== latest.current) return;
+        if (hidden) openChat(session.projectId);
+        else openThread(thread.threadId);
+      });
       return;
     }
-    const { projectId, sessionId, title } = chat!;
     const openIn = (threadId: number | null) => {
       if (mine !== latest.current) return;
-      if (threadId === null) open('chat', { projectId, sessionId }, title);
-      else open('thread', { threadId, sessionId });
+      if (threadId === null) openChat(chat!.projectId);
+      else openThread(threadId);
     };
-    const listed = chatsRef.current.find((c) => c.id === sessionId);
-    if (listed) openIn(listed.taskId);
-    else void readThreadId(sessionId).then(openIn);
+    if (listed) {
+      openIn(listed.taskId);
+      return;
+    }
+    void readSession(chat!.sessionId).then(async (session) => {
+      const threadId = session?.taskId ?? null;
+      openIn(threadId !== null && await isListed(threadId, chat!.sessionId) ? threadId : null);
+    });
   }, [pathname, search, state, navigate, open]);
 }

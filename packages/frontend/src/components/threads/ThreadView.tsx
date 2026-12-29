@@ -19,7 +19,8 @@ interface ThreadViewProps {
   /** The conversation the tab remembers or was asked for. */
   sessionId?: number;
   isVisible: boolean;
-  onSelectSession: (sessionId: number) => void;
+  /** `undefined`: the thread has none to show, and the tab keeps none. */
+  onSelectSession: (sessionId: number | undefined) => void;
   onTitle: (title: string) => void;
   onClose: () => void;
 }

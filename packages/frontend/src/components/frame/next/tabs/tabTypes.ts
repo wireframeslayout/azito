@@ -29,7 +29,7 @@ export interface TabBodyProps<D> {
   isVisible: boolean;
   open: OpenTab;
   close(): void;
-  /** Changes what this tab keeps, without selecting it. */
+  /** Changes what this tab keeps, without selecting it: a field named with `undefined` is let go. */
   setData(data: D): void;
   setTitle(title: string): void;
   setDirty(dirty: boolean): void;
@@ -39,8 +39,6 @@ export interface TabTitleContext {
   t: TFunction;
   /** The open conversations: a tab not drawn yet follows a rename too. */
   chats: readonly ChatSession[];
-  /** A `read` device: it is not shown names made from what was said in a conversation. */
-  readOnly: boolean;
 }
 
 export interface TabKind<D> {
@@ -52,6 +50,8 @@ export interface TabKind<D> {
   watchedId(data: D): string;
   /** The data with a merged server's old name replaced by the current one. */
   renameServer(data: D, currentName: (name: string) => string): D;
+  /** The saved name is made from what was said: a `read` device is not shown it, and it is taken out of the storage there. */
+  isTitlePrivate: boolean;
   title(data: D, savedTitle: string | null, context: TabTitleContext): string;
   icon(data: D, title: string): { name: IconName; color?: string };
   Body: ComponentType<TabBodyProps<D>>;

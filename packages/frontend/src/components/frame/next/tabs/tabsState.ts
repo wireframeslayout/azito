@@ -6,9 +6,9 @@ function definedFields(data: object): object {
   return Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
 }
 
-/** The tab with what `data` newly says; the tab itself when that is nothing. */
+/** The tab with what `data` names, `undefined` included; the tab itself when nothing is changed by it. */
 function withData(tab: KnownTab, data: KnownTab['data']): KnownTab {
-  const merged = { ...tab.data, ...definedFields(data) };
+  const merged = { ...tab.data, ...data };
   return JSON.stringify(merged) === JSON.stringify(tab.data) ? tab : ({ ...tab, data: merged } as KnownTab);
 }
 
@@ -18,7 +18,7 @@ export function openTab(state: TabsState, tab: NewTab): TabsState {
     const added = { ...tab, status: 'ok', openerId: state.activeId, raw: null } as KnownTab;
     return { tabs: [...state.tabs, added], activeId: tab.key };
   }
-  return selectTab(setTabData(state, tab.key, tab.data), tab.key);
+  return selectTab(setTabData(state, tab.key, definedFields(tab.data) as KnownTab['data']), tab.key);
 }
 
 /** Takes over what `data` says without selecting the tab. A tab this version cannot read keeps its saved value. */
@@ -58,4 +58,11 @@ export function setTabTitle(state: TabsState, key: string, title: string): TabsS
   const tab = state.tabs.find((t) => t.key === key);
   if (tab?.status !== 'ok' || tab.title === title) return state;
   return { ...state, tabs: state.tabs.map((t) => (t === tab ? { ...tab, title } : t)) };
+}
+
+/** Takes the saved names out of the tabs `isPrivate` picks; the state itself when none has one. */
+export function forgetTitles(state: TabsState, isPrivate: (tab: KnownTab) => boolean): TabsState {
+  const named = (tab: NextTab): tab is KnownTab => tab.status === 'ok' && tab.title !== null && isPrivate(tab);
+  if (!state.tabs.some(named)) return state;
+  return { ...state, tabs: state.tabs.map((tab) => (named(tab) ? { ...tab, title: null } : tab)) };
 }

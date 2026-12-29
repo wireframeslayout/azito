@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   broken: false,
   chats: [] as { id: number; taskId: number | null }[],
   readSession: vi.fn(async (_id: string): Promise<{ status: number; body: unknown }> => ({ status: 404, body: {} })),
+  /** The conversations every thread lists. */
+  listed: [] as number[],
 }));
 
 vi.mock('../../ProjectSidebar', () => ({ default: () => null }));
@@ -26,7 +28,9 @@ vi.mock('../../../pages/Workspace', () => ({ default: () => <div>current-body</d
 vi.mock('../../global/GlobalPageShell', () => ({ default: () => null }));
 vi.mock('../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
 vi.mock('../../../api/contractClient', () => ({
-  callApiWithStatus: (_route: string, args: { params: { id: string } }) => mocks.readSession(args.params.id),
+  callApiWithStatus: async (route: string, args: { params: { id: string } }) => (route === 'GET /api/threads/:id'
+    ? { status: 200, body: { conversationList: mocks.listed.map((id) => ({ id })) } }
+    : mocks.readSession(args.params.id)),
 }));
 vi.mock('../../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats }));
 vi.mock('../../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => false }));
@@ -78,6 +82,7 @@ beforeEach(async () => {
   localStorage.setItem('azito.workspaceFrame', 'next');
   mocks.broken = false;
   mocks.chats = [];
+  mocks.listed = [9];
   mocks.readSession.mockReset().mockResolvedValue({ status: 404, body: {} });
   await i18n.changeLanguage('en');
 });
@@ -224,7 +229,7 @@ describe('a request to open a conversation', () => {
 });
 
 describe('a request to open a thread', () => {
-  const found = (taskId: number | null) => ({ status: 200, body: { session: { taskId } } });
+  const found = (taskId: number | null) => ({ status: 200, body: { session: { taskId, projectId: 3 } } });
   const saved = () => JSON.parse(localStorage.getItem('azito.frame.next.tabs')!) as { activeId: string; tabs: { id: string; data: unknown }[] };
   const go = (router: Awaited<ReturnType<typeof mount>>, to: string, state?: unknown) => act(async () => { await router.navigate(to, { state }); });
 
@@ -261,6 +266,21 @@ describe('a request to open a thread', () => {
     mocks.readSession.mockResolvedValue(found(null));
     await mount('/workspace/3?chat=9');
     expect(await screen.findByRole('tab', { name: 'Chat' })).toBeInTheDocument();
+  });
+
+  it.each(['/workspace/3?chat=8', '/?thread=612&chat=8'])('opens %s of a conversation its thread does not list in a tab of its own', async (url) => {
+    mocks.readSession.mockResolvedValue(found(612));
+    await mount(url);
+    await screen.findByRole('tab', { name: 'Chat' });
+    expect(saved().tabs).toMatchObject([{ id: 'chat:8', data: { projectId: 3, sessionId: 8 } }]);
+    expect(targets.activeTabId).toBe('chat:8');
+  });
+
+  it('leaves a conversation of another thread to the thread the URL names', async () => {
+    mocks.readSession.mockResolvedValue(found(700));
+    await mount('/?thread=612&chat=8');
+    await screen.findByRole('tab', { name: '#612' });
+    expect(saved().tabs).toMatchObject([{ id: 'thread:612' }]);
   });
 
   it('leaves the selection with the later request when the earlier one is answered after it', async () => {

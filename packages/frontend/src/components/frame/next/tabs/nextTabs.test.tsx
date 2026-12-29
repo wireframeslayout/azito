@@ -275,6 +275,25 @@ describe('a tab of a thread', () => {
     expect(mocks.setActiveTabId).toHaveBeenLastCalledWith('chat:35');
   });
 
+  const saved = () => JSON.parse(localStorage.getItem(TABS_KEY)!) as { tabs: { title: string | null; data: unknown }[] };
+
+  it('lets go of its conversation, and counts none as watched', () => {
+    show();
+    act(() => tabs.setData(thread.id, { threadId: 612, sessionId: undefined }));
+    expect(mocks.setActiveTabId).toHaveBeenLastCalledWith(thread.id);
+    expect(saved().tabs[0].data).toEqual({ threadId: 612 });
+  });
+
+  it('keeps no saved name of a thread or a conversation on a read-only device', () => {
+    mocks.readOnly = true;
+    const chat = { id: 'chat:5', kind: 'chat', title: 'Secret talk', openerId: null, data: { projectId: 1, sessionId: 5 } };
+    localStorage.setItem(TABS_KEY, JSON.stringify({ v: 1, tabs: [thread, chat, entry('a.md')], activeId: 'storage-file:1:a.md' }));
+    const view = render(<HotkeyProvider><ConfirmProvider><Screen /></ConfirmProvider></HotkeyProvider>);
+    expect(localStorage.getItem(TABS_KEY)).not.toContain('Secret');
+    expect(view.container.innerHTML).not.toContain('Secret');
+    expect(saved().tabs.map((t) => t.title)).toEqual([null, null, 'a.md']);
+  });
+
   it('is named by its number while the thread has no name', () => {
     show();
     act(() => tabs.setTitle(thread.id, ''));

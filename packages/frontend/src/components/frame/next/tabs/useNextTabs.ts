@@ -9,7 +9,7 @@ import { useWorkspaceTargets } from '../../../../hooks/useWorkspaceTargets';
 import type { IconName } from '../../../ui/Icon';
 import { useReportUnsavedNames } from '../../unsavedWork';
 import { kindFor, TAB_KINDS } from './tabKinds';
-import { closeTab, moveTab, openTab, selectTab, setTabData, setTabTitle } from './tabsState';
+import { closeTab, forgetTitles, moveTab, openTab, selectTab, setTabData, setTabTitle } from './tabsState';
 import { renameServers } from './tabsRename';
 import { loadTabs, saveTabs } from './tabsStorage';
 import type { NextTab, OpenTab, TabData, TabKind, TabKindName, TabsState } from './tabTypes';
@@ -65,6 +65,13 @@ function useRenamedServers(tabs: TabsState['tabs'], setState: (update: (current:
   }, [servers, serversLoaded, tabs, setState]);
 }
 
+/** A `read` device keeps no name made from what was said: they are written back when the thing can be read again. */
+function useForgottenTitles(readOnly: boolean, tabs: TabsState['tabs'], setState: (update: (current: TabsState) => TabsState) => void): void {
+  useEffect(() => {
+    if (readOnly) setState((current) => forgetTitles(current, (tab) => kindFor(tab).isTitlePrivate));
+  }, [readOnly, tabs, setState]);
+}
+
 /** A set of tab keys, with a stable way of putting one in or taking it out. */
 function useKeySet(): [ReadonlySet<string>, (key: string, included: boolean) => void] {
   const [keys, setKeys] = useState<ReadonlySet<string>>(() => new Set());
@@ -88,6 +95,7 @@ export function useNextTabs(): NextTabs {
   const { setActiveTabId } = useWorkspaceTargets();
   const [state, setState] = usePersistedTabs();
   useRenamedServers(state.tabs, setState);
+  useForgottenTitles(readOnly, state.tabs, setState);
   const [dirty, setDirty] = useKeySet();
   const [failed, setFailed] = useKeySet();
 
@@ -97,7 +105,8 @@ export function useNextTabs(): NextTabs {
       return { ...common, title: tab.title ?? t('workspace:frame.next.tabs.unknownTitle'), icon: { name: 'warning' } };
     }
     const kind = kindFor(tab);
-    const title = kind.title(tab.data, tab.title, { t, chats, readOnly });
+    // Not even before it is taken out.
+    const title = kind.title(tab.data, readOnly && kind.isTitlePrivate ? null : tab.title, { t, chats });
     return { ...common, title, icon: kind.icon(tab.data, title) };
   });
 

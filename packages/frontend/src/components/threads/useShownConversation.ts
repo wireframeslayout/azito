@@ -4,14 +4,15 @@ import { chooseConversation } from './chooseConversation';
 import type { ThreadDetail } from './threadTypes';
 
 /**
- * The conversation to show (null: the thread has none to show; undefined: not known yet), written back to the tab.
+ * The conversation to show (null: there is none to show; undefined: not known yet), written back to the tab: with none,
+ * the tab lets go of the one it asked for, which would otherwise count as watched.
  * One the tab asks for that the thread does not list may be newer than what was read (a fork, a request to an old tab):
  * another is chosen only once a read made after the asking still does not list it.
  */
 export function useShownConversation(
-  { data, dataSeq, refresh }: Loaded<ThreadDetail>,
+  { data, dataSeq, error, refresh }: Loaded<ThreadDetail>,
   wanted: number | undefined,
-  onChoose: (sessionId: number) => void,
+  onChoose: (sessionId: number | undefined) => void,
 ): number | null | undefined {
   const read = data !== null;
   const unlisted = read && wanted !== undefined && !data.conversationList.some((c) => c.id === wanted);
@@ -22,9 +23,10 @@ export function useShownConversation(
   }, [unlisted, wanted, refresh]);
 
   const settled = !unlisted || (asked?.sessionId === wanted && dataSeq >= asked.seq);
-  const shown = read && settled ? chooseConversation(data, wanted) : undefined;
+  const gone = error?.code === 'thread_not_found';
+  const shown = gone ? null : read && settled ? chooseConversation(data, wanted) : undefined;
   useEffect(() => {
-    if (shown != null && shown !== wanted) onChoose(shown);
+    if (shown !== undefined && (shown ?? undefined) !== wanted) onChoose(shown ?? undefined);
     // The callback is made anew at every render; the choice is what changes.
   }, [shown, wanted]);
   return shown;

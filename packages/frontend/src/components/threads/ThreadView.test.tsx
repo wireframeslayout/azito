@@ -58,6 +58,7 @@ function Tab({ first, visible = true }: { first?: number; visible?: boolean }) {
   return (
     <HotkeyProvider>
       <button type="button" onClick={() => setSessionId(9)}>ask for 9</button>
+      <output>{sessionId ?? 'none'}</output>
       <ThreadView
         threadId={612} sessionId={sessionId} isVisible={visible} onTitle={onTitle} onClose={onClose}
         onSelectSession={(id) => { onSelect(id); setSessionId(id); }}
@@ -202,12 +203,38 @@ it('reads once for notices that come in a row, and only for its own', async () =
   expect(reads()).toBe(2);
 });
 
+it.each([
+  ['a thread with no conversation', () => thread({ conversationList: [] })],
+  ['a thread whose conversations are all archived', () => thread({ conversationList: [chat(1, { archivedAt: 'x' })] })],
+])('lets go of a conversation of another thread in %s', async (_name, body) => {
+  answer.body = body();
+  await mount(99);
+  expect(screen.getByRole('status', { name: '' })).toHaveTextContent('none');
+  expect(onSelect).toHaveBeenLastCalledWith(undefined);
+});
+
+it('takes the answers it gets while notices keep coming faster than them', async () => {
+  const waiting: ((value: unknown) => void)[] = [];
+  vi.mocked(callApiWithStatus).mockImplementation((() => new Promise((resolve) => { waiting.push(resolve); })) as never);
+  await mount();
+  for (let i = 0; i < 3; i++) await notified(() => mocks.notify.onConnected!());
+  // Nothing more is asked while one is under way.
+  expect(reads()).toBe(1);
+  await act(async () => { waiting[0]({ status: 200, body: thread() }); });
+  expect(tab('Talk 1')).toBeInTheDocument();
+  expect(reads()).toBe(2);
+  await act(async () => { waiting[1]({ status: 200, body: thread({ title: 'Renamed' }) }); });
+  expect(onTitle).toHaveBeenLastCalledWith('Renamed');
+  expect(reads()).toBe(2);
+});
+
 it('says a thread is gone, also over what it had read, and leaves closing to the person', async () => {
   await mount();
   answer = { status: 404, body: { error: 'Thread 612 does not exist', code: 'thread_not_found' } };
   await notified(() => mocks.notify.onConnected!());
   expect(screen.getByText('This thread does not exist')).toBeInTheDocument();
   expect(onClose).not.toHaveBeenCalled();
+  expect(onSelect).toHaveBeenLastCalledWith(undefined);
   await click(screen.getByRole('button', { name: 'Close tab' }));
   expect(onClose).toHaveBeenCalled();
 });
