@@ -22,6 +22,8 @@ export interface StepRow {
   endedAt: string | null;
   /** The last question of this row that was answered: hearing of it again changes nothing. */
   answeredQuestionId: string | null;
+  /** The held answer the row's last confirmation or question was answered with. */
+  decisionAnswerId: string | null;
 }
 
 export type StepAction =

@@ -6,7 +6,7 @@ import { answerSchema } from './agentSessions';
 
 // Answers kept for a few seconds, during which they can be taken back, before they are given. `access`: the operator only.
 
-export const heldAnswerSourceSchema = z.enum(['action', 'session_request', 'wiki_proposal']);
+export const heldAnswerSourceSchema = z.enum(['action', 'session_request', 'wiki_proposal', 'run_step']);
 export const heldAnswerStateSchema = z.enum(['held', 'sending', 'sent', 'cancelled', 'returned', 'closed']);
 
 const itemIdSchema = z.string().regex(/^[1-9][0-9]*$/);
@@ -15,6 +15,20 @@ export const wikiProposalAnswerSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('apply'), acknowledgeSecrets: z.boolean().optional(), confirmUnseen: z.boolean().optional() }),
   z.strictObject({ action: z.literal('reject') }),
 ]);
+/** The most characters a step reports, and a person writes back to it. */
+export const STEP_TEXT_MAX = 4000;
+const stepText = z.string()
+  .refine((text) => text.trim() !== '', 'must not be blank')
+  .refine((text) => [...text].length <= STEP_TEXT_MAX, `${STEP_TEXT_MAX} characters at most`);
+
+/** A confirmation is approved (an evaluation with `choice`, where the row has no answer) or sent back; a question is answered. */
+export const runStepAnswerSchema = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('approve'), choice: z.string().min(1).optional() }),
+  z.strictObject({ action: z.literal('reject'), comment: stepText }),
+  z.strictObject({ action: z.literal('answer'), text: stepText }),
+]);
+/** Says how to word a `title` that is only a name. */
+export const titleKeySchema = z.enum(['step', 'plan']);
 const holdShape = {
   id: z.uuid(),
   itemId: itemIdSchema,
@@ -28,6 +42,7 @@ const holdSchema = z.discriminatedUnion('source', [
   z.object({ ...holdShape, source: z.literal('action'), answer: actionAnswerSchema }),
   z.object({ ...holdShape, source: z.literal('session_request'), answer: answerSchema }),
   z.object({ ...holdShape, source: z.literal('wiki_proposal'), answer: wikiProposalAnswerSchema }),
+  z.object({ ...holdShape, source: z.literal('run_step'), answer: runStepAnswerSchema }),
 ]);
 
 export const heldAnswerSchema = z.object({
@@ -49,6 +64,7 @@ export const itemSchema = z.object({
   threadId: z.number().nullable(),
   projectId: z.number().nullable(),
   title: z.string(),
+  titleKey: titleKeySchema.optional(),
   open: z.boolean(),
   rev: z.string(),
   irreversible: z.boolean(),

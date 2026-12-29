@@ -11,6 +11,10 @@ import { SessionRequests } from '../sessions/requests/SessionRequests';
 import { SqliteRequestRepository } from '../sessions/requests/SqliteRequestRepository';
 import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
 import { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
+import { runStepSource } from '../held-answers/sources/runStepSource';
+import { step } from '../workflows/steps/testing/snapshotSteps';
+import { makeStepsRun } from '../workflows/steps/testing/stepRunFixture';
+import { WaitingSteps } from '../workflows/steps/waitingSteps';
 import { createFixture, createPage, OPERATOR, proposal, type WikiFixture } from '../wiki/testing/wikiFixture';
 import { SqliteWaitingNamesRepository } from './SqliteWaitingNamesRepository';
 import { WaitingItems } from './WaitingItems';
@@ -43,10 +47,22 @@ describe('reading the list', () => {
         session_request: sessionRequestSource({ requests, sessions, warn, service: { answer: async () => { throw new Error('not used'); } } }),
         // The wiki keeps its own connection to the same file: its queries are counted all the same.
         wiki_proposal: wikiProposalSource({ wiki: fx.wiki, sessions, warn }),
+        run_step: runStepSource({
+          waiting: new WaitingSteps(db, warn),
+          runner: { decide: async () => { throw new Error('not used'); }, takeAnswer: async () => { throw new Error('not used'); } },
+        }),
       },
       names: new SqliteWaitingNamesRepository(db), held: () => [], warn,
     });
     const pages: string[] = [];
+
+    /** A workflow run of the thread with a step to confirm. */
+    const addWaitingRun = (threadId: number, sessionId: number): void => {
+      const run = makeStepsRun(db, threadId, [step('a', [], { confirm: true })]);
+      db.prepare("UPDATE runs SET status = 'phase_review' WHERE id = ?").run(run.runId);
+      db.prepare("INSERT INTO run_steps (run_id, step_id, attempt, lane, state, session_id, started_at) VALUES (?, 'a', 1, 0, 'confirm', ?, datetime('now'))")
+        .run(run.runId, sessionId);
+    };
 
     /** One more of each kind, each with a thread, a conversation and (for the proposal) a page with an unseen update. */
     const addOne = async (n: number): Promise<void> => {
@@ -67,6 +83,7 @@ describe('reading the list', () => {
       await fx.wiki.changes.propose(OPERATOR, proposal({
         pageId, baseVersion: version, body: 'b\nbad\n', conflict: 'unknown', provenance: { by: 'agent', source: 'chat', sessionId: String(sessionId) },
       }));
+      addWaitingRun(threadId, sessionId);
       pages.push(pageId);
     };
 
@@ -74,7 +91,7 @@ describe('reading the list', () => {
     const queriesOfOneRead = (): number => {
       const all = vi.spyOn(statement, 'all');
       const get = vi.spyOn(statement, 'get');
-      expect(items.list().total).toBe(pages.length * 3);
+      expect(items.list().total).toBe(pages.length * 4);
       const count = all.mock.calls.length + get.mock.calls.length;
       vi.restoreAllMocks();
       return count;

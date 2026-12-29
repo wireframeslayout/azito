@@ -1,3 +1,4 @@
+import { runReplacedSql } from '../../../shared/db/currentRun';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import type { RunRef } from '../../runs/Run';
 import { SqliteRunRepository } from '../../runs/SqliteRunRepository';
@@ -15,6 +16,14 @@ export interface StepQuestion {
 }
 
 /** A run in one of these goes on; any other has finished or was stopped. */
+/** A run something of which may wait for a person. */
+export interface WaitingRun {
+  runId: number;
+  taskId: number;
+  projectId: number | null;
+  questions: StepQuestion[];
+}
+
 const ACTIVE_STATUSES: readonly TaskStatus[] = ['open', 'running', 'waiting_input', 'phase_review'];
 
 /** What a `steps` run holds on its own row and in its snapshot. */
@@ -49,6 +58,31 @@ export class SqliteStepsRunStore {
       ) ORDER BY r.id`).all(...ACTIVE_STATUSES) as RunRef[];
   }
 
+  /**
+   * The runs going on, outside archived threads, that may have something for a person: a row to confirm, a question, or a
+   * snapshot that stopped them. One query however many there are.
+   */
+  waiting(): WaitingRun[] {
+    const marks = ACTIVE_STATUSES.map(() => '?').join(', ');
+    const rows = this.db.prepare(`
+      SELECT r.id AS runId, r.task_id AS taskId, t.project_id AS projectId, r.pending_questions AS questions
+      FROM runs r JOIN tasks t ON t.id = r.task_id
+      WHERE r.engine = 'steps' AND r.status IN (${marks}) AND t.archived_at IS NULL AND NOT ${runReplacedSql('r.id')}
+        AND (r.pending_questions IS NOT NULL OR r.current_phase = 'snapshot_mismatch'
+          OR EXISTS (SELECT 1 FROM run_steps s WHERE s.run_id = r.id AND s.state = 'confirm'))
+      ORDER BY r.id
+    `).all(...ACTIVE_STATUSES) as Array<Omit<WaitingRun, 'questions'> & { questions: string | null }>;
+    return rows.map((row) => ({ ...row, questions: row.questions === null ? [] : JSON.parse(row.questions) as StepQuestion[] }));
+  }
+
+  /** The run of a row, and the thread and project it is in. Null for a row that is gone. */
+  placeOfRow(stepRowId: number): Omit<WaitingRun, 'questions'> | null {
+    return (this.db.prepare(`
+      SELECT r.id AS runId, r.task_id AS taskId, t.project_id AS projectId
+      FROM run_steps s JOIN runs r ON r.id = s.run_id JOIN tasks t ON t.id = r.task_id WHERE s.id = ?
+    `).get(stepRowId) as Omit<WaitingRun, 'questions'> | undefined) ?? null;
+  }
+
   /** Also records that the run has begun: a run that only ever waits for a person is never `running`. */
   setStatus(run: RunRef, status: TaskStatus): void {
     writeStepsRun(this.db, run, () => this.db.prepare(
@@ -74,16 +108,25 @@ export class SqliteStepsRunStore {
 
   /** The run's snapshot, or null when there is none that can be read and matches its fingerprint. */
   snapshot(run: RunRef): WorkflowRunSnapshot | null {
-    const row = this.db.prepare(
-      "SELECT content, fingerprint FROM run_snapshots WHERE run_id = ? AND kind = 'execution' ORDER BY id DESC LIMIT 1",
-    ).get(run.runId) as { content: string; fingerprint: string | null } | undefined;
-    if (!row) return null;
-    try {
-      const snapshot = parseRunSnapshot(row.content);
-      return hashRunSnapshot(snapshot) === row.fingerprint ? snapshot : null;
-    } catch (err) {
-      console.warn(`[steps] the snapshot of run ${run.runId} cannot be read: ${err instanceof Error ? err.message : String(err)}`);
-      return null;
-    }
+    return this.snapshots([run.runId]).get(run.runId) ?? null;
+  }
+
+  /** As `snapshot`, of several runs in one query. */
+  snapshots(runIds: readonly number[]): Map<number, WorkflowRunSnapshot | null> {
+    const rows = this.db.prepare(`
+      SELECT run_id AS runId, content, fingerprint FROM run_snapshots WHERE id IN (
+        SELECT MAX(id) FROM run_snapshots WHERE kind = 'execution' AND run_id IN (SELECT value FROM json_each(?)) GROUP BY run_id)
+    `).all(JSON.stringify(runIds)) as Array<{ runId: number; content: string; fingerprint: string | null }>;
+    return new Map(rows.map(({ runId, content, fingerprint }) => [runId, trusted(runId, content, fingerprint)]));
+  }
+}
+
+function trusted(runId: number, content: string, fingerprint: string | null): WorkflowRunSnapshot | null {
+  try {
+    const snapshot = parseRunSnapshot(content);
+    return hashRunSnapshot(snapshot) === fingerprint ? snapshot : null;
+  } catch (err) {
+    console.warn(`[steps] the snapshot of run ${runId} cannot be read: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
   }
 }

@@ -1,0 +1,346 @@
+// The confirmations and questions of a workflow run, held and given through the list.
+import { randomUUID } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { contract } from '@azito/contract';
+import { openDatabase, type SqliteDatabase } from '../../../shared/db/Database';
+import type { RunRef } from '../../runs/Run';
+import { SqliteRunRepository } from '../../runs/SqliteRunRepository';
+import { SessionRequests } from '../../sessions/requests/SessionRequests';
+import { SqliteRequestRepository } from '../../sessions/requests/SqliteRequestRepository';
+import { SqliteSessionRepository } from '../../sessions/SqliteSessionRepository';
+import { SqliteThreadRepository } from '../../threads/SqliteThreadRepository';
+import { SqliteWaitingNamesRepository } from '../../waiting-items/SqliteWaitingNamesRepository';
+import { WaitingItems } from '../../waiting-items/WaitingItems';
+import type { SnapshotStep } from '../../workflows/snapshot/RunSnapshotContent';
+import { StepRunner } from '../../workflows/steps/StepRunner';
+import { FakeStepRuntime } from '../../workflows/steps/testing/fakeStepRuntime';
+import { evaluate, step } from '../../workflows/steps/testing/snapshotSteps';
+import { makeStepsRun, SECRET_ARG } from '../../workflows/steps/testing/stepRunFixture';
+import { WaitingSteps } from '../../workflows/steps/waitingSteps';
+import type { SourceItem } from '../AnswerSource';
+import { HeldAnswerService } from '../HeldAnswerService';
+import { SqliteHeldAnswerRepository } from '../SqliteHeldAnswerRepository';
+import { FakeClock } from '../testing/fakeClock';
+import { runStepSource, type RunStepAnswer } from './runStepSource';
+import { sessionRequestSource } from './sessionRequestSource';
+
+const done = { outcome: 'done' as const, summary: 'all fine, approved', reason: null, choice: null };
+const failed = { outcome: 'failed' as const, summary: null, reason: 'broke' };
+const question = (questionId: string, text = 'Which?\nMore') => ({ outcome: 'question' as const, questionId, question: text });
+const approve: RunStepAnswer = { action: 'approve' };
+const reject: RunStepAnswer = { action: 'reject', comment: 'once more' };
+const say: RunStepAnswer = { action: 'answer', text: 'blue' };
+
+let db: SqliteDatabase;
+let runtime: FakeStepRuntime;
+let runner: StepRunner;
+let clock: FakeClock;
+let source: ReturnType<typeof runStepSource>;
+let service: HeldAnswerService;
+let changes: number;
+
+function serviceOn(stepRunner: StepRunner): HeldAnswerService {
+  source = runStepSource({ waiting: new WaitingSteps(db, () => {}), runner: stepRunner });
+  return new HeldAnswerService({
+    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_step: source },
+    blocked: () => null, clock, delayMs: 5000, changed: () => {}, warn: () => {},
+  });
+}
+
+beforeEach(() => {
+  db = openDatabase(':memory:');
+  db.prepare("INSERT INTO projects (id, name) VALUES (1, 'p')").run();
+  runtime = new FakeStepRuntime();
+  changes = 0;
+  runner = new StepRunner(db, runtime, () => { changes += 1; });
+  clock = new FakeClock();
+  service = serviceOn(runner);
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  service.stop();
+  db.close();
+  vi.restoreAllMocks();
+});
+
+async function begin(steps: SnapshotStep[]): Promise<RunRef> {
+  const taskId = new SqliteThreadRepository(db).create({ title: 't', projectId: 1 }).id;
+  const run = makeStepsRun(db, taskId, steps);
+  await runner.begin(run);
+  return run;
+}
+
+/** The row of the newest request of a step's partner. */
+const rowId = (stepId: string, lane = 0): number =>
+  runtime.starts.filter((s) => s.stepId === stepId && s.lane === lane).at(-1)!.stepRowId;
+const rows = () => db.prepare("SELECT step_id || '#' || attempt || '.' || lane || ':' || state AS at FROM run_steps ORDER BY id")
+  .pluck().all() as string[];
+const listed = (): SourceItem[] => source.list();
+const only = (): SourceItem => {
+  expect(listed()).toHaveLength(1);
+  return listed()[0];
+};
+const held = (item: SourceItem, answer: RunStepAnswer, id = randomUUID() as string) => {
+  service.hold({ id, source: 'run_step', itemId: item.itemId, rev: item.rev, answer, openedDetail: true });
+  return id;
+};
+const stateOf = (id: string) => db.prepare('SELECT state, reason_code AS code FROM held_answers WHERE id = ?').get(id);
+const send = (): Promise<void> => clock.advance(5000);
+const gate = (): Promise<void> => new Promise(() => {});
+
+describe('a confirmation in the list', () => {
+  it('is one item for the partners of a step, once all of them have ended, with what each returned', async () => {
+    await begin([step('a', [], { confirm: true, profiles: ['p1', 'p2'], label: 'Review' }), step('b', ['a'])]);
+    await runner.onEnd(rowId('a', 0), done);
+    expect(listed()).toEqual([]);
+    await runner.onEnd(rowId('a', 1), failed);
+    const item = only();
+    expect(item).toMatchObject({
+      itemId: String(rowId('a', 1)), title: 'Review', titleKey: 'step', openFirst: true, irreversible: false, choices: [], kind: 'confirm',
+    });
+    const detail = await source.detail(item.itemId);
+    expect(detail).toMatchObject({
+      reasons: ['max_retries: broke'], workflow: 'The workflow', stepLabel: 'Review', attempt: 1, question: null, choices: null,
+      partners: [{ name: 'a 1/2 [p1]', summary: 'all fine, approved' }, { name: 'a 2/2 [p2]', reason: 'max_retries: broke' }],
+    });
+    expect(Object.keys(detail!)[0]).toBe('reasons');
+    expect(JSON.stringify(detail)).not.toContain(SECRET_ARG);
+  });
+
+  it('is sent once written, without waiting for the next step to be taken up, and moves the run once', async () => {
+    await begin([step('a', [], { confirm: true }), step('b', ['a'])]);
+    await runner.onEnd(rowId('a'), done);
+    const item = only();
+    runtime.onStart = gate;
+    const id = held(item, approve);
+    await send();
+    expect(stateOf(id)).toMatchObject({ state: 'sent' });
+    await source.answer(item.itemId, { rev: item.rev, answer: approve, answerId: id });
+    expect(runtime.asked()).toEqual(['a#1.0', 'b#1.0']);
+    expect(listed()).toEqual([]);
+    await expect(source.answer(item.itemId, { rev: item.rev, answer: approve, answerId: randomUUID() }))
+      .rejects.toMatchObject({ code: 'already_answered' });
+  });
+
+  it('comes back as `changed` when a late result arrived while it was held', async () => {
+    runtime.failStart = () => new Error('no place');
+    await begin([step('a')]);
+    const id = held(only(), approve);
+    await runner.onEnd(rowId('a'), done);
+    await send();
+    expect(stateOf(id)).toEqual({ state: 'returned', code: 'changed' });
+    expect(rows()).toEqual(['a#1.0:confirm']);
+  });
+
+  it.each<[string, (run: RunRef) => Promise<void> | void]>([
+    ['the run was stopped', (run) => runner.stop(run)],
+    ['a new run has begun', (run) => {
+      db.prepare("INSERT INTO runs (task_id, number, status, started_at) VALUES (?, 2, 'review', datetime('now'))").run(run.taskId);
+    }],
+  ])('comes back as `already_answered` when %s while it was held', async (_name, act) => {
+    const run = await begin([step('a', [], { confirm: true })]);
+    await runner.onEnd(rowId('a'), done);
+    const id = held(only(), approve);
+    await act(run);
+    await send();
+    expect(stateOf(id)).toEqual({ state: 'returned', code: 'already_answered' });
+  });
+
+  it('leaves nothing behind when the write fails, and can be given again', async () => {
+    await begin([step('a', [], { confirm: true }), step('b', ['a'])]);
+    await runner.onEnd(rowId('a'), done);
+    const item = only();
+    db.exec("CREATE TRIGGER broken BEFORE INSERT ON run_steps BEGIN SELECT RAISE(ABORT, 'disk'); END");
+    const id = held(item, approve);
+    await send();
+    expect(stateOf(id)).toEqual({ state: 'returned', code: 'failed' });
+    expect(rows()).toEqual(['a#1.0:confirm']);
+    expect(only().rev).toBe(item.rev);
+    db.exec('DROP TRIGGER broken');
+    const again = held(only(), approve);
+    await send();
+    expect(stateOf(again)).toMatchObject({ state: 'sent' });
+  });
+
+  it('counts as sent when the hub went away right after the write, and the recovery asks the next step once', async () => {
+    const run = await begin([step('a', [], { confirm: true }), step('b', ['a'])]);
+    await runner.onEnd(rowId('a'), done);
+    const item = only();
+    // The next step never gets to its conversation.
+    runtime.onStart = gate;
+    const id = held(item, approve);
+    await send();
+    runner.close();
+    const after = new FakeStepRuntime();
+    const next = new StepRunner(db, after, () => {});
+    const again = serviceOn(next);
+    await source.answer(item.itemId, { rev: item.rev, answer: approve, answerId: id });
+    await next.recover(run);
+    await vi.waitFor(() => expect(after.asked()).toEqual(['b#1.0']));
+    expect(rows()).toEqual(['a#1.0:done', 'b#1.0:running']);
+    again.stop();
+  });
+
+  it('stays to be sent when the hub is stopping, as nothing was written', async () => {
+    await begin([step('a', [], { confirm: true })]);
+    await runner.onEnd(rowId('a'), done);
+    const id = held(only(), approve);
+    // As the hub goes down with the answer on its way: it stops the held answers, then the steps.
+    const decide = runner.decide.bind(runner);
+    vi.spyOn(runner, 'decide').mockImplementation((...args) => {
+      service.stop();
+      runner.close();
+      return decide(...args);
+    });
+    await send();
+    expect(stateOf(id)).toMatchObject({ state: 'sending' });
+    expect(rows()).toEqual(['a#1.0:confirm']);
+  });
+
+  it('is sent when the next step could not be started, which then shows as a new confirmation', async () => {
+    await begin([step('a', [], { confirm: true }), step('b', ['a'])]);
+    await runner.onEnd(rowId('a'), done);
+    runtime.failStart = () => new Error('no worktree');
+    const id = held(only(), approve);
+    await send();
+    expect(stateOf(id)).toMatchObject({ state: 'sent' });
+    await vi.waitFor(() => expect(rows()).toEqual(['a#1.0:done', 'b#1.0:confirm']));
+    expect(await source.detail(only().itemId)).toMatchObject({ reasons: ['start_failed: no worktree'] });
+  });
+
+  it('is a new item when the step that was sent back waits again', async () => {
+    await begin([step('a', [], { confirm: true })]);
+    await runner.onEnd(rowId('a'), done);
+    const first = only();
+    held(first, reject);
+    await send();
+    await runner.onEnd(rowId('a'), done);
+    expect(only().itemId).not.toBe(first.itemId);
+    expect(runtime.starts.at(-1)).toMatchObject({ attempt: 2, comment: 'once more' });
+  });
+
+  it('takes the choice of an evaluation, and needs none where the row has one', async () => {
+    await begin([evaluate('a', ['x', 'y'], [], { confirm: true })]);
+    await runner.onEnd(rowId('a'), { ...done, choice: 'nope' });
+    const item = only();
+    expect(await source.detail(item.itemId)).toMatchObject({ choices: ['x', 'y'], reasons: ['invalid_choice'] });
+    expect(() => source.check(item.itemId, approve)).toThrow(expect.objectContaining({ code: 'choice_required' }));
+    expect(() => source.check(item.itemId, { action: 'approve', choice: 'z' })).toThrow(expect.objectContaining({ code: 'invalid_choice' }));
+    expect(() => source.check(item.itemId, { action: 'approve', choice: 'x' })).not.toThrow();
+    expect(() => source.check(item.itemId, say)).toThrow(expect.objectContaining({ code: 'answer_mismatch' }));
+
+    await begin([evaluate('b', ['x', 'y'], [], { confirm: true })]);
+    await runner.onEnd(rowId('b'), { ...done, choice: 'x' });
+    expect(() => source.check(listed().at(-1)!.itemId, approve)).not.toThrow();
+  });
+});
+
+describe('a question in the list', () => {
+  it('is of the partner that asked, while the others go on, and only that one is told', async () => {
+    await begin([step('a', [], { profiles: ['p1', 'p2'] })]);
+    await runner.onEnd(rowId('a', 0), question('q1'));
+    const item = only();
+    expect(item).toMatchObject({ itemId: String(rowId('a', 0)), title: 'Which?', openFirst: false, choices: [] });
+    expect(item.titleKey).toBeUndefined();
+    const id = held(item, say);
+    await send();
+    expect(stateOf(id)).toMatchObject({ state: 'sent' });
+    await vi.waitFor(() => expect(runtime.answers).toEqual([[rowId('a', 0), 'q1', 'blue']]));
+    await source.answer(item.itemId, { rev: item.rev, answer: say, answerId: id });
+    expect(runtime.answers).toHaveLength(1);
+    expect(listed()).toEqual([]);
+  });
+
+  it('is a new one when the same text is asked again, and the old answer does not go to it', async () => {
+    await begin([step('a')]);
+    await runner.onEnd(rowId('a'), question('q1'));
+    const first = only();
+    const id = held(first, say);
+    await send();
+    await runner.onEnd(rowId('a'), question('q2'));
+    expect(only().rev).not.toBe(first.rev);
+    await source.answer(first.itemId, { rev: first.rev, answer: say, answerId: id });
+    expect(runtime.answers).toHaveLength(1);
+    await expect(source.answer(first.itemId, { rev: first.rev, answer: say, answerId: randomUUID() }))
+      .rejects.toMatchObject({ code: 'changed' });
+  });
+
+  it('leaves a permission request to its conversation: one item, and none after it is answered', async () => {
+    const run = await begin([step('a')]);
+    const sessionId = Number(db.prepare(
+      "INSERT INTO sessions (number, task_id, project_id, server_name, harness, harness_session_id, cwd, permission_mode, for_step) VALUES (1, ?, 1, 'local', 'claude', 'h', '/w', 'default', 1)",
+    ).run(run.taskId).lastInsertRowid);
+    const requests = new SessionRequests(new SqliteRequestRepository(db), () => 'claude');
+    requests.receive({ sessionId, turnId: null, generation: 1, runnerInstance: 1 }, {
+      kind: 'request', requestId: 'r1', requestKind: 'permission', tool: 'Bash', input: { command: 'ls' }, suggestions: [],
+    });
+    await runner.onEnd(rowId('a'), question('request:1', 'answer it in the conversation'));
+    const items = new WaitingItems({
+      sources: {
+        action: { ...source, list: () => [] },
+        wiki_proposal: { ...source, list: () => [] },
+        session_request: sessionRequestSource({
+          requests, sessions: new SqliteSessionRepository(db), warn: () => {}, service: { answer: async () => { throw new Error('not used'); } },
+        }),
+        run_step: source,
+      },
+      names: new SqliteWaitingNamesRepository(db), held: () => [], warn: () => {},
+    });
+    expect(items.list().items.map((item) => item.source)).toEqual(['session_request']);
+    await runner.withdrawQuestion(rowId('a'), 'request:1');
+    expect(listed()).toEqual([]);
+    expect(new SqliteRunRepository(db).current(run.taskId).runId).toBe(run.runId);
+  });
+});
+
+describe('a run that cannot be moved on, or is put away', () => {
+  it('shows one item with the reason, and takes no answer', async () => {
+    await begin([step('a', [], { confirm: true }), step('b')]);
+    await runner.onEnd(rowId('a'), done);
+    await runner.onEnd(rowId('b'), question('q1'));
+    const confirmation = listed().find((item) => item.titleKey === 'step')!;
+    const asked = listed().find((item) => item.titleKey === undefined)!;
+    const ids = [held(confirmation, approve), held(asked, say)];
+    // A newer snapshot that does not match its fingerprint.
+    db.prepare("INSERT INTO run_snapshots (run_id, kind, content, fingerprint) SELECT run_id, kind, content, 'other' FROM run_snapshots").run();
+    const item = only();
+    expect(item).toMatchObject({ open: true, openFirst: true });
+    expect(await source.detail(item.itemId)).toMatchObject({ reasons: ['snapshot_mismatch'], workflow: null });
+    expect(() => source.check(item.itemId, approve)).toThrow(expect.objectContaining({ code: 'snapshot_mismatch' }));
+    await send();
+    expect(ids.map((id) => stateOf(id))).toEqual([
+      { state: 'returned', code: 'snapshot_mismatch' }, { state: 'returned', code: 'snapshot_mismatch' },
+    ]);
+    expect(runtime.answers).toEqual([]);
+  });
+
+  it('leaves the list with its thread archived, and is closed to an answer', async () => {
+    const run = await begin([step('a', [], { confirm: true })]);
+    await runner.onEnd(rowId('a'), done);
+    const item = only();
+    db.prepare("UPDATE tasks SET archived_at = datetime('now') WHERE id = ?").run(run.taskId);
+    expect(listed()).toEqual([]);
+    expect(source.read(item.itemId)).toMatchObject({ open: false });
+  });
+
+  it('tells of every write, a stop and a late result among them', async () => {
+    runtime.failStart = () => new Error('no place');
+    const run = await begin([step('a')]);
+    let seen = changes;
+    await runner.onEnd(rowId('a'), done);
+    expect(changes).toBeGreaterThan(seen);
+    seen = changes;
+    await runner.stop(run);
+    expect(changes).toBeGreaterThan(seen);
+  });
+
+  it('refuses a blank comment and a blank answer', () => {
+    const body = contract['POST /api/held-answers'].body;
+    const input = { id: randomUUID(), source: 'run_step', itemId: '1', rev: 'r' };
+    expect(body.safeParse({ ...input, answer: { action: 'reject', comment: '  ' } }).success).toBe(false);
+    expect(body.safeParse({ ...input, answer: { action: 'answer', text: '' } }).success).toBe(false);
+    expect(body.safeParse({ ...input, answer: { action: 'reject' } }).success).toBe(false);
+    expect(body.safeParse({ ...input, answer: { action: 'approve' } }).success).toBe(true);
+  });
+});

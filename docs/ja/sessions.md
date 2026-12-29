@@ -113,7 +113,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 
 ### 預けた答え（5 秒後に送る）
 
-答えをハブに 5 秒預け、その間は取り消せる。対象は、会話の質問と許可の求め（`session_request`）、スレッドの確認と ToDo（`action`）、Wiki の提案（`wiki_proposal`）。`POST /api/sessions/:id/requests/:requestId/answer` は別の口で、いままでどおりすぐ届く。operator だけが使える（タスクの鍵・会話の鍵・読むだけの端末は使えない）。
+答えをハブに 5 秒預け、その間は取り消せる。対象は、会話の質問と許可の求め（`session_request`）、スレッドの確認と ToDo（`action`）、Wiki の提案（`wiki_proposal`）、ワークフローの確認と質問（`run_step`）。`POST /api/sessions/:id/requests/:requestId/answer` は別の口で、いままでどおりすぐ届く。operator だけが使える（タスクの鍵・会話の鍵・読むだけの端末は使えない）。
 
 | API | 内容 |
 |---|---|
@@ -123,6 +123,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 | `POST /api/held-answers/:id/dismiss` | 戻ってきたもの（`returned`）を片付ける |
 
 - `id` は送る側が作る UUID。`itemId` は、`session_request` なら `GET /api/sessions/:id` の `requests[].id`、`action` なら確認・ToDo の `id`、`wiki_proposal` なら提案の `id`。
+- `run_step` の答えは、確認なら `{ action: 'approve', choice? }` か `{ action: 'reject', comment }`（指示は必須）、質問なら `{ action: 'answer', text }`。`comment` と `text` は空白だけにできず、4000 文字まで。`itemId` と `rev` は `GET /api/waiting-items` が返す。
 - `wiki_proposal` の答えは `{ action: 'apply', acknowledgeSecrets?, confirmUnseen? }` か `{ action: 'reject' }`。`rev` は提案の `revision`。
 - `rev` は読んだときの中身を表す文字で、預けるときと渡すときの両方で比べる。`action` は `GET /api/actions` の `rev` を文字にしたもの。`session_request` の `rev` は `GET /api/waiting-items` が返す。
 - 開いてから答えるもの（一覧の `openFirst`: 許可の求め、`irreversible` の確認と ToDo、秘密らしい文字がある・食い違いが「なし」でない・誰も見ていない自動の更新に重なる Wiki の提案）は、`openedDetail: true` が無ければ 409 `open_detail_first`。
@@ -145,6 +146,27 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 - 項目には、スレッド（親も）とプロジェクトの名前、`kind`（`confirm` / `todo`）、`openFirst`、`choices` が付く。`choices[].answer` はそのまま送れる（おすすめが先頭）。空なら、開いて答える。
 - Wiki の提案の「反映」の答えには、いま必要な確かめ（`acknowledgeSecrets` / `confirmUnseen`）が入る。画面は、詳細の `secretFindings` と `unseenChanges` を見せてから反映を選ばせる。
 - 一覧（元・番号・`rev` の並び）が変わったときだけ、`waiting-items:updated` を出す。中身は空。
+
+### ワークフローの確認と質問（`run_step`）
+
+**確認**は、定義に `confirm = true` と書いたステップの終わりや、失敗などで人の判断が要る所。**質問**は、エージェントが `step_report` で聞いたこと。どちらも `steps` の実行のもので、しまったスレッドと、止めた・置き換わった実行の分は出ない。
+
+- 並べて頼んだステップの確認は、全員が終わってから 1 件で出る。詳細の `partners` に全員の結果が入る。`reasons`（失敗を越えて進める理由など）が先頭。
+- 確認の項目は `titleKey: 'step'` で、`title` はステップの名前。`openFirst: true` なので、詳細を開いてから答える。
+- 評価（`kind = "evaluate"`）の確認は、行に答えが無ければ `choice` が要る。詳細の `choices` から選ぶ。
+- 質問は `choices` が空で、文で答える。ステップの会話の**許可の求め**は、ここには出ず、`session_request` として 1 回だけ出る。
+- 見せた内容と、渡すときの内容が違えば `returned`（`changed`）。もう待っていなければ `already_answered`。
+- 預けた側は、答えを書き終えたら「送った」になる。次のステップの準備は待たない。始められなければ、理由つきの新しい確認が出る。
+- 実行の写しが信用できないときは、理由（`snapshot_mismatch`）つきの 1 件が出て、答えは断る。実行を止めて始め直す。
+
+#### ステップの会話からは答えられない
+
+ステップの会話で動く `claude` には、ハブの操作用の鍵（`AZITO_UI_TOKEN`）を渡さない（空にする）。ステップの中から操作用の API は使えず、`AZITO_UI_TOKEN` で API を呼ぶスキルの手順（`issue-default` のタスク登録など）は 401 になる。組み込みのワークフローが使うスキル（planning・implementing・reviewing・testing・pushing）は、鍵を使わない。結果と質問は、会話の鍵で使う `step_report` で返す。
+
+- 人がステップの会話を W 番号で開き、チャットで話すときも、同じ会話なので鍵は空のまま。
+- 「CLI で開く」で端末のウィンドウに移すと、そのウィンドウには、ほかのウィンドウと同じく鍵が入る。チャットに戻せば、また空になる。
+- ステップの会話を分けた（フォークした）新しい会話は、ふつうの会話なので鍵が入る。
+- これは完全な境界ではない。同じ OS の利用者のプロセスは、ハブの鍵のファイル（`data/ui-token`、`~/.azito/operator.env`、Claude Code の設定の MCP の鍵）を読める。そこまで守るには、実行の隔離が要る。
 
 ## 裏の作業
 

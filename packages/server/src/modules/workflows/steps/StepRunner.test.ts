@@ -99,7 +99,7 @@ beforeEach(() => {
   applyMigrations(db, {});
   db.prepare("INSERT INTO projects (name) VALUES ('p')").run();
   runtime = new FakeStepRuntime();
-  runner = new StepRunner(db, runtime);
+  runner = new StepRunner(db, runtime, () => undefined);
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
 
@@ -154,7 +154,7 @@ describe('StepRunner', () => {
     await vi.waitFor(() => expect(runtime.starts).toHaveLength(1));
 
     const after = new FakeStepRuntime();
-    await new StepRunner(db, after).begin(run);
+    await new StepRunner(db, after, () => undefined).begin(run);
     expect(after.starts).toEqual([]);
     expect(states()).toEqual(['a#1.0:running']);
   });
@@ -551,7 +551,7 @@ describe('StepRunner', () => {
     const run = makeRun([step('a')]);
     vi.spyOn(SqliteRunStepRepository.prototype, 'get').mockImplementationOnce(() => { throw new Error('hub down'); });
     await expect(runner.begin(run)).rejects.toThrow('hub down');
-    await new StepRunner(db, runtime).begin(run);
+    await new StepRunner(db, runtime, () => undefined).begin(run);
     expect(runtime.starts).toEqual([]);
     expect(states()).toEqual(['a#1.0:running']);
   });
@@ -607,7 +607,7 @@ describe('StepRunner after a restart of the hub', () => {
   function restart(): void {
     runner.close();
     runtime = new FakeStepRuntime();
-    runner = new StepRunner(db, runtime);
+    runner = new StepRunner(db, runtime, () => undefined);
   }
   const recoverAll = (warn: (message: string) => void = () => {}) => recoverRuns(runner, new SqliteStepsRunStore(db).recoverable(), warn);
   const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -806,7 +806,7 @@ describe('StepRunner: evaluate', () => {
     await runner.begin(run);
     await runner.onEnd(idOf('size'), answered('small'));
     const after = new FakeStepRuntime();
-    await new StepRunner(db, after).begin(run);
+    await new StepRunner(db, after, () => undefined).begin(run);
     expect(after.starts).toEqual([]);
     expect(states()).toEqual(['size#1.0:done', 'small#1.0:running']);
   });

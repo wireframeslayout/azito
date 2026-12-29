@@ -113,7 +113,7 @@ What was asked and answered is text of the conversation, so it is removed from t
 
 ### Held answers (sent 5 seconds later)
 
-An answer can be left with the hub for 5 seconds, during which it can be taken back. It covers the questions and permission requests of conversations (`session_request`), the confirmations and to-dos of threads (`action`), and proposals to the wiki (`wiki_proposal`). `POST /api/sessions/:id/requests/:requestId/answer` is a separate route and still sends at once. Operator only (no task key, conversation key or read-only device).
+An answer can be left with the hub for 5 seconds, during which it can be taken back. It covers the questions and permission requests of conversations (`session_request`), the confirmations and to-dos of threads (`action`), proposals to the wiki (`wiki_proposal`), and the confirmations and questions of workflows (`run_step`). `POST /api/sessions/:id/requests/:requestId/answer` is a separate route and still sends at once. Operator only (no task key, conversation key or read-only device).
 
 | API | What it does |
 |---|---|
@@ -123,6 +123,7 @@ An answer can be left with the hub for 5 seconds, during which it can be taken b
 | `POST /api/held-answers/:id/dismiss` | Put a `returned` one away |
 
 - `id` is a UUID the sender makes. `itemId` is `requests[].id` of `GET /api/sessions/:id` for `session_request`, the `id` of the confirmation or to-do for `action`, and the `id` of the proposal for `wiki_proposal`.
+- The answer to a `run_step` is `{ action: 'approve', choice? }` or `{ action: 'reject', comment }` (the comment is required) for a confirmation, and `{ action: 'answer', text }` for a question. `comment` and `text` may not be blank and hold 4000 characters at most. `itemId` and `rev` come from `GET /api/waiting-items`.
 - The answer to a `wiki_proposal` is `{ action: 'apply', acknowledgeSecrets?, confirmUnseen? }` or `{ action: 'reject' }`; its `rev` is the proposal's `revision`.
 - `rev` stands for the content as it was read, and is compared both when holding and when sending. For `action` it is the `rev` of `GET /api/actions` as text. The `rev` of a `session_request` is returned by `GET /api/waiting-items`.
 - What is answered only after it was opened (`openFirst` in the list: a permission request, a confirmation or to-do marked `irreversible`, a wiki proposal with something that looks like a secret, a conflict other than `none`, or automatic updates nobody has looked at) needs `openedDetail: true`, else 409 `open_detail_first`.
@@ -145,6 +146,27 @@ Everything that waits for an answer in one list, wherever it is kept (the ledger
 - An item carries the names of its thread (and parent) and project, `kind` (`confirm` / `todo`), `openFirst` and `choices`. `choices[].answer` can be sent as it is (the recommended one first); with none, open the item to answer it.
 - The `apply` choice of a wiki proposal carries the confirmations it needs now (`acknowledgeSecrets` / `confirmUnseen`). A screen shows `secretFindings` and `unseenChanges` of the detail before letting `apply` be chosen.
 - `waiting-items:updated` (no content) is sent only when the list (source, ID, `rev`) changes.
+
+### Confirmations and questions of workflows (`run_step`)
+
+A **confirmation** is the end of a step the definition marks `confirm = true`, or a place where a person has to decide, such as a failure. A **question** is what an agent asked with `step_report`. Both belong to `steps` runs; those of archived threads and of stopped or replaced runs are not listed.
+
+- The confirmation of a step asked of several partners is one item, shown once all of them have ended. `partners` of the detail holds every result; `reasons` (such as why the run would go on past a failure) comes first.
+- A confirmation has `titleKey: 'step'`, and `title` is the step's name. It has `openFirst: true`: open the detail before answering.
+- A confirmation of an evaluation (`kind = "evaluate"`) needs `choice` where the row has no answer; `choices` of the detail lists them.
+- A question has no `choices` and is answered with text. A **permission request** of a step's conversation is not listed here: it appears once, as a `session_request`.
+- If what was shown differs from what is there when it is sent, the answer is `returned` (`changed`); if nothing waits any more, `already_answered`.
+- The answer is `sent` once it is written; the next step is not waited for. If it cannot be started, a new confirmation says why.
+- A run whose snapshot cannot be trusted shows one item with the reason (`snapshot_mismatch`) and takes no answer: stop the run and start again.
+
+#### A step's conversation cannot answer
+
+The `claude` of a step's conversation is not given the hub's operator key (`AZITO_UI_TOKEN` is empty). Inside a step the operator API cannot be used, and a skill procedure that calls the API with `AZITO_UI_TOKEN` (such as the task registration of `issue-default`) gets 401. The skills of the builtin workflows (planning, implementing, reviewing, testing, pushing) use no key; results and questions go back with `step_report`, under the conversation's own key.
+
+- A person who opens the step's conversation by its W-number and talks in the chat is in the same conversation, so the key stays empty.
+- "Open in CLI" moves it to a terminal window, which is given the key like any window. Back in the chat it is empty again.
+- A fork of a step's conversation is an ordinary conversation, and is given the key.
+- This is not a complete boundary: a process of the same OS user can read the files that hold the hub's keys (`data/ui-token`, `~/.azito/operator.env`, the MCP token in the Claude Code settings). Guarding against that needs isolated execution.
 
 ## Background work
 

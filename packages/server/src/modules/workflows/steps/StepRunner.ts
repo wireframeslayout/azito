@@ -2,8 +2,9 @@ import type { SqliteDatabase } from '../../../shared/db/Database';
 import { KeyedMutex } from '../../../shared/keyedMutex';
 import type { RunRef } from '../../runs/Run';
 import { writeStepsRun } from '../../runs/runWrite';
-import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
+import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { applyDecision, type SendBack } from './applyDecision';
+import { approval, type ConfirmDecision } from './approval';
 import { decideNext } from './decideNext';
 import { StepRequestOutdatedError } from './errors';
 import { planRecovery, type RecoveryPlan } from './recovery/planRecovery';
@@ -11,10 +12,16 @@ import { runStatus } from './runStatus';
 import { SqliteRunStepRepository, type StepRowChange } from './SqliteRunStepRepository';
 import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 import type { StepRow } from './StepRow';
+import { confirmRev } from './waitingRev';
 import { REQUEST_QUESTION_PREFIX, type StepEnd, type StepRuntime, type StepStart } from './StepRuntime';
 
-/** `choice` is for an evaluation only: it gives the answer the row has none of, or takes the place of the one it has. */
-export type ConfirmDecision = { type: 'approve'; choice?: string } | { type: 'reject'; comment: string };
+/** The confirmation a person was shown: the decision is for exactly these rows, and for this `rev` of them. */
+export interface ConfirmTarget {
+  stepId: string;
+  attempt: number;
+  rowIds: readonly number[];
+  rev?: string;
+}
 
 type FinalEnd = Exclude<StepEnd, { outcome: 'question' }>;
 
@@ -29,23 +36,6 @@ function changeFor(end: FinalEnd, row: StepRow, snapshot: WorkflowRunSnapshot | 
   // Without an answer every step that asks for one would be skipped: a person gives it.
   if (end.choice === null || !step.choices.includes(end.choice)) return { state: 'confirm', reason: 'invalid_choice', summary };
   return { state, summary, choice: end.choice };
-}
-
-/** What an approval writes into each waiting row, once it is seen that the step can be approved with it. */
-function approval(step: SnapshotStep, rows: readonly StepRow[], choice: string | undefined): Array<[number, StepRowChange]> {
-  if (step.kind !== 'evaluate') {
-    if (choice !== undefined) throw new StepRequestOutdatedError('invalid_choice', `Step "${step.id}" takes no choice`);
-    return rows.map((row) => [row.id, { state: 'done' }]);
-  }
-  const answers = step.choices.join(', ');
-  return rows.map((row) => {
-    const answer = choice ?? row.choice;
-    if (answer === null) throw new StepRequestOutdatedError('choice_required', `Step "${step.id}" is approved with one of: ${answers}`);
-    if (!step.choices.includes(answer)) {
-      throw new StepRequestOutdatedError('invalid_choice', `"${answer}" is not an answer of step "${step.id}" (${answers})`);
-    }
-    return [row.id, { state: 'done', choice: answer }];
-  });
 }
 
 /** An end that is the partner's own result, not a report that none came. */
@@ -69,7 +59,8 @@ export class StepRunner {
   private handing = new Set<number>();
   private closed = false;
 
-  constructor(private db: SqliteDatabase, private runtime: StepRuntime) {
+  /** `changed` is told after anything is written: what waits for a person may be different. */
+  constructor(private db: SqliteDatabase, private runtime: StepRuntime, private changed: () => void) {
     this.rows = new SqliteRunStepRepository(db);
     this.store = new SqliteStepsRunStore(db);
   }
@@ -97,7 +88,7 @@ export class StepRunner {
         isHanding: (rowId) => this.handing.has(rowId),
       });
       return [...plan.restarts, ...(active ? this.advance(run) : [])];
-    });
+    }) ?? [];
     for (const start of starts) this.launch(this.request(run, start), start.stepRowId);
     for (const { rowId, restored } of plan.resumes) {
       const ask = () => this.runtime.resume(rowId, restored);
@@ -127,57 +118,93 @@ export class StepRunner {
     await this.turn(run, () => this.recordEnd(run, stepRowId, end));
   }
 
-  /** `rowIds` are the rows the person was shown: the decision is for exactly those. */
-  async confirm(
-    run: RunRef,
-    target: { stepId: string; attempt: number; rowIds: readonly number[] },
-    decision: ConfirmDecision,
-  ): Promise<void> {
-    await this.turn(run, () => {
-      const outdated = new StepRequestOutdatedError('confirm_outdated', `Step "${target.stepId}" no longer waits for this confirmation`);
-      if (!this.store.isActive(run)) throw outdated;
-      const snapshot = this.store.snapshot(run);
-      if (!snapshot) {
-        throw new StepRequestOutdatedError('snapshot_mismatch', `The snapshot of run ${run.runId} cannot be trusted`);
-      }
-      const own = this.rows.list(run.runId).filter((row) => row.stepId === target.stepId);
-      const attempt = own.filter((row) => row.attempt === target.attempt);
-      const waiting = attempt.filter((row) => row.state === 'confirm');
-      const superseded = own.some((row) => row.attempt > target.attempt);
-      const asShown = waiting.length === target.rowIds.length && waiting.every((row) => target.rowIds.includes(row.id));
-      if (superseded || waiting.length === 0 || !asShown || attempt.some((row) => row.state === 'running')) throw outdated;
-      // An approved row keeps its reason: it says the run went on although the step did not succeed.
-      const changes: Array<[number, StepRowChange]> = decision.type === 'approve'
-        ? approval(snapshot.steps.find((step) => step.id === target.stepId)!, waiting, decision.choice)
-        : waiting.map((row) => [row.id, { state: 'cancelled' }]);
-      for (const [id, change] of changes) this.rows.update(id, change);
-      return this.advance(run, decision.type === 'reject' ? { stepId: target.stepId, comment: decision.comment } : undefined);
-    });
+  async confirm(run: RunRef, target: ConfirmTarget, decision: ConfirmDecision): Promise<void> {
+    await this.turn(run, () => this.writeDecision(run, target, decision, null));
+  }
+
+  /**
+   * As `confirm`, but resolves once the decision is written: what follows from it is not waited for. The same `answerId`
+   * again writes nothing. Throws when the hub is stopping, as nothing was written.
+   */
+  async decide(run: RunRef, target: ConfirmTarget, decision: ConfirmDecision, answerId: string): Promise<void> {
+    const starts = await this.locked(run, () => this.writeDecision(run, target, decision, answerId));
+    if (!starts) throw new Error('The hub is stopping: the decision was not written');
+    for (const start of starts) this.launch(this.request(run, start), start.stepRowId);
   }
 
   async answer(stepRowId: number, questionId: string, answer: string): Promise<void> {
+    const handover = await this.writeAnswer(stepRowId, questionId, answer, null);
+    await handover?.();
+  }
+
+  /** As `answer`, under the same rules as `decide`. */
+  async takeAnswer(stepRowId: number, questionId: string, answer: string, answerId: string): Promise<void> {
+    const handover = await this.writeAnswer(stepRowId, questionId, answer, answerId);
+    if (!handover) throw new Error('The hub is stopping: the answer was not written');
+    this.launch(handover(), stepRowId);
+  }
+
+  private writeDecision(run: RunRef, target: ConfirmTarget, decision: ConfirmDecision, answerId: string | null): StepStart[] {
+    const own = this.rows.list(run.runId).filter((row) => row.stepId === target.stepId);
+    const attempt = own.filter((row) => row.attempt === target.attempt);
+    // Written before: also for a run that has finished meanwhile.
+    if (answerId !== null && attempt.some((row) => row.decisionAnswerId === answerId && row.state !== 'confirm')) return [];
+    const outdated = new StepRequestOutdatedError('confirm_outdated', `Step "${target.stepId}" no longer waits for this confirmation`);
+    if (!this.store.isActive(run)) throw outdated;
+    const snapshot = this.store.snapshot(run);
+    if (!snapshot) {
+      throw new StepRequestOutdatedError('snapshot_mismatch', `The snapshot of run ${run.runId} cannot be trusted`);
+    }
+    const waiting = attempt.filter((row) => row.state === 'confirm');
+    const superseded = own.some((row) => row.attempt > target.attempt);
+    const asShown = waiting.length === target.rowIds.length && waiting.every((row) => target.rowIds.includes(row.id))
+      && (target.rev === undefined || target.rev === confirmRev(waiting));
+    if (superseded || waiting.length === 0 || !asShown || attempt.some((row) => row.state === 'running')) throw outdated;
+    // An approved row keeps its reason: it says the run went on although the step did not succeed.
+    const changes: Array<[number, StepRowChange]> = decision.type === 'approve'
+      ? approval(snapshot.steps.find((step) => step.id === target.stepId)!, waiting, decision.choice)
+      : waiting.map((row) => [row.id, { state: 'cancelled' }]);
+    for (const [id, change] of changes) this.rows.update(id, { ...change, decisionAnswerId: answerId ?? undefined });
+    return this.advance(run, decision.type === 'reject' ? { stepId: target.stepId, comment: decision.comment } : undefined);
+  }
+
+  /** What hands the written answer over (nothing for one taken before), or null when the hub is stopping. */
+  private async writeAnswer(
+    stepRowId: number, questionId: string, answer: string, answerId: string | null,
+  ): Promise<(() => Promise<void>) | null> {
     if (questionId.startsWith(REQUEST_QUESTION_PREFIX)) {
       throw new StepRequestOutdatedError('answer_in_conversation', 'This request is answered in the conversation of the step');
     }
     const run = this.runOfRow(stepRowId);
-    await this.turn(run, () => {
+    let takenBefore = false;
+    const written = await this.locked(run, () => {
+      const row = this.rows.get(stepRowId);
       const pending = this.store.questions(run).find((question) => question.stepRowId === stepRowId);
-      if (pending?.questionId !== questionId || !this.store.isActive(run) || this.rows.get(stepRowId)?.state !== 'running') {
+      takenBefore = answerId !== null && row?.decisionAnswerId === answerId && pending?.questionId !== questionId;
+      if (takenBefore) return [];
+      if (pending?.questionId !== questionId || !this.store.isActive(run) || row?.state !== 'running') {
         throw new StepRequestOutdatedError('answer_outdated', `Step row ${stepRowId} no longer waits for this answer`);
+      }
+      if (answerId !== null && !this.store.snapshot(run)) {
+        throw new StepRequestOutdatedError('snapshot_mismatch', `The snapshot of run ${run.runId} cannot be trusted`);
       }
       // Kept until it is handed over: a hub that goes away in between leaves what was to be said.
       const deliveringAnswer = JSON.stringify({ question: pending.text, answer });
-      this.rows.update(stepRowId, { answeredQuestionId: questionId, deliveringAnswer });
+      this.rows.update(stepRowId, { answeredQuestionId: questionId, deliveringAnswer, decisionAnswerId: answerId ?? undefined });
       this.dropQuestion(run, stepRowId);
       this.publishStatus(run);
       this.handing.add(stepRowId);
       return [];
     });
-    try {
-      await this.handOver(run, stepRowId, 'answer_failed', () => this.runtime.answer(stepRowId, questionId, answer), questionId);
-    } finally {
-      this.handing.delete(stepRowId);
-    }
+    if (!written) return null;
+    if (takenBefore) return async () => undefined;
+    return async () => {
+      try {
+        await this.handOver(run, stepRowId, 'answer_failed', () => this.runtime.answer(stepRowId, questionId, answer), questionId);
+      } finally {
+        this.handing.delete(stepRowId);
+      }
+    };
   }
 
   /** A question that no longer waits for the run (it was answered where it was asked): the step goes on. */
@@ -219,17 +246,21 @@ export class StepRunner {
   }
 
   private async turn(run: RunRef, write: () => StepStart[]): Promise<void> {
-    const starts = await this.locked(run, write);
+    const starts = await this.locked(run, write) ?? [];
     await Promise.all(starts.map((start) => this.request(run, start)));
   }
 
-  /** `write` runs in one transaction, refused for a run that is not `steps`; what it returns is asked after the lock. */
-  private async locked(run: RunRef, write: () => StepStart[]): Promise<StepStart[]> {
+  /**
+   * `write` runs in one transaction, refused for a run that is not `steps`; what it returns is asked after the lock. Null
+   * when the hub is stopping and nothing was written.
+   */
+  private async locked(run: RunRef, write: () => StepStart[]): Promise<StepStart[] | null> {
     return this.locks.withLock(String(run.runId), async () => {
-      if (this.closed) return [];
+      if (this.closed) return null;
       const starts = writeStepsRun(this.db, run, write);
       // Taken before the lock is let go of: a recovery that follows does not ask them again.
       for (const start of starts) this.handing.add(start.stepRowId);
+      this.changed();
       return starts;
     });
   }

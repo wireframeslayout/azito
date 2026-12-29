@@ -4,6 +4,11 @@ import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStepExecution, type StepExecution } from '../../../../app/createStepExecution';
+import { uiTokenEnv } from '../../../../shared/auth/uiTokenEnv';
+import { HeldAnswerService } from '../../../held-answers/HeldAnswerService';
+import { runStepSource } from '../../../held-answers/sources/runStepSource';
+import { SqliteHeldAnswerRepository } from '../../../held-answers/SqliteHeldAnswerRepository';
+import { FakeClock } from '../../../held-answers/testing/fakeClock';
 import { WorktreeServiceFactory } from '../../../git/WorktreeServiceFactory';
 import type { IContentExtractor } from '../../../llm/ContentExtractor';
 import type { RunRef } from '../../../runs/Run';
@@ -19,6 +24,7 @@ import type { SnapshotStep, WorkflowRunSnapshot } from '../../snapshot/RunSnapsh
 import { StepRunner } from '../StepRunner';
 import { FakeStepRuntime } from '../testing/fakeStepRuntime';
 import { evaluate, step } from '../testing/snapshotSteps';
+import { WaitingSteps } from '../waitingSteps';
 import { SqliteStepSessionRepository } from './SqliteStepSessionRepository';
 import { StepReports, type StepReportInput } from './StepReports';
 
@@ -59,6 +65,7 @@ function attachExecution(timing: { quietMs?: number; haltMs?: number } = {}): vo
     contentExtractor: { generateSlug: async () => 'slug' } as unknown as IContentExtractor,
     dataDir: fixture.dataDir,
     warn: (message) => warnings.push(message),
+    changed: () => undefined,
     // Letting go of a conversation takes more than 2 s on the Windows CI: waited for there as long as the hub waits.
     timing: { quietMs: 300, scheduleMs: 60_000, retryMs: 200, haltMs: process.platform === 'win32' ? 10_000 : 2000, stopMs: 40_000, ...timing },
   });
@@ -755,6 +762,23 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     expect(stoppedRows.filter((row) => row.stepId === 'b' || row.stepId === 'c').every((row) => row.state === 'cancelled')).toBe(true);
   });
 
+  it('gives the conversation of a step no key to the hub, unlike any other', async () => {
+    await start({ claudeEnv: () => uiTokenEnv('the-token') });
+    const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+    await execution.runner.begin(run);
+    await handedOver('a');
+    const session = await harness.sessions.service.create({
+      projectId: 1, serverName: 'local', cwd: null, taskId: null, model: null, effort: null, permissionMode: 'bypassPermissions',
+    });
+    await harness.sessions.service.send(session.id, { id: randomUUID(), text: 'hi', kind: 'typed' });
+    await until(() => fakeLog(fixture).filter((entry) => entry.start).length === 2, 'the other claude to start');
+    const [ofStep, ofChat] = fakeLog(fixture).filter((entry) => entry.start);
+    // Set, and empty: nothing the conversation inherits can stand in for it.
+    expect(ofStep.uiHash).toBe('');
+    expect(ofChat.uiHash).toBe(createHash('sha256').update('the-token').digest('hex'));
+    release('a');
+  });
+
   describe('after a restart of the hub', () => {
     /** The hub goes away (its runners stay) and is put together again, picking the conversations up. */
     async function restartHub(options: HarnessOptions = {}): Promise<void> {
@@ -770,6 +794,122 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     };
     const commandText = (id: number): string | null =>
       (harness.db.prepare('SELECT command_text AS text FROM run_steps WHERE id = ?').get(id) as { text: string | null }).text;
+
+    describe('answered through the list', () => {
+      let clock: FakeClock;
+      let held: HeldAnswerService;
+      let source: ReturnType<typeof runStepSource>;
+
+      /** Made again after a restart, on the database and the runner of the hub as it is then. */
+      function heldAnswers(): void {
+        source = runStepSource({ waiting: new WaitingSteps(harness.db, () => {}), runner: execution.runner });
+        held = new HeldAnswerService({
+          repo: new SqliteHeldAnswerRepository(harness.db), sources: { action: source, session_request: source, wiki_proposal: source, run_step: source },
+          blocked: () => null, clock, delayMs: 5000, changed: () => {}, warn: (message) => warnings.push(message),
+        });
+      }
+      beforeEach(() => { clock = new FakeClock(); });
+      afterEach(() => held?.stop());
+
+      const hold = (answer: Record<string, unknown>): string => {
+        const [item] = source.list();
+        const id = randomUUID() as string;
+        held.hold({ id, source: 'run_step', itemId: item.itemId, rev: item.rev, answer, openedDetail: true });
+        return id;
+      };
+      const heldState = (id: string): string =>
+        (harness.db.prepare('SELECT state FROM held_answers WHERE id = ?').get(id) as { state: string }).state;
+
+      /** A plan to confirm, then the implementation, which asks. */
+      const planAndImplement = (): RunRef => makeRun(
+        [step('plan', [], { confirm: true }), step('implement', ['plan'])],
+        { plan: `hold:${flag('plan')}`, implement: `hold:${flag('implement')}` },
+      );
+
+      async function toConfirmation(run: RunRef): Promise<void> {
+        await execution.runner.begin(run);
+        const plan = await handedOver('plan');
+        report(plan);
+        release('plan');
+        await stateIs('plan', 'confirm');
+        heldAnswers();
+      }
+
+      async function toQuestion(run: RunRef): Promise<Row> {
+        const implement = await handedOver('implement');
+        report(implement, { outcome: 'question', question: 'Which color?' });
+        release('implement');
+        await until(() => runStatus(run) === 'waiting_input', 'the question');
+        return implement;
+      }
+
+      const begunOnAnswer = (asked: Row) => until(() => {
+        const { sessionId, commandId } = rowOf('implement')!;
+        const state = harness.sessions.service.progress(sessionId!, commandId!).turn?.state;
+        return commandId !== asked.commandId && (state === 'running' || state === 'completed');
+      }, 'claude to begin on the answer', HANDED_OVER_MS);
+
+      it('goes from the plan to the end, each answer given after it could be taken back', async () => {
+        await start();
+        const run = planAndImplement();
+        await toConfirmation(run);
+        const approval = hold({ action: 'approve' });
+        expect(rows().map((row) => row.stepId)).toEqual(['plan']);
+        await clock.advance(5000);
+        expect(heldState(approval)).toBe('sent');
+        const asked = await toQuestion(run);
+        const answer = hold({ action: 'answer', text: `hold:${flag('second')}` });
+        await clock.advance(5000);
+        expect(heldState(answer)).toBe('sent');
+        await begunOnAnswer(asked);
+        report(rowOf('implement')!);
+        release('second');
+        await until(() => runStatus(run) === 'review', 'the run to end');
+        expect(source.list()).toEqual([]);
+      });
+
+      it.each(['the held answer first', 'the recovery first'])(
+        'hands a confirmation and an answer the stopping hub did not write over once after it: %s',
+        async (order) => {
+          await start();
+          const run = planAndImplement();
+          await toConfirmation(run);
+
+          /** The hub goes down with the answer on its way, and comes up again. */
+          const restartWhileSending = async (id: string): Promise<void> => {
+            const spied = [execution.runner.decide.bind(execution.runner), execution.runner.takeAnswer.bind(execution.runner)] as const;
+            const stopping = (): void => {
+              held.stop();
+              execution.close();
+            };
+            vi.spyOn(execution.runner, 'decide').mockImplementation((...args) => { stopping(); return spied[0](...args); });
+            vi.spyOn(execution.runner, 'takeAnswer').mockImplementation((...args) => { stopping(); return spied[1](...args); });
+            await clock.advance(5000);
+            expect(heldState(id)).toBe('sending');
+            await restartHub();
+            heldAnswers();
+            if (order === 'the recovery first') await execution.recover();
+            held.start();
+            const sent = clock.advance(0);
+            if (order === 'the held answer first') await execution.recover();
+            await sent;
+            await until(() => heldState(id) === 'sent', 'the answer to be sent');
+          };
+
+          await restartWhileSending(hold({ action: 'approve' }));
+          const asked = await toQuestion(run);
+          expect(sessionTotal()).toBe(2);
+          expect(deliveries(fixture, asked.commandId!)).toBe(1);
+          await restartWhileSending(hold({ action: 'answer', text: `hold:${flag('second')}` }));
+          await begunOnAnswer(asked);
+          expect(deliveries(fixture, rowOf('implement')!.commandId!)).toBe(1);
+          expect(sessionTotal()).toBe(2);
+          report(rowOf('implement')!);
+          release('second');
+          await until(() => runStatus(run) === 'review', 'the run to end');
+        },
+      );
+    });
 
     it('recovers both running branches without handing either message over twice', async () => {
       await start();
@@ -1087,7 +1227,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       // A partner that never gets to it: the row is recorded and nothing else.
       const silent = new FakeStepRuntime();
       silent.onStart = () => new Promise<void>(() => {});
-      void new StepRunner(harness.db, silent).begin(run);
+      void new StepRunner(harness.db, silent, () => undefined).begin(run);
       await until(() => rows().length === 1, 'the row');
       await restartHub();
       await recover();

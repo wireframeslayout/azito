@@ -89,7 +89,7 @@ export type NotificationEvent =
   | { type: 'agent-session:updated'; payload: { sessionId: number } }
   | { type: 'thread-references:updated'; payload: { threadId: number } }
   | { type: 'action:updated'; payload: { actionId: number; threadId: number } }
-  | { type: 'held-answer:updated'; payload: { id: string; source: 'action' | 'session_request' | 'wiki_proposal'; itemId: string; state: 'held' | 'sending' | 'sent' | 'cancelled' | 'returned' | 'closed' } }
+  | { type: 'held-answer:updated'; payload: { id: string; source: 'action' | 'session_request' | 'wiki_proposal' | 'run_step'; itemId: string; state: 'held' | 'sending' | 'sent' | 'cancelled' | 'returned' | 'closed' } }
   | { type: 'agent-session:waiting'; payload: SessionWaitingPayload }
   | { type: 'thread:updated'; payload: { threadId: number } }
   | { type: 'task:status'; payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string } }

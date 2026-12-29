@@ -34,6 +34,8 @@ export interface StepExecutionDeps extends Omit<StepWorkspaceDeps, 'taskRepo'> {
   taskRepo: ITaskRepository;
   sessions: Pick<Sessions, 'service' | 'events'>;
   timing: StepExecutionTiming;
+  /** Told when what waits for a person may be different. */
+  changed: () => void;
 }
 
 export interface StepExecution {
@@ -81,7 +83,7 @@ export function createStepExecution(deps: StepExecutionDeps): StepExecution {
   const runtime: SessionStepRuntime = new SessionStepRuntime({
     db, conversations, rows, sender, watcher, taskRepo: deps.taskRepo, workspace: new StepWorkspace(deps), stopMs: timing.stopMs,
   });
-  const runner: StepRunner = new StepRunner(db, runtime);
+  const runner: StepRunner = new StepRunner(db, runtime, deps.changed);
   const store = new SqliteStepsRunStore(db);
   return {
     runner,
