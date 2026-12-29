@@ -76,7 +76,7 @@ describe('what Claude Code suggests as the next message', () => {
     'Press Enter to edit the selected message, Esc to cancel'])('does not read the hint %j as an empty input', (hint) => {
     expect(readInputBox('claude', typed(`\x1b[2m${hint}\x1b[0m`))).toMatchObject({ state: 'ambiguous' });
   });
-  it.each(['listening…', 'listening… · tap to send', '● REC · tap to send', 'Transcribing…', 'processing…', 'Pasting…', 'Press Ctrl-C again to exit'])('keeps what is being said to the voice input (%s below it)', (mark) => {
+  it.each(['listening…', 'listening… · tap to send', '● REC · tap to send', '⏺ REC · tap to send', 'Transcribing…', 'processing…', 'Pasting…', 'Press Ctrl-C again to exit', 'ctrl+d again to exit'])('keeps what is being said to the voice input (%s below it)', (mark) => {
     const said = real.replace('⏵⏵', `${mark} ⏵⏵`);
     expect(said).toContain(mark);
     expect(readInputBox('claude', said)).toEqual({ state: 'filled', text: 'その提案で直して' });
