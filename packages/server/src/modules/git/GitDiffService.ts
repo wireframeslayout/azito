@@ -7,7 +7,7 @@ import { pathApiFor } from '../../shared/os/hostPath';
 import type { CommandResult } from '../../shared/exec/commandSpec';
 import { runGit, combinedOutput } from './runGit';
 import { resolveGitPath, type GitTransport } from './gitPath';
-import { countUntrackedFiles, parseNumstat } from './parseStat';
+import { parseNumstat, parseStatus } from './parseStat';
 import type { IServerTransport } from '../servers/transport/ServerTransport';
 
 import { SAFE_BRANCH_PATTERN, assertNotOptionLike } from './assertSafeGitArgs';
@@ -23,7 +23,7 @@ const STAT_TIMEOUT_MS = 10_000;
  * `getStat` reads a folder an agent may be working in, and is run by merely looking at a screen: it takes no optional lock,
  * `diff` does not refresh (and so rewrite) the index, and the repository's fsmonitor program is not started.
  */
-const STAT_GIT_CONFIG = ['--no-optional-locks', '-c', 'core.quotepath=false', '-c', 'diff.autoRefreshIndex=false', '-c', 'core.fsmonitor=false'];
+const STAT_GIT_CONFIG = ['--no-optional-locks', '-c', 'core.quotepath=false', '-c', 'diff.relative=false', '-c', 'diff.autoRefreshIndex=false', '-c', 'core.fsmonitor=false'];
 
 export type GitStat =
   | { problem: 'gone' | 'not_git' | 'base_missing' }
@@ -152,9 +152,19 @@ export class GitDiffService {
     const status = await git('status', '--porcelain', '-z', '-uall');
     assertGitSucceeded(status, 'git status');
 
-    const totals = parseNumstat(diff.stdout);
-    const untracked = countUntrackedFiles(status.stdout);
-    return { problem: null, branch, ...totals, files: totals.files + untracked, untracked };
+    const tracked = parseNumstat(diff.stdout);
+    const { untracked, changed } = parseStatus(status.stdout);
+    // Without a refresh of the index, `diff` also lists a binary file of which only the time changed. A binary entry is
+    // real when `status`, which compares the content, lists it, or when a commit since the merge-base changed it.
+    let unconfirmed = tracked.binary.filter((path) => !changed.has(path));
+    if (unconfirmed.length > 0 && from !== 'HEAD') {
+      const committed = await git('diff', '--name-only', '-z', '--no-renames', from, 'HEAD', '--');
+      assertGitSucceeded(committed, 'git diff');
+      const names = new Set(committed.stdout.split('\0'));
+      unconfirmed = unconfirmed.filter((path) => !names.has(path));
+    }
+    const { additions, deletions } = tracked;
+    return { problem: null, branch, files: tracked.files - unconfirmed.length + untracked, additions, deletions, untracked };
   }
 
   /**

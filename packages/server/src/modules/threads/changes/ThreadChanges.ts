@@ -3,7 +3,7 @@ import type { ChangePlace } from '@azito/contract';
 import { CommandSpawnError, CommandTimeoutError, GitNotFoundError } from '../../../shared/exec/commandSpec';
 import { DeadlineExceededError, raceDeadline } from '../../../shared/fs/deadline';
 import type { GitDiffService, GitStat } from '../../git/GitDiffService';
-import type { IServerRepository } from '../../servers/Server';
+import type { IServerRepository, ServerConfig } from '../../servers/Server';
 import { AgentUnreachableError } from '../../servers/transport/AgentUnreachableError';
 import type { SqliteThreadPlaceRepository } from './SqliteThreadPlaceRepository';
 import { collectThreadPlaces, type ThreadPlace } from './threadPlaces';
@@ -60,20 +60,31 @@ export class ThreadChanges {
 
   async list(threadId: number, { fresh }: { fresh: boolean }): Promise<{ places: ChangePlace[]; omitted: number }> {
     const deadlineAt = Date.now() + DEADLINE_MS;
+    const serverOf = this.serversByName();
     const places = collectThreadPlaces(
       this.deps.places.runs(threadId),
       this.deps.places.conversations(threadId),
       // An agent with no recorded OS is a Unix one; a server that is gone has its paths compared as they are written.
-      (serverName) => this.deps.servers.findByName(serverName)?.hostProfile?.platform ?? 'linux',
+      (serverName) => serverOf(serverName)?.hostProfile?.platform ?? 'linux',
     );
     const shown = places.slice(0, MAX_PLACES);
     return {
-      places: await Promise.all(shown.map((place) => this.describe(place, fresh, deadlineAt))),
+      places: await Promise.all(shown.map((place) => this.describe(place, serverOf(place.serverName), fresh, deadlineAt))),
       omitted: places.length - shown.length,
     };
   }
 
-  private async describe(place: ThreadPlace, fresh: boolean, deadlineAt: number): Promise<ChangePlace> {
+  /** Each server is read once per request, however many of its rows are compared. */
+  private serversByName(): (name: string) => ServerConfig | null {
+    const read = new Map<string, ServerConfig | null>();
+    return (name) => {
+      let server = read.get(name);
+      if (server === undefined) read.set(name, server = this.deps.servers.findByName(name));
+      return server;
+    };
+  }
+
+  private async describe(place: ThreadPlace, server: ServerConfig | null, fresh: boolean, deadlineAt: number): Promise<ChangePlace> {
     const { threadId, projectId, serverName, path, run } = place;
     const base = run?.baseBranch ?? null;
     const identity = { threadId, projectId, serverName, path };
@@ -82,7 +93,6 @@ export class ThreadChanges {
       files: null, additions: null, deletions: null, untracked: null, problem,
     });
 
-    const server = this.deps.servers.findByName(serverName);
     if (!server) return uncounted('unreachable');
     try {
       const counting = this.reuse(JSON.stringify([serverName, path, base]), fresh,

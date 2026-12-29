@@ -120,6 +120,46 @@ describe('getStat with a real git', () => {
     expect(readFileSync(index).equals(before.bytes)).toBe(true);
   });
 
+  it('does not count a binary file only its time of which changed, and counts one that was changed', async () => {
+    write('same.bin', Buffer.from([0, 1, 2]));
+    write('committed.bin', Buffer.from([0, 3, 4]));
+    commit('binaries');
+    git('checkout', '-q', '-b', 'feature/x');
+    write('committed.bin', Buffer.from([0, 5, 6]));
+    commit('changed');
+    const later = new Date(Date.now() + 5_000);
+    utimesSync(join(repo, 'same.bin'), later, later);
+    utimesSync(join(repo, 'committed.bin'), later, later);
+
+    expect(await service.getStat(server, repo, 'main')).toMatchObject({ files: 1 });
+    expect(await service.getStat(server, repo, null)).toMatchObject({ files: 0 });
+    write('same.bin', Buffer.from([0, 9]));
+    expect(await service.getStat(server, repo, 'main')).toMatchObject({ files: 2 });
+    expect(await service.getStat(server, repo, null)).toMatchObject({ files: 1 });
+  });
+
+  it('counts binary changes in a subfolder of a repository set to relative diffs', async () => {
+    mkdirSync(join(repo, 'sub'));
+    write('sub/in.bin', Buffer.from([0, 1]));
+    commit('binary');
+    write('sub/in.bin', Buffer.from([0, 2]));
+    git('config', 'diff.relative', 'true');
+
+    expect(await service.getStat(server, join(repo, 'sub'), null)).toMatchObject({ files: 1 });
+  });
+
+  it('counts a file in a merge conflict once', async () => {
+    git('checkout', '-q', '-b', 'other');
+    write('a.txt', 'theirs\n');
+    commit('theirs');
+    git('checkout', '-q', 'main');
+    write('a.txt', 'ours\n');
+    commit('ours');
+    expect(() => git('merge', 'other')).toThrow();
+
+    expect(await service.getStat(server, repo, null)).toMatchObject({ problem: null, files: 1, untracked: 0 });
+  });
+
   it('does not make a commit made while it counts fail', async () => {
     for (let i = 0; i < 5; i++) {
       write('a.txt', `round ${i}\n`);
