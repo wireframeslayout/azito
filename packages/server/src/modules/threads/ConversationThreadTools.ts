@@ -1,13 +1,14 @@
 // What the agent of a conversation may add to the thread it is in. The thread, the project and the server come from the
 // conversation's row, read again at every write, never from an argument.
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { contract } from '@azito/contract';
 import type { NewAction, Action } from '../actions/Action';
 import type { ActionService } from '../actions/ActionService';
 import type { NotificationBus } from '../notifications/NotificationBus';
+import type { IServerRepository } from '../servers/Server';
 import type { Session } from '../sessions/Session';
 import type { ThreadNoteService } from './notes/ThreadNoteService';
-import { ThreadNoteError } from './notes/ThreadNote';
+import { isPlainLine, isPlainText } from './conversationText';
 import { conversationReferenceBody, type ConversationReference } from './references/conversationTarget';
 import type { SqliteThreadReferenceRepository } from './references/SqliteThreadReferenceRepository';
 import { ThreadReferenceError } from './references/ThreadReference';
@@ -27,6 +28,9 @@ export type ThreadToolErrorCode =
   | 'conversation_archived'
   | 'step_conversation'
   | 'conversation_without_thread'
+  | 'server_not_found'
+  | 'hidden_characters'
+  | 'same_option'
   | 'open_limit'
   | 'base_version_required'
   | 'subthread_limit'
@@ -49,6 +53,7 @@ export type ConversationActionInput = Omit<NewAction, 'requestId'> & { id?: stri
 
 export interface ConversationThreadToolsDeps {
   findSession(sessionId: number): Session | null;
+  servers: Pick<IServerRepository, 'findByName'>;
   threads: SqliteThreadRepository;
   archive: Pick<ThreadArchiveService, 'underParent'>;
   actions: ActionService;
@@ -57,12 +62,46 @@ export interface ConversationThreadToolsDeps {
   notificationBus: NotificationBus;
 }
 
+export interface NoteAnswer {
+  version: string;
+  /** Not there after a write. */
+  body?: string;
+  written?: false;
+  reason?: 'note_changed';
+}
+
 interface Place {
   session: Session;
   threadId: number;
 }
 
+function assertShown(field: string, text: string, allowed: (text: string) => boolean): void {
+  if (!allowed(text)) throw new ThreadToolError('hidden_characters', `${field} has control or text-direction characters that are not allowed`);
+}
+
+function assertAction({ title, detail, blocks, options = [], evidence = [] }: Omit<ConversationActionInput, 'id'>): void {
+  assertShown('title', title, isPlainLine);
+  for (const [field, text] of [['detail', detail], ['blocks', blocks]] as const) {
+    if (text) assertShown(field, text, isPlainText);
+  }
+  for (const option of options) {
+    for (const text of [option.id, option.label, option.description ?? '']) assertShown('options', text, isPlainLine);
+  }
+  if (new Set(options.map((option) => option.label.trim())).size !== options.length) {
+    throw new ThreadToolError('same_option', 'Two options read the same');
+  }
+  for (const item of evidence) {
+    assertShown('evidence.text', item.text, isPlainText);
+    if (item.type !== 'quote') continue;
+    assertShown('evidence.source', item.source, isPlainLine);
+    if (item.url) assertShown('evidence.url', item.url, isPlainLine);
+  }
+}
+
 export class ConversationThreadTools {
+  /** Of this process: after a restart a mark given before is answered with `note_changed` and the current one. */
+  private readonly markKey = randomBytes(32);
+
   constructor(private readonly deps: ConversationThreadToolsDeps) {}
 
   /** A workflow step asks with `step_report`: an answer would otherwise arrive as another message in the middle of it. */
@@ -71,6 +110,7 @@ export class ConversationThreadTools {
   }
 
   act(caller: ConversationCaller, { id, ...input }: ConversationActionInput): { id: string; state: Action['state']; answer: Action['answer']; note?: string } {
+    assertAction(input);
     const { action } = this.write(caller, ({ session, threadId }) => this.deps.actions.create(
       threadId,
       { ...input, requestId: id ?? randomUUID() },
@@ -86,8 +126,13 @@ export class ConversationThreadTools {
   }
 
   addReference(caller: ConversationCaller, input: ConversationReference): { referenceId: number; created: boolean } {
+    if (input.title !== undefined) assertShown('title', input.title, isPlainLine);
     return this.write(caller, ({ session, threadId }) => {
-      const body = contract['POST /api/threads/:id/references'].body.safeParse(conversationReferenceBody(input, session));
+      const server = this.deps.servers.findByName(session.serverName);
+      if (!server) throw new ThreadToolError('server_not_found', 'The server of this conversation is gone');
+      // No recorded OS is a Unix agent's (`ServerConfig.hostProfile`).
+      const platform = server.hostProfile?.platform ?? 'linux';
+      const body = contract['POST /api/threads/:id/references'].body.safeParse(conversationReferenceBody(input, { projectId: session.projectId, serverName: session.serverName, platform }));
       if (!body.success) throw new ThreadReferenceError('invalid_target', 'The target or the title is not valid');
       const { reference, created, changed } = this.deps.references.add(threadId, body.data, { kind: 'session', sessionId: session.id });
       if (changed) this.deps.notificationBus.emit({ type: 'thread-references:updated', payload: { threadId } });
@@ -95,34 +140,33 @@ export class ConversationThreadTools {
     });
   }
 
-  /** Without `body` it only reads. A version that is no longer the current one writes nothing and returns the current note. */
-  updateNote(caller: ConversationCaller, { body, baseVersion }: { body?: string; baseVersion?: number }): { version: number; body: string; written?: false; reason?: 'note_changed' } {
+  /**
+   * Without `body` it only reads. `version` is a mark of this thread's note as it is now, and nothing else: a write with
+   * the mark of another thread or of an earlier note writes nothing and returns the current note.
+   */
+  updateNote(caller: ConversationCaller, { body, baseVersion }: { body?: string; baseVersion?: string }): NoteAnswer {
     return this.write(caller, ({ session, threadId }) => {
-      if (body === undefined) {
-        const note = this.deps.notes.find(threadId);
-        return { version: note.version, body: note.body };
-      }
+      const current = this.deps.notes.find(threadId);
+      const mark = this.markOf(threadId, current);
+      if (body === undefined) return { version: mark, body: current.body };
       if (baseVersion === undefined) {
         throw new ThreadToolError('base_version_required', 'Read the note first (leave out body) and give its version as baseVersion');
       }
-      try {
-        const note = this.deps.notes.write(threadId, { body, baseVersion }, { kind: 'session', sessionId: session.id });
-        return { version: note.version, body: note.body };
-      } catch (err) {
-        if (!(err instanceof ThreadNoteError) || !err.note) throw err;
-        return { written: false, reason: 'note_changed', version: err.note.version, body: err.note.body };
-      }
+      if (baseVersion !== mark) return { written: false, reason: 'note_changed', version: mark, body: current.body };
+      const note = this.deps.notes.write(threadId, { body, baseVersion: current.version }, { kind: 'session', sessionId: session.id });
+      return { version: this.markOf(threadId, note) };
     });
   }
 
-  /** An active subthread of the same title is returned instead, so that a call made again adds no second one. */
+  /** An active subthread of the same title and project is returned instead, so that a call made again adds no second one. */
   async createSubthread(caller: ConversationCaller, title: string, movedBefore = false): Promise<{ thread: string; created: boolean }> {
+    assertShown('title', title, isPlainLine);
     const parentId = this.placeOf(caller).threadId;
     const made = await this.deps.archive.underParent(parentId, () => {
       const { session, threadId } = this.placeOf(caller);
       if (threadId !== parentId) return null;
       const active = this.deps.threads.list({ parentId, archived: false });
-      const same = active.find((child) => child.title.trim() === title);
+      const same = active.find((child) => child.projectId === session.projectId && child.title.trim() === title);
       if (same) return { id: same.id, created: false };
       if (active.length >= SUBTHREAD_LIMIT) {
         throw new ThreadToolError('subthread_limit', `This thread has ${SUBTHREAD_LIMIT} subthreads that are not archived`);
@@ -137,6 +181,10 @@ export class ConversationThreadTools {
       for (const threadId of [parentId, made.id]) this.deps.notificationBus.emit({ type: 'thread:updated', payload: { threadId } });
     }
     return { thread: `#${made.id}`, created: made.created };
+  }
+
+  private markOf(threadId: number, { version, body }: { version: number; body: string }): string {
+    return createHmac('sha256', this.markKey).update(JSON.stringify([threadId, version, body])).digest('hex').slice(0, 32);
   }
 
   /** The checks and the write in one transaction, with no `await` between them. */

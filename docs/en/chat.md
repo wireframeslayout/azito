@@ -52,8 +52,10 @@ The Claude Code of a chat (also one opened with **Open in CLI**) can add to the 
 |---|---|
 | `ask_confirm` / `add_todo` | Adds a confirmation or a to-do with evidence (a quote or a reason). Returns without waiting for the answer; calling again with the same `id` reads the current state and answer. At most 30 open ones per conversation |
 | `add_reference` | Adds an issue, pull request, URL, file, storage file or Wiki page as a reference. The project and the server are the conversation's |
-| `update_note` | Reads or writes the thread's note. Nothing is written over a version newer than the one read |
-| `create_subthread` | Creates a subthread under the conversation's thread (no conversation is started). One level, at most 50 that are not archived; one of the same title is returned instead |
+| `update_note` | Reads or writes the thread's note. The version is a mark of that thread's note as it was read: after the note changed, the conversation moved to another thread or the hub restarted, nothing is written and the current note is returned. A long note comes in parts |
+| `create_subthread` | Creates a subthread under the conversation's thread (no conversation is started). One level, at most 50 that are not archived; one of the same title and project is returned instead |
+
+Titles and choices take no control characters, unseen characters or marks that change the direction of writing (descriptions of a confirmation, reasons and quotes may have lines).
 
 The answer does not yet arrive in the conversation as its next message. Nothing is added to an archived thread or by an archived conversation. A conversation of a workflow step does not use these tools.
 

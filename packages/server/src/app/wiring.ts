@@ -1122,6 +1122,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const threadNoteService = new ThreadNoteService(repos.threadNoteRepo, infra.notificationBus);
   const conversationThreadTools = new ConversationThreadTools({
     findSession: (id) => repos.headlessConversations.find(id),
+    servers: repos.serverRepo,
     threads: repos.threadRepo,
     // The archive service is made below; asked only when an agent creates a subthread.
     archive: { underParent: (parentId, work) => threadArchiveService.underParent(parentId, work) },

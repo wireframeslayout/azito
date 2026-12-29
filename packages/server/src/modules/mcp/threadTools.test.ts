@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OPEN_ACTION_LIMIT, SUBTHREAD_LIMIT } from '../threads/ConversationThreadTools';
 import { createMcpHarness, rpc, type McpHarness } from './testing/mcpHarness';
+import { READ_CHUNK_CHARS } from './wikiTools';
 
 // Real runner processes: slow on a loaded machine.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -84,14 +85,54 @@ describe('what each tool adds', () => {
 
   it('the note, written only over the version that was read', async () => {
     const { id, key } = await harness.running();
-    expect(await answered(key, 'update_note', {})).toEqual({ version: 0, body: '' });
+    const empty = await answered(key, 'update_note', {});
+    expect(empty).toEqual({ version: expect.stringMatching(/^[0-9a-f]{32}$/), body: '' });
     await refused(key, 'update_note', { body: 'no version' }, 'base_version_required');
-    expect(await answered(key, 'update_note', { body: 'first', baseVersion: 0 })).toEqual({ version: 1, body: 'first' });
-    // The user writes meanwhile.
+    await refused(key, 'update_note', { body: 'x', baseVersion: 0 }, 'invalid_input');
+    const first = await answered(key, 'update_note', { body: 'first', baseVersion: empty.version });
+    expect(first).toEqual({ version: expect.any(String) });
+    expect(await answered(key, 'update_note', {})).toEqual({ version: first.version, body: 'first' });
+    // The user writes while the agent has what it read.
     db.prepare("UPDATE thread_notes SET body = 'theirs', version = 2, updated_by_kind = 'operator', updated_by_id = NULL").run();
-    expect(await answered(key, 'update_note', { body: 'mine', baseVersion: 1 })).toEqual({ written: false, reason: 'note_changed', version: 2, body: 'theirs' });
-    expect(await answered(key, 'update_note', {})).toEqual({ version: 2, body: 'theirs' });
+    const conflict = await answered(key, 'update_note', { body: 'mine', baseVersion: first.version });
+    expect(conflict).toEqual({ written: false, reason: 'note_changed', version: expect.any(String), body: 'theirs' });
+    expect(await answered(key, 'update_note', {})).toEqual({ version: conflict.version, body: 'theirs' });
     expect(db.prepare('SELECT body, updated_by_id FROM thread_note_versions WHERE version = 1').get()).toEqual({ body: 'first', updated_by_id: id });
+    // The same body under another version number is another note.
+    db.prepare('UPDATE thread_notes SET version = 3').run();
+    expect(await answered(key, 'update_note', { body: 'mine', baseVersion: conflict.version })).toMatchObject({ written: false });
+  });
+
+  it('nothing over the note of the thread the conversation was moved to after reading another', async () => {
+    const first = await harness.running();
+    const second = await harness.running();
+    for (const [key, body] of [[first.key, 'note of A'], [second.key, 'note of B']] as const) {
+      const { version } = await answered(key, 'update_note', {});
+      await answered(key, 'update_note', { body, baseVersion: version });
+    }
+    const readInA = await answered(first.key, 'update_note', {});
+    moveTo(first.id, threadOf(second.id));
+    expect(await answered(first.key, 'update_note', { body: 'from A', baseVersion: readInA.version })).toMatchObject({ written: false, body: 'note of B' });
+    expect(await answered(second.key, 'update_note', {})).toMatchObject({ body: 'note of B' });
+  });
+
+  it('a long note in parts that lose nothing, saying to read them all before writing', async () => {
+    const { key } = await harness.running();
+    const write = async (body: string) => {
+      const { version } = await answered(key, 'update_note', {});
+      return answered(key, 'update_note', { body, baseVersion: version });
+    };
+    await write('a'.repeat(READ_CHUNK_CHARS));
+    expect(Object.keys(await answered(key, 'update_note', {}))).toEqual(['version', 'body']);
+    const long = `${'あ'.repeat(READ_CHUNK_CHARS - 1)}𠮷${'い'.repeat(200)}`;
+    expect(Object.keys(await write(long))).toEqual(['version']);
+    const part = await answered(key, 'update_note', {});
+    expect(part.warning).toContain('before you write');
+    const rest = await answered(key, 'update_note', { offset: part.nextOffset });
+    expect(rest).toEqual({ version: part.version, body: expect.any(String) });
+    expect(`${part.body}${rest.body}`).toBe(long);
+    await refused(key, 'update_note', { body: 'x', baseVersion: part.version, offset: 1 }, 'invalid_input');
+    expect(await answered(key, 'update_note', { body: 'x', baseVersion: 'old' })).toMatchObject({ written: false, nextOffset: part.nextOffset });
   });
 
   it('a subthread in the conversation\'s project, once per title, and no conversation in it', async () => {
@@ -112,7 +153,7 @@ describe('what each tool adds', () => {
 describe('what the tools cannot be made to do', () => {
   const calls: Array<[string, object]> = [
     ['ask_confirm', confirm()], ['add_todo', todo()], ['add_reference', { kind: 'url', target: 'https://example.com' }],
-    ['update_note', { body: 'x', baseVersion: 0 }], ['create_subthread', { title: 't' }],
+    ['update_note', { body: 'x', baseVersion: 'v' }], ['create_subthread', { title: 't' }],
   ];
 
   it('write anywhere that is named by an argument', async () => {
@@ -236,6 +277,42 @@ describe('what the tools cannot be made to do', () => {
     expect(db.prepare('SELECT COUNT(*) FROM tasks WHERE parent_id = ?').pluck().get(left)).toBe(0);
   });
 
+  it('put characters that change how it looks into what the user reads', async () => {
+    const { key } = await harness.running();
+    const before = written();
+    const unseen = ['a\0', 'a\u001b[31m', 'a\nb', 'a\u2028b', 'a\u2029b', '\u202eb', 'a\u2066b', 'a\u200fb'];
+    for (const bad of unseen) {
+      for (const [name, args] of [
+        ['ask_confirm', confirm({ title: bad })], ['add_todo', todo({ title: bad })],
+        ['ask_confirm', confirm({ options: [{ id: 'a', label: bad }, { id: 'b', label: 'B' }] })],
+        ['ask_confirm', confirm({ options: [{ id: 'a', label: 'A', description: bad }, { id: 'b', label: 'B' }] })],
+        ['add_reference', { kind: 'url', target: 'https://example.com', title: bad }],
+        ['create_subthread', { title: `x${bad}x` }],
+      ] as const) {
+        const result = await tool(key, name, args);
+        expect(result.isError, `${name} ${JSON.stringify(args)}`).toBe(true);
+      }
+    }
+    for (const bad of ['a\0', 'a\u001b', 'a\u202eb', 'a\u200eb']) {
+      for (const change of [{ detail: bad }, { blocks: bad }, { evidence: [{ type: 'reason', text: bad }] }, { evidence: [{ type: 'quote', text: bad, source: 's' }] }]) {
+        await refused(key, 'ask_confirm', confirm(change), 'hidden_characters');
+      }
+    }
+    await refused(key, 'ask_confirm', confirm({ options: [{ id: 'a', label: 'Yes' }, { id: 'b', label: ' Yes ' }] }), 'same_option');
+    expect(written()).toEqual(before);
+    await answered(key, 'ask_confirm', confirm({ detail: 'one\r\ntwo\n\tthree', evidence: [{ type: 'quote', text: 'line\nline', source: 's' }] }));
+  });
+
+  it('take a subthread of another project for its own in a thread across projects', async () => {
+    const { id, key } = await harness.running();
+    const root = Number(db.prepare("INSERT INTO tasks (project_id, title) VALUES (NULL, 'across')").run().lastInsertRowid);
+    const other = Number(db.prepare("INSERT INTO tasks (project_id, parent_id, title) VALUES (2, ?, 'same')").run(root).lastInsertRowid);
+    moveTo(id, root);
+    const made = await answered(key, 'create_subthread', { title: 'same' });
+    expect(made).toMatchObject({ created: true });
+    expect(made.thread).not.toBe(`#${other}`);
+  });
+
   it('be used by a workflow step, which is not shown them', async () => {
     const { id, key } = await harness.running();
     db.prepare('UPDATE sessions SET for_step = 1 WHERE id = ?').run(id);
@@ -251,7 +328,7 @@ describe('what the tools cannot be made to do', () => {
     const { key } = await harness.running();
     await answered(key, 'ask_confirm', confirm({ title: 'SECRET-TITLE', evidence: [{ type: 'reason', text: 'SECRET-EVIDENCE' }] }));
     db.exec("CREATE TRIGGER broken BEFORE INSERT ON thread_notes BEGIN SELECT RAISE(ABORT, 'SECRET-NOTE'); END");
-    await refused(key, 'update_note', { body: 'SECRET-NOTE', baseVersion: 0 }, 'internal_error');
+    await refused(key, 'update_note', { body: 'SECRET-NOTE', baseVersion: (await answered(key, 'update_note', {})).version }, 'internal_error');
     expect(harness.logged.join('\n')).toContain('update_note failed');
     expect(harness.logged.join('\n')).not.toContain('SECRET');
   });

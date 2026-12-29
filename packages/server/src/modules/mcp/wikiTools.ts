@@ -34,7 +34,7 @@ const scopeOf = (access: SessionAccess, name: 'project' | 'global'): WikiScope =
 const named = <T extends { scope: WikiScope }>(item: T): Omit<T, 'scope'> & { scope: WikiScope['type'] } => ({ ...item, scope: item.scope.type });
 
 /** Where the part starting at `start` ends, never in the middle of a character. */
-function chunkEnd(text: string, start: number): number {
+export function chunkEnd(text: string, start: number): number {
   const end = Math.min(text.length, start + READ_CHUNK_CHARS);
   const last = text.charCodeAt(end - 1);
   return end < text.length && last >= 0xd800 && last <= 0xdbff ? end - 1 : end;

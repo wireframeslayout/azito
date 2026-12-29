@@ -1,5 +1,8 @@
+import type { HostPlatform } from '../../../shared/os/hostEnv';
+import { pathApiFor } from '../../../shared/os/hostPath';
 import { validateStoragePath, StorageOperationError } from '../../files/storage/storageOperations';
 import { isValidPageId } from '../../wiki/pageFormat';
+import { isPlainPath } from '../conversationText';
 import { ThreadReferenceError } from './ThreadReference';
 
 /** The kinds a conversation may add: a thread or a window is named by a number, which its tools do not take. */
@@ -33,17 +36,23 @@ function wikiTarget(projectId: number, target: string): { projectId: number | nu
   return { projectId: global ? null : projectId, pageId };
 }
 
+/** A relative path is left as it is, for the reference API to refuse. */
+function filePath(platform: HostPlatform, target: string): string {
+  if (!isPlainPath(target)) throw new ThreadReferenceError('invalid_target', 'A file path has no control or text-direction characters');
+  const paths = pathApiFor(platform);
+  return paths.isAbsolute(target) ? paths.normalize(target) : target;
+}
+
 /** The body of the reference API for what a conversation names: the project and the server are the conversation's. */
 export function conversationReferenceBody(
   { kind, target, title }: ConversationReference,
-  place: { projectId: number; serverName: string },
+  { projectId, serverName, platform }: { projectId: number; serverName: string; platform: HostPlatform },
 ): unknown {
-  const { projectId, serverName } = place;
   const targetOf = {
     issue: () => ({ url: target }),
     pull_request: () => ({ url: target }),
     url: () => ({ url: target }),
-    file: () => ({ projectId, serverName, path: target }),
+    file: () => ({ projectId, serverName, path: filePath(platform, target) }),
     storage: () => ({ projectId, key: storageKey(projectId, target) }),
     wiki: () => wikiTarget(projectId, target),
   };

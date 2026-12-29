@@ -102,6 +102,7 @@ export async function createMcpHarness(): Promise<McpHarness> {
   const sessionRepo = new SqliteSessionRepository(db);
   const threadTools = new ConversationThreadTools({
     findSession: (id) => sessionRepo.find(id),
+    servers: new SqliteServerRepository(db, null),
     threads,
     archive,
     actions,
