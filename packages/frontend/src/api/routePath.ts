@@ -9,7 +9,9 @@ export const REQUIRED_QUERY: Partial<Record<ContractKey, readonly string[]>> = {
   'GET /api/browser/devtools': ['server'],
   'GET /api/browser/status': ['server'],
   'POST /api/browser/stop': ['server'],
-  'GET /api/chat-commands': ['worker_type'],
+  'GET /api/messages': ['number'],
+  'GET /api/messages/peers': ['as'],
+  'GET /api/messages/whoami': ['server', 'pane'],
   'POST /api/hooks/tmux': ['event', 'server'],
   'GET /api/projects/:id/remote-issues': ['repo_id'],
   'GET /api/projects/:id/remote-issues/:number': ['repo_id'],
@@ -36,6 +38,7 @@ export const REQUIRED_QUERY: Partial<Record<ContractKey, readonly string[]>> = {
   'GET /api/wiki/search': ['q'],
   'GET /api/sessions/start-folders': ['projectId', 'serverName'],
   'GET /api/sessions/:id/files': ['q'],
+  'GET /api/windows/:id/files': ['q'],
 };
 
 /** `*` takes the rest of the path; `:name` one segment. */

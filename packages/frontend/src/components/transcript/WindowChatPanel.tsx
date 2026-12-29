@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
-import { Button, EmptyState, LoadingState } from '../ui';
+import { Button } from '../ui';
+import ChatSurface from './ChatSurface';
 import ConversationView from './ConversationView';
 import SubagentChat from './SubagentChat';
 import PromptInputBar from './PromptInputBar';
+import { NO_OLDER_ENTRIES } from './TranscriptLog';
 import { hostUnavailableReason, type HostUnavailableReason } from './hostUnavailable';
 import type { ResolveWindowResult, TranscriptErrorResponse, UnresolvedReason } from './transcriptTypes';
 import type { WindowViewMode } from '../../lib/windowViewMode';
 
 interface WindowChatPanelProps {
+  /** The place in the window's toolbar for the subagents' button. */
+  subagentSlot: HTMLElement | null;
   windowId: number;
+  serverName: string;
   onOpenTerminal: () => void;
   /** SP 端末⇄チャットのミニトグル（PromptInputBar 左端、Issue #69 S8）へ渡す現在値。
    * SP・TaskPanel 配下からのみ渡される（TerminalContainer 参照）。省略時はトグル自体を出さない
@@ -53,7 +58,7 @@ const POST_SEND_POLL_MAX_ATTEMPTS = 10;
 const askWindow = (windowId: number) => callApiWithStatus('GET /api/transcripts/resolve-window', { query: { windowId: String(windowId) } })
   .then(({ status, body }) => ({ status, body: body as ResolveWindowResult | TranscriptErrorResponse }));
 
-export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, onOpenTerminal }: WindowChatPanelProps) {
+export default function WindowChatPanel({ windowId, serverName, viewMode, onChangeViewMode, onOpenTerminal, subagentSlot }: WindowChatPanelProps) {
   const { t } = useTranslation('transcript');
   const [state, setState] = useState<ResolveState>({ kind: 'loading' });
   const [retryTick, setRetryTick] = useState(0);
@@ -150,70 +155,92 @@ export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, 
 
   if (state.kind === 'loading') {
     return (
-      <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <LoadingState message={t('windowChat.loading')} />
-      </div>
+      <ChatSurface
+        log={{
+          entries: [],
+          loading: true,
+          loadingMessage: t('windowChat.loading'),
+          notFound: false,
+          error: null,
+          older: NO_OLDER_ENTRIES,
+          agentLabel: '',
+        }}
+      />
     );
   }
 
   if (state.kind === 'error' || state.kind === 'unresolved') {
     const reason = state.kind === 'unresolved' ? state.reason : 'error';
     return (
-      <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <EmptyState
-          title={t(`windowChat.notFound.${reason}`)}
-          action={<div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 'var(--space-2)' }}>
-            <Button style={{ minHeight: 44 }} onClick={() => setRetryTick((n) => n + 1)}>{t('windowChat.retry')}</Button>
-            <Button style={{ minHeight: 44 }} onClick={onOpenTerminal}>{t('windowChat.openTerminal')}</Button>
-          </div>}
-        />
-      </div>
+      <ChatSurface
+        log={{
+          entries: [],
+          loading: false,
+          notFound: true,
+          notFoundTitle: t(`windowChat.notFound.${reason}`),
+          notFoundAction: (
+            <>
+              <Button onClick={() => setRetryTick((n) => n + 1)}>{t('windowChat.retry')}</Button>
+              <Button onClick={onOpenTerminal}>{t('windowChat.openTerminal')}</Button>
+            </>
+          ),
+          error: null,
+          older: NO_OLDER_ENTRIES,
+          agentLabel: '',
+        }}
+      />
     );
   }
 
   if (state.kind === 'pane-only') {
+    const unavailable = state.hostUnavailable;
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          {state.hostUnavailable ? (
-            <EmptyState
-              title={t(`windowChat.notFound.${state.hostUnavailable}`)}
-              description={t(`windowChat.hostUnavailableDescription.${state.hostUnavailable}`)}
-              action={<Button size="sm" onClick={() => setRetryTick((n) => n + 1)}>{t('windowChat.retry')}</Button>}
-            />
-          ) : (
-            <EmptyState title={t('windowChat.empty.title')} description={t('windowChat.empty.description')} />
-          )}
-        </div>
-        <PromptInputBar
-          windowId={windowId}
-          paneId={state.paneId}
-          draftKey={`window-${windowId}`}
-          agentDetected={state.agentDetected}
-          slashCommandsVisibleInLog={state.slashCommandsVisibleInLog}
-          agentType={state.agentType}
-          contextHistory={[]}
-          onSent={pollForSession}
-          viewMode={viewMode}
-          onChangeViewMode={onChangeViewMode}
-        />
-      </div>
+      <ChatSurface
+        log={{
+          entries: [],
+          loading: false,
+          notFound: false,
+          error: unavailable,
+          errorTitle: unavailable ? t(`windowChat.notFound.${unavailable}`) : undefined,
+          errorDescription: unavailable ? t(`windowChat.hostUnavailableDescription.${unavailable}`) : null,
+          onRetry: () => setRetryTick((n) => n + 1),
+          older: NO_OLDER_ENTRIES,
+          agentLabel: state.agentType?.toUpperCase() ?? '',
+          emptyTitle: unavailable ? undefined : t('windowChat.empty.title'),
+          emptyDescription: unavailable ? undefined : t('windowChat.empty.description'),
+        }}
+        composer={(
+          <PromptInputBar
+            windowId={windowId}
+            serverName={serverName}
+            paneId={state.paneId}
+            draftKey={`window-${windowId}`}
+            agentDetected={state.agentDetected}
+            slashCommandsVisibleInLog={state.slashCommandsVisibleInLog}
+            agentType={state.agentType}
+            contextHistory={[]}
+            onSent={pollForSession}
+            viewMode={viewMode}
+            onChangeViewMode={onChangeViewMode}
+          />
+        )}
+      />
     );
   }
 
-  const Chat = state.agentType === 'claude' ? SubagentChat : ConversationView;
-  return (
-    <Chat
-      key={`${windowId}:${state.sessionId}`}
-      onParentChanged={resolve}
-      windowId={windowId}
-      sessionId={state.sessionId}
-      agentType={state.agentType}
-      paneId={state.paneId}
-      agentDetected={state.agentDetected}
-      slashCommandsVisibleInLog={state.slashCommandsVisibleInLog}
-      viewMode={viewMode}
-      onChangeViewMode={onChangeViewMode}
-    />
-  );
+  const conversation = {
+    windowId,
+    serverName,
+    sessionId: state.sessionId,
+    agentType: state.agentType,
+    paneId: state.paneId,
+    agentDetected: state.agentDetected,
+    slashCommandsVisibleInLog: state.slashCommandsVisibleInLog,
+    viewMode,
+    onChangeViewMode,
+  };
+  const key = `${windowId}:${state.sessionId}`;
+  return state.agentType === 'claude'
+    ? <SubagentChat key={key} {...conversation} onParentChanged={resolve} headerSlot={subagentSlot} />
+    : <ConversationView key={key} {...conversation} />;
 }

@@ -5,6 +5,7 @@ import { Badge, Button, LoadingState, Notice, CopyableCommand } from '../../ui';
 import BecomeManagementDialog from './BecomeManagementDialog';
 import BecomeSubClientDialog from './BecomeSubClientDialog';
 import DeviceList from './DeviceList';
+import SignInExpiry from './SignInExpiry';
 import './devices.css';
 
 /**
@@ -57,6 +58,7 @@ export default function DevicesSection() {
   return (
     <>
       {current}
+      <SignInExpiry />
       <Notice
         tone="info"
         style={{ marginTop: 'var(--space-3)' }}

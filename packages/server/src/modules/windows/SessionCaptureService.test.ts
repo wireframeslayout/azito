@@ -25,6 +25,7 @@ function makeWindow(overrides?: Partial<Window>): Window {
     workingDirectory: '/home/user/project',
     paneLayout: null,
     sleeping: false,
+    messagingEnabled: false,
     createdAt: '2026-01-01T00:00:00',
     ...overrides,
   };

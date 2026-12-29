@@ -85,6 +85,14 @@ describe('AgentTranscriptSource', () => {
     await expect(source.getSessionCwd(SID)).rejects.toThrow('failed (500)');
   });
 
+  it("reads an older agent's subagents, which name neither the call nor the start, as not known", async () => {
+    const summary = { id: 'a1', name: 'n', description: 'd', agentType: 'Explore', model: null, status: 'finished' };
+    const client = clientReturning({ [`/api/transcripts/claude/sessions/${SID}/subagents`]: { status: 200, body: { subagents: [summary] } } });
+    const source = new AgentTranscriptSource('claude', 'srv', client);
+
+    expect(await source.listSubagents(SID)).toEqual([{ ...summary, toolUseId: null, startedAtMs: null }]);
+  });
+
   describe('response validation (the agent host is not trusted)', () => {
     const entriesPath = `/api/transcripts/claude/sessions/${SID}/entries`;
     const goodEntry = { uuid: 'u1', type: 'user', timestamp: null, blocks: [{ kind: 'text', text: 'hi' }] };

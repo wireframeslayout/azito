@@ -61,7 +61,7 @@ async function begin(endpoint: { url: string; host: string } | null): Promise<nu
   return newConversation(hub.sessions, fixture);
 }
 
-const send = (session: number, text = 'hi') => hub.sessions.service.send(session, { id: randomUUID(), text });
+const send = (session: number, text = 'hi') => hub.sessions.service.send(session, { id: randomUUID(), text, kind: 'typed' });
 const turns = (session: number) => hub.sessions.service.detail(session).turns;
 const done = (session: number) => until(() => turns(session).at(-1)!.state === 'completed', 'the turn');
 const started = () => fakeLog(fixture).find((entry) => entry.start)!.start as string[];

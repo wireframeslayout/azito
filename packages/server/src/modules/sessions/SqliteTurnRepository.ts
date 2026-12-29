@@ -1,11 +1,12 @@
 import { createHash } from 'crypto';
 import type { SqliteDatabase } from '../../shared/db/Database';
-import type { SessionCommand, SessionTurn, TurnNotice, TurnState } from './Session';
+import type { SessionCommand, SessionTurn, TurnKind, TurnNotice, TurnState } from './Session';
 
 interface TurnRow {
   id: number;
   session_id: number;
   command_id: string;
+  turn_kind: TurnKind;
   state: TurnState;
   reason: string | null;
   resolution: SessionTurn['resolution'];
@@ -32,7 +33,7 @@ const UNFINISHED = "state IN ('accepted', 'running')";
 
 function toTurn(row: TurnRow): SessionTurn {
   return {
-    id: row.id, sessionId: row.session_id, commandId: row.command_id, state: row.state, reason: row.reason, resolution: row.resolution,
+    id: row.id, sessionId: row.session_id, commandId: row.command_id, kind: row.turn_kind, state: row.state, reason: row.reason, resolution: row.resolution,
     usage: row.usage ? (JSON.parse(row.usage) as Record<string, unknown>) : null,
     notices: row.notices ? (JSON.parse(row.notices) as TurnNotice[]) : [],
     createdAt: row.created_at, startedAt: row.started_at, endedAt: row.ended_at,
@@ -61,17 +62,22 @@ export class SqliteTurnRepository {
   /** Writes a command down, with its turn for a message. This is what "accepted" means: before anything is sent. */
   record(command: {
     id: string; sessionId: number; generation: number; kind: SessionCommand['kind']; body: string | null;
-    targetCommandId?: string | null; runnerInstance?: number | null;
+    /** What the sender wrote, when `body` has more than that: the hash is of this. */
+    written?: string;
+    turnKind?: TurnKind; targetCommandId?: string | null; runnerInstance?: number | null;
   }): void {
     this.transaction(() => {
+      const { written, ...row } = command;
+      const hashed = written ?? row.body;
       this.db.prepare(`
         INSERT INTO session_commands (id, session_id, generation, kind, body, body_hash, state, target_command_id, runner_instance)
         VALUES (@id, @sessionId, @generation, @kind, @body, @bodyHash, 'recorded', @targetCommandId, @runnerInstance)
       `).run({
-        targetCommandId: null, runnerInstance: null, ...command, bodyHash: command.body === null ? null : hashBody(command.body),
+        targetCommandId: null, runnerInstance: null, ...row, bodyHash: hashed === null ? null : hashBody(hashed),
       });
       if (command.kind === 'user') {
-        this.db.prepare("INSERT INTO session_turns (session_id, command_id, state) VALUES (?, ?, 'accepted')").run(command.sessionId, command.id);
+        this.db.prepare("INSERT INTO session_turns (session_id, command_id, turn_kind, state) VALUES (?, ?, ?, 'accepted')")
+          .run(command.sessionId, command.id, command.turnKind ?? 'typed');
       }
     });
   }
@@ -113,6 +119,22 @@ export class SqliteTurnRepository {
     return row ? toTurn(row) : null;
   }
 
+  /** Whether a command ID is the notice of a message from another conversation. */
+  isNoticeTurn(commandId: string): boolean {
+    return this.db.prepare("SELECT 1 FROM session_turns WHERE command_id = ? AND turn_kind = 'notice'").get(commandId) !== undefined;
+  }
+
+  /** Whether the conversation already has a message a person typed. */
+  hasTypedTurn(sessionId: number): boolean {
+    return this.db.prepare("SELECT 1 FROM session_turns WHERE session_id = ? AND turn_kind = 'typed' LIMIT 1").get(sessionId) !== undefined;
+  }
+
+  /** How many messages a person typed in the conversation. */
+  countTypedTurns(sessionId: number): number {
+    const row = this.db.prepare("SELECT COUNT(*) AS count FROM session_turns WHERE session_id = ? AND turn_kind = 'typed'").get(sessionId) as { count: number };
+    return row.count;
+  }
+
   /** The latest `limit` turns, oldest first. */
   recent(sessionId: number, limit: number): SessionTurn[] {
     const rows = this.db.prepare('SELECT * FROM session_turns WHERE session_id = ? ORDER BY id DESC LIMIT ?').all(sessionId, limit) as TurnRow[];
@@ -141,6 +163,14 @@ export class SqliteTurnRepository {
       UPDATE session_turns SET state = ?, reason = ?, ended_at = datetime('now') WHERE command_id = ? AND ${UNFINISHED}
     `).run(state, reason, commandId).changes;
     if (changed > 0 && state !== 'broken') this.dropBody(commandId);
+  }
+
+  /**
+   * Every turn of a fork that was not made as asked has failed, also one that had ended. A text still kept stays, to be shown.
+   */
+  failFork(sessionId: number, reason: string): void {
+    this.db.prepare("UPDATE session_turns SET state = 'failed', reason = ?, ended_at = COALESCE(ended_at, datetime('now')) WHERE session_id = ?")
+      .run(reason, sessionId);
   }
 
   /**

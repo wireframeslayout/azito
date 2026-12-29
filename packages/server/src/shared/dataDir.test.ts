@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { resolveDataDir, _resetReleaseDefaultNotice } from './dataDir';
+import { resolveDataDir, resolveBuiltinWorkflowsDir, _resetReleaseDefaultNotice } from './dataDir';
 import * as releaseInfo from './releaseInfo';
 import { createSecretFileGuard, type SecretFileGuard } from './os/secretFileGuard';
 
@@ -44,6 +44,7 @@ describe('resolveDataDir', () => {
     expect(paths.uiToken).toMatch(/data[/\\]ui-token$/);
     expect(paths.browserProfile).toMatch(/data[/\\]browser-profile$/);
     expect(paths.sidekicks).toMatch(/data[/\\]sidekicks$/);
+    expect(paths.workflows).toMatch(/data[/\\]workflows$/);
   });
 
   it('consolidates all paths under AZITO_DATA_DIR when set', () => {
@@ -60,6 +61,7 @@ describe('resolveDataDir', () => {
     expect(paths.uiToken).toBe(path.join(dataDir, 'ui-token'));
     expect(paths.browserProfile).toBe(path.join(dataDir, 'browser-profile'));
     expect(paths.sidekicks).toBe(path.join(dataDir, 'sidekicks'));
+    expect(paths.workflows).toBe(path.join(dataDir, 'workflows'));
 
     expect(secretFileGuard.inspect(dataDir, 'dir')).toEqual({ ok: true });
   });
@@ -110,6 +112,7 @@ describe('resolveDataDir', () => {
       expect(paths.uiToken).toBe(path.join(expected, 'ui-token'));
       expect(paths.browserProfile).toBe(path.join(expected, 'browser-profile'));
       expect(paths.sidekicks).toBe(path.join(expected, 'sidekicks'));
+      expect(paths.workflows).toBe(path.join(expected, 'workflows'));
     });
 
     it('announces the release-mode default data dir once per process', () => {
@@ -160,6 +163,10 @@ describe('resolveDataDir', () => {
       const paths = resolveDataDir(stubGuard());
       expect(paths.db).toMatch(/data\.db$/);
       expect(paths.masterKey).toMatch(/data[/\\]master\.key$/);
+    });
+
+    it('resolves the builtin workflow folder under the harness root', () => {
+      expect(resolveBuiltinWorkflowsDir()).toBe(path.join(releaseInfo.resolveRoot(), 'harness', 'workflows'));
     });
   });
 });

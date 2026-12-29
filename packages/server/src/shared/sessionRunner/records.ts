@@ -39,6 +39,15 @@ export function readClaudeEvent(data: Record<string, unknown>): ClaudeEvent {
   return NOTHING;
 }
 
+/**
+ * What made `claude` begin a turn for a schedule (`loop_wakeup`: a `ScheduleWakeup`; `schedule_wakeup`: a `CronCreate` job),
+ * or null for any other line. It is told by the turn's `started`, under an ID no message of ours has, before `init`.
+ */
+export function wakeupSourceOf(data: Record<string, unknown>): string | null {
+  if (data.type !== 'command_lifecycle' || data.state !== 'started') return null;
+  return typeof data.wakeup_source === 'string' ? data.wakeup_source : null;
+}
+
 /** The list of background tasks, which `claude` sends whole each time it changes; null for any other line. */
 export function backgroundTasksOf(data: Record<string, unknown>): { id: string; description: string }[] | null {
   if (data.type !== 'system' || data.subtype !== 'background_tasks_changed' || !Array.isArray(data.tasks)) return null;
@@ -68,4 +77,21 @@ export function controlErrorLine(requestId: string): Record<string, unknown> {
 
 export function isToolRequest(data: Record<string, unknown>): boolean {
   return (data.request as { subtype?: unknown } | undefined)?.subtype === 'can_use_tool';
+}
+
+/** An answer to a `title:…` request, whatever it says. */
+export function isTitleAnswer(data: Record<string, unknown>): boolean {
+  if (data.type !== 'control_response') return false;
+  const requestId = (data.response as { request_id?: unknown } | null | undefined)?.request_id;
+  return typeof requestId === 'string' && requestId.startsWith('title:');
+}
+
+/** The title `claude` answered a `title:…` request with; null for any other line, a failure, or no title. */
+export function titleFromControlResponse(data: Record<string, unknown>): string | null {
+  if (!isTitleAnswer(data)) return null;
+  const answer = data.response as { subtype?: unknown; response?: unknown };
+  if (answer.subtype !== 'success') return null;
+  const body = answer.response as { title?: unknown } | null | undefined;
+  const title = body && typeof body === 'object' ? body.title : null;
+  return typeof title === 'string' ? title : null;
 }

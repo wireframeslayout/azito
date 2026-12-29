@@ -76,9 +76,12 @@ export function TokenGate({ children }: TokenGateProps) {
         <div role="tabpanel" style={{ marginTop: 'var(--space-3)' }}>
           {method === 'token' ? <TokenForm /> : <PairingForm initialCode={pairingCode} />}
         </div>
-        <p style={{ fontSize: 'var(--font-sm)', color: 'var(--text-dim)', marginTop: 'var(--space-3)' }}>
-          {t('tokenGate.storageDuration')}
-        </p>
+        {/* The pairing form says its own: there the expiry can be chosen. */}
+        {method === 'token' && (
+          <p style={{ fontSize: 'var(--font-sm)', color: 'var(--text-dim)', marginTop: 'var(--space-3)' }}>
+            {t('tokenGate.storageDuration')}
+          </p>
+        )}
       </div>
     </div>
   );

@@ -1,24 +1,29 @@
+import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import MarkdownRenderer from '../../MarkdownRenderer';
 import { CollapsibleBlock } from '../CollapsibleBlock';
+import { ReferenceText } from '../ReferenceText';
+import { SubagentOpenButton } from '../subagentLink';
 import type { TranscriptBlock } from '../transcriptTypes';
 import { ThinkingChip } from './ThinkingChip';
 
-function TextBlock({ text, markdown }: { text: string; markdown: boolean }) {
+function TextBlock({ text, markdown, references }: { text: string; markdown: boolean; references: boolean }) {
   if (markdown) {
     return <MarkdownRenderer content={text} />;
   }
   return (
     <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 'var(--font-base)', lineHeight: 1.8, fontFamily: 'var(--font-prose)' }}>
-      {text}
+      {references ? <ReferenceText text={text} /> : text}
     </div>
   );
 }
 
-export function BlockList({ blocks, markdownText, thinkingSeconds }: {
+export function BlockList({ blocks, markdownText, thinkingSeconds, references = false }: {
   blocks: TranscriptBlock[];
   markdownText: boolean;
   thinkingSeconds: number | null;
+  /** A person's message: its `@W-41` are drawn as what they name. */
+  references?: boolean;
 }) {
   const { t } = useTranslation('transcript');
 
@@ -27,20 +32,22 @@ export function BlockList({ blocks, markdownText, thinkingSeconds }: {
       {blocks.map((block, i) => {
         switch (block.kind) {
           case 'text':
-            return <TextBlock key={i} text={block.text} markdown={markdownText} />;
+            return <TextBlock key={i} text={block.text} markdown={markdownText} references={references} />;
           case 'thinking':
             return <ThinkingChip key={i} text={block.text} seconds={thinkingSeconds} />;
           case 'tool_use':
             return (
-              <CollapsibleBlock
-                key={i}
-                icon="terminal"
-                label={t('conversation.toolChip', { name: block.name })}
-                expandedLabel={t('conversation.toolUse', { name: block.name })}
-                truncatedNote={block.truncated ? t('conversation.blockTruncated') : undefined}
-              >
-                {block.input}
-              </CollapsibleBlock>
+              <Fragment key={i}>
+                <CollapsibleBlock
+                  icon="terminal"
+                  label={t('conversation.toolChip', { name: block.name })}
+                  expandedLabel={t('conversation.toolUse', { name: block.name })}
+                  truncatedNote={block.truncated ? t('conversation.blockTruncated') : undefined}
+                >
+                  {block.input}
+                </CollapsibleBlock>
+                {block.toolUseId !== undefined && <SubagentOpenButton toolUseId={block.toolUseId} />}
+              </Fragment>
             );
           case 'tool_result':
             return (

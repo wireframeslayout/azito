@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { apiErrorSchema, okSchema, startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema } from '../common';
+import { apiErrorSchema, okSchema, runEngineErrorCodeSchema, startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema } from '../common';
 import type { RouteDefinition } from '../route';
 import { windowSchema } from './shapes';
 
@@ -156,7 +156,7 @@ export const taskRouteContract = {
     }),
     response: okSchema,
     /** 409: a waiting approval (`pending_approval`, no code), `parent_archived`, `thread_archived` or `has_active_subthreads`. */
-    errors: { 400: apiErrorSchema, ...notFound, 409: apiErrorSchema.extend({ code: threadArchiveErrorCodeSchema.optional() }), 500: apiErrorSchema },
+    errors: { 400: apiErrorSchema, ...notFound, 409: apiErrorSchema.extend({ code: z.union([threadArchiveErrorCodeSchema, runEngineErrorCodeSchema]).optional() }), 500: apiErrorSchema },
   },
   'DELETE /api/tasks/:id': { summary: 'Delete a task, its window and its worktree.', params: id, response: okSchema, errors: notFound },
   'POST /api/tasks/:id/children': {
@@ -202,7 +202,7 @@ export const taskRouteContract = {
     body: z.object({ answers: z.array(z.object({ index: z.number(), value: z.union([z.string(), z.number()]) })), additionalComment: z.string().optional() }),
     response: okSchema,
     /** 409 `answer_outdated` when the task, its run or its questions changed while waiting for the thread lock, or a thread archive refusal. */
-    errors: { 400: apiErrorSchema, ...notFound, 403: apiErrorSchema, 409: apiErrorSchema.extend({ code: z.union([startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema]).optional() }) },
+    errors: { 400: apiErrorSchema, ...notFound, 403: apiErrorSchema, 409: apiErrorSchema.extend({ code: z.union([startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema, runEngineErrorCodeSchema]).optional() }) },
   },
   'POST /api/tasks/:id/recover-session': {
     summary: "Start the task's window again on its conversation.",
@@ -217,6 +217,6 @@ export const taskRouteContract = {
     params: id,
     response: z.object({ ok: z.literal(true), tmuxTarget: z.string(), worktreePath: z.string().nullable() }),
     /** 409: `parent_archived`, `thread_archived` or a gate block. */
-    errors: { 400: apiErrorSchema, ...notFound, ...gate, 409: apiErrorSchema.extend({ code: threadArchiveErrorCodeSchema.optional() }), 500: apiErrorSchema, 501: apiErrorSchema },
+    errors: { 400: apiErrorSchema, ...notFound, ...gate, 409: apiErrorSchema.extend({ code: z.union([threadArchiveErrorCodeSchema, runEngineErrorCodeSchema]).optional() }), 500: apiErrorSchema, 501: apiErrorSchema },
   },
 } satisfies Record<string, RouteDefinition>;

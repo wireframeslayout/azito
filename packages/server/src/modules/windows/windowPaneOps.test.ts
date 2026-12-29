@@ -23,6 +23,7 @@ const makeWindow = (overrides: Partial<Window> = {}): Window => ({
   workingDirectory: null,
   paneLayout: null,
   sleeping: false,
+  messagingEnabled: false,
   createdAt: '2026-01-01T00:00:00Z',
   ...overrides,
 });

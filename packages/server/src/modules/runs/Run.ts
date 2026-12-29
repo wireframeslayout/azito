@@ -8,6 +8,10 @@ export interface RunRef {
 export const RUN_END_REASONS = ['superseded', 'withdrawn'] as const;
 export type RunEndReason = (typeof RUN_END_REASONS)[number];
 
+/** Which execution system carries a run out: the one of today (`legacy`), or the one made next (`steps`). Fixed when the run is made. */
+export const RUN_ENGINES = ['legacy', 'steps'] as const;
+export type RunEngine = (typeof RUN_ENGINES)[number];
+
 /** Where a run is actually carried out, known when it starts. */
 export interface RunPlacement {
   unitId: number | null;
@@ -27,6 +31,7 @@ export interface RunSummary {
   taskId: number;
   number: number;
   status: string;
+  engine: RunEngine;
   currentPhase: string | null;
   unitId: number | null;
   serverName: string | null;

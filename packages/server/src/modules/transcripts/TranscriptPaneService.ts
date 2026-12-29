@@ -87,7 +87,7 @@ export class TranscriptPaneService {
     const { alive } = await driver.probePane(server, handle);
     if (!alive) return 'pane_not_found';
 
-    const rejection = await guardChatInput(driver, server, handle, 'claude', text);
+    const rejection = await guardChatInput(driver, server, handle, 'claude', text, null);
     if (rejection) return rejection;
     await typeChatText(driver, server, handle, text);
     await driver.sendKeysToHandle(server, handle, ['Enter']);

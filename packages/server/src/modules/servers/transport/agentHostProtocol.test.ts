@@ -15,3 +15,18 @@ describe('parseAgentHostInfo', () => {
     expect(() => parseAgentHostInfo({ platform: 'linux', arch: 'x64', shell: null, tmpDir: '' })).toThrow();
   });
 });
+
+describe('parseAgentHostInfo: runFeatures', () => {
+  it('reads the run features an agent reports', () => {
+    expect(parseAgentHostInfo({ platform: 'linux', arch: 'x64', shell: null, runFeatures: ['closeStdinWhen'] })).toMatchObject({ runFeatures: ['closeStdinWhen'] });
+  });
+
+  it('leaves runFeatures out for an agent from before them', () => {
+    expect(parseAgentHostInfo({ platform: 'linux', arch: 'x64', shell: null })).not.toHaveProperty('runFeatures');
+  });
+
+  it('refuses a malformed runFeatures list', () => {
+    expect(() => parseAgentHostInfo({ platform: 'linux', arch: 'x64', shell: null, runFeatures: [''] })).toThrow();
+    expect(() => parseAgentHostInfo({ platform: 'linux', arch: 'x64', shell: null, runFeatures: 'closeStdinWhen' })).toThrow();
+  });
+});

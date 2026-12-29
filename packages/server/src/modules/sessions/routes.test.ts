@@ -7,6 +7,8 @@ import sessionRoutes from './routes';
 import { SessionError } from './Session';
 import type { SessionService } from './SessionService';
 import type { SessionHandoff } from './SessionHandoff';
+import type { SessionForks } from './SessionForks';
+import type { SessionTranscript } from './SessionTranscript';
 
 const PRINCIPALS: Record<string, Principal> = {
   operator: { class: 'operator' },
@@ -24,7 +26,7 @@ async function build(service: Partial<SessionService>, scopedAuthEnabled = false
     request.principal = PRINCIPALS[(request.headers['x-who'] as string | undefined) ?? 'operator'];
     if (!evaluateRouteAuth(request.principal, request).allowed && scopedAuthEnabled) return reply.status(403).send({ error: 'operator_required' });
   });
-  await app.register(sessionRoutes, { handoff: handoff as SessionHandoff, sessionService: service as SessionService });
+  await app.register(sessionRoutes, { transcript: {} as SessionTranscript, handoff: handoff as SessionHandoff, sessionService: service as SessionService, forks: {} as SessionForks });
 }
 
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';

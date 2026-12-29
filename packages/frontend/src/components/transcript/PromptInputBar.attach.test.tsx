@@ -4,12 +4,13 @@ import PromptInputBar from './PromptInputBar';
 import { loadDraft } from './transcriptDrafts';
 
 const { uploadFile, apiWithStatus } = vi.hoisted(() => ({ uploadFile: vi.fn(), apiWithStatus: vi.fn() }));
+vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
 vi.mock('../../api/client', () => ({ uploadFile, apiWithStatus }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-i18next')>(),
   useTranslation: () => ({ t: (key: string, options?: Record<string, unknown>) => (options ? `${key} ${JSON.stringify(options)}` : key) }),
 }));
-vi.mock('./useChatCommands', () => ({ useChatCommands: () => [] }));
+vi.mock('./useInputCandidates', () => ({ useInputCandidates: () => ({ status: 'ready', candidates: [], reload: vi.fn() }) }));
 
 function setMobile(matches: boolean): void {
   window.matchMedia = ((query: string) => ({ matches, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
@@ -19,11 +20,11 @@ function renderBar(props: Partial<React.ComponentProps<typeof PromptInputBar>> =
   const onParentDrop = vi.fn();
   const view = render(
     <div onDrop={onParentDrop} onDragOver={vi.fn()}>
-      <PromptInputBar windowId={5} paneId="pane" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} {...props} />
+      <PromptInputBar windowId={5} serverName="srv" paneId="pane" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} {...props} />
     </div>,
   );
-  const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;
-  const bar = textarea.closest('div[style*="border-top"]') as HTMLElement;
+  const textarea = screen.getByRole('combobox') as HTMLTextAreaElement;
+  const bar = textarea.closest('.thread-composer') as HTMLElement;
   const picker = view.container.querySelector('input[type="file"]') as HTMLInputElement;
   return { textarea, bar, picker, onParentDrop };
 }
@@ -178,7 +179,7 @@ describe('PromptInputBar attachments', () => {
       await waitFor(() => expect(loadDraft('k')).toBe('/p/late.png'));
     });
 
-    it('keeps its path after the text that stays when the send fails', async () => {
+    it('keeps its path after the text that stays when the send\'s outcome is unknown', async () => {
       const { textarea, picker } = renderBar();
       const upload = startUpload(picker);
       const send = startSend(textarea, 'look');
@@ -187,7 +188,7 @@ describe('PromptInputBar attachments', () => {
       await send.settle({ status: 500, body: { error: 'boom' } });
       await waitFor(() => expect(textarea.value).toBe('look /p/late.png'));
       await waitFor(() => expect(loadDraft('k')).toBe('look /p/late.png'));
-      expect(screen.getByText('boom')).toBeInTheDocument();
+      expect(screen.getByText('promptBar.outcomeUnknown')).toBeInTheDocument();
     });
 
     it('puts the paths of several uploads in order', async () => {
@@ -232,12 +233,12 @@ describe('PromptInputBar attachments', () => {
     it('does not put the path into the input of another conversation the bar moved to', async () => {
       let finish: (value: unknown) => void = () => {};
       uploadFile.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
-      const view = render(<PromptInputBar windowId={5} paneId="pane" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} />);
+      const view = render(<PromptInputBar windowId={5} serverName="srv" paneId="pane" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} />);
       const picker = view.container.querySelector('input[type="file"]') as HTMLInputElement;
       fireEvent.change(picker, { target: { files: [file('a.png')] } });
-      view.rerender(<PromptInputBar windowId={5} paneId="pane" draftKey="other" agentDetected contextHistory={[]} onSent={vi.fn()} />);
+      view.rerender(<PromptInputBar windowId={5} serverName="srv" paneId="pane" draftKey="other" agentDetected contextHistory={[]} onSent={vi.fn()} />);
       await act(async () => { finish(stored('/p/first.png')); });
-      expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
+      expect((screen.getByRole('combobox') as HTMLTextAreaElement).value).toBe('');
       expect(loadDraft('k')).toBe('/p/first.png');
       expect(loadDraft('other')).toBe('');
     });

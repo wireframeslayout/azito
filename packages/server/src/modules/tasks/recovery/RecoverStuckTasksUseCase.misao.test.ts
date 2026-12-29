@@ -16,7 +16,7 @@ const devopsType = {
 };
 
 function task(id: number, serverName: string) {
-  return { id, projectId: 1, unitId: 1, serverName, status: 'running', currentPhase: 'implementing', tmuxWindow: `task-${id}`, updatedAt: '2026-06-16T00:00:00Z' };
+  return { id, projectId: 1, unitId: 1, serverName, status: 'running', runEngine: 'legacy', runStarted: true, currentPhase: 'implementing', tmuxWindow: `task-${id}`, updatedAt: '2026-06-16T00:00:00Z' };
 }
 
 describe('RecoverStuckTasksUseCase with a misao server whose driver is unavailable', () => {
@@ -40,7 +40,11 @@ describe('RecoverStuckTasksUseCase with a misao server whose driver is unavailab
     const tasks = [task(20, 'misao-server'), task(21, 'tmux-server')];
 
     const useCase = new RecoverStuckTasksUseCase(
-      runKeyed({ findByStatus: vi.fn((status: string) => (status === 'running' ? tasks : [])), updateStatus: vi.fn(), updateCurrentPhase: vi.fn() } as never),
+      runKeyed({
+        findByStatus: vi.fn((status: string) => (status === 'running' ? tasks : [])),
+        findById: vi.fn((id: number) => tasks.find((t) => t.id === id) ?? null),
+        updateStatus: vi.fn(), updateCurrentPhase: vi.fn(),
+      } as never),
       { findById: vi.fn().mockReturnValue({ id: 1, workerExecutionMode: 'tmux-pipe', unitType: 'devops' }) } as never,
       { findByName: (name: string) => servers[name] ?? null } as never,
       { findById: vi.fn().mockReturnValue({ id: 1, defaultUnitId: null }) } as never,
@@ -92,7 +96,11 @@ describe('RecoverStuckTasksUseCase with a connected misao driver', () => {
     const resumeStateMachine = vi.fn().mockResolvedValue(undefined);
     const logger = { info: vi.fn(), warn: vi.fn() };
     const useCase = new RecoverStuckTasksUseCase(
-      runKeyed({ findByStatus: vi.fn((status: string) => (status === 'running' ? [taskRow] : [])), updateStatus: vi.fn(), updateCurrentPhase: vi.fn() } as never),
+      runKeyed({
+        findByStatus: vi.fn((status: string) => (status === 'running' ? [taskRow] : [])),
+        findById: vi.fn((id: number) => (taskRow.id === id ? taskRow : null)),
+        updateStatus: vi.fn(), updateCurrentPhase: vi.fn(),
+      } as never),
       { findById: vi.fn().mockReturnValue({ id: 1, workerExecutionMode: 'tmux-pipe', unitType: 'devops' }) } as never,
       { findByName: () => ({ name: 'misao-server', type: 'local', defaultMux: 'misao' as const, muxRuntime: 'system' }) } as never,
       { findById: vi.fn().mockReturnValue({ id: 1, defaultUnitId: null }) } as never,
@@ -192,7 +200,11 @@ describe('RecoverStuckTasksUseCase.runSkippedForDaemon', () => {
       task(41, 'tmux-server'),
     ];
     const useCase = new RecoverStuckTasksUseCase(
-      runKeyed({ findByStatus: vi.fn((status: string) => (status === 'running' ? tasks : [])), updateStatus: vi.fn(), updateCurrentPhase: vi.fn() } as never),
+      runKeyed({
+        findByStatus: vi.fn((status: string) => (status === 'running' ? tasks : [])),
+        findById: vi.fn((id: number) => tasks.find((t) => t.id === id) ?? null),
+        updateStatus: vi.fn(), updateCurrentPhase: vi.fn(),
+      } as never),
       { findById: vi.fn().mockReturnValue({ id: 1, workerExecutionMode: 'tmux-pipe', unitType: 'devops' }) } as never,
       { findByName: (name: string) => servers[name] ?? null } as never,
       { findById: vi.fn().mockReturnValue({ id: 1, defaultUnitId: null }) } as never,
@@ -243,7 +255,11 @@ describe('RecoverStuckTasksUseCase keeps a task pending while the daemon keeps d
     const resumeStateMachine = vi.fn().mockResolvedValue(undefined);
     const logger = { info: vi.fn(), warn: vi.fn() };
     const useCase = new RecoverStuckTasksUseCase(
-      runKeyed({ findByStatus: vi.fn((status: string) => (status === 'running' ? [{ ...task(50, 'misao-server'), tmuxWindow: WINDOW_ID }] : [])), updateStatus: vi.fn(), updateCurrentPhase: vi.fn() } as never),
+      runKeyed({
+        findByStatus: vi.fn((status: string) => (status === 'running' ? [{ ...task(50, 'misao-server'), tmuxWindow: WINDOW_ID }] : [])),
+        findById: vi.fn((id: number) => (id === 50 ? { ...task(50, 'misao-server'), tmuxWindow: WINDOW_ID } : null)),
+        updateStatus: vi.fn(), updateCurrentPhase: vi.fn(),
+      } as never),
       { findById: vi.fn().mockReturnValue({ id: 1, workerExecutionMode: 'tmux-pipe', unitType: 'devops' }) } as never,
       { findByName: () => ({ name: 'misao-server', type: 'local', defaultMux: 'misao' as const, muxRuntime: 'system' }) } as never,
       { findById: vi.fn().mockReturnValue({ id: 1, defaultUnitId: null }) } as never,

@@ -14,6 +14,7 @@ export interface Receipt {
 export interface RunnerLinkHandlers {
   onRecord(record: OutputRecord): void;
   onPartial(data: Record<string, unknown>): void;
+  onSettings(launchSignature: string): void;
   onWork(work: RunnerWork): void;
   onClose(): void;
 }
@@ -110,13 +111,27 @@ export class RunnerLink {
     this.send({ type: 'respond', requestId, response });
   }
 
+  /** Asks for a title: best effort, and gone with the connection if it does not arrive. */
+  title(requestId: string, text: string): void {
+    this.send({ type: 'title', requestId, text });
+  }
+
+  /** Resolves when the runner says whether `claude` follows the mode; rejects when the connection ends first. */
+  setPermissionMode(id: string, mode: string, launchSignature: string): Promise<Receipt> {
+    if (this.closed) return Promise.reject(new RunnerUnreachableError('The connection to the session runner is closed'));
+    return new Promise((resolve, reject) => {
+      this.waiting.set(id, { resolve, reject });
+      this.send({ type: 'permission_mode', id, mode, launchSignature });
+    });
+  }
+
   ack(seq: number): void {
     this.send({ type: 'ack', seq });
   }
 
-  /** `ifIdle`: the runner ignores it while a turn, a request or a background task is open. */
-  shutdown(ifIdle = false): void {
-    this.send({ type: 'shutdown', ...(ifIdle ? { ifIdle } : {}) });
+  /** `ifIdle`: the runner ignores it while a turn, a request or a background task is open; `keepSchedules`: while anything is scheduled. */
+  shutdown(ifIdle = false, keepSchedules = false): void {
+    this.send({ type: 'shutdown', ...(ifIdle ? { ifIdle } : {}), ...(keepSchedules ? { keepSchedules } : {}) });
   }
 
   close(): void {
@@ -131,6 +146,7 @@ export class RunnerLink {
     if (message.type === 'record') handlers.onRecord(message.record);
     else if (message.type === 'partial') handlers.onPartial(message.data);
     else if (message.type === 'work') handlers.onWork(message.work);
+    else if (message.type === 'settings') handlers.onSettings(message.launchSignature);
     else if (message.type === 'receipt') {
       this.waiting.get(message.id)?.resolve({ outcome: message.outcome, reason: message.reason });
       this.waiting.delete(message.id);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, EmptyState, LoadingState } from '../ui';
 import { Icon } from '../ui/Icon';
@@ -6,53 +6,109 @@ import { DateDivider } from './DateDivider';
 import { groupEntries, isInserted, type EntryGroup } from './groupEntries';
 import { nextNearBottom } from './scrollFollow';
 import BubbleEntry from './styles/BubbleEntry';
-import FlowEntry from './styles/FlowEntry';
+import ReplyActions, { type ReplyActionsModel } from './ReplyActions';
 import { InsertedRow } from './styles/InsertedRow';
-import RailEntry from './styles/RailEntry';
-import TuiEntry from './styles/TuiEntry';
-import type { StyleGroupProps } from './styles/types';
+import SendingBubble, { type ProvisionalMessage } from './SendingBubble';
 import { dateKeyOf, formatDateSeparator } from './transcriptFormat';
-import type { TranscriptStyle } from './transcriptStyle';
 import type { TranscriptEntry } from './transcriptTypes';
 import type { OlderEntries, TranscriptViewHandle } from './useTranscriptFeed';
 
-const STYLE_ENTRY_COMPONENTS: Record<TranscriptStyle, ComponentType<StyleGroupProps>> = {
-  bubble: BubbleEntry,
-  flow: FlowEntry,
-  rail: RailEntry,
-  tui: TuiEntry,
+/** For a view that shows no conversation (loading, an error, a window with none yet): there are no older entries to ask for. */
+export const NO_OLDER_ENTRIES: OlderEntries = {
+  loadingOlder: false,
+  retryVersion: 0,
+  hasOlder: () => false,
+  inFlight: () => false,
+  resetEmptyStreak: () => {},
+  load: async () => {},
 };
+
+const NO_PROVISIONAL: readonly ProvisionalMessage[] = [];
+
+/** A forked conversation: the line that says where it was forked from, and what it took over, folded above that line. */
+export interface TranscriptFork {
+  divider: ReactNode;
+  /** Null while the log has not been read back to where what was taken over ends: the line is then at the top. */
+  folded: {
+    entries: TranscriptEntry[];
+    /** How to read what came before, where that is not read from the conversation itself. */
+    older?: OlderEntries;
+    /** `entries` are being read, after `onOpen`. */
+    loading?: boolean;
+    onOpen?: () => void;
+  } | null;
+}
 
 export interface TranscriptLogHandle extends TranscriptViewHandle {
   scrollToBottom: (behavior: ScrollBehavior) => void;
 }
 
 export interface TranscriptLogProps {
-  ref: Ref<TranscriptLogHandle>;
+  ref?: Ref<TranscriptLogHandle>;
   entries: TranscriptEntry[];
   loading: boolean;
   notFound: boolean;
   error: string | null;
   /** Shown under the error title: what the error means to a person. */
-  errorDescription: string | null;
-  onRetry: () => void;
+  errorDescription?: string | null;
+  /** Overrides the state copy where the screen has its own words (both chat entry points use this). */
+  loadingMessage?: string;
+  notFoundTitle?: string;
+  notFoundDescription?: string;
+  notFoundAction?: ReactNode;
+  errorTitle?: string;
+  errorAction?: ReactNode;
+  emptyTitle?: string;
+  emptyDescription?: string;
+  emptyAction?: ReactNode;
+  onRetry?: () => void;
   older: OlderEntries;
-  style: TranscriptStyle;
   agentLabel: string;
+  /** Messages typed and not yet in the record, drawn after the recorded entries in the same bubble. */
+  provisional?: readonly ProvisionalMessage[];
   /** Below the last entry: what is going on now, and what waits for an answer. */
   footer?: ReactNode;
   /** True while something in the footer that was not there before should be kept in view. */
   followFooter?: readonly boolean[];
-  /** Shown under "nothing yet": what is already going on before the first entry is written. */
+  /**
+   * Shown wherever there are no entries to draw (nothing yet, not found, cannot be read): what is going on in the
+   * conversation and waits for an answer does not depend on reading its record.
+   */
   emptyState?: ReactNode;
-  /** The conversation of a chat: its own spacing and, in the bubble style, its own shape. */
-  thread?: boolean;
+  /** `entries` are then what came after the fork. */
+  fork?: TranscriptFork;
+  /** What can be done from a reply that ended a turn. Must keep its identity while it answers the same. */
+  replyActions?: (uuid: string) => ReplyActionsModel;
 }
 
 /** The entries of a conversation, scrolled like a chat: it follows the end while the person is there, and holds still while they read. */
-export default function TranscriptLog({ ref, entries, loading, notFound, error, errorDescription, onRetry, older, style, agentLabel, footer, followFooter, emptyState, thread }: TranscriptLogProps) {
+export default function TranscriptLog({
+  ref,
+  entries,
+  loading,
+  notFound,
+  error,
+  errorDescription,
+  loadingMessage,
+  notFoundTitle,
+  notFoundDescription,
+  notFoundAction,
+  errorTitle,
+  errorAction,
+  emptyTitle,
+  emptyDescription,
+  emptyAction,
+  onRetry,
+  older,
+  agentLabel,
+  provisional = NO_PROVISIONAL,
+  footer,
+  followFooter,
+  emptyState,
+  fork,
+  replyActions,
+}: TranscriptLogProps) {
   const { t, i18n } = useTranslation('transcript');
-  const EntryComponent = STYLE_ENTRY_COMPONENTS[style];
   const [newCount, setNewCount] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -62,10 +118,15 @@ export default function TranscriptLog({ ref, entries, loading, notFound, error, 
   const lastScrollTopRef = useRef(0);
   // 上方向ページングでの prepend 直前のスクロール位置。反映後の useLayoutEffect でアンカー補正する。
   const pendingAnchorRef = useRef<{ prevScrollHeight: number; prevScrollTop: number } | null>(null);
-  const { load: loadOlder, retryVersion } = older;
+  const [showInherited, setShowInherited] = useState(false);
+  // While what was taken over is folded, everything older is part of it: nothing is read for what is not shown.
+  const folded = fork?.folded;
+  const paging = !folded ? older : showInherited ? folded.older ?? older : NO_OLDER_ENTRIES;
+  const inherited = folded?.entries;
+  const { load: loadOlder, retryVersion } = paging;
   // Read through a ref so that the effects below do not restart at every render.
-  const olderRef = useRef(older);
-  olderRef.current = older;
+  const olderRef = useRef(paging);
+  olderRef.current = paging;
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior) => {
     const el = containerRef.current;
@@ -134,7 +195,7 @@ export default function TranscriptLog({ ref, entries, loading, notFound, error, 
     el.scrollTop = el.scrollHeight;
     nearBottomRef.current = true;
     lastScrollTopRef.current = el.scrollTop;
-  }, [loading, entries]);
+  }, [loading, entries, provisional]);
 
   // 上方向ページングのスクロール位置アンカー補正: prepend 直前に記録した scrollHeight/scrollTop を
   // 元に、描画後の差分だけ scrollTop を進めて視界を固定する（entries 反映後に同期実行する必要が
@@ -147,7 +208,7 @@ export default function TranscriptLog({ ref, entries, loading, notFound, error, 
     if (!container) return;
     const newScrollHeight = container.scrollHeight;
     container.scrollTop = anchor.prevScrollTop + (newScrollHeight - anchor.prevScrollHeight);
-  }, [entries]);
+  }, [entries, inherited]);
 
   // 連続読み込み（Minor #3）: IntersectionObserver は isIntersecting の遷移（enter/exit）でしか
   // 発火しないため、prepend 後もセンチネルが可視のままだと再発火しない（例: ビューポートが広く
@@ -168,10 +229,10 @@ export default function TranscriptLog({ ref, entries, loading, notFound, error, 
       if (isVisible) void loadOlder();
     });
     return () => cancelAnimationFrame(raf);
-  }, [entries, retryVersion, loading, notFound, error, loadOlder]);
+  }, [entries, inherited, retryVersion, loading, notFound, error, loadOlder]);
 
   // コンテンツ高さが後から確定・変化しても（content-visibility の実高さ置換など）最下部粘着中なら追従する。
-  const hasEntries = entries.length > 0;
+  const hasEntries = entries.length > 0 || provisional.length > 0;
   useEffect(() => {
     if (loading || notFound || error || !hasEntries) return;
     const container = containerRef.current;
@@ -197,57 +258,100 @@ export default function TranscriptLog({ ref, entries, loading, notFound, error, 
 
   // Kept while the entries are the same: a footer that grows many times a second would otherwise draw hundreds of entries each
   // time (measured: seconds of blocked main thread while an answer streams).
-  const days = useMemo(() => groupByDay(entries, i18n.language).map((day) => (
-    <div key={day.key}>
-      {day.dateLabel && <DateDivider label={day.dateLabel} />}
-      {day.items.map(({ group, prevTimestamp }) => (
-        <div key={group.entries[0].uuid} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}>
-          {isInserted(group.entries[0])
-            ? <InsertedRow entry={group.entries[0]} />
-            : <EntryComponent group={group} prevTimestamp={prevTimestamp} agentLabel={agentLabel} thread={thread} />}
-        </div>
-      ))}
-    </div>
-  )), [entries, i18n.language, EntryComponent, agentLabel, thread]);
+  const days = useMemo(() => renderDays(entries, i18n.language, agentLabel, replyActions), [entries, i18n.language, agentLabel, replyActions]);
+  const inheritedDays = useMemo(
+    () => (showInherited && inherited ? renderDays(inherited, i18n.language, agentLabel, replyActions) : null),
+    [showInherited, inherited, i18n.language, agentLabel, replyActions],
+  );
+  const toggleInherited = () => {
+    // The person is reading here: what is unfolded must not throw them to the end.
+    nearBottomRef.current = false;
+    if (!showInherited) folded?.onOpen?.();
+    setShowInherited((shown) => !shown);
+  };
+
+  const retryAction = errorAction ?? (onRetry ? <Button size="sm" onClick={onRetry}>{t('windowChat.retry')}</Button> : undefined);
+  const showEmpty = entries.length === 0 && provisional.length === 0 && !fork;
 
   return (
     <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
       <div
         ref={containerRef}
-        className={[style === 'rail' ? 'transcript-rail' : style === 'bubble' ? 'transcript-bubble' : undefined, thread ? 'transcript-thread' : undefined].filter(Boolean).join(' ') || undefined}
+        className="transcript-bubble transcript-thread transcript-scroll"
         role="region"
         aria-label={t('conversation.logLabel')}
         onScroll={handleScroll}
-        style={{ height: '100%', overflowY: 'auto', overflowX: 'hidden', ...(thread ? {} : { padding: '16px' }) }}
       >
-        {loading ? (
-          <LoadingState />
-        ) : notFound ? (
-          <EmptyState title={t('conversation.notFound')} />
-        ) : error ? (
-          <EmptyState
-            title={t('conversation.loadError')}
-            description={errorDescription ?? error}
-            action={<Button size="sm" onClick={onRetry}>{t('windowChat.retry')}</Button>}
-          />
-        ) : entries.length === 0 ? (
-          <>
-            <EmptyState title={t('conversation.empty')} />
-            {emptyState}
-          </>
-        ) : (
-          <div ref={contentRef}>
-            <div ref={sentinelRef} style={{ minHeight: 1 }}>
-              {older.loadingOlder && (
-                <div style={{ textAlign: 'center', fontSize: 'var(--font-xs)', color: 'var(--text-dim)', padding: '8px 0 12px' }}>
-                  {t('conversation.loadingOlder')}
+        <div className="transcript-column">
+          {loading ? (
+            <LoadingState message={loadingMessage} />
+          ) : notFound ? (
+            <>
+              <EmptyState
+                title={notFoundTitle ?? t('conversation.notFound')}
+                description={notFoundDescription}
+                action={notFoundAction ? <div className="chat-state-actions">{notFoundAction}</div> : undefined}
+              />
+              {provisional.map((message) => (
+                <div key={message.key} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}>
+                  <SendingBubble message={message} />
+                </div>
+              ))}
+              {emptyState}
+            </>
+          ) : error ? (
+            <>
+              <EmptyState
+                title={errorTitle ?? t('conversation.loadError')}
+                description={errorDescription ?? error}
+                action={retryAction ? <div className="chat-state-actions">{retryAction}</div> : undefined}
+              />
+              {provisional.map((message) => (
+                <div key={message.key} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}>
+                  <SendingBubble message={message} />
+                </div>
+              ))}
+              {emptyState}
+            </>
+          ) : showEmpty ? (
+            <>
+              <EmptyState
+                title={emptyTitle ?? t('conversation.empty')}
+                description={emptyDescription}
+                action={emptyAction ? <div className="chat-state-actions">{emptyAction}</div> : undefined}
+              />
+              {emptyState}
+            </>
+          ) : (
+            <div ref={contentRef}>
+              <div ref={sentinelRef} style={{ minHeight: 1 }}>
+                {paging.loadingOlder && (
+                  <div style={{ textAlign: 'center', fontSize: 'var(--font-xs)', color: 'var(--text-dim)', padding: '8px 0 12px' }}>
+                    {t('conversation.loadingOlder')}
+                  </div>
+                )}
+              </div>
+              {folded && (
+                <div className="fork-inherited-toggle">
+                  <Button type="button" variant="ghost" size="sm" aria-expanded={showInherited} onClick={toggleInherited}>
+                    <Icon name={showInherited ? 'chevron-down' : 'chevron-right'} size={14} />
+                    {t(showInherited ? 'fork.hideInherited' : 'fork.showInherited')}
+                  </Button>
                 </div>
               )}
+              {showInherited && folded?.loading && <LoadingState message={t('conversation.loadingOlder')} />}
+              {inheritedDays}
+              {fork?.divider}
+              {days}
+              {provisional.map((message) => (
+                <div key={message.key} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}>
+                  <SendingBubble message={message} />
+                </div>
+              ))}
+              {footer}
             </div>
-            {days}
-            {footer}
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {newCount > 0 && (
@@ -279,6 +383,26 @@ export default function TranscriptLog({ ref, entries, loading, notFound, error, 
       )}
     </div>
   );
+}
+
+function renderDays(entries: TranscriptEntry[], language: string, agentLabel: string, replyActions: TranscriptLogProps['replyActions']): ReactNode {
+  return groupByDay(entries, language).map((day) => (
+    <div key={day.key}>
+      {day.dateLabel && <DateDivider label={day.dateLabel} />}
+      {day.items.map(({ group, prevTimestamp }) => {
+        // The last line of the reply the group ends with: what `/fork` takes too.
+        const reply = replyActions && [...group.entries].reverse().find((entry) => entry.turnEnd);
+        const body = isInserted(group.entries[0])
+          ? <InsertedRow entry={group.entries[0]} />
+          : <BubbleEntry group={group} prevTimestamp={prevTimestamp} agentLabel={agentLabel} />;
+        return (
+          <div key={group.entries[0].uuid} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}>
+            {reply ? <ReplyActions {...replyActions(reply.uuid)}>{body}</ReplyActions> : body}
+          </div>
+        );
+      })}
+    </div>
+  ));
 }
 
 interface DayContainer {

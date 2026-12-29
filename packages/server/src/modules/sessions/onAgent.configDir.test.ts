@@ -32,7 +32,7 @@ describe('the configuration folder of an agent server', () => {
     const session = await newConversation(hub.sessions, fixture);
     const turn = () => hub.sessions.service.detail(session).turns.at(-1)!.state;
     const finished = () => until(() => !['accepted', 'running'].includes(turn()), 'the turn');
-    const send = (text: string) => hub.sessions.service.send(session, { id: randomUUID(), text });
+    const send = (text: string) => hub.sessions.service.send(session, { id: randomUUID(), text, kind: 'typed' });
     // Its environment is read while the turn is held: an idle claude may be gone.
     const release = path.join(fixture.root, 'release');
     await send(`hold:${release}`);

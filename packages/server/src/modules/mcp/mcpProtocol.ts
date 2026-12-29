@@ -2,7 +2,11 @@
 // sessions. A request that names another protocol version (the newer protocol asks first, with `server/discover`) is
 // answered 400, on which a client falls back to `initialize`.
 import { z } from 'zod';
+import { MessageError } from '../messages/ConversationMessage';
 import { WikiError } from '../wiki/wikiTypes';
+import { StepReportError } from '../workflows/steps/errors';
+import { MESSAGE_TOOLS, type MessageToolServices } from './messageTools';
+import { STEP_REPORT_TOOL, type StepToolServices } from './stepTools';
 import { MCP_SERVER_NAME, WIKI_TOOLS, type SessionAccess, type WikiToolServices } from './wikiTools';
 
 /** Newest first: the one offered to a client that asks for a version not here. */
@@ -17,6 +21,8 @@ export interface McpAnswer {
 
 export interface McpDeps {
   wiki: WikiToolServices;
+  messages: MessageToolServices;
+  steps: StepToolServices;
   /** What a conversation is told when it starts: how to use the wiki, and its table of contents. */
   instructions(access: SessionAccess): Promise<string>;
   warn(message: string): void;
@@ -56,7 +62,7 @@ export class McpProtocol {
     switch (method) {
       case 'initialize': return this.initialize(access, id, params);
       case 'ping': return result(id, {});
-      case 'tools/list': return result(id, { tools: listTools() });
+      case 'tools/list': return result(id, { tools: listTools(this.deps.steps.hasRunningStep(access.sessionId)) });
       case 'tools/call': return this.call(access, id, params);
       default: return rpcError(200, id, JSON_RPC.methodNotFound, 'Method not found');
     }
@@ -73,7 +79,11 @@ export class McpProtocol {
   }
 
   private async call(access: SessionAccess, id: string | number, params: Record<string, unknown>): Promise<McpAnswer> {
-    const found = WIKI_TOOLS.find((t) => t.name === params.name);
+    const wiki = WIKI_TOOLS.find((t) => t.name === params.name);
+    const messages = MESSAGE_TOOLS.find((t) => t.name === params.name);
+    // Answered for a conversation without a step too: it is told why nothing is recorded.
+    const step = params.name === STEP_REPORT_TOOL.name ? STEP_REPORT_TOOL : undefined;
+    const found = wiki ?? messages ?? step;
     if (!found) return rpcError(200, id, JSON_RPC.invalidParams, 'Unknown tool');
     // What is wrong with the arguments is for the model to read and put right: a tool result, not a protocol error.
     const args = found.input.safeParse(params.arguments ?? {});
@@ -82,17 +92,20 @@ export class McpProtocol {
       return result(id, textResult(`invalid_input: ${issue.path.join('.') || 'arguments'}: ${issue.message}`, true));
     }
     try {
-      return result(id, textResult(JSON.stringify(await found.run(this.deps.wiki, access, args.data))));
+      const value = wiki ? await wiki.run(this.deps.wiki, access, args.data)
+        : messages ? await messages.run(this.deps.messages, access, args.data)
+          : step!.run(this.deps.steps, access, args.data as Parameters<typeof STEP_REPORT_TOOL.run>[2]);
+      return result(id, textResult(JSON.stringify(value)));
     } catch (err) {
-      if (err instanceof WikiError) return result(id, textResult(`${err.code}: ${err.message}`, true));
+      if (err instanceof WikiError || err instanceof MessageError || err instanceof StepReportError) return result(id, textResult(`${err.code}: ${err.message}`, true));
       this.deps.warn(`[mcp] ${found.name} failed for conversation ${access.sessionId}: ${err instanceof Error ? err.message : String(err)}`);
       return result(id, textResult('internal_error: the hub could not do this (see its log)', true));
     }
   }
 }
 
-function listTools(): Array<Record<string, unknown>> {
-  return WIKI_TOOLS.map(({ name, description, input }) => ({
+function listTools(withStep: boolean): Array<Record<string, unknown>> {
+  return [...WIKI_TOOLS, ...MESSAGE_TOOLS, ...(withStep ? [STEP_REPORT_TOOL] : [])].map(({ name, description, input }) => ({
     name,
     description,
     inputSchema: z.toJSONSchema(input, { io: 'input' }),

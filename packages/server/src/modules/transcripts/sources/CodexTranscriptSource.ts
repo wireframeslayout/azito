@@ -1,7 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { isRecord, truncateText, scanSessionTailState, TOOL_USE_INPUT_LIMIT, TOOL_RESULT_TEXT_LIMIT } from './entryHelpers';
+import { stripReferenceBlock } from '@azito/shared';
+import { isRecord, truncateText, scanSessionTailState, withoutReferences, TOOL_USE_INPUT_LIMIT, TOOL_RESULT_TEXT_LIMIT } from './entryHelpers';
 import { readChunk, readInitialWindow, readIncrementalWindow, readBeforeWindow } from './jsonlWindowReader';
 import type {
   ReadSessionBeforeResult,
@@ -46,7 +47,56 @@ const METADATA_QUICK_SCAN_BYTES = 64 * 1024;
 const PREVIEW_SCAN_LINES = 200;
 const TAIL_ENTRY_LIMIT = 500;
 const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Whether `sessionId` has the UUID form Codex gives a conversation (thread) ID. */
+export function isCodexSessionId(sessionId: string): boolean {
+  return SESSION_ID_PATTERN.test(sessionId);
+}
 const SESSION_FILE_PATTERN = /^rollout-.+-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
+const ROLLOUT_META_READ_BYTES = 512 * 1024;
+
+/** The conversation (thread) id in a rollout file name (`rollout-...-<uuid>.jsonl`), or null for any other file. */
+export function codexSessionIdFromRolloutPath(filePath: string): string | null {
+  const match = SESSION_FILE_PATTERN.exec(path.basename(filePath));
+  return match ? match[1] : null;
+}
+
+export type CodexRolloutKind = 'main' | 'excluded' | 'unknown';
+
+/**
+ * Classifies a rollout by its first `session_meta` record: a conversation of its own (`main`), a subagent's (`excluded`), or
+ * anything that cannot be read or classified with certainty (`unknown`): a missing or unreadable file, a truncated or
+ * oversized first line, invalid JSON, another record. The caller must not guess a conversation from `unknown`. One made by
+ * `codex exec` is `main`: it can be resumed in a window, and what is running in the window is told by its process.
+ */
+export function classifyCodexRolloutFile(filePath: string): CodexRolloutKind {
+  let fd: number;
+  try {
+    fd = fs.openSync(filePath, 'r');
+  } catch {
+    return 'unknown';
+  }
+  try {
+    const size = fs.fstatSync(fd).size;
+    if (size === 0) return 'unknown';
+    const chunk = readChunk(fd, size, 0, ROLLOUT_META_READ_BYTES).toString('utf-8');
+    const newline = chunk.indexOf('\n');
+    if (newline < 0) return 'unknown';
+    const record: unknown = JSON.parse(chunk.slice(0, newline));
+    if (!isRecord(record) || record.type !== 'session_meta' || !isRecord(record.payload)) return 'unknown';
+    const payload = record.payload;
+    if (payload.thread_source === 'subagent'
+      || (isRecord(payload.source) && 'subagent' in payload.source)
+      || (typeof payload.parent_thread_id === 'string' && payload.parent_thread_id.length > 0)) {
+      return 'excluded';
+    }
+    return 'main';
+  } catch {
+    return 'unknown';
+  } finally {
+    try { fs.closeSync(fd); } catch { /* already unreadable */ }
+  }
+}
 /**
  * ファイル名先頭の作成時刻部分（`rollout-YYYY-MM-DDThh-mm-ss-<uuid>.jsonl`）。実データ確認:
  * この時刻はファイル作成時のローカル時刻（system timezone）で、UTC ではない
@@ -217,7 +267,7 @@ function scanSessionMetaOnce(file: string, previewScanBytes: number, metadataOnl
       record.payload.role === 'user'
     ) {
       const text = extractUserPreviewText(record.payload.content);
-      if (text) preview = text.slice(0, PREVIEW_LENGTH);
+      if (text) preview = stripReferenceBlock(text).slice(0, PREVIEW_LENGTH);
     }
 
     if (metadataOnly ? cwd !== null : preview && cwd !== null) break;
@@ -300,7 +350,7 @@ function normalizeResponseItem(record: Record<string, unknown>, callId: string |
       if (entryType === null) return null;
       const blocks = normalizeMessageBlocks(payload.content);
       if (blocks.length === 0) return null;
-      return { uuid: fallbackUuid, type: entryType, timestamp, blocks };
+      return withoutReferences({ uuid: fallbackUuid, type: entryType, timestamp, blocks });
     }
     case 'reasoning': {
       const blocks = normalizeReasoningBlocks(payload.summary);
@@ -498,8 +548,9 @@ export class CodexTranscriptSource implements TranscriptReader {
     });
   }
 
-  private findSessionFile(sessionId: string): string | null {
-    if (!SESSION_ID_PATTERN.test(sessionId)) return null;
+  /** The rollout file of a conversation (`rollout-*.jsonl`), or null when Codex has none for that ID. */
+  findSessionFile(sessionId: string): string | null {
+    if (!isCodexSessionId(sessionId)) return null;
 
     const cached = this.sessionFileCache.get(sessionId);
     if (cached !== undefined) {

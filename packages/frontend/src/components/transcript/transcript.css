@@ -1,0 +1,161 @@
+/* The conversation: the person's messages in a bubble on the right, the answers as borderless text on the left.
+   One centered column, at most 760px wide (the answer itself at most 70 characters a line). */
+/* The frame both chat entry points are drawn in (ChatSurface). */
+.chat-session { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.transcript-scroll { height: 100%; overflow-y: auto; overflow-x: hidden; }
+.transcript-thread { padding: var(--space-6); }
+.transcript-column { width: 100%; max-width: 760px; min-width: 0; margin: 0 auto; }
+.thread-group { display: flex; flex-direction: column; min-width: 0; margin: 0 0 var(--space-6); font-size: var(--font-base); }
+.thread-group.is-user { align-items: flex-end; }
+/* As wide as the group, so that the share of the width a bubble may take is of the conversation and not of itself. */
+.thread-segment { display: flex; flex-direction: column; width: 100%; }
+.thread-group.is-user .thread-segment { align-items: flex-end; }
+.thread-bubble {
+  min-width: 0; max-width: min(calc(var(--space-4) * 25), 80%); box-sizing: border-box; padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md); background: var(--input-bg);
+}
+.thread-answer { min-width: 0; max-width: 70ch; }
+.thread-meta { margin-top: var(--space-1); font-size: var(--font-2xs); color: var(--text-dim); overflow-wrap: anywhere; }
+.thread-sending-status { display: inline-flex; align-items: center; gap: var(--space-1); }
+
+/* The states of a conversation (loading, none yet, unreadable): centered in the same column, both entry points. */
+.chat-state-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
+.chat-state-actions > * { min-height: var(--touch-target); }
+/* .btn's own 36px must not win over the touch target here (same specificity, whichever CSS comes last). */
+.chat-state-actions > .btn { min-height: var(--touch-target); }
+
+/* Cards inside a conversation: questions, requests for permission. The same frame in both chat entry points. */
+.chat-request { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; width: 90%; box-sizing: border-box; background: var(--bg-card); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); margin: var(--space-3) auto; }
+.chat-request.is-question { gap: var(--space-4); }
+.raised-surface.chat-request.is-banner { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--bg-elevated); }
+.chat-request-banner-text { flex: 1; min-width: 0; font-size: var(--font-sm); color: var(--text-dim); overflow-wrap: anywhere; }
+.chat-request h3 { margin: 0; font-size: var(--font-base); overflow-wrap: anywhere; }
+.chat-request-input { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.chat-request-input p { margin: 0; font-size: var(--font-sm); overflow-wrap: anywhere; }
+.chat-request-path { font-family: var(--font-mono); overflow-wrap: anywhere; font-size: var(--font-sm); }
+.chat-request-code { margin: 0; font-family: var(--font-mono); max-height: 40vh; overflow: auto; background: var(--bg-hover); border-radius: var(--radius-sm); padding: var(--space-2); font-size: var(--font-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-request-code .is-added { color: var(--success); }
+.chat-request-code .is-removed { color: var(--danger); }
+.chat-request-footer { display: flex; flex-direction: column; gap: var(--space-2); }
+.chat-request-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.chat-request-status { display: flex; align-items: center; gap: var(--space-2); font-size: var(--font-xs); color: var(--text-dim); }
+.chat-request-status:empty { display: none; }
+.chat-request-error { font-size: var(--font-sm); color: var(--danger); overflow-wrap: anywhere; }
+/* In the order the characters are run in, whatever their script. */
+.chat-request-code, .chat-request-path, .chat-request-name { direction: ltr; unicode-bidi: bidi-override; }
+.chat-request-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.chat-request-name { font-family: var(--font-mono); font-size: var(--font-xs); color: var(--text-dim); }
+.chat-request-allowance { margin: 0; padding: 0; list-style: none; font-size: var(--font-xs); color: var(--text-dim); overflow-wrap: anywhere; }
+
+/* The input of a conversation: one box, centered in the same column as the log, with the line about where it runs under it. */
+.thread-composer { position: relative; flex-shrink: 0; box-sizing: border-box; width: 100%; max-width: calc(760px + var(--space-6) * 2); margin: 0 auto; padding: var(--space-2) var(--space-6) var(--space-3); }
+.thread-input {
+  display: flex; align-items: flex-end; gap: var(--space-1); min-height: calc(var(--row-height) + var(--space-4)); box-sizing: border-box; font-family: var(--font-prose);
+  /* The icon of the attach button sits 16px in and 12px before the text. */
+  padding: var(--space-2); border-radius: var(--radius-md);
+  background: var(--input-bg); border: 1px solid var(--border);
+}
+.thread-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.thread-input:has(textarea:disabled) { opacity: 0.6; }
+.thread-textarea {
+  flex: 1; min-width: 0; min-height: var(--row-height); max-height: calc(var(--space-6) * 5); box-sizing: border-box; padding: calc((var(--row-height) - var(--space-5)) / 2) 0;
+  background: transparent; border: none; outline: none; resize: none; color: var(--text); font-family: inherit;
+  font-size: var(--font-base); line-height: var(--space-5);
+}
+/* The box is what is drawn (and shows the focus): these undo the app-wide look of a text area, which is declared important. */
+.thread-input textarea.thread-textarea {
+  background: transparent !important; border: none !important; border-radius: 0 !important; box-shadow: none !important; outline: none !important;
+}
+.thread-input .file-pick-btn, .thread-tool { background: transparent; border: none; border-radius: var(--radius-sm); }
+.thread-tool, .thread-send {
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: var(--row-height); height: var(--row-height); padding: 0; cursor: pointer;
+}
+.thread-tool { color: var(--text-dim); }
+.thread-tool:hover:not(:disabled), .thread-tool[aria-expanded="true"] { background: var(--bg-hover); color: var(--text); }
+.thread-send { background: var(--accent-a15); color: var(--accent); border: none; border-radius: var(--radius-sm); }
+.thread-send:hover:not(:disabled) { background: var(--accent-a35); }
+.thread-send:disabled { background: transparent; color: var(--text-dim); cursor: not-allowed; }
+.thread-tool:focus-visible, .thread-send:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.thread-tool:disabled { opacity: 0.5; cursor: not-allowed; }
+/* One line in an empty box, also on a phone. */
+.thread-textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 768px) {
+  .transcript-thread { padding: var(--space-4); }
+  .thread-composer { padding: var(--space-2) var(--space-4); }
+}
+
+/* A subagent's conversation lies over the parent's, which stays laid out (its scroll position with it) and out of reach. */
+.chat-body { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.chat-body-main { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.chat-body-main.is-covered { visibility: hidden; }
+.chat-body-cover { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; }
+
+.subagent-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); }
+.subagent-button-warning { display: inline-flex; color: var(--warning); }
+.subagent-panel { position: fixed; z-index: 130; display: flex; flex-direction: column; min-height: 0; padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-solid); box-shadow: var(--shadow-2); }
+.subagent-menu-body { display: flex; flex-direction: column; min-height: 0; }
+.bottom-sheet .subagent-menu-body { max-height: 70dvh; padding: var(--space-2) var(--space-3) var(--space-4); }
+.subagent-list { display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; }
+.subagent-list-rows { min-height: 0; overflow-y: auto; }
+.subagent-list-rows ul { margin: 0; padding: 0; list-style: none; }
+.subagent-list-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--font-sm); }
+.subagent-list-empty { margin: 0; padding: var(--space-2) var(--space-3); color: var(--text-dim); font-size: var(--font-sm); }
+.subagent-group { margin: 0; padding: var(--space-2) var(--space-3) var(--space-1); color: var(--text-dim); font-size: var(--font-xs); font-weight: 600; }
+.subagent-row { display: flex; flex-direction: column; gap: var(--space-1); width: 100%; min-width: 0; min-height: var(--touch-target); padding: var(--space-2) var(--space-3); border: none; border-radius: var(--radius-md); color: var(--text); font-family: inherit; text-align: left; cursor: pointer; }
+.subagent-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.subagent-row > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subagent-row-name { font-size: var(--font-sm); font-weight: 600; }
+.subagent-row-description { font-size: var(--font-sm); }
+.subagent-row-meta { color: var(--text-dim); font-size: var(--font-xs); }
+.subagent-bar { display: flex; flex-direction: column; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); }
+.subagent-bar-row { display: flex; align-items: center; gap: var(--space-2); }
+.subagent-bar-row > .btn { flex-shrink: 0; min-width: var(--touch-target); }
+.subagent-bar-name { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: var(--font-md); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.subagent-bar-waiting { width: 100%; margin-top: var(--space-2); }
+.subagent-open { align-self: flex-start; margin-top: var(--space-1); }
+
+/* Who a message names: chips under the input, and tokens inside a sent message. */
+.reference-row { margin-top: var(--space-2); min-width: 0; }
+.reference-list { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.reference-chip { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; padding: 0 0 0 var(--space-2); border-radius: var(--radius-md); background: var(--input-bg); font-size: var(--font-xs); color: var(--text); }
+.reference-number { flex-shrink: 0; font-family: var(--mono); color: var(--text-dim); }
+.reference-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reference-state { flex-shrink: 0; font-size: var(--font-2xs); color: var(--text-dim); }
+.reference-chip.is-missing { background: var(--warning-a08); }
+.reference-chip.is-missing .reference-name, .reference-token.is-missing .reference-name { color: var(--warning); }
+.reference-remove { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: var(--space-6); height: var(--space-6); padding: 0; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-dim); cursor: pointer; }
+.reference-remove:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.reference-remove:active:not(:disabled) { background: var(--accent-a15); }
+.reference-remove:disabled { cursor: default; opacity: 0.5; }
+.reference-limit { margin-top: var(--space-1); font-size: var(--font-2xs); color: var(--warning); }
+.reference-token { display: inline-flex; align-items: baseline; gap: var(--space-1); max-width: 100%; padding: 0 var(--space-1); border: 0; border-radius: var(--radius-sm); background: var(--accent-a15); color: var(--text); font: inherit; vertical-align: bottom; }
+button.reference-token { cursor: pointer; }
+button.reference-token:hover { background: var(--accent-a08); text-decoration: underline; }
+button.reference-token:active { background: var(--bg-hover); }
+.reference-remove:focus-visible, button.reference-token:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.reference-token.is-missing { background: var(--warning-a08); }
+@media (max-width: 768px) {
+  .reference-remove { width: var(--touch-target); height: var(--touch-target); }
+}
+
+/* Under a reply: what can be done from it, as quiet as the line with the time and the model, and starting where that starts.
+   The reply's own space follows these, not the other way round. */
+.reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-4); margin: calc(-1 * var(--space-6)) 0 var(--space-6); }
+.reply-actions .btn { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--space-6); height: auto; padding: 0; border: none; background: none; box-shadow: none; font-size: var(--font-xs); font-weight: 400; color: var(--text-dim); }
+.reply-actions .btn:hover, .reply-actions .btn:focus-visible { background: none; color: var(--text); }
+/* On a phone a long press offers it; a keyboard and a screen reader still reach the button. */
+.reply-actions .reply-fork.is-by-press:not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.reply-forks { display: flex; flex-direction: column; align-items: flex-start; flex-basis: 100%; margin: 0; padding: 0 0 0 var(--space-4); list-style: none; }
+.reply-forks .reply-fork-link { max-width: 100%; }
+.reply-fork-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.reply-fork-note { flex-shrink: 0; color: var(--text-dim); }
+
+.fork-inherited-toggle { display: flex; justify-content: center; margin-bottom: var(--space-3); }
+.fork-inherited-toggle .btn { display: inline-flex; align-items: center; gap: var(--space-1); }
+.fork-divider { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); margin: 0 0 var(--space-6); text-align: center; font-size: var(--font-xs); color: var(--text-dim); }
+.fork-divider-line { display: flex; align-items: center; justify-content: center; gap: var(--space-2); align-self: stretch; }
+.fork-divider-line::before, .fork-divider-line::after { content: ''; flex: 1; min-width: var(--space-4); height: 1px; background: var(--border); }
+.fork-divider-label { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 768px) {
+  .reply-actions .btn:not(.is-by-press), .fork-inherited-toggle .btn, .fork-divider .btn { min-height: var(--touch-target); }
+}

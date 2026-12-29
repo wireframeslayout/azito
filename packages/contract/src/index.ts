@@ -1,5 +1,5 @@
 import type { RouteDefinition, WebSocketDefinition } from './route';
-import { chatCommandRouteContract } from './routes/chatCommands';
+import { inputCandidateRouteContract } from './routes/inputCandidates';
 import { agentRouteContract } from './routes/agents';
 import { auditRouteContract } from './routes/audit';
 import { operationRouteContract } from './routes/operations';
@@ -10,6 +10,8 @@ import { systemRouteContract } from './routes/system';
 import { taskRouteContract } from './routes/tasks';
 import { transcriptRouteContract } from './routes/transcripts';
 import { unitRouteContract } from './routes/units';
+import { workflowRouteContract } from './routes/workflows';
+import { profileRouteContract } from './routes/profiles';
 import { usageRouteContract } from './routes/usage';
 import { webhookRouteContract } from './routes/webhooks';
 import { fileRouteContract } from './routes/files';
@@ -34,8 +36,11 @@ import { serverRouteContract } from './routes/servers';
 import { sessionRouteContract } from './routes/sessions';
 import { wikiRouteContract } from './routes/wiki';
 import { mcpRouteContract } from './routes/mcp';
+import { messageRouteContract } from './routes/messages';
 export { WIKI_CONFLICTS, WIKI_PAGE_KINDS, WIKI_PROPOSAL_STATUSES } from './routes/wiki';
+export { EFFORTS, EXECUTION_HARNESSES, MODEL_PATTERN, modelSchema, PERMISSION_MODES, type Effort, type ExecutionHarness, type PermissionMode } from './executionSettings';
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
+import { windowFileRouteContract } from './routes/windowFiles';
 import { windowRouteContract } from './routes/windows';
 
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
@@ -60,7 +65,7 @@ export const API_FEATURES: readonly string[] = [];
 
 export const contract = {
   ...healthRouteContract,
-  ...chatCommandRouteContract,
+  ...inputCandidateRouteContract,
   ...fileRouteContract,
   ...fileUploadRouteContract,
   ...gitRouteContract,
@@ -93,8 +98,12 @@ export const contract = {
   ...sessionRouteContract,
   ...wikiRouteContract,
   ...mcpRouteContract,
+  ...messageRouteContract,
   ...windowAttachmentRouteContract,
+  ...windowFileRouteContract,
   ...windowRouteContract,
+  ...workflowRouteContract,
+  ...profileRouteContract,
 } satisfies Record<string, RouteDefinition>;
 
 /** Every `/ws` mode a client uses (`/ws/supervisor` and the agent's misao relay are not written). */

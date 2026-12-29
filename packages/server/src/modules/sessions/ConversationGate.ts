@@ -4,7 +4,7 @@ import type { ClaudeFolder } from './claudeFolder';
 import { SessionError, type Session } from './Session';
 import { asRecorded, resumesConversation } from './startMode';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
-import { buildCliLaunch } from './terminal/cliLaunch';
+import { buildCliLaunch, type CliLaunchTarget } from './terminal/cliLaunch';
 import type { CliToolsFor } from './terminal/cliTools';
 
 export interface ConversationGateDeps {
@@ -14,6 +14,8 @@ export interface ConversationGateDeps {
   claudeCommand: string[];
   /** The server's folder, by name (rejects for a server that is gone). */
   claudeFolder(serverName: string): Promise<ClaudeFolder>;
+  /** The host and owner a CLI window is started on, by server name. */
+  terminalTarget(serverName: string): CliLaunchTarget;
   /** A new key for the window's CLI: a window made again is given one again. */
   cliTools: CliToolsFor;
   conversationExists(session: Session): Promise<boolean>;
@@ -111,7 +113,7 @@ export class ConversationGate implements IConversationGate {
         if (resume) this.deps.sessions.markSeen(current.id, current);
         // The key is for the window about to run it, whatever was last seen.
         this.deps.sessions.setWindowState(current.id, null);
-        return buildCliLaunch(current, resume, this.deps.claudeCommand, await this.deps.cliTools(current), claude);
+        return buildCliLaunch(current, resume, this.deps.claudeCommand, await this.deps.cliTools(current), claude, this.deps.terminalTarget(found.serverName));
       },
     };
   }

@@ -2,7 +2,7 @@ import { hostFeatureSupport, type MuxDriverKind } from '@azito/shared';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { seal, open } from '../../shared/crypto/SecretBox';
 import type { ServerConfig, IServerRepository, MuxRuntime, ServerMeta } from './Server';
-import { ISOLATION_CLEANUP_PENDING_REPORT } from './Server';
+import { DEFAULT_MAX_CHATS, ISOLATION_CLEANUP_PENDING_REPORT } from './Server';
 import { toHostProfile, type HostProfile } from '../../shared/os/hostProfile';
 
 function parseStoredMuxRuntime(value: unknown): MuxRuntime {
@@ -28,7 +28,14 @@ function parseStoredDefaultMux(value: unknown): MuxDriverKind {
   return value;
 }
 
-const COLUMNS = 'name, type, host, host_platform, host_arch, agent_port, agent_token, agent_version, ssh_host, mux_runtime, default_mux, ssh_host_fingerprint, isolation_intent, isolation_verified_at, isolation_report, isolation_cleanup_report, created_at';
+const COLUMNS = 'name, type, host, host_platform, host_arch, agent_port, agent_token, agent_version, ssh_host, mux_runtime, default_mux, ssh_host_fingerprint, isolation_intent, isolation_verified_at, isolation_report, isolation_cleanup_report, max_chats, created_at';
+
+/** A stored limit: null = unlimited, or an integer 1-64. Anything else is 'invalid' and read as the default. */
+export function parseStoredMaxChats(value: unknown): number | null | 'invalid' {
+  if (value === null) return null;
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 64) return value;
+  return 'invalid';
+}
 
 export class SqliteServerRepository implements IServerRepository {
   private listStmt;
@@ -45,6 +52,8 @@ export class SqliteServerRepository implements IServerRepository {
   private updateIsolationCleanupReportStmt;
   private updateIsolationVerificationStmt;
   private updateIsolationFailureStmt;
+  private setMaxChatsStmt;
+  private readonly invalidMaxChatsReported = new Set<string>();
 
   /**
    * `hubHost` is the hub's own OS (null: unknown), stamped on every local server as its `hostProfile` so that one place
@@ -105,6 +114,7 @@ export class SqliteServerRepository implements IServerRepository {
     // run that failed to reconfirm it (see IServerRepository.
     // updateIsolationFailure's doc comment).
     this.updateIsolationFailureStmt = db.prepare('UPDATE servers SET isolation_report = ?, isolation_verified_at = NULL WHERE name = ?');
+    this.setMaxChatsStmt = db.prepare('UPDATE servers SET max_chats = ? WHERE name = ?');
   }
 
   findAll(): ServerConfig[] {
@@ -206,6 +216,10 @@ export class SqliteServerRepository implements IServerRepository {
     this.updateIsolationFailureStmt.run(report, name);
   }
 
+  setMaxChats(name: string, value: number | null): void {
+    this.setMaxChatsStmt.run(value, name);
+  }
+
   delete(name: string): void {
     this.removeStmt.run(name);
   }
@@ -231,7 +245,19 @@ export class SqliteServerRepository implements IServerRepository {
       isolationVerifiedAt: (row.isolation_verified_at as string) ?? null,
       isolationReport: (row.isolation_report as string) ?? null,
       isolationCleanupReport: (row.isolation_cleanup_report as string) ?? null,
+      maxChats: this.maxChatsOf(row.name as string, row.max_chats),
       createdAt: row.created_at as string,
     };
+  }
+
+  /** An unreadable limit is that server's own problem: it is read as the default, and the server is named once in the log. */
+  private maxChatsOf(name: string, stored: unknown): number | null {
+    const parsed = parseStoredMaxChats(stored);
+    if (parsed !== 'invalid') return parsed;
+    if (!this.invalidMaxChatsReported.has(name)) {
+      this.invalidMaxChatsReported.add(name);
+      console.warn(`[servers] ${name}: stored max_chats is invalid; using ${DEFAULT_MAX_CHATS} until it is set again`);
+    }
+    return DEFAULT_MAX_CHATS;
   }
 }
