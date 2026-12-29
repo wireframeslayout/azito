@@ -41,6 +41,8 @@ const RESTORED_HINT_MS = 1500;
 export interface SendRefusal {
   message: string;
   input?: VisibleInput;
+  /** Whether the message may have arrived. */
+  unknown?: boolean;
 }
 
 export interface ChatComposerProps {
@@ -100,11 +102,12 @@ export interface ChatComposerProps {
  * 送信内容自体は会話の記録の読み取りで反映される。記録に現れる前の表示は、`submit` を渡す画面の側が持つ。
  * textarea＋履歴🕘＋送信↑ の1行構成（SP実機の高さ節約のため）。
  */
-export default function ChatComposer({ actions, readOnlyReason, readOnlyActions, draftKey, self, send, sendTarget, submit, refusal, upload, inputTarget, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
+export default function ChatComposer({ actions, readOnlyReason: givenReason, readOnlyActions, draftKey, self, send, sendTarget, submit, refusal, upload, inputTarget, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
   const { t } = useTranslation('transcript');
   const [historyOpen, setHistoryOpen] = useState(false);
   const draft = useComposerDraft(draftKey);
   const { text, attachments } = draft;
+  const readOnlyReason = givenReason ?? (draft.handingOver ? t('promptBar.handingOver') : undefined);
   // The cursor counts only for the text it was seen in: a change from elsewhere opens no suggestions.
   const [cursor, setCursor] = useState({ caret: 0, text });
   const caret = cursor.text === text ? cursor.caret : 0;
@@ -262,10 +265,10 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
     try {
       refusal = await (resend ? send!(started.text, resend.input.fingerprint) : send!(started.text));
     } catch (err) {
-      refusal = { message: err instanceof Error ? err.message : t('promptBar.sendError') };
+      refusal = { message: err instanceof Error ? err.message : t('promptBar.sendError'), unknown: true };
     }
     setSendingKey(null);
-    started.settle(refusal === null ? null : refusal.message);
+    started.settle(refusal === null ? null : refusal.message, refusal?.unknown);
     // An answer that arrives under another conversation leaves that one's notice alone.
     if (keyRef.current === draftKey) {
       const after = getDraft(draftKey);
@@ -601,7 +604,7 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
         attachments={attachments}
         onRemove={(id) => { setHistoryIndex(-1); removeAttachment(draftKey, id); inputRef.current?.focus(); }}
         onChecked={(id, check, size) => setAttachmentCheck(draftKey, id, check, size)}
-        disabled={busy}
+        disabled={busy || draft.handingOver}
       />
       <div id={sendBlockId} className="attachment-note" role="status">{sendNote}</div>
 

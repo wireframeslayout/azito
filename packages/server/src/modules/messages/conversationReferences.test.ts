@@ -16,6 +16,7 @@ function composer(numbers: Record<number, ConversationTarget>, deps: Partial<Ref
   return createReferenceComposer({
     conversations: {
       resolveNumber: (number) => numbers[number] ?? null,
+      atWindow: (windowId) => numbers[windowId] ?? null,
       resolveSession: (sessionId) => Object.values(numbers).find((t): t is SessionTarget => t.kind === 'session' && t.id === sessionId) ?? null,
     },
     isWindowSleeping: () => false,

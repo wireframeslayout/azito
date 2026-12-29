@@ -144,6 +144,9 @@
     "description": "It was moved or deleted, or it is in another configuration folder."
   },
   "errors": {
+    "draft_uploading": "A file is still being uploaded in this window's chat. Try again once it is done.",
+    "draft_sending": "A message is still being sent in this window's chat. Try again once it is done.",
+    "draft_unknown": "Whether the message of this window's chat arrived is not known. Check the terminal, then clear or send again what is in the input, and try again.",
     "insufficient_resources": "Not enough free resources on the server to start.",
     "too_many_conversations": "The limit of chats running at once ({{limit}}) is reached. Raise it under “Chats running at once” in the server's overview, or wait for a chat to finish.",
     "too_many_conversations_without_limit": "The limit of chats running at once is reached. Wait for another to finish.",

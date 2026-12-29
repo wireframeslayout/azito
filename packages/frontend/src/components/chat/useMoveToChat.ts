@@ -1,7 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useConfirm } from '../../hooks/useConfirm';
+import { draftHoldOf, handOverDraft, lockDraft, sessionDraftKey, windowDraftKey } from '../transcript/composerDraftStore';
+import { clearHandOver, markHandOver } from '../transcript/transcriptDrafts';
 import { trustFolder } from './createSession';
 import { refusalOf, type SessionRefusal } from './sessionErrors';
 import type { ChatSession } from './sessionTypes';
@@ -53,11 +55,24 @@ export function useMoveToChat({ windowId, projectId, serverName }: MoveTarget, o
   const confirmAgain = () => setStage({ kind: 'confirm', shown: shown.current });
   const params = { id: String(windowId) };
 
+  // From the first look until the chat has what is written there, or a reason is shown, the window's chat takes nothing.
+  const holding = stage.kind !== 'refused';
+  useEffect(() => (holding ? lockDraft(windowDraftKey(windowId)) : undefined), [holding, windowId]);
+
   const failed = (error: unknown) => setStage({ kind: 'refused', refusal: { error: error instanceof Error ? error.message : String(error) } });
+
+  /** Says so when something of what is written in the window's chat is still on its way. */
+  const held = (): boolean => {
+    const hold = draftHoldOf(windowDraftKey(windowId));
+    if (hold) setStage({ kind: 'refused', refusal: { code: `draft_${hold}`, error: hold } });
+    return hold !== null;
+  };
 
   /** `endSeen`: what of the terminal the person agreed to end, for this one request only. */
   const post = async (conversation?: 'terminal' | 'chat', endSeen?: string): Promise<void> => {
+    if (held()) return;
     setStage({ kind: 'moving' });
+    markHandOver(windowDraftKey(windowId));
     const { status, body } = await callApiWithStatus('POST /api/windows/:id/session', {
       params,
       body: {
@@ -65,8 +80,16 @@ export function useMoveToChat({ windowId, projectId, serverName }: MoveTarget, o
         ...(endSeen !== undefined && { end: true, endSeen }), ...(conversation && { conversation, seen: seen.current }),
       },
     });
-    if (status === 201) return onMoved(body as ChatSession);
+    if (status === 201) {
+      const session = body as ChatSession;
+      // Before the window is closed: what was written in its chat goes on in this one.
+      handOverDraft(windowDraftKey(windowId), sessionDraftKey(session.id));
+      return onMoved(session);
+    }
     const refusal = refusalOf(body) ?? { error: `HTTP ${status}` };
+    // Refused with nothing changed: what is written stays the window's. A row this move made and that stays is one to go
+    // back from; `conversation_taken` names a chat that was there before.
+    if (status < 500 && (refusal.sessionId === undefined || refusal.code === 'conversation_taken')) clearHandOver(windowDraftKey(windowId));
     // What is typed there changed since it was shown: it is shown again, whatever was said about asking.
     if (refusal.code === 'draft_changed') return preview(true);
     // A chat has the conversation now: there is nothing more to try here.
@@ -98,6 +121,7 @@ export function useMoveToChat({ windowId, projectId, serverName }: MoveTarget, o
 
   /** Reads what is there and asks; told not to ask, it moves at once unless something would be lost. */
   const preview = async (ask: boolean): Promise<void> => {
+    if (held()) return;
     setStage({ kind: 'checking' });
     const { status, body } = await callApiWithStatus('GET /api/windows/:id/session', { params, query: { projectId: String(projectId) } });
     if (status !== 200) return setStage({ kind: 'refused', refusal: refusalOf(body) ?? { error: `HTTP ${status}` } });

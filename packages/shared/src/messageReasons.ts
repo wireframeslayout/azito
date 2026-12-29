@@ -14,7 +14,7 @@ const MESSAGE_REASONS = {
   agentNotRunning: ['claude_not_running', 'agent_not_running', 'ENOENT', 'socket_closed', 'socket_error', 'ECONNREFUSED'],
   notNow: [
     'claude_not_verified', 'agent_not_verified', 'timeout', 'codex_error', 'ledger_error', 'owned_by_terminal',
-    'runner_unreachable', 'runner_still_running', 'hub_stopping', 'output_limit', 'EACCES',
+    'runner_unreachable', 'runner_still_running', 'conversation_moving', 'hub_stopping', 'output_limit', 'EACCES',
   ],
   openTwice: ['session_ambiguous', 'open_elsewhere'],
   outdated: ['agent_outdated', 'harness_outdated'],

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatSession } from '../components/chat/sessionTypes';
 import type { ProjectListItem, Window } from '../pages/workspace/types';
-import { buildDirectory, findByNumber, suggestConversations } from './conversationDirectory';
+import { buildDirectory, findByNumber, findSender, suggestConversations } from './conversationDirectory';
 
 const window = (id: number, extra: Partial<Window> = {}): Window => ({
   id, ownerType: 'project', serverName: 'server-01', tmuxTarget: `main:${id}`, label: `window ${id}`, labelSource: 'user', isPrimary: false, windowType: 'agent', ...extra,
@@ -24,6 +24,20 @@ describe('the directory of chats and windows', () => {
   it('says the state of each, looking at the window of a chat in the CLI', () => {
     const entries = directory([chat(1, 30, { activity: 'waiting' }), chat(2, 31, { activity: 'background' }), chat(3, 32, { owner: 'cli', windowId: 12 })], [10, 12]);
     expect([10, 11, 30, 31, 32].map((n) => findByNumber(entries, n)!.state)).toEqual(['responding', 'sleeping', 'responding', 'idle', 'responding']);
+  });
+
+  it('gives the chat for the number of a window it was taken from, left open or not', () => {
+    const entries = directory([chat(3, 32, { formerNumbers: [12, 99] })]);
+    expect([12, 99].map((n) => findByNumber(entries, n)!.number)).toEqual([32, 32]);
+    expect(offered(entries, '')).not.toContain(12);
+    // What is written in the window that stayed is not written by that chat.
+    expect(findSender(entries, { windowId: 12 })).toMatchObject({ kind: 'terminal', number: 12 });
+  });
+
+  it('keeps the number of a window with the chat first taken from it, while a second one is moved from there', () => {
+    const entries = directory([chat(3, 32, { formerNumbers: [12] }), chat(4, 33, { owner: 'cli', windowId: 12, formerNumbers: [] })]);
+    expect(findByNumber(entries, 12)).toMatchObject({ number: 32 });
+    expect(findSender(entries, { windowId: 12 })).toMatchObject({ number: 33 });
   });
 
   it('gives the chat for the number of its CLI window, and does not offer that window', () => {
