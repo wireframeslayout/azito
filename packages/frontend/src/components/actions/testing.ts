@@ -5,7 +5,7 @@ import type { HeldAnswer, WaitingItem, WaitingList } from './actionTypes';
 export function confirmation(id: number, over: Partial<WaitingItem> = {}): WaitingItem {
   return {
     source: 'action', itemId: String(id), threadId: 1, projectId: 1, title: `Question ${id}`, open: true, rev: '1',
-    irreversible: false, createdAt: `2026-01-01T00:00:${String(id % 60).padStart(2, '0')}Z`, kind: 'confirm', openFirst: false,
+    irreversible: false, createdAt: `2026-01-01T00:00:${String(id % 60).padStart(2, '0')}Z`, kind: 'confirm', openFirst: false, commentable: 'alone',
     choices: [
       { id: 'yes', label: `Yes ${id}`, recommended: true, answer: { action: 'choose', optionId: 'yes' } },
       { id: 'no', label: `No ${id}`, recommended: false, answer: { action: 'choose', optionId: 'no' } },

@@ -1,17 +1,22 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useHeldStill } from '../../hooks/useHeldStill';
 import { useKeptPlaces } from '../../hooks/useKeptPlaces';
 import { usePressGuard } from '../../hooks/usePressGuard';
 import ReadScopeGate from '../ReadScopeGate';
-import { Button, EmptyState, SegmentedToggle } from '../ui';
+import { commandKeyLabel } from '../../lib/platformKeys';
+import { Button, EmptyState, KeyHints, SegmentedToggle } from '../ui';
 import ActionGroup from './ActionGroup';
 import ActionListNotices, { UnavailableNotice } from './ActionListNotices';
 import type { WaitingRead } from './actionTypes';
 import { buildGroups, inThread, isSelected, type ListKind } from './listModel';
 import OpenItemDialog, { type RowText } from './OpenItemDialog';
+import { createRowCursor } from './rowCursor';
+import { keepRow } from './rowFocus';
 import SendBar from './SendBar';
+import { useListKeys } from './useListKeys';
 import { useLoadPhase } from './useLoadPhase';
+import { useRecommend } from './useRecommend';
 import { useSendAnswers } from './useSendAnswers';
 import { useSteadyNotice } from './useSteadyNotice';
 import { useActionState, useActionStore } from './useWaitingItems';
@@ -65,7 +70,7 @@ function Announcer() {
       {/* Made anew each time, so that the same words are said again. */}
       {announcement && (
         <span key={announcement.seq}>
-          {t(`actions.announce.${announcement.key}`, { count: announcement.count, failed: announcement.failed })}
+          {t(`actions.announce.${announcement.key}`, { count: announcement.count, failed: announcement.failed, name: announcement.name })}
         </span>
       )}
     </div>
@@ -93,6 +98,10 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
   const drafts = useActionState(store, (state) => state.drafts);
   const held = useActionState(store, (state) => state.held);
   const sending = useActionState(store, (state) => state.sending);
+  // Read by what is chosen as recommended.
+  useActionState(store, (state) => state.acting);
+  const [cursor] = useState(createRowCursor);
+  const cautionId = useId();
   const [mode, setMode] = useState<ListKind>('confirm');
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const [opened, setOpened] = useState<RowText | null>(null);
@@ -112,6 +121,16 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
   const pending = rows.filter((row) => sending[row.key] || (held[row.key] && held[row.key].state !== 'returned')).map((row) => row.key);
   const shown = useKeptPlaces(groups, still || selected.length > 0 || pending.length > 0, `${mode}:${threadId}`);
 
+  const recommend = useRecommend(store, rows, `${mode}:${threadId}`);
+  const onKeyDown = useListKeys({ rows, mode, selected, store, answers });
+  // The rows the arrows go through, as they are drawn now.
+  const order = shown.filter((group) => !closed.has(group.id)).flatMap((group) => group.rows.map((row) => row.key));
+  const previousOrder = useRef(order);
+  useLayoutEffect(() => {
+    cursor.set(keepRow(previousOrder.current, order, cursor.get()));
+    previousOrder.current = order;
+  });
+
   const partial = list.unavailable.length > 0 || list.total > list.items.length;
   const countOf = (kind: ListKind) => list.items.filter((item) => item.kind === kind && inThread(item, threadId)).length;
   // What could not be read is not counted as nothing.
@@ -125,6 +144,10 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
     return next;
   });
 
+  const keyHints: [string, 'move' | 'pick' | 'note' | 'open' | 'send' | 'back'][] = mode === 'confirm'
+    ? [['↑ ↓', 'move'], ['1–6', 'pick'], ['N', 'note'], ['Enter', 'open'], [commandKeyLabel('Enter'), 'send'], ['Esc', 'back']]
+    : [['↑ ↓', 'move'], ['Enter', 'open']];
+
   return (
     <>
       <header className="actions-head">
@@ -135,18 +158,29 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
           onChange={setMode}
           options={[{ value: 'confirm', label: label('confirm') }, { value: 'todo', label: label('todo') }]}
         />
+        {mode === 'confirm' && (
+          <div className="action-recommend">
+            <span id={cautionId} className="action-recommend-caution">{t('actions.recommend.caution')}</span>
+            <Button size="sm" aria-describedby={cautionId} aria-disabled={recommend.available === 0 || undefined} onClick={recommend.apply}>
+              {t('actions.recommend.button')}
+            </Button>
+          </div>
+        )}
       </header>
+      <div className="action-keys">
+        <KeyHints label={t('actions.keys.label')} items={keyHints.map(([keys, name]) => ({ keys, label: t(`actions.keys.${name}`) }))} />
+      </div>
       <div ref={top} className="action-unavailable">{unavailable && <UnavailableNotice sources={unavailable} />}</div>
       <div className="actions-press" {...guard.handlers}>
-        <div ref={scroll} className="actions-scroll" {...handlers}>
+        <div ref={scroll} className="actions-scroll" {...handlers} onKeyDown={onKeyDown}>
           {shown.length === 0 && !partial && <EmptyState title={t(mode === 'confirm' ? 'actions.empty' : 'actions.emptyTodo')} />}
           {shown.map((group) => (
             <ActionGroup key={group.id} group={group} mode={mode} open={!closed.has(group.id)} onToggle={toggle}
-              store={store} answers={answers} onOpen={setOpened}
+              store={store} answers={answers} onOpen={setOpened} cursor={cursor}
             />
           ))}
         </div>
-        <ActionListNotices store={store} />
+        <ActionListNotices store={store} recommended={recommend.result} onUndo={recommend.undo} onClose={recommend.close} />
         {mode === 'confirm' && <SendBar store={store} answers={answers} selected={selected} held={pending} guard={guard} />}
       </div>
       {opened && <OpenItemDialog text={opened} onClose={() => setOpened(null)} />}

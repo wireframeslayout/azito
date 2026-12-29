@@ -6,9 +6,13 @@ export const DRAFTS_KEY = 'azito.actions.drafts';
 export interface Draft {
   /** The `rev` of the item the choice was made on. */
   rev: string;
-  choiceId: string;
-  answer: Record<string, unknown>;
+  /** Null, like `answer`, where only a note was written. */
+  choiceId: string | null;
+  /** The chosen choice's answer, without the note. */
+  answer: Record<string, unknown> | null;
+  /** The chosen choice's; empty without one. */
   label: string;
+  comment?: string;
   /** The ID the answer is sent with, made before the first send; null until then. */
   holdId: string | null;
   /** The hub has taken it under `holdId`. */
@@ -24,8 +28,10 @@ type DraftStorage = Pick<Storage, 'getItem' | 'setItem'>;
 function isDraft(value: unknown): value is Draft {
   if (typeof value !== 'object' || value === null) return false;
   const draft = value as Record<string, unknown>;
-  return typeof draft.rev === 'string' && typeof draft.choiceId === 'string' && typeof draft.label === 'string'
-    && typeof draft.answer === 'object' && draft.answer !== null
+  const chosen = typeof draft.choiceId === 'string' && typeof draft.answer === 'object' && draft.answer !== null;
+  const noteOnly = draft.choiceId === null && draft.answer === null && typeof draft.comment === 'string';
+  return typeof draft.rev === 'string' && typeof draft.label === 'string' && (chosen || noteOnly)
+    && (draft.comment === undefined || typeof draft.comment === 'string')
     && (draft.holdId === null || typeof draft.holdId === 'string') && typeof draft.accepted === 'boolean' && typeof draft.returned === 'boolean';
 }
 

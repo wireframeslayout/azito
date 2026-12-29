@@ -80,6 +80,7 @@ export function wikiProposalSource({ wiki, sessions, warn }: WikiProposalSourceD
       kind: 'confirm',
       openFirst: proposal.secretFindings.length > 0 || proposal.conflict !== 'none' || proposal.requiresUnseenConfirmation,
       choices: choicesOf(proposal),
+      commentable: null,
       sessionId: session?.id ?? null,
     };
   };

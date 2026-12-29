@@ -66,4 +66,6 @@ export { ActionSheet } from './ActionSheet';
 export { FilterField } from './FilterField';
 export { MenuButton } from './MenuButton';
 export { ResponsiveDialog } from './ResponsiveDialog';
+export { KeyHints } from './KeyHints';
+export type { KeyHint } from './KeyHints';
 export { ToolbarButton } from './ToolbarButton';

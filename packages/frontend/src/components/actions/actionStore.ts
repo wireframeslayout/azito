@@ -1,19 +1,23 @@
 // What the actions screens share: the list as last read, the chosen answers, and what became of sending them. One store for all
 // its tabs and the sidebar, outside React, so that choosing in one row redraws that row only.
 
-import { itemKey, withDeadline, type Held, type HeldAnswer, type WaitingRead } from './actionTypes';
+import { itemKey, withDeadline, type Held, type HeldAnswer, type WaitingItem, type WaitingRead } from './actionTypes';
 import { loadDrafts, saveDraft, type Draft, type Drafts } from './answerDrafts';
+import { draftOfAnswer, withChoice, withComment } from './draftAnswer';
 
 /** Why an answer of a row was not sent, or could not be taken back. */
 export type RowNote =
-  | { kind: 'changed' | 'pressedChanged' | 'elsewhere' | 'alreadySent' | 'unreachable' | 'cancelFailed' }
+  | { kind: 'changed' | 'pressedChanged' | 'elsewhere' | 'alreadySent' | 'unreachable' | 'cancelFailed' | 'openToAnswer' }
   | { kind: 'refused'; reason: string };
 
 export interface Announcement {
   seq: number;
-  key: 'sent' | 'sentPartly' | 'cancelled' | 'notCancelled' | 'returned' | 'elsewhere' | 'pressedChanged';
+  key: 'sent' | 'sentPartly' | 'cancelled' | 'notCancelled' | 'returned' | 'elsewhere' | 'pressedChanged'
+    | 'picked' | 'unpicked' | 'openToAnswer' | 'recommended';
   count: number;
   failed?: number;
+  /** The label of the choice told of. */
+  name?: string;
 }
 
 export interface ActionState {
@@ -92,9 +96,15 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     });
   };
 
-  const announce = (key: Announcement['key'], count: number, failed?: number) => {
-    update({ announcement: { seq: (state.announcement?.seq ?? 0) + 1, key, count, failed } });
+  const announce = (key: Announcement['key'], count: number, failed?: number, name?: string) => {
+    update({ announcement: { seq: (state.announcement?.seq ?? 0) + 1, key, count, failed, name } });
   };
+
+  const setNote = (key: string, note: RowNote | null) => {
+    update({ notes: note ? { ...state.notes, [key]: note } : without(state.notes, key) });
+  };
+
+  const returnedOf = (key: string): Held | undefined => (state.held[key]?.state === 'returned' ? state.held[key] : undefined);
 
   /** Brings the chosen answers up to what a list says. */
   const reconcile = (list: WaitingRead, held: Record<string, Held>) => {
@@ -134,6 +144,22 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     setDraft,
     announce,
 
+    /** Chooses on the item as the row shows it; `choiceId` null takes the choice away. */
+    choose: (item: WaitingItem, choiceId: string | null) => {
+      const key = itemKey(item);
+      const choice = item.choices.find((candidate) => candidate.id === choiceId) ?? null;
+      setNote(key, null);
+      setDraft(key, withChoice(state.drafts[key], item, choice, returnedOf(key)?.id));
+    },
+
+    writeComment: (item: WaitingItem, text: string) => {
+      const key = itemKey(item);
+      const returned = returnedOf(key);
+      // Writing on an answer that came back, where this browser kept none of it, goes on from that answer.
+      const base = state.drafts[key] ?? (returned && draftOfAnswer(item, returned.rev, returned.answer!)) ?? undefined;
+      setDraft(key, withComment(base, item, text));
+    },
+
     /** A reader takes over: its reads are numbered from the start. */
     attach: (read: () => number) => {
       reread = read;
@@ -172,7 +198,7 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
       if (answerState === 'cancelled') setDraft(key, { ...draft, holdId: null, accepted: false });
     },
 
-    setNote: (key: string, note: RowNote | null) => update({ notes: note ? { ...state.notes, [key]: note } : without(state.notes, key) }),
+    setNote,
     setSending: (key: string, id: string | null) => update({ sending: id ? { ...state.sending, [key]: id } : without(state.sending, key) }),
     setActing: (key: string, on: boolean) => update({ acting: on ? { ...state.acting, [key]: true } : without(state.acting, key) }),
     /** The requests that send an answer, by its ID, and the IDs that were taken back: a late reply must not undo that. */

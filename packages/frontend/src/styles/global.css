@@ -461,6 +461,11 @@ a:hover {
 .icon-btn:disabled { color: var(--text-dim); opacity: 0.4; cursor: not-allowed; }
 .icon-btn:disabled:hover { color: var(--text-dim); }
 
+/* ---- Key hints (components/ui/KeyHints) ---- */
+.key-hints { display: flex; gap: var(--space-3); margin: 0; padding: 0; overflow: hidden; list-style: none; color: var(--text-dim); font-size: var(--font-xs); white-space: nowrap; }
+.key-hints li { display: inline-flex; align-items: center; gap: var(--space-1); }
+.key-hints kbd { padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--bg-hover); color: var(--text); font-family: var(--font-ui); font-size: var(--font-2xs); }
+
 /* ---- File pick button (components/ui/FilePickButton) ---- */
 .file-pick-btn {
   display: flex; align-items: center; justify-content: center; flex-shrink: 0;

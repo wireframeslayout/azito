@@ -3,8 +3,9 @@ import type { RouteBody } from '@azito/contract';
 import { callApiWithStatus } from '../../api/contractClient';
 import { randomUuid } from '../../lib/uuid';
 import type { ActionStore } from './actionStore';
-import { itemKey, sameAnswer, type HeldAnswer } from './actionTypes';
-import { isSelected } from './listModel';
+import { itemKey, type HeldAnswer } from './actionTypes';
+import { draftOfAnswer, sentAnswer } from './draftAnswer';
+import { canResend, isSelected } from './listModel';
 
 /** After this a request counts as not answered: it is sent again with the same ID, which the hub takes once. */
 const ANSWER_WAIT_MS = 10_000;
@@ -35,7 +36,7 @@ async function hold(store: ActionStore, key: string): Promise<Outcome> {
   const holdId = draft.holdId!;
   store.setNote(key, null);
   store.neverSent.delete(holdId);
-  const body = { id: holdId, source: item.source, itemId: item.itemId, rev: draft.rev, answer: draft.answer };
+  const body = { id: holdId, source: item.source, itemId: item.itemId, rev: draft.rev, answer: sentAnswer(draft) };
   const request = withTimeout((signal) => callApiWithStatus(
     'POST /api/held-answers',
     { body: body as unknown as RouteBody<'POST /api/held-answers'> },
@@ -213,12 +214,11 @@ async function dismiss(store: ActionStore, key: string): Promise<void> {
 
 /** Sends a returned answer again, under a new ID, for the item as it is (which is as it was answered). */
 async function resend(store: ActionStore, key: string): Promise<void> {
-  const { list, held } = store.getState();
+  const { list, drafts, held } = store.getState();
   const answer = held[key];
   const item = list?.items.find((candidate) => itemKey(candidate) === key);
-  const choice = item?.choices.find((candidate) => sameAnswer(candidate.answer, answer?.answer));
-  if (!item || !choice || item.rev !== answer.rev) return;
-  store.setDraft(key, { rev: item.rev, choiceId: choice.id, answer: choice.answer, label: choice.label, holdId: null, accepted: false, returned: false });
+  if (!item || !canResend(item, drafts[key], answer)) return;
+  store.setDraft(key, draftOfAnswer(item, answer.rev, answer.answer!));
   await send(store, [key]);
 }
 

@@ -15461,6 +15461,20 @@
                             ]
                           }
                         },
+                        "commentable": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "with_choice",
+                                "alone"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "sessionId": {
                           "type": [
                             "number",
@@ -15481,6 +15495,7 @@
                         "kind",
                         "openFirst",
                         "choices",
+                        "commentable",
                         "sessionId"
                       ]
                     }
@@ -61121,6 +61136,20 @@
                               ]
                             }
                           },
+                          "commentable": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "with_choice",
+                                  "alone"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "sessionId": {
                             "type": [
                               "number",
@@ -61208,6 +61237,7 @@
                           "kind",
                           "openFirst",
                           "choices",
+                          "commentable",
                           "sessionId",
                           "thread",
                           "project"
@@ -61528,6 +61558,20 @@
                                 ]
                               }
                             },
+                            "commentable": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "with_choice",
+                                    "alone"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "sessionId": {
                               "type": [
                                 "number",
@@ -61615,6 +61659,7 @@
                             "kind",
                             "openFirst",
                             "choices",
+                            "commentable",
                             "sessionId",
                             "thread",
                             "project"
@@ -61974,6 +62019,20 @@
                                 ]
                               }
                             },
+                            "commentable": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "with_choice",
+                                    "alone"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "sessionId": {
                               "type": [
                                 "number",
@@ -62061,6 +62120,7 @@
                             "kind",
                             "openFirst",
                             "choices",
+                            "commentable",
                             "sessionId",
                             "thread",
                             "project"
@@ -62334,6 +62394,20 @@
                                 ]
                               }
                             },
+                            "commentable": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "with_choice",
+                                    "alone"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "sessionId": {
                               "type": [
                                 "number",
@@ -62421,6 +62495,7 @@
                             "kind",
                             "openFirst",
                             "choices",
+                            "commentable",
                             "sessionId",
                             "thread",
                             "project"
@@ -62770,6 +62845,20 @@
                                 ]
                               }
                             },
+                            "commentable": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "with_choice",
+                                    "alone"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "sessionId": {
                               "type": [
                                 "number",
@@ -62857,6 +62946,7 @@
                             "kind",
                             "openFirst",
                             "choices",
+                            "commentable",
                             "sessionId",
                             "thread",
                             "project"
@@ -63038,6 +63128,20 @@
                                 ]
                               }
                             },
+                            "commentable": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "with_choice",
+                                    "alone"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "sessionId": {
                               "type": [
                                 "number",
@@ -63125,6 +63229,7 @@
                             "kind",
                             "openFirst",
                             "choices",
+                            "commentable",
                             "sessionId",
                             "thread",
                             "project"
@@ -63501,6 +63606,20 @@
                                 ]
                               }
                             },
+                            "commentable": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "with_choice",
+                                    "alone"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "sessionId": {
                               "type": [
                                 "number",
@@ -63588,6 +63707,7 @@
                             "kind",
                             "openFirst",
                             "choices",
+                            "commentable",
                             "sessionId",
                             "thread",
                             "project"

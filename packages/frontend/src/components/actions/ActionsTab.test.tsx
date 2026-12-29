@@ -420,7 +420,7 @@ describe('answering', () => {
   });
 
   it('offers to send again only an answer that one of the choices sends', async () => {
-    hub.items = [confirmation(1)];
+    hub.items = [confirmation(1, { commentable: null })];
     hub.held = [returnedFor('back', { answer: { action: 'comment', comment: 'written elsewhere' } })];
     await mount();
     expect(screen.getByRole('button', { name: 'Send again' })).toHaveAttribute('aria-disabled', 'true');
@@ -894,5 +894,252 @@ describe('what the list and the sender know of the sources', () => {
     for (const file of ['ActionRow.tsx', 'ActionGroup.tsx', 'SendBar.tsx', 'useSendAnswers.ts', 'answerDrafts.ts', 'ActionsTab.tsx', 'actionStore.ts']) {
       expect(readFileSync(join(__dirname, file), 'utf8'), file).not.toMatch(/['"](action|session_request|wiki_proposal)['"]/);
     }
+  });
+});
+
+const focusRow = (title: string) => act(() => { row(title).focus(); });
+const key = async (name: string, over: object = {}) => {
+  fireEvent.keyDown(document.activeElement!, { key: name, ...over });
+  await settle();
+};
+const field = (title: string) => screen.getByRole('textbox', { name: `Note for “${title}”` }) as HTMLTextAreaElement;
+const type = (title: string, text: string) => fireEvent.change(field(title), { target: { value: text } });
+const chosen = () => [...document.querySelectorAll('.choice-button[aria-pressed="true"]')].map((button) => button.textContent);
+
+describe('the keyboard', () => {
+  it('answers five and sends them without a mouse, staying on the row that was answered', async () => {
+    hub.items = [1, 2, 3, 4, 5].map((id) => confirmation(id));
+    await mount();
+    expect(row('Question 1')).toHaveAttribute('tabindex', '0');
+    expect(row('Question 2')).toHaveAttribute('tabindex', '-1');
+    focusRow('Question 1');
+    for (let id = 1; id <= 5; id += 1) {
+      await key(id % 2 ? '1' : '2');
+      expect(row(`Question ${id}`)).toHaveFocus();
+      if (id < 5) await key('ArrowDown');
+    }
+    expect(hub.posts).toEqual([]);
+    await key('Enter', { ctrlKey: true });
+    await key('Enter', { metaKey: true });
+    expect(hub.posts.map((post) => post.answer.optionId)).toEqual(['yes', 'no', 'yes', 'no', 'yes']);
+    expect(row('Question 5')).toHaveTextContent('Sending in 5s');
+    await press('Undo 5');
+    expect(chosen()).toHaveLength(5);
+  });
+
+  it('takes a choice away with a second press, and nothing from a held key or a number past the choices', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    focusRow('Question 1');
+    await key('1');
+    await key('1', { repeat: true });
+    expect(chosen()).toEqual(['SuggestedYes 1']);
+    await key('3');
+    expect(chosen()).toEqual(['SuggestedYes 1']);
+    await key('1');
+    expect(chosen()).toEqual([]);
+  });
+
+  it('skips closed groups', async () => {
+    hub.items = [
+      confirmation(1),
+      confirmation(2, { thread: { id: 2, title: 'Two', parent: null }, threadId: 2 }),
+      confirmation(3, { thread: { id: 3, title: 'Three', parent: null }, threadId: 3 }),
+    ];
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: /Two/ }));
+    focusRow('Question 1');
+    await key('ArrowDown');
+    expect(row('Question 3')).toHaveFocus();
+    await key('ArrowUp');
+    expect(row('Question 1')).toHaveFocus();
+  });
+
+  it('leaves the keys to the input method and to a dialog', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    focusRow('Question 1');
+    await key('1', { isComposing: true });
+    await key('Enter', { keyCode: 229 });
+    expect(chosen()).toEqual([]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await key('Enter');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Question 1');
+    fireEvent.keyDown(row('Question 1'), { key: '1' });
+    expect(chosen()).toEqual([]);
+  });
+
+  it('says to open a row that cannot be answered from the list', async () => {
+    hub.items = [confirmation(1, { openFirst: true, irreversible: true })];
+    await mount();
+    focusRow('Question 1');
+    await key('1');
+    expect(row('Question 1')).toHaveTextContent('Open it to answer');
+    expect(screen.getAllByText('Open it to answer').length).toBeGreaterThan(1);
+    expect(localStorage.getItem(DRAFTS_KEY)).toBeNull();
+  });
+
+  it('does not send a choice whose item changed after the key', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    focusRow('Question 1');
+    await key('1');
+    hub.items = [confirmation(1, { rev: '2' })];
+    await notify();
+    expect(row('Question 1')).toHaveTextContent('It changed after you chose');
+    await key('Enter', { ctrlKey: true });
+    expect(hub.posts).toEqual([]);
+  });
+
+  it('redraws the two rows concerned when moving among 200', async () => {
+    hub.items = Array.from({ length: 200 }, (_, index) => confirmation(index + 1));
+    await mount();
+    const rows = document.querySelectorAll<HTMLElement>('li[data-row]');
+    act(() => { rows[0].focus(); });
+    mocks.rows = [];
+    fireEvent.keyDown(rows[0], { key: 'ArrowDown' });
+    expect(rows[1]).toHaveFocus();
+    expect([...new Set(mocks.rows)].sort()).toEqual([rows[0].dataset.row, rows[1].dataset.row].sort());
+  }, 30_000);
+});
+
+describe('a note', () => {
+  it('is written after N, keeps the keys to itself, and stays when left with Escape', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    focusRow('Question 1');
+    await key('n');
+    expect(field('Question 1')).toHaveFocus();
+    expect(field('Question 1')).toHaveAttribute('maxlength', '10000');
+    type('Question 1', 'because');
+    await key('1');
+    await key('Enter', { ctrlKey: true });
+    expect(chosen()).toEqual([]);
+    expect(hub.posts).toEqual([]);
+    await key('Escape');
+    expect(row('Question 1')).toHaveFocus();
+    expect(field('Question 1')).toHaveValue('because');
+    await key('n');
+    expect(field('Question 1')).toHaveFocus();
+  });
+
+  it('closes an empty field with Escape', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    focusRow('Question 1');
+    await key('n');
+    await key('Escape');
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('is sent by itself, and counted as chosen before that', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    await press('Add a note to “Question 1”');
+    type('Question 1', 'something else');
+    expect(row('Question 1')).toHaveTextContent('The note is sent without a choice');
+    await press('Send 1');
+    expect(hub.posts[0].answer).toEqual({ action: 'comment', comment: 'something else' });
+    expect(field('Question 1')).toHaveAttribute('readonly');
+    await press('Undo 1');
+    expect(field('Question 1')).toHaveValue('something else');
+  });
+
+  it('goes with the choice, stays when the choice is taken away, and survives a reload', async () => {
+    hub.items = [confirmation(1)];
+    const first = await mount();
+    await choose('Yes 1');
+    await press('Add a note to “Question 1”');
+    type('Question 1', 'and this');
+    await choose('Yes 1');
+    await choose('No 1');
+    first.unmount();
+    await mount();
+    expect(field('Question 1')).toHaveValue('and this');
+    await press('Send 1');
+    expect(hub.posts[0].answer).toEqual({ action: 'choose', optionId: 'no', comment: 'and this' });
+  });
+
+  it('cannot be written where the item takes none', async () => {
+    hub.items = [confirmation(1, { commentable: null })];
+    await mount();
+    focusRow('Question 1');
+    await key('n');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Add a note/ })).toBeNull();
+  });
+
+  it('keeps its field and caret over a new read, also while a conversion is going on', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    await press('Add a note to “Question 1”');
+    const before = field('Question 1');
+    act(() => { before.focus(); });
+    fireEvent.compositionStart(before);
+    type('Question 1', 'にほん');
+    before.setSelectionRange(1, 1);
+    hub.items = [confirmation(1, { rev: '2' }), confirmation(2)];
+    await notify();
+    expect(field('Question 1')).toBe(before);
+    expect(before).toHaveFocus();
+    expect(before.value).toBe('にほん');
+    expect(before.selectionStart).toBe(1);
+    // Begun on what it said before: not sent until it is tied to what it says now.
+    expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
+    await press('Keep the note for what it says now');
+    await press('Send 1');
+    expect(hub.posts[0]).toMatchObject({ rev: '2', answer: { action: 'comment', comment: 'にほん' } });
+  });
+
+  it('comes back with a returned answer, and goes out again with it', async () => {
+    hub.items = [confirmation(1)];
+    hub.held = [{ id: 'back', source: 'action', itemId: '1', rev: '1', state: 'returned', title: 'Question 1', remainingMs: 0, reasonCode: 'unreachable', reason: 'x', answer: { action: 'choose', optionId: 'no', comment: 'kept' } }];
+    await mount();
+    expect(row('Question 1')).toHaveTextContent('(you chose: No 1)');
+    expect(field('Question 1')).toHaveValue('kept');
+    await press('Send again', row('Question 1'));
+    expect(hub.posts[0].answer).toEqual({ action: 'choose', optionId: 'no', comment: 'kept' });
+  });
+
+  it('that came back by itself can be sent again by itself', async () => {
+    hub.items = [confirmation(1)];
+    hub.held = [{ id: 'back', source: 'action', itemId: '1', rev: '1', state: 'returned', title: 'Question 1', remainingMs: 0, reasonCode: 'unreachable', reason: 'x', answer: { action: 'comment', comment: 'alone' } }];
+    await mount();
+    expect(row('Question 1')).toHaveTextContent('(you chose: note only)');
+    await press('Send again', row('Question 1'));
+    expect(hub.posts[0].answer).toEqual({ action: 'comment', comment: 'alone' });
+  });
+});
+
+describe('choosing the rest as recommended', () => {
+  const recommend = () => press('Choose the rest as suggested');
+  const noRecommendation = (id: number) => confirmation(id, {
+    choices: confirmation(id).choices.map((choice) => ({ ...choice, recommended: false })),
+  });
+
+  it('chooses, without sending, only what may be answered that way, and takes back only what it chose', async () => {
+    hub.items = [
+      confirmation(1), confirmation(2), confirmation(3),
+      confirmation(4, { openFirst: true, irreversible: true }),
+      confirmation(5, { source: 'session_request', openFirst: true, choices: [] }),
+      noRecommendation(6),
+    ];
+    await mount();
+    await choose('No 3');
+    expect(screen.getByRole('button', { name: 'Choose the rest as suggested' })).toHaveAccessibleDescription('Suggestions come from the agent that asked');
+    await recommend();
+    expect(chosen()).toEqual(['SuggestedYes 1', 'SuggestedYes 2', 'No 3']);
+    expect(screen.getByText('Chose 2 answers. 2 have to be opened to be answered.')).toBeInTheDocument();
+    expect(hub.posts).toEqual([]);
+    await choose('No 2');
+    await press('Undo choosing');
+    expect(chosen()).toEqual(['No 2', 'No 3']);
+  });
+
+  it('keeps to the thread the list is narrowed to', async () => {
+    hub.items = [confirmation(1), confirmation(2, { threadId: 9, thread: { id: 9, title: 'Other', parent: null } })];
+    await mount(1);
+    await recommend();
+    expect(Object.keys(JSON.parse(localStorage.getItem(DRAFTS_KEY)!).items)).toEqual(['action:1']);
   });
 });

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '../ui';
 import type { ActionStore } from './actionStore';
 import { sameAnswer } from './actionTypes';
+import { sentAnswer } from './draftAnswer';
 import type { PressGuard } from '../../hooks/usePressGuard';
 import type { SendAnswers } from './useSendAnswers';
 import { useNow } from './useNow';
@@ -41,13 +42,16 @@ export default function SendBar({ store, answers, selected, held, guard }: SendB
 
   const canSend = selected.length > 0 && !working;
   // What each button acts on, as it is now; the press remembers it.
-  const toSend = JSON.stringify(selected.map((key) => [key, store.getState().drafts[key].rev, store.getState().drafts[key].answer]));
+  const toSend = JSON.stringify(selected.map((key) => {
+    const draft = store.getState().drafts[key];
+    return [key, draft.rev, sentAnswer(draft)];
+  }));
   const toCancel = JSON.stringify(revocable.map((key) => [key, revocableId(key)]));
 
   const sendPressed = (button: HTMLElement) => {
     const pressed = JSON.parse(guard.valueAtPress(button)) as [string, string, Record<string, unknown>][];
     const { drafts } = store.getState();
-    const unchanged = pressed.filter(([key, rev, answer]) => drafts[key]?.rev === rev && sameAnswer(drafts[key].answer, answer));
+    const unchanged = pressed.filter(([key, rev, answer]) => drafts[key]?.rev === rev && sameAnswer(sentAnswer(drafts[key]), answer));
     void answers.send(unchanged.map(([key]) => key));
   };
   const cancelPressed = (button: HTMLElement) => {
