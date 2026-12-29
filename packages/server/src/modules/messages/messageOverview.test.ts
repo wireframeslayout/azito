@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
 import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
 import { Conversations } from './Conversations';
@@ -165,6 +165,26 @@ describe('list', () => {
     const me = chat('Me');
     const written = message(me.number, 900, '2026-01-01 00:00:00');
     expect(service.list(me.w, { ids: [written.toUpperCase()] }).map((item) => item.id)).toEqual([written]);
+  });
+
+  it('looks named messages up by the index of their id', () => {
+    const prepare = vi.spyOn(db, 'prepare');
+    repo.listForNumber(1, 100, { ids: [randomUUID()] });
+    const sql = prepare.mock.calls[0]![0];
+    prepare.mockRestore();
+    const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all({ number: 1, limit: 100, ids: '[]' }) as { detail: string }[];
+    expect(plan.map((step) => step.detail).join('\n')).toContain('USING INDEX sqlite_autoindex_conversation_messages_1 (id=?)');
+  });
+
+  it('stores an id written in upper case in lower case, and takes a retry of it as the same message', () => {
+    const me = chat('Me');
+    const to = chat('A');
+    for (const each of [me, to]) service.setEnabled(each.w, true);
+    const given = randomUUID().toUpperCase();
+    const first = service.sendByNumber(me.w, { id: given, to: to.w, text: 'hi' });
+    expect(first.id).toBe(given.toLowerCase());
+    expect(service.sendByNumber(me.w, { id: given, to: to.w, text: 'hi' }).created).toBe(false);
+    expect(service.list(me.w, { ids: [given] }).map((item) => item.id)).toEqual([first.id]);
   });
 
   it('names a receiver that is gone by the name it last wrote under, else by its number', () => {

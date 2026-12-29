@@ -65,12 +65,13 @@ function secondsOf(timestamp: string): number {
   return Math.floor(Date.parse(timestamp) / 1000);
 }
 
-function sentRow(message: InlineMessage, seconds: number): TranscriptEntry {
+/** `after`: the time of the record above. A row put off past later records takes it, so that the dates never go back. */
+function sentRow(message: InlineMessage, seconds: number, after: string | null): TranscriptEntry {
   return {
     uuid: `conversation-message:${message.id}`,
     type: 'system',
     systemKind: 'peer_message',
-    timestamp: new Date(seconds * 1000).toISOString(),
+    timestamp: after !== null && secondsOf(after) > seconds ? after : new Date(seconds * 1000).toISOString(),
     blocks: textBlocks(message.text),
     conversationMessage: { direction: 'out', peerName: message.to.name, state: message.state, reason: message.reason },
   };
@@ -95,15 +96,17 @@ export function placeMessages(entries: TranscriptEntry[], messages: InlineMessag
 
   const placed: TranscriptEntry[] = [];
   let next = 0;
-  let current: number | null = null;
+  let above: string | null = null;
   for (const entry of replaced) {
-    if (entry.timestamp) current = secondsOf(entry.timestamp);
-    // Not between a tool call and its result: what follows is one run.
-    while (entry.type !== 'tool' && next < sent.length && current !== null && sent[next].seconds < current) {
-      placed.push(sentRow(sent[next].message, sent[next].seconds));
+    const at: string | null = entry.timestamp ?? above;
+    // Not between a tool call and its result.
+    const isResult = entry.blocks.some((block) => block.kind === 'tool_result');
+    while (!isResult && next < sent.length && at !== null && sent[next].seconds < secondsOf(at)) {
+      placed.push(sentRow(sent[next].message, sent[next].seconds, above));
       next += 1;
     }
     placed.push(entry);
+    above = at;
   }
-  return [...placed, ...sent.slice(next).map(({ message, seconds }) => sentRow(message, seconds))];
+  return [...placed, ...sent.slice(next).map(({ message, seconds }) => sentRow(message, seconds, above))];
 }
