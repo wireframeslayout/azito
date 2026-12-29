@@ -4,7 +4,7 @@ import { messageReasonGroup, type MessageReasonGroup } from '@azito/shared';
 export type MessageState = RouteResponse<'GET /api/messages'>[number]['state'];
 
 /** Groups with nothing the user can do about them. */
-const NO_NEXT_STEP: readonly MessageReasonGroup[] = ['gone'];
+const NO_NEXT_STEP: readonly MessageReasonGroup[] = ['gone', 'unreadMoved'];
 
 /**
  * The keys (in the `messages` dictionary) that word a message's state, why it is not read yet or failed, and what to do.

@@ -2,6 +2,7 @@ import { constants as fsConstants, readFileSync } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
 import * as net from 'node:net';
 import * as path from 'node:path';
+import { acceptsCrossSessionInbound, hasClaudeSettingsArg } from '../agents/claude/launchCommand';
 import { terminalNoticeLine } from './ConversationMessage';
 import type { CarryOutcome } from './MessageDispatcher';
 import type { TerminalWakeRequest, TerminalWaker } from './TerminalCarrier';
@@ -32,6 +33,8 @@ export interface ClaudeSocketWakerDeps {
   timeoutMs?: number;
   /** Where the process stat is read from; tests replace it instead of depending on real processes. */
   readProcessStat?: (pid: number) => { kind: 'ok'; stat: ProcessStat } | { kind: 'missing' } | { kind: 'unverified' };
+  /** The arguments a process was started with, null when they cannot be read; tests replace it. */
+  readCommandLine?: (pid: number) => string[] | null;
   /** Opens the connection to a verified socket; tests replace it to control connect timing and errors. */
   connect?: (socketPath: string) => net.Socket;
 }
@@ -55,11 +58,20 @@ function readProcStat(pid: number): { kind: 'ok'; stat: ProcessStat } | { kind: 
   return { kind: 'ok', stat: { state: fields[0], startTime: fields[19] } };
 }
 
+function readProcCommandLine(pid: number): string[] | null {
+  try {
+    return readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
+  } catch {
+    return null; // not told apart: the caller sends nothing and says it could not be verified
+  }
+}
+
 /**
  * Delivers a notice to a terminal Claude Code conversation by writing one JSON line to the messaging socket that
  * Claude Code recorded for that conversation in `<configDir>/sessions/<pid>.json`.
  *
- * The notice never carries the message body. Candidates are matched strictly by conversation ID; when the record
+ * The notice never carries the message body. A `claude` that was not started with the setting that takes notices (one
+ * opened before messaging was turned on) would ask the person to approve it: nothing is written to it. Candidates are matched strictly by conversation ID; when the record
  * cannot be verified (start time, live process, socket and folder owner) nothing is written and the message stays
  * `later`. A socket swapped between the verification and the connect cannot be told apart (Node has no
  * `connectat`); only the owner checks shrink that window, and the notice carries no body.
@@ -93,19 +105,28 @@ export class ClaudeSocketWaker implements TerminalWaker {
       const code = (err as NodeJS.ErrnoException).code;
       return { kind: 'later', reason: code === 'ENOENT' ? 'claude_not_running' : 'claude_not_verified' };
     }
-    const verified: string[] = [];
+    const verified: { socketPath: string; pid: number }[] = [];
     let unverified = false;
     for (const name of names) {
       if (!name.endsWith('.json')) continue;
       const record = await this.readRecord(path.join(dir, name));
       if (!record || record.sessionId !== conversationId) continue;
       const checked = await this.verifyRecord(record);
-      if (checked.kind === 'ok') verified.push(checked.socketPath);
+      if (checked.kind === 'ok') verified.push({ socketPath: checked.socketPath, pid: record.pid as number });
       else if (checked.kind === 'unverified') unverified = true;
     }
     if (verified.length > 1) return { kind: 'later', reason: 'session_ambiguous' };
-    if (verified.length === 1) return { kind: 'ok', socketPath: verified[0] };
+    if (verified.length === 1) return this.asStarted(verified[0]);
     return { kind: 'later', reason: unverified ? 'claude_not_verified' : 'claude_not_running' };
+  }
+
+  private asStarted({ socketPath, pid }: { socketPath: string; pid: number }): { kind: 'ok'; socketPath: string } | { kind: 'later'; reason: string } {
+    const args = (this.deps.readCommandLine ?? readProcCommandLine)(pid);
+    if (args === null) return { kind: 'later', reason: 'claude_not_verified' };
+    if (acceptsCrossSessionInbound(args)) return { kind: 'ok', socketPath };
+    // With settings of its own AZITO adds none when it opens the terminal again: that would change nothing.
+    if (hasClaudeSettingsArg(args)) return { kind: 'later', reason: 'own_settings' };
+    return { kind: 'later', reason: 'restart_needed' };
   }
 
   /** Reads a session file without following links; broken, partial or oversized files are skipped (null). */

@@ -44,6 +44,17 @@ export function appendLogAndEmit(
   const isCurrent = logRepo.append(run, unitId, type, content);
   // A status from a run that a later one replaced is kept on that run, and announced to nobody.
   if (!isCurrent && type === 'status_change') return;
+  emitCommittedLog(events, run, unitId, type, content);
+}
+
+/** Announces a log entry that was persisted as part of an already committed transaction. */
+export function emitCommittedLog(
+  events: EventEmitter,
+  run: RunRef,
+  unitId: number,
+  type: LogType,
+  content: unknown,
+): void {
   const { taskId } = run;
   events.emit('log', { taskId, unitId, type, content, createdAt: new Date().toISOString() });
 }

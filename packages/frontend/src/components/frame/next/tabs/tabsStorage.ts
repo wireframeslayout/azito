@@ -1,8 +1,9 @@
+import { createPane, findPane, listPanes, normalizeLayout, reconcile, reseedPaneIdCounter, type LayoutNode } from '../../../../hooks/paneLayoutTree';
 import { asRecord, isKindName, kindFor, TAB_KINDS } from './tabKinds';
-import type { KnownTab, NextTab, TabsState, UnknownTabEntry } from './tabTypes';
+import { activeKey, arrange, emptyState, selectTab } from './tabsState';
+import type { KnownTab, NextTab, TabsLayout, TabsState, UnknownTabEntry } from './tabTypes';
 
 export const TABS_KEY = 'azito.frame.next.tabs';
-export const BROKEN_TABS_KEY = `${TABS_KEY}.broken`;
 
 const textOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 const isTextOrAbsent = (value: unknown): boolean => value === undefined || value === null || typeof value === 'string';
@@ -43,6 +44,29 @@ function readEntries(entries: unknown[]): NextTab[] {
   });
 }
 
+/** One pane, or two side by side with a tab in each: the only shapes the new screen draws. */
+function isDrawable(root: LayoutNode): boolean {
+  if (root.type === 'pane') return true;
+  return root.dir === 'row' && [root.a, root.b].every((side) => side.type === 'pane' && side.tabIds.length > 0);
+}
+
+/**
+ * The saved panes, fitted to the tabs that are there (an older version opens and closes without them). One pane when
+ * none were saved, or what was saved cannot be drawn.
+ */
+function readLayout(saved: unknown, keys: string[]): TabsLayout {
+  const record = asRecord(saved);
+  const root = record && normalizeLayout(record.root);
+  if (!root || !isDrawable(root)) {
+    const pane = createPane(keys, keys[0] ?? null);
+    return { root: pane, focusedPaneId: pane.id };
+  }
+  reseedPaneIdCounter(root);
+  const focused = typeof record.focusedPaneId === 'string' ? findPane(root, record.focusedPaneId) : null;
+  const focusedPaneId = (focused ?? listPanes(root)[0]).id;
+  return { root: reconcile(root, keys, focusedPaneId), focusedPaneId };
+}
+
 interface Saved {
   state: TabsState;
   /** The saved value around the tabs, so that fields a newer version added are written back. */
@@ -59,19 +83,21 @@ function read(saved: string): Saved | null {
   const envelope = asRecord(value);
   if (!envelope || envelope.v !== 1 || !Array.isArray(envelope.tabs)) return null;
   const tabs = readEntries(envelope.tabs);
-  const active = tabs.find((t) => t.key === envelope.activeId) ?? tabs[0];
-  return { state: { tabs, activeId: active?.key ?? null }, envelope };
+  const layout = readLayout(envelope.layout, tabs.map((t) => t.key));
+  const state = arrange(tabs, layout.root, layout.focusedPaneId);
+  // The selection an older version wrote wins over the panes it did not know of.
+  return { state: typeof envelope.activeId === 'string' ? selectTab(state, envelope.activeId) : state, envelope };
 }
 
 /** `canSave` is false when writing would destroy a saved value that could not be read or copied. */
-export function loadTabs(): Saved & { canSave: boolean } {
-  const empty: Saved = { state: { tabs: [], activeId: null }, envelope: {} };
+export function loadTabs(storageKey: string): Saved & { canSave: boolean } {
+  const empty: Saved = { state: emptyState(), envelope: {} };
   try {
-    const saved = localStorage.getItem(TABS_KEY);
+    const saved = localStorage.getItem(storageKey);
     if (saved === null) return { ...empty, canSave: true };
     const found = read(saved);
     if (found) return { ...found, canSave: true };
-    localStorage.setItem(BROKEN_TABS_KEY, saved);
+    localStorage.setItem(`${storageKey}.broken`, saved);
     return { ...empty, canSave: true };
   } catch (error) {
     console.error('The saved tabs could not be read or set aside', error);
@@ -91,10 +117,14 @@ function written(tab: NextTab): unknown {
   };
 }
 
-/** False when the browser did not take it. */
-export function saveTabs({ state, envelope }: Saved): boolean {
+/**
+ * False when the browser did not take it. The tabs are written left to right with the selected one, so that a version
+ * that knows no panes opens them as one row.
+ */
+export function saveTabs(storageKey: string, { state, envelope }: Saved): boolean {
   try {
-    localStorage.setItem(TABS_KEY, JSON.stringify({ ...envelope, v: 1, tabs: state.tabs.map(written), activeId: state.activeId }));
+    const value = { ...envelope, v: 1, tabs: state.tabs.map(written), activeId: activeKey(state), layout: state.layout };
+    localStorage.setItem(storageKey, JSON.stringify(value));
     return true;
   } catch {
     return false;

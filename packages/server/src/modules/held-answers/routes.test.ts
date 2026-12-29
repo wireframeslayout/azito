@@ -35,7 +35,7 @@ beforeEach(async () => {
   }, { sessionId: null, runId: null });
   const source = actionSource({ actions, threads, warn: () => {} });
   service = new HeldAnswerService({
-    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source }, blocked: () => null,
+    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source }, blocked: () => null,
     clock: new FakeClock(), delayMs: 5000, changed: () => {}, warn: () => {},
   });
   app = Fastify();

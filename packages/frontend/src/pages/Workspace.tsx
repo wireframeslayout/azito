@@ -14,6 +14,7 @@ import { LoadingState, TabBar, Button, EmptyState, IconButton } from '../compone
 import type { TabItem } from '../components/ui';
 import { Icon, type IconName } from '../components/ui/Icon';
 import { useTabPersistence, type PersistedTab } from '../hooks/useTabPersistence';
+import { useRestoredTaskTabTitles } from '../hooks/useRestoredTaskTabTitles';
 import { useReportUnsavedWork } from '../components/frame/unsavedWork';
 import { useTerminalTargetOpener } from '../hooks/useTerminalTargetOpener';
 import { useServerPathApi } from '../hooks/useServerPath';
@@ -161,6 +162,7 @@ function WorkspaceInner() {
   }, [servers, projectServers]);
   const { groups: browserGroups, errors: browserErrors, refresh: refreshBrowserGroups, loaded: browserGroupsLoaded } = useBrowserGroups(browserCapableServers);
 
+  useRestoredTaskTabTitles(tabs, allTasks, renameTab);
   const taskWindows = useMemo(() => taskWindowEntries(allTasks), [allTasks]);
 
   // SP の M1 メニュー「オブジェクト」行に表示する総件数（Issue #69 T1）。ObjectsSidebar 本体と

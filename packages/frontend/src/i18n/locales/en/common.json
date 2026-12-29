@@ -123,6 +123,11 @@
       "cannotKeep": "This browser cannot keep data for long, so the sign-in expiry cannot be removed. Switch this off to register.",
       "neverExpires": "Keep this device signed in without an expiry",
       "neverExpiresHint": "Off: stays signed in for 60 days, extended on each use. If a device without an expiry is lost, revoke it on a management client."
+    },
+    "unsent": {
+      "lead": "If the new key is read-only, this browser loses:",
+      "drafts": "Unsent drafts: {{total}}",
+      "queued": "Messages waiting to be sent: {{total}}"
     }
   },
   "windowPaneTree": {
@@ -343,5 +348,11 @@
     "newer": "A new version is running. Reload to use it.",
     "reload": "Reload",
     "refused": "The hub went back to an earlier version, so this could not be completed. Reload and check whether it was applied."
+  },
+  "scopeUnknown": {
+    "lead": "What this device may do could not be checked.",
+    "hint": "The app opens as soon as the hub answers.",
+    "retry": "Try again",
+    "otherKey": "Use another key"
   }
 }

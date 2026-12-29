@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import type { TFunction } from 'i18next';
+import type { LayoutNode } from '../../../../hooks/paneLayoutTree';
 import type { ChatSession } from '../../../chat/sessionTypes';
 import type { IconName } from '../../../ui/Icon';
 
@@ -50,8 +51,6 @@ export interface TabKind<D> {
   watchedId(data: D): string;
   /** The data with a merged server's old name replaced by the current one. */
   renameServer(data: D, currentName: (name: string) => string): D;
-  /** The saved name is made from what was said: a `read` device is not shown it, and it is taken out of the storage there. */
-  isTitlePrivate: boolean;
   title(data: D, savedTitle: string | null, context: TabTitleContext): string;
   icon(data: D, title: string): { name: IconName; color?: string };
   Body: ComponentType<TabBodyProps<D>>;
@@ -84,7 +83,15 @@ export interface UnknownTabEntry extends TabCommon {
 
 export type NextTab = KnownTab | UnknownTabEntry;
 
+/** How the tabs are split between the panes (left, right). The selected tab of a pane is the pane's `activeTabId`. */
+export interface TabsLayout {
+  root: LayoutNode;
+  /** The pane last touched: its selected tab is the one that counts as selected. */
+  focusedPaneId: string;
+}
+
 export interface TabsState {
+  /** In the order the panes show them, left to right. */
   tabs: NextTab[];
-  activeId: string | null;
+  layout: TabsLayout;
 }
