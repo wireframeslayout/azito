@@ -1,7 +1,9 @@
 // Held answers to the questions and permission requests of a real runner (with the fake claude).
 import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RunnerUnreachableError } from '../../sessions/host/RunnerLink';
 import type { Answer } from '../../sessions/requests/PendingRequest';
+import type { SessionService } from '../../sessions/SessionService';
 import { SqliteSessionRepository } from '../../sessions/SqliteSessionRepository';
 import {
   createFixture, destroyFixture, fakeLog, newConversation, runnerRecord, startHarness, until, type Fixture, type Harness,
@@ -104,6 +106,30 @@ describe('a held answer to a question', () => {
     const item = await ask();
     expect(() => hold(item, { action: 'answer', answers: [{ selected: ['Green'] }, { selected: ['A'] }] }))
       .toThrow(expect.objectContaining({ status: 400, code: 'invalid_answer' }));
+  });
+});
+
+describe('a failure on the way to claude', () => {
+  /** The source over a service whose `answer` is replaced. */
+  const sourceOver = (answer: SessionService['answer']) => (
+    sessionRequestSource({ requests: hub.sessions.requests, service: { answer }, sessions: new SqliteSessionRepository(hub.db) })
+  );
+
+  it('counts as given when the answer was already written down', async () => {
+    const item = await ask();
+    const failingAfter = sourceOver(async (...args) => {
+      await hub.sessions.service.answer(...args);
+      throw new RunnerUnreachableError();
+    });
+    await expect(failingAfter.answer(item.itemId, { rev: item.rev, answer: GOOD, answerId: randomUUID() })).resolves.toBeUndefined();
+  });
+
+  it('is a refusal when nothing was written down', async () => {
+    const item = await ask();
+    const failingBefore = sourceOver(async () => { throw new RunnerUnreachableError(); });
+    await expect(failingBefore.answer(item.itemId, { rev: item.rev, answer: GOOD, answerId: randomUUID() }))
+      .rejects.toMatchObject({ code: 'unreachable' });
+    expect(requests().at(-1)!.state).toBe('open');
   });
 });
 
