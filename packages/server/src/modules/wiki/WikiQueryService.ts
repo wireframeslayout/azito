@@ -114,15 +114,17 @@ export class WikiQueryService {
 
   /** The proposals that wait for a person, oldest first. Only the database is read, so that it can be asked at any time. */
   pendingProposals(): Array<ProposalView & Pick<ProposalDetail, 'requiresUnseenConfirmation'>> {
-    return this.store.pendingIn(this.scopes.allFolders())
-      .map((p) => ({ ...this.proposalView(p), requiresUnseenConfirmation: this.requiresUnseenConfirmation(p) }));
+    const scopes = this.scopes.scopesByFolder();
+    return this.store.pendingIn([...scopes.keys()])
+      .map((p) => ({ ...this.proposalView(p, scopes.get(p.folder)!), requiresUnseenConfirmation: this.requiresUnseenConfirmation(p) }));
   }
 
   /** `getProposal` from the database alone; null when there is none, or its project is gone. */
   proposalById(id: number): ProposalDetail | null {
     const proposal = this.store.findProposal(id);
-    if (!proposal || !this.scopes.scopeOf(proposal.folder)) return null;
-    return { ...this.proposalView(proposal), ...this.proposalDiff(proposal) };
+    const scope = proposal && this.scopes.scopeOf(proposal.folder);
+    if (!proposal || !scope) return null;
+    return { ...this.proposalView(proposal, scope), ...this.proposalDiff(proposal) };
   }
 
   /** Whether the change cannot be told apart from automatic updates nobody has looked at. */
@@ -216,10 +218,10 @@ export class WikiQueryService {
     };
   }
 
-  private proposalView(p: ProposalRecord): ProposalView {
+  private proposalView(p: ProposalRecord, scope: WikiScope = this.scopes.scopeOf(p.folder)!): ProposalView {
     return {
       id: p.id,
-      scope: this.scopes.scopeOf(p.folder)!,
+      scope,
       pageId: p.pageId,
       title: parsePage(p.content).title,
       status: p.status,
