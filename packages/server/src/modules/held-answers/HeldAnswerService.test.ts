@@ -53,13 +53,18 @@ let source: FakeSource;
 let blocked: string | null;
 let events: HeldAnswer[];
 let warnings: string[];
+let listenerFails: boolean;
 let service: HeldAnswerService;
 
 /** A service over the same database, as the hub makes one when it starts. */
 function makeService(): HeldAnswerService {
   return new HeldAnswerService({
     repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source }, blocked: () => blocked,
-    clock, delayMs: 5000, changed: (answer) => events.push(answer), warn: (message) => warnings.push(message),
+    clock, delayMs: 5000, warn: (message) => warnings.push(message),
+    changed: (answer) => {
+      if (listenerFails) throw new Error(`listener broke on ${SECRET}`);
+      events.push(answer);
+    },
   });
 }
 
@@ -78,6 +83,7 @@ beforeEach(() => {
   blocked = null;
   events = [];
   warnings = [];
+  listenerFails = false;
   service = makeService();
 });
 
@@ -135,6 +141,18 @@ describe('holding', () => {
   it('takes one that cannot be undone once the detail was opened', () => {
     source.add('1', { irreversible: true });
     expect(hold({ openedDetail: true }).created).toBe(true);
+  });
+});
+
+describe('a listener that throws', () => {
+  it('stops neither the holding nor the sending, and is warned of by the ID alone', async () => {
+    listenerFails = true;
+    expect(hold().created).toBe(true);
+    await clock.advance(5000);
+    expect(source.taken).toEqual([ID]);
+    expect(row().state).toBe('sent');
+    expect(warnings).toHaveLength(3);
+    expect(warnings.every((warning) => warning.includes(ID) && !warning.includes(SECRET))).toBe(true);
   });
 });
 

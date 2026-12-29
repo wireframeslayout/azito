@@ -86,9 +86,9 @@ export class HeldAnswerService {
       return { row, created: true };
     });
     if (created) {
-      for (const old of closed) this.deps.changed(old);
-      this.deps.changed(row);
       this.arm(id, this.deps.delayMs);
+      for (const old of closed) this.notify(old);
+      this.notify(row);
     }
     return { answer: this.view(row), created };
   }
@@ -212,7 +212,16 @@ export class HeldAnswerService {
   }
 
   private announce(id: string): void {
-    this.deps.changed(this.require(id));
+    this.notify(this.require(id));
+  }
+
+  /** The one place listeners are told: one that throws stops nothing. */
+  private notify(answer: HeldAnswer): void {
+    try {
+      this.deps.changed(answer);
+    } catch {
+      this.deps.warn(`[held-answers] ${answer.id}: its change could not be told`);
+    }
   }
 
   /** Between 0 and the delay, whatever the clock has done meanwhile. */

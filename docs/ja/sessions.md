@@ -113,7 +113,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 - 取り返しのつかないもの（許可の求めと、`irreversible` の確認）は、`openedDetail: true` が無ければ 409 `open_detail_first`。
 - 1 つのものに預けられる答えは 1 つ（409 `already_held`）。形や選択肢が合わない答えは、預けるときに 400。
 - 渡せなかった答えは `returned` になり、理由（`reasonCode`）と答えを持ったまま残る。自動では送り直さない。`dismiss` するか、同じものに答え直すと消える。
-- 預けている間に直接答えると、直接の答えが届き、預けた方は `returned`（`already_answered`）。
+- 預けている間に直接答えると、直接の答えが届き、預けた方は `returned`（`already_answered`）。確認と ToDo は、先に答えられていれば `already_answered`、取り下げられていれば `withdrawn`。
 - ハブが止まっても預けた答えは残り、起動し直すと（会話の復旧のあとに）渡る。同じ `id` の答えは 1 回しか入らない。更新の確認待ちと、前の版に戻す処理の間は渡さない。
 - 渡した・取り消した・片付けたあとは、答えと題を DB から消す。
 - 知らせは `held-answer:updated`（`id`・`source`・`itemId`・`state`）。

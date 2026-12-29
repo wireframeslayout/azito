@@ -113,7 +113,7 @@ An answer can be left with the hub for 5 seconds, during which it can be taken b
 - What cannot be undone (a permission request, or a confirmation marked `irreversible`) needs `openedDetail: true`, else 409 `open_detail_first`.
 - One answer is held per item (409 `already_held`). An answer that does not fit is refused with 400 when it is held.
 - An answer that could not be given becomes `returned`, and keeps why (`reasonCode`) and what was answered. It is not sent again by itself. `dismiss` it, or answer the same item again, to remove it.
-- If the item is answered directly meanwhile, the direct answer goes and the held one is `returned` (`already_answered`).
+- If the item is answered directly meanwhile, the direct answer goes and the held one is `returned` (`already_answered`). A confirmation or to-do gives `already_answered` when it was answered first and `withdrawn` when it was withdrawn.
 - A held answer outlives the hub and is sent after the restart (after conversations are recovered). An answer of one `id` is taken once. Nothing is sent while an upgrade waits for confirmation or during a rollback.
 - Once sent, cancelled or put away, the answer and the title are removed from the database.
 - The notification is `held-answer:updated` (`id`, `source`, `itemId`, `state`).

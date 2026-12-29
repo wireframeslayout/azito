@@ -10,9 +10,15 @@ export interface ActionSourceDeps {
 
 const CODES: Record<string, string> = { action_changed: 'changed', action_not_found: 'not_found' };
 
+/** An action that is not open was either withdrawn or answered first. */
+function codeOf({ code, details }: ActionError): string {
+  if (code === 'action_not_open') return details.state === 'withdrawn' ? 'withdrawn' : 'already_answered';
+  return CODES[code] ?? code;
+}
+
 function refusalOf(err: unknown): SourceRefusal {
   if (!(err instanceof ActionError)) throw err;
-  return new SourceRefusal(CODES[err.code] ?? err.code, err.message);
+  return new SourceRefusal(codeOf(err), err.message);
 }
 
 /** The ledger of confirmations and to-dos. */
@@ -55,10 +61,16 @@ export function actionSource({ actions, threads }: ActionSourceDeps): AnswerSour
     },
     answer: async (itemId, { rev, answer, answerId }) => {
       const { id } = require(itemId);
+      const give = () => actions.answer(id, { rev: Number(rev), answer, answerId });
       try {
-        actions.answer(id, { rev: Number(rev), answer, answerId });
-      } catch (err) {
-        throw refusalOf(err);
+        give();
+      } catch {
+        // What failed may have come after the write (telling of it): the same ID again succeeds when it is in.
+        try {
+          give();
+        } catch (err) {
+          throw refusalOf(err);
+        }
       }
     },
   };
