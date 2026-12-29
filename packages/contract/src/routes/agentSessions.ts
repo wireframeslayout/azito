@@ -17,7 +17,7 @@ const effort = z.enum(EFFORTS);
 const permissionMode = z.enum(PERMISSION_MODES);
 const messageText = z.string().min(1).max(200_000);
 
-const sessionSchema = z.object({
+export const sessionSchema = z.object({
   id: z.number(),
   /** The W-number shared with windows; never changed or reused. */
   number: z.number().int().positive(),
@@ -32,6 +32,7 @@ const sessionSchema = z.object({
   effort: effort.nullable(),
   permissionMode,
   owner: z.enum(['chat', 'cli', 'none']),
+  messagingEnabled: z.boolean(),
   generation: z.number(),
   /** The CLI window the conversation is open in, while `owner` is `cli`. */
   windowId: z.number().nullable(),
@@ -163,7 +164,7 @@ const sentSchema = z.object({
 const launchSchema = z.object({ generation: z.number().int().nonnegative(), instance: z.number().int().nonnegative() });
 
 /** `code` says why; `path` is the folder to trust (`trust_required`), `launches` what to confirm, `reason` why a request expired; `limit` / `serverName` / `scheduled` are the limit that refused a start (`too_many_conversations`), the server it belongs to and the conversations kept for their schedules. */
-const refusalSchema = apiErrorSchema.extend({ path: z.string().optional(), launches: z.array(launchSchema).optional(), reason: z.string().nullable().optional(),
+export const sessionRefusalSchema = apiErrorSchema.extend({ path: z.string().optional(), launches: z.array(launchSchema).optional(), reason: z.string().nullable().optional(),
   windowId: z.number().optional(), harnessSessionId: z.string().optional(), tasks: z.array(z.string()).optional(),
   processes: z.array(z.string()).optional(),
   /** `schedules_active`: what each scheduled thing does; empty when it is only not known whether something is scheduled. */
@@ -178,16 +179,26 @@ const refusalSchema = apiErrorSchema.extend({ path: z.string().optional(), launc
   /** `id_reused` of a fork: the conversation that request made. */
   sessionId: z.number().optional(),
 });
-const resourcesSchema = z.object({ error: z.literal('insufficient_resources'), resources: z.record(z.string(), z.unknown()) });
+export const sessionResourceErrorSchema = z.object({ error: z.literal('insufficient_resources'), resources: z.record(z.string(), z.unknown()) });
 
-const errors = {
-  400: z.union([invalidRequestSchema, refusalSchema]),
-  404: refusalSchema,
-  409: z.union([resourcesSchema, refusalSchema]),
-  502: refusalSchema,
+export const sessionErrors = {
+  400: z.union([invalidRequestSchema, sessionRefusalSchema]),
+  404: sessionRefusalSchema,
+  409: z.union([sessionResourceErrorSchema, sessionRefusalSchema]),
+  502: sessionRefusalSchema,
 };
+const errors = sessionErrors;
 
 const params = z.object({ id: numberText });
+export const createSessionBodySchema = z.object({
+  projectId: z.number().int().positive(),
+  serverName,
+  cwd: z.string().min(1).optional(),
+  taskId: z.number().int().positive().optional(),
+  model: model.optional(),
+  effort: effort.optional(),
+  permissionMode: permissionMode.optional(),
+});
 /** `endSchedules`: the person agreed to what happens to the schedules; without it, one with schedules is refused (`schedules_active`). */
 const endSchedulesBody = z.object({ endSchedules: z.boolean().optional() }).optional();
 const byteOffset = z.string().regex(/^(0|[1-9][0-9]{0,14})$/);
@@ -197,30 +208,22 @@ export const agentSessionRouteContract = {
     summary: 'The conversations, newest first. `archived=true` lists the archived ones.',
     query: z.object({ projectId: numberText.optional(), archived: z.enum(['true', 'false']).optional() }),
     response: z.array(sessionSchema),
-    errors,
+    errors: sessionErrors,
     validateInput: true,
   },
   'POST /api/sessions': {
     summary: 'A new conversation in a registered project folder or one of its worktrees. Nothing runs until a message is sent.',
-    body: z.object({
-      projectId: z.number().int().positive(),
-      serverName,
-      cwd: z.string().min(1).optional(),
-      taskId: z.number().int().positive().optional(),
-      model: model.optional(),
-      effort: effort.optional(),
-      permissionMode: permissionMode.optional(),
-    }),
+    body: createSessionBodySchema,
     status: 201,
     response: sessionSchema,
-    errors,
+    errors: sessionErrors,
     validateInput: true,
   },
   'POST /api/sessions/trust': {
     summary: 'The user trusts a project folder: `path` is the one the `trust_required` answer showed.',
     body: z.object({ projectId: z.number().int().positive(), serverName, path: z.string().min(1) }),
     response: z.object({ trusted: z.literal(true) }),
-    errors,
+    errors: sessionErrors,
     validateInput: true,
   },
   'GET /api/sessions/:id/subagents': {

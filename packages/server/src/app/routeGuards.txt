@@ -28,6 +28,8 @@ GET /api/sidekicks classes=task operation=sidekicks.list
 GET /api/sidekicks/:name classes=task operation=sidekicks.render condition
 GET /api/tasks/:id classes=task operation=tasks.detail condition
 GET /api/tasks/:id/runs classes=task operation=tasks.detail condition
+GET /api/threads preHandler=1
+GET /api/threads/:id preHandler=1
 GET /api/threads/:id/note preHandler=1
 GET /api/threads/:id/note/versions preHandler=1
 GET /api/threads/:id/note/versions/:version preHandler=1
@@ -47,6 +49,7 @@ GET /api/workflows/:name preHandler=1
 PATCH /api/actions/:id preHandler=1
 PATCH /api/clients/:id preHandler=1
 PATCH /api/sessions/:id preHandler=1
+PATCH /api/threads/:id preHandler=1
 PATCH /api/threads/:id/references/:referenceId preHandler=1
 POST /api/actions/:id/withdraw preHandler=1
 POST /api/browser/close-group classes=task operation=browser.close_group
@@ -88,8 +91,13 @@ POST /api/system/misao/start preHandler=1
 POST /api/system/misao/update preHandler=1
 POST /api/system/update preHandler=1
 POST /api/tasks/:id/children classes=task operation=tasks.children.create condition
+POST /api/threads preHandler=1
 POST /api/threads/:id/actions preHandler=1
+POST /api/threads/:id/archive preHandler=1
+POST /api/threads/:id/conversations preHandler=1
 POST /api/threads/:id/references preHandler=1
+POST /api/threads/:id/subthreads preHandler=1
+POST /api/threads/:id/unarchive preHandler=1
 POST /api/wiki/operations/:id/revert preHandler=1
 POST /api/wiki/pages/:pageId/revert-to-seen preHandler=1
 POST /api/wiki/pages/:pageId/review preHandler=1

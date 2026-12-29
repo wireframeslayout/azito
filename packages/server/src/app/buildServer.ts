@@ -98,6 +98,7 @@ import { handleTerminalConnection } from '../modules/tmux/ws/terminalHandler';
 import { handleTaskLogStream } from '../modules/tasks/ws/taskLogHandler';
 import { handleNotificationStream } from '../modules/notifications/ws/notificationHandler';
 import sessionRoutes from '../modules/sessions/routes';
+import threadRoutes from '../modules/threads/routes';
 import threadReferenceRoutes from '../modules/threads/references/routes';
 import sessionBrowseRoutes from '../modules/sessions/browseRoutes';
 import subagentRoutes from '../modules/sessions/subagentRoutes';
@@ -139,11 +140,11 @@ export interface ServerHandles {
 
 export async function buildServer(app: FastifyInstance, wiring: Wiring, port: number): Promise<ServerHandles> {
   const {
-    serverRepo, serverAliasRepo, windowRepo, projectRepo, projectServerRepo, unitRepo, taskRepo, threadNoteRepo, taskTokenRepo, logRepo,
+    serverRepo, serverAliasRepo, windowRepo, projectRepo, projectServerRepo, unitRepo, taskRepo, threadRepo, threadNoteRepo, taskTokenRepo, logRepo,
     projectSecretRepo, storageSettingsRepo, storageStatusService, pushSubRepo, agentWatchRepo, resourceGuardSettingsRepo, resourceGuard,
     tmuxClient, transportFactory, worktreeServiceFactory, gitProvider, storageClient,
     agentInstaller, agentBundler, harnessInstaller, tmuxInstaller, muxDriverRegistry,
-    executeTaskUseCase, threadArchiveService, threadGate, agentActivityMonitor, interactionMonitor, paneHandleResolver, windowRespawnService, windowSleepService, taskRestoreService, sessionStrategyFactory, sessionCaptureService, usageService,
+    executeTaskUseCase, threadArchiveService, threadViews, threadGate, agentActivityMonitor, interactionMonitor, paneHandleResolver, windowRespawnService, windowSleepService, taskRestoreService, sessionStrategyFactory, sessionCaptureService, usageService,
     transcriptSourceProvider, windowSessionResolver, windowActivityStatusService,
     pushService, vapidKeys, notificationBus, sidekickPackageService, sidekickPackageLoader,
     sidekickSyncService, unitTypeLoader, agentSignalService, supervisorRegistry, agentTurnRepo, turnSignalHub,
@@ -669,9 +670,9 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(wikiRoutes, { wiki: wiring.wiki });
   await app.register(workflowsRoutes, { loader: workflowLoader });
   await app.register(profilesRoutes, { service: new ExecutionProfileService(wiring.executionProfileRepo) });
+  await app.register(actionRoutes, { actionService: wiring.actionService });
   // Settles what the last run left unfinished; not awaited, so that the wiki never delays the start. It does not throw.
   void wiring.wiki.init();
-  await app.register(actionRoutes, { actionService: wiring.actionService });
   await app.register(heldAnswerRoutes, { heldAnswerService: wiring.heldAnswers });
   await app.register(providersRoutes, { providerRepo: wiring.providerRepo });
   const renderSkillPromptUseCase = new RenderSkillPromptUseCase(
@@ -746,6 +747,13 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     scopedAuthEnabled,
   });
   await app.register(sessionRoutes, { sessionService: wiring.sessions.service, handoff: wiring.sessions.handoff, forks: wiring.sessions.forks, transcript: wiring.sessions.transcript });
+  await app.register(threadRoutes, {
+    threadArchiveService,
+    threadRepo,
+    threadViews,
+    sessionService: wiring.sessions.service,
+    notificationBus,
+  });
   await app.register(subagentRoutes, { sessionService: wiring.sessions.service, serverRepo, sourceProvider: transcriptSourceProvider });
   await app.register(sessionBrowseRoutes, {
     sessionService: wiring.sessions.service,

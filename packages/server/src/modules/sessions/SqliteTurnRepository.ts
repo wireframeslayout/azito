@@ -153,6 +153,20 @@ export class SqliteTurnRepository {
     return row ? toTurn(row) : null;
   }
 
+  /** Activity flags for a set of conversations, loaded with one query. */
+  activitySignals(sessionIds: number[]): Map<number, { unresolved: boolean; unfinished: boolean }> {
+    const result = new Map(sessionIds.map((id) => [id, { unresolved: false, unfinished: false }]));
+    if (sessionIds.length === 0) return result;
+    const rows = this.db.prepare(`SELECT session_id, state, resolution FROM session_turns WHERE session_id IN (SELECT value FROM json_each(?)) AND (state = 'broken' OR ${UNFINISHED})`).all(JSON.stringify(sessionIds)) as Array<{session_id:number;state:string;resolution:string|null}>;
+    for (const row of rows) {
+      const flags = result.get(row.session_id);
+      if (!flags) continue;
+      if (row.state === 'broken' && row.resolution === null) flags.unresolved = true;
+      if (row.state === 'accepted' || row.state === 'running') flags.unfinished = true;
+    }
+    return result;
+  }
+
   start(commandId: string): void {
     this.db.prepare("UPDATE session_turns SET state = 'running', started_at = datetime('now') WHERE command_id = ? AND state = 'accepted'").run(commandId);
   }

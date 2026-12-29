@@ -40,6 +40,7 @@ export type ThreadErrorCode =
   | 'thread_not_found'
   | 'session_not_found'
   | 'session_not_in_thread'
+  | 'step_session_not_openable'
   | 'parent_archived'
   | 'thread_archived'
   | 'project_mismatch'

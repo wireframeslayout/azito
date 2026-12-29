@@ -141,6 +141,14 @@ describe('a conversation', () => {
     session = await newConversation(hub.sessions, fixture);
   });
 
+  it('creates its thread association and exposes the view activity', () => {
+    const row = hub.db.prepare('SELECT s.task_id, t.main_session_id FROM sessions s JOIN tasks t ON t.id = s.task_id WHERE s.id = ?')
+      .get(session) as { task_id: number; main_session_id: number | null };
+    expect(row.task_id).toBeGreaterThan(0);
+    expect(row.main_session_id).toBe(session);
+    expect(service().activitiesOf([session]).get(session)).toBe(service().detail(session).session.activity);
+  });
+
   it('names an unnamed conversation after its first message, and leaves a name a person gave', async () => {
     await service().trust(1, 'local', fixture.project);
     const first = await create();

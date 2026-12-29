@@ -4,6 +4,7 @@ import type { RouteDefinition } from '../route';
 import { windowSchema } from './shapes';
 
 export const taskStatusSchema = z.enum(['open', 'running', 'phase_review', 'pending_approval', 'waiting_input', 'review', 'in_progress', 'done', 'failed', 'archived']);
+export type TaskStatus = z.infer<typeof taskStatusSchema>;
 const pendingOperationSchema = z.enum(['execute', 'resume', 'resume_await_answer', 'resume_await_plan_review', 'follow_up', 'restore', 'respawn', 'recover_session_legacy']);
 const subagentSchema = z.object({ enabled: z.boolean(), provider: z.string(), model: z.string() });
 const inputPolicy = z.enum(['deny', 'manual-approval', 'allow']);

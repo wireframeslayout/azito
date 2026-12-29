@@ -32,5 +32,6 @@ export type NotificationEvent =
   | { type: 'agent-session:waiting'; payload: { sessionId: number; number: number; projectId: number; serverName: string; title: string | null; kind: 'question' | 'permission' } }
   | { type: 'thread-references:updated'; payload: { threadId: number } }
   | { type: 'action:updated'; payload: { actionId: number; threadId: number } }
+  | { type: 'thread:updated'; payload: { threadId: number } }
   | { type: 'held-answer:updated'; payload: { id: string; source: SourceKind; itemId: string; state: HeldAnswerState } }
   | { type: 'workspace:refresh'; payload: Record<string, never> };

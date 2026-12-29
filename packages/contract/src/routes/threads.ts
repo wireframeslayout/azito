@@ -1,0 +1,118 @@
+import { z } from 'zod';
+import { apiErrorSchema, invalidRequestSchema } from '../common';
+import type { RouteDefinition } from '../route';
+import { createSessionBodySchema, sessionRefusalSchema, sessionResourceErrorSchema, sessionSchema } from './agentSessions';
+import { taskStatusSchema } from './tasks';
+
+const positiveIdText = z.string().regex(/^[1-9][0-9]*$/).refine((value) => Number.isSafeInteger(Number(value)));
+const idParam = z.object({ id: positiveIdText });
+const titleSchema = z.string().trim().min(1).max(200);
+const filterId = z.union([
+  positiveIdText,
+  z.literal('none'),
+]);
+const conversationActivitySchema = z.enum(['idle', 'running', 'waiting', 'background', 'needs_resolution', 'unreachable']);
+
+export const threadSchema = z.object({
+  id: z.number().int().positive(),
+  title: z.string(),
+  projectId: z.number().int().positive().nullable(),
+  parentId: z.number().int().positive().nullable(),
+  mainSessionId: z.number().int().positive().nullable(),
+  archivedAt: z.string().nullable(),
+  archivedWithParent: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  lastActivityAt: z.string(),
+  conversations: z.object({ open: z.number().int().nonnegative(), working: z.number().int().nonnegative(), waiting: z.number().int().nonnegative() }),
+  openSubthreads: z.number().int().nonnegative(),
+  run: z.object({ id: z.number().int().positive(), status: taskStatusSchema }).nullable(),
+});
+
+const conversationListItemSchema = z.object({
+  id: z.number().int().positive(),
+  number: z.number().int().positive(),
+  title: z.string().nullable(),
+  projectId: z.number().int().positive(),
+  activity: conversationActivitySchema,
+  archivedAt: z.string().nullable(),
+  updatedAt: z.string(),
+});
+
+export const threadDetailSchema = threadSchema.extend({
+  parent: z.object({ id: z.number().int().positive(), title: z.string() }).nullable(),
+  subthreads: z.array(threadSchema),
+  conversationList: z.array(conversationListItemSchema),
+});
+
+const threadErrorSchema = apiErrorSchema.extend({ code: z.string() });
+const commonThreadErrors = {
+  400: z.union([invalidRequestSchema, threadErrorSchema]),
+  404: threadErrorSchema,
+  409: threadErrorSchema,
+  500: apiErrorSchema,
+};
+const conversationBodySchema = createSessionBodySchema.omit({ taskId: true })
+  .extend({ projectId: createSessionBodySchema.shape.projectId.optional() }).strict();
+
+export const threadRouteContract = {
+  'GET /api/threads': {
+    summary: 'Threads ordered by recent activity. `none` selects threads without a project or parent.',
+    query: z.object({
+      projectId: filterId.optional(),
+      parentId: filterId.optional(),
+      archived: z.enum(['true', 'false']).optional(),
+      limit: z.string().regex(/^[1-9][0-9]*$/).refine((value) => Number(value) <= 500).optional(),
+      offset: z.string().regex(/^(0|[1-9][0-9]*)$/).refine((value) => Number.isSafeInteger(Number(value))).optional(),
+    }),
+    response: z.object({ threads: z.array(threadSchema), total: z.number().int().nonnegative() }),
+    errors: { 400: invalidRequestSchema, 500: apiErrorSchema },
+    validateInput: true,
+  },
+  'GET /api/threads/:id': {
+    summary: 'A thread, its subthreads and conversations.', params: idParam,
+    response: threadDetailSchema, errors: { 404: threadErrorSchema, 500: apiErrorSchema }, validateInput: true,
+  },
+  'POST /api/threads': {
+    summary: 'Create a thread.',
+    body: z.object({ title: titleSchema, projectId: z.number().int().positive().nullable() }),
+    status: 201, response: threadDetailSchema, errors: commonThreadErrors, validateInput: true,
+  },
+  'PATCH /api/threads/:id': {
+    summary: 'Rename a thread or choose its first conversation.',
+    params: idParam,
+    body: z.object({ title: titleSchema.optional(), mainSessionId: z.number().int().positive().nullable().optional() })
+      .refine((body) => body.title !== undefined || body.mainSessionId !== undefined),
+    response: threadDetailSchema,
+    errors: { ...commonThreadErrors, 400: z.union([invalidRequestSchema, threadErrorSchema]) },
+    validateInput: true,
+  },
+  'POST /api/threads/:id/archive': {
+    summary: 'Archive a thread and its subthreads.', params: idParam,
+    response: threadDetailSchema, errors: commonThreadErrors, validateInput: true,
+  },
+  'POST /api/threads/:id/unarchive': {
+    summary: 'Unarchive a thread without recreating its windows or worktrees.', params: idParam,
+    response: threadDetailSchema, errors: commonThreadErrors, validateInput: true,
+  },
+  'POST /api/threads/:id/subthreads': {
+    summary: 'Create a subthread.', params: idParam,
+    body: z.object({ title: titleSchema, projectId: z.number().int().positive().optional() }),
+    status: 201, response: threadDetailSchema, errors: commonThreadErrors, validateInput: true,
+  },
+  'POST /api/threads/:id/conversations': {
+    summary: 'Add a conversation to a thread. It does not run until a message is sent.',
+    params: idParam,
+    body: conversationBodySchema,
+    status: 201, response: sessionSchema,
+    errors: {
+      400: z.union([invalidRequestSchema, sessionRefusalSchema]),
+      403: apiErrorSchema,
+      404: sessionRefusalSchema,
+      409: z.union([sessionResourceErrorSchema, sessionRefusalSchema]),
+      502: sessionRefusalSchema,
+      503: apiErrorSchema,
+    },
+    validateInput: true,
+  },
+} satisfies Record<string, RouteDefinition>;

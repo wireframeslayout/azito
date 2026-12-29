@@ -9,9 +9,11 @@ import { sidekickRouteContract } from './routes/sidekicks';
 import { supervisorRouteContract } from './routes/supervisors';
 import { systemRouteContract } from './routes/system';
 import { taskRouteContract } from './routes/tasks';
+export { taskStatusSchema, type TaskStatus } from './routes/tasks';
 import { transcriptRouteContract } from './routes/transcripts';
 import { unitRouteContract } from './routes/units';
 import { workflowRouteContract } from './routes/workflows';
+import { threadRouteContract } from './routes/threads';
 import { profileRouteContract } from './routes/profiles';
 import { usageRouteContract } from './routes/usage';
 import { webhookRouteContract } from './routes/webhooks';
@@ -115,6 +117,7 @@ export const contract = {
   ...windowRouteContract,
   ...workflowRouteContract,
   ...profileRouteContract,
+  ...threadRouteContract,
   ...threadNoteRouteContract,
 } satisfies Record<string, RouteDefinition>;
 

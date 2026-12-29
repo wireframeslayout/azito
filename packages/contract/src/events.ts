@@ -35,6 +35,7 @@ export const notificationEventSchema = z.discriminatedUnion('type', [
   event('agent-session:updated', z.object({ sessionId: z.number() })),
   event('agent-session:waiting', z.object({ sessionId: z.number(), number: z.number(), projectId: z.number(), serverName: z.string(), title: z.string().nullable(), kind: z.enum(['question', 'permission']) })),
   event('action:updated', z.object({ actionId: z.number(), threadId: z.number() })),
+  event('thread:updated', z.object({ threadId: z.number() })),
   event('held-answer:updated', z.object({ id: z.string(), source: heldAnswerSourceSchema, itemId: z.string(), state: heldAnswerStateSchema })),
   event('workspace:refresh', z.object({})),
 ]);

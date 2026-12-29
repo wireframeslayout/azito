@@ -127,6 +127,8 @@ export class SessionRequests {
     return this.repo.waiting(sessionId).some((row) => row.state === 'open');
   }
 
+  waitingForUserOf(sessionIds: number[]): Set<number> { return this.repo.waitingForUserOf(sessionIds); }
+
   /** Waiting for the user, or for an answer to reach claude. */
   hasWaiting(sessionId: number): boolean {
     return this.repo.waiting(sessionId).length > 0;

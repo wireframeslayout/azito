@@ -131,6 +131,8 @@ import { SqliteThreadRepository } from '../modules/threads/SqliteThreadRepositor
 import { ThreadConversations } from '../modules/threads/ThreadConversations';
 import { SqliteThreadNoteRepository } from '../modules/threads/notes/SqliteThreadNoteRepository';
 import { ThreadArchiveService } from '../modules/threads/ThreadArchiveService';
+import { SqliteThreadViewRepository } from '../modules/threads/SqliteThreadViewRepository';
+import { ThreadViews } from '../modules/threads/ThreadViews';
 import { ThreadGate } from '../modules/threads/ThreadGate';
 import { SqliteRunRepository } from '../modules/runs/SqliteRunRepository';
 import { SqliteThreadReferenceRepository } from '../modules/threads/references/SqliteThreadReferenceRepository';
@@ -380,6 +382,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   agentHostRecorder: AgentHostRecorder;
   executeTaskUseCase: ExecuteTaskUseCase;
   threadArchiveService: ThreadArchiveService;
+  threadViews: ThreadViews;
   agentActivityMonitor: AgentActivityMonitor;
   interactionMonitor: InteractionMonitor;
   paneHandleResolver: PaneHandleResolver;
@@ -1285,6 +1288,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     log: { warn: (message) => console.warn(message) },
   });
   const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, appServices.threadGate);
+  const threadViews = new ThreadViews(new SqliteThreadViewRepository(db), (sessionIds) => sessions.service.activitiesOf(sessionIds));
   const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 
   return {
@@ -1315,6 +1319,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     ...appServices,
     executeTaskUseCase,
     threadArchiveService,
+    threadViews,
     agentActivityMonitor,
     interactionMonitor,
     paneHandleResolver,

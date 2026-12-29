@@ -35,6 +35,10 @@ const HALT_SETTLE_MS = 500;
 /** `unreachable`: a runner may be working on a server the hub cannot reach just now. */
 export type SessionActivity = 'idle' | 'running' | 'waiting' | 'background' | 'needs_resolution' | 'unreachable';
 
+export function sessionActivityOf(state: { unresolved: boolean; unreachable: boolean; waiting: boolean; running: boolean; background: boolean }): SessionActivity {
+  return state.unresolved ? 'needs_resolution' : state.unreachable ? 'unreachable' : state.waiting ? 'waiting' : state.running ? 'running' : state.background ? 'background' : 'idle';
+}
+
 /** Where a forked conversation came from, as a screen shows it. */
 export interface ForkedFrom {
   /** Null once the source's row is gone. */
@@ -327,6 +331,16 @@ export class SessionService {
   /** One conversation as the list shows it. */
   summary(id: number): SessionView {
     return this.view(this.require(id));
+  }
+
+  activitiesOf(ids: number[]): Map<number, SessionActivity> {
+    const turns = this.deps.turns.activitySignals(ids);
+    const waiting = this.deps.requests.waitingForUserOf(ids);
+    return new Map(ids.map((id) => {
+      const work = this.deps.runners.work(id);
+      const turn = turns.get(id)!;
+      return [id, sessionActivityOf({ unresolved: turn.unresolved, unreachable: this.deps.isUnreachable(id), waiting: waiting.has(id), running: work.selfTurn !== null || turn.unfinished, background: work.background.length > 0 })];
+    }));
   }
 
   /** Which conversation's files are the conversation's now, and on which machine. */
@@ -665,11 +679,13 @@ export class SessionService {
   private view(session: Session): SessionView {
     const { selfTurn, background } = this.deps.runners.work(session.id);
     const { schedules, schedulesUnknown } = this.deps.runners.schedulesOf(session);
-    const activity: SessionActivity = this.deps.turns.unresolved(session.id) ? 'needs_resolution'
-      : this.deps.isUnreachable(session.id) ? 'unreachable'
-      : this.deps.requests.isWaitingForUser(session.id) ? 'waiting'
-      : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
-        : background.length > 0 ? 'background' : 'idle';
+    const activity = sessionActivityOf({
+      unresolved: this.deps.turns.unresolved(session.id) !== null,
+      unreachable: this.deps.isUnreachable(session.id),
+      waiting: this.deps.requests.isWaitingForUser(session.id),
+      running: selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0,
+      background: background.length > 0,
+    });
     const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, titleSource: _titleSource, cliRecordOffset: _cliRecordOffset, forkedFromSessionId, forkSource, forStep: _forStep, lastResult: _lastResult, schedulesLeft: _schedulesLeft, ...shown } = session;
         const runner = this.deps.runners.get(session.id);
     const applied = runner ? appliedSettings(runner.launchSignature) : null;
