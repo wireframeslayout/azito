@@ -6,6 +6,8 @@
 
 `GET /api/health` の `apiVersion` は、既にある使い方が壊れる変更をしたときに上げる（ルートや項目を足すだけでは上げない）。`features` は、あとから足した機能の名前の一覧（いまは空）。どちらも `packages/contract/src/index.ts` の定数。
 
+`/api` の全応答には、契約の外の header `x-azito-version`（`GET /api/health` の `version` と同じ値。CORS の `Access-Control-Expose-Headers` に入れる）が付く。開いている画面は、これでハブの版が変わったことを知る。前の版に戻った（古い版、または header が無い）ときは応答を画面に渡さず読み込み直しを案内し、新しい版になったときは帯で知らせるだけにする。
+
 ## 緩い契約の決まり（既存のルートを移すとき）
 
 契約は「いま受け付けている形・返している形」の記述で、`validateInput` を書かないルートでは入力の検査に使わない。

@@ -1,5 +1,6 @@
 import { wordConversationHeld } from '../lib/conversationHeld';
 import i18n from 'i18next';
+import { assertSameHub, heldBeforeSending } from './hubVersion';
 import { getUiToken, clearUiToken, isTaskToken, isClientToken } from './token';
 import { isOutOfReach, refusedKey } from './readScope';
 import { isOperatorRequiredError, reportIfOperatorRequired, ClientRefusedError, dispatchClientRefused } from './operatorRequired';
@@ -28,6 +29,8 @@ function assertWithinReach(path: string, method = 'GET'): void {
   throw new ClientRefusedError(i18n.t(`common:${refusedKey()}`));
 }
 
+const readHealth = (): Promise<Response> => fetch('/api/health', { cache: 'no-store' });
+
 /** A 401: the token is dropped and the token prompt comes back, saying so when it was a device's. */
 function signOut(): void {
   clearUiToken(isClientToken(getUiToken()) ? { deviceRevoked: true } : undefined);
@@ -43,6 +46,9 @@ export async function api<T = unknown>(
   options?: RequestInit,
 ): Promise<T> {
   assertWithinReach(path, options?.method);
+  const method = options?.method ?? 'GET';
+  const held = heldBeforeSending(method, path);
+  if (held) return held;
   const token = getUiToken();
   const headers: Record<string, string> = {};
   if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -57,6 +63,7 @@ export async function api<T = unknown>(
     signOut();
     throw new Error('Unauthorized');
   }
+  await assertSameHub(method, path, res, readHealth);
   const body = await res.json();
   throwIfRefused(res.status, body, options?.method);
   return wordConversationHeld(body);
@@ -78,6 +85,9 @@ export async function apiWithStatus<T = unknown>(
   options?: RequestInit,
 ): Promise<{ status: number; body: T; servedAt?: number }> {
   assertWithinReach(path, options?.method);
+  const method = options?.method ?? 'GET';
+  const held = heldBeforeSending(method, path);
+  if (held) return held;
   const token = getUiToken();
   const headers: Record<string, string> = {};
   if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -92,6 +102,7 @@ export async function apiWithStatus<T = unknown>(
     signOut();
     throw new Error('Unauthorized');
   }
+  await assertSameHub(method, path, res, readHealth);
   const body = (await res.json()) as T;
   throwIfRefused(res.status, body, options?.method);
   return { status: res.status, body: wordConversationHeld(body), servedAt: servedAtOf(res) };
@@ -127,6 +138,8 @@ export async function uploadFile<T = unknown>(
   file: File,
 ): Promise<T> {
   assertWithinReach(path, 'POST');
+  const held = heldBeforeSending('POST', path);
+  if (held) return held;
   const token = getUiToken();
   const headers: Record<string, string> = {};
   if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -160,6 +173,8 @@ export function postFormWithProgress<T>(
   } catch (err) {
     return Promise.reject(err);
   }
+  const held = heldBeforeSending('POST', path);
+  if (held) return held;
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     const abort = () => request.abort();

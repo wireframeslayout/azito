@@ -18,6 +18,7 @@ import { useServerResources, ServerResourcesProvider } from '../hooks/useServerR
 import { ServerStatusProvider } from '../hooks/useServerStatuses';
 import { SystemUpdateProvider } from '../hooks/useSystemUpdate';
 import { HealthProvider } from '../hooks/useHealth';
+import { HubVersionNotice } from './system/HubVersionNotice';
 import { UpdateOverlay } from './system/UpdateOverlay';
 import { UpgradeBanner } from './system/UpgradeBanner';
 import ReadOnlyBanner from './ReadOnlyBanner';
@@ -53,6 +54,7 @@ export default function Layout() {
       <SystemUpdateProvider>
       <HealthProvider>
       <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+        <HubVersionNotice />
         <ReadOnlyBanner />
         <PairingOffer />
         <UpgradeBanner />

@@ -1,4 +1,4 @@
-import { formatWindowId, formatWindowTitleLine, isSameWindowTarget, resolveWindowTitle } from '@azito/shared';
+import { formatWindowId, formatWindowTitleLine, HUB_VERSION_HEADER, isSameWindowTarget, resolveWindowTitle } from '@azito/shared';
 import type { SupervisorRegisteredEvent } from '../modules/supervisors/SupervisorRegistry';
 import { windowKindOf } from '../modules/tmux/windowIdentity';
 // ─── Fastify instance assembly ───
@@ -20,7 +20,8 @@ import fs from 'fs';
 import path from 'path';
 import type { WebSocket } from 'ws';
 
-import { resolveRoot } from '../shared/releaseInfo';
+import { getHubVersion, resolveRoot } from '../shared/releaseInfo';
+import { addHubVersionHeader } from '../shared/http/hubVersionHeader';
 import type { Wiring } from './wiring';
 
 import type { ServerConfig } from '../modules/servers/Server';
@@ -378,7 +379,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
 
   const allowedOrigins = (process.env.AZITO_ALLOWED_ORIGINS ?? 'http://localhost:5173,http://localhost:3001')
     .split(',').map((s) => s.trim()).filter(Boolean);
-  await app.register(cors, { origin: allowedOrigins, credentials: false });
+  await app.register(cors, { origin: allowedOrigins, credentials: false, exposedHeaders: [HUB_VERSION_HEADER] });
+  addHubVersionHeader(app, getHubVersion());
   await app.register(websocket);
   await app.register(multipart, { limits: { fileSize: 52_428_800 } });
   // Responses are served over Tailscale, often from mobile networks where the

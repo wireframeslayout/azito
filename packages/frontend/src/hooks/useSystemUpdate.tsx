@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { callApi } from '../api/contractClient';
+import { setHubUpdating } from '../api/hubVersion';
 
 export type SystemUpdateStatus = 'up-to-date' | 'checking' | 'update-available' | 'check-failed'
   | 'confirming' | 'running' | 'restarting' | 'success' | 'failed'
@@ -321,6 +322,10 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
     const timer = setTimeout(() => window.location.reload(), RELOAD_DELAY_MS);
     return () => clearTimeout(timer);
   }, [reloadScheduled]);
+
+  // While an update is followed, the page is loaded again by itself: no notice about the version in between.
+  const updating = restarting || reloadScheduled || progress?.state?.status === 'running';
+  useEffect(() => { setHubUpdating(updating); }, [updating]);
 
   const effectiveState: SystemUpdateStatus | undefined = restarting ? 'restarting' : progress?.state?.status;
   const showOverlay = !overlayDismissed && shouldShowOverlayForStatus(effectiveState);
