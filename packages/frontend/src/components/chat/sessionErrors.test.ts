@@ -33,3 +33,8 @@ it('says which numbers stopped a message with references', () => {
   const refusal = refusalOf({ error: 'No conversation W-7, W-9', code: 'reference_not_found', numbers: ['W-7', 'W-9'] });
   expect(sessionErrorText(chat(), refusal!)).toBe('W-7, W-9 の相手が見つからないため、送りませんでした。');
 });
+
+it('words the refusal of a chat whose thread is archived', () => {
+  const refusal = refusalOf({ error: 'Thread 3 is archived; restore the thread first', code: 'thread_archived' });
+  expect(sessionErrorText(chat(), refusal!)).toBe('このチャットのスレッドはアーカイブ済みです。スレッドを元に戻してからやり直してください。');
+});
