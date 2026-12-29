@@ -639,7 +639,7 @@ describe('CodexQueueWaker with the message ledger', () => {
 
   function makeSender(): { id: number; number: number } {
     const session = sessionsRepo.create({
-      projectId: 1, serverName: 'local', taskId: null, harnessSessionId: randomUUID(), cwd: '/tmp',
+      projectId: 1, serverName: 'local', taskId: null, harness: 'claude', harnessSessionId: randomUUID(), cwd: '/tmp',
       configDir: null, model: null, effort: null, permissionMode: 'default',
     });
     db.prepare('UPDATE sessions SET messaging_enabled = 1 WHERE id = ?').run(session.id);

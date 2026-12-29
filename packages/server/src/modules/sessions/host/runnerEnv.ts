@@ -34,6 +34,11 @@ export function buildClaudeEnv(
   return env;
 }
 
+/** What a runner itself is started with, whatever harness it then runs. */
+export function buildRunnerEnv(platform: NodeJS.Platform, source: Record<string, string | undefined>): Record<string, string> {
+  return buildClaudeEnv(platform, source, null);
+}
+
 /**
  * `env` with `host` left out of any proxy. Set even when `env` names no proxy: Claude Code's own settings may name one.
  */

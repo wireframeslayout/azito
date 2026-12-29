@@ -49,6 +49,7 @@ import { onHubMoved, readHubId } from './host/hubId';
 import { Reconnections } from './Reconnections';
 import { ServerConversations } from './ServerConversations';
 import { assertServerReady } from './serverReady';
+import { NEW_CONVERSATION_HARNESS, conversationHarness, processesOf } from './harness/conversationHarnesses';
 import { agentHostOf, agentServerOf, remoteSessionIds, storedOn, type AgentHostsDeps } from './runnersEverywhere';
 import { agentRecords } from './agentRecords';
 import { HubStoppingError, stopGate, type StopGate } from './stopGate';
@@ -139,7 +140,7 @@ export interface Sessions {
 export function createSessions(deps: SessionsDeps): Sessions {
   const sessions = new SqliteSessionRepository(deps.db);
   const turns = new SqliteTurnRepository(deps.db);
-  const local = new LocalRunnerHost(hostOptions(deps, (id) => sessions.conversationIds(id)));
+  const local = new LocalRunnerHost(hostOptions(deps, sessions));
   const hubId = readHubId(deps.dataDir);
   const records = agentRecords(deps.dataDir, hubId);
   const agentHosts = { sessions, serverRepo: deps.serverRepo, transportFactory: deps.transportFactory, hubId, records, timing: deps.timing };
@@ -199,7 +200,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       return work();
     })),
     // This machine's hooks come with the hub; an agent server's are updated on their own.
-    assertServerReady: gate.call((server) => assertServerReady(readiness, server)),
+    assertServerReady: gate.call((server, harness) => assertServerReady(readiness, server, harness)),
     remoteHub: gate.call((server: ServerConfig) => reachHubFrom(deps.transportFactory, server, deps.publicHubEndpoint)),
     conversationExists,
   });
@@ -375,7 +376,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     assertServerReady: async (serverName) => {
       const server = deps.serverRepo.findByName(serverName);
       // An unknown name is the start's own refusal to give.
-      if (server) await assertServerReady(readiness, server);
+      if (server) await assertServerReady(readiness, server, NEW_CONVERSATION_HARNESS);
     },
     // On this machine the runner's lock says it; for an agent server, the hub's own connection to it.
     holdsRunner: (id) => (agentServerOf(agentHosts, id) ? runners.holdsRemote(id) : local.holdsRunner(id)),
@@ -417,20 +418,22 @@ function createRunnerHosts(
   });
 }
 
-function hostOptions(deps: SessionsDeps, conversationIds: (sessionId: number) => string[]): LocalRunnerHostOptions {
+function hostOptions(deps: SessionsDeps, sessions: SqliteSessionRepository): LocalRunnerHostOptions {
   const { hostEnv } = deps;
   const local = deps.serverRepo.findAll().find((s) => s.type === 'local');
   return {
     root: path.join(deps.dataDir, 'sessions'),
     dbGeneration: CURRENT_GENERATION,
-    conversationIds,
+    conversationIds: (id) => sessions.conversationIds(id),
+    harnessesOf: (id) => processesOf(sessions.find(id)?.harness),
+    // Asked for a start only, which there is a row for.
+    hostHarnessOf: (id) => conversationHarness(sessions.find(id)!.harness).host(deps.claudeCommand),
     inspect: processInspector(hostEnv.platform, process.getuid?.() ?? 0, (spec) => runCommandSpec(spec, runHostOf(hostEnv))),
     platform: hostEnv.platform,
     uid: process.getuid?.() ?? 0,
     env: deps.env,
     guard: deps.secretFileGuard,
     runnerCommand: deps.runnerCommand,
-    claudeCommand: deps.claudeCommand,
     listProcesses: async () => {
       if (!local) throw new Error('No local server is registered');
       return deps.transportFactory.getTransport(local).listProcesses();

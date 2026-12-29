@@ -6,6 +6,7 @@ import { AGENT_LIST_MAX_LIMIT } from '../transcripts/sources/agentTranscriptProt
 import type { TranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
 import type { IWindowRepository } from '../windows/Window';
 import type { ClaudeFolderOf } from './claudeFolder';
+import { conversationHarness } from './harness/conversationHarnesses';
 import type { Session } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import { asRecorded } from './startMode';
@@ -37,7 +38,7 @@ export function unreportedConversation(deps: UnreportedDeps): (server: ServerCon
     if (!session.cliOpened || session.cliSessionId === null || session.cliConfigDir === null) return false;
     try {
       const configDir = asRecorded(session, session.cliConfigDir, (await deps.claudeFolder(server)).folder);
-      const source = deps.transcriptSourceProvider.forConversation(server, configDir);
+      const source = deps.transcriptSourceProvider.forConversation(server, conversationHarness(session.harness).records.agent, configDir);
       if (!source) throw new Error(`The conversation files of ${server.name} cannot be read`);
       const known = new Set([
         ...deps.sessions.knownConversationIds(server.name),

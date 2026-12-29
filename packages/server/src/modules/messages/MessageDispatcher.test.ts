@@ -54,7 +54,7 @@ describe('MessageDispatcher', () => {
 
   function makeSession(projectId = 1): { id: number; number: number } {
     const session = sessionsRepo.create({
-      projectId, serverName: 'local', taskId: null, harnessSessionId: randomUUID(), cwd: '/tmp', configDir: null,
+      projectId, serverName: 'local', taskId: null, harness: 'claude', harnessSessionId: randomUUID(), cwd: '/tmp', configDir: null,
       model: null, effort: null, permissionMode: 'bypassPermissions',
     });
     db.prepare('UPDATE sessions SET messaging_enabled = 1 WHERE id = ?').run(session.id);
@@ -757,6 +757,15 @@ describe('ChatNoticeCarrier', () => {
     harnessSessionId: '00000000-0000-0000-0000-000000000000', cliSessionId: null, configDir: null, cliConfigDir: null, windowId: null,
     enabled: true, wakePath: 'claude_socket',
   });
+  // It never passes: trying again would go on for as long as the hub runs.
+  it('gives up a notice to a conversation of a harness this version does not have', async () => {
+    const { carrier } = harness({ 2: sessionTarget(2) }, new Set(['session:2']), async () => {
+      throw new SessionError(409, 'harness_unsupported', 'no');
+    });
+    await expect(carrier.carry({ toNumber: 2, fromNumber: 3, id: 1, noticeId: 'n' } as never))
+      .resolves.toEqual({ outcome: 'failed', reason: 'harness_unsupported' });
+  });
+
   const windowTarget = (id: number): ConversationTarget => ({
     kind: 'window', id, number: id, label: null, project: 'p', serverName: 'local', windowType: 'agent', workerType: 'claude',
     configDir: null, agentSessionId: null, enabled: true, wakePath: 'claude_socket', canMessage: true,

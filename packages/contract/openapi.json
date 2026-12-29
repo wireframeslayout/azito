@@ -27866,8 +27866,7 @@
                         "type": "string"
                       },
                       "harness": {
-                        "type": "string",
-                        "const": "claude"
+                        "type": "string"
                       },
                       "harnessSessionId": {
                         "type": "string"
@@ -28982,8 +28981,7 @@
                       "type": "string"
                     },
                     "harness": {
-                      "type": "string",
-                      "const": "claude"
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -30056,8 +30054,7 @@
                           "type": "string"
                         },
                         "harness": {
-                          "type": "string",
-                          "const": "claude"
+                          "type": "string"
                         },
                         "harnessSessionId": {
                           "type": "string"
@@ -31674,8 +31671,7 @@
                       "type": "string"
                     },
                     "harness": {
-                      "type": "string",
-                      "const": "claude"
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -65072,8 +65068,7 @@
                       "type": "string"
                     },
                     "harness": {
-                      "type": "string",
-                      "const": "claude"
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"
@@ -66928,8 +66923,7 @@
                       "type": "string"
                     },
                     "harness": {
-                      "type": "string",
-                      "const": "claude"
+                      "type": "string"
                     },
                     "harnessSessionId": {
                       "type": "string"

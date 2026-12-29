@@ -22,7 +22,7 @@ let activity: Map<number, string>;
 function makeSession(projectId = 1, title: string | null = null): { id: number; number: number } {
   const sessions = new SqliteSessionRepository(db);
   const session = sessions.create({
-    projectId, serverName: 'local', taskId: null, harnessSessionId: randomUUID(), cwd: '/tmp', configDir: null,
+    projectId, serverName: 'local', taskId: null, harness: 'claude', harnessSessionId: randomUUID(), cwd: '/tmp', configDir: null,
     model: null, effort: null, permissionMode: 'bypassPermissions',
   });
   if (title !== null) sessions.update(session.id, { title, model: null, effort: null, permissionMode: 'bypassPermissions' });

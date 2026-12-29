@@ -1,9 +1,10 @@
 import type { ServerConfig } from '../servers/Server';
 import type { TranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
+import { conversationHarness } from './harness/conversationHarnesses';
 import { mayHaveSchedules } from './scheduledInRecord';
 import type { Session } from './Session';
 
-type Conversation = Pick<Session, 'id' | 'harnessSessionId' | 'configDir'>;
+type Conversation = Pick<Session, 'id' | 'harness' | 'harnessSessionId' | 'configDir'>;
 
 export interface HandoffRecords {
   /** Where the conversation's record ends now (bytes); null when that cannot be told. */
@@ -14,7 +15,9 @@ export interface HandoffRecords {
 
 /** What a handover to a CLI window and back reads in a conversation's record. */
 export function handoffRecords(provider: TranscriptSourceProvider, warn: (message: string) => void): HandoffRecords {
-  const sourceOf = (server: ServerConfig, conversation: Conversation) => provider.forConversation(server, conversation.configDir);
+  const sourceOf = (server: ServerConfig, conversation: Conversation) => (
+    provider.forConversation(server, conversationHarness(conversation.harness).records.agent, conversation.configDir)
+  );
   const say = (conversation: Conversation) => (reason: string): void => (
     warn(`[sessions] conversation ${conversation.id}: what its CLI scheduled cannot be told: ${reason}`)
   );

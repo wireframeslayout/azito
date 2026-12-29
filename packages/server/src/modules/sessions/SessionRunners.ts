@@ -10,9 +10,9 @@ import type { IRunnerHost } from './host/IRunnerHost';
 import { randomUUID } from 'crypto';
 import { RunnerUnreachableError, type RunnerLink, type RunnerLinkHandlers, type Welcome } from './host/RunnerLink';
 import { applyRunnerRecord } from './applyRunnerRecord';
-import { appliedSettings } from './appliedSettings';
-import { buildClaudeArgs, launchSignature, withPermissionMode } from './claudeArgs';
 import type { ConversationTools, ToolsGrant } from './ConversationTools';
+import type { ConversationHarness } from './harness/ConversationHarness';
+import { conversationHarness, findConversationHarness } from './harness/conversationHarnesses';
 import type { RemoteHub, ToolsUnavailableReason } from './remoteTools';
 import { RunnerSlots, type ScheduledConversation } from './RunnerSlots';
 import type { SessionRequests } from './requests/SessionRequests';
@@ -52,7 +52,7 @@ export interface SessionRunnersDeps {
   locations: StartLocationPolicy;
   resourceGuard: ResourceGuard;
   /** Rejects with the reason when a server is not ready to run a conversation. */
-  assertServerReady(server: ServerConfig): Promise<void>;
+  assertServerReady(server: ServerConfig, harness: ConversationHarness): Promise<void>;
   /** Where the hub's tools are reached from an agent server, or why they cannot be. */
   remoteHub(server: ServerConfig): Promise<RemoteHub>;
   /**
@@ -108,7 +108,8 @@ const launchOf = (session: Session, instance: number): string => `${session.gene
 
 /** The running `claude` asks less than the conversation is now set to. Only a change to no prompts is known to loosen. */
 const isLooser = (runner: LiveRunner, session: Session): boolean => (
-  session.permissionMode !== 'bypassPermissions' && appliedSettings(runner.launchSignature).permissionMode !== session.permissionMode
+  session.permissionMode !== 'bypassPermissions'
+    && conversationHarness(session.harness).settings.applied(runner.launchSignature).permissionMode !== session.permissionMode
 );
 
 const PROBLEM_MESSAGES: Record<SessionProblem, string> = {
@@ -311,7 +312,8 @@ export class SessionRunners {
   async attach(session: Session): Promise<LiveRunner | null> {
     const existing = this.live.get(session.id);
     if (existing) return existing;
-    if (session.runnerInstance === 0) return null;
+    // Nothing is exchanged with the runner of a harness this version does not have: what it says would be misread.
+    if (session.runnerInstance === 0 || !findConversationHarness(session.harness)) return null;
     try {
       return await this.connect(session, session.runnerInstance);
     } catch (err) {
@@ -326,6 +328,7 @@ export class SessionRunners {
    */
   async ensure(session: Session): Promise<LiveRunner> {
     assertNoProblem(this.deps.sessions.find(session.id)!);
+    conversationHarness(session.harness);
     const current = await this.attach(session);
     if (current) await this.syncPermissionMode(session);
     if (current && this.isCurrent(current, session)) return current;
@@ -337,7 +340,7 @@ export class SessionRunners {
   /** Whether the runner's `claude` is what a start would make now: the same settings, and no rule of an earlier conversation. */
   isCurrent(runner: LiveRunner, session: Session): boolean {
     if (this.deps.requests.holdsEarlierRules(session.id, launchOf(session, runner.instance))) return false;
-    if (runner.launchSignature === launchSignature(session)) return true;
+    if (runner.launchSignature === conversationHarness(session.harness).settings.signature(session)) return true;
     // A permission that is meant to be stricter never waits for a schedule.
     if (isLooser(runner, session)) return false;
     // Other changes wait for what a new start would not have: the message goes with the current ones until then.
@@ -349,12 +352,13 @@ export class SessionRunners {
     const runner = this.live.get(session.id);
     const mode = session.permissionMode;
     if (!runner || !runner.features.includes(RUNNER_FEATURE_PERMISSION_MODE) || runner.refusedMode === mode) return;
+    const { settings } = conversationHarness(session.harness);
     // With a change on its way, what is applied is not what will be: the mode is sent after it, whatever it is now.
-    if (appliedSettings(runner.launchSignature).permissionMode === mode && runner.unansweredModes === 0) return;
+    if (settings.applied(runner.launchSignature).permissionMode === mode && runner.unansweredModes === 0) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     runner.unansweredModes += 1;
     // A connection that ends first tells nothing: the next one says what the runner is set to.
-    const answer = runner.link.setPermissionMode(randomUUID(), mode, withPermissionMode(runner.launchSignature, mode))
+    const answer = runner.link.setPermissionMode(randomUUID(), mode, settings.withPermissionMode(runner.launchSignature, mode))
       .then((receipt) => {
         runner.unansweredModes -= 1;
         return receipt;
@@ -479,8 +483,9 @@ export class SessionRunners {
   /** What any start of an agent for this conversation needs, by the chat or in a CLI window. */
   async assertMayRun(session: Session): Promise<{ server: ServerConfig; skipped: ResourceUnavailable | null }> {
     this.assertNotBlocked();
+    const harness = conversationHarness(session.harness);
     const location = await this.locate(session);
-    await this.deps.assertServerReady(location.server);
+    await this.deps.assertServerReady(location.server, harness);
     const status = await this.deps.resourceGuard.check(location.server);
     if (!status.ok) throw new ResourceExhaustedError(location.server.name, status);
     return { server: location.server, skipped: status.skipped };
@@ -594,6 +599,7 @@ export class SessionRunners {
   }
 
   private async launch(server: ServerConfig, current: Session, mode: StartMode, hub: RemoteHub | null): Promise<number> {
+    const harness = conversationHarness(current.harness);
     const instance = this.deps.sessions.nextRunnerInstance(current.id);
     // Every earlier start has been seen to end before this one.
     this.deps.requests.forgetLaunches(current.id);
@@ -622,10 +628,10 @@ export class SessionRunners {
         ref: ref(current),
         instance,
         cwd: current.cwd,
-        args: buildClaudeArgs(current, mode, grant?.allowedTools ?? []),
+        args: harness.launchArgs(current, mode, grant?.allowedTools ?? []),
         configDir: current.configDir,
         env: this.deps.claudeEnv(server),
-        launchSignature: launchSignature(current),
+        launchSignature: harness.settings.signature(current),
         outputFrom: this.deps.turns.cursor(current.id, current.generation),
         schedulesUnknown: current.schedulesUnknown,
         mcp: grant && { config: grant.mcpConfig, env: grant.env, directHost: grant.directHost },
@@ -638,7 +644,7 @@ export class SessionRunners {
       this.deps.tools.runnerEnded(current.id, instance);
       if (err instanceof SessionError) throw err; // it says why in words for the user
       this.deps.warn(`[sessions] conversation ${current.id}: the runner could not be started: ${err instanceof Error ? err.message : String(err)}`);
-      throw new SessionError(502, 'start_failed', 'Claude Code could not be started on this machine (see the hub log)');
+      throw new SessionError(502, 'start_failed', `${harness.label} could not be started on this machine (see the hub log)`);
     }
     this.noteToolsMissing(current.id, missing);
     return instance;
@@ -672,7 +678,7 @@ export class SessionRunners {
     const exit = records.find((r) => r.source === 'runner' && r.data.type === 'claude_exit');
     await this.drainFile(session);
     const detail = String(exit?.data.stderrTail ?? '') || await this.deps.host.errorText(ref(session));
-    throw new SessionError(502, 'start_failed', `Claude Code did not start: ${detail || 'the runner did not answer'}`);
+    throw new SessionError(502, 'start_failed', `${conversationHarness(session.harness).label} did not start: ${detail || 'the runner did not answer'}`);
   }
 
   private async connect(session: Session, instance: number): Promise<LiveRunner> {

@@ -36,7 +36,7 @@ beforeEach(() => {
 
 function makeSession(projectId = 1, title: string | null = null): { id: number; number: number } {
   const session = sessionsRepo.create({
-    projectId, serverName: 'local', taskId: null, harnessSessionId: randomUUID(), cwd: '/tmp', configDir: null,
+    projectId, serverName: 'local', taskId: null, harness: 'claude', harnessSessionId: randomUUID(), cwd: '/tmp', configDir: null,
     model: null, effort: null, permissionMode: 'bypassPermissions',
   });
   if (title !== null) sessionsRepo.update(session.id, { title, model: null, effort: null, permissionMode: 'bypassPermissions' });

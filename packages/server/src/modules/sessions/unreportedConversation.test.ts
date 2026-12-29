@@ -13,7 +13,7 @@ import { HostTranscriptSourceProvider } from '../transcripts/sources/TranscriptS
 import { unreportedConversation, type UnreportedDeps } from './unreportedConversation';
 import type { Session } from './Session';
 
-const session = { id: 1, cwd: '/work', cliOpened: true, cliSessionId: 'a', cliConfigDir: '/c', configDir: null, windowId: null, seenConversations: [] } as unknown as Session;
+const session = { id: 1, harness: 'claude', cwd: '/work', cliOpened: true, cliSessionId: 'a', cliConfigDir: '/c', configDir: null, windowId: null, seenConversations: [] } as unknown as Session;
 
 function unreported(files: number, mtimeMs: number): Promise<boolean> {
   const source = {

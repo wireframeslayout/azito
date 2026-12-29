@@ -13,7 +13,8 @@ import type { CgroupProbe } from '../modules/sessions/host/posixLaunch';
 import type { WindowsTaskEnv } from '../modules/sessions/host/windowsLaunch';
 import { processInspector } from '../modules/sessions/host/processInspect';
 import { SessionError } from '../modules/sessions/Session';
-import { isClaudeProcess, opensConversation, splitCommandLine } from '../modules/sessions/host/commandLine';
+import { splitCommandLine } from '../modules/sessions/host/commandLine';
+import { claudeHostHarness, claudeProcesses } from '../modules/sessions/host/harness/claudeHostHarness';
 import { endProcesses } from '../modules/sessions/host/endProcesses';
 import type { ProcessId } from '../shared/sessionRunner/processTree';
 import { localAgentHomesFromEnv } from '../modules/agents/agentHomes';
@@ -70,7 +71,9 @@ export class AgentRunners {
       env: deps.env,
       guard: deps.guard,
       runnerCommand: deps.runnerCommand,
-      claudeCommand: deps.claudeCommand,
+      // Claude Code only: a hub does not say which harness a conversation is of.
+      harnessesOf: () => [claudeProcesses],
+      hostHarnessOf: () => claudeHostHarness(deps.claudeCommand),
       timing: timing ?? { idleMs: 0, hublessMs: 0, hublessWorkMs: 0, maxOutputBytes: 0 },
       ...(deps.cgroup ? { cgroup: deps.cgroup } : {}),
       // Outside the agent's own (protected) folder, and a mode means nothing to Windows.
@@ -127,7 +130,7 @@ export class AgentRunners {
     const ids = new Set(conversationIds);
     const claudes = (await list()).filter((p) => {
       const argv = splitCommandLine(hostEnv.platform, p.commandLine);
-      return isClaudeProcess(argv) && opensConversation(argv, ids);
+      return claudeProcesses.isProcess(argv) && claudeProcesses.opensConversation(argv, ids);
     });
     await endProcesses(list, processes.filter((wanted) => claudes.some((p) => p.pid === wanted.pid)));
   }

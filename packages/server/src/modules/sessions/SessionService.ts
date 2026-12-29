@@ -6,10 +6,10 @@ import type { Answer, RequestView } from './requests/PendingRequest';
 import type { SessionRequests } from './requests/SessionRequests';
 import { RunnerUnreachableError } from './host/RunnerLink';
 import { RUNNER_FEATURE_TITLE, hasSchedules, scheduleNames, type RunnerWork } from '../../shared/sessionRunner/protocol';
-import { launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
 import { titleFromMessage, titleSourceOf } from './conversationTitle';
-import { appliedSettings, type AppliedSettings } from './appliedSettings';
+import type { AppliedSettings } from './appliedSettings';
+import { NEW_CONVERSATION_HARNESS, conversationHarness, findConversationHarness } from './harness/conversationHarnesses';
 import { SessionError, type CommandState, type Effort, type ForkSource, type LastResult, type PermissionMode, type Session, type SessionTurn, type TurnKind, type TurnState } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertChatHasIt, assertNoProblem, type SessionRunners } from './SessionRunners';
@@ -328,15 +328,16 @@ export class SessionService {
   }
 
   /** Which conversation's files are the conversation's now, and on which machine. */
-  transcriptOf(id: number): Pick<Session, 'harnessSessionId' | 'serverName' | 'configDir'> {
-    const { harnessSessionId, serverName, configDir } = this.require(id);
-    return { harnessSessionId, serverName, configDir };
+  transcriptOf(id: number): Pick<Session, 'harness' | 'harnessSessionId' | 'serverName' | 'configDir'> {
+    const { harness, harnessSessionId, serverName, configDir } = this.require(id);
+    return { harness, harnessSessionId, serverName, configDir };
   }
 
   /** The user's answer to a question or permission request. Taken once; sent until claude has it. */
   answer(sessionId: number, requestId: number, answer: Answer): Promise<{ request: RequestView }> {
     return this.deps.delivery.exclusive(sessionId, async () => {
-      this.requireChat(sessionId);
+      // An answer is sent to the agent like a message: one that could never get there is not taken.
+      conversationHarness(this.requireChat(sessionId).harness);
       this.deps.runners.assertNotBlocked();
       // A runner that is gone expires its requests first: an answer is not taken for one nobody can be given.
       await this.deps.delivery.catchUp(this.require(sessionId));
@@ -357,6 +358,7 @@ export class SessionService {
       ...input,
       serverName: location.server.name,
       cwd: location.cwd,
+      harness: NEW_CONVERSATION_HARNESS.name,
       harnessSessionId: randomUUID(),
       // The hub's setting names a folder of the hub's machine only.
       configDir: location.server.type === 'local' ? this.deps.configDir : null,
@@ -381,6 +383,8 @@ export class SessionService {
       // since. A sender takes a refusal to mean that nothing has its message.
       const known = this.duplicateOf(sessionId, message);
       if (known) return { turn: known, duplicate: true, resourceCheckSkipped: null };
+      // Ahead of every refusal that passes with time: a sender stops trying only for one that does not.
+      conversationHarness(this.require(sessionId).harness);
       this.requireChat(sessionId);
       this.deps.runners.assertNotBlocked();
       await this.deps.delivery.catchUp(this.require(sessionId));
@@ -430,7 +434,7 @@ export class SessionService {
     const session = this.require(sessionId);
     const runner = await this.deps.runners.attach(session);
     // Ending what a lost runner left behind ends the whole conversation, not one message.
-    if (!runner) return { interrupted: only === undefined && await this.endOrphan(session) };
+    if (!runner) return { interrupted: only === undefined && await this.stopWithoutRunner(session) };
     const unfinished = this.deps.turns.unfinished(sessionId);
     if (only !== undefined && !unfinished.some((turn) => turn.commandId === only)) return { interrupted: false };
     // What claude is at: a message held back (never given to it) is not it.
@@ -487,7 +491,7 @@ export class SessionService {
       // The permission does not wait for a new start where the running `claude` can take it.
       await this.deps.runners.syncPermissionMode(updated);
       const runner = this.deps.runners.get(sessionId);
-      const stale = runner !== null && runner.launchSignature !== launchSignature(updated);
+      const stale = runner !== null && runner.launchSignature !== conversationHarness(updated.harness).settings.signature(updated);
       if (stale && !this.isBusy(sessionId) && !hasSchedules(this.deps.runners.work(sessionId))) await this.deps.runners.retire(sessionId);
       this.deps.changed(sessionId);
       return this.view(updated);
@@ -593,6 +597,7 @@ export class SessionService {
 
   /** Refuses before anything is written down, so that the sender still has the message. */
   private async assertSendable(session: Session): Promise<ResourceUnavailable | null> {
+    conversationHarness(session.harness);
     const runner = await this.deps.runners.attach(session);
     if (runner) {
       // A runner that is there says nothing about a `claude` a user started on the same conversation in a terminal.
@@ -612,6 +617,26 @@ export class SessionService {
   private isBusy(sessionId: number): boolean {
     const { selfTurn, background } = this.deps.runners.work(sessionId);
     return selfTurn !== null || background.length > 0 || this.deps.turns.unfinished(sessionId).length > 0;
+  }
+
+  /**
+   * Ends what a lost runner left. Its turns are decided by what the runner wrote, except for a harness this version does
+   * not have: nothing reads that, so they are closed here, by the user's stop, or they would keep it from being archived.
+   */
+  private async stopWithoutRunner(session: Session): Promise<boolean> {
+    const ended = await this.endOrphan(session);
+    if (findConversationHarness(session.harness)) return ended;
+    return this.closeUnread(session.id) || ended;
+  }
+
+  private closeUnread(sessionId: number): boolean {
+    for (const command of this.deps.turns.undelivered(sessionId)) if (command.kind === 'interrupt') this.deps.turns.expire(command.id);
+    const open = this.deps.turns.unfinished(sessionId);
+    for (const turn of open) this.deps.turns.finish(turn.commandId, 'interrupted', 'harness_unsupported');
+    const expired = this.deps.requests.expireAll(sessionId, 'harness_unsupported');
+    if (open.length === 0 && !expired) return false;
+    this.deps.changed(sessionId);
+    return true;
   }
 
   /** A claude whose runner is gone cannot be told to stop: it is ended. */
@@ -666,7 +691,7 @@ export class SessionService {
         : background.length > 0 ? 'background' : 'idle';
     const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, titleSource: _titleSource, cliRecordOffset: _cliRecordOffset, forkedFromSessionId, forkSource, forStep: _forStep, lastResult: _lastResult, schedulesLeft: _schedulesLeft, ...shown } = session;
         const runner = this.deps.runners.get(session.id);
-    const applied = runner ? appliedSettings(runner.launchSignature) : null;
+    const applied = runner ? conversationHarness(session.harness).settings.applied(runner.launchSignature) : null;
     const latest = this.deps.turns.latest(session.id);
     return { ...shown, forkedFrom: this.forkedFrom(forkedFromSessionId, forkSource), activity, background, schedules, schedulesUnknown, applied, lastTurn: latest?.state ?? null, lastTurnId: latest?.id ?? null, lastTurnEndedAt: latest?.endedAt ?? null };
   }

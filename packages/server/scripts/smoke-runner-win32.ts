@@ -21,6 +21,7 @@ import { createPowerShellRunner, INSPECT_SCRIPT, parseAclSnapshot, resolveWindow
 import { SchtasksClient, rawRunnerOf } from '../src/shared/os/taskScheduler/schtasks';
 import { powershellEncodedArgs } from '../src/shared/os/shellDialect';
 import { LocalRunnerHost } from '../src/modules/sessions/host/LocalRunnerHost';
+import { claudeHostHarness, claudeProcesses } from '../src/modules/sessions/host/harness/claudeHostHarness';
 import { runnerTaskName, runnerTaskXml } from '../src/modules/sessions/host/windowsLaunch';
 import { readWindowsUserId } from '../src/modules/system/windowsHubService';
 import type { OutputRecord } from '../src/shared/sessionRunner/protocol';
@@ -78,7 +79,8 @@ function runnerHost(dir: string): LocalRunnerHost {
     env: process.env,
     guard: createSecretFileGuard('win32', process.env),
     runnerCommand: [process.execPath, path.join(dir, 'azito-runner.cjs')],
-    claudeCommand: [path.join(dir, 'claude.cmd')],
+    hostHarnessOf: () => claudeHostHarness([path.join(dir, 'claude.cmd')]),
+    harnessesOf: () => [claudeProcesses],
     listProcesses: async () => [],
     conversationIds: () => [],
     inspect: async () => new Map(),

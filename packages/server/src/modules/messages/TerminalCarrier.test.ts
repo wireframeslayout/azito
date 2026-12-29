@@ -167,7 +167,7 @@ describeWithSockets('TerminalCarrier delivery', () => {
   it('keeps the MCP notice for a chat opened in the CLI, using its CLI conversation ID and config folder', async () => {
     const sessions = new SqliteSessionRepository(db);
     const session = sessions.create({
-      projectId: 1, serverName: 'local', taskId: null, harnessSessionId: 'harness-id', cwd: '/tmp',
+      projectId: 1, serverName: 'local', taskId: null, harness: 'claude', harnessSessionId: 'harness-id', cwd: '/tmp',
       configDir: null, model: null, effort: null, permissionMode: 'default',
     });
     db.prepare('INSERT INTO windows (id, owner_type, project_id, server_name, tmux_target, label, window_type, worker_type, messaging_enabled) VALUES (77, ?, 1, ?, ?, ?, ?, ?, 1)')
@@ -330,7 +330,7 @@ describeWithSockets('TerminalCarrier delivery ledger and terminal rules', () => 
   it('answers later session_ambiguous for a CLI chat when another window row has its conversation', async () => {
     const sessions = new SqliteSessionRepository(db);
     const session = sessions.create({
-      projectId: 1, serverName: 'local', taskId: null, harnessSessionId: 'harness-id', cwd: '/tmp',
+      projectId: 1, serverName: 'local', taskId: null, harness: 'claude', harnessSessionId: 'harness-id', cwd: '/tmp',
       configDir: null, model: null, effort: null, permissionMode: 'default',
     });
     makeWindow({ id: 77, sessionId: null });
@@ -346,7 +346,7 @@ describeWithSockets('TerminalCarrier delivery ledger and terminal rules', () => 
   it('also refuses a CLI chat when another window row has the harness session of its window', async () => {
     const sessions = new SqliteSessionRepository(db);
     const session = sessions.create({
-      projectId: 1, serverName: 'local', taskId: null, harnessSessionId: 'harness-dup', cwd: '/tmp',
+      projectId: 1, serverName: 'local', taskId: null, harness: 'claude', harnessSessionId: 'harness-dup', cwd: '/tmp',
       configDir: null, model: null, effort: null, permissionMode: 'default',
     });
     makeWindow({ id: 79, sessionId: null });
@@ -428,7 +428,7 @@ describe('TerminalCarrier targets', () => {
     makeWindow({ id: 63 });
     const sessions = new SqliteSessionRepository(db);
     const sender = sessions.create({
-      projectId: 1, serverName: 'local', taskId: null, harnessSessionId: randomUUID(), cwd: '/tmp',
+      projectId: 1, serverName: 'local', taskId: null, harness: 'claude', harnessSessionId: randomUUID(), cwd: '/tmp',
       configDir: null, model: null, effort: null, permissionMode: 'default',
     });
     expect(await carrier().carry(message({ toNumber: 63, fromNumber: sender.number }))).toEqual({ outcome: 'failed', reason: 'messaging_off' });

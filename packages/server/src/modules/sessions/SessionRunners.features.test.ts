@@ -4,7 +4,7 @@ import { SessionRunners, type SessionRunnersDeps } from './SessionRunners';
 async function attachWith(welcome: Record<string, unknown>, schedulesUnknown = false) {
   let connected!: () => void;
   const link = { close: vi.fn(), ack: vi.fn(), respond: vi.fn() };
-  const session = { id: 1, generation: 1, runnerInstance: 1, updatedAt: '2026-01-01 00:00:00', problem: null, serverName: 'local', schedulesUnknown };
+  const session = { id: 1, harness: 'claude', generation: 1, runnerInstance: 1, updatedAt: '2026-01-01 00:00:00', problem: null, serverName: 'local', schedulesUnknown };
   const marked = vi.fn();
   const noticed = vi.fn();
   const deps = {
@@ -65,7 +65,7 @@ describe('the doubt about the schedules of a conversation', () => {
 });
 
 describe('a permission mode', () => {
-  const session = { id: 1, permissionMode: 'default' } as never;
+  const session = { id: 1, harness: 'claude', permissionMode: 'default' } as never;
 
   it('is sent again, also when it equals what runs, while a change has no answer', async () => {
     vi.useFakeTimers();
@@ -75,7 +75,7 @@ describe('a permission mode', () => {
       const runner = await attached;
       Object.assign(runner.link, { setPermissionMode: (_id: string, mode: string) => { sent.push(mode); return new Promise(() => {}); } });
       for (const mode of ['default', 'bypassPermissions']) {
-        const synced = runner.runners.syncPermissionMode({ id: 1, permissionMode: mode } as never);
+        const synced = runner.runners.syncPermissionMode({ id: 1, harness: 'claude', permissionMode: mode } as never);
         await vi.advanceTimersByTimeAsync(10_000);
         await synced;
       }
