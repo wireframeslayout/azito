@@ -1071,7 +1071,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     db,
     windows: repos.windowRepo,
     // Made further below; asked only when a window is moved.
-    hasPendingQuestion: (windowId) => interactionMonitor.getPendingSnapshot(windowId) !== undefined,
+    hasPendingQuestion: (windowId) => interactionMonitor.hasNamedQuestion(windowId),
     cliStarts,
     dataDir: dataPaths.dir,
     hostEnv,
