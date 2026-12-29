@@ -20,6 +20,8 @@ export interface HostHarness extends HarnessProcesses {
   name: string;
   command: string[];
   env(platform: NodeJS.Platform, source: Record<string, string | undefined>, configDir: string | null): Record<string, string>;
+  /** The configuration folder this environment of the machine names; null when it names none. */
+  configDir(source: Record<string, string | undefined>): string | null;
   /** The arguments that give it the hub's tools, described in `configFile`. */
   toolsArgs(configFile: string): string[];
 }

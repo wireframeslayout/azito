@@ -1,3 +1,4 @@
+import { localAgentHomesFromEnv } from '../../../agents/agentHomes';
 import { isClaudeCommand, isClaudeProcess, opensConversation } from '../commandLine';
 import { buildClaudeEnv } from '../runnerEnv';
 import type { HarnessProcesses, HostHarness } from './HostHarness';
@@ -12,5 +13,9 @@ export const claudeProcesses: HarnessProcesses = {
 };
 
 export function claudeHostHarness(command: string[]): HostHarness {
-  return { ...claudeProcesses, name: 'claude', command, env: buildClaudeEnv, toolsArgs: (configFile) => ['--mcp-config', configFile] };
+  return {
+    ...claudeProcesses, name: 'claude', command, env: buildClaudeEnv,
+    configDir: (source) => localAgentHomesFromEnv(source).claudeConfigDir,
+    toolsArgs: (configFile) => ['--mcp-config', configFile],
+  };
 }
