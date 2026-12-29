@@ -5,6 +5,7 @@ import { auditRouteContract } from './routes/audit';
 import { operationRouteContract } from './routes/operations';
 import { runRouteContract } from './routes/runs';
 import { threadReferenceRouteContract } from './routes/threadReferences';
+import { threadChangeRouteContract } from './routes/threadChanges';
 import { threadArtifactRouteContract } from './routes/threadArtifacts';
 import { sidekickRouteContract } from './routes/sidekicks';
 import { supervisorRouteContract } from './routes/supervisors';
@@ -70,6 +71,7 @@ export type * from './types';
 export type { ContractTranscriptBlock } from './routes/transcripts';
 export type { AddReferenceBody, ThreadReference, UpdateReferenceBody } from './routes/threadReferences';
 export type { ThreadArtifact } from './routes/threadArtifacts';
+export type { ChangePlace } from './routes/threadChanges';
 
 /** Raised when a change breaks an existing client (adding routes or fields does not). */
 export const API_VERSION = 1;
@@ -125,6 +127,7 @@ export const contract = {
   ...profileRouteContract,
   ...threadRouteContract,
   ...threadNoteRouteContract,
+  ...threadChangeRouteContract,
 } satisfies Record<string, RouteDefinition>;
 
 /** Every `/ws` mode a client uses (`/ws/supervisor` and the agent's misao relay are not written). */

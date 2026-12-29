@@ -15,6 +15,8 @@ interface Options {
   sessionId: string;
   /** False where no list is shown (an earlier conversation of a chat). */
   enabled: boolean;
+  /** Whether this conversation is currently visible. */
+  isVisible?: boolean;
   /** The hub says the conversation is another one now. */
   onParentChanged: () => void;
 }
@@ -30,16 +32,18 @@ export interface Subagents {
 const NONE: Subagent[] = [];
 
 /** The subagents of a conversation, read every few seconds, and the one being looked at. */
-export function useSubagents({ fetchList, sessionId, enabled, onParentChanged }: Options): Subagents {
+export function useSubagents({ fetchList, sessionId, enabled, isVisible = true, onParentChanged }: Options): Subagents {
   const [list, setList] = useState<{ sessionId: string; agents: Subagent[]; error: SubagentListError | null }>({ sessionId, agents: NONE, error: null });
   const [selectedId, select] = useState<string | null>(null);
   const readAgain = useRef<() => void>(() => {});
+  const previousScope = useRef({ sessionId, enabled });
   const parentChanged = useRef(onParentChanged);
   parentChanged.current = onParentChanged;
 
   useEffect(() => {
-    select(null);
-    if (!enabled) return;
+    if (previousScope.current.sessionId !== sessionId || previousScope.current.enabled !== enabled) select(null);
+    previousScope.current = { sessionId, enabled };
+    if (!enabled || !isVisible) return;
     let reading = false;
     let asked = false;
     let stopped = false;
@@ -86,7 +90,7 @@ export function useSubagents({ fetchList, sessionId, enabled, onParentChanged }:
       clearInterval(timer);
       document.removeEventListener('visibilitychange', readIfVisible);
     };
-  }, [fetchList, sessionId, enabled]);
+  }, [fetchList, sessionId, enabled, isVisible]);
 
   const refresh = useCallback(() => readAgain.current(), []);
 

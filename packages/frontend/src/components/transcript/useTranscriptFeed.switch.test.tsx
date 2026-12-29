@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useTranscriptFeed, type TranscriptSource } from './useTranscriptFeed';
 
 const entry = (uuid: string) => ({ uuid, type: 'user', timestamp: null, blocks: [] });
+const noop = () => {};
 const page = (ids: string[], nextOffset: number) => ({ status: 200, body: { entries: ids.map(entry), nextOffset, truncated: false, startOffset: 0, hasOlder: false } });
 
 function conversation(name: string) {
@@ -39,4 +40,27 @@ describe('reads waiting their turn when the conversation is switched', () => {
     await act(async () => { void hook.result.current.readNow(); });
     expect(b.asked).toEqual(['', 'offset=10']);
   });
+});
+
+it('does not read while hidden and resumes from its last offset, adding the missed entry once', async () => {
+  const asked: string[] = [];
+  const source: TranscriptSource = {
+    read: async <T,>(query: string) => {
+      asked.push(query);
+      if (query === '') return page(['first'], 10) as { status: number; body: T };
+      if (query === 'offset=10') return page(['missed'], 20) as { status: number; body: T };
+      return page([], 20) as { status: number; body: T };
+    },
+  };
+  const view = { current: null };
+  const hook = renderHook(({ paused }) => useTranscriptFeed(source, view, noop, paused), { initialProps: { paused: false } });
+  await act(async () => {});
+  expect(asked).toEqual(['']);
+  hook.rerender({ paused: true });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 2_100)); });
+  expect(asked).toEqual(['']);
+  hook.rerender({ paused: false });
+  await act(async () => {});
+  expect(asked).toEqual(['', 'offset=10']);
+  expect(hook.result.current.entries.map((item) => item.uuid)).toEqual(['first', 'missed']);
 });

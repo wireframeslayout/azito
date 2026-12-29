@@ -1461,6 +1461,7 @@ export default function TaskPanel({
           onSplitPane={onSplitPane ? (dir) => onSplitPane(serverName, target, dir, windowId) : undefined}
           onOpenTask={onOpenTask}
           reconnectKey={reconnectKeys[tabId]}
+          isVisible={isVisible && tabVisible}
           leading={windowHeader?.leading}
           trailing={windowHeader?.trailing}
           // SP: 端末/チャットは下端ミニトグル（TerminalChatToggle、qbar/PromptInputBar）で

@@ -19,7 +19,7 @@ function useOpenRequests(takesChat: boolean): [OpenRequest | null, () => void] {
   urlIdRef.current = projectIdOfPath(location.pathname);
 
   useEffect(() => {
-    setOnOpenTask((taskId, projectId) => setRequest(taskRequest(taskId, projectId)));
+    setOnOpenTask((taskId, projectId, onAccepted) => setRequest(taskRequest(taskId, projectId, onAccepted)));
     setOnOpenInTerminal((req) => setRequest(terminalRequest(req, urlIdRef.current)));
     return () => {
       setOnOpenTask(null);
@@ -54,7 +54,9 @@ export default function OpenElsewhereNotice({ takesChat }: { takesChat: boolean 
     const owner = request.projectId
       ?? allTasks.find((task) => task.id === request.taskId)?.projectId
       ?? readCurrentProjectId();
-    void switchFrame('current', destinationFor(request, owner));
+    void switchFrame('current', destinationFor(request, owner)).then((switched) => {
+      if (switched) request.onAccepted?.();
+    });
   };
 
   return (

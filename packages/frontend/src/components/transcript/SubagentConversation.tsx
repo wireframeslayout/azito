@@ -12,13 +12,14 @@ interface SubagentConversationProps {
   header: ReactNode;
   /** The chat's input, read-only. */
   composer: ReactNode;
+  isVisible?: boolean;
 }
 
 /** A subagent's conversation, which can only be read. Where it is read from is the caller's. */
-export default function SubagentConversation({ source, header, composer }: SubagentConversationProps) {
+export default function SubagentConversation({ source, header, composer, isVisible = true }: SubagentConversationProps) {
   const { t } = useTranslation('transcript');
   const logRef = useRef<TranscriptLogHandle>(null);
-  const feed = useTranscriptFeed(source, logRef, noop);
+  const feed = useTranscriptFeed(source, logRef, noop, !isVisible);
   const hostUnavailable = hostUnavailableReason(feed.error ?? undefined);
   return (
     <ChatSurface
