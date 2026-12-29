@@ -135,7 +135,11 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
   const inherited = forkView.fork?.folded?.entries;
   const onScreen = useMemo(() => (inherited ? [...inherited, ...feed.entries] : feed.entries), [inherited, feed.entries]);
   const messages = useInlineMessages(session.number, onScreen, { paused: subagents.selected !== null });
-  const recorded = withoutWaiting(forkView.entries, earlier === null ? waitingTurns(detail.turns) : []);
+  // Kept while its inputs are: an answer that streams draws the footer many times a second, not the entries.
+  const recorded = useMemo(
+    () => withoutWaiting(forkView.entries, earlier === null ? waitingTurns(detail.turns) : []),
+    [forkView.entries, detail.turns, earlier],
+  );
   const entries = useMemo(() => placeMessages(recorded, messages, { closed: earlier !== null }), [recorded, messages, earlier]);
   const shownInherited = useMemo(() => inherited && replaceNotices(inherited, messages), [inherited, messages]);
   const shownFork = forkView.fork?.folded && shownInherited

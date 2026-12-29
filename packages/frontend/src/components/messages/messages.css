@@ -7,7 +7,16 @@
 .message-state.is-failed .message-state-dot { background: var(--danger); }
 .message-state-detail { order: 1; flex-basis: 100%; display: flex; flex-wrap: wrap; column-gap: var(--space-3); color: var(--text-dim); font-size: var(--font-xs); overflow-wrap: anywhere; }
 
-.message-row > summary { flex-wrap: wrap; row-gap: var(--space-1); }
-.message-row > summary > .message-row-title { display: flex; flex: 1 1 12em; min-width: 0; white-space: pre; overflow-wrap: normal; }
+/* Icon, title, state, chevron. The chevron stays on the title's line however narrow the row is. */
+.message-row { container-type: inline-size; }
+.message-row > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; row-gap: var(--space-1); }
+.message-row > summary > .message-row-title { grid-area: 1 / 2; display: flex; min-width: 0; white-space: pre; overflow-wrap: normal; }
+.message-row > summary > .message-state { grid-area: 1 / 3; }
+.message-row > summary > .message-state-detail { grid-column: 2 / -1; }
+.message-row > summary > .tool-run-chevron { grid-area: 1 / 4; }
 .message-row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .message-row-more { margin-top: var(--space-2); }
+
+@container (max-width: 30em) {
+  .message-row > summary > .message-state { grid-area: 2 / 2 / auto / -1; justify-self: start; }
+}

@@ -16,11 +16,17 @@ export interface InlineMessage {
   createdAt: string;
 }
 
+export class MessagesReadError extends Error {
+  constructor(readonly status: number) {
+    super(`messages: HTTP ${status}`);
+  }
+}
+
 export async function readMessages(number: number, ids?: readonly string[]): Promise<InlineMessage[]> {
   // `ids`, `direction` and `to.name` are not in the contract yet.
   const query = { number: `W-${number}`, ...(ids && { ids: ids.join(',') }) };
   const { status, body } = await callApiWithStatus('GET /api/messages', { query });
-  if (status !== 200 || !Array.isArray(body)) throw new Error(`messages: HTTP ${status}`);
+  if (status !== 200 || !Array.isArray(body)) throw new MessagesReadError(status);
   return body as unknown as InlineMessage[];
 }
 

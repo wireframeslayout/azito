@@ -21,7 +21,7 @@ const message = (over: Partial<InlineMessage> = {}): InlineMessage => ({
 const sent = (createdAt: string, over: Partial<InlineMessage> = {}) =>
   message({ id: OTHER, direction: 'out', from: { number: 'W-41', name: '画面の改修' }, to: { number: 'W-52', name: 'API の改修' }, createdAt: `2026-01-16 ${createdAt}`, ...over });
 const known = (rows: InlineMessage[], unavailable: string[] = []): InlineMessages =>
-  ({ byId: new Map(rows.map((row) => [row.id, row])), unavailable: new Set(unavailable) });
+  ({ byId: new Map(rows.map((row) => [row.id, row])), sent: rows.filter((row) => row.direction === 'out'), unavailable: new Set(unavailable) });
 const open = { closed: false };
 
 describe('notices', () => {
@@ -83,6 +83,11 @@ describe('sent messages', () => {
     expect(order([sent('02:00:09')])).toEqual(['a', 'b', row, 'c']);
     expect(order([sent('02:00:10')])).toEqual(['a', 'b', 'c', row]);
     expect(entries.map((e) => e.uuid)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('does not divide a tool call from its result', () => {
+    const run = [entry('call', '02:00:00'), entry('result', '02:00:05', { type: 'tool' }), entry('second', '02:00:06', { type: 'tool' }), entry('after', '02:00:07')];
+    expect(order([sent('02:00:01')], false, run)).toEqual(['call', 'result', 'second', row, 'after']);
   });
 
   it('leaves out what is older than the records read', () => {

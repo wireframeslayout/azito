@@ -4,6 +4,8 @@ import { parseConversationNotice, type ConversationNotice, type InlineMessage } 
 /** What is known of the messages of one conversation. */
 export interface InlineMessages {
   byId: ReadonlyMap<string, InlineMessage>;
+  /** The messages this conversation sent, oldest first. */
+  sent: readonly InlineMessage[];
   /** Notices whose message is not to be had for now. */
   unavailable: ReadonlySet<string>;
 }
@@ -81,8 +83,8 @@ export function placeMessages(entries: TranscriptEntry[], messages: InlineMessag
   if (times.length === 0) return replaced;
   const first = times[0];
   const last = times[times.length - 1];
-  const sent = [...messages.byId.values()]
-    .filter((message) => message.direction === 'out')
+  // The sort is stable: two of one second stay in the order they were sent in.
+  const sent = messages.sent
     .map((message) => ({ message, seconds: secondsOf(`${message.createdAt.replace(' ', 'T')}Z`) }))
     .filter(({ seconds }) => seconds >= first && (!closed || seconds <= last))
     .sort((a, b) => a.seconds - b.seconds);
@@ -93,7 +95,8 @@ export function placeMessages(entries: TranscriptEntry[], messages: InlineMessag
   let current: number | null = null;
   for (const entry of replaced) {
     if (entry.timestamp) current = secondsOf(entry.timestamp);
-    while (next < sent.length && current !== null && sent[next].seconds < current) {
+    // Not between a tool call and its result: what follows is one run.
+    while (entry.type !== 'tool' && next < sent.length && current !== null && sent[next].seconds < current) {
       placed.push(sentRow(sent[next].message, sent[next].seconds));
       next += 1;
     }

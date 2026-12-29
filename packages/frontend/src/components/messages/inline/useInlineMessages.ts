@@ -18,10 +18,19 @@ export function useInlineMessages(number: number, entries: readonly TranscriptEn
   const idsRef = useRef(ids);
   idsRef.current = ids;
   const readerRef = useRef<ReturnType<typeof createMessageReader> | null>(null);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const waiting = messages.sent.some((m) => m.state === 'pending' || m.state === 'notified');
+  const waitingRef = useRef(waiting);
+  waitingRef.current = waiting;
 
   useEffect(() => {
     if (readOnly) return;
-    const reader = createMessageReader(number, () => idsRef.current, (next) => setHeld({ number, messages: next }));
+    const reader = createMessageReader(number, {
+      noticeIds: () => idsRef.current,
+      isActive: () => !pausedRef.current && document.visibilityState === 'visible',
+      publish: (next) => setHeld({ number, messages: next }),
+    });
     readerRef.current = reader;
     reader.read();
     return () => {
@@ -38,25 +47,35 @@ export function useInlineMessages(number: number, entries: readonly TranscriptEn
   const wanted = ids.join(',');
   useEffect(() => { readerRef.current?.readNotices(); }, [wanted]);
 
-  const waiting = [...messages.byId.values()].some((m) => m.direction === 'out' && (m.state === 'pending' || m.state === 'notified'));
   const wasPausedRef = useRef(false);
   useEffect(() => {
-    if (paused) { wasPausedRef.current = true; return; }
-    const readIfVisible = () => { if (document.visibilityState === 'visible') readerRef.current?.read(); };
+    if (paused) {
+      wasPausedRef.current = true;
+      readerRef.current?.hold();
+      return;
+    }
     // What changed while nothing was read is read at once.
     if (wasPausedRef.current) {
       wasPausedRef.current = false;
-      readIfVisible();
+      readerRef.current?.read();
     }
-    if (!waiting) return;
-    const interval = setInterval(readIfVisible, WAITING_INTERVAL_MS);
-    document.addEventListener('visibilitychange', readIfVisible);
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', readIfVisible);
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') readerRef.current?.hold();
+      else if (waitingRef.current) readerRef.current?.read();
+      else readerRef.current?.resume();
     };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [paused]);
+
+  useEffect(() => {
+    if (!waiting || paused) return;
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') readerRef.current?.read();
+    }, WAITING_INTERVAL_MS);
+    return () => clearInterval(interval);
   }, [waiting, paused]);
 
-  const unreadable = useMemo((): InlineMessages => ({ byId: new Map(), unavailable: new Set(ids) }), [ids]);
+  const unreadable = useMemo((): InlineMessages => ({ byId: new Map(), sent: [], unavailable: new Set(ids) }), [ids]);
   return readOnly ? unreadable : messages;
 }
