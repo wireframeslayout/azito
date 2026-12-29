@@ -238,6 +238,8 @@ function Conversation({ detail, refresh, onOpen, isVisible, threadTitle }: {
     <MediaScopeContext value={mediaScope}>
       <SubagentLinkContext value={subagentView.openerFor}>
         <ChatSurface
+          conversationKey={`session:${session.id}:${shown}`}
+          isVisible={isVisible}
           bodyRef={bodyRef}
           cover={subagentView.cover}
           header={(

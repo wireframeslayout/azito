@@ -34,7 +34,7 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
   const Heading = threadTitle === undefined ? 'h2' : 'h3';
   return (
     <header className="chat-header">
-      <Heading className="chat-title">
+      <Heading className="chat-title" data-chat-focus-fallback tabIndex={-1}>
         {session.title === threadTitle
           ? <WindowIdChip id={session.number} title={t('numberLabel')} />
           : <ChatTitle title={session.title} number={session.number} />}

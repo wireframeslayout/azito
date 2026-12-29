@@ -51,6 +51,7 @@ export function useSubagentView({ subagents, sourceFor, composer, waiting, isVis
     cover: selected && source ? (
       <SubagentConversation
         key={selected.id}
+        conversationKey={`subagent:${selected.id}`}
         source={source}
         header={<SubagentBar name={selected.name} onBack={back} onPrevious={step(at - 1)} onNext={step(at + 1)} waiting={waiting} />}
         composer={composer(`subagent-${selected.id}`)}
