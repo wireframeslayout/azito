@@ -18,9 +18,16 @@ export default function ThreadFailureNotice({ archive, parent }: ThreadFailureNo
   const { busy, failure, unknown, dismiss } = archive;
 
   if (busy) return <p className="thread-progress" role="status">{t(busy === 'archive' ? 'thread.archiving' : 'thread.restoring')}</p>;
-  if (unknown) return <div className="thread-notice"><Notice tone="warning">{t(unknown.checked ? 'thread.notDoneYet' : 'thread.noAnswer')}</Notice></div>;
+  const close = <Button size="sm" onClick={dismiss}>{t('common:actions.close')}</Button>;
+  if (unknown) {
+    return (
+      <div className="thread-notice">
+        <Notice tone="warning" action={close}>{t(unknown.checked ? 'thread.notDoneYet' : 'thread.noAnswer')}</Notice>
+      </div>
+    );
+  }
   if (!failure) return null;
-  const openParent = failure.refusal.code === 'parent_archived' && parent
+  const openParent = failure.code === 'parent_archived' && parent
     ? <Button size="sm" onClick={() => openThread({ threadId: parent.id, title: parent.title })}>{t('thread.openParent')}</Button>
     : null;
   return (
@@ -28,9 +35,9 @@ export default function ThreadFailureNotice({ archive, parent }: ThreadFailureNo
       <Notice
         tone="danger"
         role="alert"
-        action={<div className="chat-actions">{openParent}<Button size="sm" onClick={dismiss}>{t('common:actions.close')}</Button></div>}
+        action={<div className="chat-actions">{openParent}{close}</div>}
       >
-        {threadErrorText(t, failure.refusal)}
+        {threadErrorText(t, failure)}
       </Notice>
     </div>
   );

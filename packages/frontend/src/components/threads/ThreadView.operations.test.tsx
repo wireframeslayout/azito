@@ -149,6 +149,15 @@ it('does not take a request without an answer to be done, and reads again', asyn
   await mount();
   await choose('Archive');
   expect(screen.getByText(/not finished when read again/)).toBeInTheDocument();
+  await click(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByText(/not finished when read again/)).toBeNull();
+});
+
+it('asks to restore and archive again when a conversation was left after the thread was archived', async () => {
+  answers['POST /api/threads/:id/archive'] = [{ status: 409, body: { error: 'no runner', code: 'conversations_left' } }];
+  await mount();
+  await choose('Archive');
+  expect(screen.getByRole('alert')).toHaveTextContent('Restore it and archive it again to finish (no runner)');
 });
 
 it('offers the parent when it has to be restored first', async () => {

@@ -15,11 +15,12 @@ export type ThreadArchiveOperation = 'archive' | 'unarchive';
 export interface ThreadArchive {
   /** What is under way; null when nothing is. */
   busy: ThreadArchiveOperation | null;
-  failure: { threadId: number; refusal: SessionRefusal } | null;
+  failure: SessionRefusal | null;
   /** No answer came back: whether it was done is read again. `checked`: it was read, and it was not done by then. */
   unknown: { threadId: number; operation: ThreadArchiveOperation; checked: boolean } | null;
   archive: (threadId: number) => Promise<void>;
   unarchive: (threadId: number) => Promise<void>;
+  /** Closes the notice of a refusal or of a request without an answer. */
   dismiss: () => void;
 }
 
@@ -137,7 +138,7 @@ export function useThreadArchive(onChanged: () => void): ThreadArchive {
     }
   };
 
-  const run = async (threadId: number, operation: ThreadArchiveOperation, work: () => Promise<SessionRefusal | 'unanswered' | 'declined' | null>) => {
+  const run = async (operation: ThreadArchiveOperation, work: () => Promise<SessionRefusal | 'unanswered' | 'declined' | null>) => {
     if (running.current) return;
     running.current = true;
     setFailure(null);
@@ -145,17 +146,17 @@ export function useThreadArchive(onChanged: () => void): ThreadArchive {
     try {
       const outcome = await work();
       if (outcome === null) done(operation);
-      else if (outcome !== 'unanswered' && outcome !== 'declined') setFailure({ threadId, refusal: outcome });
+      else if (outcome !== 'unanswered' && outcome !== 'declined') setFailure(outcome);
       // Also after a refusal: some of the conversations may have been stopped.
       if (outcome !== 'declined') onChanged();
     } catch (err) {
-      setFailure({ threadId, refusal: refusalOf(err) ?? { error: messageOf(err) } });
+      setFailure(refusalOf(err) ?? { error: messageOf(err) });
     }
     running.current = false;
     setBusy(null);
   };
 
-  const archive = (threadId: number) => run(threadId, 'archive', async () => {
+  const archive = (threadId: number) => run('archive', async () => {
     const thread = await read(threadId);
     // Archived elsewhere meanwhile: what was wanted is so.
     if (thread.archivedAt !== null) return null;
@@ -165,7 +166,7 @@ export function useThreadArchive(onChanged: () => void): ThreadArchive {
     return stopAndArchive(threadId);
   });
 
-  const unarchive = (threadId: number) => run(threadId, 'unarchive', () => {
+  const unarchive = (threadId: number) => run('unarchive', () => {
     setBusy('unarchive');
     return send(threadId, 'unarchive', false);
   });
@@ -175,5 +176,10 @@ export function useThreadArchive(onChanged: () => void): ThreadArchive {
     onThreadUpdated: (id) => { if (unknown?.threadId === id) void check(unknown); },
   });
 
-  return { busy, failure, unknown, archive, unarchive, dismiss: () => setFailure(null) };
+  const dismiss = () => {
+    setFailure(null);
+    setUnknown(null);
+  };
+
+  return { busy, failure, unknown, archive, unarchive, dismiss };
 }
