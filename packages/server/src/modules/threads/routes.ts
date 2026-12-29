@@ -1,10 +1,11 @@
 import type { FastifyPluginCallback, FastifyReply } from 'fastify';
+import type { RouteBody } from '@azito/contract';
 import { requireOperator } from '../../shared/auth/requireOperator';
 import type { Principal } from '../../shared/auth/Principal';
 import { registerRoute } from '../../shared/http/registerRoute';
 import { ResourceExhaustedError } from '../servers/resources/ResourceGuard';
 import { SessionError } from '../sessions/Session';
-import type { SessionService } from '../sessions/SessionService';
+import type { CreateSessionInput, SessionService } from '../sessions/SessionService';
 import type { NotificationBus } from '../notifications/NotificationBus';
 import { ThreadError, type Thread } from './Thread';
 import type { SqliteThreadRepository } from './SqliteThreadRepository';
@@ -42,6 +43,31 @@ function requireThread(threadRepo: SqliteThreadRepository, id: number) {
   return thread;
 }
 
+type ConversationBody = RouteBody<'POST /api/threads/:id/conversations'>;
+
+function conversationInput(body: ConversationBody, projectId: number, taskId: number | null): CreateSessionInput {
+  return {
+    projectId,
+    serverName: body.serverName,
+    cwd: body.cwd ?? null,
+    taskId,
+    model: body.model ?? null,
+    effort: body.effort ?? null,
+    permissionMode: body.permissionMode ?? 'bypassPermissions',
+    requestId: body.requestId,
+  };
+}
+
+/** Where the first conversation of a thread being made runs: in the thread's project, or in one named for a thread across projects. */
+function firstProjectOf(threadProjectId: number | null, named: number | undefined): number {
+  const projectId = named ?? threadProjectId;
+  if (projectId === null) throw new ThreadError('project_required', 'A project is required for a conversation in a cross-project thread');
+  if (threadProjectId !== null && projectId !== threadProjectId) {
+    throw new ThreadError('project_mismatch', 'The conversation is of another project than the thread');
+  }
+  return projectId;
+}
+
 function emitUpdated(notificationBus: NotificationBus, threadId: number): void {
   notificationBus.emit({ type: 'thread:updated', payload: { threadId } });
 }
@@ -77,11 +103,21 @@ const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { thre
     return detail;
   }), options);
 
+  const createWithConversation = async (projectId: number | null, title: string | null, conversation: ConversationBody): Promise<number> => {
+    const input = conversationInput(conversation, firstProjectOf(projectId, conversation.projectId), null);
+    const session = await sessionService.create({ ...input, newThread: { projectId, title } });
+    return session.taskId!;
+  };
+
   registerRoute(fastify, 'POST /api/threads', async (request, reply) => answer(reply, async () => {
-    const thread = await threadArchiveService.create({ title: request.body.title.trim(), projectId: request.body.projectId });
-    const detail = threadViews.detail(thread.id);
-    if (!detail) throw new ThreadError('thread_not_found', `Thread ${thread.id} does not exist`);
-    emitUpdated(notificationBus, thread.id);
+    const { title, projectId, conversation } = request.body;
+    const threadId = conversation
+      ? await createWithConversation(projectId, title?.trim() ?? null, conversation)
+      // The contract asks for a title when there is no conversation.
+      : (await threadArchiveService.create({ title: title!.trim(), projectId })).id;
+    const detail = threadViews.detail(threadId);
+    if (!detail) throw new ThreadError('thread_not_found', `Thread ${threadId} does not exist`);
+    emitUpdated(notificationBus, threadId);
     reply.status(201);
     return detail;
   }), options);
@@ -141,16 +177,7 @@ const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { thre
     if (thread.archivedAt !== null) throw new ThreadError('thread_archived', `Thread ${thread.id} is archived`);
     const projectId = request.body.projectId ?? thread.projectId;
     if (projectId === null || projectId === undefined) throw new ThreadError('project_required', 'A project is required for a conversation in a cross-project thread');
-    const session = await sessionService.create({
-      projectId,
-      serverName: request.body.serverName,
-      cwd: request.body.cwd ?? null,
-      taskId: thread.id,
-      model: request.body.model ?? null,
-      effort: request.body.effort ?? null,
-      permissionMode: request.body.permissionMode ?? 'bypassPermissions',
-      requestId: request.body.requestId,
-    });
+    const session = await sessionService.create(conversationInput(request.body, projectId, thread.id));
     emitUpdated(notificationBus, thread.id);
     reply.status(201);
     return session;

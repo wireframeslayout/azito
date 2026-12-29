@@ -56,6 +56,15 @@ const commonThreadErrors = {
 };
 const conversationBodySchema = createSessionBodySchema.omit({ taskId: true })
   .extend({ projectId: createSessionBodySchema.shape.projectId.optional() }).strict();
+/** What making a conversation can be refused with. */
+const conversationErrors = {
+  400: z.union([invalidRequestSchema, sessionRefusalSchema]),
+  403: apiErrorSchema,
+  404: sessionRefusalSchema,
+  409: z.union([sessionResourceErrorSchema, sessionRefusalSchema]),
+  502: sessionRefusalSchema,
+  503: apiErrorSchema,
+};
 
 export const threadRouteContract = {
   'GET /api/threads': {
@@ -76,9 +85,11 @@ export const threadRouteContract = {
     response: threadDetailSchema, errors: { 404: threadErrorSchema, 500: apiErrorSchema }, validateInput: true,
   },
   'POST /api/threads': {
-    summary: 'Create a thread.',
-    body: z.object({ title: titleSchema, projectId: z.number().int().positive().nullable() }),
-    status: 201, response: threadDetailSchema, errors: commonThreadErrors, validateInput: true,
+    summary: 'Create a thread, with its first conversation (`mainSessionId`) when `conversation` is given: both or neither. '
+      + 'Without a title, the thread is named after that conversation.',
+    body: z.object({ title: titleSchema.optional(), projectId: z.number().int().positive().nullable(), conversation: conversationBodySchema.optional() })
+      .refine((body) => body.title !== undefined || body.conversation !== undefined, { message: 'title or conversation is required' }),
+    status: 201, response: threadDetailSchema, errors: { ...conversationErrors, 500: apiErrorSchema }, validateInput: true,
   },
   'PATCH /api/threads/:id': {
     summary: 'Rename a thread or choose its first conversation.',
@@ -110,14 +121,7 @@ export const threadRouteContract = {
     params: idParam,
     body: conversationBodySchema,
     status: 201, response: sessionSchema,
-    errors: {
-      400: z.union([invalidRequestSchema, sessionRefusalSchema]),
-      403: apiErrorSchema,
-      404: sessionRefusalSchema,
-      409: z.union([sessionResourceErrorSchema, sessionRefusalSchema]),
-      502: sessionRefusalSchema,
-      503: apiErrorSchema,
-    },
+    errors: conversationErrors,
     validateInput: true,
   },
 } satisfies Record<string, RouteDefinition>;
