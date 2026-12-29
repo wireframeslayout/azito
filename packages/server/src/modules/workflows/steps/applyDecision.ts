@@ -1,7 +1,7 @@
 import type { RunRef } from '../../runs/Run';
 import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import type { NewStepRow, SqliteRunStepRepository } from './SqliteRunStepRepository';
-import { stepKindOf } from './stepKinds';
+import { lanesOf, stepKindOf } from './stepKinds';
 import { stepProgress } from './stepStatus';
 import type { StepAction, StepRow } from './StepRow';
 import type { PreviousResult, StepStart } from './StepRuntime';
@@ -49,13 +49,18 @@ export function recordedRequest(row: StepRow): { comment: string | null; causes:
 
 function previousOf(step: SnapshotStep, rows: StepRow[], steps: readonly SnapshotStep[]): PreviousResult[] {
   const progress = stepProgress(steps, rows);
-  return step.after.flatMap((id) => progress.get(id)!.rows.map((row) => ({
-    stepId: row.stepId,
-    lane: row.lane,
-    profile: row.profile,
-    summary: row.summary,
-    approvedDespite: row.reason,
-  })));
+  return step.after.flatMap((id) => {
+    const { step: earlier, rows: partners } = progress.get(id)!;
+    return partners.map((row) => ({
+      stepId: row.stepId,
+      lane: row.lane,
+      lanes: lanesOf(earlier),
+      profile: row.profile,
+      summary: row.summary,
+      approvedDespite: row.reason,
+      choice: row.choice,
+    }));
+  });
 }
 
 /** What the partner of a recorded row is given. `rows` are all the run's. */
@@ -69,7 +74,8 @@ export function startOfRow(
   const step = snapshot.steps.find((s) => s.id === row.stepId)!;
   const retry = causes.map((id) => {
     const cause = rows.find((other) => other.id === id)!;
-    return { stepId: cause.stepId, lane: cause.lane, reason: cause.reason };
+    const lanes = lanesOf(snapshot.steps.find((s) => s.id === cause.stepId)!);
+    return { stepId: cause.stepId, lane: cause.lane, lanes, profile: cause.profile, reason: cause.reason };
   });
   return stepKindOf(step)!.buildStart({
     snapshot, step, taskId: run.taskId, row, comment, previous: previousOf(step, rows, snapshot.steps), retry,

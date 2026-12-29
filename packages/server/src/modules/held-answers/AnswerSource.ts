@@ -1,4 +1,12 @@
-export type SourceKind = 'action' | 'session_request';
+export type SourceKind = 'action' | 'session_request' | 'wiki_proposal';
+
+/** An answer that can be given from a list, as it is sent. */
+export interface AnswerChoice {
+  id: string;
+  label: string;
+  recommended: boolean;
+  answer: Record<string, unknown>;
+}
 
 /** Something that waits for an answer, wherever it is kept. */
 export interface SourceItem {
@@ -12,6 +20,13 @@ export interface SourceItem {
   rev: string;
   irreversible: boolean;
   createdAt: string;
+  kind: 'confirm' | 'todo';
+  /** Answered only after its detail was opened; always true for what cannot be undone. */
+  openFirst: boolean;
+  /** The answers that can be chosen from a list, the recommended one first; none: it is opened to be answered. */
+  choices: AnswerChoice[];
+  /** The conversation that asked. */
+  sessionId: number | null;
 }
 
 export interface AnswerSource<A> {
@@ -19,6 +34,8 @@ export interface AnswerSource<A> {
   list(): SourceItem[];
   /** Also returns a closed one; null when there is none. */
   read(itemId: string): SourceItem | null;
+  /** Everything that is needed to answer it; null when there is none. */
+  detail(itemId: string): Promise<unknown | null>;
   /** Whether the answer can be given. Writes nothing; `SourceRefusal` when it does not fit. */
   check(itemId: string, answer: A): void;
   /** Gives the answer. Called any number of times with the same `answerId`, it is taken once. A refusal is a `SourceRefusal`. */

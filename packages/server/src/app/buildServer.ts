@@ -34,6 +34,8 @@ import tasksRoutes from '../modules/tasks/routes';
 import { visibleEvent } from '../modules/tasks/visibleTo';
 import threadNoteRoutes from '../modules/threads/notes/routes';
 import { ThreadNoteService } from '../modules/threads/notes/ThreadNoteService';
+import threadActivityRoutes from '../modules/threads/activity/routes';
+import { ThreadActivity } from '../modules/threads/activity/ThreadActivity';
 import providersRoutes from '../modules/agents/routes';
 import phasePromptsRoutes from '../modules/prompt/routes';
 import storageRoutes, { fileBrowseRoutes } from '../modules/files/routes';
@@ -65,6 +67,7 @@ import profilesRoutes from '../modules/profiles/routes';
 import { ExecutionProfileService } from '../modules/profiles/ExecutionProfileService';
 import actionRoutes from '../modules/actions/routes';
 import heldAnswerRoutes from '../modules/held-answers/routes';
+import waitingItemRoutes from '../modules/waiting-items/routes';
 import sidekicksRoutes from '../modules/sidekicks/routes';
 import inputCandidateRoutes from '../modules/input-candidates/routes';
 import supervisorsRoutes from '../modules/supervisors/routes';
@@ -624,7 +627,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(fileUploadRoutes, { serverRepo, projectServerRepo, transportFactory, uploadSettingsRepo: wiring.uploadSettingsRepo, stagingRepo: wiring.uploadStagingRepo });
   registerMediaRoutes(app, mediaService);
   await app.register(gitRoutes, { serverRepo, transportFactory, taskRepo, projectServerRepo, worktreeServiceFactory, projectRepo, gitProvider });
-  await app.register(projectsRoutes, { projectRepo, projectServerRepo, taskRepo, gitProvider, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService });
+  await app.register(projectsRoutes, { projectRepo, projectServerRepo, taskRepo, gitProvider, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService, movableToChat: (window) => wiring.sessions.adoption.movable(window) });
   await app.register(unitsRoutes, { unitRepo, taskRepo, logRepo, executeTaskUseCase, projectRepo, projectServerRepo, serverRepo, sidekickLoader: sidekickPackageLoader, unitTypeLoader, muxDriverRegistry });
   await app.register(operationsRoutes, { executeTaskUseCase, agentActivityMonitor, supervisorRegistry, windowRepo, taskRepo, paneHandleResolver });
   await app.register(auditLogRoutes, { auditLogService });
@@ -635,6 +638,9 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(threadReferenceRoutes, {
     referenceRepo: wiring.threadReferenceRepo,
     changed: (threadId) => notificationBus.emit({ type: 'thread-references:updated', payload: { threadId } }),
+  });
+  await app.register(threadActivityRoutes, {
+    activity: new ThreadActivity(wiring.threadActivityRepo, (sessionIds, before, limit) => wiring.wiki.queries.sessionActivityProposals({ role: 'operator' }, sessionIds, before, limit)),
   });
   await app.register(threadArtifactRoutes, { artifacts: wiring.threadArtifacts });
   await app.register(tasksRoutes, {
@@ -678,6 +684,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   // Settles what the last run left unfinished; not awaited, so that the wiki never delays the start. It does not throw.
   void wiring.wiki.init();
   await app.register(heldAnswerRoutes, { heldAnswerService: wiring.heldAnswers });
+  await app.register(waitingItemRoutes, { waitingItems: wiring.waitingItems });
   await app.register(providersRoutes, { providerRepo: wiring.providerRepo });
   const renderSkillPromptUseCase = new RenderSkillPromptUseCase(
     taskRepo,
@@ -715,7 +722,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
       }
     },
     misao: {
-      recordClaudeSessionHook: (serverName, paneId, sessionId, configDir, timestamp, explicit) => agentActivityMonitor.recordClaudeSessionHook(serverName, paneId, sessionId, configDir, timestamp, explicit),
+      recordClaudeSessionHook: (serverName, paneId, sessionId, configDir, timestamp, explicit, claudePid) => agentActivityMonitor.recordClaudeSessionHook(serverName, paneId, sessionId, configDir, timestamp, explicit, claudePid),
       // A hook is fire-and-forget: an unreachable daemon is answered like an unknown pane (200, nothing recorded).
       resolvePane: async (serverName, paneId) => {
         const srv = serverRepo.findByName(serverName);
@@ -727,7 +734,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
           return null;
         }
       },
-      recordAgentActivity: (serverName, tmuxTarget, event, sessionId, claudeConfigDir, paneOrdinal, explicit) => agentActivityMonitor.recordResolvedHookSignal(serverName, tmuxTarget, event, sessionId, claudeConfigDir, paneOrdinal, explicit),
+      recordAgentActivity: (serverName, tmuxTarget, event, sessionId, claudeConfigDir, paneOrdinal, explicit, hook) => agentActivityMonitor.recordResolvedHookSignal(serverName, tmuxTarget, event, sessionId, claudeConfigDir, paneOrdinal, explicit, hook),
     },
   });
   await app.register(agentSignalRoutes, { agentSignalService, verifyToken: verifyWebhookToken, auditLogService });
@@ -750,7 +757,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     resolveAssignedSidekickNames: resolveAssignedSidekickNamesForTask,
     scopedAuthEnabled,
   });
-  await app.register(sessionRoutes, { sessionService: wiring.sessions.service, handoff: wiring.sessions.handoff, forks: wiring.sessions.forks, transcript: wiring.sessions.transcript });
+  await app.register(sessionRoutes, { sessionService: wiring.sessions.service, handoff: wiring.sessions.handoff, adoption: wiring.sessions.adoption, forks: wiring.sessions.forks, transcript: wiring.sessions.transcript });
   await app.register(threadRoutes, {
     threadArchiveService,
     threadRepo,
@@ -774,12 +781,16 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     auditLogService,
     resolveServerName: (name) => serverAliasRepo.resolve(name),
   });
+  // Before every `onClose` (they run last registered first, so the wiki's would come before one here): a held answer that
+  // fails because of the stop is not returned, but sent at the next start.
+  app.addHook('preClose', async () => {
+    wiring.heldAnswers.stop();
+  });
   app.addHook('onClose', async () => {
     wiring.messages.dispatcher.stop();
     // Before the conversations: what stopping them makes fail is not written on a step.
     wiring.stepExecution.close();
-    // Before them too: a held answer that fails because of the stop is not returned, but sent at the next start.
-    wiring.heldAnswers.stop();
+    wiring.waitingItemsWatcher.stop();
     await wiring.sessions.stop();
   });
   await app.register(inputCandidateRoutes, {
@@ -885,12 +896,13 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         const groupId = rawGroupId && /^[A-Za-z0-9_-]{1,64}$/.test(rawGroupId) ? rawGroupId : 'default';
         const rawTabId = wsUrl.searchParams.get('page');
         const tabId = rawTabId && /^[A-Za-z0-9_-]{1,64}$/.test(rawTabId) ? rawTabId : 't1';
+        const resume = wsUrl.searchParams.get('resume') === '1';
         if (srv.type === 'agent') {
-          proxyBrowserToAgent(socket, srv, 'browser', `page=${encodeURIComponent(tabId)}&group=${encodeURIComponent(groupId)}`);
+          proxyBrowserToAgent(socket, srv, 'browser', `page=${encodeURIComponent(tabId)}&group=${encodeURIComponent(groupId)}${resume ? '&resume=1' : ''}`);
           return;
         }
         const hubOrigin = `http://localhost:${port}`;
-        handleBrowserConnection(socket, browserSessionManager, serverName, groupId, tabId, hubOrigin);
+        handleBrowserConnection(socket, browserSessionManager, serverName, groupId, tabId, hubOrigin, resume);
         return;
       }
 

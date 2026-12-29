@@ -234,13 +234,13 @@ describe('lists', () => {
     const first = make();
     const second = make({}, loose);
     const third = make();
-    expect(ids(service.openItems())).toEqual(ids([first, second, third]));
+    expect(ids(service.openItems(() => {}))).toEqual(ids([first, second, third]));
     expect(ids(service.list({ threadId: loose, state: 'open' }))).toEqual([second.id]);
     threads.markArchived(thread, false);
-    expect(ids(service.openItems())).toEqual([second.id]);
+    expect(ids(service.openItems(() => {}))).toEqual([second.id]);
     expect(service.list({ threadId: thread, state: 'open' })).toEqual([]);
     threads.markUnarchived(thread);
-    expect(ids(service.openItems())).toEqual(ids([first, second, third]));
+    expect(ids(service.openItems(() => {}))).toEqual(ids([first, second, third]));
   });
 
   it('has the closed ones newest first, at most 100', () => {

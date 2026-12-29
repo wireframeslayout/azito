@@ -16,7 +16,17 @@
     "edit": "Edit",
     "restore": "Restore",
     "archive": "Archive",
-    "newTask": "+ New Task"
+    "newTask": "+ New Task",
+    "stopConversations": "Stop conversations and archive",
+    "stopConversationsConfirm": "These conversations are still at work. Stop them and archive?\n{{list}}",
+    "stopAndArchive": "Stop and archive",
+    "conversationsLeft": "The task is archived, but a conversation could not be stopped. Restore it and archive it again to finish ({{error}})",
+    "running": {
+      "responding": "responding",
+      "background": "background work",
+      "scheduled": "something scheduled",
+      "in_terminal": "open in a terminal (archiving ends Claude Code there)"
+    }
   },
   "planReview": {
     "required": "Plan review required",

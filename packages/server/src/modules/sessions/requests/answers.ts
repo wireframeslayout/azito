@@ -1,4 +1,4 @@
-import { denyResponse } from '../../../shared/sessionRunner/records';
+import { denyResponse } from '../../../shared/sessionRunner/harness/HarnessEvents';
 import { SessionError } from '../Session';
 import type { Answer, PendingRequest, Question } from './PendingRequest';
 import { grantsOf, sessionUpdates } from './permissionGrants';

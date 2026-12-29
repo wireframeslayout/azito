@@ -50,7 +50,8 @@ export interface Session {
   taskId: number | null;
   projectId: number;
   serverName: string;
-  harness: 'claude';
+  /** A name in `harness/conversationHarnesses`; a later version may have written one this version does not have. */
+  harness: string;
   harnessSessionId: string;
   cwd: string;
   /** `CLAUDE_CONFIG_DIR` of the conversation; null: the harness's default. */

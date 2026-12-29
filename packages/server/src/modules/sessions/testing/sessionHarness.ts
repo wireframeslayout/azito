@@ -10,6 +10,8 @@ import { openDatabase } from '../../../shared/db/Database';
 import { createSecretFileGuard } from '../../../shared/os/secretFileGuard';
 import { initSecretBox } from '../../../shared/crypto/SecretBox';
 import { resolveCurrentHostEnv } from '../../../shared/os/hostEnv';
+import { listProcessesWith } from '../../../shared/os/processList';
+import { runCommandSpec, runHostOf } from '../../../shared/exec/runCommandSpec';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import { TransportFactory } from '../../servers/transport/TransportFactory';
 import { SqliteServerRepository } from '../../servers/SqliteServerRepository';
@@ -82,6 +84,8 @@ export interface HarnessOptions {
   maxChatsOf?: (serverName: string) => number | null;
   /** False: the hub has started and has not picked anything up yet. */
   recover?: boolean;
+  /** Told of each thread a conversation's archiving changed. */
+  threadChanged?: (threadId: number) => void;
   /** Told of each request that starts waiting for the user. */
   waiting?: (event: SessionWaiting) => void;
   /** The hub as a systemd service; not set: not in one (the tests never depend on where they run). */
@@ -120,7 +124,7 @@ const NO_TOOLS: ConversationTools = {
 };
 
 const unused = async (): Promise<never> => { throw new Error('This test has no terminal'); };
-const NO_TERMINAL: ISessionTerminal = { open: unused, locate: unused, exists: unused, find: unused, end: unused, close: unused };
+const NO_TERMINAL: ISessionTerminal = { open: unused, locate: unused, exists: unused, find: unused, inspect: unused, end: unused, close: unused };
 
 /** The fake claude's files as conversation logs: every one of the fixture's project. */
 function fakeTranscripts(fixture: Fixture) {
@@ -133,6 +137,9 @@ function fakeTranscripts(fixture: Fixture) {
     readSession: (id: string, offset?: number) => records.readSession(id, offset),
     readSessionBefore: (id: string, before: number) => records.readSessionBefore(id, before),
     sessionExists: async (id: string) => fs.existsSync(fileOf(id)),
+    getSessionCwd: async (id: string) => records.getSessionCwd(id),
+    getSessionTailState: async (id: string) => records.getSessionTailState(id),
+    runningBackground: async (id: string, since: number) => records.runningBackground(id, since),
     getSessionMtimeMs: async (id: string) => statOf(id)?.mtimeMs ?? null,
     getSessionCreatedMs: async (id: string) => statOf(id)?.birthtimeMs ?? null,
     listSessions: async () => fs.readdirSync(fixture.fakeStore).filter((name) => name.endsWith('.jsonl'))
@@ -172,7 +179,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     resourceGuard: { check: async () => { await options.duringStartCheck?.(); return { ok: true, skipped: null }; } } as unknown as ResourceGuard,
     transcriptSourceProvider: {
       forServer: () => [fakeTranscripts(fixture)],
-      forConversation: (_server: unknown, configDir: string | null) => {
+      forConversation: (_server: unknown, _agent: string, configDir: string | null) => {
         const files = fakeTranscripts(fixture);
         return {
           ...files,
@@ -184,8 +191,10 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
       },
     } as unknown as TranscriptSourceProvider,
     windows: new SqliteWindowRepository(db),
+    hasPendingQuestion: () => false,
     cliStarts: options.cliStarts?.(db) ?? { settle: async () => true },
     threads: new ThreadConversations(db),
+    threadChanged: options.threadChanged ?? (() => {}),
     composeReferences: options.composeReferences ?? ((text) => ({ text })),
     notify: () => {},
     tools: options.tools?.(db) ?? NO_TOOLS,
@@ -209,6 +218,7 @@ const agents = new Map<string, TestAgent>();
 
 /** The network between the hub and the fixture's agent (agent mode only). */
 export const networkOf = (fixture: Fixture) => agents.get(fixture.root)!.network;
+export const testAgentOf = (fixture: Fixture): TestAgent => agents.get(fixture.root)!;
 
 export async function startHarness(fixture: Fixture, options: HarnessOptions = {}): Promise<Harness> {
   if (ON_AGENT) {
@@ -270,6 +280,15 @@ export function isAlive(pid: number): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * The fake claudes of this fixture that run now, with their command lines. A pid alone does not tell on Windows, where the
+ * number of a process that has ended is soon given to another one.
+ */
+export async function runningClaudes(fixture: Fixture): Promise<Array<{ pid: number; commandLine: string }>> {
+  const processes = await listProcessesWith(process.platform, (spec) => runCommandSpec(spec, runHostOf(resolveCurrentHostEnv())));
+  return processes.filter(({ commandLine }) => commandLine.includes(path.basename(fixture.root)) && commandLine.includes(path.basename(fixture.fakeClaude)));
 }
 
 /** The process record a runner wrote. */

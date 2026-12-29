@@ -6,6 +6,7 @@ import { AGENT_LIST_MAX_LIMIT } from '../transcripts/sources/agentTranscriptProt
 import type { TranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
 import type { IWindowRepository } from '../windows/Window';
 import type { ClaudeFolderOf } from './claudeFolder';
+import { conversationHarness, terminalOf } from './harness/conversationHarnesses';
 import type { Session } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import { asRecorded } from './startMode';
@@ -26,18 +27,21 @@ const writtenAt = (window: { createdAt: string } | undefined | null): number => 
 );
 
 /** Whether a file of this ID was ever seen, whichever folder it was looked for in. */
-const wasWritten = (session: Session, harnessSessionId: string): boolean => (
+const wasWritten = (session: Pick<Session, 'seenConversations'>, harnessSessionId: string): boolean => (
   session.seenConversations.some((key) => (JSON.parse(key) as [string, string | null])[0] === harnessSessionId)
 );
 
+/** What of a conversation is looked at: one not written down yet can be asked about too. */
+export type AskedSession = Pick<Session, 'id' | 'harness' | 'cliOpened' | 'cliSessionId' | 'cliConfigDir' | 'configDir' | 'cwd' | 'windowId' | 'seenConversations'>;
+
 /** True when the CLI may be in a conversation it did not report, or when that cannot be told. */
-export function unreportedConversation(deps: UnreportedDeps): (server: ServerConfig, session: Session) => Promise<boolean> {
+export function unreportedConversation(deps: UnreportedDeps): (server: ServerConfig, session: AskedSession) => Promise<boolean> {
   return async (server, session) => {
     // With nothing recorded it is not known anyway.
     if (!session.cliOpened || session.cliSessionId === null || session.cliConfigDir === null) return false;
     try {
-      const configDir = asRecorded(session, session.cliConfigDir, (await deps.claudeFolder(server)).folder);
-      const source = deps.transcriptSourceProvider.forConversation(server, configDir);
+      const configDir = asRecorded(session, session.cliConfigDir, (await terminalOf(session.harness).folderOf(deps, server)).folder);
+      const source = deps.transcriptSourceProvider.forConversation(server, conversationHarness(session.harness).records.agent, configDir);
       if (!source) throw new Error(`The conversation files of ${server.name} cannot be read`);
       const known = new Set([
         ...deps.sessions.knownConversationIds(server.name),
@@ -75,4 +79,10 @@ export function cliCertainty(deps: UnreportedDeps & { settle(serverName: string)
     // Read again: placing what was waiting writes the record.
     return settled && !await unreported(server, deps.sessions.find(session.id)!);
   };
+}
+
+/** The same, of a conversation as it is about to be written down. */
+export function unwrittenCertainty(deps: UnreportedDeps & { settle(serverName: string): Promise<boolean> }): (server: ServerConfig, session: AskedSession) => Promise<boolean> {
+  const unreported = unreportedConversation(deps);
+  return async (server, session) => await deps.settle(server.name) && !await unreported(server, session);
 }

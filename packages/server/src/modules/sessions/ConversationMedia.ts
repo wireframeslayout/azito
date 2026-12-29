@@ -10,6 +10,8 @@ import type { TranscriptSourceProvider } from '../transcripts/sources/Transcript
 import { configDirForSession } from '../transcripts/windowConfigDir';
 import type { IWindowRepository } from '../windows/Window';
 import type { AttachmentFolders } from './attachmentFolders';
+import { conversationHarness } from './harness/conversationHarnesses';
+import { SessionError } from './Session';
 import { configDirOfConversation } from './SessionTranscript';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 
@@ -40,6 +42,7 @@ function failureOf(err: unknown): ConversationMediaRead {
   if (err instanceof TranscriptAgentOutdatedError) return { ok: false, status: 501, error: 'agent_outdated' };
   if (err instanceof TranscriptAgentBadResponseError) return { ok: false, status: 502, error: 'agent_bad_response' };
   if (err instanceof TranscriptUnreadableError) return { ok: false, status: 502, error: 'transcript_unreadable' };
+  if (err instanceof SessionError && err.code === 'harness_unsupported') return { ok: false, status: 501, error: err.code };
   throw err;
 }
 
@@ -75,7 +78,7 @@ export class ConversationMedia {
     if (ref.kind === 'attachment') return this.deps.sourceProvider.readAttachment(server, mediaId, this.deps.attachmentFolders.ofSession(id));
     const configDir = configDirOfConversation(this.deps.sessions, session, ref.conversation);
     if (configDir === undefined) return null;
-    return (await this.deps.sourceProvider.forConversation(server, configDir)?.readImage(mediaId)) ?? null;
+    return (await this.deps.sourceProvider.forConversation(server, conversationHarness(session.harness).records.agent, configDir)?.readImage(mediaId)) ?? null;
   }
 
   /** A window's chat reads the conversations of its server, as its transcript does: the ID says which. */

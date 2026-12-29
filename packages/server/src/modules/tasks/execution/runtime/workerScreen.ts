@@ -4,6 +4,7 @@
  * rust-v0.149.0 / rust-v0.164.0 (`tui/src/update_prompt.rs`, `onboarding/trust_directory.rs`, `bottom_pane/footer.rs`, `chatwidget.rs`).
  */
 import { CLAUDE_RETRY_NOTICE, retryNoticeState } from './retryNotice';
+import { hasAttributes, isInputDrawnDim } from './screenAttributes';
 
 /** The agent whose screen is read. A generic worker has none. */
 export type TuiAgentKind = 'claude' | 'codex';
@@ -160,9 +161,18 @@ function screenLines(output: string): string[] {
   return lines.map((line) => line.replace(/\s+$/, ''));
 }
 
+const CLAUDE_QUEUED_HINT = 'Press up to';
+/** The hints that say the input is not free, though nothing is typed in it. Compared without white space: a narrow pane wraps them. */
+const CLAUDE_HELD_HINTS = [/^Pressupto/, /^Takingyourmessageback/, /^PressEntertoedittheselectedmessage/, /^Message@.+…$/];
+/**
+ * Below the input while the voice input listens or writes down what was said (what it heard so far is dim until then), or a notice that
+ * can stand in the place of that mark. With their signs and in their own case: a branch or folder may be named after one of the words.
+ */
+const CLAUDE_VOICE = /(?:listening|Transcribing|processing|Pasting)…|[●⏺] REC\b|\bagain to (?:exit|detach|quit)\b/;
+
 /** What Claude Code shows in an empty input: the `Try "..."` hint, and `Press up to edit queued messages` while a message waits for the turn to end. */
 function isClaudePlaceholder(text: string): boolean {
-  return text.startsWith('Try "') || text.startsWith('Press up to');
+  return text.startsWith('Try "') || text.startsWith(CLAUDE_QUEUED_HINT);
 }
 
 function boxOf(text: string, isEmpty: (text: string) => boolean): InputBox {
@@ -173,8 +183,13 @@ function boxOf(text: string, isEmpty: (text: string) => boolean): InputBox {
 /** `frameTop` and `frameBottom` are the rows of the lines that close the input in; `text` is what stands between them. */
 function claudeBoxOf(text: string, output: string, lines: string[], frameTop: number, frameBottom: number): InputBox {
   const trimmed = text.trim();
-  if (trimmed === CLAUDE_RETRY_NOTICE && frameBottom - frameTop === 2) {
-    const state = retryNoticeState(output, lines, frameTop, frameTop + 1);
+  const squashed = trimmed.replace(/\s+/g, '');
+  if (CLAUDE_HELD_HINTS.some((hint) => hint.test(squashed))) return { state: 'ambiguous', text: trimmed };
+  if (hasAttributes(output)) {
+    const isDictating = lines.slice(frameBottom + 1).some((line) => CLAUDE_VOICE.test(line));
+    if (!isDictating && isInputDrawnDim(output, frameTop, frameBottom)) return { state: 'empty' };
+  } else if (trimmed === CLAUDE_RETRY_NOTICE && frameBottom - frameTop === 2) {
+    const state = retryNoticeState(lines, frameTop);
     return state === 'empty' ? { state } : { state, text: trimmed };
   }
   return isClaudePlaceholder(trimmed) ? { state: 'ambiguous', text: trimmed } : boxOf(text, () => false);

@@ -37,6 +37,7 @@ export const notificationEventSchema = z.discriminatedUnion('type', [
   event('action:updated', z.object({ actionId: z.number(), threadId: z.number() })),
   event('thread:updated', z.object({ threadId: z.number() })),
   event('held-answer:updated', z.object({ id: z.string(), source: heldAnswerSourceSchema, itemId: z.string(), state: heldAnswerStateSchema })),
+  event('waiting-items:updated', z.object({})),
   event('workspace:refresh', z.object({})),
 ]);
 

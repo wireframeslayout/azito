@@ -1,10 +1,12 @@
-import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
+import type { SnapshotAgentStep, SnapshotEvaluateStep, SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
+import { parallelStepIds } from '../stepRules';
+import { isWorkflowStepKind, type WorkflowStepKind } from '../stepKindRules';
 import type { StepRow } from './StepRow';
 import type { PreviousResult, RetryCause, StepStart } from './StepRuntime';
 
-export interface StepStartInput {
+export interface StepStartInput<S extends SnapshotStep = SnapshotStep> {
   snapshot: WorkflowRunSnapshot;
-  step: SnapshotStep;
+  step: S;
   taskId: number;
   /** The row just recorded for this request. */
   row: StepRow;
@@ -14,39 +16,83 @@ export interface StepStartInput {
 }
 
 /** What a kind of step does. A new kind is one entry in the table below. */
-export interface StepKind {
-  buildStart(input: StepStartInput): StepStart;
+export interface StepKind<S extends SnapshotStep = SnapshotStep> {
+  /** The profiles the step asks, one for each partner. */
+  partners(step: S): string[];
+  buildStart(input: StepStartInput<S>): StepStart;
 }
 
-const agent: StepKind = {
-  buildStart({ snapshot, step, taskId, row, comment, previous, retry }) {
-    const profileName = row.profile!;
+/** What every kind gives its partner in the same way. */
+function commonStart({ snapshot, step, taskId, row, comment, previous, retry }: StepStartInput) {
+  const profileName = row.profile!;
+  return {
+    stepRowId: row.id,
+    runId: row.runId,
+    taskId,
+    stepId: step.id,
+    label: step.label,
+    attempt: row.attempt,
+    lane: row.lane,
+    parallel: parallelStepIds(snapshot.steps).has(step.id),
+    modules: snapshot.modules,
+    profile: { name: profileName, ...snapshot.profiles[profileName] },
+    target: snapshot.target,
+    comment,
+    previous,
+    retry,
+  };
+}
+
+const agent: StepKind<SnapshotAgentStep> = {
+  partners: (step) => step.profiles,
+  buildStart(input) {
+    const { snapshot, step } = input;
     return {
-      stepRowId: row.id,
-      runId: row.runId,
-      taskId,
-      stepId: step.id,
-      label: step.label,
-      attempt: row.attempt,
-      lane: row.lane,
+      ...commonStart(input),
+      lanes: step.profiles.length,
       skill: { name: step.skill, ...snapshot.skills[step.skill] },
-      modules: snapshot.modules,
-      profile: { name: profileName, ...snapshot.profiles[profileName] },
-      target: snapshot.target,
       conversation: step.conversation,
       writes: step.writes,
       verify: step.verify ?? null,
-      comment,
-      previous,
-      retry,
+      choices: null,
     };
   },
 };
 
-const STEP_KINDS: Readonly<Record<string, StepKind>> = { agent };
+/** The hub's own words around the question: an evaluation has no skill of the packages. */
+const evaluationBody = (question: string): string => [
+  '## Evaluation',
+  '',
+  'Decide the question below. Do not carry out the work it is about: only choose an answer.',
+  '',
+  question,
+].join('\n');
+
+const evaluate: StepKind<SnapshotEvaluateStep> = {
+  partners: (step) => step.profiles,
+  buildStart(input) {
+    const { step } = input;
+    return {
+      ...commonStart(input),
+      lanes: 1,
+      skill: { name: 'evaluate', layer: 'builtin', body: evaluationBody(step.question), files: [] },
+      conversation: 'new',
+      writes: false,
+      verify: null,
+      choices: step.choices,
+    };
+  },
+};
+
+const STEP_KINDS: Record<WorkflowStepKind, StepKind> = { agent, evaluate };
 
 /** Null for a kind this build does not know. */
 export function stepKindOf(step: SnapshotStep): StepKind | null {
   const name = step.kind ?? 'agent';
-  return Object.hasOwn(STEP_KINDS, name) ? STEP_KINDS[name] : null;
+  return isWorkflowStepKind(name) ? STEP_KINDS[name] : null;
+}
+
+/** How many partners a step asks. A step of a kind nothing can carry out is held on one row. */
+export function lanesOf(step: SnapshotStep): number {
+  return stepKindOf(step)?.partners(step).length ?? 1;
 }

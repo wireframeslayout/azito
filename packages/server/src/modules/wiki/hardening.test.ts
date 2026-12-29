@@ -36,7 +36,7 @@ describe('the limit counts from what a person last saw', () => {
       page.splice(chunk * 5, 5, ...numbered(5, `rewritten ${chunk}`));
       const made = await update('long', text(page));
       applied.push(made.autoApplied);
-      if (!made.autoApplied) await fx.wiki.changes.reject(OPERATOR, made.proposalId);
+      if (!made.autoApplied) await fx.wiki.changes.reject(OPERATOR, made.proposalId, null, null);
     }
     expect(applied.filter(Boolean)).toHaveLength(1);
     expect((await read('long')).body).toContain('original 59');
@@ -47,7 +47,7 @@ describe('the limit counts from what a person last saw', () => {
     const append = async (lines: string[]) => update('p', (await read('p')).body + text(lines));
     expect((await append(numbered(6, 'a'))).autoApplied).toBe(true);
     expect((await append(numbered(5, 'b'))).manualReasons).toContain('too_many_lines');
-    await fx.wiki.queries.listProposals(OPERATOR, { status: 'pending' }).then((all) => Promise.all(all.map((p) => fx.wiki.changes.reject(OPERATOR, p.id))));
+    await fx.wiki.queries.listProposals(OPERATOR, { status: 'pending' }).then((all) => Promise.all(all.map((p) => fx.wiki.changes.reject(OPERATOR, p.id, null, null))));
     await fx.wiki.pages.review(OPERATOR, PROJECT, 'p', { version: (await read('p')).version, allowAuto: true });
     expect((await append(numbered(5, 'b'))).autoApplied).toBe(true);
     expect((await append(['x'.repeat(2000)])).manualReasons).toContain('too_many_characters');
@@ -68,7 +68,7 @@ describe('the limit counts from what a person last saw', () => {
     await update('p', text([...numbered(10, 'l'), 'auto line']));
     const page = await read('p');
     const mine = await fx.wiki.changes.propose(OPERATOR, proposal({ pageId: 'p', baseVersion: page.version, body: page.body.replace('l 1\n', 'by a person\n'), conflict: 'unknown' }));
-    await fx.wiki.changes.apply(OPERATOR, mine.proposalId, { revision: 1 });
+    await fx.wiki.changes.apply(OPERATOR, mine.proposalId, { revision: 1 }, null);
     await fx.wiki.pages.revertToSeen(OPERATOR, PROJECT, 'p', { version: (await read('p')).version });
     const body = (await read('p')).body;
     expect(body).toContain('by a person');
@@ -88,15 +88,15 @@ describe('after a refusal the page waits for a person', () => {
   it('stays stopped through an apply and a plain review, until a person allows it again', async () => {
     await createPage(fx.wiki, { pageId: 'p', body: 'a\n' });
     fx.wiki.queries.updateSettings(OPERATOR, { autoApplyEnabled: false, autoApplyMaxLines: 10 });
-    await fx.wiki.changes.reject(OPERATOR, (await update('p', 'b\n')).proposalId);
+    await fx.wiki.changes.reject(OPERATOR, (await update('p', 'b\n')).proposalId, null, null);
     fx.wiki.queries.updateSettings(OPERATOR, { autoApplyEnabled: true, autoApplyMaxLines: 10 });
     const next = await update('p', 'c\n');
     expect(next.manualReasons).toContain('auto_blocked_on_page');
-    await fx.wiki.changes.apply(OPERATOR, next.proposalId, { revision: 1 });
+    await fx.wiki.changes.apply(OPERATOR, next.proposalId, { revision: 1 }, null);
     await fx.wiki.pages.review(OPERATOR, PROJECT, 'p', { version: (await read('p')).version });
     const still = await update('p', 'd\n');
     expect(still.autoApplied).toBe(false);
-    await fx.wiki.changes.apply(OPERATOR, still.proposalId, { revision: 1 });
+    await fx.wiki.changes.apply(OPERATOR, still.proposalId, { revision: 1 }, null);
     await fx.wiki.pages.review(OPERATOR, PROJECT, 'p', { version: (await read('p')).version, allowAuto: true });
     expect((await update('p', 'e\n')).autoApplied).toBe(true);
   });
@@ -186,8 +186,8 @@ describe('secrets', () => {
     expect(made.manualReasons).toEqual(['possible_secret']);
     const view = await fx.wiki.queries.getProposal(OPERATOR, made.proposalId);
     expect(view.secretFindings).toEqual([{ field: 'body', line: 2, type: 'password_or_token', certainty: 'possible' }]);
-    await expect(fx.wiki.changes.apply(OPERATOR, made.proposalId, { revision: 1 })).rejects.toMatchObject({ code: 'secret_acknowledgement_required' });
-    await fx.wiki.changes.apply(OPERATOR, made.proposalId, { revision: 1, acknowledgeSecrets: true });
+    await expect(fx.wiki.changes.apply(OPERATOR, made.proposalId, { revision: 1 }, null)).rejects.toMatchObject({ code: 'secret_acknowledgement_required' });
+    await fx.wiki.changes.apply(OPERATOR, made.proposalId, { revision: 1, acknowledgeSecrets: true }, null);
     expect((await read('p')).body).toContain('hunter2');
   });
 });
@@ -200,7 +200,7 @@ describe('two proposals waiting on one page', () => {
     const bodies = [text(lines).replace('step 1\n', 'first\n'), second(text(lines))];
     const made = [];
     for (const body of bodies) made.push(await fx.wiki.changes.propose(SESSION, proposal({ pageId: 'p', baseVersion: version, body })));
-    await fx.wiki.changes.apply(OPERATOR, made[0].proposalId, { revision: 1 });
+    await fx.wiki.changes.apply(OPERATOR, made[0].proposalId, { revision: 1 }, null);
     return made.map((m) => m.proposalId);
   }
 
@@ -209,8 +209,8 @@ describe('two proposals waiting on one page', () => {
     const view = await fx.wiki.queries.getProposal(OPERATOR, other);
     expect(view).toMatchObject({ status: 'pending', revision: 2 });
     expect(view.diff.filter((l) => l.type !== 'same').map((l) => l.text)).toEqual(['step 25', 'second']);
-    await expect(fx.wiki.changes.apply(OPERATOR, other, { revision: 1 })).rejects.toMatchObject({ code: 'proposal_changed' });
-    await fx.wiki.changes.apply(OPERATOR, other, { revision: 2 });
+    await expect(fx.wiki.changes.apply(OPERATOR, other, { revision: 1 }, null)).rejects.toMatchObject({ code: 'proposal_changed' });
+    await fx.wiki.changes.apply(OPERATOR, other, { revision: 2 }, null);
     expect((await read('p')).body).toMatch(/first[\s\S]*second/);
   });
 

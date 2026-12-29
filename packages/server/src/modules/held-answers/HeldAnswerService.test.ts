@@ -21,12 +21,13 @@ class FakeSource implements AnswerSource<unknown> {
   add(itemId: string, over: Partial<SourceItem> = {}): void {
     this.items.set(itemId, {
       source: 'action', itemId, threadId: 1, projectId: null, title: 'secret-title', open: true, rev: '1', irreversible: false,
-      createdAt: '2026-01-01 00:00:00', ...over,
+      createdAt: '2026-01-01 00:00:00', kind: 'confirm', openFirst: false, choices: [], sessionId: null, ...over,
     });
   }
 
   list = () => [...this.items.values()];
   read = (itemId: string) => this.items.get(itemId) ?? null;
+  detail = async (itemId: string) => this.read(itemId);
 
   check(_itemId: string, answer: unknown): void {
     if ((answer as { bad?: boolean }).bad) throw new SourceRefusal('invalid_answer', 'The answer does not fit');
@@ -59,7 +60,7 @@ let service: HeldAnswerService;
 /** A service over the same database, as the hub makes one when it starts. */
 function makeService(): HeldAnswerService {
   return new HeldAnswerService({
-    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source }, blocked: () => blocked,
+    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source }, blocked: () => blocked,
     clock, delayMs: 5000, warn: (message) => warnings.push(message),
     changed: (answer) => {
       if (listenerFails) throw new Error(`listener broke on ${SECRET}`);
@@ -130,7 +131,7 @@ describe('holding', () => {
     ['of what is not there', { itemId: '9' }, {}, 404, 'not_found'],
     ['of what is closed', {}, { open: false }, 409, 'not_open'],
     ['of what has changed', {}, { rev: '2' }, 409, 'changed'],
-    ['that cannot be undone, without the detail opened', {}, { irreversible: true }, 409, 'open_detail_first'],
+    ['to be opened first, without the detail opened', {}, { openFirst: true }, 409, 'open_detail_first'],
     ['that does not fit', { answer: { bad: true } }, {}, 400, 'invalid_answer'],
   ])('refuses one %s', (_name, over, item, status, code) => {
     source.add('1', item);
@@ -139,7 +140,7 @@ describe('holding', () => {
   });
 
   it('takes one that cannot be undone once the detail was opened', () => {
-    source.add('1', { irreversible: true });
+    source.add('1', { openFirst: true });
     expect(hold({ openedDetail: true }).created).toBe(true);
   });
 });

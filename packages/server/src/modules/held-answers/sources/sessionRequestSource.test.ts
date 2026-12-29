@@ -29,9 +29,9 @@ beforeEach(async () => {
   hub = await startHarness(fixture);
   session = await newConversation(hub.sessions, fixture);
   clock = new FakeClock();
-  source = sessionRequestSource({ requests: hub.sessions.requests, service: hub.sessions.service, sessions: new SqliteSessionRepository(hub.db) });
+  source = sessionRequestSource({ requests: hub.sessions.requests, service: hub.sessions.service, sessions: new SqliteSessionRepository(hub.db), warn: () => {} });
   service = new HeldAnswerService({
-    repo: new SqliteHeldAnswerRepository(hub.db), sources: { action: source, session_request: source }, blocked: () => null,
+    repo: new SqliteHeldAnswerRepository(hub.db), sources: { action: source, session_request: source, wiki_proposal: source }, blocked: () => null,
     clock, delayMs: 5000, changed: () => {}, warn: () => {},
   });
 });
@@ -112,7 +112,7 @@ describe('a held answer to a question', () => {
 describe('a failure on the way to claude', () => {
   /** The source over a service whose `answer` is replaced. */
   const sourceOver = (answer: SessionService['answer']) => (
-    sessionRequestSource({ requests: hub.sessions.requests, service: { answer }, sessions: new SqliteSessionRepository(hub.db) })
+    sessionRequestSource({ requests: hub.sessions.requests, service: { answer }, sessions: new SqliteSessionRepository(hub.db), warn: () => {} })
   );
 
   it('counts as given when the answer was already written down', async () => {

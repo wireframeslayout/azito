@@ -9,7 +9,7 @@ import { SessionTerminal, type SessionTerminalDeps } from './SessionTerminal';
 const ID = '11111111-2222-4333-8444-555555555555';
 const session = {
   id: 7, projectId: 1, serverName: 'local', harnessSessionId: ID, cwd: '/work/it', configDir: '/cfg', model: 'opus[1m]',
-  effort: 'high', permissionMode: 'default', title: null,
+  effort: 'high', permissionMode: 'default', title: null, harness: 'claude',
 } as Session;
 const server = { name: 'local', type: 'local', defaultMux: 'tmux' } as never;
 
@@ -29,7 +29,7 @@ function build(platform: 'linux' | 'win32', serverInUse: unknown = server, stopp
   const trustFolder = vi.fn(async (_server: unknown, _folder: string, _configDir: string | null) => ({ action: 'registered' as const }));
   const warn = vi.fn();
   const terminal = new SessionTerminal({
-    trustFolder, windowRepo, muxDriverRegistry: { resolve: () => driver }, serverRepo: { findByName: (name: string) => (name === 'local' ? serverInUse : null) },
+    trustFolder: (_terminal: unknown, ...args: Parameters<typeof trustFolder>) => trustFolder(...args), windowRepo, muxDriverRegistry: { resolve: () => driver }, serverRepo: { findByName: (name: string) => (name === 'local' ? serverInUse : null) },
     serverIsolationMutex: new KeyedMutex(), transportFactory: { hostProfileFor: () => ({ platform, arch: 'x64' }) },
     uiTokenEnv: () => ({}), claudeCommand: ['claude'], claudeFolder: async () => ({ folder: '/home/u/.claude', named: null, inherited: null, asProgram: platform === 'win32' }), cliTools: () => ({ configFile: '/data/it/cli-mcp.json', allowedTools: ['a', 'b'], env: { NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' } }), windowsChanged: () => {}, warn,
   } as unknown as SessionTerminalDeps, stopGate(stopped));
@@ -145,6 +145,23 @@ describe('opening a conversation in a terminal', () => {
     await expect(terminal.open(session, server, true, 'g2-chat-7-2', () => {})).rejects.toThrow('gone');
     expect(driver.closeWindow).toHaveBeenCalled();
     expect(windowRepo.remove).toHaveBeenCalledWith(3);
+  });
+});
+
+// Everything a CLI is started with, to the character: the harness's part of the terminal changes none of it.
+describe('what a terminal is given', () => {
+  const full = { ...session, permissionMode: 'bypassPermissions', messagingEnabled: true } as Session;
+
+  it.each([true, false])('is the same whole line on a POSIX host (resume %s)', async (resume) => {
+    const { terminal, driver } = build('linux');
+    await terminal.open(full, server, resume, 'g2-chat-7-2', () => {});
+    expect(driver.sendKeysToHandle.mock.calls[0][2]).toMatchSnapshot();
+  });
+
+  it.each(['/cfg', null])('is the same whole program on a Windows host (CLAUDE_CONFIG_DIR %s)', async (configDir) => {
+    const { terminal, driver } = build('win32');
+    await terminal.open({ ...full, configDir, cwd: 'C:\\work' }, server, true, 'g2-chat-7-2', () => {});
+    expect(driver.openWorkspace.mock.calls[0][2]).toMatchSnapshot();
   });
 });
 

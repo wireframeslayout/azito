@@ -23,6 +23,8 @@ export interface ProposalRecord extends NewProposal {
   status: ProposalStatus;
   createdAt: string;
   decidedAt: string | null;
+  /** The held answer that decided it, or was applying it; null when a person decided directly. */
+  answerId: string | null;
 }
 
 export interface NewOperation {

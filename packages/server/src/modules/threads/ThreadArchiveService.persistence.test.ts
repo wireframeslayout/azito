@@ -18,6 +18,7 @@ import type { IExecutionLogRepository } from '../tasks/ExecutionLog';
 import type { AuditLogService } from '../../shared/audit/AuditLogService';
 import type { ExecuteTaskUseCase } from '../tasks/execution/ExecuteTaskUseCase';
 import type { Task } from '../tasks/Task';
+import { NO_CONVERSATIONS } from '../tasks/testing/noConversations';
 
 let db: SqliteDatabase;
 let taskRepo: SqliteTaskRepository;
@@ -123,7 +124,7 @@ function makeArchiveService(): ThreadArchiveService {
     auditLog: auditLog as unknown as AuditLogService,
     log: { warn: noop },
   });
-  return new ThreadArchiveService(threadRepo, closer, gate);
+  return new ThreadArchiveService(threadRepo, closer, NO_CONVERSATIONS, gate);
 }
 
 beforeEach(() => {
@@ -161,7 +162,7 @@ describe('ThreadArchiveService archives a pending approval once, after cleanup s
     const worktreePath = `/repo/.worktrees/${taskResourceName(id)}`;
     archiveService = makeArchiveService();
 
-    await expect(archiveService.archive(id, OPERATOR_PRINCIPAL)).rejects.toBeInstanceOf(MuxDriverUnavailableError);
+    await expect(archiveService.archive(id, OPERATOR_PRINCIPAL, { endConversations: false })).rejects.toBeInstanceOf(MuxDriverUnavailableError);
 
     expect(taskRepo.findById(id)).toMatchObject({ status: 'failed', pendingOperation: null });
     expect(archiveColumns(id)).toEqual({ archived_at: null, archived_with_parent: 0 });
@@ -175,7 +176,7 @@ describe('ThreadArchiveService archives a pending approval once, after cleanup s
       { status: 'failed', reason: 'execution_denied', message: expect.any(String) },
     );
 
-    await archiveService.archive(id, OPERATOR_PRINCIPAL);
+    await archiveService.archive(id, OPERATOR_PRINCIPAL, { endConversations: false });
 
     expect(taskRepo.findById(id)?.status).toBe('archived');
     expect(archiveColumns(id).archived_at).toEqual(expect.any(String));
@@ -194,7 +195,7 @@ describe('ThreadArchiveService archives a pending approval once, after cleanup s
     const worktreePath = `/repo/.worktrees/${taskResourceName(child.id)}`;
     archiveService = makeArchiveService();
 
-    await expect(archiveService.archive(root.id, OPERATOR_PRINCIPAL)).rejects.toBeInstanceOf(MuxDriverUnavailableError);
+    await expect(archiveService.archive(root.id, OPERATOR_PRINCIPAL, { endConversations: false })).rejects.toBeInstanceOf(MuxDriverUnavailableError);
 
     expect(taskRepo.findById(child.id)).toMatchObject({
       status: 'failed',
@@ -207,7 +208,7 @@ describe('ThreadArchiveService archives a pending approval once, after cleanup s
     expect(removeWorktree).not.toHaveBeenCalled();
     expect(closeWindow).toHaveBeenCalledTimes(1);
 
-    await archiveService.archive(root.id, OPERATOR_PRINCIPAL);
+    await archiveService.archive(root.id, OPERATOR_PRINCIPAL, { endConversations: false });
 
     expect(taskRepo.findById(child.id)?.status).toBe('archived');
     // The root never ran: it is archived without being given a run.

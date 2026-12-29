@@ -1,5 +1,6 @@
 import type { SqliteDatabase } from '../../../shared/db/Database';
-import type { PendingRequest, RequestKind, RequestState } from './PendingRequest';
+import { readEach, type Unreadable } from '../../../shared/readEach';
+import type { OpenRequest, PendingRequest, RequestKind, RequestState } from './PendingRequest';
 
 export interface NewRequest {
   sessionId: number;
@@ -95,12 +96,12 @@ export class SqliteRequestRepository {
   }
 
   /** The ones of every conversation that wait for the user, oldest first; not those of archived conversations. */
-  openAll(): PendingRequest[] {
+  openAll(unreadable: Unreadable): OpenRequest[] {
     const rows = this.db.prepare(`
-      SELECT pending_requests.* FROM pending_requests JOIN sessions ON sessions.id = pending_requests.session_id
+      SELECT pending_requests.*, sessions.task_id, sessions.project_id FROM pending_requests JOIN sessions ON sessions.id = pending_requests.session_id
       WHERE pending_requests.state = 'open' AND sessions.archived_at IS NULL ORDER BY pending_requests.id
-    `).all() as RequestRow[];
-    return rows.map(toRequest);
+    `).all() as Array<RequestRow & { task_id: number | null; project_id: number }>;
+    return readEach(rows, (row) => ({ ...toRequest(row), taskId: row.task_id, projectId: row.project_id }), unreadable);
   }
 
   /** Whether the request was answered with this ID. Kept after it is closed. */

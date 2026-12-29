@@ -13,6 +13,7 @@ import { ThreadGate } from './ThreadGate';
 import { SqliteThreadViewRepository } from './SqliteThreadViewRepository';
 import { ThreadViews } from './ThreadViews';
 import threadRoutes from './routes';
+import { NO_CONVERSATIONS } from '../tasks/testing/noConversations';
 
 let db: SqliteDatabase;
 let app: FastifyInstance;
@@ -31,7 +32,7 @@ const session = {
   cwd: '/repo', configDir: null, model: null, effort: null, permissionMode: 'bypassPermissions', owner: 'chat', generation: 0,
   windowId: null, cliSessionId: null, runnerInstance: 0, title: 'Conversation', problem: null,
   forkedFrom: null, createdAt: '2025-01-01 00:00:00', updatedAt: '2025-01-01 00:00:00', archivedAt: null,
-  activity: 'idle', background: [], schedules: [], schedulesUnknown: false, applied: null, lastTurn: null, lastTurnId: null, lastTurnEndedAt: null,
+  activity: 'idle', formerNumbers: [], leftWindows: [], background: [], schedules: [], schedulesUnknown: false, applied: null, lastTurn: null, lastTurnId: null, lastTurnEndedAt: null,
 };
 
 beforeEach(async () => {
@@ -48,6 +49,10 @@ beforeEach(async () => {
   const gate = new ThreadGate(threadRepo, new KeyedMutex());
   archive = new ThreadArchiveService(threadRepo, {
     assertCloseable: vi.fn(), close: vi.fn(async () => undefined), reopen: vi.fn(),
+  }, {
+    ...NO_CONVERSATIONS,
+    // As the real one: none of the thread's conversations is open when it returns.
+    close: async (threadId) => { db.prepare("UPDATE sessions SET archived_at = datetime('now') WHERE task_id = ? AND archived_at IS NULL").run(threadId); },
   }, gate);
   app = Fastify();
   app.addHook('onRequest', async (request) => { request.principal = principal; });

@@ -93,3 +93,43 @@ export function saveSentPaths(sessionId: string, paths: readonly string[]): void
     // 保存できないときは、戻した文にパスが文字のまま残る（送る内容は変わらない）。
   }
 }
+
+/** The paths follow what is moved from one key to another. */
+export function moveSentPaths(from: string, to: string): void {
+  saveSentPaths(to, loadSentPaths(from).filter((path) => !loadSentPaths(to).includes(path)));
+  try {
+    localStorage.removeItem(`${SENT_KEY_PREFIX}${from}`);
+  } catch {
+    // 消せなくても、元の鍵はもう読まれない。
+  }
+}
+
+const HAND_OVER_KEY_PREFIX = 'azito.transcript.handOver.';
+
+/**
+ * Left by a move (or the way back) that was asked for, until its answer says what became of what is written under the
+ * key: it stays only where the answer never came.
+ */
+export function markHandOver(sessionId: string): void {
+  try {
+    localStorage.setItem(`${HAND_OVER_KEY_PREFIX}${sessionId}`, '1');
+  } catch {
+    // 保存できないときは、返事が届かなかった書きかけは拾われない（元の鍵に残る）。
+  }
+}
+
+export function clearHandOver(sessionId: string): void {
+  try {
+    localStorage.removeItem(`${HAND_OVER_KEY_PREFIX}${sessionId}`);
+  } catch {
+    // 消せなくても、閉じたウィンドウの鍵しか拾われない。
+  }
+}
+
+export function isHandOverMarked(sessionId: string): boolean {
+  try {
+    return localStorage.getItem(`${HAND_OVER_KEY_PREFIX}${sessionId}`) !== null;
+  } catch {
+    return false;
+  }
+}

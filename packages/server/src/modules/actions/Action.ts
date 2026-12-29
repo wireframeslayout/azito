@@ -27,6 +27,9 @@ export interface Action extends ActionContent {
   deliveredAt: string | null;
 }
 
+/** An open action with the project of its thread. */
+export type OpenAction = Action & { projectId: number | null };
+
 /** The conversation and execution that asked; both null for one made through the API. */
 export interface ActionOrigin {
   sessionId: number | null;

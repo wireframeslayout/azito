@@ -1,12 +1,16 @@
 import { conversationKey } from './startMode';
+import { moveLedgerNumber } from '../../shared/db/conversationNumber';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { takeWindowNumber } from '../../shared/db/windowNumber';
 import type { Effort, ForkSource, LastResult, PermissionMode, Session, SessionOwner, TitleSource, WindowState } from './Session';
+
+export type SessionPlace = Pick<Session, 'id' | 'taskId' | 'archivedAt'>;
 
 export interface NewSession {
   taskId: number | null;
   projectId: number;
   serverName: string;
+  harness: string;
   harnessSessionId: string;
   cwd: string;
   configDir: string | null;
@@ -39,7 +43,7 @@ interface SessionRow {
   task_id: number | null;
   project_id: number;
   server_name: string;
-  harness: 'claude';
+  harness: string;
   harness_session_id: string;
   cwd: string;
   config_dir: string | null;
@@ -83,6 +87,9 @@ function toSession(row: SessionRow): Session {
   };
 }
 
+/** The turn of ownership a new row is in (the column's default). */
+export const FIRST_GENERATION = 1;
+
 export class SqliteSessionRepository {
   constructor(private readonly db: SqliteDatabase) {}
 
@@ -91,14 +98,60 @@ export class SqliteSessionRepository {
       const number = takeWindowNumber(this.db);
       const result = this.db.prepare(`
         INSERT INTO sessions (number, task_id, project_id, server_name, harness, harness_session_id, cwd, config_dir, model, effort, permission_mode, for_step, title)
-        VALUES (@number, @taskId, @projectId, @serverName, 'claude', @harnessSessionId, @cwd, @configDir, @model, @effort, @permissionMode, @forStep, @title)
+        VALUES (@number, @taskId, @projectId, @serverName, @harness, @harnessSessionId, @cwd, @configDir, @model, @effort, @permissionMode, @forStep, @title)
       `).run({
-        number, taskId: data.taskId, projectId: data.projectId, serverName: data.serverName,
+        number, taskId: data.taskId, projectId: data.projectId, serverName: data.serverName, harness: data.harness,
         harnessSessionId: data.harnessSessionId, cwd: data.cwd, configDir: data.configDir,
         model: data.model, effort: data.effort, permissionMode: data.permissionMode,
         forStep: data.step ? 1 : 0, title: data.step?.title ?? null,
       });
       return this.find(Number(result.lastInsertRowid))!;
+    })();
+  }
+
+  /**
+   * A conversation a terminal window has, written down as open in the CLI there. Null when a row has that conversation
+   * already: looked at in the same transaction. The window's messaging goes with the first conversation taken from it:
+   * the setting (the window's is turned off), and what was written to and from its number.
+   */
+  createInCli(data: NewSession, cli: { windowId: number; configDir: string; title: string | null }): Session | null {
+    return this.db.transaction(() => {
+      if (this.findByConversation(data.serverName, data.harnessSessionId)) return null;
+      const { id, number } = this.create(data);
+      this.setWindow(id, cli.windowId);
+      if (this.forwardedWindowsOf(id).includes(cli.windowId)) {
+        this.db.prepare('UPDATE sessions SET messaging_enabled = (SELECT messaging_enabled FROM windows WHERE id = ?) WHERE id = ?').run(cli.windowId, id);
+        this.db.prepare('UPDATE windows SET messaging_enabled = 0 WHERE id = ?').run(cli.windowId);
+        moveLedgerNumber(this.db, cli.windowId, number);
+      }
+      // Nothing of the record was seen by a chat: all of it is read for what it scheduled when it is taken.
+      this.db.prepare("UPDATE sessions SET owner = 'cli', cli_record_offset = 0, cli_session_id = ?, cli_config_dir = ?, title = ?, title_source = ? WHERE id = ?")
+        .run(data.harnessSessionId, cli.configDir, cli.title, cli.title === null ? null : 'user', id);
+      this.markSeen(id);
+      return this.find(id)!;
+    })();
+  }
+
+  /** The row that has or had this conversation on the server, or whose CLI is in it; archived ones too. */
+  findByConversation(serverName: string, harnessSessionId: string): Session | null {
+    const row = this.db.prepare(`
+      SELECT * FROM sessions WHERE server_name = @server AND (harness_session_id = @id OR cli_session_id = @id
+        OR id IN (SELECT session_id FROM session_conversations WHERE harness_session_id = @id))
+      ORDER BY archived_at IS NOT NULL, id LIMIT 1
+    `).get({ server: serverName, id: harnessSessionId }) as SessionRow | undefined;
+    return row ? toSession(row) : null;
+  }
+
+  /** Takes back a row made for a move that was refused before anything was ended, and what `createInCli` moved to it. */
+  remove(id: number): void {
+    this.db.transaction(() => {
+      const [windowId] = this.windowsOf(id);
+      // Its number is new: everything under it was the window's. Nothing was moved where the window's number is another chat's.
+      if (this.forwardedWindowsOf(id).includes(windowId)) {
+        this.db.prepare('UPDATE windows SET messaging_enabled = (SELECT messaging_enabled FROM sessions WHERE id = ?) WHERE id = ?').run(id, windowId);
+        moveLedgerNumber(this.db, this.find(id)!.number, windowId);
+      }
+      this.db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
     })();
   }
 
@@ -133,6 +186,13 @@ export class SqliteSessionRepository {
   find(id: number): Session | null {
     const row = this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as SessionRow | undefined;
     return row ? toSession(row) : null;
+  }
+
+  /** Where each of these conversations is, in one query; one that is not there is left out. */
+  placesOf(ids: number[]): Map<number, SessionPlace> {
+    const rows = this.db.prepare('SELECT id, task_id, archived_at FROM sessions WHERE id IN (SELECT value FROM json_each(?))')
+      .all(JSON.stringify(ids)) as Array<{ id: number; task_id: number | null; archived_at: string | null }>;
+    return new Map(rows.map((row) => [row.id, { id: row.id, taskId: row.task_id, archivedAt: row.archived_at }]));
   }
 
   list(filter: { projectId?: number; archived: boolean }): Session[] {
@@ -206,6 +266,24 @@ export class SqliteSessionRepository {
       .map((row) => row.windowId);
   }
 
+  /** The window numbers that now name this conversation: of the windows it was the first chat open in. */
+  forwardedWindowsOf(id: number): number[] {
+    return (this.db.prepare(`
+      SELECT window_id AS windowId FROM session_windows w WHERE session_id = ?
+        AND NOT EXISTS (SELECT 1 FROM session_windows e WHERE e.window_id = w.window_id AND e.session_id < w.session_id)
+      ORDER BY window_id
+    `).all(id) as { windowId: number }[]).map((row) => row.windowId);
+  }
+
+  /** The windows this conversation was the last chat to be open in: what is written in their chats was written to it. */
+  leftWindowsOf(id: number): number[] {
+    return (this.db.prepare(`
+      SELECT window_id AS windowId FROM session_windows w WHERE session_id = ?
+        AND NOT EXISTS (SELECT 1 FROM session_windows e WHERE e.window_id = w.window_id AND e.session_id > w.session_id)
+      ORDER BY window_id
+    `).all(id) as { windowId: number }[]).map((row) => row.windowId);
+  }
+
   /** Every conversation that has been open in the window. */
   sessionsOfWindow(windowId: number): number[] {
     return (this.db.prepare('SELECT session_id AS sessionId FROM session_windows WHERE window_id = ? ORDER BY session_id').all(windowId) as { sessionId: number }[])
@@ -250,6 +328,16 @@ export class SqliteSessionRepository {
 
   archive(id: number): void {
     this.db.prepare("UPDATE sessions SET archived_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(id);
+  }
+
+  /** Archived because its thread was: it comes back when the thread does. */
+  archiveWithThread(id: number): void {
+    this.db.prepare("UPDATE sessions SET archived_at = datetime('now'), archived_with_thread = 1 WHERE id = ?").run(id);
+  }
+
+  /** The conversations of a thread that are not archived, steps' included. */
+  openOfThread(threadId: number): Session[] {
+    return (this.db.prepare('SELECT * FROM sessions WHERE task_id = ? AND archived_at IS NULL ORDER BY id').all(threadId) as SessionRow[]).map(toSession);
   }
 
   /**

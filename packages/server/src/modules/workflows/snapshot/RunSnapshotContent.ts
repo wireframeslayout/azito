@@ -10,21 +10,33 @@ export const MAX_SKILL_SNAPSHOT_FILES = 200;
 /** The whole snapshot, serialized as UTF-8 JSON, may be this many bytes at most. */
 export const MAX_RUN_SNAPSHOT_BYTES = 4 * 1024 * 1024;
 
-export interface SnapshotStep {
+interface SnapshotStepBase {
   id: string;
-  /** What carries the step out; absent means `agent`. */
-  kind?: string;
   label: string;
-  skill: string;
   after: string[];
   confirm: boolean;
-  writes: boolean;
-  conversation: WorkflowConversation;
+  when?: Record<string, string>;
   profiles: string[];
   onFail?: string;
   maxRetries?: number;
+}
+
+export interface SnapshotAgentStep extends SnapshotStepBase {
+  /** Absent means `agent`: the default stays omitted in new snapshots. */
+  kind?: 'agent';
+  skill: string;
+  writes: boolean;
+  conversation: WorkflowConversation;
   verify?: WorkflowVerifyKind;
 }
+
+export interface SnapshotEvaluateStep extends SnapshotStepBase {
+  kind: 'evaluate';
+  question: string;
+  choices: string[];
+}
+
+export type SnapshotStep = SnapshotAgentStep | SnapshotEvaluateStep;
 
 export interface SnapshotProfile {
   harness: ExecutionHarness;

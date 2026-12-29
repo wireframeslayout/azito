@@ -27,6 +27,36 @@ function toMessage(row: MessageRow): ConversationMessage {
   };
 }
 
+/** What a number and one of its peers have sent each other. */
+export interface PeerSummary {
+  peerNumber: number;
+  count: number;
+  countSince: number;
+  /** The sender's name on the latest message received from the peer; null when it has sent none. */
+  peerName: string | null;
+  last: {
+    id: string;
+    fromNumber: number;
+    excerpt: string;
+    state: MessageState;
+    reason: string | null;
+    createdAt: string;
+  };
+}
+
+interface PeerSummaryRow {
+  peer: number;
+  count: number;
+  count_since: number;
+  peer_name: string | null;
+  id: string;
+  from_number: number;
+  excerpt: string;
+  state: MessageState;
+  reason: string | null;
+  created_at: string;
+}
+
 /** The ledger of messages between conversations. */
 export class SqliteMessageRepository {
   constructor(private readonly db: SqliteDatabase) {}
@@ -85,13 +115,62 @@ export class SqliteMessageRepository {
     this.db.prepare("UPDATE conversation_messages SET reason = 'unread_in_terminal' WHERE id = ? AND state = 'notified' AND reason IS NULL").run(id);
   }
 
-  /** The latest messages sent to or by a number, newest first. */
-  listForNumber(number: number, limit: number): ConversationMessage[] {
+  /** The latest messages sent to or by a number, newest first; `peers` and `ids` narrow them, never widen them. */
+  listForNumber(number: number, limit: number, only: { peers?: number[]; ids?: string[] } = {}): ConversationMessage[] {
+    const conditions = ['(from_number = @number OR to_number = @number)'];
+    if (only.peers) {
+      conditions.push('(CASE WHEN from_number = @number THEN to_number ELSE from_number END) IN (SELECT value FROM json_each(@peers))');
+    }
+    // Ids are stored in lower case, so only what is asked for is lowered: a function on the column would leave its index unused.
+    if (only.ids) conditions.push('id IN (SELECT lower(value) FROM json_each(@ids))');
     const rows = this.db.prepare(`
-      SELECT * FROM conversation_messages WHERE from_number = ? OR to_number = ?
-      ORDER BY created_at DESC, rowid DESC LIMIT ?
-    `).all(number, number, limit) as MessageRow[];
+      SELECT * FROM conversation_messages WHERE ${conditions.join(' AND ')}
+      ORDER BY created_at DESC, rowid DESC LIMIT @limit
+    `).all({
+      number, limit,
+      ...(only.peers && { peers: JSON.stringify(only.peers) }),
+      ...(only.ids && { ids: JSON.stringify(only.ids) }),
+    }) as MessageRow[];
     return rows.map(toMessage);
+  }
+
+  /**
+   * Each peer of a number, the one written to or from last first (in the order written). `since` is in the ledger's time
+   * form. Only the first `excerptLength` characters of a body are read.
+   */
+  peerSummaries(number: number, since: string, excerptLength: number): PeerSummary[] {
+    const rows = this.db.prepare(`
+      WITH mine AS (
+        SELECT rowid AS seq, from_number, created_at,
+               CASE WHEN from_number = @number THEN to_number ELSE from_number END AS peer
+        FROM conversation_messages WHERE from_number = @number OR to_number = @number
+      ), peers AS (
+        SELECT peer, COUNT(*) AS count, SUM(created_at >= @since) AS count_since, MAX(seq) AS last_seq,
+               MAX(CASE WHEN from_number = peer THEN seq END) AS received_seq
+        FROM mine GROUP BY peer
+      )
+      SELECT peers.peer, peers.count, peers.count_since, received.from_name AS peer_name,
+             last.id, last.from_number, substr(last.body, 1, @excerptLength) AS excerpt, last.state, last.reason, last.created_at
+      FROM peers
+      JOIN conversation_messages last ON last.rowid = peers.last_seq
+      LEFT JOIN conversation_messages received ON received.rowid = peers.received_seq
+      ORDER BY peers.last_seq DESC
+    `).all({ number, since, excerptLength }) as PeerSummaryRow[];
+    return rows.map((row) => ({
+      peerNumber: row.peer, count: row.count, countSince: row.count_since, peerName: row.peer_name,
+      last: {
+        id: row.id, fromNumber: row.from_number, excerpt: row.excerpt, state: row.state, reason: row.reason,
+        createdAt: row.created_at,
+      },
+    }));
+  }
+
+  /** The sender's name on the latest message a number has sent to another; null when it has sent none. */
+  lastSentName(fromNumber: number, toNumber: number): string | null {
+    const row = this.db.prepare(
+      'SELECT from_name FROM conversation_messages WHERE from_number = ? AND to_number = ? ORDER BY rowid DESC LIMIT 1',
+    ).get(fromNumber, toNumber) as { from_name: string } | undefined;
+    return row?.from_name ?? null;
   }
 
   /** The unread messages sent to a number, newest first. */

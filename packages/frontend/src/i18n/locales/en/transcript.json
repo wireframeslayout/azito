@@ -26,6 +26,12 @@
     "peerMessageFrom": "Message from another session: {{name}}",
     "compactSummary": "Summary of the conversation (written by Claude Code)",
     "insertedText": "Inserted automatically",
+    "messageFrom": "Message from <peer/>",
+    "messageSentTo": "Sent a message to <peer/>",
+    "messageLoading": "Loading",
+    "messageFailed": "Couldn't load the message",
+    "messageShowMore": "Show more",
+    "messageShowLess": "Show less",
     "taskNotification": "Background task: {{summary}}",
     "taskNotificationNoSummary": "Background task notification",
     "question": "Question",
@@ -100,6 +106,7 @@
     "sendCtrlCHint": "May terminate the agent process"
   },
   "promptBar": {
+    "handingOver": "Handing the conversation over. Nothing can be typed, attached or sent until that ends.",
     "threadPlaceholderShort": "Write an instruction",
     "threadPlaceholder": "Write an instruction, or / for commands",
     "placeholder": "Type a prompt…",

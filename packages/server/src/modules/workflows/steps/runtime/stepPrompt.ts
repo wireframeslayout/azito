@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { renderSidekickBody } from '../../../sidekicks/renderSidekickBody';
 import { pushPromptTexts } from '../../../prompt/resolveTaskPromptVars';
+import { laneName } from '../laneName';
 import type { PreviousResult, RetryCause, StepStart } from '../StepRuntime';
 
 /** Where the step runs: what the snapshot cannot say. */
@@ -15,10 +16,16 @@ export interface StepPlace {
 
 const reportWith = (code: string): string => `the \`step_report\` tool with \`code\` "${code}"`;
 
-const reportRules = (code: string): string => [
+const choiceRule = (choices: readonly string[]): string => (
+  `- With \`outcome\` "done", also give \`choice\`: exactly one of ${choices.map((choice) => `"${choice}"`).join(', ')}. `
+  + 'Report "failed" only when you cannot choose.'
+);
+
+const reportRules = (code: string, choices: readonly string[] | null): string => [
   '## How to report this step',
   '',
   `- When you are done, call ${reportWith(code)} once: \`outcome\` "done", "failed" (with \`reason\`) or "question" (with \`question\`), and a short \`summary\`.`,
+  ...(choices === null ? [] : [choiceRule(choices)]),
   '- If background work of yours is still running, wait for it to finish before you report.',
   '- To ask the user something, report `outcome` "question". Do not use the AskUserQuestion tool.',
   '- Do not stop to ask for approval of a plan: the workflow decides what needs approval.',
@@ -29,6 +36,20 @@ export const askAgainMessage = (code: string): string => (
   `Your turn ended without a report of this step. Call ${reportWith(code)} now: "done", "failed" or "question", with a short summary. `
   + 'If you have not finished, finish first and then report.'
 );
+
+/** The skill may say to fix what it finds, so these say which of the two holds. */
+const READ_ONLY_RULE = 'This takes precedence over any instruction above: in this step do not change files, commit or push. '
+  + 'If the work you are checking has a problem that should be fixed, report `outcome` "failed" and write all of it in `reason`.';
+/** An evaluation's `failed` says it cannot choose, not that the work has a problem. */
+const EVALUATE_RULE = 'This takes precedence over any instruction above: in this step do not change files, commit or push.';
+const SHARED_FOLDER_RULE = 'Other conversations are reading this same folder at the same time. '
+  + 'Avoid what would get in their way, such as rebuilding build output.';
+
+function stepRules(step: StepStart): string | null {
+  const readOnly = step.choices === null ? READ_ONLY_RULE : EVALUATE_RULE;
+  const rules = [step.writes ? null : readOnly, step.lanes > 1 || step.parallel ? SHARED_FOLDER_RULE : null].filter((rule) => rule !== null);
+  return rules.length === 0 ? null : ['## Rules of this step', '', ...rules.map((rule) => `- ${rule}`)].join('\n');
+}
 
 /** The workflow has no plan of its own: the steps before are where one was made. */
 const PLAN_FROM_EARLIER_STEPS = 'The plan is in "Results of the steps before this one" below, and in this conversation so far.';
@@ -48,12 +69,17 @@ function dataBlock(title: string, lines: readonly string[]): string {
   ].join('\n');
 }
 
+/** The rest of what a partner wrote is set in: a line that looks like another partner's is not taken for one. */
+const setIn = (text: string): string => text.replace(/\r?\n/g, '\n    ');
+
 function previousLines(result: PreviousResult): string {
   const note = result.approvedDespite === null ? '' : ` (did not succeed; a person let the run go on: ${result.approvedDespite})`;
-  return `Step ${result.stepId}${result.profile === null ? '' : ` [${result.profile}]`}${note}: ${result.summary ?? '(no summary)'}`;
+  const name = laneName(result) ?? `${result.stepId}${result.profile === null ? '' : ` [${result.profile}]`}`;
+  const answer = result.choice === null ? '' : ` (chose "${result.choice}")`;
+  return `Step ${name}${answer}${note}: ${setIn(result.summary ?? '(no summary)')}`;
 }
 
-const retryLine = (cause: RetryCause): string => `Step ${cause.stepId} failed: ${cause.reason ?? '(no reason)'}`;
+const retryLine = (cause: RetryCause): string => `Step ${laneName(cause) ?? cause.stepId} failed: ${setIn(cause.reason ?? '(no reason)')}`;
 
 function templateVars(step: StepStart, place: StepPlace): Record<string, Record<string, string>> {
   const { target } = step;
@@ -94,7 +120,8 @@ export function stepPrompt(step: StepStart, place: StepPlace, code: string): str
     step.previous.length > 0 ? dataBlock('Results of the steps before this one', step.previous.map(previousLines)) : null,
     step.retry.length > 0 ? dataBlock('Why the run came back to this step', step.retry.map(retryLine)) : null,
     step.comment === null ? null : `## A person sent this step back and wrote\n\n${step.comment}`,
-    reportRules(code),
+    stepRules(step),
+    reportRules(code, step.choices),
   ].filter((part) => part !== null).join('\n\n');
 }
 
