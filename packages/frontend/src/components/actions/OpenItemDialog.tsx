@@ -10,6 +10,8 @@ export interface RowText {
   messages: string[];
   /** It cannot be answered from its row, and its detail has no screen yet. */
   elsewhere: boolean;
+  /** No screen of this version can answer it: not to be sent to one. */
+  noScreen: boolean;
 }
 
 export default function OpenItemDialog({ text, onClose }: { text: RowText; onClose: () => void }) {
@@ -25,7 +27,7 @@ export default function OpenItemDialog({ text, onClose }: { text: RowText; onClo
             {text.choices.map((choice, index) => <li key={index}><VisibleText text={choice} /></li>)}
           </ul>
         )}
-        {text.elsewhere && <p className="action-dialog-note">{t('actions.answerElsewhere')}</p>}
+        {text.elsewhere && <p className="action-dialog-note">{t(text.noScreen ? 'actions.noAnswerScreen' : 'actions.answerElsewhere')}</p>}
       </div>
     </ResponsiveDialog>
   );

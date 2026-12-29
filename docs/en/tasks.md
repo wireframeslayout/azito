@@ -442,7 +442,7 @@ A task runs on a Windows agent the same way, with these differences:
 
 ## Thread Notes
 
-Each thread can keep one Markdown note for decisions and working observations. A new note is empty at version 0. A write sends the version it read as `baseVersion`; a successful change advances the version by one. The latest 20 versions, including their bodies, are retained.
+Each thread can keep one Markdown note for decisions and working observations. A new note is empty at version 0. A write sends the version it read as `baseVersion`; a successful change advances the version by one. The latest 20 versions, including their bodies, are retained, and so is the last version a person wrote, however old.
 
 When writes arrive from the same version, the first saved body remains. A different body sent from an old version receives 409 `note_changed` with the current note. Resending a body that already matches the current note succeeds without advancing the version. Empty bodies are allowed. Notes on archived threads remain readable, but writes are refused.
 

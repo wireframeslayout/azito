@@ -16,6 +16,8 @@ export interface ResumeTarget {
 export interface HeldConversation {
   /** Every ID the conversation has had or its CLI is in. */
   ids: readonly string[];
+  /** A workflow step's: its window is given no key to the hub. */
+  forStep: boolean;
   /**
    * Rejects while a `claude` of the conversation is still running. Asked before a line is typed into the window: a new
    * launch makes a new key, and the one that runs would lose the hub's tools.

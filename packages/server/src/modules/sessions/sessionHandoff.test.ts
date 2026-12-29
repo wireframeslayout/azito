@@ -660,6 +660,21 @@ describe('what the CLI is in, when the hub could not take it all in', () => {
     expect(service().detail(fresh).session.owner).toBe('chat');
   });
 
+  it('gives no key to a window of a step\'s conversation that is made or started again', async () => {
+    await opened();
+    hub.db.prepare('UPDATE sessions SET for_step = 1 WHERE id = ?').run(session);
+    const again = new ConversationGate({
+      sessions: repo(), mutex: new KeyedMutex(), claudeCommand: ['claude'], cliTools: terminal.cliTools, isRunning: async () => false,
+      terminalTarget: () => ({ platform: 'linux', serverType: 'local', ownerType: 'project' }),
+      folder: async () => ({ folder: configDir(), named: null, inherited: null, asProgram: false }), conversationExists: async () => true,
+      windowRemade: () => {}, certain: async () => true,
+    });
+    const target = { ids: [view().harnessSessionId], windowId: view().windowId };
+    const [forStep, launch] = await again.launching(target, async (held) => [held!.forStep, await held!.launch()] as const);
+    expect(forStep).toBe(true);
+    expect(launch.env).toMatchObject({ AZITO_UI_TOKEN: '', AZITO_AGENT_TOKEN: '' });
+  });
+
   // A hook is sent once: what the CLI did while the hub was away is only in the files.
   it('asks when the folder has a conversation nothing reported, begun after the recorded one', async () => {
     await opened();

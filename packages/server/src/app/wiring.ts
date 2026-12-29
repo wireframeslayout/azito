@@ -12,9 +12,12 @@ import { execFileSync } from 'child_process';
 import { hkdfSync } from 'node:crypto';
 import { getDistributionInfo } from '../shared/distributionInfo';
 import { ActionService } from '../modules/actions/ActionService';
+import { ConversationThreadTools } from '../modules/threads/ConversationThreadTools';
+import { ThreadNoteService } from '../modules/threads/notes/ThreadNoteService';
 import { HeldAnswerService, SEND_DELAY_MS, systemClock } from '../modules/held-answers/HeldAnswerService';
 import { SqliteHeldAnswerRepository } from '../modules/held-answers/SqliteHeldAnswerRepository';
 import { actionSource } from '../modules/held-answers/sources/actionSource';
+import { runStepSource } from '../modules/held-answers/sources/runStepSource';
 import { sessionRequestSource } from '../modules/held-answers/sources/sessionRequestSource';
 import { wikiProposalSource } from '../modules/held-answers/sources/wikiProposalSource';
 import { runDecisionSource } from '../modules/held-answers/sources/runDecisionSource';
@@ -26,6 +29,7 @@ import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiMod
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
 import { StepReports } from '../modules/workflows/steps/runtime/StepReports';
 import { SqliteStepsRunStore } from '../modules/workflows/steps/SqliteStepsRunStore';
+import { WaitingSteps } from '../modules/workflows/steps/waitingSteps';
 import { createStepExecution, DEFAULT_STEP_TIMING, stepToolServices, type StepExecution } from './createStepExecution';
 import { SqliteStepSessionRepository } from '../modules/workflows/steps/runtime/SqliteStepSessionRepository';
 import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
@@ -415,6 +419,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   /** The wiki's services; the routes and (later) MCP share them. */
   wiki: WikiModule;
   actionService: ActionService;
+  threadNoteService: ThreadNoteService;
   heldAnswers: HeldAnswerService;
   waitingItems: WaitingItems;
   waitingItemsWatcher: WaitingItemsWatcher;
@@ -1116,10 +1121,24 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     infra.notificationBus.emit({ type: 'action:updated', payload: { actionId: action.id, threadId: action.threadId } });
   });
 
+  const threadNoteService = new ThreadNoteService(repos.threadNoteRepo, infra.notificationBus);
+  const conversationThreadTools = new ConversationThreadTools({
+    findSession: (id) => repos.headlessConversations.find(id),
+    servers: repos.serverRepo,
+    threads: repos.threadRepo,
+    // The archive service is made below; asked only when an agent creates a subthread.
+    archive: { underParent: (parentId, work) => threadArchiveService.underParent(parentId, work) },
+    actions: actionService,
+    references: repos.threadReferenceRepo,
+    notes: threadNoteService,
+    notificationBus: infra.notificationBus,
+  });
+
   const mcp = createMcpModule({
     db,
     wiki,
     messages: messageService,
+    threads: conversationThreadTools,
     // The conversations are made below; asked only when an agent reports.
     steps: stepToolServices(new StepReports(new SqliteStepSessionRepository(db), new SqliteStepsRunStore(db)), (sessionId) => sessions.service.catchUp(sessionId)),
     serverRepo: repos.serverRepo,
@@ -1224,6 +1243,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     dataDir: dataPaths.dir,
     warn: (message) => console.warn(message),
     timing: DEFAULT_STEP_TIMING,
+    changed: () => waitingItemsWatcher?.touch(),
   });
   const messageDispatcherInstance = new MessageDispatcher({
     repo: messageRepo,
@@ -1287,6 +1307,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       projectServerRepo: repos.projectServerRepo, serverRepo: repos.serverRepo, logRepo: repos.logRepo,
       executeTaskUseCase, warn: (message) => console.warn(message),
     }),
+    run_step: runStepSource({ waiting: new WaitingSteps(db, (message) => console.warn(message)), runner: stepExecution.runner }),
   };
   const heldAnswers = new HeldAnswerService({
     repo: new SqliteHeldAnswerRepository(db),
@@ -1357,6 +1378,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   return {
     wiki,
     actionService,
+    threadNoteService,
     heldAnswers,
     waitingItems,
     waitingItemsWatcher,

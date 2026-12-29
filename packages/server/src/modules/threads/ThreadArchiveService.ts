@@ -54,13 +54,18 @@ export class ThreadArchiveService {
   async create(input: NewThread): Promise<Thread> {
     const parentId = input.parentId ?? null;
     if (parentId === null) return this.threads.create(input);
+    return this.underParent(parentId, () => this.threads.create(input));
+  }
+
+  /** Runs `work` in one transaction, holding the parent's lock, and only while the parent is active. */
+  async underParent<T>(parentId: number, work: () => T): Promise<T> {
     return this.gate.withKeyLock(String(parentId), async () => {
       const parent = this.threads.find(parentId);
       if (!parent) throw new ThreadError('parent_not_found', `Parent thread ${parentId} does not exist`);
       if (parent.archivedAt !== null) {
         throw new ThreadError('parent_archived', `Parent thread ${parentId} is archived; restore the parent thread first`);
       }
-      return this.threads.create(input);
+      return this.threads.transaction(work);
     });
   }
 

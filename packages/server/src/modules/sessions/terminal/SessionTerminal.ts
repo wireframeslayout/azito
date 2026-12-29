@@ -1,4 +1,5 @@
 import { muxRefFromTmuxTarget, type MuxRef, type PaneHandle } from '@azito/shared';
+import { ISOLATION_MASKED_ENV } from '../../../shared/auth/isolationMaskedEnv';
 import { chatWorkspaceName } from '../../../shared/resourceNames';
 import { changeDirectoryLine } from '../../../shared/os/changeDirectoryLine';
 import { shellDialectFor } from '../../../shared/os/shellDialect';
@@ -59,7 +60,7 @@ export class SessionTerminal implements ISessionTerminal {
     const files = () => this.gate.object(this.transport(server).files());
     // A Windows host starts it as the window's first pane; any other types it into the window's shell (#371).
     const program = workerStartsAsProgram(profile) ? await programFor(launch, session.cwd, files, (spec) => this.transport(server).run(spec)) : null;
-    const created = await this.createWindow(server, name, program);
+    const created = await this.createWindow(session, server, name, program);
     const driver = this.driver(created.server);
     const ref = created.ref!;
     let windowId: number | null = null;
@@ -100,11 +101,13 @@ export class SessionTerminal implements ISessionTerminal {
     }
   }
 
-  private async createWindow(server: ServerConfig, name: string, program: PaneProgram | null) {
+  private async createWindow(session: Session, server: ServerConfig, name: string, program: PaneProgram | null) {
     const lock = { serverIsolationMutex: this.deps.serverIsolationMutex, serverRepo: this.deps.serverRepo };
+    // Also the window's own shell, and what is typed into it later, of a step's conversation.
+    const keys = (fresh: ServerConfig): Record<string, string> => ({ ...this.deps.uiTokenEnv(fresh), ...(session.forStep && ISOLATION_MASKED_ENV) });
     let asked = false;
     try {
-      return await createPlainWindow(this.deps.uiTokenEnv, lock, server, async (fresh, env) => {
+      return await createPlainWindow(keys, lock, server, async (fresh, env) => {
         const driver = this.driver(fresh);
         const options = { extraEnv: env, exactName: true, ...(program ? { program } : {}) };
         // A server may have two muxes, each with its own workspace of this name: the new window goes to the default one.
