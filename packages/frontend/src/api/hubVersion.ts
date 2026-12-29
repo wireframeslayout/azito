@@ -91,7 +91,8 @@ async function recheck(): Promise<void> {
 
 function enterRolledBack(): void {
   if (isHubRolledBack()) return;
-  recheckTimer = setInterval(() => { void recheck(); }, RECHECK_MS);
+  // Only for a screen that shows the notice: signed out, nobody waits for the hub.
+  recheckTimer = setInterval(() => { if (listeners.size > 0) void recheck(); }, RECHECK_MS);
   set({ change: 'rolled_back', dialogOpen: true });
 }
 

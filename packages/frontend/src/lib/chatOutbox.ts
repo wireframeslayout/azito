@@ -204,7 +204,18 @@ export function returnAllUnsent(error: string, elsewhere: (sessionId: number, re
     const found = /^azito:chat-outbox:(\d+):/.exec(localStorage.key(index) ?? '');
     if (found) kept.add(Number(found[1]));
   }
-  for (const sessionId of kept) handBack(sessionId, neverSent(sessionId), error, (restore) => elsewhere(sessionId, restore));
+  for (const sessionId of kept) {
+    const giveBack = () => handBack(sessionId, neverSent(sessionId), error, (restore) => elsewhere(sessionId, restore));
+    // In the conversation's turn, as sending is: another tab may be sending one of them now, or giving them back itself.
+    // The turn is this tab's own while it waits for an answer, which may take long: what is behind is not left till then.
+    if (boxOf(sessionId).inflight !== null) giveBack();
+    else void inTurn(sessionId, giveBack);
+  }
+}
+
+/** One tab at a time for a conversation. Without locks (plain http) there is no telling the tabs apart. */
+async function inTurn(sessionId: number, work: () => void | Promise<void>): Promise<void> {
+  await (navigator.locks ? navigator.locks.request(`azito:chat-outbox:${sessionId}`, async () => { await work(); }) : work());
 }
 
 /** Sends what is not accepted yet, one after another and in order; stops at one whose outcome is not known. */
@@ -264,7 +275,7 @@ async function pump(sessionId: number): Promise<void> {
       for (const id of [...box.waiters.keys()]) settle(box, id, items.find((item) => item.id === id)?.accepted ? null : 'returned');
     }
   };
-  await (navigator.locks ? navigator.locks.request(`azito:chat-outbox:${sessionId}`, turn) : turn());
+  await inTurn(sessionId, turn);
 }
 
 /** The view of the conversation says how to send; what is left from before and not old goes out again under its ID. */
