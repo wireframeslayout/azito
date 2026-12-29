@@ -176,6 +176,7 @@ export class SqliteTaskRepository implements ITaskRepository {
   private findAgentSessionIdsByServerStmt;
   private countChildrenStmt;
   private countChildrenInGenerationStmt;
+  private ownTitleStmt;
   constructor(private db: SqliteDatabase, private taskTokenRepo: ITaskTokenRepository) {
     this.runs = new SqliteRunRepository(db);
     this.listStmt = db.prepare(`${SELECT_LISTED_TASKS} ${BY_PRIORITY}`);
@@ -185,6 +186,7 @@ export class SqliteTaskRepository implements ITaskRepository {
     this.getStmt = db.prepare(`${SELECT_TASKS} AND t.id = ?`);
     this.getThreadStmt = db.prepare(`SELECT ${TASK_COLUMNS}, t.thread_origin, r.id IS NOT NULL AS has_run FROM tasks t LEFT JOIN runs r ON r.id = ${CURRENT_RUN} WHERE t.id = ?`);
     this.getByRunStmt = db.prepare(`SELECT ${TASK_COLUMNS} FROM tasks t JOIN runs r ON r.task_id = t.id WHERE r.id = ? AND t.id = ? AND t.project_id IS NOT NULL`);
+    this.ownTitleStmt = db.prepare('SELECT title FROM tasks WHERE id = ? AND title_from_main = 0');
     this.createStmt = db.prepare(
       'INSERT INTO tasks (project_id, unit_id, server_name, title, description, priority, self_review_max_attempts, require_plan_approval, source, source_ref, base_branch, target_branch, skip_pr, working_directory, branch, review_subagent, implement_subagent, sleep_after_push, input_trust, created_by_kind, created_by_id, created_via_generation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     );
@@ -242,6 +244,11 @@ export class SqliteTaskRepository implements ITaskRepository {
   findByRun(run: RunRef): Task | null {
     const row = this.getByRunStmt.get(run.runId, run.taskId) as TaskRow | undefined;
     return row ? this.toEntity(row) : null;
+  }
+
+  findOwnTitle(id: number): string | null {
+    const row = this.ownTitleStmt.get(id) as { title: string } | undefined;
+    return row ? row.title : null;
   }
 
   findForWindow(windowId: number): Task | null {

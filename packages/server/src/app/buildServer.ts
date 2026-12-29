@@ -31,6 +31,7 @@ import operationsRoutes from '../modules/operations/routes';
 import runsRoutes from '../modules/runs/routes';
 import auditLogRoutes from '../modules/audit/routes';
 import tasksRoutes from '../modules/tasks/routes';
+import { visibleEvent } from '../modules/tasks/visibleTo';
 import providersRoutes from '../modules/agents/routes';
 import phasePromptsRoutes from '../modules/prompt/routes';
 import storageRoutes, { fileBrowseRoutes } from '../modules/files/routes';
@@ -619,7 +620,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(gitRoutes, { serverRepo, transportFactory, taskRepo, projectServerRepo, worktreeServiceFactory, projectRepo, gitProvider });
   await app.register(projectsRoutes, { projectRepo, projectServerRepo, taskRepo, gitProvider, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService });
   await app.register(unitsRoutes, { unitRepo, taskRepo, logRepo, executeTaskUseCase, projectRepo, projectServerRepo, serverRepo, sidekickLoader: sidekickPackageLoader, unitTypeLoader, muxDriverRegistry });
-  await app.register(operationsRoutes, { executeTaskUseCase, agentActivityMonitor, supervisorRegistry, windowRepo, paneHandleResolver });
+  await app.register(operationsRoutes, { executeTaskUseCase, agentActivityMonitor, supervisorRegistry, windowRepo, taskRepo, paneHandleResolver });
   await app.register(auditLogRoutes, { auditLogService });
   await app.register(clientRoutes, { clientService });
   await app.register(pairingRoutes, { pairingService });
@@ -825,7 +826,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         return;
       }
       const wsUrl = new URL(request.url, 'http://localhost');
-      if (!admitWebSocket(socket, wsUrl, { verifyUiToken, clients: clientService, connections: clientConnections, tickets: wsTickets })) return;
+      const principal = admitWebSocket(socket, wsUrl, { verifyUiToken, clients: clientService, connections: clientConnections, tickets: wsTickets });
+      if (!principal) return;
 
       const serverName = wsUrl.searchParams.get('server');
       const target = wsUrl.searchParams.get('target');
@@ -834,7 +836,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
       const rows = parseInt(wsUrl.searchParams.get('rows') || '40', 10);
 
       if (mode === 'events') {
-        handleNotificationStream(socket, notificationBus);
+        handleNotificationStream(socket, notificationBus, (event) => visibleEvent(principal, taskRepo, event));
         return;
       }
 

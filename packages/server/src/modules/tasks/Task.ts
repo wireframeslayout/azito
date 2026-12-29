@@ -357,6 +357,8 @@ export interface ITaskRepository {
   findById(id: number): Task | null;
   /** A task or cross-project thread by id, without the project condition `findById` has. */
   findThreadTask(id: number): ThreadTask | null;
+  /** The title given to the task itself. Null while it follows a chat's, and without such a task. */
+  findOwnTitle(id: number): string | null;
   /** The task as one of its runs shows it. */
   findByRun(run: RunRef): Task | null;
   /** The task as the run a window was opened for shows it: not a later run's session. Null for a window of no run. */

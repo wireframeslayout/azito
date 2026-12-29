@@ -12,6 +12,8 @@ AZITO disables prompt suggestions when it starts a new Claude Code process. A wi
 
 Threads created for chats and conversations are the same task rows, but stay out of `GET /api/tasks` and `GET /api/tasks/:id` until a run exists. They remain visible in `GET /api/threads` throughout.
 
+For a `read` device such a row without a run is 404 on `GET /api/tasks/:id` too. A title that follows a chat's (made from what was said) is given to it as `#<number>` (lists, detail, agent activity, the events WebSocket). A title the user gave is shown as it is.
+
 ## Creating a Task
 
 ### From the Workspace

@@ -48,6 +48,7 @@ import { createWikiModule } from '../src/modules/wiki/createWikiModule';
 import { WikiFiles } from '../src/modules/wiki/WikiFiles';
 import { wikiGitRunner } from '../src/modules/wiki/WikiGit';
 import { SqliteWindowRepository } from '../src/modules/windows/SqliteWindowRepository';
+import { ThreadConversations } from '../src/modules/threads/ThreadConversations';
 import { buildRunSnapshot } from '../src/modules/workflows/snapshot/buildRunSnapshot';
 import { hashRunSnapshot } from '../src/modules/workflows/snapshot/fingerprint';
 import type { RunTarget } from '../src/modules/workflows/snapshot/RunSnapshotContent';
@@ -131,7 +132,7 @@ async function startHub(db: SqliteDatabase, dataDir: string, claudeEnv: Record<s
     resourceGuard: { check: async () => ({ ok: true, skipped: null }) } as unknown as ResourceGuard,
     transcriptSourceProvider: new HostTranscriptSourceProvider(TRANSCRIPT_SOURCES, transportFactory),
     windows: new SqliteWindowRepository(db), cliStarts: { settle: async () => true },
-    taskBelongsTo: () => true, composeReferences: (text) => ({ text }), notify: () => {}, tools: mcp.tools, claudeEnv: () => claudeEnv, waiting: () => {}, warn,
+    threads: new ThreadConversations(db), composeReferences: (text) => ({ text }), notify: () => {}, tools: mcp.tools, claudeEnv: () => claudeEnv, waiting: () => {}, warn,
   });
   const app = Fastify();
   registerAuthHook(app, {
