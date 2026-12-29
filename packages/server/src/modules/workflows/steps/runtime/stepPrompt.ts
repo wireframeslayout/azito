@@ -60,13 +60,16 @@ function dataBlock(title: string, lines: readonly string[]): string {
   ].join('\n');
 }
 
+/** The rest of what a partner wrote is set in: a line that looks like another partner's is not taken for one. */
+const setIn = (text: string): string => text.replace(/\r?\n/g, '\n    ');
+
 function previousLines(result: PreviousResult): string {
   const note = result.approvedDespite === null ? '' : ` (did not succeed; a person let the run go on: ${result.approvedDespite})`;
   const name = laneName(result) ?? `${result.stepId}${result.profile === null ? '' : ` [${result.profile}]`}`;
-  return `Step ${name}${note}: ${result.summary ?? '(no summary)'}`;
+  return `Step ${name}${note}: ${setIn(result.summary ?? '(no summary)')}`;
 }
 
-const retryLine = (cause: RetryCause): string => `Step ${laneName(cause) ?? cause.stepId} failed: ${cause.reason ?? '(no reason)'}`;
+const retryLine = (cause: RetryCause): string => `Step ${laneName(cause) ?? cause.stepId} failed: ${setIn(cause.reason ?? '(no reason)')}`;
 
 function templateVars(step: StepStart, place: StepPlace): Record<string, Record<string, string>> {
   const { target } = step;

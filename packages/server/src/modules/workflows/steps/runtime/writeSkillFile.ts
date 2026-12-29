@@ -16,13 +16,14 @@ async function isAsWanted(target: string, { content, executable }: SnapshotSkill
 
 /**
  * Leaves a file that is as the snapshot has it alone: partners beside each other may be reading it. Another one is
- * written beside and renamed over, so that a reader never sees half of it. One writer at a time (the run's lock), so the
- * name beside can be fixed, and what a stop of the hub leaves there is written over.
+ * written beside the skill's folder and renamed over, so that a reader never sees half of it and no file of the skill has its
+ * name. One writer at a time (the run's lock), so the name can be fixed, and what a stop of the hub leaves there is written over.
  */
-export async function writeSkillFile(target: string, file: SnapshotSkillFile): Promise<void> {
+export async function writeSkillFile(skillDir: string, file: SnapshotSkillFile): Promise<void> {
+  const target = path.join(skillDir, file.path);
   if (await isAsWanted(target, file)) return;
   await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
-  const beside = path.join(path.dirname(target), `.${path.basename(target)}.azito-tmp`);
+  const beside = `${skillDir}.azito-tmp`;
   const mode = file.executable ? 0o700 : 0o600;
   await fs.writeFile(beside, file.content, { mode });
   await fs.chmod(beside, mode);

@@ -176,7 +176,7 @@ export class StepWorkspace {
   private async writeSkill(step: StepStart): Promise<string> {
     const dir = path.join(this.deps.dataDir, 'run-skills', String(step.runId), step.skill.name);
     await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-    for (const file of step.skill.files) await writeSkillFile(path.join(dir, file.path), file);
+    for (const file of step.skill.files) await writeSkillFile(dir, file);
     return dir;
   }
 }
