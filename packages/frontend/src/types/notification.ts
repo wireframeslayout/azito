@@ -82,6 +82,13 @@ export interface FirewallDiagnosis {
   networkCategory: string | null;
 }
 
+export interface HeldAnswerUpdatedPayload {
+  id: string;
+  source: 'action' | 'session_request' | 'wiki_proposal' | 'run_decision' | 'run_step';
+  itemId: string;
+  state: 'held' | 'sending' | 'sent' | 'cancelled' | 'returned' | 'closed';
+}
+
 export type NotificationEvent =
   | { type: 'server:firewall'; payload: { serverName: string; diagnosis: FirewallDiagnosis } }
   | { type: 'sessions:updated'; payload: { serverName: string } }
@@ -89,7 +96,7 @@ export type NotificationEvent =
   | { type: 'agent-session:updated'; payload: { sessionId: number } }
   | { type: 'thread-references:updated'; payload: { threadId: number } }
   | { type: 'action:updated'; payload: { actionId: number; threadId: number } }
-  | { type: 'held-answer:updated'; payload: { id: string; source: 'action' | 'session_request' | 'wiki_proposal' | 'run_decision'; itemId: string; state: 'held' | 'sending' | 'sent' | 'cancelled' | 'returned' | 'closed' } }
+  | { type: 'held-answer:updated'; payload: HeldAnswerUpdatedPayload }
   | { type: 'agent-session:waiting'; payload: SessionWaitingPayload }
   | { type: 'thread:updated'; payload: { threadId: number } }
   | { type: 'task:status'; payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string } }

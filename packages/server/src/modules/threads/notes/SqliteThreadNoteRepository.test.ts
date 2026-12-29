@@ -38,6 +38,15 @@ describe('SqliteThreadNoteRepository', () => {
     expect(() => notes.findVersion(1, 1)).toThrow(ThreadNoteError);
   });
 
+  it('keeps the last version a person wrote beyond the latest 20', () => {
+    const { notes } = setup();
+    notes.write(1, { body: 'older by a person', baseVersion: 0 }, operator);
+    notes.write(1, { body: 'last by a person', baseVersion: 1 }, operator);
+    for (let version = 3; version <= 30; version += 1) notes.write(1, { body: `v${version}`, baseVersion: version - 1 }, { kind: 'session', sessionId: 1 });
+    expect(notes.listVersions(1).map((entry) => entry.version)).toEqual([...Array.from({ length: 20 }, (_, index) => 30 - index), 2]);
+    expect(notes.findVersion(1, 2).body).toBe('last by a person');
+  });
+
   it('does not advance for the same body, even with a stale version, and refuses other stale writes with the current note', () => {
     const { notes } = setup();
     notes.write(1, { body: 'A', baseVersion: 0 }, operator);

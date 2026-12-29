@@ -12,7 +12,7 @@ describe('122_run_step_choice', () => {
     db.prepare("INSERT INTO runs (task_id, number, status, engine) VALUES (1, 1, 'running', 'steps')").run();
     db.prepare("INSERT INTO run_steps (run_id, step_id, attempt, lane, state, summary) VALUES (1, 'a', 1, 0, 'done', 's')").run();
     const before = db.prepare('SELECT * FROM run_steps').all() as Array<Record<string, unknown>>;
-    applyMigrations(db, {});
+    applyMigrations(db, {}, 123);
     expect(db.prepare('SELECT * FROM run_steps').all()).toEqual(before.map((row) => ({ ...row, choice: null })));
     db.close();
   });

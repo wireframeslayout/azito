@@ -14,7 +14,10 @@ const SAMPLES: { [K in TabKindName]: TabData[K] } = {
   file: { serverName: 'local', path: '/work/a.ts', projectId: 1, line: 3 },
   'storage-file': { projectId: 1, filename: 'f1', originalName: 'note.md' },
   diff: { serverName: 'local', path: '/work', baseBranch: 'main', projectId: 1 },
+  actions: { threadId: 612 },
 };
+/** Kinds whose data may be empty. */
+const ALL_OPTIONAL: TabKindName[] = ['actions'];
 const KINDS = Object.keys(TAB_KINDS) as TabKindName[];
 const EMPTY = emptyState();
 const idOf = (kind: TabKindName) => kindFor({ kind }).idOf(SAMPLES[kind]);
@@ -38,12 +41,22 @@ describe('the table of kinds', () => {
     const sample = SAMPLES[kind] as unknown as Record<string, unknown>;
     expect(parse(null)).toBeNull();
     expect(parse([])).toBeNull();
-    expect(parse({})).toBeNull();
+    if (!ALL_OPTIONAL.includes(kind)) expect(parse({})).toBeNull();
     for (const name of Object.keys(sample)) {
       expect(parse({ ...sample, [name]: {} }), name).toBeNull();
       expect(parse({ ...sample, [name]: null }), name).toBeNull();
     }
     expect(parse(sample)).toEqual(sample);
+  });
+});
+
+describe('the tab of the list of actions', () => {
+  it('is one for everything and one for each thread', () => {
+    const { parse, idOf, closeConfirm } = kindFor({ kind: 'actions' });
+    expect(parse({})).toEqual({});
+    expect(idOf({} as never)).toBe('actions');
+    expect(idOf({ threadId: 7 } as never)).toBe('actions:7');
+    expect(closeConfirm({ dirty: false, name: 'Actions', t: ((key: string) => key) as never })).toBeNull();
   });
 });
 

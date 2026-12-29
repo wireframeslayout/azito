@@ -15,6 +15,26 @@ const namedItemSchema = itemSchema.extend({
 
 const itemOf = <S extends z.infer<typeof heldAnswerSourceSchema>>(source: S) => namedItemSchema.extend({ source: z.literal(source) });
 
+const runStepDetailSchema = z.object({
+  reasons: z.array(z.string()),
+  workflow: z.string().nullable(),
+  stepId: z.string(),
+  stepLabel: z.string(),
+  attempt: z.number(),
+  question: z.string().nullable(),
+  choices: z.array(z.string()).nullable(),
+  partners: z.array(z.object({
+    name: z.string().nullable(),
+    profile: z.string().nullable(),
+    state: z.string(),
+    reason: z.string().nullable(),
+    summary: z.string().nullable(),
+    choice: z.string().nullable(),
+    sessionNumber: z.number().nullable(),
+  })),
+  previous: z.array(z.object({ name: z.string(), summary: z.string().nullable() })),
+});
+
 const detailSchema = z.union([
   z.object({ item: itemOf('action'), detail: actionSchema }),
   z.object({
@@ -35,6 +55,7 @@ const detailSchema = z.union([
       questionsReadable: z.boolean(),
     }),
   }),
+  z.object({ item: itemOf('run_step'), detail: runStepDetailSchema }),
 ]);
 
 export const waitingItemRouteContract = {

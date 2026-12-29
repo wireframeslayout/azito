@@ -94,6 +94,11 @@ export class SqliteActionRepository {
     return row ? toAction(row) : null;
   }
 
+  countOpenOfSession(sessionId: number): number {
+    const row = this.db.prepare("SELECT COUNT(*) AS n FROM actions WHERE session_id = ? AND state = 'open'").get(sessionId) as { n: number };
+    return row.n;
+  }
+
   answerIdOf(id: number): string | null {
     const row = this.db.prepare('SELECT answer_id FROM actions WHERE id = ?').get(id) as { answer_id: string | null } | undefined;
     return row ? row.answer_id : null;

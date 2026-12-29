@@ -8,6 +8,8 @@ export { CompactState, EmptyState } from './EmptyState';
 export { IconButton } from './IconButton';
 export { FilePickButton } from './FilePickButton';
 export { SegmentedToggle } from './SegmentedToggle';
+export { ChoiceButtons } from './ChoiceButtons';
+export type { ChoiceOption } from './ChoiceButtons';
 export { MuxKindSelect } from './MuxKindSelect';
 export type { SegmentedToggleOption } from './SegmentedToggle';
 export { TerminalChatToggle } from './TerminalChatToggle';

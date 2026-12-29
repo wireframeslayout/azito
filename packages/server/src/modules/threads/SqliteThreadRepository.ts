@@ -42,6 +42,10 @@ export function followMainTitle(db: SqliteDatabase, threadId: number): void {
 export class SqliteThreadRepository {
   constructor(private readonly db: SqliteDatabase) {}
 
+  transaction<T>(work: () => T): T {
+    return this.db.transaction(work)();
+  }
+
   create(input: NewThread): Thread {
     return this.db.transaction((): Thread => {
       const parentId = input.parentId ?? null;
