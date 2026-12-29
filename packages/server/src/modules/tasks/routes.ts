@@ -21,7 +21,8 @@ import { TaskCleanupService } from './TaskCleanupService';
 import type { ThreadArchiveService } from '../threads/ThreadArchiveService';
 import type { ThreadGate } from '../threads/ThreadGate';
 import type { ThreadConversations } from '../threads/ThreadConversations';
-import { isReadClient, visibleTo } from './visibleTo';
+import { visibleTo } from './visibleTo';
+import { visibleWindow } from '../windows/visibleTo';
 import { ThreadError } from '../threads/Thread';
 import type { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { invalidStoredWorkingDirectoryReason, rejectQualifiedBranchInput } from '../git/assertSafeGitArgs';
@@ -45,8 +46,7 @@ import type { UnitTypeLoader } from '../sidekicks/UnitTypeLoader';
 import type { SidekickPackageLoader } from '../sidekicks/SidekickPackageLoader';
 import type { SqliteProjectSecretRepository } from '../projects/SqliteProjectSecretRepository';
 import type { AuditLogService } from '../../shared/audit/AuditLogService';
-import type { Principal } from '../../shared/auth/Principal';
-import { OPERATOR_PRINCIPAL } from '../../shared/auth/Principal';
+import { isReadClient, OPERATOR_PRINCIPAL, type Principal } from '../../shared/auth/Principal';
 import type { RouteAuthRequirement } from '../../shared/auth/routeAuth';
 import { TaskOriginationService, originFromPrincipal } from './origination/TaskOriginationService';
 import type { ITaskTokenRepository } from './tokens/TaskToken';
@@ -257,7 +257,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       tasks = taskRepo.findAll();
     }
     const windowsByTask = windowRepo.findByTaskIds(tasks.map((t) => t.id));
-    return tasks.map((t) => toListItem(visibleTo(request.principal, taskRepo, t), windowsByTask.get(t.id) ?? []));
+    return tasks.map((t) => toListItem(visibleTo(request.principal, taskRepo, t), (windowsByTask.get(t.id) ?? []).map((w) => visibleWindow(request.principal, windowRepo, w.id, w))));
   });
 
   // ── POST /api/tasks ──
@@ -364,13 +364,13 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
   // ── GET /api/tasks/:id ──
   registerRoute(fastify, 'GET /api/tasks/:id',
     async (request, reply) => {
-      const candidate = taskRepo.findThreadTask(parseInt(request.params.id, 10));
-      const t: Task | null = candidate && candidate.projectId !== null
-        ? (({ threadOrigin: _threadOrigin, hasRun: _hasRun, ...task }) => task as Task)(candidate)
-        : null;
+      const t = taskRepo.findById(parseInt(request.params.id, 10));
       if (!t) return reply.status(404).send({ error: 'Task not found' });
       // A row the lists do not show (a chat's thread that never ran) is not there for a `read` client.
-      if (isReadClient(request.principal) && candidate && candidate.threadOrigin !== null && !candidate.hasRun) return reply.status(404).send({ error: 'Task not found' });
+      if (isReadClient(request.principal)) {
+        const thread = taskRepo.findThreadTask(t.id)!;
+        if (thread.threadOrigin !== null && !thread.hasRun) return reply.status(404).send({ error: 'Task not found' });
+      }
 
       const windows = windowRepo.findByTask(t.id);
 
@@ -405,7 +405,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         }
       }
 
-      return { ...toTaskResponse(visibleTo(request.principal, taskRepo, t)), paneAlive, windows, unitType: unitTypeInfo };
+      return { ...toTaskResponse(visibleTo(request.principal, taskRepo, t)), paneAlive, windows: windows.map((w) => visibleWindow(request.principal, windowRepo, w.id, w)), unitType: unitTypeInfo };
     },
     { condition: ownTask },
   );

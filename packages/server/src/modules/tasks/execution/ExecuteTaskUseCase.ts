@@ -1,3 +1,4 @@
+import { generateTaskSlug } from './generateTaskSlug';
 import { EventEmitter } from 'events';
 import { assertHostFeature, workerStartsAsProgram } from '../../../shared/os/hostFeature';
 import { changeDirectoryLine } from '../../../shared/os/changeDirectoryLine';
@@ -1112,7 +1113,7 @@ export class ExecuteTaskUseCase {
     }
     const prepared: { worktree: WorktreeInfo | null; run: RunRef | null } = { worktree: null, run: null };
     // The branch name's slug comes from an LLM call: made here, not inside the per-server lock the worktree is made under.
-    const worktreeSlug = startedAsProgram && workingDir ? await this.contentExtractor.generateSlug(task.title) : null;
+    const worktreeSlug = startedAsProgram && workingDir ? await generateTaskSlug(this.taskRepo, this.contentExtractor, task) : null;
 
     // Ensure tmux session exists. This bootstrap window (if the session
     // doesn't exist yet) is immediately abandoned in favor of the real task

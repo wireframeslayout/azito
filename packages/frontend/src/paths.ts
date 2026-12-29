@@ -68,6 +68,12 @@ export function isGlobalPagePath(pathname: string): boolean {
   );
 }
 
+/** The project a path outside the global pages names. */
+export function projectIdOfPath(pathname: string): string | undefined {
+  if (isGlobalPagePath(pathname)) return undefined;
+  return matchWorkspacePath(pathname)?.id ?? matchPath('/projects/:id', pathname)?.params.id;
+}
+
 export const ROUTE_PATHS = [
   '/',
   '/workspace/:id',

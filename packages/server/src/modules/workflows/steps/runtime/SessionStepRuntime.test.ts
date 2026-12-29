@@ -257,7 +257,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     expect(question.text).toBe(`許可を求めています。W-${number} を開いて答えてください`);
     await expect(execution.runner.answer(a.id, question.questionId, 'yes')).rejects.toMatchObject({ code: 'answer_in_conversation' });
     const [request] = harness.sessions.service.detail(a.sessionId!).requests;
-    await harness.sessions.service.answer(a.sessionId!, request.id, { action: 'allow', scope: 'once' });
+    await harness.sessions.service.answer(a.sessionId!, request.id, { action: 'allow', scope: 'once' }, null);
     await until(() => runStatus(run) === 'running', 'the question to be taken back');
     // Answered, and no report after it: asked once more, then left to a person.
     await stateIs('a', 'confirm');
@@ -659,7 +659,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       expect(questions()).toBe(before);
       const [request] = harness.sessions.service.detail(a.sessionId!).requests;
       expect(request.state).toBe('open');
-      await harness.sessions.service.answer(a.sessionId!, request.id, { action: 'allow', scope: 'once' });
+      await harness.sessions.service.answer(a.sessionId!, request.id, { action: 'allow', scope: 'once' }, null);
       await until(() => runStatus(run) !== 'waiting_input', 'the question to be taken back');
       expect(deliveries(fixture, a.commandId!)).toBe(1);
     });

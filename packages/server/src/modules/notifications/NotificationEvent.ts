@@ -10,12 +10,15 @@
  */
 export type AgentActivityStopReason = 'completed' | 'interrupted' | 'deleted' | 'offline' | 'api_error' | 'unknown';
 
+import type { SourceKind } from '../held-answers/AnswerSource';
+import type { HeldAnswerState } from '../held-answers/HeldAnswer';
 import type { FirewallDiagnosis } from '../servers/agent-deploy/AgentRecoveryWatchdog';
 
 export type NotificationEvent =
   | { type: 'server:firewall'; payload: { serverName: string; diagnosis: FirewallDiagnosis } }
   | { type: 'subagents:updated'; payload: { windowId: number; sessionId: string } }
   | { type: 'sessions:updated'; payload: { serverName: string } }
+  | { type: 'thread-note:updated'; payload: { threadId: number; version: number } }
   | { type: 'task:status'; payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string } }
   | { type: 'phase:completed'; payload: { taskId: number; unitId: number; phase: string; summary: Record<string, unknown> | null } }
   | { type: 'window:created'; payload: { serverName: string; sessionName: string; windowName: string; windowId?: number } }
@@ -27,6 +30,8 @@ export type NotificationEvent =
   | { type: 'browser:opened'; payload: { serverName: string; groupId: string; tabId: string; url: string | null; taskId?: number; label?: string } }
   | { type: 'agent-session:updated'; payload: { sessionId: number } }
   | { type: 'agent-session:waiting'; payload: { sessionId: number; number: number; projectId: number; serverName: string; title: string | null; kind: 'question' | 'permission' } }
+  | { type: 'thread-references:updated'; payload: { threadId: number } }
   | { type: 'action:updated'; payload: { actionId: number; threadId: number } }
   | { type: 'thread:updated'; payload: { threadId: number } }
+  | { type: 'held-answer:updated'; payload: { id: string; source: SourceKind; itemId: string; state: HeldAnswerState } }
   | { type: 'workspace:refresh'; payload: Record<string, never> };

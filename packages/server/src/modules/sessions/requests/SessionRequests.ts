@@ -1,6 +1,7 @@
 import { SessionError } from '../Session';
 import type { Answer, PendingRequest, RequestView } from './PendingRequest';
 import { replyTo } from './answers';
+import { requestRev } from './requestRev';
 import { isGranted, sessionUpdates } from './permissionGrants';
 import { sessionAllowance } from './sessionAllowance';
 import type { SqliteRequestRepository } from './SqliteRequestRepository';
@@ -13,6 +14,12 @@ export interface AskedBy {
   turnId: number | null;
   generation: number;
   runnerInstance: number;
+}
+
+/** An answer that was held: its ID, and what was asked as it was read. */
+export interface HeldReply {
+  answerId: string;
+  rev: string;
 }
 
 export interface Response {
@@ -79,13 +86,31 @@ export class SessionRequests {
   }
 
   /** Writes the user's answer down. The first one wins; later ones are told what became of the request. */
-  answer(sessionId: number, id: number, answer: Answer): void {
-    const row = this.repo.find(sessionId, id);
-    if (!row) throw new SessionError(404, 'request_not_found', 'No such request');
-    this.assertOpen(row);
+  answer(sessionId: number, id: number, answer: Answer, held: HeldReply | null): void {
+    const row = this.requireOpen(sessionId, id);
+    if (held && requestRev(row) !== held.rev) throw new SessionError(409, 'changed', 'The request has changed since it was read');
     const { response, grants } = replyTo(row, answer);
-    if (!this.repo.answer(id, response)) this.assertOpen(this.repo.find(sessionId, id)!);
+    if (!this.repo.answer(id, response, held?.answerId ?? null)) this.assertOpen(this.repo.find(sessionId, id)!);
     if (grants.length > 0) this.repo.grant(sessionId, grants);
+  }
+
+  /** Whether the answer could be given now. Writes nothing. */
+  check(sessionId: number, id: number, answer: Answer): void {
+    replyTo(this.requireOpen(sessionId, id), answer);
+  }
+
+  /** Whether the request was answered with the held answer of this ID. */
+  holds(sessionId: number, id: number, answerId: string): boolean {
+    return this.repo.answeredWith(id, sessionId, answerId);
+  }
+
+  find(id: number): PendingRequest | null {
+    return this.repo.findById(id);
+  }
+
+  /** What waits for the user in any conversation, oldest first. */
+  openAll(): PendingRequest[] {
+    return this.repo.openAll();
   }
 
   /** The answers claude does not have yet. */
@@ -131,6 +156,13 @@ export class SessionRequests {
     this.repo.forgetLaunches(sessionId);
   }
 
+  private requireOpen(sessionId: number, id: number): PendingRequest {
+    const row = this.repo.find(sessionId, id);
+    if (!row) throw new SessionError(404, 'request_not_found', 'No such request');
+    this.assertOpen(row);
+    return row;
+  }
+
   private assertOpen(row: PendingRequest): void {
     if (row.state === 'open') return;
     if (row.state === 'expired') throw new SessionError(409, 'request_expired', 'This request has expired', { reason: row.reason });
@@ -140,6 +172,6 @@ export class SessionRequests {
   private allowIfGranted(row: PendingRequest, input: Record<string, unknown>): void {
     const updates = sessionUpdates(row.suggestions);
     if (!isGranted(this.repo.grants(row.sessionId), updates)) return;
-    this.repo.answer(row.id, { behavior: 'allow', updatedInput: input, updatedPermissions: updates });
+    this.repo.answer(row.id, { behavior: 'allow', updatedInput: input, updatedPermissions: updates }, null);
   }
 }

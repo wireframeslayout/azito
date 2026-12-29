@@ -1,12 +1,9 @@
-import type { Principal } from '../../shared/auth/Principal';
+import { isReadClient, type Principal } from '../../shared/auth/Principal';
 import type { NotificationEvent } from '../notifications/NotificationEvent';
+import { visibleWindow, type ChatWindows } from '../windows/visibleTo';
 import type { ITaskRepository, Task } from './Task';
 
 export type TaskTitles = Pick<ITaskRepository, 'findOwnTitle'>;
-
-export function isReadClient(principal: Principal | undefined): boolean {
-  return principal?.class === 'client' && principal.scope === 'read';
-}
 
 /**
  * A title that follows a chat's is an excerpt of what was said in it: a `read` client gets the task's number instead.
@@ -16,10 +13,15 @@ function titleForReader(tasks: TaskTitles, taskId: number): string {
   return tasks.findOwnTitle(taskId) ?? `#${taskId}`;
 }
 
-/** The run's summary repeats the title as it was when the run ended. */
+/** A summary of a run, or of one of its phases, may repeat the title as it was then. */
+function withTitle(summary: Record<string, unknown>, title: string): Record<string, unknown> {
+  return 'title' in summary ? { ...summary, title } : summary;
+}
+
 function summaryForReader(summaryJson: string, title: string): string {
   const summary = JSON.parse(summaryJson) as Record<string, unknown>;
-  return 'title' in summary ? JSON.stringify({ ...summary, title }) : summaryJson;
+  const phases = Array.isArray(summary.phases) ? { phases: summary.phases.map((phase: Record<string, unknown>) => withTitle(phase, title)) } : {};
+  return JSON.stringify(withTitle({ ...summary, ...phases }, title));
 }
 
 export function visibleTo<T extends Pick<Task, 'id' | 'title' | 'summaryJson'>>(principal: Principal | undefined, tasks: TaskTitles, task: T): T {
@@ -28,13 +30,29 @@ export function visibleTo<T extends Pick<Task, 'id' | 'title' | 'summaryJson'>>(
   return { ...task, title, summaryJson: task.summaryJson === null ? null : summaryForReader(task.summaryJson, title) };
 }
 
-export function visibleActivity<T extends { taskId?: number; taskTitle?: string }>(principal: Principal | undefined, tasks: TaskTitles, activity: T): T {
-  if (!isReadClient(principal) || activity.taskId === undefined || activity.taskTitle === undefined) return activity;
-  return { ...activity, taskTitle: titleForReader(tasks, activity.taskId) };
+export function visibleActivity<T extends { taskId?: number; taskTitle?: string; windowId?: number; label?: string }>(
+  principal: Principal | undefined, tasks: TaskTitles, windows: ChatWindows, activity: T,
+): T {
+  const shown = visibleWindow(principal, windows, activity.windowId, activity);
+  if (!isReadClient(principal) || shown.taskId === undefined || shown.taskTitle === undefined) return shown;
+  return { ...shown, taskTitle: titleForReader(tasks, shown.taskId) };
 }
 
-export function visibleEvent(principal: Principal | undefined, tasks: TaskTitles, event: NotificationEvent): NotificationEvent {
-  if (event.type === 'agent:activity') return { ...event, payload: visibleActivity(principal, tasks, event.payload) };
-  if (event.type !== 'task:status' || !isReadClient(principal) || event.payload.title === undefined) return event;
-  return { ...event, payload: { ...event.payload, title: titleForReader(tasks, event.payload.taskId) } };
+export function visibleEvent(principal: Principal | undefined, tasks: TaskTitles, windows: ChatWindows, event: NotificationEvent): NotificationEvent {
+  if (!isReadClient(principal)) return event;
+  switch (event.type) {
+    case 'agent:activity':
+      return { ...event, payload: visibleActivity(principal, tasks, windows, event.payload) };
+    case 'task:status':
+      return event.payload.title === undefined ? event : { ...event, payload: { ...event.payload, title: titleForReader(tasks, event.payload.taskId) } };
+    case 'phase:completed':
+      return event.payload.summary === null
+        ? event
+        : { ...event, payload: { ...event.payload, summary: withTitle(event.payload.summary, titleForReader(tasks, event.payload.taskId)) } };
+    case 'agent-session:waiting':
+      // It does not say who gave the chat its name: none is sent.
+      return { ...event, payload: { ...event.payload, title: null } };
+    default:
+      return event;
+  }
 }

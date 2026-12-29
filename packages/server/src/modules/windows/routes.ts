@@ -1,3 +1,4 @@
+import { visibleWindow } from './visibleTo';
 import { commandLineLaunch, renderLaunchLine } from '../agents/WorkerLaunch';
 import { parseStrictBody } from '../tmux/routes/createBodies';
 import { registerRoute } from '../../shared/http/registerRoute';
@@ -143,7 +144,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
       const id = parseInt(request.params.id, 10);
       if (!projectRepo.findById(id))
         return reply.status(404).send({ error: 'Project not found' });
-      return windowRepo.findByProject(id);
+      return windowRepo.findByProject(id).map((w) => visibleWindow(request.principal, windowRepo, w.id, w));
     },
   );
 
@@ -300,7 +301,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
       const id = parseInt(request.params.id, 10);
       if (!taskRepo.findById(id))
         return reply.status(404).send({ error: 'Task not found' });
-      return windowRepo.findByTask(id);
+      return windowRepo.findByTask(id).map((w) => visibleWindow(request.principal, windowRepo, w.id, w));
     },
   );
 
@@ -897,7 +898,9 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
   // **診断専用**: 稼働表示の単一ソースは /api/agent-activity（AgentActivityMonitor）であり、
   // この判定はそのラダーの Tier 4 として内部で consult 済み。UI はこの API を参照しない
   // （フロントの並行ポーリング＋加算マージは、上位 Tier の idle を再点灯させるため撤去した）。
-  registerRoute(fastify, 'GET /api/windows/activity-status', async () => windowActivityStatusService.list());
+  registerRoute(fastify, 'GET /api/windows/activity-status', async (request) => (
+    (await windowActivityStatusService.list()).map((status) => visibleWindow(request.principal, windowRepo, status.windowId, status))
+  ));
 
   done();
 };

@@ -156,6 +156,14 @@ export class SqliteWindowRepository implements IWindowRepository {
     return rows.map((r) => this.toWindow(r));
   }
 
+  findChatNumber(windowId: number): number | null {
+    // `session_windows` keeps the windows that are closed or were left behind, which `sessions.window_id` does not.
+    const row = this.db.prepare(
+      'SELECT s.number FROM session_windows w JOIN sessions s ON s.id = w.session_id WHERE w.window_id = ? ORDER BY s.window_id IS w.window_id DESC, s.id DESC LIMIT 1',
+    ).get(windowId) as { number: number } | undefined;
+    return row ? row.number : null;
+  }
+
   findByTask(taskId: number): Window[] {
     const rows = this.findByTaskStmt.all(taskId) as WindowRow[];
     return rows.map((r) => this.toWindow(r));

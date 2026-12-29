@@ -1,0 +1,149 @@
+// The outer frame of the workspace, switched from the settings: what is kept across a round trip, what the new screen
+// does with a request to open something, and that both buttons are there on a narrow screen.
+import fs from 'node:fs';
+import path from 'node:path';
+import { test, expect, type Page } from '@playwright/test';
+import { startChatHub, type ChatHub } from '../fixtures/chatHub';
+
+test.use({ serviceWorkers: 'block', actionTimeout: 15_000 });
+test.describe.configure({ mode: 'serial' });
+
+let hub: ChatHub;
+test.beforeAll(async () => { hub = await startChatHub(); });
+test.afterAll(async () => { await hub.stop(); });
+
+async function open(page: Page, url: string): Promise<void> {
+  await page.addInitScript(([token]) => {
+    sessionStorage.setItem('azito_ui_token', token);
+    localStorage.setItem('azito-language', 'ja');
+  }, [hub.harness.uiToken]);
+  await page.goto(`${hub.harness.baseUrl}${url}`);
+}
+
+const saved = (page: Page) => page.evaluate(() => ['workspace-tabs', 'workspace-tabs-active', 'workspace-layout', 'workspace-sidebar-width', 'workspace-active-project']
+  .map((key) => localStorage.getItem(key)));
+const screenButton = (page: Page, name: string) => page.getByRole('group', { name: '画面' }).getByRole('button', { name });
+const newScreen = (page: Page) => page.getByRole('heading', { name: '新しい画面（作成中）' });
+const returnButton = (page: Page) => page.getByRole('button', { name: 'いまの画面に戻す' });
+const composer = (page: Page) => page.getByRole('combobox', { name: 'プロンプトを入力…' });
+
+async function toNewScreen(page: Page): Promise<void> {
+  await page.goto(`${hub.harness.baseUrl}/settings/appearance`);
+  await screenButton(page, '新しい画面（作成中）').click();
+  await expect(screenButton(page, '新しい画面（作成中）')).toHaveAttribute('aria-pressed', 'true');
+}
+
+test('keeps the tabs and a half-written message across the new screen and a reload, and opens a chat from there', async ({ page }) => {
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  await open(page, `/workspace/${hub.projectId}`);
+  await page.getByRole('button', { name: 'チャット', exact: true }).click();
+  await page.getByRole('button', { name: '新しいチャット' }).click();
+  await page.getByRole('textbox', { name: '最初の発言' }).fill('こんにちは');
+  await page.getByRole('button', { name: '開始' }).click();
+  await expect(page.getByText('done', { exact: true })).toHaveCount(1);
+  await composer(page).fill('書きかけの発言');
+  const before = await saved(page);
+
+  await toNewScreen(page);
+  await page.goto(`${hub.harness.baseUrl}/workspace/${hub.projectId}`);
+  await page.reload();
+  await expect(newScreen(page)).toBeVisible();
+  await returnButton(page).click();
+
+  await expect(composer(page)).toHaveValue('書きかけの発言');
+  // The project it was opened with by URL is saved as the screen is left; the rest is as it was.
+  expect(await saved(page)).toEqual([...before.slice(0, -1), String(hub.projectId)]);
+  expect(hub.given('こんにちは')).toBe(1);
+  expect(hub.given('書きかけの発言')).toBe(0);
+
+  await toNewScreen(page);
+  const [{ id }] = await hub.harness.api<{ id: number }[]>(`/sessions?projectId=${hub.projectId}`);
+  await page.goto(`${hub.harness.baseUrl}/workspace/${hub.projectId}?chat=${id}`);
+  const notice = page.getByRole('alertdialog', { name: '新しい画面では、まだ開けません' });
+  await notice.getByRole('button', { name: 'いまの画面で開く' }).click();
+  await expect(composer(page)).toHaveValue('書きかけの発言');
+});
+
+test('comes back to the same terminal, which takes input again', async ({ page }) => {
+  const agent = await hub.harness.startFakeAgent('frame-terminal', 'agent', { supervised: false, recordInput: true });
+  const windowId = await hub.harness.registerAgentWindow(hub.projectId, agent.target, { label: 'frame-terminal' });
+  await open(page, `/workspace/${hub.projectId}?windowId=${windowId}&server=local`);
+  const terminal = page.locator('.xterm').filter({ visible: true }).first();
+  await terminal.click();
+  await page.keyboard.type('before');
+  await expect.poll(() => agent.readInput()).toContain('before');
+
+  await toNewScreen(page);
+  await page.goto(`${hub.harness.baseUrl}/workspace/${hub.projectId}`);
+  await expect(page.locator('.xterm')).toHaveCount(0);
+  await returnButton(page).click();
+
+  await terminal.click();
+  await page.keyboard.type('after');
+  await expect.poll(() => agent.readInput()).toContain('after');
+  await hub.harness.deleteWindow(windowId);
+  await agent.kill();
+});
+
+test('shows both buttons of the new screen at 320px, and switches with the keyboard', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await open(page, '/settings/appearance');
+  await screenButton(page, '新しい画面（作成中）').focus();
+  await page.keyboard.press('Enter');
+  await page.goto(`${hub.harness.baseUrl}/workspace/${hub.projectId}`);
+
+  await expect(newScreen(page)).toBeInViewport({ ratio: 1 });
+  const settings = page.getByRole('button', { name: '設定', exact: true });
+  for (const button of [settings, returnButton(page)]) await expect(button).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  await settings.focus();
+  await page.keyboard.press('Tab');
+  await expect(returnButton(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(newScreen(page)).toHaveCount(0);
+});
+
+test('names an unsaved file before switching, and keeps the edit when cancelled', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  fs.writeFileSync(path.join(hub.projectDir, 'notes.txt'), '最初の行\n');
+  await open(page, `/workspace/${hub.projectId}`);
+  await page.getByRole('navigation', { name: 'ローカルメニュー' }).getByRole('button', { name: 'ファイル', exact: true }).click();
+  await page.getByText('notes.txt', { exact: true }).click();
+  const editor = page.locator('.cm-content').filter({ visible: true });
+  await editor.click();
+  await page.keyboard.type('書きかけ');
+
+  // Within the app: a reload would drop the edit before the switch is asked about.
+  await page.evaluate(() => {
+    history.pushState({}, '', '/settings/appearance');
+    dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await screenButton(page, '新しい画面（作成中）').click();
+  const dialog = page.getByRole('alertdialog', { name: '画面を切り替えますか？' });
+  await expect(dialog).toContainText('notes.txt');
+  await dialog.getByRole('button', { name: 'キャンセル' }).click();
+  await expect(screenButton(page, 'いまの画面')).toHaveAttribute('aria-pressed', 'true');
+  await page.goBack();
+  await expect(editor).toContainText('書きかけ');
+});
+
+test('offers a reload when the file of the current screen is gone, as after an update of the hub', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('azito.workspaceFrame', 'next'));
+  await open(page, `/workspace/${hub.projectId}`);
+  await expect(newScreen(page)).toBeVisible();
+
+  // The built file: its name carries a hash of its content.
+  const gone = '**/assets/Workspace-*.js';
+  let refused = 0;
+  await page.route(gone, (route) => { refused++; return route.fulfill({ status: 404 }); });
+  // The seed above runs on every load and would bring the new screen back after the reload.
+  await page.addInitScript(() => localStorage.setItem('azito.workspaceFrame', 'current'));
+  await returnButton(page).click();
+  await expect(page.getByRole('alert').filter({ hasText: '画面を読み込めません' })).toBeVisible();
+  expect(refused).toBeGreaterThan(0);
+
+  await page.unroute(gone);
+  await page.getByRole('button', { name: '再読み込み' }).click();
+  await expect(page.getByRole('navigation', { name: 'ローカルメニュー' })).toBeVisible();
+});

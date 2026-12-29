@@ -12,6 +12,10 @@ import { execFileSync } from 'child_process';
 import { hkdfSync } from 'node:crypto';
 import { getDistributionInfo } from '../shared/distributionInfo';
 import { ActionService } from '../modules/actions/ActionService';
+import { HeldAnswerService, SEND_DELAY_MS, systemClock } from '../modules/held-answers/HeldAnswerService';
+import { SqliteHeldAnswerRepository } from '../modules/held-answers/SqliteHeldAnswerRepository';
+import { actionSource } from '../modules/held-answers/sources/actionSource';
+import { sessionRequestSource } from '../modules/held-answers/sources/sessionRequestSource';
 import { SqliteActionRepository } from '../modules/actions/SqliteActionRepository';
 import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
@@ -125,11 +129,13 @@ import { TaskCleanupService } from '../modules/tasks/TaskCleanupService';
 import { TaskThreadRunCloser } from '../modules/tasks/TaskThreadRunCloser';
 import { SqliteThreadRepository } from '../modules/threads/SqliteThreadRepository';
 import { ThreadConversations } from '../modules/threads/ThreadConversations';
+import { SqliteThreadNoteRepository } from '../modules/threads/notes/SqliteThreadNoteRepository';
 import { ThreadArchiveService } from '../modules/threads/ThreadArchiveService';
 import { SqliteThreadViewRepository } from '../modules/threads/SqliteThreadViewRepository';
 import { ThreadViews } from '../modules/threads/ThreadViews';
 import { ThreadGate } from '../modules/threads/ThreadGate';
 import { SqliteRunRepository } from '../modules/runs/SqliteRunRepository';
+import { SqliteThreadReferenceRepository } from '../modules/threads/references/SqliteThreadReferenceRepository';
 import { SqliteTaskTokenRepository } from '../modules/tasks/tokens/SqliteTaskTokenRepository';
 import { SqliteExecutionLogRepository } from '../modules/tasks/SqliteExecutionLogRepository';
 import { SqliteProjectServerRepository } from '../modules/projects/SqliteProjectServerRepository';
@@ -272,7 +278,9 @@ export interface Repositories {
   taskRepo: SqliteTaskRepository;
   threadRepo: SqliteThreadRepository;
   threadConversations: ThreadConversations;
+  threadNoteRepo: SqliteThreadNoteRepository;
   runRepo: SqliteRunRepository;
+  threadReferenceRepo: SqliteThreadReferenceRepository;
   taskTokenRepo: SqliteTaskTokenRepository;
   logRepo: SqliteExecutionLogRepository;
   projectServerRepo: SqliteProjectServerRepository;
@@ -392,6 +400,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   /** The wiki's services; the routes and (later) MCP share them. */
   wiki: WikiModule;
   actionService: ActionService;
+  heldAnswers: HeldAnswerService;
   mcp: McpModule;
   /** Messages between conversations: the routes, MCP tools and the dispatcher share them. */
   messages: MessagesModule;
@@ -512,7 +521,9 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
   const taskRepo = new SqliteTaskRepository(db, taskTokenRepo);
   const threadRepo = new SqliteThreadRepository(db);
   const threadConversations = new ThreadConversations(db);
+  const threadNoteRepo = new SqliteThreadNoteRepository(db);
   const runRepo = new SqliteRunRepository(db);
+  const threadReferenceRepo = new SqliteThreadReferenceRepository(db);
   const logRepo = new SqliteExecutionLogRepository(db);
   const projectServerRepo = new SqliteProjectServerRepository(db);
   const projectSecretRepo = new SqliteProjectSecretRepository(db);
@@ -540,7 +551,9 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
     taskRepo,
     threadRepo,
     threadConversations,
+    threadNoteRepo,
     runRepo,
+    threadReferenceRepo,
     taskTokenRepo,
     logRepo,
     projectServerRepo,
@@ -1234,6 +1247,21 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   });
   messageDispatcher = messageDispatcherInstance;
   sessions.events.subscribe((sessionId) => messageDispatcherInstance.conversationChanged(sessionId));
+
+  const heldAnswers = new HeldAnswerService({
+    repo: new SqliteHeldAnswerRepository(db),
+    sources: {
+      action: actionSource({ actions: actionService, threads: repos.threadRepo }),
+      session_request: sessionRequestSource({ requests: sessions.requests, service: sessions.service, sessions: repos.headlessConversations }),
+    },
+    blocked,
+    clock: systemClock,
+    delayMs: SEND_DELAY_MS,
+    changed: ({ id, source, itemId, state }) => {
+      infra.notificationBus.emit({ type: 'held-answer:updated', payload: { id, source, itemId, state } });
+    },
+    warn: (message) => console.warn(message),
+  });
   const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);
   const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
   const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor, cliStarts);
@@ -1266,6 +1294,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   return {
     wiki,
     actionService,
+    heldAnswers,
     mcp,
     composeReferences,
     messages: { service: messageService, dispatcher: messageDispatcherInstance, repo: messageRepo, conversations: messageConversations },
