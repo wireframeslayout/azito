@@ -100,6 +100,15 @@ Type `/`, `$` or `@` in the input to see suggestions from the harness. They are 
 - A sent `@W-41` is drawn with the current name and opens it when pressed; one that is gone says **Not found**.
 - Reaching the other side is the agent's work (the `azt-message` skill): naming it sends nothing by itself.
 
+## Messages with other conversations
+
+Chats and terminal windows can send messages to each other. This is off at first.
+
+- **Turn on**: choose “Exchange messages with other conversations” in the “…” menu of a chat’s heading, or in the status menu of a terminal window. You are asked first: conversations can then write to each other, and an arriving message makes the conversation work on its own and use your usage allowance. A CLI that is already open gets messages on its own only after it is started again. A terminal window can be started again from that dialog (what is running there stops); for a chat opened in the CLI, go back to the chat and open it in the CLI again.
+- **The list**: a conversation that has messaging on, or has messages, shows a count button in its heading. It lists the other conversations with their counts, the last message and its state, and today’s count. Choose one to read the exchange in order of time; “Open conversation” takes you there. It is read-only.
+- **Turn off**: the same menu item, or the switch under the list. No confirmation.
+- Not offered in split panes or on read-only devices.
+
 ## Questions and permissions
 
 When Claude asks something, or needs permission in an **Ask first** chat, a card appears in the chat. The chat list marks it **Waiting for you**.
