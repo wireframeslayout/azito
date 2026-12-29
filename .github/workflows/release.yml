@@ -187,16 +187,28 @@ jobs:
 
       - name: Test install.sh re-run detection
         run: |
-          PREFIX=$(mktemp -d)
-          mkdir -p "${PREFIX}/hub/current"
-          output=$(bash install.sh --prefix "$PREFIX" --yes 2>&1 || true)
+          HOME_DIR=$(mktemp -d)
+          PREFIX="${HOME_DIR}/.azito"
+          VERSION_DIR="${PREFIX}/hub/v0.0.0-test"
+          mkdir -p "${VERSION_DIR}/deploy" "${PREFIX}/hub" "${HOME_DIR}/.local/bin" "${HOME_DIR}/.config/systemd/user"
+          printf '#!/bin/sh\nexit 0\n' > "${VERSION_DIR}/node"
+          chmod +x "${VERSION_DIR}/node"
+          touch "${VERSION_DIR}/azito-hub.cjs" "${VERSION_DIR}/version.txt" "${VERSION_DIR}/run.sh"
+          cp deploy/azito-release.service "${VERSION_DIR}/deploy/azito-release.service"
+          cp deploy/com.azito.hub.plist "${VERSION_DIR}/deploy/com.azito.hub.plist"
+          ln -s "$VERSION_DIR" "${PREFIX}/hub/current"
+          touch "${PREFIX}/hub/.env"
+          printf '#!/bin/sh\nexit 0\n' > "${HOME_DIR}/.local/bin/azito"
+          chmod +x "${HOME_DIR}/.local/bin/azito"
+          sed "s|__AZITO_PREFIX__|${PREFIX}|g" deploy/azito-release.service > "${HOME_DIR}/.config/systemd/user/azito.service"
+          output=$(HOME="$HOME_DIR" bash install.sh --prefix "$PREFIX" --yes --no-service 2>&1)
           if echo "$output" | grep -q "already installed"; then
             echo "Re-run detection works"
           else
             echo "ERROR: install.sh did not detect existing installation" >&2
             exit 1
           fi
-          rm -rf "$PREFIX"
+          rm -rf "$HOME_DIR"
 
       - name: Create GitHub Release
         env:
