@@ -8,9 +8,15 @@ import { MOBILE_SHELL_SLOT_ID } from '../../hooks/useMobileShellPortalNode';
 import { useFrame } from './FrameProvider';
 import FrameArrival from './FrameArrival';
 import NextFrameHost from './NextFrameHost';
+import WorkspaceLoadFailure from './WorkspaceLoadFailure';
 import { useKeepCurrentProject } from './useReturnToCurrentFrame';
 
-const Workspace = lazy(() => import('../../pages/Workspace'));
+// Only a failed load is taken here (after an update of the hub the file of the old name is gone); an error in drawing
+// the screen goes where it always did.
+const Workspace = lazy(() => import('../../pages/Workspace').catch((error: unknown) => {
+  console.error('The workspace could not be loaded', error);
+  return { default: WorkspaceLoadFailure };
+}));
 const GlobalPageShell = lazy(() => import('../global/GlobalPageShell'));
 
 /**
@@ -23,7 +29,8 @@ export default function FrameHost() {
   const isGlobal = isGlobalPagePath(location.pathname);
   const { frame, destination, arrive } = useFrame();
   const current = frame === 'current';
-  useKeepCurrentProject(current, location.pathname);
+  // Until it has arrived, the URL is still the new screen's.
+  useKeepCurrentProject(current && !destination, location.pathname);
 
   return (
     <>

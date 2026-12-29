@@ -95,3 +95,30 @@ it('keeps the project the current screen was opened with across a round trip fro
   expect(screen.getByText('next-body')).toBeInTheDocument();
   expect(localStorage.getItem('workspace-active-project')).toBe('5');
 });
+
+// Another tab of the browser shares the saved project.
+async function leaveForNewScreen() {
+  const router = mount('/workspace/3');
+  await screen.findByText('current-body');
+  await act(async () => { await router.navigate('/settings/appearance'); });
+  await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'switch' })); });
+  localStorage.setItem('workspace-active-project', '9');
+  return router;
+}
+
+it('goes back to the project this tab showed, not the one another tab saved', async () => {
+  const router = await leaveForNewScreen();
+  await act(async () => { await router.navigate('/workspace/4'); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'return' })); });
+
+  expect(await screen.findByText('current-body')).toBeInTheDocument();
+  expect(router.state.location.pathname).toBe('/workspace/3');
+  expect(localStorage.getItem('workspace-active-project')).toBe('3');
+});
+
+it('gives the current screen this tab\'s project when switched back from the settings', async () => {
+  await leaveForNewScreen();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'switch' })); });
+
+  expect(localStorage.getItem('workspace-active-project')).toBe('3');
+});

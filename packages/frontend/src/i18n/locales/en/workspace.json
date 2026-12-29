@@ -435,6 +435,10 @@
       "emptyTitle": "Nothing here yet",
       "emptyDescription": "The new screen is still being built. You can go on working in the current screen."
     },
+    "loadFailed": {
+      "title": "The screen cannot be loaded",
+      "description": "After AZITO has been updated, reloading fixes this."
+    },
     "failed": {
       "title": "The new screen cannot be shown",
       "description": "It could not be loaded or drawn.",

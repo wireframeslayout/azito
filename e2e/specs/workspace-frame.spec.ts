@@ -127,3 +127,23 @@ test('names an unsaved file before switching, and keeps the edit when cancelled'
   await page.goBack();
   await expect(editor).toContainText('書きかけ');
 });
+
+test('offers a reload when the file of the current screen is gone, as after an update of the hub', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('azito.workspaceFrame', 'next'));
+  await open(page, `/workspace/${hub.projectId}`);
+  await expect(newScreen(page)).toBeVisible();
+
+  // The built file: its name carries a hash of its content.
+  const gone = '**/assets/Workspace-*.js';
+  let refused = 0;
+  await page.route(gone, (route) => { refused++; return route.fulfill({ status: 404 }); });
+  // The seed above runs on every load and would bring the new screen back after the reload.
+  await page.addInitScript(() => localStorage.setItem('azito.workspaceFrame', 'current'));
+  await returnButton(page).click();
+  await expect(page.getByRole('alert').filter({ hasText: '画面を読み込めません' })).toBeVisible();
+  expect(refused).toBeGreaterThan(0);
+
+  await page.unroute(gone);
+  await page.getByRole('button', { name: '再読み込み' }).click();
+  await expect(page.getByRole('navigation', { name: 'ローカルメニュー' })).toBeVisible();
+});

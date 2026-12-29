@@ -1,16 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { matchWorkspacePath, paths } from '../../../paths';
+import { paths, projectIdOfPath } from '../../../paths';
 import { useTerminalTheme } from '../../../hooks/useTerminalTheme';
 import { useWorkspaceCatalog } from '../../../hooks/useWorkspaceCatalog';
-import { useWorkspaceTargets } from '../../../hooks/useWorkspaceTargets';
 import { Button, EmptyState } from '../../ui';
-import { useFrame } from '../FrameProvider';
-import { readCurrentProjectId, useReturnToCurrentFrame } from '../useReturnToCurrentFrame';
+import { useReturnToCurrentFrame } from '../useReturnToCurrentFrame';
 import { readNextProjectId, saveNextProjectId } from './nextFrameStorage';
-import { destinationFor, requestFromLocation, taskRequest, terminalRequest, type OpenRequest } from './openRequest';
-import OpenElsewhereNotice from './OpenElsewhereNotice';
 
 /** The project of the URL, else the one this screen remembered. It also gives the terminal theme its project. */
 function useNextProject(urlId: string | undefined): string | null {
@@ -28,59 +24,21 @@ function useNextProject(urlId: string | undefined): string | null {
   return projectId;
 }
 
-/** Takes what search, notifications and URLs ask to open: this screen cannot show any of it yet. */
-function useOpenRequests(urlId: string | undefined): [OpenRequest | null, () => void] {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const { setOnOpenTask, setOnOpenInTerminal } = useWorkspaceTargets();
-  const [request, setRequest] = useState<OpenRequest | null>(null);
-  const urlIdRef = useRef(urlId);
-  urlIdRef.current = urlId;
-
-  useEffect(() => {
-    setOnOpenTask((taskId, projectId) => setRequest(taskRequest(taskId, projectId)));
-    setOnOpenInTerminal((req) => setRequest(terminalRequest(req, urlIdRef.current)));
-    return () => {
-      setOnOpenTask(null);
-      setOnOpenInTerminal(null);
-    };
-  }, [setOnOpenTask, setOnOpenInTerminal]);
-
-  useEffect(() => {
-    const incoming = requestFromLocation(location.search, location.state, urlIdRef.current);
-    if (!incoming) return;
-    setRequest(incoming);
-    navigate(location.pathname, { replace: true, state: {} });
-  }, [location.search, location.state, location.pathname, navigate]);
-
-  return [request, () => setRequest(null)];
-}
-
 /** The new screen (still being built): the place of its one-column sidebar and of the content. */
 export default function NextFrame() {
   const { t } = useTranslation(['workspace', 'common']);
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const urlId = matchWorkspacePath(pathname)?.id;
+  const urlId = projectIdOfPath(pathname);
   const projectId = useNextProject(urlId);
-  const { allProjects, allTasks, projectsLoaded, error } = useWorkspaceCatalog();
-  const { switchFrame } = useFrame();
+  const { allProjects, projectsLoaded, error } = useWorkspaceCatalog();
   const returnToCurrent = useReturnToCurrentFrame();
-  const [request, closeRequest] = useOpenRequests(urlId);
 
   const project = allProjects.find((p) => String(p.id) === projectId);
   const projectLabel = project?.name
     ?? (projectId !== null && !projectsLoaded
       ? t(error ? 'workspace:frame.next.projectError' : 'common:states.loading')
       : t('workspace:frame.next.noProject'));
-
-  const openInCurrent = () => {
-    if (!request) return;
-    const owner = request.projectId
-      ?? allTasks.find((task) => task.id === request.taskId)?.projectId
-      ?? readCurrentProjectId();
-    void switchFrame('current', destinationFor(request, owner));
-  };
 
   return (
     <div className="next-frame">
@@ -98,7 +56,6 @@ export default function NextFrame() {
       <main className="next-frame-content">
         <EmptyState title={t('workspace:frame.next.emptyTitle')} description={t('workspace:frame.next.emptyDescription')} />
       </main>
-      <OpenElsewhereNotice open={request !== null} onOpenInCurrent={openInCurrent} onClose={closeRequest} />
       <style>{`
         .next-frame { position: absolute; inset: 0; display: flex; overflow: hidden; }
         .next-frame-sidebar {

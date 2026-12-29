@@ -17,12 +17,15 @@ vi.mock('../../../pages/Workspace', () => ({ default: () => <div>current-body</d
 vi.mock('../../global/GlobalPageShell', () => ({ default: () => null }));
 vi.mock('../../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
 vi.mock('../../../hooks/useToast', () => ({ useToast: () => ({ showToast: () => {} }) }));
-vi.mock('../../../hooks/useTerminalTheme', () => ({ useTerminalTheme: () => ({ setActiveProjectId: mocks.theme }) }));
-vi.mock('../../../hooks/useWorkspaceCatalog', () => ({
-  useWorkspaceCatalog: () => {
+// Only the new screen's own drawing uses the theme: throwing there breaks it and nothing around it.
+vi.mock('../../../hooks/useTerminalTheme', () => ({
+  useTerminalTheme: () => {
     if (mocks.broken) throw new Error('broken');
-    return { allProjects: [{ id: 3, name: 'Alpha' }], allTasks: [{ id: 12, projectId: 5 }], projectsLoaded: true, error: null };
+    return { setActiveProjectId: mocks.theme };
   },
+}));
+vi.mock('../../../hooks/useWorkspaceCatalog', () => ({
+  useWorkspaceCatalog: () => ({ allProjects: [{ id: 3, name: 'Alpha' }], allTasks: [{ id: 12, projectId: 5 }], projectsLoaded: true, error: null }),
 }));
 
 type Targets = ReturnType<typeof useWorkspaceTargets>;
@@ -70,6 +73,22 @@ describe('the new screen', () => {
     expect(await screen.findByText('Alpha')).toBeInTheDocument();
   });
 
+  it('reads the project of a /projects URL too', async () => {
+    await mount('/projects/3');
+    expect(await screen.findByText('Alpha')).toBeInTheDocument();
+    expect(localStorage.getItem('azito.frame.next.activeProject')).toBe('3');
+  });
+
+  it('keeps a request to open while it cannot be drawn', async () => {
+    mocks.broken = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const router = await mount('/workspace/3?chat=9');
+    notice();
+    await openInCurrent();
+    expect(await screen.findByText('current-body')).toBeInTheDocument();
+    expect(router.state.location).toMatchObject({ pathname: '/workspace/3', search: '?chat=9' });
+  });
+
   it('offers the way back when it cannot be drawn', async () => {
     mocks.broken = true;
     localStorage.setItem('workspace-active-project', '7');
@@ -115,6 +134,12 @@ describe('a request to open something', () => {
     await act(async () => {});
     await act(async () => { targets.onOpenInTerminal!({ serverName: 'local', target: 'a:1' }); });
     await expectOpens(router, '/workspace/7', '?server=local&target=a%3A1', null);
+  });
+
+  it('takes what a /projects URL asks for', async () => {
+    const router = await mount('/projects/3?chat=9');
+    await screen.findByText('Alpha');
+    await expectOpens(router, '/workspace/3', '?chat=9', null);
   });
 
   it('takes a chat from the location state, and removes it from the new screen', async () => {

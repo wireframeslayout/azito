@@ -435,6 +435,10 @@
       "emptyTitle": "ここには、まだ何もありません",
       "emptyDescription": "新しい画面は作成中です。作業は、いまの画面で続けられます。"
     },
+    "loadFailed": {
+      "title": "画面を読み込めません",
+      "description": "AZITO が更新されたあとは、再読み込みすると直ります。"
+    },
     "failed": {
       "title": "新しい画面を表示できません",
       "description": "読み込みか表示に失敗しました。",

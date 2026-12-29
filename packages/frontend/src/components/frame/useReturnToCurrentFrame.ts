@@ -1,32 +1,29 @@
-import { useCallback, useEffect, useRef } from 'react';
-import { matchPath, useLocation } from 'react-router-dom';
-import { isGlobalPagePath, matchWorkspacePath, paths } from '../../paths';
+import { useCallback, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
+import { isGlobalPagePath, paths, projectIdOfPath } from '../../paths';
 import { ACTIVE_PROJECT_KEY } from '../../pages/workspace/types';
-import { useFrame } from './FrameProvider';
+import { saveCurrentProject, useFrame } from './FrameProvider';
 
-/** The project the current screen remembers. */
-export function readCurrentProjectId(): string | null {
-  return localStorage.getItem(ACTIVE_PROJECT_KEY);
+/** The current screen's project: the one this tab showed, else (reloaded in the new screen) the saved one. */
+export function useReadCurrentProjectId(): () => string | null {
+  const { shownProject } = useFrame();
+  return useCallback(() => shownProject.current ?? localStorage.getItem(ACTIVE_PROJECT_KEY), [shownProject]);
 }
 
 /**
- * The current screen saves its project only when the URL changes it: one it was opened with is held by the screen alone
- * and would go with it. It is saved as that screen is left.
+ * Follows the project the current screen shows. It saves it only when the URL changes it: one it was opened with is
+ * held by the screen alone and would go with it, so it is saved as that screen is left.
  */
-export function useKeepCurrentProject(isCurrent: boolean, pathname: string): void {
-  const shown = useRef<string>(undefined);
-  if (isCurrent && !isGlobalPagePath(pathname)) {
-    const id = matchWorkspacePath(pathname)?.id ?? matchPath('/projects/:id', pathname)?.params.id;
-    if (id) shown.current = id;
+export function useKeepCurrentProject(isShown: boolean, pathname: string): void {
+  const { shownProject } = useFrame();
+  if (isShown) {
+    // Without one in the URL, the screen opens with the saved one.
+    const id = projectIdOfPath(pathname) ?? shownProject.current ?? localStorage.getItem(ACTIVE_PROJECT_KEY);
+    shownProject.current = id ?? undefined;
   }
   useEffect(() => {
-    if (isCurrent || !shown.current) return;
-    try {
-      localStorage.setItem(ACTIVE_PROJECT_KEY, shown.current);
-    } catch {
-      // The browser cannot save: said when the frame was switched.
-    }
-  }, [isCurrent]);
+    if (!isShown && shownProject.current) saveCurrentProject(shownProject.current);
+  }, [isShown, shownProject]);
 }
 
 /**
@@ -36,9 +33,10 @@ export function useKeepCurrentProject(isCurrent: boolean, pathname: string): voi
 export function useReturnToCurrentFrame(): () => void {
   const { switchFrame } = useFrame();
   const { pathname } = useLocation();
+  const readCurrentProjectId = useReadCurrentProjectId();
   return useCallback(() => {
     const onWorkspace = !isGlobalPagePath(pathname);
-    const stored = readCurrentProjectId();
-    void switchFrame('current', onWorkspace ? { to: stored ? paths.workspace(stored) : paths.root() } : undefined);
-  }, [switchFrame, pathname]);
+    const projectId = readCurrentProjectId();
+    void switchFrame('current', onWorkspace ? { to: projectId ? paths.workspace(projectId) : paths.root() } : undefined);
+  }, [switchFrame, pathname, readCurrentProjectId]);
 }

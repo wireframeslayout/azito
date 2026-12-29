@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Button, EmptyState, LoadingState } from '../ui';
 import { useWorkspaceTargets } from '../../hooks/useWorkspaceTargets';
 import { FrameErrorBoundary } from './FrameErrorBoundary';
+import OpenElsewhereNotice from './next/OpenElsewhereNotice';
 import { useReturnToCurrentFrame } from './useReturnToCurrentFrame';
 
 const NextFrame = lazy(() => import('./next/NextFrame'));
@@ -34,10 +35,13 @@ export default function NextFrameHost() {
   useEffect(() => { setActiveTabId(null); }, [setActiveTabId]);
 
   return (
-    <FrameErrorBoundary fallback={<NextFrameFailure />}>
-      <Suspense fallback={<LoadingState />}>
-        <NextFrame />
-      </Suspense>
-    </FrameErrorBoundary>
+    <>
+      <FrameErrorBoundary fallback={<NextFrameFailure />}>
+        <Suspense fallback={<LoadingState />}>
+          <NextFrame />
+        </Suspense>
+      </FrameErrorBoundary>
+      <OpenElsewhereNotice />
+    </>
   );
 }
