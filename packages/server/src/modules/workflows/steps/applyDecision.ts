@@ -54,7 +54,7 @@ function previousOf(step: SnapshotStep, rows: StepRow[], steps: readonly Snapsho
     return partners.map((row) => ({
       stepId: row.stepId,
       lane: row.lane,
-      lanes: earlier.profiles.length,
+      lanes: earlier.profiles?.length ?? 1,
       profile: row.profile,
       summary: row.summary,
       approvedDespite: row.reason,
@@ -73,7 +73,7 @@ export function startOfRow(
   const step = snapshot.steps.find((s) => s.id === row.stepId)!;
   const retry = causes.map((id) => {
     const cause = rows.find((other) => other.id === id)!;
-    const lanes = snapshot.steps.find((s) => s.id === cause.stepId)!.profiles.length;
+    const lanes = snapshot.steps.find((s) => s.id === cause.stepId)!.profiles?.length ?? 1;
     return { stepId: cause.stepId, lane: cause.lane, lanes, profile: cause.profile, reason: cause.reason };
   });
   return stepKindOf(step)!.buildStart({

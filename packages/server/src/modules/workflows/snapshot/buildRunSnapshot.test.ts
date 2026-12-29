@@ -3,11 +3,13 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { resolveRoot } from '../../../shared/releaseInfo';
 import { loadPromptModules } from '../../prompt/PromptModuleLoader';
 import type { ExecutionProfile } from '../../profiles/ExecutionProfile';
 import { SidekickPackageLoader } from '../../sidekicks/SidekickPackageLoader';
 import type { Workflow, WorkflowLayer, WorkflowStep } from '../Workflow';
+import { STEP_KIND_RULES, type StepKindRule, type WorkflowStepToml } from '../stepKindRules';
 import { parseWorkflowToml } from '../workflowSchema';
 import { WorkflowLoader, type WorkflowLookup } from '../WorkflowLoader';
 import {
@@ -16,7 +18,7 @@ import {
   type SkillLookup,
 } from './buildRunSnapshot';
 import { hashRunSnapshot, parseRunSnapshot } from './fingerprint';
-import type { RunTarget, SnapshotSkillFile } from './RunSnapshotContent';
+import type { RunTarget, SnapshotSkillFile, SnapshotStep } from './RunSnapshotContent';
 
 const fsControl = vi.hoisted(() => ({
   vanishPath: null as string | null,
@@ -193,6 +195,68 @@ function simpleSources(overrides: Partial<Parameters<typeof makeSources>[0]> = {
 }
 
 describe('buildRunSnapshot', () => {
+  it('reads, snapshots, restores, and fingerprints a test-only kind with no profiles or skill', () => {
+    const registry = STEP_KIND_RULES as unknown as Record<string, StepKindRule>;
+    const evaluate: StepKindRule = {
+      tomlFields: { prompt: z.string().min(1) },
+      requiredToml: ['prompt'],
+      snapshotFields: { prompt: z.string().min(1) },
+      skillField: null,
+      profileField: null,
+      omitKindWhenDefault: false,
+      normalizeToml(step: WorkflowStepToml, index: number, all: readonly WorkflowStepToml[]) {
+        return {
+          id: step.id,
+          label: step.label ?? step.id,
+          kind: 'evaluate',
+          after: step.after ?? (index === 0 ? [] : [all[index - 1].id]),
+          confirm: step.confirm,
+          prompt: step.prompt,
+        } as unknown as WorkflowStep;
+      },
+      toSnapshot(step) {
+        const value = step as unknown as Record<string, unknown>;
+        return {
+          id: value.id as string,
+          kind: 'evaluate',
+          label: value.label as string,
+          after: value.after as string[],
+          confirm: value.confirm as boolean,
+          prompt: value.prompt as string,
+        } as SnapshotStep;
+      },
+      profileNames: () => [],
+      conversation: () => undefined,
+      ruleInput(step) {
+        const value = step as unknown as Record<string, unknown>;
+        return { id: value.id as string, after: value.after as string[], confirm: value.confirm as boolean };
+      },
+    };
+    registry.evaluate = evaluate;
+    try {
+      const workflow = loadWorkflowFromToml('evaluate', 'name = "evaluate"\nlabel = "Evaluate"\n[[steps]]\nid = "ask"\nkind = "evaluate"\nprompt = "Pick one"');
+      expect(workflow.kind).toBe('found');
+      if (workflow.kind !== 'found') throw new Error('expected test workflow');
+      const result = buildRunSnapshot(
+        { workflowName: 'evaluate', projectId: null, defaultProfile: 'unused', target: makeTarget() },
+        {
+          workflow: () => workflow,
+          profile: () => { throw new Error('choice must not resolve profiles'); },
+          skill: () => { throw new Error('choice must not resolve skills'); },
+          module: () => null,
+        },
+      );
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('expected test snapshot');
+      expect(result.snapshot.steps).toEqual([{ id: 'ask', kind: 'evaluate', label: 'ask', after: [], confirm: false, prompt: 'Pick one' }]);
+      const restored = parseRunSnapshot(JSON.stringify(result.snapshot));
+      expect(restored).toEqual(result.snapshot);
+      expect(hashRunSnapshot(restored)).toBe(hashRunSnapshot(result.snapshot));
+    } finally {
+      delete registry.evaluate;
+    }
+  });
+
   it('builds a snapshot from the builtin dev-standard workflow and its builtin skills', () => {
     const workflowDir = path.join(resolveRoot(), 'harness', 'workflows');
     const sidekickDir = path.join(resolveRoot(), 'harness', 'sidekicks');

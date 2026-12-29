@@ -18,9 +18,9 @@ export interface SnapshotStep {
   skill?: string;
   after: string[];
   confirm: boolean;
-  writes: boolean;
-  conversation: WorkflowConversation;
-  profiles: string[];
+  writes?: boolean;
+  conversation?: WorkflowConversation;
+  profiles?: string[];
   onFail?: string;
   maxRetries?: number;
   verify?: WorkflowVerifyKind;

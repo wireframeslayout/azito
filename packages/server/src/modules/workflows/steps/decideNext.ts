@@ -26,6 +26,7 @@ function startStep(progress: StepProgress, causes: number[]): StepAction {
   const { step } = progress;
   const attempt = progress.attempt + 1;
   if (stepKindOf(step) === null) return { type: 'hold', stepId: step.id, attempt, reason: 'unknown_step_kind', causes };
+  if (step.profiles === undefined) throw new Error(`Agent step "${step.id}" has no profiles in its snapshot`);
   return { type: 'start', stepId: step.id, attempt, profiles: step.profiles, causes };
 }
 

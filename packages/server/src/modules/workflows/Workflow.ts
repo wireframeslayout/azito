@@ -61,7 +61,7 @@ export interface WorkflowStepBase {
 }
 
 export interface AgentWorkflowStep extends WorkflowStepBase {
-  kind: 'agent';
+  kind: string;
   skill: string;
   writes: boolean;
   conversation: WorkflowConversation;

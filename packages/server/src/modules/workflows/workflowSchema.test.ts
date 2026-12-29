@@ -100,9 +100,10 @@ ${TWO_STEPS}`));
   });
 
   it('names an unknown kind and the available kinds', () => {
-    const message = errorOf(doc('[[steps]]\nid = "review"\nkind = "future"\nskill = "s"'));
+    const message = errorOf(doc('[[steps]]\nid = "review"\nkind = "choice"\nprofiles = "x"'));
     expect(message).toContain('steps[0] (review).kind');
-    expect(message).toContain('unknown kind "future" (available: agent)');
+    expect(message).toContain('unknown kind "choice" (available: agent)');
+    expect(message).not.toContain('profiles');
   });
 
   it('requires skill for agent', () => {

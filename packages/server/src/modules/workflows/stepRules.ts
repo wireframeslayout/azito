@@ -5,8 +5,8 @@ export interface StepRuleInput {
   id: string;
   after?: string[];
   confirm: boolean;
-  writes: boolean;
-  conversation: WorkflowConversation;
+  writes?: boolean;
+  conversation?: WorkflowConversation;
   count?: number;
   profiles?: string[];
   onFail?: string;
@@ -131,7 +131,7 @@ function checkPartners(step: StepRuleInput, i: number, form: StepRuleForm, addIs
   }
   if (Math.max(count, named) >= 2) {
     const byCount = count >= 2;
-    if (step.conversation !== 'new') {
+    if (step.conversation !== undefined && step.conversation !== 'new') {
       const subject = byCount ? 'count of 2 or more needs' : 'two or more profiles need';
       addIssue({ message: `${subject} conversation = "new"`, path: ['steps', i, 'conversation'] });
     }
@@ -167,7 +167,7 @@ function checkParallelSteps(steps: readonly StepRuleInput[], deps: StepDependenc
       if (!areParallel(steps, deps, i, j)) continue;
       const a = steps[i];
       const b = steps[j];
-      if (a.writes || b.writes) {
+      if (a.writes === true || b.writes === true) {
         const writerIndex = a.writes ? i : j;
         const otherId = a.writes ? b.id : a.id;
         addIssue({ message: `parallel with "${otherId}": writes = true cannot run in parallel`, path: ['steps', writerIndex, 'writes'] });

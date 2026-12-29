@@ -50864,7 +50864,7 @@
                                   "properties": {
                                     "kind": {
                                       "type": "string",
-                                      "const": "agent"
+                                      "minLength": 1
                                     },
                                     "id": {
                                       "type": "string"
@@ -51287,7 +51287,7 @@
                                 "properties": {
                                   "kind": {
                                     "type": "string",
-                                    "const": "agent"
+                                    "minLength": 1
                                   },
                                   "id": {
                                     "type": "string"

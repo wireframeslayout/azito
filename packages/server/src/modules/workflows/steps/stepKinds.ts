@@ -1,4 +1,4 @@
-import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
+import type { SnapshotAgentStep, SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { parallelStepIds } from '../stepRules';
 import { isWorkflowStepKind, type WorkflowStepKind } from '../stepKindRules';
 import type { StepRow } from './StepRow';
@@ -23,7 +23,10 @@ export interface StepKind {
 const agent: StepKind = {
   buildStart({ snapshot, step, taskId, row, comment, previous, retry }) {
     const profileName = row.profile!;
-    if (step.skill === undefined) throw new Error(`Agent step "${step.id}" has no skill in its snapshot`);
+    const agentStep = step as SnapshotAgentStep;
+    if (agentStep.skill === undefined || agentStep.profiles === undefined || agentStep.writes === undefined || agentStep.conversation === undefined) {
+      throw new Error(`Agent step "${step.id}" is missing required fields in its snapshot`);
+    }
     return {
       stepRowId: row.id,
       runId: row.runId,
@@ -32,14 +35,14 @@ const agent: StepKind = {
       label: step.label,
       attempt: row.attempt,
       lane: row.lane,
-      lanes: step.profiles.length,
+      lanes: agentStep.profiles.length,
       parallel: parallelStepIds(snapshot.steps).has(step.id),
-      skill: { name: step.skill, ...snapshot.skills[step.skill] },
+      skill: { name: agentStep.skill, ...snapshot.skills[agentStep.skill] },
       modules: snapshot.modules,
       profile: { name: profileName, ...snapshot.profiles[profileName] },
       target: snapshot.target,
-      conversation: step.conversation,
-      writes: step.writes,
+      conversation: agentStep.conversation,
+      writes: agentStep.writes,
       verify: step.verify ?? null,
       comment,
       previous,

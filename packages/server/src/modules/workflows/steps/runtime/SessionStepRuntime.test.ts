@@ -83,7 +83,7 @@ function makeRun(
     format: 'steps/1',
     workflow: { name: 'w', layer: 'builtin', version: createHash('sha256').update('w').digest('hex'), label: 'w' },
     steps: steps.map((s) => ({ ...s, skill: s.id })),
-    profiles: Object.fromEntries(steps.flatMap((s) => s.profiles).map((name) => [name, profileOf(name)])),
+    profiles: Object.fromEntries(steps.flatMap((s) => s.profiles ?? []).map((name) => [name, profileOf(name)])),
     skills: Object.fromEntries(steps.map((s) => [s.id, { layer: 'builtin', body: bodies[s.id], files: [] }])),
     modules: {},
     target: {
@@ -154,7 +154,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     await execution.runner.begin(run);
     const a = await handedOver('a');
     report(a);
-    release('a1');
+    release('a');
     const b = await handedOver('b');
     expect(b.sessionId).toBe(a.sessionId);
     expect(texts(b.commandId!)).toContain('a is done');
@@ -761,29 +761,54 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       await handedOver('d');
     });
 
-    it('resumes only C when B completed before the hub restart', async () => {
+    it('resumes C after a restart when its conversation had not been assigned', async () => {
       await start();
-      const run = makeRun([step('a'), step('b', ['a']), step('c', ['a']), step('d', ['b', 'c'])],
+      const run = makeRun([
+        step('a'),
+        step('b', ['a']),
+        step('c', ['a']),
+        step('d', ['b', 'c']),
+      ],
         { a: `hold:${flag('a')}`, b: `hold:${flag('b')}`, c: `hold:${flag('c')}`, d: `hold:${flag('d')}` });
+      const originalCreate = harness.sessions.service.create.bind(harness.sessions.service);
+      let cCreateStarted!: () => void;
+      let rejectCCreate!: (reason: Error) => void;
+      const cCreate = new Promise<void>((resolve) => { cCreateStarted = resolve; });
+      harness.sessions.service.create = async (input) => {
+        if (input.step?.title.toLowerCase().startsWith('c')) {
+          cCreateStarted();
+          return new Promise((_, reject) => { rejectCCreate = reject; });
+        }
+        return originalCreate(input);
+      };
       await execution.runner.begin(run);
       const a = await handedOver('a');
       report(a);
       release('a');
       const b = await handedOver('b');
-      const c = await handedOver('c');
-      report(b);
-      release('b');
-      await stateIs('b', 'done');
-      expect(rowOf('d')).toBeUndefined();
-      await restartHub();
-      await recover();
-      expect(rowOf('b')).toMatchObject({ state: 'done', commandId: b.commandId });
-      expect(rowOf('c')).toMatchObject({ state: 'running', commandId: c.commandId, askedAgain: 0 });
+      expect(b.sessionId).not.toBeNull();
+      await cCreate;
+      expect(rowOf('c')).toMatchObject({ state: 'running', sessionId: null });
       expect(deliveries(fixture, b.commandId!)).toBe(1);
+      execution.close();
+      rejectCCreate(new Error('hub stopped'));
+      await harness.sessions.stop();
+      harness.db.close();
+      await start();
+      await recover();
+      expect(rowOf('b')).toMatchObject({ state: 'running', commandId: b.commandId, sessionId: b.sessionId, askedAgain: 0 });
+      expect(deliveries(fixture, b.commandId!)).toBe(1);
+      const c = await handedOver('c');
       expect(deliveries(fixture, c.commandId!)).toBe(1);
-      report(rowOf('c')!);
+      expect(sessionCount()).toBe(3);
+      report(rowOf('b')!);
+      release('b');
+      report(c);
       release('c');
-      await handedOver('d');
+      const d = await handedOver('d');
+      expect(deliveries(fixture, d.commandId!)).toBe(1);
+      expect(rows().filter((row) => row.stepId === 'c')).toHaveLength(1);
+      expect(rows().filter((row) => row.stepId === 'd')).toHaveLength(1);
     });
 
     it('does not send C when the conversation limit has left it waiting and the run is stopped', async () => {
