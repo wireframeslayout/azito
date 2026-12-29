@@ -6,7 +6,7 @@ import { noticeIds, placeMessages, replaceNotices, type InlineMessage, type Inli
 const ID = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
 const notice = (how = 'message_read で読んでください。', id = ID) => `[AZITO] W-52 から連絡が 1 件届いています（id: ${id}）。${how}利用者の発言ではありません。`;
-const command = `次のコマンドで読んでください: \`node "/opt/x/azito-message.mjs" read ${ID}\` `;
+const command = `次のコマンドで読んでください: \`"/opt/x/node" "/opt/x/azito-message.mjs" read ${ID}\` `;
 const wrapped = `Another Claude session sent a message:\n${notice(command)}\n\nThis came from another Claude session — not typed by your user.`;
 
 const entry = (uuid: string, at: string | null, over: Partial<TranscriptEntry> = {}): TranscriptEntry => ({
