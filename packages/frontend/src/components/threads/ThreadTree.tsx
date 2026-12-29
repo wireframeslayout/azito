@@ -93,8 +93,8 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
     || isViewed(node)
     || placed?.has(threadKey(node.thread.id)) === true);
   const groups = useKeptPlaces(rowGroups(shown, placed), placed !== null, view);
-  const rows = threadRows(groups, open);
   const more = placed ? drawn.current.more : tree.length - shown.length;
+  const rows = threadRows(groups, open, more > 0 ? 1 : 0);
   const staleShown = placed ? drawn.current.stale : stale;
   // The same for the same input, so it can be noted while drawing.
   drawn.current = { view, keys: new Set(groups.flatMap((group) => group.rows.map((row) => row.key))), more, stale: staleShown };
@@ -182,6 +182,8 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
             const common = {
               ...keys.itemProps(row.key),
               level: row.level,
+              posinset: row.posinset,
+              setsize: row.setsize,
               selected: row.key === selectedKey,
               gone: row.gone,
               onClick: () => activate(row.key),
@@ -228,6 +230,8 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
               {...keys.itemProps(MORE_KEY)}
               role="treeitem"
               aria-level={1}
+              aria-posinset={rows.filter((row) => row.level === 1).length + 1}
+              aria-setsize={rows.filter((row) => row.level === 1).length + 1}
               className="thread-more row-hover"
               data-press={pressValue('more', 'more/')}
               onClick={() => activate(MORE_KEY)}

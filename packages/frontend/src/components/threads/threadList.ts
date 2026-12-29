@@ -10,9 +10,17 @@ export interface ThreadNode {
   movedAt: string;
 }
 
-export type ThreadRowModel =
-  | { kind: 'thread'; key: string; level: number; gone: boolean; node: ThreadNode; parent: ThreadNode | null; expandable: boolean; expanded: boolean }
-  | { kind: 'chat'; key: string; level: number; gone: boolean; node: ThreadNode; chat: ChatSession };
+/** Where a row stands among its siblings: the flat list of rows does not say it by itself. */
+interface RowPosition {
+  level: number;
+  posinset: number;
+  setsize: number;
+}
+
+export type ThreadRowModel = RowPosition & (
+  | { kind: 'thread'; key: string; gone: boolean; node: ThreadNode; parent: ThreadNode | null; expandable: boolean; expanded: boolean }
+  | { kind: 'chat'; key: string; gone: boolean; node: ThreadNode; chat: ChatSession }
+);
 
 /** A row in the form `useKeptPlaces` keeps: a thread (`chat` null) or a conversation of it. */
 export interface PlacedRow {
@@ -93,20 +101,22 @@ export function rowGroups(nodes: ThreadNode[], placed: ReadonlySet<string> | nul
   return groups;
 }
 
-/** The rows of the tree from top to bottom, as they are drawn. */
-export function threadRows(groups: RowGroup[], open: ReadonlySet<number>): ThreadRowModel[] {
+/** The rows of the tree from top to bottom, as they are drawn. `after`: the items the list adds below them at the top level. */
+export function threadRows(groups: RowGroup[], open: ReadonlySet<number>, after: number): ThreadRowModel[] {
   const rowsOf = new Map(groups.map((group) => [group.id, group.rows]));
   const rows: ThreadRowModel[] = [];
-  const add = ({ key, gone, node }: PlacedRow, parent: ThreadNode | null, level: number) => {
+  const add = ({ key, gone, node }: PlacedRow, parent: ThreadNode | null, { level, posinset, setsize }: RowPosition) => {
     const chats = rowsOf.get(`chats:${node.thread.id}`) ?? [];
     const subthreads = rowsOf.get(`subthreads:${node.thread.id}`) ?? [];
     const expandable = chats.length + subthreads.length > 0;
     const expanded = expandable && open.has(node.thread.id);
-    rows.push({ kind: 'thread', key, level, gone, node, parent, expandable, expanded });
+    rows.push({ kind: 'thread', key, level, posinset, setsize, gone, node, parent, expandable, expanded });
     if (!expanded) return;
-    for (const row of chats) rows.push({ kind: 'chat', key: row.key, level: level + 1, gone: row.gone, node, chat: row.chat! });
-    for (const row of subthreads) add(row, node, level + 1);
+    const below = (index: number): RowPosition => ({ level: level + 1, posinset: index + 1, setsize: chats.length + subthreads.length });
+    chats.forEach((row, index) => rows.push({ kind: 'chat', key: row.key, ...below(index), gone: row.gone, node, chat: row.chat! }));
+    subthreads.forEach((row, index) => add(row, node, below(chats.length + index)));
   };
-  for (const row of rowsOf.get('top') ?? []) add(row, null, 1);
+  const top = rowsOf.get('top') ?? [];
+  top.forEach((row, index) => add(row, null, { level: 1, posinset: index + 1, setsize: top.length + after }));
   return rows;
 }

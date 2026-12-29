@@ -18,7 +18,7 @@ describe('the tree of threads', () => {
 
   it('draws rows for two conversations or more, and none for one or an archived one', () => {
     const chats = [aChat(11, 2), aChat(12, 3), aChat(13, 3), aChat(14, 2, { archivedAt: at(1) })];
-    const rows = threadRows(rowGroups(buildThreadTree([aThread(1), aThread(2), aThread(3)], chats), null), new Set([1, 2, 3]));
+    const rows = threadRows(rowGroups(buildThreadTree([aThread(1), aThread(2), aThread(3)], chats), null), new Set([1, 2, 3]), 0);
     expect(keys(rows)).toEqual([['t:3', 1], ['c:13', 2], ['c:12', 2], ['t:2', 1], ['t:1', 1]]);
     expect(rows.map((row) => row.kind === 'thread' && row.expandable)).toEqual([true, false, false, false, false]);
   });
@@ -30,7 +30,15 @@ describe('the tree of threads', () => {
 
   it('takes in no row that is not on screen while they are held', () => {
     const tree = buildThreadTree([aThread(1), aThread(2), aThread(3, { parentId: 2 })], []);
-    const rows = threadRows(rowGroups(tree, new Set(['t:2'])), new Set([2]));
+    const rows = threadRows(rowGroups(tree, new Set(['t:2'])), new Set([2]), 0);
     expect(keys(rows)).toEqual([['t:2', 1]]);
+  });
+
+  it('says where each row stands among its siblings, what follows the list included', () => {
+    const tree = buildThreadTree([aThread(1), aThread(2), aThread(3, { parentId: 2 })], [aChat(11, 2), aChat(12, 2)]);
+    const rows = threadRows(rowGroups(tree, null), new Set([2]), 1);
+    expect(rows.map((row) => [row.key, row.posinset, row.setsize])).toEqual([
+      ['t:2', 1, 3], ['c:12', 1, 3], ['c:11', 2, 3], ['t:3', 3, 3], ['t:1', 2, 3],
+    ]);
   });
 });

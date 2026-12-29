@@ -4,6 +4,8 @@ import { Icon } from '../ui/Icon';
 interface ThreadRowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
   ref: Ref<HTMLDivElement>;
   level: number;
+  posinset: number;
+  setsize: number;
   title: string;
   /** The line under the title; `''` keeps its place, undefined draws one line. */
   detail?: string;
@@ -24,7 +26,7 @@ interface ThreadRowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
 }
 
 /** One `treeitem` of the thread list: a thread (two lines) or a conversation (one). */
-export default function ThreadRow({ ref, level, title, detail, meta, expanded, onToggle, togglePress, selected, gone, working, mark, menu, ...rest }: ThreadRowProps) {
+export default function ThreadRow({ ref, level, posinset, setsize, title, detail, meta, expanded, onToggle, togglePress, selected, gone, working, mark, menu, ...rest }: ThreadRowProps) {
   const classes = ['thread-row', gone ? 'is-gone' : 'row-hover', selected && 'row-selected', working && 'aw-row-working'].filter(Boolean).join(' ');
   return (
     <div
@@ -32,6 +34,8 @@ export default function ThreadRow({ ref, level, title, detail, meta, expanded, o
       ref={ref}
       role="treeitem"
       aria-level={level}
+      aria-posinset={posinset}
+      aria-setsize={setsize}
       aria-expanded={expanded}
       aria-selected={selected}
       aria-disabled={gone || undefined}
