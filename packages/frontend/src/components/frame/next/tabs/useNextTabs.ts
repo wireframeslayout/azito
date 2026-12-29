@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useIsReadOnly } from '../../../../hooks/useAuthSelf';
 import { useChatSessions } from '../../../../hooks/useChatSessions';
 import { useConfirm } from '../../../../hooks/useConfirm';
 import { useServerStatuses } from '../../../../hooks/useServerStatuses';
@@ -8,7 +9,7 @@ import { useWorkspaceTargets } from '../../../../hooks/useWorkspaceTargets';
 import type { IconName } from '../../../ui/Icon';
 import { useReportUnsavedNames } from '../../unsavedWork';
 import { kindFor, TAB_KINDS } from './tabKinds';
-import { closeTab, moveTab, openTab, selectTab, setTabTitle } from './tabsState';
+import { closeTab, moveTab, openTab, selectTab, setTabData, setTabTitle } from './tabsState';
 import { renameServers } from './tabsRename';
 import { loadTabs, saveTabs } from './tabsStorage';
 import type { NextTab, OpenTab, TabData, TabKind, TabKindName, TabsState } from './tabTypes';
@@ -30,6 +31,7 @@ export interface NextTabs {
   close: (key: string) => void;
   move: (key: string, toIndex: number) => void;
   setTitle: (key: string, title: string) => void;
+  setData: (key: string, data: TabData[TabKindName]) => void;
   setDirty: (key: string, dirty: boolean) => void;
   /** A tab whose content could not be drawn: the person does not see it. */
   setFailed: (key: string, failed: boolean) => void;
@@ -82,6 +84,7 @@ export function useNextTabs(): NextTabs {
   const { t } = useTranslation('workspace');
   const confirm = useConfirm();
   const chats = useChatSessions();
+  const readOnly = useIsReadOnly();
   const { setActiveTabId } = useWorkspaceTargets();
   const [state, setState] = usePersistedTabs();
   useRenamedServers(state.tabs, setState);
@@ -94,7 +97,7 @@ export function useNextTabs(): NextTabs {
       return { ...common, title: tab.title ?? t('workspace:frame.next.tabs.unknownTitle'), icon: { name: 'warning' } };
     }
     const kind = kindFor(tab);
-    const title = kind.title(tab.data, tab.title, { t, chats });
+    const title = kind.title(tab.data, tab.title, { t, chats, readOnly });
     return { ...common, title, icon: kind.icon(tab.data, title) };
   });
 
@@ -109,6 +112,7 @@ export function useNextTabs(): NextTabs {
   const select = useCallback((key: string) => setState((current) => selectTab(current, key)), [setState]);
   const move = useCallback((key: string, toIndex: number) => setState((current) => moveTab(current, key, toIndex)), [setState]);
   const setTitle = useCallback((key: string, title: string) => setState((current) => setTabTitle(current, key, title)), [setState]);
+  const setData = useCallback((key: string, data: TabData[TabKindName]) => setState((current) => setTabData(current, key, data)), [setState]);
   const close = useCallback((key: string) => {
     const item = itemsRef.current.find((i) => i.key === key);
     if (!item || asking.current) return;
@@ -143,9 +147,10 @@ export function useNextTabs(): NextTabs {
   }, [hasDirty]);
 
   // The selected tab counts as watched (its conversation is not announced); one that cannot be shown does not.
-  const shownId = state.tabs.find((tab) => tab.key === state.activeId && tab.status === 'ok' && !failed.has(tab.key))?.key ?? null;
+  const shown = state.tabs.find((tab) => tab.key === state.activeId);
+  const shownId = shown?.status === 'ok' && !failed.has(shown.key) ? kindFor(shown).watchedId(shown.data) : null;
   useEffect(() => { setActiveTabId(shownId); }, [shownId, setActiveTabId]);
   useEffect(() => () => setActiveTabId(null), [setActiveTabId]);
 
-  return { items, activeId: state.activeId, open: open as OpenTab, select, close, move, setTitle, setDirty, setFailed };
+  return { items, activeId: state.activeId, open: open as OpenTab, select, close, move, setTitle, setData, setDirty, setFailed };
 }

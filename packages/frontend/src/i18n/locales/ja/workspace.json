@@ -468,5 +468,20 @@
       "message": "いまの画面に切り替えると開けます。",
       "open": "いまの画面で開く"
     }
+  },
+  "thread": {
+    "menu": "スレッドのメニュー",
+    "copyLink": "リンクをコピー",
+    "linkCopied": "リンクをコピーしました",
+    "copyFailed": "リンクをコピーできませんでした: {{reason}}",
+    "openParent": "親のスレッドを開く",
+    "archived": "アーカイブ済み",
+    "conversations": "会話",
+    "archivedConversations": "アーカイブ済みの会話",
+    "notFound": "このスレッドはありません",
+    "loadFailed": "スレッドを読み込めません",
+    "noConversations": "まだ会話はありません",
+    "noActive": "アクティブな会話はありません",
+    "noActiveHint": "アーカイブ済みの会話は、上の列の右端にあるメニューから読めます。"
   }
 }

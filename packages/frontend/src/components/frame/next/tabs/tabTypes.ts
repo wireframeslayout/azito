@@ -7,6 +7,8 @@ import type { IconName } from '../../../ui/Icon';
 export interface TabData {
   /** A conversation, or (without `sessionId`) the project's list of them. */
   chat: { projectId: number; sessionId?: number };
+  /** A thread, with the conversation last looked at in it. */
+  thread: { threadId: number; sessionId?: number };
   file: { serverName: string; path: string; projectId?: number; line?: number };
   'storage-file': { projectId: number; filename: string; originalName: string };
   diff: { serverName: string; path: string; baseBranch?: string; projectId?: number };
@@ -27,6 +29,8 @@ export interface TabBodyProps<D> {
   isVisible: boolean;
   open: OpenTab;
   close(): void;
+  /** Changes what this tab keeps, without selecting it. */
+  setData(data: D): void;
   setTitle(title: string): void;
   setDirty(dirty: boolean): void;
 }
@@ -35,6 +39,8 @@ export interface TabTitleContext {
   t: TFunction;
   /** The open conversations: a tab not drawn yet follows a rename too. */
   chats: readonly ChatSession[];
+  /** A `read` device: it is not shown names made from what was said in a conversation. */
+  readOnly: boolean;
 }
 
 export interface TabKind<D> {
@@ -42,6 +48,8 @@ export interface TabKind<D> {
   parse(data: unknown): D | null;
   /** The same thing has the same string. */
   idOf(data: D): string;
+  /** The id that counts as watched while the tab is selected (`chat:<n>` hushes that conversation). */
+  watchedId(data: D): string;
   /** The data with a merged server's old name replaced by the current one. */
   renameServer(data: D, currentName: (name: string) => string): D;
   title(data: D, savedTitle: string | null, context: TabTitleContext): string;

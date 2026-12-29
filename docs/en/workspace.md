@@ -38,7 +38,16 @@ Settings → Appearance → "Screen" chooses the outermost frame of the workspac
 - Each screen remembers its own selected project.
 - The left side of the new screen is a one-column sidebar: search and settings, the destinations (Projects and Environments; the "+" of Environments adds a server), Active Windows, and "Back to the current screen". It stays while a global page such as Settings or Environments is open. There is no list of threads yet.
 - The sidebar can be folded away. Its width is 200–600px (320px at first): drag its right edge or use the left and right arrow keys, and double-click to reset. Both are saved in the browser. At 768px and below it opens in a sheet from "Menu" at the top.
-- When search, a notification or Active Windows asks to open a task or terminal there, you can choose "Open in the current screen". A chat opens in a tab of the new screen.
+- When search, a notification or Active Windows asks to open a task or terminal there, you can choose "Open in the current screen". A chat opens in the tab of the thread it belongs to.
+
+### Thread tabs (the new screen)
+
+A thread opens in one tab. Its heading is the number and the title (with "Archived" for an archived thread), and the "⋯" at the right offers "Copy link" and, for a subthread, "Open parent thread".
+
+- The row under the heading switches between conversations (Left / Right / Home / End move, Enter opens). Coming back keeps what you had written, the attachments, a half-answered question card and the scroll position. Archived conversations are read from the menu at the end of the row.
+- The tab opens with the conversation you last chose in it; otherwise the thread's first conversation, then the most recently updated one.
+- `/?thread=<number>` (add `&chat=<conversation id>` for one conversation) opens it. A conversation opened from search or a notification opens in its thread's tab.
+- A read-only device is not shown the content, and the tab is named by the number alone.
 
 ## Sidebar Modes
 
