@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { findPane, findPaneByTab, type LayoutNode } from '../../../../hooks/paneLayoutTree';
-import { tabDomId } from './domIds';
+import { panelDomId, tabDomId } from './domIds';
 import { focusWhenUsable } from './focusWhenUsable';
 
 /** What the keyboard is to get back once the panes have changed: a moved tab, or the selected one after a close. */
 type Wanted = { moved: string } | { closed: string; paneId: string };
 
 /** Held above the rows of tabs: a moved tab is drawn anew in the other row. `drawn` is the tree on screen. */
-export function useTabFocus(root: LayoutNode, drawn: LayoutNode, focusedPaneId: string) {
+export function useTabFocus(root: LayoutNode, drawn: LayoutNode, focusedPaneId: string, scope: string) {
   const wanted = useRef<Wanted | null>(null);
 
   useEffect(() => {
@@ -18,7 +18,8 @@ export function useTabFocus(root: LayoutNode, drawn: LayoutNode, focusedPaneId: 
     else if (findPaneByTab(root, request.closed)) return; // still being asked about
     else key = (findPane(drawn, request.paneId) ?? findPane(drawn, focusedPaneId)!).activeTabId;
     wanted.current = null;
-    if (key !== null) focusWhenUsable(() => document.getElementById(tabDomId(key)));
+    // The row goes with the last tab that can be closed: the content takes the keyboard then.
+    if (key !== null) focusWhenUsable(() => document.getElementById(tabDomId(scope, key)) ?? document.getElementById(panelDomId(scope, key)));
     // Run when the panes change, not on every render.
   }, [root]);
 

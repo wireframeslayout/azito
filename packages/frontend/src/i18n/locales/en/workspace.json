@@ -421,7 +421,8 @@
     "confirm": {
       "title": "Switch screens?",
       "message": "Switching loses the following: {{names}}. Other half-typed input may be lost too.",
-      "confirm": "Discard and switch"
+      "confirm": "Discard and switch",
+      "more": "and {{count}} more"
     },
     "saveFailed": "This browser cannot save the choice, so it lasts only until you reload.",
     "next": {
@@ -477,7 +478,13 @@
         "moveLeft": "Move left",
         "splitter": "Pane divider",
         "narrow": "The screen is too narrow to split",
-        "needTwo": "Splitting takes two or more tabs"
+        "needTwo": "Splitting takes two or more tabs",
+        "conversations": "Chat",
+        "splitDown": "Split down",
+        "moveDown": "Move down",
+        "moveUp": "Move up",
+        "paneLabel": "Tabs in pane {{n}}",
+        "noRoom": "There is no room to split further"
       }
     },
     "loadFailed": {
@@ -555,7 +562,9 @@
     "checking": "Checking the thread…",
     "readTimedOut": "Given up: the hub did not answer for 10 seconds. Nothing was changed.",
     "answerLost": "no answer came back",
-    "actions": "Actions of this thread"
+    "actions": "Actions of this thread",
+    "openRight": "Open to the right",
+    "gone": "This thread was not found. The open tabs are kept."
   },
   "actions": {
     "title": "Actions",

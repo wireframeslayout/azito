@@ -11,6 +11,7 @@ import { focusWhenUsable } from './tabs/focusWhenUsable';
 import TabPanes from './tabs/TabPanes';
 import { useNextTabs } from './tabs/useNextTabs';
 import { useTabRequests } from './useTabRequests';
+import { useThreadTabsRetention } from './useThreadTabsRetention';
 
 /** Remembers the project of the URL, and gives the terminal theme that one or the remembered one. */
 function useNextProject(urlId: string | undefined): void {
@@ -46,6 +47,7 @@ export default function NextFrame() {
   useNextProject(projectIdOfPath(pathname));
   const tabs = useNextTabs(isGlobalPagePath(pathname));
   useTabRequests(tabs.open);
+  useThreadTabsRetention(tabs);
   const emptyRef = useFocusWhenEmptied(tabs.items.length);
 
   return (

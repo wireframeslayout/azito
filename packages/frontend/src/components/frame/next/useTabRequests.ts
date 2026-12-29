@@ -70,7 +70,7 @@ export function useTabRequests(open: OpenTab): void {
       navigate(pathname, { replace: true, state: {} });
       open('new-thread', newThread);
       // Also when the tab was there already. One being drawn takes the focus by itself once its text box is there.
-      focusWhenUsable(() => document.getElementById(panelDomId(NEW_THREAD_TAB))?.querySelector('textarea'));
+      focusWhenUsable(() => document.getElementById(panelDomId('', NEW_THREAD_TAB))?.querySelector('textarea'));
       return;
     }
     const thread = threadRequestFromLocation(search, state);
@@ -82,7 +82,7 @@ export function useTabRequests(open: OpenTab): void {
     const listed = chatsRef.current.find((c) => c.id === sessionId);
     const openThread = (threadId: number) => {
       open('thread', { threadId, sessionId }, thread?.title);
-      if (thread?.focus) focusWhenUsable(() => document.getElementById(panelDomId(kindFor({ kind: 'thread' }).idOf({ threadId }))));
+      if (thread?.focus) focusWhenUsable(() => document.getElementById(panelDomId('', kindFor({ kind: 'thread' }).idOf({ threadId }))));
     };
     const openChat = (projectId: number) => open('chat', { projectId, sessionId }, chat?.title);
     // A listed conversation is one its thread lists too.

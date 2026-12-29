@@ -66,6 +66,17 @@ describe('applyStorageScope', () => {
     expect(JSON.parse(localStorage.getItem('azito.frame.next.tabs')!).tabs.map((tab: { title: string | null }) => tab.title)).toEqual([null, null, 'a']);
   });
 
+  it('takes the titles out of the tabs saved inside threads, and deletes the copy set aside', () => {
+    useAsOperator();
+    localStorage.setItem('azito.frame.next.thread.612', JSON.stringify({ v: 1, tabs: [{ id: 'chat:1', kind: 'chat', title: MARK }] }));
+    localStorage.setItem('azito.frame.next.thread.612.broken', MARK);
+    localStorage.setItem('azito.frame.next.threadTabs', '[612]');
+    becomeReadOnly();
+    expect(everything()).not.toContain(MARK);
+    expect(JSON.parse(localStorage.getItem('azito.frame.next.thread.612')!).tabs).toEqual([{ id: 'chat:1', kind: 'chat', title: null }]);
+    expect(localStorage.getItem('azito.frame.next.threadTabs')).toBe('[612]');
+  });
+
   it('deletes saved tabs that cannot be read', () => {
     localStorage.setItem('workspace-tabs', `{${MARK}`);
     localStorage.setItem('azito.frame.next.tabs', `{${MARK}`);
@@ -184,8 +195,9 @@ const COMPUTED: Record<string, string[]> = {
   'components/ResizablePane.tsx storageKey': [],
   'components/chat/newRequest.ts keyOf(draftKey)': ['azito.transcript.newRequest.new-thread'],
   'components/chat/useMoveToChat.ts key': ['azito.moveToChat.skipConfirm', 'azito.moveToChat.permissionMode'],
-  'components/frame/next/tabs/tabsStorage.ts storageKey': [],
-  'components/frame/next/tabs/tabsStorage.ts `${storageKey}.broken`': ['azito.frame.next.tabs.broken'],
+  'components/frame/next/tabs/tabsStorage.ts storageKey': ['azito.frame.next.tabs', 'azito.frame.next.thread.1'],
+  'components/frame/next/tabs/tabsStorage.ts `${storageKey}.broken`': ['azito.frame.next.tabs.broken', 'azito.frame.next.thread.1.broken'],
+  'components/threads/useThreadTabs.ts key': ['azito.frame.next.thread.1'],
   'components/workspace/ActiveWindowsSection.tsx storageKey': ['active-windows-collapsed', 'azito.frame.next.activeWindowsCollapsed'],
   'components/transcript/transcriptDrafts.ts draftKey(sessionId)': ['azito.transcript.draft.session-1'],
   'hooks/usePaneLayout.ts storageKey': ['workspace-layout'],
@@ -281,7 +293,7 @@ describe('every key this app writes', () => {
   });
 
   it('has no entry here for a call that is gone', () => {
-    const present = new Set(directWrites.map(({ file, argument }) => `${nameOf(file)} ${argument}`));
+    const present = new Set([...directWrites, ...givenKeys].map(({ file, argument }) => `${nameOf(file)} ${argument}`));
     expect(Object.keys(COMPUTED).filter((name) => !present.has(name))).toEqual([]);
   });
 

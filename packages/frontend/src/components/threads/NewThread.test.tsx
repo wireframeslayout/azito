@@ -84,7 +84,7 @@ describe('the form of a new thread', () => {
   it('is not drawn on a read device, though its tab is still there', () => {
     mocks.readOnly = true;
     const { Body } = kindFor({ kind: 'new-thread' });
-    render(<MemoryRouter><Body data={{}} isVisible open={() => {}} replace={() => {}} close={() => {}} setData={() => {}} setTitle={() => {}} setDirty={() => {}} /></MemoryRouter>);
+    render(<MemoryRouter><Body data={{}} isVisible open={() => {}} replace={() => {}} close={() => {}} setData={() => {}} setTitle={() => {}} setDirty={() => {}} setWatched={() => {}} /></MemoryRouter>);
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.getByText('readOnly.hidden')).toBeInTheDocument();
   });

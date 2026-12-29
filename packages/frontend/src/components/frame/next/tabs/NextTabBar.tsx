@@ -8,6 +8,8 @@ import type { TabItem } from './useNextTabs';
 import './nextTabs.css';
 
 interface NextTabBarProps {
+  /** See `tabDomId`. */
+  scope: string;
   items: TabItem[];
   activeId: string | null;
   /** Names the row. */
@@ -30,12 +32,12 @@ interface NextTabBarProps {
  * reorder, and Shift+F10 opens the menu. Dropping is left to the pane around the row.
  */
 export default function NextTabBar({
-  items, activeId, label, actions, onSelect, onEnter, onClose, onMove, onMenu, onDragStart, onDragEnd, onFocus,
+  scope, items, activeId, label, actions, onSelect, onEnter, onClose, onMove, onMenu, onDragStart, onDragEnd, onFocus,
 }: NextTabBarProps) {
   const { t } = useTranslation('workspace');
   const { attachRef, elRef } = useTabStripScrolling(activeId);
   const longPress = useLongPress();
-  const focusTab = (key: string) => elRef.current?.querySelector<HTMLElement>(`[id="${tabDomId(key)}"]`)?.focus();
+  const focusTab = (key: string) => elRef.current?.querySelector<HTMLElement>(`[id="${tabDomId(scope, key)}"]`)?.focus();
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
     const { key } = items[index];
@@ -55,7 +57,7 @@ export default function NextTabBar({
       focusTab(items[event.key === 'Home' ? 0 : items.length - 1].key);
     } else if (event.key === 'ArrowDown') {
       onEnter(key);
-    } else if (event.key === 'Delete') {
+    } else if (event.key === 'Delete' && items[index].closable) {
       onClose(key);
     } else {
       return;
@@ -90,11 +92,11 @@ export default function NextTabBar({
               <button
                 type="button"
                 role="tab"
-                id={tabDomId(item.key)}
+                id={tabDomId(scope, item.key)}
                 className="next-tab-select"
                 aria-selected={active}
-                aria-controls={active ? panelDomId(item.key) : undefined}
-                aria-keyshortcuts="ArrowDown Delete Shift+F10 Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
+                aria-controls={active ? panelDomId(scope, item.key) : undefined}
+                aria-keyshortcuts={`ArrowDown ${item.closable ? 'Delete ' : ''}Shift+F10 Alt+Shift+ArrowLeft Alt+Shift+ArrowRight`}
                 tabIndex={active ? 0 : -1}
                 title={item.title}
                 onClick={() => onSelect(item.key)}
@@ -109,15 +111,17 @@ export default function NextTabBar({
                   </>
                 )}
               </button>
-              <button
-                type="button"
-                className="next-tab-close icon-btn"
-                aria-label={t('frame.next.tabs.close', { name: item.title })}
-                tabIndex={active ? 0 : -1}
-                onClick={() => onClose(item.key)}
-              >
-                <Icon name="close" size={14} />
-              </button>
+              {item.closable && (
+                <button
+                  type="button"
+                  className="next-tab-close icon-btn"
+                  aria-label={t('frame.next.tabs.close', { name: item.title })}
+                  tabIndex={active ? 0 : -1}
+                  onClick={() => onClose(item.key)}
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              )}
             </div>
           );
         })}

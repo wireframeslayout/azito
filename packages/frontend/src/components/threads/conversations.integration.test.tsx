@@ -13,6 +13,7 @@ const composers = vi.hoisted(() => [] as { submit: (text: string) => Promise<unk
 /** The conversations whose live text is being received. */
 const receiving = vi.hoisted(() => new Set<string>());
 
+vi.mock('../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: vi.fn(), callApiWithStatusAt: vi.fn() }));
 vi.mock('../../api/wsUrl', () => ({
   openSocket: ({ sessionId }: { sessionId: string }) => {
@@ -56,6 +57,7 @@ const layers = (selected: number, isVisible = true) => (
 const calls = (route: string) => vi.mocked(callApiWithStatus).mock.calls.filter(([called]) => called === route);
 
 beforeEach(async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   localStorage.clear();
   forgetDrafts();
   composers.length = 0;

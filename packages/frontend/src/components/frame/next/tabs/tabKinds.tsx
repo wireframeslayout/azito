@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { useContext } from 'react';
 import ActionsTab from '../../../actions/ActionsTab';
 import { useServerPathApi } from '../../../../hooks/useServerPath';
 import { fileDisplayName, fileTabPath, joinRelative } from '../../../../lib/serverPath';
@@ -8,6 +9,7 @@ import { fileIconFor } from '../../../files/fileIconFor';
 import FileTabContent from '../../../files/FileTabContent';
 import ReadScopeGate from '../../../ReadScopeGate';
 import StorageFilePreview from '../../../StorageFilePreview';
+import { ThreadChatContext } from '../../../threads/threadChatContext';
 import NewThread from '../../../threads/NewThread';
 import ThreadView from '../../../threads/ThreadView';
 import { panelDomId } from './domIds';
@@ -55,7 +57,7 @@ function ChatBody({ data, isVisible, open, setTitle }: TabBodyProps<TabData['cha
   );
 }
 
-function ThreadBody({ data, isVisible, close, setData, setTitle }: TabBodyProps<TabData['thread']>) {
+function ThreadBody({ data, isVisible, open, close, setData, setTitle, setDirty, setWatched }: TabBodyProps<TabData['thread']>) {
   return (
     <ThreadView
       threadId={data.threadId}
@@ -64,10 +66,21 @@ function ThreadBody({ data, isVisible, close, setData, setTitle }: TabBodyProps<
       onSelectSession={(sessionId) => setData({ threadId: data.threadId, sessionId })}
       onTitle={setTitle}
       onClose={close}
+      open={open}
+      setDirty={setDirty}
+      setWatched={setWatched}
     />
   );
 }
 
+/** What the thread around the tabs draws: its tabs hold nothing of it themselves. */
+function ConversationsBody({ isVisible }: TabBodyProps<TabData['conversations']>) {
+  const render = useContext(ThreadChatContext);
+  if (!render) throw new Error('A conversations tab outside a thread');
+  return render(isVisible);
+}
+
+const conversationsId = (data: TabData['conversations']): string => `conversations:${data.threadId}`;
 const threadName = (data: TabData['thread'], { threads }: TabTitleContext): string | null =>
   threads.find((thread) => thread.id === data.threadId)?.title ?? null;
 
@@ -95,9 +108,9 @@ function NewThreadBody({ data, isVisible, close, replace, setData }: TabBodyProp
         onMade={(thread, title) => {
           // The keyboard goes with the tab when it was in the form (a send leaves it on nothing).
           const focused = document.activeElement;
-          const had = focused === document.body || !!document.getElementById(panelDomId(NEW_THREAD_TAB))?.contains(focused);
+          const had = focused === document.body || !!document.getElementById(panelDomId('', NEW_THREAD_TAB))?.contains(focused);
           replace('thread', thread, title);
-          if (had) focusWhenUsable(() => document.getElementById(panelDomId(threadTabId(thread))));
+          if (had) focusWhenUsable(() => document.getElementById(panelDomId('', threadTabId(thread))));
         }}
         onCancel={close}
       />
@@ -161,6 +174,8 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     icon: () => ({ name: 'transcript' }),
     Body: ChatBody,
     closeConfirm: confirmDirtyClose,
+    closable: true,
+    level: 'any',
   },
   thread: {
     parse: shape<TabData['thread']>({ threadId: count, sessionId: optional(count) }),
@@ -174,6 +189,8 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     icon: () => ({ name: 'transcript' }),
     Body: ThreadBody,
     closeConfirm: confirmDirtyClose,
+    closable: true,
+    level: 'screen',
   },
   file: {
     parse: shape<TabData['file']>({ serverName: text, path: text, projectId: optional(count), line: optional(count) }),
@@ -188,6 +205,8 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     },
     Body: FileBody,
     closeConfirm: confirmDirtyClose,
+    closable: true,
+    level: 'any',
   },
   'storage-file': {
     parse: shape<TabData['storage-file']>({ projectId: count, filename: text, originalName: text }),
@@ -202,6 +221,8 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     },
     Body: StorageFileBody,
     closeConfirm: confirmDirtyClose,
+    closable: true,
+    level: 'any',
   },
   diff: {
     parse: shape<TabData['diff']>({ serverName: text, path: text, baseBranch: optional(text), projectId: optional(count) }),
@@ -213,6 +234,8 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     icon: () => ({ name: 'kanban' }),
     Body: DiffBody,
     closeConfirm: confirmDirtyClose,
+    closable: true,
+    level: 'any',
   },
   actions: {
     parse: shape<TabData['actions']>({ threadId: optional(count) }),
@@ -227,6 +250,21 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     Body: ActionsBody,
     // What was chosen is kept: nothing is lost by closing.
     closeConfirm: () => null,
+    closable: true,
+    level: 'screen',
+  },
+  conversations: {
+    parse: shape<TabData['conversations']>({ threadId: count }),
+    idOf: conversationsId,
+    watchedId: conversationsId,
+    threadOf: () => null,
+    renameServer: (data) => data,
+    title: (_data, _savedTitle, { t }) => t('workspace:frame.next.tabs.conversations'),
+    icon: () => ({ name: 'transcript' }),
+    Body: ConversationsBody,
+    closeConfirm: () => null,
+    closable: false,
+    level: 'thread',
   },
   'new-thread': {
     parse: shape<TabData['new-thread']>({ projectId: optional(count) }),
@@ -239,6 +277,8 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     Body: NewThreadBody,
     // What was written is kept as a draft.
     closeConfirm: () => null,
+    closable: true,
+    level: 'screen',
   },
 };
 
