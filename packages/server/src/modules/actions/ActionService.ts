@@ -1,0 +1,122 @@
+import { isDeepStrictEqual } from 'node:util';
+import { actionWithdrawReasonSchema } from '@azito/contract';
+import type { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
+import { ThreadError } from '../threads/Thread';
+import {
+  ActionError, type Action, type ActionAnswer, type ActionContent, type ActionEdit, type ActionOrigin, type NewAction,
+} from './Action';
+import { assertAnswerFits, assertContent } from './actionRules';
+import type { SqliteActionRepository } from './SqliteActionRepository';
+
+function contentOf({ kind, title, detail, options, recommended, evidence, irreversible, blocks }: Action): ActionContent {
+  return { kind, title, detail, options, recommended, evidence, irreversible, blocks };
+}
+
+function assertOpen(action: Action): void {
+  if (action.state !== 'open') {
+    throw new ActionError(409, 'action_not_open', `Action ${action.id} is not open`, { state: action.state });
+  }
+}
+
+function changedSince(action: Action): ActionError {
+  return new ActionError(409, 'action_changed', `Action ${action.id} has changed since it was read`, { action });
+}
+
+/** The one way to write actions: every content is checked here, whoever calls. */
+export class ActionService {
+  constructor(
+    private readonly actions: SqliteActionRepository,
+    private readonly threads: SqliteThreadRepository,
+    /** Called once after an action was made, edited or changed state. */
+    private readonly changed: (action: Action) => void,
+  ) {}
+
+  /** `created: false`: the `requestId` had already made this action, which is returned as it is now. */
+  create(threadId: number, input: NewAction, origin: ActionOrigin): { action: Action; created: boolean } {
+    const result = this.actions.transaction(() => {
+      const existing = this.actions.findByRequestId(input.requestId);
+      if (existing) {
+        if (existing.threadId !== threadId) {
+          throw new ActionError(409, 'id_reused', 'This requestId was used in another thread');
+        }
+        return { action: existing, created: false };
+      }
+      this.assertThreadActive(threadId);
+      const { requestId, detail = '', options = [], recommended = null, blocks = null, ...required } = input;
+      const content = assertContent({ ...required, detail, options, recommended, blocks });
+      return { action: this.require(this.actions.insert(threadId, requestId, content, origin)), created: true };
+    });
+    if (result.created) this.changed(result.action);
+    return result;
+  }
+
+  /** Changes the fields sent. The same content as before writes nothing and keeps `rev`. */
+  edit(id: number, { rev, ...fields }: ActionEdit): Action {
+    const current = this.require(id);
+    assertOpen(current);
+    if (current.rev !== rev) throw changedSince(current);
+    const content = assertContent({ ...contentOf(current), ...fields });
+    if (isDeepStrictEqual(content, contentOf(current))) return current;
+    this.actions.edit(id, rev, content);
+    return this.announce(id);
+  }
+
+  withdraw(id: number, reason: string): Action {
+    assertOpen(this.require(id));
+    if (!actionWithdrawReasonSchema.safeParse(reason).success) {
+      throw new ActionError(400, 'invalid_action', 'A reason of up to 500 characters is required');
+    }
+    this.actions.withdraw(id, reason);
+    return this.announce(id);
+  }
+
+  /** Open actions, oldest first, without those of archived threads. */
+  openItems(): Action[] {
+    return this.actions.openItems();
+  }
+
+  list({ threadId, state }: { threadId?: number; state: 'open' | 'closed' }): Action[] {
+    return state === 'open' ? this.actions.openItems(threadId) : this.actions.closedItems(threadId);
+  }
+
+  find(id: number): Action | null {
+    return this.actions.find(id);
+  }
+
+  /** `find` for a caller that needs it to be there. */
+  require(id: number): Action {
+    const action = this.actions.find(id);
+    if (!action) throw new ActionError(404, 'action_not_found', `Action ${id} does not exist`);
+    return action;
+  }
+
+  /** Only looks at the kind and the options; writes nothing. */
+  checkAnswer(action: Action, answer: ActionAnswer): void {
+    assertAnswerFits(action, answer);
+  }
+
+  /** Takes one answer. The same `answerId` again returns the action without writing. */
+  answer(id: number, input: { rev: number; answer: ActionAnswer; answerId: string }): Action {
+    const before = this.actions.find(id);
+    if (before?.state === 'open' && before.rev === input.rev) this.checkAnswer(before, input.answer);
+    if (this.actions.answer(id, input.rev, input.answer, input.answerId)) return this.announce(id);
+    const now = this.require(id);
+    if (this.actions.answerIdOf(id) === input.answerId) return now;
+    assertOpen(now);
+    throw changedSince(now);
+  }
+
+  private announce(id: number): Action {
+    const action = this.require(id);
+    this.changed(action);
+    return action;
+  }
+
+  private assertThreadActive(threadId: number): void {
+    const thread = this.threads.find(threadId);
+    if (!thread) throw new ThreadError('thread_not_found', `Thread ${threadId} does not exist`);
+    if (thread.archivedAt !== null) {
+      throw new ThreadError('thread_archived', `Thread ${threadId} is archived; restore the thread first`);
+    }
+  }
+}

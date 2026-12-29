@@ -55,6 +55,7 @@ import { workerStartsAsProgram } from '../shared/os/hostFeature';
 import resourceGuardRoutes from '../modules/servers/resources/routes';
 import gitRoutes from '../modules/git/routes';
 import wikiRoutes from '../modules/wiki/routes';
+import actionRoutes from '../modules/actions/routes';
 import sidekicksRoutes from '../modules/sidekicks/routes';
 import chatCommandsRoutes from '../modules/chat-commands/routes';
 import supervisorsRoutes from '../modules/supervisors/routes';
@@ -644,6 +645,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(wikiRoutes, { wiki: wiring.wiki });
   // Settles what the last run left unfinished; not awaited, so that the wiki never delays the start. It does not throw.
   void wiring.wiki.init();
+  await app.register(actionRoutes, { actionService: wiring.actionService });
   await app.register(providersRoutes, { providerRepo: wiring.providerRepo });
   const renderSkillPromptUseCase = new RenderSkillPromptUseCase(
     taskRepo,
