@@ -65,8 +65,11 @@ export class SqliteThreadNoteRepository {
         .run(threadId, input.body, version, by.kind, by.kind === 'operator' ? null : by.sessionId, updatedAt);
       this.db.prepare(`INSERT INTO thread_note_versions (${noteColumns}) VALUES (?, ?, ?, ?, ?, ?)`)
         .run(threadId, input.body, version, by.kind, by.kind === 'operator' ? null : by.sessionId, updatedAt);
+      // The latest 20, and the last one a person wrote: a conversation that writes often does not push it out.
       this.db.prepare(`DELETE FROM thread_note_versions WHERE thread_id = ? AND version NOT IN
-        (SELECT version FROM thread_note_versions WHERE thread_id = ? ORDER BY version DESC LIMIT 20)`).run(threadId, threadId);
+        (SELECT version FROM thread_note_versions WHERE thread_id = ? ORDER BY version DESC LIMIT 20)
+        AND version IS NOT (SELECT MAX(version) FROM thread_note_versions WHERE thread_id = ? AND updated_by_kind = 'operator')`)
+        .run(threadId, threadId, threadId);
       return { threadId, body: input.body, version, updatedBy: by, updatedAt };
     })();
   }

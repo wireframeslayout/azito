@@ -1,6 +1,6 @@
 import { ensureClaudeTrust } from '../../agents/claude/ensureClaudeTrust';
 import { appliedSettings } from '../appliedSettings';
-import { buildClaudeArgs, launchSignature, withPermissionMode } from '../claudeArgs';
+import { buildClaudeArgs, keptHubKey, launchSignature, withPermissionMode } from '../claudeArgs';
 import { claudeHomeOf } from '../claudeFolder';
 import { assertHarnessKnowsConversations } from '../harnessGate';
 import { claudeHostHarness, claudeProcesses } from '../host/harness/claudeHostHarness';
@@ -33,7 +33,7 @@ export const claudeHarness: ConversationHarness = {
   host: claudeHostHarness,
   requests: claudeRequests,
   launchArgs: buildClaudeArgs,
-  settings: { signature: launchSignature, withPermissionMode, applied: appliedSettings },
+  settings: { signature: launchSignature, withPermissionMode, applied: appliedSettings, keptHubKey },
   assertServerReady: assertHarnessKnowsConversations,
   records: {
     agent: 'claude',

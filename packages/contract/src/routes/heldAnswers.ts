@@ -6,7 +6,7 @@ import { answerSchema } from './agentSessions';
 
 // Answers kept for a few seconds, during which they can be taken back, before they are given. `access`: the operator only.
 
-export const heldAnswerSourceSchema = z.enum(['action', 'session_request', 'wiki_proposal', 'run_decision', 'execution_approval']);
+export const heldAnswerSourceSchema = z.enum(['action', 'session_request', 'wiki_proposal', 'run_decision', 'execution_approval', 'run_step']);
 export const heldAnswerStateSchema = z.enum(['held', 'sending', 'sent', 'cancelled', 'returned', 'closed']);
 /** Says how to word a `title` that is only a name. */
 export const titleKeySchema = z.enum(['step', 'plan', 'execution']);
@@ -28,6 +28,18 @@ export const executionApprovalAnswerSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('approve'), fingerprint: z.string().min(1) }),
   z.strictObject({ action: z.literal('deny') }),
 ]);
+/** The most characters a step reports, and a person writes back to it. */
+export const STEP_TEXT_MAX = 4000;
+const stepText = z.string()
+  .refine((text) => text.trim() !== '', 'must not be blank')
+  .refine((text) => [...text].length <= STEP_TEXT_MAX, `${STEP_TEXT_MAX} characters at most`);
+
+/** A confirmation is approved (an evaluation with `choice`, where the row has no answer) or sent back; a question is answered. */
+export const runStepAnswerSchema = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('approve'), choice: z.string().min(1).optional() }),
+  z.strictObject({ action: z.literal('reject'), comment: stepText }),
+  z.strictObject({ action: z.literal('answer'), text: stepText }),
+]);
 const holdShape = {
   id: z.uuid(),
   itemId: itemIdSchema,
@@ -43,6 +55,7 @@ const holdSchema = z.discriminatedUnion('source', [
   z.object({ ...holdShape, source: z.literal('wiki_proposal'), answer: wikiProposalAnswerSchema }),
   z.object({ ...holdShape, source: z.literal('run_decision'), answer: runDecisionAnswerSchema }),
   z.object({ ...holdShape, source: z.literal('execution_approval'), answer: executionApprovalAnswerSchema }),
+  z.object({ ...holdShape, source: z.literal('run_step'), answer: runStepAnswerSchema }),
 ]);
 
 export const heldAnswerSchema = z.object({

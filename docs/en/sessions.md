@@ -114,7 +114,7 @@ What was asked and answered is text of the conversation, so it is removed from t
 
 ### Held answers (sent 5 seconds later)
 
-An answer can be left with the hub for 5 seconds, during which it can be taken back. It covers the questions and permission requests of conversations (`session_request`), the confirmations and to-dos of threads (`action`), and proposals to the wiki (`wiki_proposal`), and approvals of task executions (`execution_approval`). `POST /api/sessions/:id/requests/:requestId/answer` is a separate route and still sends at once. Operator only (no task key, conversation key or read-only device).
+An answer can be left with the hub for 5 seconds, during which it can be taken back. It covers the questions and permission requests of conversations (`session_request`), the confirmations and to-dos of threads (`action`), proposals to the wiki (`wiki_proposal`), approvals of task executions (`execution_approval`), and the confirmations and questions of workflows (`run_step`). `POST /api/sessions/:id/requests/:requestId/answer` is a separate route and still sends at once. Operator only (no task key, conversation key or read-only device).
 
 | API | What it does |
 |---|---|
@@ -124,10 +124,11 @@ An answer can be left with the hub for 5 seconds, during which it can be taken b
 | `POST /api/held-answers/:id/dismiss` | Put a `returned` one away |
 
 - `id` is a UUID the sender makes. `itemId` is `requests[].id` of `GET /api/sessions/:id` for `session_request`, the `id` of the confirmation or to-do for `action`, and the `id` of the proposal for `wiki_proposal`.
+- The answer to a `run_step` is `{ action: 'approve', choice? }` or `{ action: 'reject', comment }` (the comment is required) for a confirmation, and `{ action: 'answer', text }` for a question. `comment` and `text` may not be blank and hold 4000 characters at most. `itemId` and `rev` come from `GET /api/waiting-items`.
 - The answer to a `wiki_proposal` is `{ action: 'apply', acknowledgeSecrets?, confirmUnseen? }` or `{ action: 'reject' }`; its `rev` is the proposal's `revision`.
 - `rev` stands for the content as it was read, and is compared both when holding and when sending. For `action` it is the `rev` of `GET /api/actions` as text. The `rev` of a `session_request` is returned by `GET /api/waiting-items`.
 - What is answered only after it was opened (`openFirst` in the list: a permission request, a confirmation or to-do marked `irreversible`, a wiki proposal with something that looks like a secret, a conflict other than `none`, or automatic updates nobody has looked at) needs `openedDetail: true`, else 409 `open_detail_first`.
-- `execution_approval` is an execution of a task with text from outside that waits for approval. `itemId` is the run's number. The answer is `{ action: 'approve', fingerprint }` (the `fingerprint` of the detail that was read) or `{ action: 'deny' }`. When it is given, it is checked to be the request the person saw; if not, nothing runs and it is `returned` (`changed`). Approval and denial do what they do on the task's screen, and the audit log names the device that held the answer.
+- `execution_approval` is an execution of a task with text from outside that waits for approval. `itemId` is the run's number. The answer is `{ action: 'approve', fingerprint }` (the `fingerprint` of the detail that was read) or `{ action: 'deny' }`. Each wait for approval has a number; when the answer is given, it is checked to belong to that wait and to be the request the person saw; if not, nothing runs and it is `returned` (`changed`). Approval and denial do what they do on the task's screen, and the audit log names the device that held the answer.
 - One answer is held per item (409 `already_held`). An answer that does not fit is refused with 400 when it is held.
 - An answer that could not be given becomes `returned`, and keeps why (`reasonCode`) and what was answered. It is not sent again by itself. `dismiss` it, or answer the same item again, to remove it.
 - If the item is answered directly meanwhile, the direct answer goes and the held one is `returned` (`already_answered`). A confirmation or to-do gives `already_answered` when it was answered first and `withdrawn` when it was withdrawn.
@@ -144,10 +145,33 @@ Everything that waits for an answer in one list, wherever it is kept (the ledger
 | `GET /api/waiting-items` | `{ items, held, unavailable, total }`. `items`: oldest first, 500 at most (`total` counts all). `held`: the held, being sent and returned answers. A source that could not be read is named in `unavailable` and the others are returned. What is in an archived thread or conversation is left out |
 | `GET /api/waiting-items/:source/:itemId` | `{ item, detail }`: all that is needed to answer it. A closed one has `open: false`; 404 when there is none |
 
-- An execution approval is always `irreversible` and `openFirst`, with no `choices`. Its detail is what `GET /api/tasks/:id/execution-approval` answers, plus the whole follow-up (`pendingFollowUpBody`); secrets by name only. When the content cannot be put together, or it is closed, it is `{ error, code }` (it cannot be approved; it can be denied). The list does not put the content together.
+- An execution approval is always `irreversible` and `openFirst`, with no `choices`. Its detail is what `GET /api/tasks/:id/execution-approval` answers, plus the whole follow-up (`pendingFollowUpBody`); secrets by name only. When the content cannot be put together, or it is closed, it is `{ error, code }` (it cannot be approved; it can be denied). `code` is `pending_operation_window_missing` (the window to start again is gone), `server_unreachable` (the server could not be asked), `manifest_unavailable` (any other reason) or `not_pending`; what a connection said goes to the hub's log only. When the cleanup after a denied restore does not finish, the returned answer says `cleanup_pending` (the denial is written; archiving again finishes it). The list does not put the content together.
 - An item carries the names of its thread (and parent) and project, `kind` (`confirm` / `todo`), `openFirst` and `choices`. `choices[].answer` can be sent as it is (the recommended one first); with none, open the item to answer it.
 - The `apply` choice of a wiki proposal carries the confirmations it needs now (`acknowledgeSecrets` / `confirmUnseen`). A screen shows `secretFindings` and `unseenChanges` of the detail before letting `apply` be chosen.
 - `waiting-items:updated` (no content) is sent only when the list (source, ID, `rev`) changes.
+
+### Confirmations and questions of workflows (`run_step`)
+
+A **confirmation** is the end of a step the definition marks `confirm = true`, or a place where a person has to decide, such as a failure. A **question** is what an agent asked with `step_report`. Both belong to `steps` runs; those of archived threads and of stopped or replaced runs are not listed.
+
+- The confirmation of a step asked of several partners is one item, shown once all of them have ended. `partners` of the detail holds every result; `reasons` (such as why the run would go on past a failure) comes first.
+- A confirmation has `titleKey: 'step'`, and `title` is the step's name. It has `openFirst: true`: open the detail before answering.
+- A confirmation of an evaluation (`kind = "evaluate"`) needs `choice` where the row has no answer; `choices` of the detail lists them.
+- A question has no `choices` and is answered with text. A **permission request** of a step's conversation is not listed here: it appears once, as a `session_request`.
+- If what was shown differs from what is there when it is sent, the answer is `returned` (`changed`); if nothing waits any more, `already_answered`.
+- The answer is `sent` once it is written; the next step is not waited for. If it cannot be started, a new confirmation says why.
+- A run whose snapshot cannot be trusted shows one item with the reason (`snapshot_mismatch`) and takes no answer: stop the run and start again.
+
+#### A step's conversation cannot answer
+
+The `claude` of a step's conversation is not given the hub's operator key (`AZITO_UI_TOKEN` is empty). Inside a step the operator API cannot be used, and a skill procedure that calls the API with `AZITO_UI_TOKEN` (such as the task registration of `issue-default`) gets 401. The skills of the builtin workflows (planning, implementing, reviewing, testing, pushing) use no key; results and questions go back with `step_report`, under the conversation's own key.
+
+- A person who opens the step's conversation by its W-number and talks in the chat is in the same conversation, so the key stays empty.
+- "Open in CLI" gives no key either: it is empty in the window's environment and for the `claude` started there, also when the window is made again or `claude` is started again in it. The hub's tools (MCP), which use the conversation's own key, work as before.
+- A step's conversation that an earlier version of the hub started with the key has its `claude` ended once it is doing nothing, and started again without it. A turn under way is not cut off. Ordinary chats are not restarted.
+- A CLI window opened before the update and still running keeps its earlier environment (with the key) until it is closed or made again.
+- A fork of a step's conversation is an ordinary conversation, and is given the key.
+- This is not a complete boundary: a process of the same OS user can read the files that hold the hub's keys (`data/ui-token`, `~/.azito/operator.env`, the MCP token in the Claude Code settings). Guarding against that needs isolated execution.
 
 ## Background work
 

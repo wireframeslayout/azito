@@ -19,6 +19,7 @@ import { RunnerSlots, type ScheduledConversation } from './RunnerSlots';
 import type { SessionRequests } from './requests/SessionRequests';
 import { startModeOf, type StartMode } from './startMode';
 import { SessionError, type Session, type SessionProblem } from './Session';
+import { ISOLATION_MASKED_ENV } from '../../shared/auth/isolationMaskedEnv';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
 import { assertTrusted, type StartLocation, type StartLocationPolicy } from './StartLocationPolicy';
@@ -112,6 +113,11 @@ const launchOf = (session: Session, instance: number): string => `${session.gene
 const isLooser = (runner: LiveRunner, session: Session): boolean => (
   session.permissionMode !== 'bypassPermissions'
     && conversationHarness(session.harness).settings.applied(runner.launchSignature).permissionMode !== session.permissionMode
+);
+
+/** What the running `claude` may do is more than the conversation allows now: it is not left to go on like that. */
+const isOutOfBounds = (runner: LiveRunner, session: Session): boolean => (
+  isLooser(runner, session) || conversationHarness(session.harness).settings.keptHubKey(session, runner.launchSignature)
 );
 
 const PROBLEM_MESSAGES: Record<SessionProblem, string> = {
@@ -357,8 +363,8 @@ export class SessionRunners {
   isCurrent(runner: LiveRunner, session: Session): boolean {
     if (this.deps.requests.holdsEarlierRules(session.id, launchOf(session, runner.instance))) return false;
     if (runner.launchSignature === conversationHarness(session.harness).settings.signature(session)) return true;
-    // A permission that is meant to be stricter never waits for a schedule.
-    if (isLooser(runner, session)) return false;
+    // A stricter permission, or a key that is to be taken away, never waits for a schedule.
+    if (isOutOfBounds(runner, session)) return false;
     // Other changes wait for what a new start would not have: the message goes with the current ones until then.
     return runner.work.schedules.some((schedule) => !schedule.survivesRestart);
   }
@@ -390,20 +396,20 @@ export class SessionRunners {
     runner.refusedMode = receipt?.outcome === 'delivered' ? null : mode;
   }
 
-  /** Whether the running `claude` still asks less than it should. */
-  isPermissionPending(session: Session): boolean {
+  /** Whether the running `claude` still asks less than it should, or has a key it is not to have. */
+  mustBeReplaced(session: Session): boolean {
     const runner = this.live.get(session.id);
-    return runner !== undefined && isLooser(runner, session);
+    return runner !== undefined && isOutOfBounds(runner, session);
   }
 
   /**
-   * For a stricter permission the running `claude` did not take: as soon as it is doing nothing it is ended, and started
-   * again when it had schedules (they run only while it does).
+   * For a stricter permission the running `claude` did not take, or a key it has and is not to: as soon as it is doing
+   * nothing it is ended, and started again when it had schedules (they run only while it does).
    */
-  async enforcePermission(session: Session): Promise<void> {
+  async replaceOutOfBounds(session: Session): Promise<void> {
     await this.syncPermissionMode(session);
     const runner = this.live.get(session.id);
-    if (!runner || !isLooser(runner, session) || this.isWorking(session.id) || this.deps.turns.unfinished(session.id).length > 0) return;
+    if (!runner || !isOutOfBounds(runner, session) || this.isWorking(session.id) || this.deps.turns.unfinished(session.id).length > 0) return;
     if (!hasSchedules(runner.work)) {
       await this.endRunner(session.id, true);
       return;
@@ -648,7 +654,8 @@ export class SessionRunners {
         cwd: current.cwd,
         args: harness.launchArgs(current, mode, grant?.allowedTools ?? []),
         configDir: current.configDir,
-        env: this.deps.claudeEnv(server),
+        // A step must not have the key with which what it waits for is answered.
+        env: { ...this.deps.claudeEnv(server), ...(current.forStep && ISOLATION_MASKED_ENV) },
         launchSignature: harness.settings.signature(current),
         outputFrom: this.deps.turns.cursor(current.id, current.generation),
         schedulesUnknown: current.schedulesUnknown,

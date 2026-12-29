@@ -4,130 +4,40 @@ import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import Fastify, { type FastifyInstance } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { registerAuthHook } from '../../app/authHook';
-import { AuditLogService } from '../../shared/audit/AuditLogService';
-import { SqliteAuditLogRepository } from '../../shared/audit/AuditLogRepository';
-import { resolveCurrentHostEnv } from '../../shared/os/hostEnv';
 import { SqliteServerRepository } from '../servers/SqliteServerRepository';
-import { Conversations } from '../messages/Conversations';
-import { MessageService } from '../messages/MessageService';
-import { SqliteMessageRepository } from '../messages/SqliteMessageRepository';
-import { createSessions, type Sessions } from '../sessions/createSessions';
-import { createFixture, destroyFixture, fakeLog, killRunnerAndClaude, newConversation, openDb, sessionsDeps, until, type Fixture } from '../sessions/testing/sessionHarness';
-import { createWikiModule, type WikiModule } from '../wiki/createWikiModule';
-import { wikiGitRunner } from '../wiki/WikiGit';
-import { WikiFiles } from '../wiki/WikiFiles';
+import { createSessions } from '../sessions/createSessions';
+import { killRunnerAndClaude, sessionsDeps, until } from '../sessions/testing/sessionHarness';
 import { SESSION_PENDING_LIMIT } from '../wiki/WikiChangeService';
 import type { WikiAccess } from '../wiki/wikiTypes';
-import { createMcpModule, type McpModule } from './createMcpModule';
-import mcpRoutes from './routes';
-import { READ_CHUNK_CHARS } from './wikiTools';
-import { SqliteStepsRunStore } from '../workflows/steps/SqliteStepsRunStore';
-import { StepReports } from '../workflows/steps/runtime/StepReports';
-import { SqliteStepSessionRepository } from '../workflows/steps/runtime/SqliteStepSessionRepository';
+import { createMcpHarness, rpc, UI_TOKEN, type McpHarness } from './testing/mcpHarness';
+import { READ_CHUNK_CHARS } from '../../shared/textParts';
 
 // Real runner processes: slow on a loaded machine.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const OPERATOR: WikiAccess = { role: 'operator' };
-const UI_TOKEN = 'a'.repeat(64);
-const PROJECTS = [{ id: 1, createdAt: '2026-01-01 00:00:00' }, { id: 2, createdAt: '2026-01-02 00:00:00' }];
 
-let fixture: Fixture;
-let db: ReturnType<typeof openDb>;
-let wiki: WikiModule;
-let sessions: Sessions;
-let mcp: McpModule;
-let messageConversations: Conversations;
+let harness: McpHarness;
+let fixture: McpHarness['fixture'];
+let db: McpHarness['db'];
+let wiki: McpHarness['wiki'];
+let mcp: McpHarness['mcp'];
 let app: FastifyInstance;
 let logged: string[];
-/** Holds the next git command of the wiki until released, so that a write is in progress. */
-let holdGit: Promise<void> | null;
+let starts: McpHarness['starts'];
+let turnsDone: McpHarness['turnsDone'];
+let running: McpHarness['running'];
+let post: McpHarness['post'];
+let tool: McpHarness['tool'];
 
 beforeEach(async () => {
-  fixture = createFixture();
-  db = openDb(fixture);
-  db.prepare("INSERT INTO projects (id, name) VALUES (2, 'q')").run();
-  const hostEnv = resolveCurrentHostEnv();
-  logged = [];
-  holdGit = null;
-  const warn = (message: string) => { logged.push(message); };
-  wiki = createWikiModule({
-    db,
-    files: new WikiFiles(path.join(fixture.dataDir, 'wiki')),
-    run: async (spec) => {
-      if (holdGit && spec.args.includes('hash-object')) await holdGit;
-      return wikiGitRunner(hostEnv)(spec);
-    },
-    platform: hostEnv.platform,
-    env: process.env,
-    projects: { findAll: () => PROJECTS, findById: (id) => PROJECTS.find((p) => p.id === id) ?? null },
-    log: { warn },
-    changed: () => {},
-  });
-  await wiki.init();
-  const messageRepo = new SqliteMessageRepository(db);
-  messageConversations = new Conversations(db, 'linux');
-  const messages = new MessageService({
-    repo: messageRepo,
-    conversations: messageConversations,
-    nudge: () => {},
-    listSessions: () => sessions.service.list({ archived: false }),
-  });
-  mcp = createMcpModule({
-    db, wiki, messages, steps: new StepReports(new SqliteStepSessionRepository(db), new SqliteStepsRunStore(db)), serverRepo: new SqliteServerRepository(db, null), hubAddress: () => ({ url: 'http://127.0.0.1:1', host: '127.0.0.1' }),
-    holdsRunner: (id) => sessions.holdsRunner(id), warn,
-    isOpening: () => false,
-  });
-  sessions = createSessions({ ...sessionsDeps(fixture, db), tools: mcp.tools, warn });
-  await sessions.recover();
-  app = Fastify({ logger: { level: 'trace', stream: { write: (line: string) => { logged.push(line); } } } });
-  registerAuthHook(app, {
-    verifyUiToken: (header) => header === `Bearer ${UI_TOKEN}`,
-    taskTokenRepo: { verify: () => false },
-    clients: { authenticate: () => null },
-    sessionKeys: mcp.keys,
-    connections: {} as never,
-    isMediaToken: () => false,
-    isDevtoolsPath: () => false,
-    auditLogService: new AuditLogService(new SqliteAuditLogRepository(db)),
-    scopedAuthEnabled: false,
-  });
-  app.get('/api/projects', async () => []);
-  await app.register(mcpRoutes, { protocol: mcp.protocol, keys: mcp.keys });
+  harness = await createMcpHarness();
+  ({ fixture, db, wiki, mcp, app, logged, starts, turnsDone, running, post, tool } = harness);
 });
 
-afterEach(async () => {
-  await app.close();
-  sessions.stop();
-  await wiki.close();
-  db.close();
-  await destroyFixture(fixture);
-});
-
-const starts = () => fakeLog(fixture).filter((entry) => entry.start) as Array<{ start: string[]; key: string; pid: number }>;
-const turnsDone = (id: number, count: number) => () => sessions.service.detail(id).turns.filter((t) => t.state === 'completed').length === count;
-
-/** A conversation with a runner and a claude, and the key that claude was given. */
-async function running(): Promise<{ id: number; key: string }> {
-  const id = await newConversation(sessions, fixture);
-  await sessions.service.send(id, { id: crypto.randomUUID(), text: 'hello', kind: 'typed' });
-  await until(turnsDone(id, 1), 'the first turn');
-  return { id, key: starts().at(-1)!.key };
-}
-
-function post(key: string, payload: unknown, headers: Record<string, string> = {}) {
-  return app.inject({ method: 'POST', url: '/api/mcp', headers: { authorization: `Bearer ${key}`, ...headers }, payload: payload as object });
-}
-
-const rpc = (method: string, params?: object, id = 1) => ({ jsonrpc: '2.0', id, method, ...(params && { params }) });
-
-async function tool(key: string, name: string, args: object): Promise<{ isError?: boolean; text: string }> {
-  const answer = (await post(key, rpc('tools/call', { name, arguments: args }))).json() as { result: { content: Array<{ text: string }>; isError?: boolean } };
-  return { isError: answer.result.isError, text: answer.result.content[0]!.text };
-}
+afterEach(() => harness.close());
 
 const statusOf = async (key: string) => (await post(key, rpc('ping'))).statusCode;
 
@@ -143,13 +53,13 @@ async function seed(projectId: number | null, pageId: string, title: string, bod
 }
 
 describe('what a conversation\'s claude is given', () => {
-  it('an MCP config without the key, the three tools allowed, and a key that works', async () => {
+  it('an MCP config without the key, the tools allowed, and a key that works', async () => {
     const { key } = await running();
     const { start } = starts()[0]!;
     expect(key).toMatch(/^azt\.session\.\d+\.[0-9a-f]{64}$/);
     const config = fs.readFileSync(start[start.indexOf('--mcp-config') + 1]!, 'utf8');
     expect(JSON.parse(config)).toEqual({ mcpServers: { azito: { type: 'http', url: 'http://127.0.0.1:1/api/mcp', headers: { Authorization: 'Bearer ${AZITO_SESSION_TOKEN}' } } } });
-    expect(start[start.indexOf('--allowedTools') + 1]).toBe('mcp__azito__wiki_search,mcp__azito__wiki_read,mcp__azito__wiki_propose,mcp__azito__message_peers,mcp__azito__message_send,mcp__azito__message_read,mcp__azito__message_reply');
+    expect(start[start.indexOf('--allowedTools') + 1]).toBe('mcp__azito__wiki_search,mcp__azito__wiki_read,mcp__azito__wiki_propose,mcp__azito__message_peers,mcp__azito__message_send,mcp__azito__message_read,mcp__azito__message_reply,mcp__azito__ask_confirm,mcp__azito__add_todo,mcp__azito__add_reference,mcp__azito__update_note,mcp__azito__create_subthread');
     expect(start.join(' ')).not.toContain(key.split('.')[3]);
     expect((starts()[0] as unknown as { env: string[] }).env).toContain('NO_PROXY');
     expect(await statusOf(key)).toBe(200);
@@ -157,7 +67,7 @@ describe('what a conversation\'s claude is given', () => {
 });
 
 describe('the protocol', () => {
-  it('answers the handshake with instructions that list the pages, and the three tools', async () => {
+  it('answers the handshake with instructions that list the pages, and the tools', async () => {
     await seed(1, 'deploy', 'How to deploy', 'Run the script.');
     await seed(2, 'other', 'The other project', 'Not for project 1.');
     const { key } = await running();
@@ -167,11 +77,12 @@ describe('the protocol', () => {
     expect(hello.instructions).not.toContain('The other project');
     expect(hello.instructions).toContain('message_read');
     expect(hello.instructions).toContain('not from your user');
+    expect(hello.instructions).toContain('ask_confirm');
     expect(Buffer.byteLength(hello.instructions, 'utf8')).toBeLessThanOrEqual(4096);
     expect((await post(key, rpc('initialize', { protocolVersion: '2024-11-05' }))).json().result.protocolVersion).toBe('2025-11-25');
     expect((await post(key, { jsonrpc: '2.0', method: 'notifications/initialized' })).statusCode).toBe(202);
     const tools = (await post(key, rpc('tools/list'))).json().result.tools as Array<{ name: string; inputSchema: { type: string }; _meta: object }>;
-    expect(tools.map((t) => [t.name, t.inputSchema.type, t._meta])).toEqual(['wiki_search', 'wiki_read', 'wiki_propose', 'message_peers', 'message_send', 'message_read', 'message_reply'].map((name) => [name, 'object', { 'anthropic/alwaysLoad': true }]));
+    expect(tools.map((t) => [t.name, t.inputSchema.type, t._meta])).toEqual(['wiki_search', 'wiki_read', 'wiki_propose', 'message_peers', 'message_send', 'message_read', 'message_reply', 'ask_confirm', 'add_todo', 'add_reference', 'update_note', 'create_subthread'].map((name) => [name, 'object', { 'anthropic/alwaysLoad': true }]));
   });
 
   it('refuses a version it does not speak with 400, so that a client falls back to the handshake', async () => {
@@ -255,14 +166,14 @@ describe('who the endpoint lets in', () => {
 describe('when a key stops working', () => {
   it('a new start gets a new key and the old one is refused; an archived conversation has none', async () => {
     const { id, key } = await running();
-    await sessions.service.update(id, { model: 'another' });
+    await harness.sessions.service.update(id, { model: 'another' });
     expect(await statusOf(key)).toBe(401);
-    await sessions.service.send(id, { id: crypto.randomUUID(), text: 'again', kind: 'typed' });
+    await harness.sessions.service.send(id, { id: crypto.randomUUID(), text: 'again', kind: 'typed' });
     await until(turnsDone(id, 2), 'the second turn');
     const next = starts().at(-1)!.key;
     expect(next).not.toBe(key);
     expect([await statusOf(key), await statusOf(next)]).toEqual([401, 200]);
-    await sessions.service.archive(id, false);
+    await harness.sessions.service.archive(id, false);
     expect(await statusOf(next)).toBe(401);
   });
 
@@ -271,19 +182,19 @@ describe('when a key stops working', () => {
     const { pid } = starts()[0]!;
     const record = JSON.parse(fs.readFileSync(path.join(fixture.dataDir, 'sessions', 'g2-1', '1', 'runner-1.json'), 'utf8')) as { pid: number };
     killRunnerAndClaude({ pid: record.pid, claudePid: pid });
-    await until(() => !sessions.holdsRunner(1), 'the lock to be let go');
+    await until(() => !harness.sessions.holdsRunner(1), 'the lock to be let go');
     expect(await statusOf(key)).toBe(401);
   });
 
-  it('a new claude for a /clear after an "allow for this conversation" has its own key, and the same three tools', async () => {
+  it('a new claude for a /clear after an "allow for this conversation" has its own key, and the same tools', async () => {
     const { id } = await running();
-    await sessions.service.update(id, { permissionMode: 'default' });
-    const send = async (text: string) => { await sessions.service.send(id, { id: crypto.randomUUID(), text, kind: 'typed' }); };
+    await harness.sessions.service.update(id, { permissionMode: 'default' });
+    const send = async (text: string) => { await harness.sessions.service.send(id, { id: crypto.randomUUID(), text, kind: 'typed' }); };
     const finished = (count: number) => until(turnsDone(id, count), `turn ${count}`);
     await send('permit:touch');
-    await until(() => sessions.service.detail(id).requests.at(-1)?.state === 'open', 'the request');
+    await until(() => harness.sessions.service.detail(id).requests.at(-1)?.state === 'open', 'the request');
     const before = starts().at(-1)!.key;
-    await sessions.service.answer(id, sessions.service.detail(id).requests.at(-1)!.id, { action: 'allow', scope: 'session' }, null);
+    await harness.sessions.service.answer(id, harness.sessions.service.detail(id).requests.at(-1)!.id, { action: 'allow', scope: 'session' }, null);
     await finished(2);
     await send('/clear');
     await finished(3);
@@ -294,7 +205,7 @@ describe('when a key stops working', () => {
     const { key, start } = starts().at(-1)!;
     expect(key).not.toBe(before);
     expect([await statusOf(before), await statusOf(key)]).toEqual([401, 200]);
-    expect(start[start.indexOf('--allowedTools') + 1]).toBe('mcp__azito__wiki_search,mcp__azito__wiki_read,mcp__azito__wiki_propose,mcp__azito__message_peers,mcp__azito__message_send,mcp__azito__message_read,mcp__azito__message_reply');
+    expect(start[start.indexOf('--allowedTools') + 1]).toBe('mcp__azito__wiki_search,mcp__azito__wiki_read,mcp__azito__wiki_propose,mcp__azito__message_peers,mcp__azito__message_send,mcp__azito__message_read,mcp__azito__message_reply,mcp__azito__ask_confirm,mcp__azito__add_todo,mcp__azito__add_reference,mcp__azito__update_note,mcp__azito__create_subthread');
     const grants = db.prepare('SELECT permission_grants FROM sessions WHERE id = ?').pluck().get(id) as string;
     expect(grants).not.toContain('mcp__azito');
   });
@@ -322,7 +233,7 @@ describe('when a key stops working', () => {
   it('revoked while a proposal waits for the wiki: it is not written down', async () => {
     const { key } = await running();
     let release = () => {};
-    holdGit = new Promise((resolve) => { release = resolve; });
+    harness.holdGit = new Promise((resolve) => { release = resolve; });
     const first = seed(1, 'busy', 'Busy', 'The wiki is being written.');
     await new Promise((resolve) => setTimeout(resolve, 300));
     const waiting = tool(key, 'wiki_propose', newPage('Late', 'Too late.'));
@@ -346,13 +257,13 @@ describe('when a key stops working', () => {
   it('expired: refused until the hub is connected to the runner again; a revoked one stays refused', async () => {
     const { key } = await running();
     const expire = () => db.prepare("UPDATE session_tokens SET expires_at = '2000-01-01T00:00:00.000Z' WHERE session_id = 1").run();
-    sessions.stop();
+    harness.sessions.stop();
     expire();
     expect(await statusOf(key)).toBe(401);
     // A hub that was down for longer than a key lasts.
-    sessions = createSessions({ ...sessionsDeps(fixture, db), tools: mcp.tools });
-    await sessions.recover();
-    await sessions.service.send(1, { id: crypto.randomUUID(), text: 'still there', kind: 'typed' });
+    harness.sessions = createSessions({ ...sessionsDeps(fixture, db), tools: mcp.tools });
+    await harness.sessions.recover();
+    await harness.sessions.service.send(1, { id: crypto.randomUUID(), text: 'still there', kind: 'typed' });
     await until(turnsDone(1, 2), 'the next turn');
     expect(starts()).toHaveLength(1);
     expect(await statusOf(key)).toBe(200);

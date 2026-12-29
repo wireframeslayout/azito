@@ -33,8 +33,11 @@ export class ActionService {
     private readonly changed: (action: Action) => void,
   ) {}
 
-  /** `created: false`: the `requestId` had already made this action, which is returned as it is now. */
-  create(threadId: number, input: NewAction, origin: ActionOrigin): { action: Action; created: boolean } {
+  /**
+   * `created: false`: the `requestId` had already made this action, which is returned as it is now. A conversation is
+   * given only its own. `beforeInsert` is called in the transaction of a new one, which it refuses by throwing.
+   */
+  create(threadId: number, input: NewAction, origin: ActionOrigin, beforeInsert?: () => void): { action: Action; created: boolean } {
     if (!z.uuid().safeParse(input.requestId).success) throw new ActionError(400, 'invalid_action', 'The requestId is not a UUID');
     const requestId = input.requestId.toLowerCase();
     const result = this.actions.transaction(() => {
@@ -43,11 +46,15 @@ export class ActionService {
         if (existing.threadId !== threadId) {
           throw new ActionError(409, 'id_reused', 'This requestId was used in another thread');
         }
+        if (origin.sessionId !== null && existing.sessionId !== origin.sessionId) {
+          throw new ActionError(409, 'id_reused', 'This requestId is already used');
+        }
         return { action: existing, created: false };
       }
       this.assertThreadActive(threadId);
       const { requestId: _requestId, detail = '', options = [], recommended = null, blocks = null, ...required } = input;
       const content = assertContent({ ...required, detail, options, recommended, blocks });
+      beforeInsert?.();
       return { action: this.require(this.actions.insert(threadId, requestId, content, origin)), created: true };
     });
     if (result.created) this.changed(result.action);
@@ -93,6 +100,10 @@ export class ActionService {
     const action = this.actions.find(id);
     if (!action) throw new ActionError(404, 'action_not_found', `Action ${id} does not exist`);
     return action;
+  }
+
+  countOpenOfSession(sessionId: number): number {
+    return this.actions.countOpenOfSession(sessionId);
   }
 
   /** Only looks at the kind and the options; writes nothing. */

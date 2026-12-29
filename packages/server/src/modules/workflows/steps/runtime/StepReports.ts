@@ -1,10 +1,9 @@
+import { STEP_TEXT_MAX } from '@azito/contract';
 import { randomUUID } from 'crypto';
 import { StepReportError } from '../errors';
 import type { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { StepReport } from './decideStepEnd';
 import type { SqliteStepSessionRepository, StepSessionRow } from './SqliteStepSessionRepository';
-
-const TEXT_MAX = 4000;
 
 export interface StepReportInput {
   /** The code written in the step's message. */
@@ -18,8 +17,8 @@ export interface StepReportInput {
 
 function assertShort(name: string, text: string | null): void {
   const length = text === null ? 0 : [...text].length;
-  if (length <= TEXT_MAX) return;
-  throw new StepReportError('text_too_long', `${name} is ${length} characters; ${TEXT_MAX} at most. Shorten it and call step_report again`);
+  if (length <= STEP_TEXT_MAX) return;
+  throw new StepReportError('text_too_long', `${name} is ${length} characters; ${STEP_TEXT_MAX} at most. Shorten it and call step_report again`);
 }
 
 function required(name: string, outcome: string, text: string | undefined): string {

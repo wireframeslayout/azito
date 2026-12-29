@@ -2,7 +2,8 @@ import type { SqliteDatabase } from '../../../shared/db/Database';
 import type { StepRow, StepState } from './StepRow';
 
 const COLUMNS = `id, run_id AS runId, step_id AS stepId, attempt, lane, state, profile, reason, summary, choice, comment,
-  caused_by AS causedBy, ended_at AS endedAt, answered_question_id AS answeredQuestionId`;
+  caused_by AS causedBy, ended_at AS endedAt, answered_question_id AS answeredQuestionId,
+  decision_answer_id AS decisionAnswerId`;
 
 export interface NewStepRow {
   runId: number;
@@ -22,6 +23,7 @@ export interface StepRowChange {
   summary?: string | null;
   choice?: string;
   answeredQuestionId?: string;
+  decisionAnswerId?: string;
   /** The question and answer being handed over (JSON); cleared by `markDelivered`. Says so only while the row is `running`: one that was given up or stopped keeps it for a person to read. */
   deliveringAnswer?: string;
   /** Marks now as the time the partner's result arrived. */
@@ -31,7 +33,16 @@ export interface StepRowChange {
 const CHANGE_COLUMNS = [
   ['state', 'state'], ['reason', 'reason'], ['summary', 'summary'], ['choice', 'choice'],
   ['answeredQuestionId', 'answered_question_id'], ['deliveringAnswer', 'delivering_answer'],
+  ['decisionAnswerId', 'decision_answer_id'],
 ] as const;
+
+/** A row with what a person who is asked about it is shown. */
+export interface WaitingStepRow extends StepRow {
+  startedAt: string;
+  sessionId: number | null;
+  /** The W-number of the conversation. */
+  sessionNumber: number | null;
+}
 
 /** `run_steps`. Writes are made inside the transaction of `writeStepsRun`. */
 export class SqliteRunStepRepository {
@@ -39,6 +50,16 @@ export class SqliteRunStepRepository {
 
   list(runId: number): StepRow[] {
     return this.db.prepare(`SELECT ${COLUMNS} FROM run_steps WHERE run_id = ? ORDER BY id`).all(runId) as StepRow[];
+  }
+
+  /** The rows of several runs with the conversation of each, in one query. */
+  listWaiting(runIds: readonly number[]): WaitingStepRow[] {
+    return this.db.prepare(`
+      SELECT ${COLUMNS.split(',').map((column) => `s.${column.trim()}`).join(', ')}, s.started_at AS startedAt,
+        s.session_id AS sessionId, c.number AS sessionNumber
+      FROM run_steps s LEFT JOIN sessions c ON c.id = s.session_id
+      WHERE s.run_id IN (SELECT value FROM json_each(?)) ORDER BY s.id
+    `).all(JSON.stringify(runIds)) as WaitingStepRow[];
   }
 
   get(id: number): StepRow | null {
