@@ -1,0 +1,155 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { execFile, execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+
+vi.mock('node-pty', () => ({ spawn: vi.fn() }));
+
+import { LocalTransport } from '../servers/transport/LocalTransport';
+import type { TransportFactory } from '../servers/transport/TransportFactory';
+import type { ServerConfig } from '../servers/Server';
+import { TaskTempFiles } from '../../shared/os/taskTempFiles';
+import { resolveCurrentHostEnv } from '../../shared/os/hostEnv';
+import { toHostProfile } from '../../shared/os/hostProfile';
+import { CommandOutputLimitError, type CommandSpec } from '../../shared/exec/commandSpec';
+import { GitDiffService } from './GitDiffService';
+
+/** `getStat` against a real git on the machine the test runs on. */
+const hostEnv = resolveCurrentHostEnv();
+const transport = new LocalTransport({ bin: 'tmux', baseArgs: [] } as never, 'http://hub', hostEnv, TaskTempFiles.fromHostEnv(hostEnv), toHostProfile(hostEnv.platform, hostEnv.arch));
+const server = { name: 'local', type: 'local' } as unknown as ServerConfig;
+const service = new GitDiffService({ getTransport: () => transport } as unknown as TransportFactory);
+const isWindows = process.platform === 'win32';
+
+const IDENTITY = ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false'];
+let root: string;
+let repo: string;
+
+const git = (...args: string[]): string => execFileSync('git', [...IDENTITY, ...args], { cwd: repo, encoding: 'utf-8' }).trim();
+const write = (name: string, content: string | Buffer): void => writeFileSync(join(repo, name), content);
+const commit = (message: string): void => { git('add', '-A'); git('commit', '-q', '-m', message); };
+
+beforeEach(() => {
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), 'azito-stat-')));
+  repo = join(root, 'my repo 日本語');
+  mkdirSync(repo);
+  git('init', '-q', '-b', 'main');
+  git('config', 'core.autocrlf', 'false');
+  write('a.txt', 'one\ntwo\n');
+  write('gone.txt', 'x\ny\n');
+  write('before.txt', 'a long enough line to be found again\n'.repeat(5));
+  commit('first');
+});
+
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+describe('getStat with a real git', () => {
+  it('counts committed, staged, unstaged, untracked, deleted, renamed and binary files against the merge-base', async () => {
+    git('checkout', '-q', '-b', 'feature/x');
+    write('committed.txt', 'c\n');
+    commit('second');
+    // main moves on: what it added is not this branch's change.
+    git('checkout', '-q', 'main');
+    write('only-main.txt', 'm\n');
+    commit('third');
+    git('checkout', '-q', 'feature/x');
+
+    write('a.txt', 'one\ntwo\nthree\n');
+    write('staged.txt', 's1\ns2\n');
+    git('add', 'staged.txt');
+    rmSync(join(repo, 'gone.txt'));
+    git('mv', 'before.txt', 'after.txt');
+    write('image.bin', Buffer.from([0, 1, 2, 0, 3]));
+    git('add', 'image.bin');
+    write('untracked.txt', 'u\nu\nu\n');
+
+    expect(await service.getStat(server, repo, 'main')).toEqual({
+      problem: null, branch: 'feature/x',
+      // committed, a, staged, gone, after, image.bin, untracked
+      files: 7, additions: 4, deletions: 2, untracked: 1,
+    });
+  });
+
+  it('counts only what is not committed without a base', async () => {
+    git('checkout', '-q', '-b', 'feature/x');
+    write('committed.txt', 'c\n');
+    commit('second');
+    write('a.txt', 'one\n');
+
+    expect(await service.getStat(server, repo, null)).toMatchObject({ files: 1, additions: 0, deletions: 1, untracked: 0 });
+  });
+
+  it.skipIf(isWindows)('counts names with a newline or a tab once each', async () => {
+    write('with\nnewline', 'x\n');
+    write('with\ttab', 'x\n');
+    git('add', '-A');
+    write('untracked\nname', 'x\n');
+
+    expect(await service.getStat(server, repo, null)).toMatchObject({ files: 3, additions: 2, untracked: 1 });
+  });
+
+  it('says a base branch that is not there is missing, and reads a detached HEAD as no branch', async () => {
+    expect(await service.getStat(server, repo, 'release/nowhere')).toEqual({ problem: 'base_missing' });
+    git('checkout', '-q', '--detach');
+    expect(await service.getStat(server, repo, 'main')).toMatchObject({ problem: null, branch: null, files: 0 });
+  });
+
+  it('tells a folder that is not there from one that is not a repository', async () => {
+    expect(await service.getStat(server, join(root, 'nowhere'), null)).toEqual({ problem: 'gone' });
+    const plain = join(root, 'plain');
+    mkdirSync(plain);
+    expect(await service.getStat(server, plain, null)).toEqual({ problem: 'not_git' });
+  });
+
+  it('does not count a worktree inside the repository as a new file', async () => {
+    git('worktree', 'add', '-q', '-b', 'inner', join(repo, '.worktrees', 'g2-1'));
+    expect(await service.getStat(server, repo, null)).toMatchObject({ files: 0, untracked: 0 });
+  });
+
+  it('does not rewrite the index, and does not count a file only its time of which changed', async () => {
+    const later = new Date(Date.now() + 5_000);
+    utimesSync(join(repo, 'a.txt'), later, later);
+    const index = join(repo, '.git', 'index');
+    const before = { bytes: readFileSync(index), mtime: statSync(index).mtimeMs };
+
+    expect(await service.getStat(server, repo, 'main')).toMatchObject({ files: 0 });
+    expect(await service.getStat(server, repo, null)).toMatchObject({ files: 0 });
+    expect(statSync(index).mtimeMs).toBe(before.mtime);
+    expect(readFileSync(index).equals(before.bytes)).toBe(true);
+  });
+
+  it('does not make a commit made while it counts fail', async () => {
+    for (let i = 0; i < 5; i++) {
+      write('a.txt', `round ${i}\n`);
+      git('add', '-A');
+      const counting = service.getStat(server, repo, 'main');
+      await promisify(execFile)('git', [...IDENTITY, 'commit', '-q', '-m', `round ${i}`], { cwd: repo });
+      await counting;
+    }
+    expect(git('status', '--porcelain')).toBe('');
+  });
+
+  it.skipIf(isWindows)('does not start the program the repository names as its fsmonitor', async () => {
+    const marker = join(root, 'started');
+    const hook = join(root, 'fsmonitor.sh');
+    writeFileSync(hook, `#!/bin/sh\ntouch '${marker}'\n`);
+    chmodSync(hook, 0o755);
+    git('config', 'core.fsmonitor', hook);
+
+    await service.getStat(server, repo, 'main');
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it('throws instead of counting an output that was cut short', async () => {
+    for (let i = 0; i < 20; i++) write(`untracked-${i}.txt`, 'u\n');
+    const limited = {
+      files: () => transport.files(),
+      run: (spec: CommandSpec) => transport.run(spec.args.includes('status') ? { ...spec, maxOutputBytes: 40 } : spec),
+    };
+    const short = new GitDiffService({ getTransport: () => limited } as unknown as TransportFactory);
+    await expect(short.getStat(server, repo, null)).rejects.toBeInstanceOf(CommandOutputLimitError);
+  });
+
+});

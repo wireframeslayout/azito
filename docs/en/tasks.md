@@ -305,6 +305,24 @@ There are 8 kinds: issue, pull request, file, storage, wiki, another thread, win
 
 A task's issue and the pull requests of all its runs become references. When the source value changes, the reference changes in the same write. An automatic reference can be renamed but not removed (409 `automatic_reference`). If a target you added first also becomes an automatic one, it stays one reference; when the source changes, only the automatic mark is taken away.
 
+## Changed Files (API)
+
+`GET /api/threads/:id/changes` answers how much was changed in a thread and its subthreads, as file and line counts per place. It returns no diff text and no file names. It is an API only, with no screen yet, for the UI token and `operator` devices.
+
+The answer is `{ places, omitted }`. A place is the worktree of a run or the working folder of a conversation; the same path on the same server is one place. Up to 20 places are returned, the most recently active first, and `omitted` says how many were left out. A run that used no worktree is not a place.
+
+| `counted` | How it is counted |
+|---|---|
+| `base` | The difference from the run's merge target, uncommitted changes included. With several runs in one worktree, the newest run's target |
+| `uncommitted` | Only what is not committed: a folder used by conversations only, and a run with no recorded merge target. Changes other people or threads made in the same folder are in it too |
+| `recorded` | A run whose worktree was cleaned up: only the number of files left on record, with `null` line counts |
+
+- `files` includes the new files git does not track yet (`untracked`); they are not in the line counts. A binary file has 0 lines and a rename is one file
+- A place that could not be counted has `null` numbers and a `problem`: `gone` (no such folder), `unreachable`, `not_git`, `base_missing` (the merge target branch is not there), `git_missing`, `timeout`, `failed` (also a repository with no commit yet)
+- The answer comes within 15 seconds. What was counted for a place (a failure too) is reused for 10 seconds; `?fresh=1` counts again
+- It only reads, and does not rewrite the index
+- The merge target is the local branch of that place: an old branch gives higher numbers
+
 ## Task Detail Tabs
 
 The task detail view has the following tabs:

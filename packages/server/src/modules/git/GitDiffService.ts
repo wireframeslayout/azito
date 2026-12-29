@@ -6,7 +6,9 @@ import { FileOpsError } from '../../shared/fs/fileOps';
 import { pathApiFor } from '../../shared/os/hostPath';
 import type { CommandResult } from '../../shared/exec/commandSpec';
 import { runGit, combinedOutput } from './runGit';
-import { resolveGitPath } from './gitPath';
+import { resolveGitPath, type GitTransport } from './gitPath';
+import { countUntrackedFiles, parseNumstat } from './parseStat';
+import type { IServerTransport } from '../servers/transport/ServerTransport';
 
 import { SAFE_BRANCH_PATTERN, assertNotOptionLike } from './assertSafeGitArgs';
 export { SAFE_BRANCH_PATTERN as SAFE_BRANCH };
@@ -15,6 +17,26 @@ export const SAFE_HASH = /^[0-9a-f]{7,40}$/;
 const MAX_DIFF_SIZE = 1_000_000;
 const MAX_UNTRACKED_FILES = 50;
 const MAX_UNTRACKED_FILE_SIZE = 100_000;
+
+const STAT_TIMEOUT_MS = 10_000;
+/**
+ * `getStat` reads a folder an agent may be working in, and is run by merely looking at a screen: it takes no optional lock,
+ * `diff` does not refresh (and so rewrite) the index, and the repository's fsmonitor program is not started.
+ */
+const STAT_GIT_CONFIG = ['--no-optional-locks', '-c', 'core.quotepath=false', '-c', 'diff.autoRefreshIndex=false', '-c', 'core.fsmonitor=false'];
+
+export type GitStat =
+  | { problem: 'gone' | 'not_git' | 'base_missing' }
+  | {
+    problem: null;
+    /** Null: detached HEAD. */
+    branch: string | null;
+    /** Changed files, the untracked ones included. */
+    files: number;
+    additions: number;
+    deletions: number;
+    untracked: number;
+  };
 
 export type DiffScope = 'uncommitted' | 'base' | 'commit';
 
@@ -42,6 +64,18 @@ export interface GetDiffOptions {
 function assertGitSucceeded(result: CommandResult, what: string): void {
   if (result.exitCode !== 0) {
     throw new Error(`${what} failed: ${combinedOutput(result) || `exit ${result.exitCode}`}`);
+  }
+}
+
+/** The folder git is to be run in, or null when it is not there (any more). */
+async function existingDirectory(transport: GitTransport & Pick<IServerTransport, 'files'>, requested: string): Promise<string | null> {
+  try {
+    const dirPath = await resolveGitPath(transport, requested);
+    const stat = await transport.files().stat(dirPath, { followLinks: true });
+    return stat?.kind === 'directory' ? dirPath : null;
+  } catch (err) {
+    if (err instanceof FileOpsError && err.code === 'NOT_FOUND') return null;
+    throw err;
   }
 }
 
@@ -77,6 +111,50 @@ export class GitDiffService {
         const subject = parts.slice(4).join(FIELD_SEP);
         return { hash, shortHash, author, date, subject };
       });
+  }
+
+  /**
+   * Counts of the changes in a folder, without their text or names: against the merge-base with `base` (uncommitted changes
+   * included), or against HEAD when `base` is null. Read-only. Anything git could not answer in full (the time limit, the
+   * output limit) is thrown, never counted in part.
+   */
+  async getStat(srv: ServerConfig, requestedDirPath: string, base: string | null): Promise<GitStat> {
+    if (base !== null) {
+      if (!SAFE_BRANCH_PATTERN.test(base)) throw new Error(`Invalid base branch: ${base}`);
+      assertNotOptionLike(base, 'base branch');
+    }
+    const transport = this.transportFactory.getTransport(srv);
+    const dirPath = await existingDirectory(transport, requestedDirPath);
+    if (dirPath === null) return { problem: 'gone' };
+    const git = (...args: string[]): Promise<CommandResult> =>
+      runGit(transport, undefined, [...STAT_GIT_CONFIG, '-C', dirPath, ...args], { timeoutMs: STAT_TIMEOUT_MS });
+
+    const inside = await git('rev-parse', '--is-inside-work-tree');
+    if (inside.exitCode !== 0 || inside.stdout.trim() !== 'true') return { problem: 'not_git' };
+
+    // Exit 1 is the answer "HEAD is not on a branch".
+    const head = await git('symbolic-ref', '--quiet', '--short', 'HEAD');
+    if (head.exitCode !== 1) assertGitSucceeded(head, 'git symbolic-ref');
+    const branch = head.exitCode === 0 ? head.stdout.trim() : null;
+
+    let from = 'HEAD';
+    if (base !== null) {
+      const found = await git('rev-parse', '--verify', '--quiet', `${base}^{commit}`);
+      if (found.exitCode === 1) return { problem: 'base_missing' };
+      assertGitSucceeded(found, 'git rev-parse');
+      const mergeBase = await git('merge-base', base, 'HEAD');
+      assertGitSucceeded(mergeBase, 'git merge-base');
+      from = mergeBase.stdout.trim();
+    }
+
+    const diff = await git('diff', '--numstat', '-z', '-M', '--no-ext-diff', '--no-textconv', from, '--');
+    assertGitSucceeded(diff, 'git diff');
+    const status = await git('status', '--porcelain', '-z', '-uall');
+    assertGitSucceeded(status, 'git status');
+
+    const totals = parseNumstat(diff.stdout);
+    const untracked = countUntrackedFiles(status.stdout);
+    return { problem: null, branch, ...totals, files: totals.files + untracked, untracked };
   }
 
   /**

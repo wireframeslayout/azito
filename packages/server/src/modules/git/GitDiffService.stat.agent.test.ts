@@ -1,0 +1,33 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AgentTransport } from '../servers/transport/AgentTransport';
+import type { TransportFactory } from '../servers/transport/TransportFactory';
+import type { ServerConfig } from '../servers/Server';
+import { GitDiffService } from './GitDiffService';
+
+/**
+ * Nobody may be waiting for a count any more, so what stops git on an agent is the time limit sent with each command: the
+ * agent applies it (agent/runRoute.test.ts).
+ */
+describe('getStat on an agent server', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('sends the 10 second limit with every git command', async () => {
+    const sent: Array<{ args: string[]; timeoutMs: number }> = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const body = JSON.parse(init!.body as string);
+      if (String(url).endsWith('/api/fileops')) {
+        return new Response(JSON.stringify({ ok: true, result: { kind: 'directory', size: 0, mtimeMs: 0, mode: 0o755 } }));
+      }
+      sent.push(body);
+      const stdout = body.args.includes('--is-inside-work-tree') ? 'true\n' : '';
+      return new Response(JSON.stringify({ outcome: 'result', exitCode: 0, signal: null, stdout, stderr: '' }));
+    });
+    const transport = new AgentTransport('10.0.0.1', 4021, 'tok', 'system', 'srv', { platform: 'linux', arch: 'x64' });
+    const service = new GitDiffService({ getTransport: () => transport } as unknown as TransportFactory);
+
+    await service.getStat({ name: 'srv', type: 'agent' } as ServerConfig, '/repo', 'main');
+
+    expect(sent.length).toBeGreaterThanOrEqual(6);
+    expect(sent.map((spec) => spec.timeoutMs)).toEqual(sent.map(() => 10_000));
+  });
+});
