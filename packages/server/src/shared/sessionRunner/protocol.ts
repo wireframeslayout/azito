@@ -1,5 +1,6 @@
-// The wire and file formats between the hub and a session runner (one process per conversation that owns `claude`). The
-// runner and the hub are separate processes that may be of different builds for a while (a hub update leaves runners
+// The wire and file formats between the hub and a session runner (one process per conversation that owns the program of its
+// harness, the one that runs the AI). Names that say `claude` here are that program whatever the harness: hubs and runners of
+// different builds read each other by them. The runner and the hub are separate processes that may be of different builds for a while (a hub update leaves runners
 // running), so a change here keeps old runners readable or bumps RUNNER_PROTOCOL.
 import type { BootClock } from '../os/bootClock';
 
@@ -26,7 +27,9 @@ export interface RunnerSpec {
   instance: number;
   endpoint: string;
   cwd: string;
-  /** The program (and leading arguments) that is Claude Code, then the arguments of this start. */
+  /** Which harness; not written by a hub from before it, and then it is `claude` (Claude Code). */
+  harness?: string;
+  /** The program (and leading arguments) that is the harness, then the arguments of this start. */
   command: string[];
   args: string[];
   env: Record<string, string>;
@@ -45,7 +48,7 @@ export interface RunnerSpec {
   windowsTask: { name: string; schtasks: string } | null;
 }
 
-/** Who the runner and its `claude` are, for the hub to see whether they are still there. */
+/** Who the runner and its harness process (`claudePid`, `claudeStartMs`: whatever the harness) are, for the hub to see whether they are still there. */
 export interface RunnerProcessRecord {
   pid: number | null;
   startMs: number | null;
@@ -110,7 +113,10 @@ export function scheduleNames(schedules: readonly RunnerSchedule[]): string[] {
  */
 export type ReceiptOutcome = 'delivered' | 'unknown' | 'rejected';
 
-/** One numbered line of the output file. `claude`: a line of its stdout. `runner`: what the runner itself saw. */
+/**
+ * One numbered line of the output file. `claude`: a line of the harness's output, whatever the harness. `runner`: what the
+ * runner itself saw (`claude_exit`: the harness ended, whatever the harness).
+ */
 export interface OutputRecord {
   seq: number;
   source: 'claude' | 'runner';

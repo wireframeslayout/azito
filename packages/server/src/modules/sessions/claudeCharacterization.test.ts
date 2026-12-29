@@ -6,13 +6,17 @@ import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
+import { claudeReader } from '../../shared/sessionRunner/harness/claudeEvents';
+import { harnessReader } from '../../shared/sessionRunner/harness/harnessReaders';
 import { ScheduleTracker } from '../../shared/sessionRunner/scheduleTracker';
 import type { OutputRecord, RunnerCommand } from '../../shared/sessionRunner/protocol';
 import type { ClaudeProcess } from '../../runner/ClaudeProcess';
 import { CommandLedger } from '../../runner/CommandLedger';
 import { Conversation } from '../../runner/Conversation';
+import { claudeDriverOf } from '../../runner/harness/claudeDriver';
 import { OutputLog } from '../../runner/OutputLog';
 import { applyRunnerRecord } from './applyRunnerRecord';
+import type { SessionCommand } from './Session';
 import type { Answer } from './requests/PendingRequest';
 import { SessionRequests } from './requests/SessionRequests';
 import { SqliteRequestRepository } from './requests/SqliteRequestRepository';
@@ -66,10 +70,10 @@ function subjects() {
     },
   } as unknown as ClaudeProcess;
   const tracker = new ScheduleTracker({ conversationId: 'conv-1', schedules: [], unknown: false, unconfirmed: [] });
-  const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 24), tracker, () => {});
-  conversation.attach(claude);
+  const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 24, claudeReader), claudeReader, { tracker, save: () => {} });
+  conversation.attach(claudeDriverOf(claude));
   db.prepare("INSERT INTO projects (id, name) VALUES (1, 'p')").run();
-  const stores = { sessions: new SqliteSessionRepository(db), turns: new SqliteTurnRepository(db), requests: new SessionRequests(new SqliteRequestRepository(db)) };
+  const stores = { sessions: new SqliteSessionRepository(db), turns: new SqliteTurnRepository(db), requests: new SessionRequests(new SqliteRequestRepository(db), () => 'claude'), readerOf: harnessReader };
   return { conversation, stores, written, failWrites: (on: boolean) => { failWrites = on; } };
 }
 
@@ -115,7 +119,7 @@ describe('a recorded conversation of claude', () => {
       else if (step.t === 'command') {
         const command = step.command!;
         stores.turns.record({
-          id: command.id, sessionId: id, generation: 1, kind: command.kind, body: command.kind === 'user' ? command.text : null,
+          id: command.id, sessionId: id, generation: 1, kind: command.kind as SessionCommand['kind'], body: command.kind === 'user' ? command.text : null,
           targetCommandId: command.kind === 'interrupt' ? command.target : null,
         });
         failWrites(step.writeFails === true);

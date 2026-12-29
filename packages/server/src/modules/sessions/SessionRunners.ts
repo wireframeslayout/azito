@@ -1,3 +1,4 @@
+import type { HarnessReader } from '../../shared/sessionRunner/harness/HarnessEvents';
 import { NO_WORK, RUNNER_FEATURE_PERMISSION_MODE, RUNNER_FEATURE_SCHEDULES_UNKNOWN, hasSchedules, type OutputRecord, type RunnerWork } from '../../shared/sessionRunner/protocol';
 import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
 import { HubStoppingError } from './stopGate';
@@ -67,6 +68,7 @@ export interface SessionRunnersDeps {
   /** Whether the harness already has a file for this conversation on the server. Rejects when that cannot be told. */
   conversationExists(server: ServerConfig, session: Session): Promise<boolean>;
   requests: SessionRequests;
+  readerOf(harness: string): HarnessReader;
   tools: ConversationTools;
   /** What the hub adds to the environment of a conversation's `claude` on this server, read as of now. */
   claudeEnv(server: ServerConfig): Record<string, string>;
@@ -799,7 +801,9 @@ export class SessionRunners {
   private takeOpenRequests(session: Session, link: RunnerLink, instance: number, welcome: Welcome): void {
     const turnId = this.deps.turns.unfinished(session.id)[0]?.id ?? null;
     for (const data of welcome.openRequests) {
-      this.deps.requests.receive({ sessionId: session.id, generation: session.generation, runnerInstance: instance, turnId }, data);
+      for (const event of this.deps.readerOf(session.harness).events(data)) {
+        if (event.kind === 'request') this.deps.requests.receive({ sessionId: session.id, generation: session.generation, runnerInstance: instance, turnId }, event);
+      }
     }
     this.sendAnswers(session, instance, link);
     if (welcome.openRequests.length > 0) this.events.changed(session.id);

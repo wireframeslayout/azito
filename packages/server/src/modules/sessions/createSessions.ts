@@ -1,4 +1,5 @@
 import path from 'path';
+import { harnessReader } from '../../shared/sessionRunner/harness/harnessReaders';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { conversationFiles } from './conversationExists';
 import { SessionTranscript } from './SessionTranscript';
@@ -168,7 +169,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const readiness = { ...agentHosts, transportFactory: deps.transportFactory, harnessPrefix: deps.harnessPrefix };
   const locations = gate.object(new StartLocationPolicy(deps));
   const searchLocations = gate.object(new RememberedLocations(new StartLocationPolicy(deps)));
-  const requests = new SessionRequests(new SqliteRequestRepository(deps.db));
+  const requests = new SessionRequests(new SqliteRequestRepository(deps.db), (sessionId) => sessions.find(sessionId)!.harness);
   const events = new SessionEvents(deps.notify);
   const changed = (id: number): void => {
     const session = sessions.find(id);
@@ -188,7 +189,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     claudeFolder,
   }));
   const runners = new SessionRunners({
-    host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, tools: deps.tools, claudeEnv: deps.claudeEnv, maxChatsOf: deps.maxChatsOf, warn: deps.warn, blocked: deps.blocked,
+    host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, readerOf: harnessReader, tools: deps.tools, claudeEnv: deps.claudeEnv, maxChatsOf: deps.maxChatsOf, warn: deps.warn, blocked: deps.blocked,
     machineOf,
     underServerLock: gate.call((server, work) => deps.serverLock.withLock(server.name, async () => {
       if (stopped) throw new HubStoppingError();

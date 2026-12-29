@@ -29,13 +29,21 @@ export class DescendantTracker {
   private root: ProcessId | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(private readonly rootPid: number, private readonly deps: DescendantTrackerDeps) {}
+  constructor(private rootPid: number, private readonly deps: DescendantTrackerDeps) {}
 
   start(): void {
     const look = (): void => void this.look().catch(() => undefined);
     look();
     this.timer = setInterval(look, LOOK_INTERVAL_MS);
     this.timer.unref();
+  }
+
+  /** The harness runs another process now: what was below the one before is still followed. */
+  moveTo(rootPid: number): void {
+    if (this.root) this.seen.set(keyOf(this.root), this.root);
+    this.root = null;
+    this.rootPid = rootPid;
+    void this.look().catch(() => undefined);
   }
 
   /** Remembers what lives below claude, and below what was seen before; returns those processes. */

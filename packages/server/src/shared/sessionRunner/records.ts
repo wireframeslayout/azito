@@ -1,5 +1,5 @@
-// What the lines of `claude -p --output-format stream-json` say about a message's progress. The runner reads them to know
-// whether it is busy; the hub to record turns. Unknown kinds are kept and ignored.
+// The shapes of the lines of `claude -p --output-format stream-json`. What they mean to the runner and the hub is said in
+// `harness/claudeEvents.ts`. Unknown kinds are kept and ignored.
 
 export type CommandEnd = 'completed' | 'interrupted' | 'failed';
 
@@ -59,10 +59,6 @@ export function backgroundTasksOf(data: Record<string, unknown>): { id: string; 
 /** A question or a permission request: `claude` waits until it is answered. */
 export function requestIdOf(data: Record<string, unknown>): string | null {
   return data.type === 'control_request' && typeof data.request_id === 'string' ? data.request_id : null;
-}
-
-export function denyResponse(message: string): Record<string, unknown> {
-  return { behavior: 'deny', message };
 }
 
 /** The line that answers a permission request (`can_use_tool`). */

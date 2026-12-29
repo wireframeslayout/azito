@@ -1,20 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
-import { applyRunnerRecord } from './applyRunnerRecord';
+import { harnessReader } from '../../shared/sessionRunner/harness/harnessReaders';
+import { applyRunnerRecord, type RecordStores } from './applyRunnerRecord';
 import { SessionRequests } from './requests/SessionRequests';
 import { SqliteRequestRepository } from './requests/SqliteRequestRepository';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { SqliteTurnRepository } from './SqliteTurnRepository';
 
 let db: SqliteDatabase;
-let stores: { sessions: SqliteSessionRepository; turns: SqliteTurnRepository; requests: SessionRequests };
+let stores: RecordStores;
 let id: number;
 let seq: number;
 
 beforeEach(() => {
   db = openDatabase(':memory:');
   db.prepare("INSERT INTO projects (id, name) VALUES (1, 'p')").run();
-  stores = { sessions: new SqliteSessionRepository(db), turns: new SqliteTurnRepository(db), requests: new SessionRequests(new SqliteRequestRepository(db)) };
+  stores = { sessions: new SqliteSessionRepository(db), turns: new SqliteTurnRepository(db), requests: new SessionRequests(new SqliteRequestRepository(db), () => 'claude'), readerOf: harnessReader };
   id = stores.sessions.create({
     projectId: 1, serverName: 'local', taskId: null, harness: 'claude', harnessSessionId: 'h', cwd: '/w', configDir: null,
     model: null, effort: null, permissionMode: 'bypassPermissions',
