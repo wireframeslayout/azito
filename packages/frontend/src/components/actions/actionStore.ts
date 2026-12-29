@@ -11,7 +11,7 @@ export type RowNote =
 
 export interface Announcement {
   seq: number;
-  key: 'sent' | 'sentPartly' | 'cancelled' | 'elsewhere';
+  key: 'sent' | 'sentPartly' | 'cancelled' | 'notCancelled' | 'returned' | 'elsewhere';
   count: number;
   failed?: number;
 }
@@ -90,9 +90,12 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     for (const [key, draft] of Object.entries(state.drafts)) {
       const answer = held[key];
       if (answer && answer.id === draft.holdId) {
-        if (!draft.accepted) setDraft(key, { ...draft, accepted: true });
+        const returned = answer.state === 'returned';
+        if (!draft.accepted || draft.returned !== returned) setDraft(key, { ...draft, accepted: true, returned });
         // The reply was lost, and the hub has the answer after all.
         if (state.notes[key]?.kind === 'unreachable') update({ notes: without(state.notes, key) });
+      } else if (!answer && draft.returned) {
+        setDraft(key, null);
       } else if (listed.has(key)) {
         // Taken, and neither waiting nor returned any more while the item still is: it was taken back elsewhere.
         if (draft.accepted && !answer) setDraft(key, { ...draft, holdId: null, accepted: false });
@@ -101,6 +104,10 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
         update({ outcomes: { ...state.outcomes, [key]: draft.accepted ? 'sent' : 'elsewhere' } });
         setDraft(key, null);
       }
+    }
+    // "Already sent" is not the whole of it once the answer has come back.
+    for (const [key, note] of Object.entries(state.notes)) {
+      if (note.kind === 'alreadySent' && held[key]?.state === 'returned') update({ notes: without(state.notes, key) });
     }
     if (elsewhere === 0) return;
     update({ elsewhere: state.elsewhere + elsewhere });
@@ -130,7 +137,11 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
       }
       overrides = Object.fromEntries(Object.entries(overrides).filter(([, override]) => override.seq > dataSeq));
       const held = effectiveHeld(list, overrides);
+      const came = Object.entries(held).filter(([key, answer]) => (
+        answer.state === 'returned' && state.held[key]?.id === answer.id && state.held[key].state !== 'returned'
+      )).length;
       update({ list, error, held });
+      if (came > 0) announce('returned', came);
       reconcile(list, held);
     },
 

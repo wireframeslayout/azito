@@ -13,6 +13,8 @@ export interface Draft {
   holdId: string | null;
   /** The hub has taken it under `holdId`. */
   accepted: boolean;
+  /** It came back under `holdId`: once the hub no longer has it, it was put away, and is not chosen again. */
+  returned: boolean;
 }
 
 export type Drafts = Record<string, Draft>;
@@ -24,7 +26,7 @@ function isDraft(value: unknown): value is Draft {
   const draft = value as Record<string, unknown>;
   return typeof draft.rev === 'string' && typeof draft.choiceId === 'string' && typeof draft.label === 'string'
     && typeof draft.answer === 'object' && draft.answer !== null
-    && (draft.holdId === null || typeof draft.holdId === 'string') && typeof draft.accepted === 'boolean';
+    && (draft.holdId === null || typeof draft.holdId === 'string') && typeof draft.accepted === 'boolean' && typeof draft.returned === 'boolean';
 }
 
 /** What is saved. A value this cannot read counts as nothing saved; an entry it cannot read is left out. */

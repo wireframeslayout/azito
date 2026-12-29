@@ -44,4 +44,14 @@ test('choose eight, send them, take two back: six are answered in the ledger', a
   await expect(row(1)).toBeVisible();
   expect(await app.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
   expect(await app.locator('.actions-scroll').evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(false);
+
+  // The other two ways in: a thread's menu, and the sidebar while a global page is shown.
+  await app.setViewportSize({ width: 1280, height: 900 });
+  await app.goto(`${harness.baseUrl}/?thread=${threadId}`);
+  await app.getByRole('button', { name: 'スレッドのメニュー' }).click();
+  await app.getByRole('menuitem', { name: 'このスレッドのアクション' }).click();
+  await expect(app.getByRole('heading', { name: `アクション #${threadId}` })).toBeVisible();
+  await app.goto(`${harness.baseUrl}/projects`);
+  await app.getByRole('navigation', { name: '行き先' }).getByRole('button', { name: /^アクション/ }).click();
+  await expect(app.getByRole('heading', { name: 'アクション', exact: true })).toBeVisible();
 });

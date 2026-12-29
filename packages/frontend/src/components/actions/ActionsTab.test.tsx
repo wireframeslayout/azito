@@ -407,6 +407,61 @@ describe('answering', () => {
     expect(row('Question 1')).toHaveTextContent('Sending in 5s');
   });
 
+  const returnedFor = (id: string, over: object = {}) => ({
+    id, source: 'action' as const, itemId: '1', rev: '1', state: 'returned' as const, title: 'Question 1', remainingMs: 0,
+    reasonCode: 'unreachable', reason: 'x', answer: { action: 'choose', optionId: 'no' }, ...over,
+  });
+
+  it('offers to send again only an answer that one of the choices sends', async () => {
+    hub.items = [confirmation(1)];
+    hub.held = [returnedFor('back', { answer: { action: 'comment', comment: 'written elsewhere' } })];
+    await mount();
+    expect(screen.getByRole('button', { name: 'Send again' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: /Yes 1$/ })).toBeInTheDocument();
+  });
+
+  it('forgets the choice of a returned answer that was put away elsewhere', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    await choose('Yes 1');
+    await press('Send 1');
+    const { id } = hub.held[0];
+    hub.held = [returnedFor(id)];
+    await notify();
+    hub.held = [];
+    await notify('onHeldAnswerUpdated', { id, state: 'closed' });
+    // Not chosen again by itself: the next "send" must not give what somebody put away.
+    expect(screen.getByRole('button', { name: /Yes 1$/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('shows why an answer came back, also over what a too late undo said, and tells it aloud', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    await choose('Yes 1');
+    await press('Send 1');
+    const { id } = hub.held[0];
+    hub.held[0].state = 'sending';
+    await press('Undo 1');
+    expect(screen.getByText('Could not undo 1')).toBeInTheDocument();
+    hub.held = [returnedFor(id, { answer: { action: 'choose', optionId: 'yes' } })];
+    await notify();
+    expect(row('Question 1')).toHaveTextContent('Came back:');
+    expect(screen.getByText('1 answer came back')).toBeInTheDocument();
+  });
+
+  it('does not count an answer the hub had already given back as being sent', async () => {
+    hub.items = [confirmation(1)];
+    hub.lose = 'after';
+    await mount();
+    await choose('Yes 1');
+    await press('Send 1');
+    hub.lose = null;
+    hub.held = [returnedFor(hub.posts[0].id, { answer: { action: 'choose', optionId: 'yes' } })];
+    await press('Send 1');
+    expect(screen.getByText('Sending 0 answers. Not sent: 1')).toBeInTheDocument();
+  });
+
   it('goes on without a browser that saves, and says so once', async () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
     hub.items = [confirmation(1), confirmation(2)];

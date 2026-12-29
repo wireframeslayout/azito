@@ -107,8 +107,9 @@ function ActionRow({ row, mode, store, answers, onOpen }: ActionRowProps) {
   const chosen = chosenDraft(draft, held);
   const outdated = mode === 'confirm' && item !== null && chosen !== undefined && chosen.rev !== item.rev && !waiting;
   const answerLabel = useAnswerLabel(row, held, returned && draft?.holdId === returned.id ? draft.label : undefined);
-  const resendable = returned !== undefined && item !== null && canChoose(item) && item.rev === returned.rev;
-  const resendReady = resendable && !busy && answerLabel !== null;
+  // Only an answer the list can show is sent again, and only where no other has been chosen since.
+  const resendable = returned !== undefined && item !== null && chosen === undefined && canChoose(item) && item.rev === returned.rev
+    && item.choices.some((choice) => sameAnswer(choice.answer, returned.answer));
   // Also `busy`: what is pressed next is disabled until the request is over.
   const focus = useKeptFocus(`${gone}:${held?.state}:${item?.rev}:${busy}`);
 
@@ -120,7 +121,7 @@ function ActionRow({ row, mode, store, answers, onOpen }: ActionRowProps) {
     const same = draft && draft.rev === item!.rev && sameAnswer(draft.answer, choice.answer) && draft.holdId !== returned?.id;
     store.setDraft(key, {
       rev: item!.rev, choiceId: choice.id, answer: choice.answer, label: choice.label,
-      holdId: same ? draft.holdId : null, accepted: same ? draft.accepted : false,
+      holdId: same ? draft.holdId : null, accepted: same ? draft.accepted : false, returned: false,
     });
   };
 
@@ -155,8 +156,8 @@ function ActionRow({ row, mode, store, answers, onOpen }: ActionRowProps) {
         <div className={covered ? 'action-row-controls is-covered' : 'action-row-controls'} inert={covered}>
           {returned && (
             <>
-              <Button size="sm" data-focus aria-disabled={!resendReady || undefined}
-                onClick={() => { if (resendReady) void answers.resend(key, answerLabel); }}
+              <Button size="sm" data-focus aria-disabled={busy || !resendable || undefined}
+                onClick={() => { if (!busy && resendable) void answers.resend(key); }}
               >
                 {t('actions.resend')}
               </Button>

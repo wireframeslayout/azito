@@ -610,7 +610,11 @@
       "cancelled_one": "Took back {{count}} answer",
       "cancelled_other": "Took back {{count}} answers",
       "elsewhere_one": "{{count}} was answered elsewhere",
-      "elsewhere_other": "{{count}} were answered elsewhere"
+      "elsewhere_other": "{{count}} were answered elsewhere",
+      "notCancelled_one": "Could not undo {{count}}",
+      "notCancelled_other": "Could not undo {{count}}",
+      "returned_one": "{{count}} answer came back",
+      "returned_other": "{{count}} answers came back"
     },
     "source": {
       "action": "confirmations and to-dos",

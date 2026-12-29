@@ -610,7 +610,11 @@
       "cancelled_one": "{{count}} 件を取り消しました",
       "cancelled_other": "{{count}} 件を取り消しました",
       "elsewhere_one": "ほかで答えが出ました（{{count}} 件）",
-      "elsewhere_other": "ほかで答えが出ました（{{count}} 件）"
+      "elsewhere_other": "ほかで答えが出ました（{{count}} 件）",
+      "notCancelled_one": "{{count}} 件は取り消せませんでした",
+      "notCancelled_other": "{{count}} 件は取り消せませんでした",
+      "returned_one": "{{count}} 件の答えが戻ってきました",
+      "returned_other": "{{count}} 件の答えが戻ってきました"
     },
     "source": {
       "action": "確認と ToDo",
