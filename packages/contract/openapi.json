@@ -46410,6 +46410,25 @@
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "openActions": {
+                            "type": "object",
+                            "properties": {
+                              "confirm": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "todo": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "confirm",
+                              "todo"
+                            ]
+                          },
                           "run": {
                             "anyOf": [
                               {
@@ -46460,6 +46479,7 @@
                           "lastActivityAt",
                           "conversations",
                           "openSubthreads",
+                          "openActions",
                           "run"
                         ]
                       }
@@ -46759,6 +46779,25 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "openActions": {
+                      "type": "object",
+                      "properties": {
+                        "confirm": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "todo": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "confirm",
+                        "todo"
+                      ]
+                    },
                     "run": {
                       "anyOf": [
                         {
@@ -46916,6 +46955,25 @@
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "openActions": {
+                            "type": "object",
+                            "properties": {
+                              "confirm": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "todo": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "confirm",
+                              "todo"
+                            ]
+                          },
                           "run": {
                             "anyOf": [
                               {
@@ -46966,6 +47024,7 @@
                           "lastActivityAt",
                           "conversations",
                           "openSubthreads",
+                          "openActions",
                           "run"
                         ]
                       }
@@ -47042,6 +47101,7 @@
                     "lastActivityAt",
                     "conversations",
                     "openSubthreads",
+                    "openActions",
                     "run",
                     "parent",
                     "subthreads",
@@ -47401,6 +47461,25 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "openActions": {
+                      "type": "object",
+                      "properties": {
+                        "confirm": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "todo": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "confirm",
+                        "todo"
+                      ]
+                    },
                     "run": {
                       "anyOf": [
                         {
@@ -47558,6 +47637,25 @@
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "openActions": {
+                            "type": "object",
+                            "properties": {
+                              "confirm": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "todo": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "confirm",
+                              "todo"
+                            ]
+                          },
                           "run": {
                             "anyOf": [
                               {
@@ -47608,6 +47706,7 @@
                           "lastActivityAt",
                           "conversations",
                           "openSubthreads",
+                          "openActions",
                           "run"
                         ]
                       }
@@ -47684,6 +47783,7 @@
                     "lastActivityAt",
                     "conversations",
                     "openSubthreads",
+                    "openActions",
                     "run",
                     "parent",
                     "subthreads",
@@ -47971,6 +48071,25 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "openActions": {
+                      "type": "object",
+                      "properties": {
+                        "confirm": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "todo": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "confirm",
+                        "todo"
+                      ]
+                    },
                     "run": {
                       "anyOf": [
                         {
@@ -48128,6 +48247,25 @@
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "openActions": {
+                            "type": "object",
+                            "properties": {
+                              "confirm": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "todo": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "confirm",
+                              "todo"
+                            ]
+                          },
                           "run": {
                             "anyOf": [
                               {
@@ -48178,6 +48316,7 @@
                           "lastActivityAt",
                           "conversations",
                           "openSubthreads",
+                          "openActions",
                           "run"
                         ]
                       }
@@ -48254,6 +48393,7 @@
                     "lastActivityAt",
                     "conversations",
                     "openSubthreads",
+                    "openActions",
                     "run",
                     "parent",
                     "subthreads",
@@ -95459,6 +95599,25 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "openActions": {
+                      "type": "object",
+                      "properties": {
+                        "confirm": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "todo": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "confirm",
+                        "todo"
+                      ]
+                    },
                     "run": {
                       "anyOf": [
                         {
@@ -95616,6 +95775,25 @@
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "openActions": {
+                            "type": "object",
+                            "properties": {
+                              "confirm": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "todo": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "confirm",
+                              "todo"
+                            ]
+                          },
                           "run": {
                             "anyOf": [
                               {
@@ -95666,6 +95844,7 @@
                           "lastActivityAt",
                           "conversations",
                           "openSubthreads",
+                          "openActions",
                           "run"
                         ]
                       }
@@ -95742,6 +95921,7 @@
                     "lastActivityAt",
                     "conversations",
                     "openSubthreads",
+                    "openActions",
                     "run",
                     "parent",
                     "subthreads",
@@ -97377,6 +97557,25 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "openActions": {
+                      "type": "object",
+                      "properties": {
+                        "confirm": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "todo": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "confirm",
+                        "todo"
+                      ]
+                    },
                     "run": {
                       "anyOf": [
                         {
@@ -97534,6 +97733,25 @@
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "openActions": {
+                            "type": "object",
+                            "properties": {
+                              "confirm": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "todo": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "confirm",
+                              "todo"
+                            ]
+                          },
                           "run": {
                             "anyOf": [
                               {
@@ -97584,6 +97802,7 @@
                           "lastActivityAt",
                           "conversations",
                           "openSubthreads",
+                          "openActions",
                           "run"
                         ]
                       }
@@ -97660,6 +97879,7 @@
                     "lastActivityAt",
                     "conversations",
                     "openSubthreads",
+                    "openActions",
                     "run",
                     "parent",
                     "subthreads",
@@ -98019,6 +98239,25 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "openActions": {
+                      "type": "object",
+                      "properties": {
+                        "confirm": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "todo": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "confirm",
+                        "todo"
+                      ]
+                    },
                     "run": {
                       "anyOf": [
                         {
@@ -98176,6 +98415,25 @@
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "openActions": {
+                            "type": "object",
+                            "properties": {
+                              "confirm": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "todo": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "confirm",
+                              "todo"
+                            ]
+                          },
                           "run": {
                             "anyOf": [
                               {
@@ -98226,6 +98484,7 @@
                           "lastActivityAt",
                           "conversations",
                           "openSubthreads",
+                          "openActions",
                           "run"
                         ]
                       }
@@ -98302,6 +98561,7 @@
                     "lastActivityAt",
                     "conversations",
                     "openSubthreads",
+                    "openActions",
                     "run",
                     "parent",
                     "subthreads",

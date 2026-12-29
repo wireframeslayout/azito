@@ -16,6 +16,7 @@ export interface ThreadView {
   lastActivityAt: string;
   conversations: { open: number; working: number; waiting: number };
   openSubthreads: number;
+  openActions: { confirm: number; todo: number };
   run: { id: number; status: TaskStatus } | null;
 }
 
@@ -111,6 +112,7 @@ export class ThreadViews {
       lastActivityAt: thread.lastActivityAt,
       conversations: { open: active.length, working, waiting },
       openSubthreads: thread.openSubthreads,
+      openActions: thread.openActions,
       run: thread.run,
     };
   }

@@ -1,6 +1,7 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
 import type { TaskStatus } from '@azito/contract';
 import { currentRunSql } from '../../shared/db/currentRun';
+import type { ActionKind } from '../actions/Action';
 
 export interface ThreadViewRow {
   id: number;
@@ -14,6 +15,7 @@ export interface ThreadViewRow {
   updatedAt: string;
   lastActivityAt: string;
   openSubthreads: number;
+  openActions: { confirm: number; todo: number };
   run: { id: number; status: TaskStatus } | null;
 }
 
@@ -47,6 +49,8 @@ interface ThreadDbRow {
   updated_at: string;
   last_activity_at: string;
   open_subthreads: number;
+  open_confirms: number;
+  open_todos: number;
   run_id: number | null;
   run_status: TaskStatus | null;
 }
@@ -74,17 +78,23 @@ function threadView(row: ThreadDbRow): ThreadViewRow {
     updatedAt: row.updated_at,
     lastActivityAt: row.last_activity_at,
     openSubthreads: row.open_subthreads,
+    openActions: { confirm: row.open_confirms, todo: row.open_todos },
     run: row.run_id === null || row.run_status === null ? null : { id: row.run_id, status: row.run_status },
   };
 }
 
 const RUN_STATUS = `(SELECT r.status FROM runs r WHERE r.id = ${currentRunSql('t.id')})`;
 
+const openActionCount = (kind: ActionKind) =>
+  `(SELECT COUNT(*) FROM actions a WHERE a.thread_id = t.id AND a.state = 'open' AND a.kind = '${kind}')`;
+
 const THREAD_SELECT = `
   SELECT t.id, t.title, t.project_id, t.parent_id, t.main_session_id, t.archived_at, t.archived_with_parent,
     t.created_at, t.updated_at,
     MAX(t.updated_at, COALESCE((SELECT MAX(s.updated_at) FROM sessions s WHERE s.task_id = t.id AND s.for_step = 0), t.updated_at)) AS last_activity_at,
     (SELECT COUNT(*) FROM tasks child WHERE child.parent_id = t.id AND child.archived_at IS NULL) AS open_subthreads,
+    ${openActionCount('confirm')} AS open_confirms,
+    ${openActionCount('todo')} AS open_todos,
     ${currentRunSql('t.id')} AS run_id,
     ${RUN_STATUS} AS run_status
   FROM tasks t`;
