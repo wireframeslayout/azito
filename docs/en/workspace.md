@@ -36,7 +36,9 @@ Settings → Appearance → "Screen" chooses the outermost frame of the workspac
 - With unsaved file edits or an open input form, you are asked first, with their names. Half-typed input inside panels may be lost too.
 - Back on the current screen, tabs, splits and the sidebar are as they were. A half-written chat message and a message being sent are kept on either screen. Terminals reconnect.
 - Each screen remembers its own selected project.
-- The new screen has only its heading, "Settings" and "Back to the current screen" so far. When search or a notification asks to open a task, chat or terminal there, you can choose "Open in the current screen".
+- The left side of the new screen is a one-column sidebar: search and settings, the destinations (Projects and Environments; the "+" of Environments adds a server), Active Windows, and "Back to the current screen". It stays while a global page such as Settings or Environments is open. There is no list of threads yet.
+- The sidebar can be folded away. Its width is 200–600px (320px at first): drag its right edge or use the left and right arrow keys, and double-click to reset. Both are saved in the browser. At 768px and below it opens in a sheet from "Menu" at the top.
+- When search, a notification or Active Windows asks to open a task or terminal there, you can choose "Open in the current screen". A chat opens in a tab of the new screen.
 
 ## Sidebar Modes
 

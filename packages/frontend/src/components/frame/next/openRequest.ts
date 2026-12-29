@@ -9,6 +9,8 @@ export interface OpenRequest {
   taskId?: number;
   search?: string;
   state?: unknown;
+  /** Called when the person has said yes and the current screen has taken over. */
+  onAccepted?: () => void;
 }
 
 interface ChatRequest {
@@ -24,15 +26,15 @@ interface LocationState {
   openChat?: ChatRequest;
 }
 
-export function taskRequest(taskId: number, projectId?: number): OpenRequest {
-  return { projectId, taskId, state: { openTaskId: taskId } };
+export function taskRequest(taskId: number, projectId?: number, onAccepted?: () => void): OpenRequest {
+  return { projectId, taskId, state: { openTaskId: taskId }, onAccepted };
 }
 
 export function terminalRequest(req: TerminalOpenTarget, projectId?: string): OpenRequest {
   const params: Record<string, string> = req.windowId != null
     ? { windowId: String(req.windowId), server: req.serverName }
     : { server: req.serverName, target: req.target };
-  return { projectId, search: `?${new URLSearchParams(params)}` };
+  return { projectId, search: `?${new URLSearchParams(params)}`, onAccepted: req.onAccepted };
 }
 
 /** The conversation the location asks to open, if that is what it asks for first. */

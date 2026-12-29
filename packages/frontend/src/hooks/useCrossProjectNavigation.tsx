@@ -10,12 +10,13 @@ import { useToast } from './useToast';
 
 interface Navigation {
   openTask: (taskId: number) => void;
-  openTaskInProject: (taskId: number, projectId?: number) => void;
+  /** `onAccepted` goes to a screen that asks before opening (the new one), as `TerminalOpenTarget.onAccepted` does. */
+  openTaskInProject: (taskId: number, projectId?: number, onAccepted?: () => void) => void;
   openTerminal: (req: TerminalOpenTarget, projectId?: number) => void;
   /** A headless conversation of a project, in its workspace. */
   openChat: (projectId: number, sessionId: number, title: string | null) => void;
 }
-type Pending = { type: 'task'; taskId: number; projectId: number } | { type: 'terminal'; req: TerminalOpenTarget; projectId: number };
+type Pending = { type: 'task'; taskId: number; projectId: number; onAccepted?: () => void } | { type: 'terminal'; req: TerminalOpenTarget; projectId: number };
 const Context = createContext<Navigation | null>(null);
 
 export function CrossProjectNavigationProvider({ children }: { children: React.ReactNode }) {
@@ -37,18 +38,18 @@ export function CrossProjectNavigationProvider({ children }: { children: React.R
     const target = current.current;
     const match = matchWorkspacePath(target.location.pathname);
     if (match && Number(match.id) === item.projectId) {
-      if (item.type === 'task') target.onOpenTask?.(item.taskId, item.projectId); else target.onOpenInTerminal?.(item.req);
+      if (item.type === 'task') target.onOpenTask?.(item.taskId, item.projectId, item.onAccepted); else target.onOpenInTerminal?.(item.req);
       return;
     }
     pending.current = item;
     timer.current = setTimeout(clear, 5000);
     navigate(paths.workspace(item.projectId));
   }, [clear, navigate]);
-  const openTaskInProject = useCallback((taskId: number, projectId?: number) => {
+  const openTaskInProject = useCallback((taskId: number, projectId?: number, onAccepted?: () => void) => {
     sequence.current++;
     clear();
-    if (projectId === undefined) { current.current.onOpenTask?.(taskId); return; }
-    queue({ type: 'task', taskId, projectId });
+    if (projectId === undefined) { current.current.onOpenTask?.(taskId, undefined, onAccepted); return; }
+    queue({ type: 'task', taskId, projectId, onAccepted });
   }, [clear, queue]);
   const openTask = useCallback((taskId: number) => {
     const request = ++sequence.current;
@@ -78,7 +79,7 @@ export function CrossProjectNavigationProvider({ children }: { children: React.R
     const item = pending.current;
     const match = matchWorkspacePath(location.pathname);
     if (!item || !match || Number(match.id) !== item.projectId) return;
-    if (item.type === 'task' && onOpenTask) { clear(); onOpenTask(item.taskId, item.projectId); }
+    if (item.type === 'task' && onOpenTask) { clear(); onOpenTask(item.taskId, item.projectId, item.onAccepted); }
     if (item.type === 'terminal' && onOpenInTerminal) { clear(); onOpenInTerminal(item.req); }
   }, [location.pathname, onOpenTask, onOpenInTerminal, clear]);
   return <Context.Provider value={{ openTask, openTaskInProject, openTerminal, openChat }}>{children}</Context.Provider>;
