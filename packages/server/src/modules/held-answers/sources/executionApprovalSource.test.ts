@@ -305,6 +305,36 @@ describe('answering an execution approval', () => {
     expect(restore).not.toHaveBeenCalled();
   });
 
+  it('starts an approved restore once, and then has nothing left to show', async () => {
+    const runId = blockedTask('restore');
+    await hold(runId);
+    await send();
+    expect(restore).toHaveBeenCalledTimes(1);
+    expect(deps.threadArchiveService.conversationsReopened).toHaveBeenCalledWith(taskOf(runId).id);
+    expect(waiting.list().items).toEqual([]);
+    expect((await read(runId)).detail).toMatchObject({ code: 'not_pending' });
+  });
+
+  it('takes the same answer once more without effect after a later run took the place of the one decided', async () => {
+    const runId = blockedTask();
+    const answerId = randomUUID();
+    const { item, detail } = await read(runId);
+    const source = executionApprovalSource(deps);
+    const input = {
+      rev: item.rev, answerId, actor: PRINCIPALS.operator, answer: { action: 'approve' as const, fingerprint: detail.fingerprint as string },
+    };
+    await source.answer(String(runId), input);
+    const taskId = taskOf(runId).id;
+    // The decided run is started and ends, so that the next start makes a run of its own.
+    taskRepo.startRun(taskId, { unitId: 2, serverName: 'srv' });
+    taskRepo.updateStatus(taskRepo.currentRun(taskId), 'failed' as TaskStatus);
+    expect(taskRepo.startRun(taskId, { unitId: 2, serverName: 'srv' }).runId).not.toBe(runId);
+
+    await expect(source.answer(String(runId), input)).resolves.toBeUndefined();
+    await expect(source.answer(String(runId), { ...input, answerId: randomUUID() })).rejects.toMatchObject({ code: 'already_answered' });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['before the approval was written', 'before'],
     ['right after the approval was written', 'after'],
