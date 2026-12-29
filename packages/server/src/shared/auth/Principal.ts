@@ -41,6 +41,11 @@ export interface Principal {
   projectId?: number;
 }
 
+/** A registered device that may only read: what a conversation said is kept from it. */
+export function isReadClient(principal: Principal | undefined): boolean {
+  return principal?.class === 'client' && principal.scope === 'read';
+}
+
 export const OPERATOR_PRINCIPAL: Principal = { class: 'operator' };
 
 /** The UI token, or a client registered with the operator scope. Credential management asks for `class === 'operator'` instead. */

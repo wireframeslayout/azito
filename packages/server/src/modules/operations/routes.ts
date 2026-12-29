@@ -52,7 +52,7 @@ const operationsRoutes: FastifyPluginCallback<OperationsRouteOptions> = (fastify
 
   // ── GET /api/agent-activity ── snapshot of currently running agents (operation runs + manual agent windows)
   registerRoute(fastify, 'GET /api/agent-activity', async (request) => (
-    agentActivityMonitor.snapshot().map((entry) => visibleActivity(request.principal, taskRepo, entry))
+    agentActivityMonitor.snapshot().map((entry) => visibleActivity(request.principal, taskRepo, windowRepo, entry))
   ));
 
   // ── GET /api/debug/activity ── read-only Tier attribution for the activity

@@ -836,7 +836,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
       const rows = parseInt(wsUrl.searchParams.get('rows') || '40', 10);
 
       if (mode === 'events') {
-        handleNotificationStream(socket, notificationBus, (event) => visibleEvent(principal, taskRepo, event));
+        handleNotificationStream(socket, notificationBus, (event) => visibleEvent(principal, taskRepo, windowRepo, event));
         return;
       }
 
