@@ -14,6 +14,7 @@ import { ThreadError } from '../../threads/Thread';
 import { ExecutionGateDeniedError, ExecutionGatePendingApprovalError } from './ExecutionGate';
 import { resolveTaskServerName } from './TaskExecutionEnv';
 import { RunEngineUnsupportedError } from '../../runs/runEngine';
+import { parseQuestionJson } from './QuestionJson';
 
 export interface QuestionAnswerDeps {
   taskRepo: Pick<ITaskRepository, 'findById' | 'continueRun' | 'updateRun' | 'updateStatus'>;
@@ -55,13 +56,18 @@ export async function answerQuestions(deps: QuestionAnswerDeps, input: QuestionA
   const run = taskRepo.continueRun(input.taskId);
   try {
     executeTaskUseCase.enforceExecutionGate(task, unitId, { operation: 'resume_await_answer', run });
-    let questions: Array<{ text: string; type: string; options?: string[] }> = [];
+    let questions: Array<{ text: string; type?: string; options?: string[] }> = [];
     let unreadableQuestions = false;
     if (task.pendingQuestions) {
       try {
-        const parsed: unknown = JSON.parse(task.pendingQuestions);
-        if (!Array.isArray(parsed) || parsed.some((q) => !q || typeof q.text !== 'string' || typeof q.type !== 'string')) throw new Error('Questions are unreadable');
-        questions = parsed as Array<{ text: string; type: string; options?: string[] }>;
+        const parsed = parseQuestionJson(task.pendingQuestions);
+        if (input.answerId === null) {
+          questions = parsed as Array<{ text: string; type?: string; options?: string[] }>;
+        } else if (!Array.isArray(parsed) || parsed.some((q) => !q || typeof q !== 'object' || typeof q.text !== 'string')) {
+          unreadableQuestions = true;
+        } else {
+          questions = parsed as Array<{ text: string; type?: string; options?: string[] }>;
+        }
       } catch (err) {
         if (input.answerId === null) throw err;
         unreadableQuestions = true;
@@ -84,8 +90,10 @@ export async function answerQuestions(deps: QuestionAnswerDeps, input: QuestionA
       executeTaskUseCase.followUp(unitId, input.taskId, followUpComment, {
         answersQuestion: true,
         expected: { run, statuses: ['waiting_input', 'review'], pendingQuestions: task.pendingQuestions },
-        transition: (_current, currentRun) => {
-          taskRepo.updateRun(currentRun, { decisionAnswerId: input.answerId, pendingQuestions: null });
+        transition: (current, currentRun) => {
+          taskRepo.updateRun(currentRun, {
+            decisionAnswerId: input.answerId, pendingQuestions: null, status: 'in_progress', currentPhase: current.currentPhase,
+          });
           logRepo.append(currentRun, unitId, 'status_change', { status: 'answers_submitted', answers: input.answers });
         },
         onStarted: () => { didStart = true; resolve(); },

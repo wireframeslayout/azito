@@ -131,7 +131,7 @@ const BY_PRIORITY = 'ORDER BY t.priority DESC, t.created_at DESC';
 
 /** `updateRun` writes these; a null leaves `status` and `tmux_window` as they are (`clearTmuxWindowIfMatches` clears the window). */
 const RUN_UPDATE_COLUMNS: ReadonlyArray<readonly [field: RunStateField, column: string]> = [
-  ['status', 'status'], ['selfReviewCount', 'self_review_count'], ['tmuxWindow', 'tmux_window'], ['worktreePath', 'worktree_path'], ['worktreeBranch', 'worktree_branch'],
+  ['status', 'status'], ['currentPhase', 'current_phase'], ['selfReviewCount', 'self_review_count'], ['tmuxWindow', 'tmux_window'], ['worktreePath', 'worktree_path'], ['worktreeBranch', 'worktree_branch'],
   ['planMarkdown', 'plan_markdown'], ['pendingQuestions', 'pending_questions'], ['changedFiles', 'changed_files'],
   ['summaryJson', 'summary_json'], ['prUrl', 'pr_url'], ['agentSessionId', 'agent_session_id'],
   ['executionApprovedFingerprintHash', 'execution_approved_fingerprint_hash'], ['pendingOperation', 'pending_operation'],

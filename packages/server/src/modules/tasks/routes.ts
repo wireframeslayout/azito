@@ -1070,6 +1070,12 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
   // ── POST /api/tasks/:id/answer ──
   registerRoute(fastify, 'POST /api/tasks/:id/answer', async (request, reply) => {
     const taskId = parseInt(request.params.id, 10);
+    const task = taskRepo.findById(taskId);
+    if (!task) return reply.status(404).send({ error: 'Task not found' });
+    assertLegacyContinuation(task);
+    if (task.status !== 'review' && task.status !== 'waiting_input') {
+      return reply.status(400).send({ error: 'Task is not waiting for answers' });
+    }
     const { answers, additionalComment } = request.body as { answers?: Array<{ index: number; value: string | number }>; additionalComment?: string };
     if (!answers || !Array.isArray(answers)) return reply.status(400).send({ error: 'answers array is required' });
     const result = await answerQuestions({

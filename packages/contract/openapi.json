@@ -15238,7 +15238,11 @@
                           "type": "string"
                         },
                         "titleKey": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "step",
+                            "plan"
+                          ]
                         },
                         "open": {
                           "type": "boolean"
@@ -60287,7 +60291,11 @@
                             "type": "string"
                           },
                           "titleKey": {
-                            "type": "string"
+                            "type": "string",
+                            "enum": [
+                              "step",
+                              "plan"
+                            ]
                           },
                           "open": {
                             "type": "boolean"
@@ -60683,7 +60691,11 @@
                               "type": "string"
                             },
                             "titleKey": {
-                              "type": "string"
+                              "type": "string",
+                              "enum": [
+                                "step",
+                                "plan"
+                              ]
                             },
                             "open": {
                               "type": "boolean"
@@ -61124,7 +61136,11 @@
                               "type": "string"
                             },
                             "titleKey": {
-                              "type": "string"
+                              "type": "string",
+                              "enum": [
+                                "step",
+                                "plan"
+                              ]
                             },
                             "open": {
                               "type": "boolean"
@@ -61479,7 +61495,11 @@
                               "type": "string"
                             },
                             "titleKey": {
-                              "type": "string"
+                              "type": "string",
+                              "enum": [
+                                "step",
+                                "plan"
+                              ]
                             },
                             "open": {
                               "type": "boolean"
@@ -61910,7 +61930,11 @@
                               "type": "string"
                             },
                             "titleKey": {
-                              "type": "string"
+                              "type": "string",
+                              "enum": [
+                                "step",
+                                "plan"
+                              ]
                             },
                             "open": {
                               "type": "boolean"

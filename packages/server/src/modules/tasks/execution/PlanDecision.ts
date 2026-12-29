@@ -54,6 +54,15 @@ export async function decidePlan(deps: PlanDecisionDeps, input: PlanDecisionInpu
   if (!server) return { status: 404, body: { error: 'Server not found' } };
   const run = taskRepo.continueRun(input.taskId);
   const fail = (op: string, err: unknown) => failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log: deps.log }, run, input.unitId, op, err, `approve-plan ${op} failed`);
+  if (input.approved || input.feedback) {
+    try {
+      executeTaskUseCase.enforceExecutionGate(task, input.unitId, { operation: 'resume_await_plan_review', run });
+    } catch (err) {
+      const result = refusal(err);
+      if (result) return result;
+      throw err;
+    }
+  }
   try {
     if (!input.approved && !input.feedback) {
       const rejected = taskRepo.rejectPlan(run, task.planMarkdown, input.answerId);
@@ -66,17 +75,14 @@ export async function decidePlan(deps: PlanDecisionDeps, input: PlanDecisionInpu
       logRepo.append(run, input.unitId, 'status_change', { status: 'plan_rejected' });
       return ok();
     }
-    executeTaskUseCase.enforceExecutionGate(task, input.unitId, { operation: 'resume_await_plan_review', run });
     if (!input.approved) {
       let didStart = false;
       await started((resolve, reject) => {
         executeTaskUseCase.followUp(input.unitId, input.taskId, input.feedback!, {
           expected: { run, statuses: ['phase_review'], planMarkdown: task.planMarkdown },
           transition: (_current, currentRun) => {
-            taskRepo.updateRun(currentRun, { decisionAnswerId: input.answerId });
+            taskRepo.updateRun(currentRun, { decisionAnswerId: input.answerId, status: 'running', currentPhase: 'planning' });
             logRepo.append(currentRun, input.unitId, 'status_change', { status: 'plan_changes_requested', feedback: input.feedback });
-            taskRepo.updateStatus(currentRun, 'running');
-            taskRepo.updateCurrentPhase(currentRun, 'planning');
           },
           onStarted: () => { didStart = true; resolve(); },
         }).then(() => { if (!didStart) reject(new Error('The plan follow-up ended before it started')); }, (err: unknown) => {
@@ -91,15 +97,16 @@ export async function decidePlan(deps: PlanDecisionDeps, input: PlanDecisionInpu
       executeTaskUseCase.resumeStateMachine(input.unitId, run, {
         expected: { run, statuses: ['phase_review'], planMarkdown: task.planMarkdown },
         transition: (currentTask, currentRun) => {
-          taskRepo.updateRun(currentRun, { decisionAnswerId: input.answerId });
+          const update: { decisionAnswerId: string | null; status: 'running'; currentPhase: string; planMarkdown?: string } = {
+            decisionAnswerId: input.answerId, status: 'running', currentPhase: 'implementing',
+          };
           if (input.feedback) {
             const currentPlan = currentTask.planMarkdown || '';
             const section = '\n\n### 追加指示\n' + input.feedback;
-            if (!currentPlan.endsWith(section)) taskRepo.updateRun(currentRun, { planMarkdown: currentPlan + section });
+            if (input.answerId === null || !currentPlan.endsWith(section)) update.planMarkdown = currentPlan + section;
           }
+          taskRepo.updateRun(currentRun, update);
           logRepo.append(currentRun, input.unitId, 'status_change', { status: 'plan_approved', feedback: input.feedback || undefined });
-          taskRepo.updateStatus(currentRun, 'running');
-          taskRepo.updateCurrentPhase(currentRun, 'implementing');
         },
         onStarted: () => { didStart = true; resolve(); },
       }).then(() => { if (!didStart) reject(new Error('The plan resume ended before it started')); }, (err: unknown) => {

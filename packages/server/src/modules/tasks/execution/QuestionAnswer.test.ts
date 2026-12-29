@@ -31,6 +31,29 @@ describe('answerQuestions', () => {
       logRepo: { append: vi.fn() }, executeTaskUseCase, log: { error: vi.fn() },
     } as never;
     await expect(answerQuestions(deps, { taskId: 1, answers: [{ index: 0, value: 1 }], answerId: 'answer-1' })).resolves.toEqual({ status: 200, body: { ok: true } });
-    expect(taskRepo.updateRun).toHaveBeenCalledWith(run, { decisionAnswerId: 'answer-1', pendingQuestions: null });
+    expect(taskRepo.updateRun).toHaveBeenCalledTimes(1);
+    expect(taskRepo.updateRun).toHaveBeenCalledWith(run, {
+      decisionAnswerId: 'answer-1', pendingQuestions: null, status: 'in_progress', currentPhase: 'implementing',
+    });
+    expect(taskRepo.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('lets a legacy route answer a question without a type after parsing JSON only', async () => {
+    const legacyTask = { ...task, pendingQuestions: JSON.stringify([{ text: 'Choose' }]) };
+    const taskRepo = { findById: vi.fn(() => legacyTask), continueRun: vi.fn(() => run), updateRun: vi.fn(), updateStatus: vi.fn() };
+    const executeTaskUseCase = {
+      enforceExecutionGate: vi.fn(), events: { emit: vi.fn() },
+      followUp: vi.fn((_unit: number, _id: number, comment: string, opts: { transition?: (t: Task, r: RunRef) => void; onStarted?: () => void }) => {
+        expect(comment).toContain('Q: Choose\nA: free text');
+        opts.transition?.(legacyTask, run); opts.onStarted?.(); return Promise.resolve();
+      }),
+    };
+    const deps = {
+      taskRepo, unitRepo: { findById: vi.fn(() => ({ id: 3 })) }, projectRepo: { findById: vi.fn(() => ({ defaultUnitId: 3 })) },
+      projectServerRepo: { findByProject: vi.fn(() => []) }, serverRepo: { findByName: vi.fn(() => ({ name: 'local' })) },
+      logRepo: { append: vi.fn() }, executeTaskUseCase, log: { error: vi.fn() },
+    } as never;
+    await expect(answerQuestions(deps, { taskId: 1, answers: [{ index: 0, value: 'free text' }], answerId: null }))
+      .resolves.toEqual({ status: 200, body: { ok: true } });
   });
 });

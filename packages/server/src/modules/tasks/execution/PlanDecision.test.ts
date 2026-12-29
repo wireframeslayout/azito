@@ -39,11 +39,15 @@ function setup() {
 }
 
 describe('decidePlan', () => {
-  it('records an answer id before transitioning an approved plan', async () => {
+  it('writes the answer id, plan feedback, status and phase together', async () => {
     const fx = setup();
-    await expect(decidePlan(fx.deps, { unitId: 3, taskId: 1, approved: true, answerId: 'answer-1' })).resolves.toEqual({ status: 200, body: { ok: true } });
-    expect(fx.taskRepo.updateRun).toHaveBeenCalledWith(run, { decisionAnswerId: 'answer-1' });
-    expect(fx.taskRepo.updateCurrentPhase).toHaveBeenCalledWith(run, 'implementing');
+    await expect(decidePlan(fx.deps, { unitId: 3, taskId: 1, approved: true, feedback: 'ship it', answerId: 'answer-1' })).resolves.toEqual({ status: 200, body: { ok: true } });
+    expect(fx.taskRepo.updateRun).toHaveBeenCalledTimes(1);
+    expect(fx.taskRepo.updateRun).toHaveBeenCalledWith(run, {
+      decisionAnswerId: 'answer-1', status: 'running', currentPhase: 'implementing', planMarkdown: 'plan\n\n### 追加指示\nship it',
+    });
+    expect(fx.taskRepo.updateStatus).not.toHaveBeenCalled();
+    expect(fx.taskRepo.updateCurrentPhase).not.toHaveBeenCalled();
   });
 
   it('rejects without a resume and records the id before failing the task', async () => {
@@ -51,5 +55,14 @@ describe('decidePlan', () => {
     await decidePlan(fx.deps, { unitId: 3, taskId: 1, approved: false, answerId: 'answer-2' });
     expect(fx.taskRepo.rejectPlan).toHaveBeenCalledWith(run, 'plan', 'answer-2');
     expect(fx.executeTaskUseCase.resumeStateMachine).not.toHaveBeenCalled();
+  });
+
+  it('does not record feedback when the execution gate throws an unexpected error', async () => {
+    const fx = setup();
+    fx.executeTaskUseCase.enforceExecutionGate.mockImplementation(() => { throw new Error('gate failed'); });
+    await expect(decidePlan(fx.deps, { unitId: 3, taskId: 1, approved: true, feedback: 'private feedback', answerId: null }))
+      .rejects.toThrow('gate failed');
+    expect(fx.logRepo.append).not.toHaveBeenCalled();
+    expect(fx.taskRepo.updateRun).not.toHaveBeenCalled();
   });
 });

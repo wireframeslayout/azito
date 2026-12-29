@@ -8,6 +8,8 @@ import { answerSchema } from './agentSessions';
 
 export const heldAnswerSourceSchema = z.enum(['action', 'session_request', 'wiki_proposal', 'run_decision']);
 export const heldAnswerStateSchema = z.enum(['held', 'sending', 'sent', 'cancelled', 'returned', 'closed']);
+/** Says how to word a `title` that is only a name. */
+export const titleKeySchema = z.enum(['step', 'plan']);
 
 const itemIdSchema = z.string().regex(/^[1-9][0-9]*$/);
 /** `apply` needs the confirmations of what a person has to judge about the proposal. */
@@ -56,7 +58,7 @@ export const itemSchema = z.object({
   threadId: z.number().nullable(),
   projectId: z.number().nullable(),
   title: z.string(),
-  titleKey: z.string().optional(),
+  titleKey: titleKeySchema.optional(),
   open: z.boolean(),
   rev: z.string(),
   irreversible: z.boolean(),
