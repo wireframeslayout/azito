@@ -8,7 +8,7 @@ import { NON_TERMINAL_TASK_STATUSES } from '../tasks/TaskStatus';
 import { UpdateChannelResolver } from './UpdateChannelResolver';
 import { UpdateStateManager, type UpdateState } from './UpdateStateManager';
 import { DeployModeDetector, type DeployMode } from './DeployModeDetector';
-import { compareVersions, isNewer } from './semver';
+import { compareVersions, isNewer } from '@azito/shared';
 import { isDiagnosticsEnabled } from './diagnosticsEligibility';
 import { DuplicateLoadError, type ServiceManager } from './serviceManager';
 import { assertSupportedHubHost, hubAssetNames, resolveHubInstallPaths, type HubInstallHost } from './hubInstall';

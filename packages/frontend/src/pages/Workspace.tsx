@@ -179,7 +179,7 @@ function WorkspaceInner() {
     return buildObjectSections(project.windows, taskWindows, taskOwnedWindows, browserGroups, browserCapableServers, chats.filter((c) => c.projectId === project.id)).totalCount;
   }, [project, tasks, taskWindows, browserGroups, browserCapableServers, chats]);
 
-  const projectSettings = useProjectSettings(parseInt(id || '0', 10), tabs, closeTab);
+  const projectSettings = useProjectSettings(id ? parseInt(id, 10) : null, tabs, closeTab);
 
   const mobile = useIsMobile();
   // SP チップ行の常設化（Issue #69 T8b）: Layout の常設スロットへポータルする。
