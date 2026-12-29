@@ -155,6 +155,7 @@ chmod +x "$destination/node"
         const result = runFullInstaller(home, prefix);
         expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
         expect(`${result.stderr}\n${result.stdout}`).toContain('WARNING: Tailscale DNS name unavailable; continuing without Tailscale settings.');
+        expect(`${result.stderr}\n${result.stdout}`).not.toContain('Tailscale detected, but no MagicDNS name was found.');
         expect(fs.readFileSync(path.join(prefix, 'hub', '.env'), 'utf-8')).not.toContain('azito-test.ts.net');
       }
 

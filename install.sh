@@ -217,6 +217,7 @@ echo ""
 # Node and misao (the pane server) are bundled. AZITO runs git worktrees on the
 # host, so git must exist. tmux and Tailscale are optional: tmux only matters if
 # you want tmux windows next to misao ones; Tailscale gives remote access + push.
+INSTALL_STAGE="host preflight"
 PKG_INSTALL=""
 if command -v apt-get >/dev/null 2>&1; then
   PKG_INSTALL="sudo apt-get update && sudo apt-get install -y"
@@ -259,7 +260,6 @@ if ! command -v tmux >/dev/null 2>&1; then
   echo "  Install tmux later if you want to use tmux windows."
 fi
 
-INSTALL_STAGE="host preflight"
 TAILSCALE_BIN="$(find_tailscale || true)"
 if [ -z "$TAILSCALE_BIN" ]; then
   echo ""
@@ -416,12 +416,6 @@ if [ ! -f "$ENV_FILE" ]; then
     echo "Tailscale detected (${TS_DNS})."
     echo "  Set AZITO_PUBLIC_URL=https://${TS_DNS}"
     echo "  For remote access, run: tailscale serve --bg 3001"
-  elif [ -n "$TAILSCALE_BIN" ]; then
-    echo ""
-    echo "Tailscale detected, but no MagicDNS name was found."
-    echo "  To use AZITO remotely, enable MagicDNS and HTTPS certificates in Tailscale,"
-    echo "  run 'tailscale serve --bg 3001', and set AZITO_PUBLIC_URL=https://<your-magicdns-name>"
-    echo "  in ${ENV_FILE}. Local use works as-is."
   fi
   if [ -n "$TS_DNS" ]; then
     ALLOWED_ORIGINS="${ALLOWED_ORIGINS},https://${TS_DNS},http://${TS_DNS}:3001"
