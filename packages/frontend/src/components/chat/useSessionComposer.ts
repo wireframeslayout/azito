@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
+import { HubRolledBackError, isHubRolledBack, passWrite, unlessRolledBack } from '../../api/hubVersion';
 import { useServerPath } from '../../hooks/useServerPath';
 import { MAX_FILE_QUERY_LENGTH, toHostFilePaths } from '../../lib/chatFileSearch';
 import * as outbox from '../../lib/chatOutbox';
@@ -32,8 +33,9 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
 
   const listed = async (id: string): Promise<boolean> => {
     try {
-      const { status, body } = await callApiWithStatus('GET /api/sessions/:id', { params });
-      return status === 200 && (body as SessionDetail).turns.some((turn) => turn.commandId === id);
+      // A rolled-back hub leaves reads waiting, and the turn to send is held while this is waited for.
+      const answer = await unlessRolledBack(() => callApiWithStatus('GET /api/sessions/:id', { params }), null);
+      return answer?.status === 200 && (answer.body as SessionDetail).turns.some((turn) => turn.commandId === id);
     } catch {
       return false;
     }
@@ -49,8 +51,9 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
     let answer: { status: number; body: unknown };
     try {
       answer = await confirmStopped(() => callApiWithStatus('POST /api/sessions/:id/turns', { params, body: { id, text } }));
-    } catch {
-      return await listed(id) ? accepted() : { unknown: t('errors.outcome_unknown') };
+    } catch (err) {
+      if (err instanceof HubRolledBackError && !err.sent) return { unsent: err.message };
+      return await listed(id) ? accepted() : { unknown: err instanceof HubRolledBackError ? err.message : t('errors.outcome_unknown') };
     }
     if (answer.status === 202) return accepted();
     const refusal = refusalOf(answer.body);
@@ -80,7 +83,10 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
   /** Takes the message off the input at once and sends it after the ones written before it. */
   const submit = (text: string): Promise<outbox.Submitted> => {
     setRefusal(null);
-    return outbox.submit(session.id, text, t('errors.cannot_keep'));
+    const keep = () => outbox.submit(session.id, text, t('errors.cannot_keep'));
+    if (!isHubRolledBack()) return keep();
+    // Asked before anything is written: what is refused must not be left to be sent later.
+    return passWrite(`/sessions/${session.id}/turns`).then(keep, (err: Error) => ({ error: err.message, restore: [text] }));
   };
 
   /** A message that was not written in the input; one that is not sent goes there, with the reason. */
