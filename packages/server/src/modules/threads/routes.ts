@@ -46,7 +46,7 @@ function emitUpdated(notificationBus: NotificationBus, threadId: number): void {
 }
 
 async function withChangedArchiveNotifications(work: () => Promise<void>, id: number, threadRepo: SqliteThreadRepository, notificationBus: NotificationBus): Promise<void> {
-  const current = () => [threadRepo.find(id), ...threadRepo.list({ parentId: id })].filter((thread): thread is Thread => thread !== null && thread.origin !== null);
+  const current = () => [threadRepo.find(id), ...threadRepo.list({ parentId: id })].filter((thread): thread is Thread => thread !== null);
   const before = new Map(current().map((thread) => [thread.id, `${thread.archivedAt}:${thread.archivedWithParent}`]));
   try { await work(); }
   finally {

@@ -78,13 +78,15 @@ function threadView(row: ThreadDbRow): ThreadViewRow {
   };
 }
 
+const RUN_STATUS = `(SELECT r.status FROM runs r WHERE r.id = ${currentRunSql('t.id')})`;
+
 const THREAD_SELECT = `
   SELECT t.id, t.title, t.project_id, t.parent_id, t.main_session_id, t.archived_at, t.archived_with_parent,
     t.created_at, t.updated_at,
     MAX(t.updated_at, COALESCE((SELECT MAX(s.updated_at) FROM sessions s WHERE s.task_id = t.id AND s.for_step = 0), t.updated_at)) AS last_activity_at,
     (SELECT COUNT(*) FROM tasks child WHERE child.parent_id = t.id AND child.archived_at IS NULL) AS open_subthreads,
     ${currentRunSql('t.id')} AS run_id,
-    (SELECT r.status FROM runs r WHERE r.id = ${currentRunSql('t.id')}) AS run_status
+    ${RUN_STATUS} AS run_status
   FROM tasks t`;
 
 export class SqliteThreadViewRepository {

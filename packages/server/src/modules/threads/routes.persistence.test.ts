@@ -167,6 +167,17 @@ describe('/api/threads', () => {
     });
   });
 
+  it('announces an ordinary task and its child when they are archived and restored', async () => {
+    const add = db.prepare("INSERT INTO tasks (project_id, title, parent_id) VALUES (1, 'Ordinary task', ?)");
+    const root = Number(add.run(null).lastInsertRowid);
+    const child = Number(add.run(root).lastInsertRowid);
+    for (const action of ['archive', 'unarchive']) {
+      emitted.length = 0;
+      expect((await app.inject({ method: 'POST', url: `/api/threads/${root}/${action}` })).statusCode).toBe(200);
+      expect(emitted.map((event) => (event.payload as { threadId: number }).threadId).sort()).toEqual([root, child]);
+    }
+  });
+
   it('announces a child whose archive state changed before a later archive failure', async () => {
     const root = createThread('Root');
     const child = threadRepo.create({ title: 'Child', projectId: 1, parentId: root });
