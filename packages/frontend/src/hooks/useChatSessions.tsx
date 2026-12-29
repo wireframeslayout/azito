@@ -8,6 +8,7 @@ import { useAgentActivity } from './useAgentActivity';
 import { useNotificationChannel } from './useNotificationChannel';
 
 const ChatSessionsContext = createContext<ChatSession[]>([]);
+const ChatSessionsReadContext = createContext(false);
 const SEEN_STORAGE_KEY = 'active-windows-chat-endings';
 /** How long to wait before reading again after a read that failed; the last one repeats. */
 export const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 60_000];
@@ -54,6 +55,7 @@ async function readList(): Promise<Listing | 'failed' | 'refused'> {
  */
 export function ChatSessionsProvider({ children }: { children: React.ReactNode }) {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [wasRead, setWasRead] = useState(false);
   const { recordChatFinished, keepChatsFinished } = useAgentActivity();
   const activity = useRef({ recordChatFinished, keepChatsFinished });
   activity.current = { recordChatFinished, keepChatsFinished };
@@ -69,6 +71,7 @@ export function ChatSessionsProvider({ children }: { children: React.ReactNode }
     seen.current = endings.seen;
     saveSeen(endings.seen);
     setSessions(list);
+    setWasRead(true);
     activity.current.keepChatsFinished(chatRowHolds(list));
     for (const { session, failed, finishedAt } of endings.finished) activity.current.recordChatFinished(session, failed, finishedAt);
   }, []);
@@ -113,9 +116,18 @@ export function ChatSessionsProvider({ children }: { children: React.ReactNode }
   }, [read]);
   useNotificationChannel({ onAgentSessionUpdated: () => void read(), onConnected: () => void read() });
 
-  return <ChatSessionsContext.Provider value={sessions}>{children}</ChatSessionsContext.Provider>;
+  return (
+    <ChatSessionsReadContext.Provider value={wasRead}>
+      <ChatSessionsContext.Provider value={sessions}>{children}</ChatSessionsContext.Provider>
+    </ChatSessionsReadContext.Provider>
+  );
 }
 
 export function useChatSessions(): ChatSession[] {
   return useContext(ChatSessionsContext);
+}
+
+/** False until the conversations have been listed once: an empty list says nothing until then. */
+export function useChatSessionsRead(): boolean {
+  return useContext(ChatSessionsReadContext);
 }

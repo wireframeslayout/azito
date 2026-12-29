@@ -4,6 +4,8 @@ import type { WorkerLaunch } from '../WorkerLaunch';
 import { buildClaudeLaunch, buildClaudeHeadlessCommand } from './launchCommand';
 import { ClaudeSessionStrategy } from './SessionStrategy';
 import { collectClaudeUsage } from './UsageCollector';
+import { ClaudeInputCatalog } from './ClaudeInputCatalog';
+import type { IInputCatalog, InputCatalogDeps } from '../InputCatalog';
 
 const definition: AgentDefinition = {
   type: 'claude',
@@ -56,10 +58,15 @@ function createSessionStrategy(deps: SessionStrategyDeps): ISessionStrategy {
   return new ClaudeSessionStrategy(deps.transportFactory, deps.localHomes, deps.isReservedConversation);
 }
 
+function createInputCatalog(deps: InputCatalogDeps): IInputCatalog {
+  return new ClaudeInputCatalog(deps);
+}
+
 export const claudeProvider: IAgentProvider = {
   definition,
   buildLaunch,
   buildHeadlessCommand,
   createSessionStrategy,
+  createInputCatalog,
   collectUsage: async () => collectClaudeUsage(),
 };

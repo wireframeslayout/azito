@@ -1,5 +1,6 @@
 import { RunReplacedError } from '../../shared/runReplaced';
 import type { RunRef } from '../runs/Run';
+import { assertLegacyContinuation } from '../runs/runEngine';
 import type { ITaskRepository, Task } from './Task';
 import { taskResourceName } from '../../shared/resourceNames';
 import type { TaskStatus } from './TaskStatus';
@@ -147,6 +148,7 @@ export class TaskRestoreService {
     const task = taskRepo.findById(taskId);
     if (!task) throw new Error(`Task ${taskId} not found`);
     if (taskRepo.isReplaced(requestedRun)) throw new RunReplacedError(requestedRun.taskId, requestedRun.runId);
+    assertLegacyContinuation(task);
     if (task.status !== 'archived') {
       throw new Error(`Task ${taskId} status '${task.status}' is not restorable`);
     }
@@ -644,7 +646,7 @@ export class TaskRestoreService {
           // the check never runs.
           const launch = unit ? planResumeWorkerLaunch(unit, task.agentSessionId, this.deps.sessionStrategyFactory) : null;
           if (launch) {
-            program = await programFor(launch, effectiveDir, () => transportFactory.getFileOps(freshServer));
+            program = await programFor(launch, effectiveDir, () => transportFactory.getFileOps(freshServer), (spec) => transportFactory.getTransport(freshServer).run(spec));
             programSessionId = task.agentSessionId;
             // The worker is the window's first process: the host's Claude Code settings are prepared before the window exists.
             if (unit?.workerType === 'claude') {

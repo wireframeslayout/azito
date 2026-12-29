@@ -8,9 +8,9 @@ const SIDEBAR = ['オブジェクト', 'タスク', 'ファイル', 'リポジ�
 
 type Open = (ctx: Ctx) => Promise<void>;
 
-const route = (path: (ctx: Ctx) => string): Open => async ({ page, harness, seed }) => {
-  await page.goto(`${harness.baseUrl}${path({ page, harness, seed })}`);
-  await page.locator('#root > *').first().waitFor();
+const route = (path: (ctx: Ctx) => string): Open => async (ctx) => {
+  await ctx.page.goto(`${ctx.harness.baseUrl}${path(ctx)}`);
+  await ctx.page.locator('#root > *').first().waitFor();
 };
 
 const workspace: Open = route(({ seed }) => `/workspace/${seed.projectId}`);

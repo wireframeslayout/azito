@@ -32,7 +32,7 @@ fs.mkdirSync(out, { recursive: true });
 function build(label, root) {
   const result = path.join(out, `${label}.json`);
   fs.rmSync(result, { force: true });
-  const env = { ...process.env, PARITY_ROOT: path.resolve(root), PARITY_RESULT: result };
+  const env = { ...process.env, PARITY_ROOT: path.resolve(root), PARITY_RESULT: result, PARITY_SIDE: label };
   // Nothing of a hub or a tmux this may be run from.
   for (const name of ['MISAO_SOCKET', 'AZITO_UI_TOKEN', 'TMUX']) delete env[name];
   const cli = path.join(repo, 'node_modules', '@playwright', 'test', 'cli.js');

@@ -8,7 +8,7 @@ describe('SessionRunners.close', () => {
     const link = { close: vi.fn() };
     const runnerAlive = vi.fn();
     const deps = {
-      maxRunners: 1,
+      maxChatsOf: () => 1,
       host: {
         connect: () => new Promise((resolve) => { connected = () => resolve({ link, welcome: { work: {}, launchSignature: '', openRequests: [] } }); }),
       },

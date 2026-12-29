@@ -36,6 +36,7 @@ import phasePromptsRoutes from '../modules/prompt/routes';
 import storageRoutes, { fileBrowseRoutes } from '../modules/files/routes';
 import { fileUploadRoutes } from '../modules/files/upload/fileUploadRoutes';
 import { MediaService } from '../modules/files/mediaService';
+import { ConversationMedia } from '../modules/sessions/ConversationMedia';
 import { registerMediaRoutes } from '../modules/files/mediaRoutes';
 import { FileSearchService } from '../modules/files/FileSearchService';
 import notificationRoutes from '../modules/notifications/routes';
@@ -44,6 +45,7 @@ import webhookRoutes from '../modules/notifications/webhooks';
 import agentSignalRoutes from '../modules/tasks/turns/agentSignalRoutes';
 import windowsRoutes from '../modules/windows/routes';
 import windowAttachmentRoutes from '../modules/windows/windowAttachmentRoutes';
+import windowFileRoutes from '../modules/windows/windowFileRoutes';
 import { WindowAttachmentService } from '../modules/windows/WindowAttachmentService';
 import { AmbiguousWindowKindError, rawTargetProbeOf } from '../modules/tmux/storedWindowKind';
 import { MuxDriverUnavailableError } from '../modules/tmux/MuxCapabilityError';
@@ -55,9 +57,12 @@ import { workerStartsAsProgram } from '../shared/os/hostFeature';
 import resourceGuardRoutes from '../modules/servers/resources/routes';
 import gitRoutes from '../modules/git/routes';
 import wikiRoutes from '../modules/wiki/routes';
+import workflowsRoutes from '../modules/workflows/routes';
+import profilesRoutes from '../modules/profiles/routes';
+import { ExecutionProfileService } from '../modules/profiles/ExecutionProfileService';
 import actionRoutes from '../modules/actions/routes';
 import sidekicksRoutes from '../modules/sidekicks/routes';
-import chatCommandsRoutes from '../modules/chat-commands/routes';
+import inputCandidateRoutes from '../modules/input-candidates/routes';
 import supervisorsRoutes from '../modules/supervisors/routes';
 import healthRoutes from '../modules/health/routes';
 import systemRoutes from '../modules/system/routes';
@@ -91,9 +96,12 @@ import { handleNotificationStream } from '../modules/notifications/ws/notificati
 import sessionRoutes from '../modules/sessions/routes';
 import threadReferenceRoutes from '../modules/threads/references/routes';
 import sessionBrowseRoutes from '../modules/sessions/browseRoutes';
+import subagentRoutes from '../modules/sessions/subagentRoutes';
 import { StartFolders } from '../modules/sessions/StartFolders';
 import { StartLocationPolicy } from '../modules/sessions/StartLocationPolicy';
+import { RememberedLocations } from '../modules/sessions/RememberedLocations';
 import mcpRoutes from '../modules/mcp/routes';
+import messagesRoutes from '../modules/messages/routes';
 import { handleSessionStream } from '../modules/sessions/ws/sessionStreamHandler';
 import browserRoutes from '../modules/browser/routes';
 import devtoolsRoutes, { handleDevtoolsRelay } from '../modules/browser/devtools';
@@ -134,10 +142,10 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     executeTaskUseCase, threadArchiveService, threadGate, agentActivityMonitor, interactionMonitor, paneHandleResolver, windowRespawnService, windowSleepService, taskRestoreService, sessionStrategyFactory, sessionCaptureService, usageService,
     transcriptSourceProvider, windowSessionResolver, windowActivityStatusService,
     pushService, vapidKeys, notificationBus, sidekickPackageService, sidekickPackageLoader,
-    sidekickSyncService, unitTypeLoader, chatCommandLoader, agentSignalService, supervisorRegistry, agentTurnRepo, turnSignalHub,
+    sidekickSyncService, unitTypeLoader, agentSignalService, supervisorRegistry, agentTurnRepo, turnSignalHub,
     browserSessionManager, browserGroupRepo, deployModeDetector, systemUpdateService, channelResolver, confirmationGate, auditLogService,
     originationService, scopedAuthEnabled, taskPaneEnvironmentService,
-    clientService, clientConnections, pairingService, wsTickets,
+    clientService, clientConnections, pairingService, wsTickets, workflowLoader,
   } = wiring;
 
   // ─── Webhook token ───
@@ -161,7 +169,11 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   // ─── UI token (resolved by main.ts, passed through wiring) ───
 
   const verifyUiToken = createTokenVerifier(wiring.uiToken);
-  const mediaService = new MediaService({ projectRepo, projectServerRepo, serverRepo, transportFactory, storageSettingsRepo, storageClient, key: wiring.mediaSigningKey });
+  const mediaService = new MediaService({ projectRepo, projectServerRepo, serverRepo, transportFactory, storageSettingsRepo, storageClient, key: wiring.mediaSigningKey,
+    conversationMedia: new ConversationMedia({
+      sessions: wiring.headlessConversations, windowRepo, serverRepo, attachmentFolders: wiring.sessions.attachmentFolders, sourceProvider: transcriptSourceProvider,
+    }),
+  });
 
   const { harnessPrefix } = wiring;
 
@@ -557,7 +569,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     // A host that starts a worker as a program (Windows) gets the agent as its new window's first pane; any other types it into a shell.
     planNewWindowProgram: async (server, request) => (
       workerStartsAsProgram(transportFactory.hostProfileFor(server))
-        ? planNewWindowProgram(sessionStrategyFactory, () => transportFactory.getFileOps(server), request)
+        ? planNewWindowProgram(sessionStrategyFactory, () => transportFactory.getFileOps(server), (spec) => transportFactory.getTransport(server).run(spec), request)
         : null
     ),
     destroyPrimaryTaskWindow: (taskId, windowName, serverName, target, reason, kill, onDestroyed) => {
@@ -647,7 +659,11 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(windowAttachmentRoutes, {
     attachmentService: new WindowAttachmentService(windowRepo, serverRepo, transportFactory, wiring.headlessConversations),
   });
+  const searchLocations = new RememberedLocations(new StartLocationPolicy({ serverRepo, projectServerRepo, transportFactory, worktreeServiceFactory }));
+  await app.register(windowFileRoutes, { windowRepo, folders: { ...wiring.windowFolderDeps, locations: searchLocations }, searchService: fileSearchService });
   await app.register(wikiRoutes, { wiki: wiring.wiki });
+  await app.register(workflowsRoutes, { loader: workflowLoader });
+  await app.register(profilesRoutes, { service: new ExecutionProfileService(wiring.executionProfileRepo) });
   // Settles what the last run left unfinished; not awaited, so that the wiki never delays the start. It does not throw.
   void wiring.wiki.init();
   await app.register(actionRoutes, { actionService: wiring.actionService });
@@ -723,7 +739,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     resolveAssignedSidekickNames: resolveAssignedSidekickNamesForTask,
     scopedAuthEnabled,
   });
-  await app.register(sessionRoutes, { sessionService: wiring.sessions.service, handoff: wiring.sessions.handoff });
+  await app.register(sessionRoutes, { sessionService: wiring.sessions.service, handoff: wiring.sessions.handoff, forks: wiring.sessions.forks, transcript: wiring.sessions.transcript });
+  await app.register(subagentRoutes, { sessionService: wiring.sessions.service, serverRepo, sourceProvider: transcriptSourceProvider });
   await app.register(sessionBrowseRoutes, {
     sessionService: wiring.sessions.service,
     searchService: fileSearchService,
@@ -733,8 +750,22 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     }),
   });
   await app.register(mcpRoutes, { protocol: wiring.mcp.protocol, keys: wiring.mcp.keys });
-  app.addHook('onClose', async () => wiring.sessions.stop());
-  await app.register(chatCommandsRoutes, { chatCommandLoader });
+  await app.register(messagesRoutes, {
+    messages: wiring.messages.service,
+    paneHandleResolver,
+    auditLogService,
+    resolveServerName: (name) => serverAliasRepo.resolve(name),
+  });
+  app.addHook('onClose', async () => {
+    wiring.messages.dispatcher.stop();
+    // Before the conversations: what stopping them makes fail is not written on a step.
+    wiring.stepExecution.close();
+    await wiring.sessions.stop();
+  });
+  await app.register(inputCandidateRoutes, {
+    service: wiring.inputCandidateService,
+    resolver: wiring.inputCandidateResolver,
+  });
   await app.register(supervisorsRoutes, { supervisorRegistry });
   await app.register(healthRoutes, { deployModeDetector, scopedAuthEnabled });
   await app.register(transcriptsRoutes, {
@@ -746,6 +777,9 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     windowInputService: new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportFactory),
     windowRepo,
     interactionMonitor,
+    attachmentFoldersOfWindow: (windowId) => wiring.sessions.attachmentFolders.ofWindow(windowId),
+    composeReferences: (text, windowId) => wiring.composeReferences(text, { windowId }),
+    isNotice: (commandId) => wiring.sessions.service.isNoticeTurn(commandId),
   });
   await app.register(systemRoutes, { systemUpdateService, channelResolver, misaoService: wiring.misaoService });
   await app.register(generationRoutes, { gate: confirmationGate, cliWrapper: wiring.cliWrapperState });

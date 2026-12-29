@@ -35,12 +35,16 @@ export class LocalTranscriptSource implements TranscriptSource {
     return this.reader.listSessions(limit, options);
   }
 
-  async readSession(sessionId: string, offset?: number): Promise<ReadSessionResult | null> {
-    return this.reader.readSession(sessionId, offset);
+  async readSession(sessionId: string, offset?: number, attachmentFolders?: readonly string[]): Promise<ReadSessionResult | null> {
+    return this.reader.readSession(sessionId, offset, undefined, attachmentFolders);
   }
 
-  async readSessionBefore(sessionId: string, before: number): Promise<ReadSessionBeforeResult | null> {
-    return this.reader.readSessionBefore(sessionId, before);
+  async readSessionBefore(sessionId: string, before: number, attachmentFolders?: readonly string[]): Promise<ReadSessionBeforeResult | null> {
+    return this.reader.readSessionBefore(sessionId, before, undefined, attachmentFolders);
+  }
+
+  async readImage(mediaId: string): Promise<Buffer | null> {
+    return this.reader.readImage(mediaId);
   }
 
   async getSessionCwd(sessionId: string): Promise<{ cwd: string | null } | null> {

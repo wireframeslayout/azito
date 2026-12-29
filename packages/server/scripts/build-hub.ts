@@ -246,6 +246,7 @@ function assertStageContents(platform: Args['platform']): void {
     'THIRD-PARTY-LICENSES.txt',
     'NOTICE',
     'harness/chat-commands.json',
+    'harness/workflows/dev-standard.toml',
     // The Windows route of the harness install (setup.mjs, the Node hook and the modules setup.mjs imports).
     'harness/setup.mjs',
     'harness/hooks/azito-hook.mjs',
@@ -402,7 +403,7 @@ async function main(): Promise<void> {
   // setup.sh is the entry point HarnessInstaller runs, and it installs
   // skills/ into ~/.claude — without both, "Install AZITO Harness" fails on a
   // release install. tmux/ carries the recommended tmux config.
-  for (const sub of ['sidekicks', 'prompt-modules', 'unit-types', 'bin', 'hooks', 'lib', 'skills', 'tmux']) {
+  for (const sub of ['sidekicks', 'prompt-modules', 'unit-types', 'workflows', 'bin', 'hooks', 'lib', 'skills', 'tmux']) {
     const src = path.join(REPO_ROOT, 'harness', sub);
     if (fs.existsSync(src)) {
       copyDir(src, path.join(STAGE, 'harness', sub));

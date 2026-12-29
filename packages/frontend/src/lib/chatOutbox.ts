@@ -5,7 +5,8 @@
  * the browser has no locks (a page over plain http), tabs may send the same one at once, which the ID makes harmless. The hub accepts an ID once, so a message whose outcome is
  * not known stays here and goes out again under the same ID: it is never turned back into text of the input, which would
  * lose the ID and make a second message of it. Only a message the hub refused at its first sending, and those behind it that
- * were never sent, go back to the input.
+ * were never sent, go back to the input; so does one refused later in a way that says the hub has no record of its ID
+ * (`unrecorded`).
  */
 import { randomUuid } from './uuid';
 
@@ -28,15 +29,16 @@ export interface Outgoing {
 }
 
 /** `refused`: the hub did not write it down. `unknown`: whether it did cannot be told. */
-export type Posted = { accepted: true } | { refused: string } | { unknown: string };
+/** `unrecorded`: refused after the hub looked for the ID, so no earlier sending of it arrived either. */
+export type Posted = { accepted: true } | { refused: string; unrecorded?: boolean } | { unknown: string };
 
 /** Null: accepted. `returned`: nothing to do here (kept in the list, or given back with an earlier one). */
-export type Submitted = null | 'returned' | { error: string; restore: string };
+export type Submitted = null | 'returned' | { error: string; restore: readonly string[] };
 
 export interface OutboxHandlers {
   post: (message: { id: string; text: string }) => Promise<Posted>;
   /** A refusal nobody waits for (sent after a reload, or on a press): the text goes back to the input. */
-  refused: (error: string, restore: string) => void;
+  refused: (error: string, restore: readonly string[]) => void;
 }
 
 export const TEXT_SEPARATOR = '\n\n';
@@ -161,20 +163,21 @@ const settle = (box: Box, id: string, outcome: Submitted) => {
   box.waiters.delete(id);
 };
 
-/** The hub refused `id`. At its first sending nothing has it, so it goes back to the input with what was never sent behind it. */
-function refuse(sessionId: number, id: string, error: string): boolean {
+/** The hub refused `id`. Where nothing has it (its first sending, or `unrecorded`), it goes back to the input with what was never sent behind it. */
+function refuse(sessionId: number, id: string, error: string, unrecorded = false): boolean {
   const box = boxOf(sessionId);
   const items = read(sessionId);
   const at = items.findIndex((item) => item.id === id);
   if (at < 0) return true;
-  if (items[at].attempts > 1) {
+  if (items[at].attempts > 1 && !unrecorded) {
     // An earlier sending may have arrived: the ID must not be lost.
     change(sessionId, id, { error });
     return false;
   }
   const back = items.filter((item, index) => index === at || (index > at && !item.accepted && item.attempts === 0));
   remove(sessionId, back);
-  const restore = back.map((item) => item.text).join(TEXT_SEPARATOR);
+  // One by one: each has its own attached paths behind it.
+  const restore = back.map((item) => item.text);
   const waiter = box.waiters.get(id);
   if (waiter) settle(box, id, { error, restore });
   else box.handlers?.refused(error, restore);
@@ -203,7 +206,7 @@ async function send(sessionId: number, box: Box, handlers: OutboxHandlers): Prom
       change(sessionId, item.id, { accepted: true, error: null });
       settle(box, item.id, null);
     } else if ('refused' in posted) {
-      if (!refuse(sessionId, item.id, posted.refused)) return;
+      if (!refuse(sessionId, item.id, posted.refused, posted.unrecorded)) return;
     } else {
       change(sessionId, item.id, { error: posted.unknown });
       return;
@@ -250,7 +253,7 @@ export function connectOutbox(sessionId: number, handlers: OutboxHandlers): void
 /** `cannotKeep`: said when this browser cannot keep it, and then it is not sent (a reload would lose its ID). */
 export function submit(sessionId: number, text: string, cannotKeep: string): Promise<Submitted> {
   const id = randomUuid();
-  if (!add(sessionId, { id, text })) return Promise.resolve({ error: cannotKeep, restore: text });
+  if (!add(sessionId, { id, text })) return Promise.resolve({ error: cannotKeep, restore: [text] });
   const outcome = new Promise<Submitted>((resolve) => boxOf(sessionId).waiters.set(id, resolve));
   void pump(sessionId);
   return outcome;

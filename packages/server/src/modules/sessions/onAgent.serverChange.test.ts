@@ -32,7 +32,7 @@ async function begin(timing: { idleMs?: number } = {}): Promise<void> {
   session = await newConversation(hub.sessions, fixture);
 }
 
-const send = (text: string, id = randomUUID()) => hub.sessions.service.send(session, { id, text });
+const send = (text: string, id = randomUUID()) => hub.sessions.service.send(session, { id, text, kind: 'typed' });
 const server = () => hub.serverRepo.findByName('local')!;
 const turns = () => hub.sessions.service.detail(session).turns;
 const detail = () => hub.sessions.service.detail(session).session;

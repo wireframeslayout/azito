@@ -2,6 +2,7 @@
 // never reported, and the record still names the conversation before. The files say it: a conversation in the same folders
 // that nothing of the hub knows, begun after the recorded one was last written.
 import type { ServerConfig } from '../servers/Server';
+import { AGENT_LIST_MAX_LIMIT } from '../transcripts/sources/agentTranscriptProtocol';
 import type { TranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
 import type { IWindowRepository } from '../windows/Window';
 import type { ClaudeFolderOf } from './claudeFolder';
@@ -19,7 +20,6 @@ export interface UnreportedDeps {
 
 /** The window's time is the hub's, a file's its machine's: a margin on the side that asks. */
 const CLOCK_MARGIN_MS = 5 * 60_000;
-const LISTED = 200;
 
 const writtenAt = (window: { createdAt: string } | undefined | null): number => (
   window ? Date.parse(`${window.createdAt.replace(' ', 'T')}Z`) - CLOCK_MARGIN_MS : 0
@@ -37,7 +37,7 @@ export function unreportedConversation(deps: UnreportedDeps): (server: ServerCon
     if (!session.cliOpened || session.cliSessionId === null || session.cliConfigDir === null) return false;
     try {
       const configDir = asRecorded(session, session.cliConfigDir, (await deps.claudeFolder(server)).folder);
-      const source = deps.transcriptSourceProvider.forServer(server, configDir)?.find((s) => s.agentType === 'claude');
+      const source = deps.transcriptSourceProvider.forConversation(server, configDir);
       if (!source) throw new Error(`The conversation files of ${server.name} cannot be read`);
       const known = new Set([
         ...deps.sessions.knownConversationIds(server.name),
@@ -50,9 +50,9 @@ export function unreportedConversation(deps: UnreportedDeps): (server: ServerCon
       // in the CLI and not yet seen is not protected by this.
       if (recorded === null && wasWritten(session, session.cliSessionId)) return true;
       const after = Math.max(recorded ?? 0, writtenAt(window));
-      const listed = await source.listSessions(LISTED, { metadataOnly: true });
+      const listed = await source.listSessions(AGENT_LIST_MAX_LIMIT, { metadataOnly: true });
       // The newest of every folder, cut before the folders are told apart: what was cut off may be newer than the recorded one.
-      if (listed.length >= LISTED && Math.min(...listed.map((s) => s.mtimeMs)) > after) return true;
+      if (listed.length >= AGENT_LIST_MAX_LIMIT && Math.min(...listed.map((s) => s.mtimeMs)) > after) return true;
       for (const found of listed) {
         if (found.cwd !== session.cwd || known.has(found.sessionId) || found.mtimeMs <= after) continue;
         if ((await source.getSessionCreatedMs(found.sessionId) ?? found.mtimeMs) > after) return true;

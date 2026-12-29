@@ -1,0 +1,59 @@
+[
+  {
+    "type": "system",
+    "subtype": "init",
+    "cwd": "/work/project",
+    "session_id": "11111111-2222-3333-4444-555555555555",
+    "tools": ["Read"],
+    "terminal_slash_commands": ["doctor", "color", "focus", "reload-plugins"]
+  },
+  {
+    "type": "control_response",
+    "response": {
+      "subtype": "success",
+      "request_id": "azito-input-candidates-initialize",
+      "response": {
+        "commands": [
+          {
+            "name": "review",
+            "description": "Review the current change",
+            "argumentHint": "[path]",
+            "aliases": ["rv"],
+            "builtin": false,
+            "source": "user"
+          },
+          {
+            "name": "doctor",
+            "description": "Check the installation",
+            "builtin": true,
+            "source": "builtin"
+          },
+          {
+            "name": "color",
+            "description": "Set the terminal color",
+            "builtin": true
+          },
+          {
+            "name": "vercel:deploy",
+            "description": "Run the deploy plugin command"
+          },
+          {
+            "name": "synced-command",
+            "description": "A synced command",
+            "source": "synced"
+          },
+          {
+            "name": "__remote-workflow",
+            "description": "Internal command"
+          }
+        ],
+        "agents": [
+          {
+            "name": "researcher",
+            "description": "Looks things up"
+          }
+        ]
+      }
+    }
+  }
+]

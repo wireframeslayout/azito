@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { changedFiles, citedOf, ledger, onScreen, readJsonl } from './sources.mjs';
+import { changedFiles, citedOf, ledger, onScreen, readJsonl, unreached } from './sources.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..');
@@ -42,6 +42,8 @@ export function evidenceSection(head, baseRef) {
   const differs = [];
   const unreachable = [];
   const unchecked = [];
+  const takenOut = [];
+  const whyNotChecked = unreached();
   let nothingRun = 0;
   for (const row of ledger()) {
     const entry = evidence.get(row.id);
@@ -57,6 +59,7 @@ export function evidenceSection(head, baseRef) {
     }
     if (row.changed) differs.push(`- ${row.id} ${row.where}: ${row.changed}`);
     if (row.unreachableInBase) unreachable.push(`- ${row.id} ${row.where}: ${row.unreachableInBase}`);
+    if (whyNotChecked[row.id] === 'removed') takenOut.push(`- ${row.id} ${row.where}: ${row.changed ?? ''}`);
     const strongest = Object.keys(STRENGTH).find((kind) => entry.marks.some((mark) => mark.kind === kind));
     count[strongest ?? 'unchecked'] += 1;
     if (strongest === 'read' || strongest === 'same_code') nothingRun += 1;
@@ -66,9 +69,11 @@ export function evidenceSection(head, baseRef) {
     '', '## Evidence, by the strongest mark of each row', '',
     ...Object.entries(count).map(([kind, n]) => `- ${kind} ${n}${STRENGTH[kind] ? ` — ${STRENGTH[kind]}` : ''}`),
     '', `Rows that rest on the code alone, with nothing run or seen: ${nothingRun}.`,
+    '', `Rows taken out on purpose (removed): ${takenOut.length}`,
     '', `### Without a mark, or a mark that no longer holds (${failures.length})`, '', ...failures,
     '', `### Changed on purpose (${differs.length})`, '', ...differs,
     '', `### Could not be done from a screen in the base either (${unreachable.length})`, '', ...unreachable,
+    '', `### Taken out on purpose (${takenOut.length})`, '', ...takenOut,
     '', `### Not checked (${unchecked.length})`, '', ...unchecked,
   ];
   return { lines, failures: failures.length };

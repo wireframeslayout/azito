@@ -1,7 +1,5 @@
 // 会話ビューの入力バー下書きを localStorage に永続化するユーティリティ（F2）。
-// セッション毎にキーを分け、300msデバウンス保存は呼び出し側（PromptInputBar）の責務とする。
-
-import { appendPaths } from '../../lib/windowAttachment';
+// 入力欄の文そのものは composerDraftStore が持ち、ここはその写しの読み書きだけを行う。
 
 const DRAFT_KEY_PREFIX = 'azito.transcript.draft.';
 
@@ -20,118 +18,78 @@ export function loadDraft(sessionId: string): string {
   }
 }
 
-/** 下書きを保存する。空文字は「下書きなし」を意味するためエントリごと削除する。 */
-export function saveDraft(sessionId: string, text: string): void {
+/** 下書きを保存する。空文字は「下書きなし」を意味するためエントリごと削除する。保存できたかを返す。 */
+export function saveDraft(sessionId: string, text: string): boolean {
   try {
-    if (text === '') {
-      localStorage.removeItem(draftKey(sessionId));
-      return;
-    }
-    localStorage.setItem(draftKey(sessionId), text);
+    if (text === '') localStorage.removeItem(draftKey(sessionId));
+    else localStorage.setItem(draftKey(sessionId), text);
+    return true;
   } catch {
     // 上記と同様、保存できなくても入力自体は継続する。
+    return false;
   }
 }
 
 /** 送信成功時などに下書きを明示的に破棄する。 */
-export function clearDraft(sessionId: string): void {
+export function clearDraft(sessionId: string): boolean {
+  return saveDraft(sessionId, '');
+}
+
+const ATTACHMENTS_KEY_PREFIX = 'azito.transcript.attachments.';
+
+/** An uploaded file as the backup keeps it. `size` is null for one taken out of a sent message. */
+export interface DraftAttachment {
+  path: string;
+  name: string;
+  size: number | null;
+  mediaType: string;
+}
+
+function isDraftAttachment(value: unknown): value is DraftAttachment {
+  const item = value as Partial<DraftAttachment> | null;
+  return typeof item?.path === 'string' && typeof item.name === 'string' && typeof item.mediaType === 'string'
+    && (item.size === null || typeof item.size === 'number');
+}
+
+/** Kept under a key of its own: the text's copy stays plain text, as earlier versions wrote and read it. */
+export function loadAttachments(sessionId: string): DraftAttachment[] {
   try {
-    localStorage.removeItem(draftKey(sessionId));
+    const parsed: unknown = JSON.parse(localStorage.getItem(`${ATTACHMENTS_KEY_PREFIX}${sessionId}`) ?? '[]');
+    return Array.isArray(parsed) ? parsed.filter(isDraftAttachment) : [];
   } catch {
-    // 上記と同様。
+    // 下書きの文と同じく補助機能: 読めない控えは無いものとして扱う。
+    return [];
   }
 }
 
-type DraftAppendListener = (paths: readonly string[]) => void;
-const appendListeners = new Map<string, Set<DraftAppendListener>>();
-
-/**
- * その会話（`sessionId` = draftKey）の下書きへ後から足されるパス（`appendToDraft`）を、いまマウントしている入力欄が受け取る。
- * 入力欄が作り直されても、古い入力欄で始めたアップロードのパスを新しい入力欄へ渡すための経路。戻り値は購読の解除。
- */
-export function subscribeToDraftAppends(sessionId: string, listener: DraftAppendListener): () => void {
-  const listeners = appendListeners.get(sessionId) ?? new Set<DraftAppendListener>();
-  listeners.add(listener);
-  appendListeners.set(sessionId, listeners);
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0) appendListeners.delete(sessionId);
-  };
-}
-
-/**
- * 入力欄に差し込めないパス（アップロード中に会話を切り替えた・その入力欄が外れた）を、その会話の下書きの末尾へ足す。
- * その会話の入力欄がいまマウントしていれば、そこへ渡す（入力欄の文字が正で、あとからデバウンス保存される。ここで保存すると
- * 保留中の保存に上書きされて消える）。無ければ保存済みの下書きへ足す。
- */
-export function appendToDraft(sessionId: string, paths: readonly string[]): void {
-  const listeners = appendListeners.get(sessionId);
-  if (listeners && listeners.size > 0) {
-    for (const listener of [...listeners]) listener(paths);
-    return;
+export function saveAttachments(sessionId: string, attachments: DraftAttachment[]): boolean {
+  try {
+    if (attachments.length === 0) localStorage.removeItem(`${ATTACHMENTS_KEY_PREFIX}${sessionId}`);
+    else localStorage.setItem(`${ATTACHMENTS_KEY_PREFIX}${sessionId}`, JSON.stringify(attachments));
+    return true;
+  } catch {
+    return false;
   }
-  saveDraft(sessionId, appendPaths(loadDraft(sessionId), paths));
 }
 
-type DraftChange = (current: string) => string;
-const changeListeners = new Map<string, Set<(change: DraftChange) => void>>();
+const SENT_KEY_PREFIX = 'azito.transcript.sentAttachments.';
+const MAX_SENT_PATHS = 100;
 
-/** The input that is mounted for this conversation takes changes made to its draft from outside (see `changeDraft`). */
-export function subscribeToDraftChanges(sessionId: string, listener: (change: DraftChange) => void): () => void {
-  const listeners = changeListeners.get(sessionId) ?? new Set();
-  listeners.add(listener);
-  changeListeners.set(sessionId, listeners);
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0) changeListeners.delete(sessionId);
-  };
-}
-
-/** Changes what is being written for a conversation: in its input when one is mounted (which then saves it), else as stored. */
-export function changeDraft(sessionId: string, change: DraftChange): void {
-  const listeners = changeListeners.get(sessionId);
-  if (listeners && listeners.size > 0) {
-    for (const listener of [...listeners]) listener(change);
-    return;
+/** The paths that have gone out as attachments from this key, latest last: a message given back is taken apart by them. */
+export function loadSentPaths(sessionId: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(`${SENT_KEY_PREFIX}${sessionId}`) ?? '[]');
+    return Array.isArray(parsed) ? parsed.filter((path): path is string => typeof path === 'string') : [];
+  } catch {
+    return [];
   }
-  saveDraft(sessionId, change(loadDraft(sessionId)));
 }
 
-export interface DebouncedDraftSaver {
-  /** 保存を delayMs 後に予約する。連続呼び出しは直前の予約を上書きする（デバウンス）。 */
-  schedule(sessionId: string, text: string): void;
-  /** 保留中の予約があれば、待たずに即座に保存して予約を消化する。無ければ何もしない。 */
-  flush(): void;
-}
-
-/**
- * デバウンス保存を行うヘルパー。呼び出し側（PromptInputBar）はコンポーネントの生存期間中
- * 1つのインスタンスを ref に保持し、アンマウント時・依存キー変更時のクリーンアップで
- * `cancel` ではなく `flush` を呼ぶことで、デバウンス猶予内の離脱による下書き消失を防ぐ。
- */
-export function createDebouncedDraftSaver(delayMs: number): DebouncedDraftSaver {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let pending: { sessionId: string; text: string } | null = null;
-
-  function flush(): void {
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
-    if (pending) {
-      saveDraft(pending.sessionId, pending.text);
-      pending = null;
-    }
+export function saveSentPaths(sessionId: string, paths: readonly string[]): void {
+  if (paths.length === 0) return;
+  try {
+    localStorage.setItem(`${SENT_KEY_PREFIX}${sessionId}`, JSON.stringify([...loadSentPaths(sessionId), ...paths].slice(-MAX_SENT_PATHS)));
+  } catch {
+    // 保存できないときは、戻した文にパスが文字のまま残る（送る内容は変わらない）。
   }
-
-  function schedule(sessionId: string, text: string): void {
-    if (timer !== null) clearTimeout(timer);
-    pending = { sessionId, text };
-    timer = setTimeout(() => {
-      timer = null;
-      flush();
-    }, delayMs);
-  }
-
-  return { schedule, flush };
 }

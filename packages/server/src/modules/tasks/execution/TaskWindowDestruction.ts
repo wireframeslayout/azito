@@ -1,8 +1,40 @@
 import type { ExecResult } from '../../servers/transport/ServerTransport';
+import type { RunRef } from '../../runs/Run';
+import { RunEngineUnsupportedError } from '../../runs/runEngine';
 import { resolveKillOutcome, type KillOutcome } from '../../tmux/killOutcome';
 import type { ITaskRepository } from '../Task';
 import type { TaskPaneEnvironmentService } from './TaskPaneEnvironmentService';
 import { runExclusiveForTask, runExclusiveForTasks } from './WindowRotation';
+
+type WindowClearResult = 'cleared' | 'not-current' | 'steps';
+
+/**
+ * Clears the task's recorded window name only while the current run is legacy. A `steps` current run is not this
+ * window's run at all: it is left untouched and treated like a mismatch, without throwing, so the destroyed window's
+ * row removal and legacy token revocation still run.
+ */
+function clearCurrentRunWindow(
+  taskRepo: Pick<ITaskRepository, 'clearTmuxWindowIfMatches'>,
+  run: RunRef,
+  windowName: string,
+): WindowClearResult {
+  try {
+    return taskRepo.clearTmuxWindowIfMatches(run, windowName) ? 'cleared' : 'not-current';
+  } catch (err) {
+    if (err instanceof RunEngineUnsupportedError) return 'steps';
+    throw err;
+  }
+}
+
+function shouldRevoke(clearResult: WindowClearResult): boolean {
+  return clearResult === 'cleared' || clearResult === 'steps';
+}
+
+function throwIfFailed(failures: unknown[]): void {
+  if (failures.length === 0) return;
+  if (failures.length === 1) throw failures[0];
+  throw new AggregateError(failures, `failed to clean up ${failures.length} destroyed task window(s)`);
+}
 
 /**
  * Shared "destroy a task's PRIMARY window for good" operation (Issue #28
@@ -48,16 +80,31 @@ export async function destroyPrimaryTaskWindow(
   return runExclusiveForTask(taskId, async () => {
     const outcome = await resolveKillOutcome(kill());
     if (outcome.success) {
-      // Reread + generation-specific revoke gate: only revoke if the task's
-      // CURRENT primary window is still the one this call just killed.
-      const stillCurrent = taskRepo.clearTmuxWindowIfMatches(taskRepo.currentRun(taskId), windowName);
-      if (stillCurrent) {
-        paneEnvService.revokeForDestroyedWindow(taskId, reason);
+      const failures: unknown[] = [];
+      let clearResult: WindowClearResult = 'not-current';
+      try {
+        // Reread + generation-specific revoke gate: only revoke if the task's
+        // CURRENT primary window is still the one this call just killed.
+        clearResult = clearCurrentRunWindow(taskRepo, taskRepo.currentRun(taskId), windowName);
+      } catch (err) {
+        failures.push(err);
+      }
+      if (shouldRevoke(clearResult)) {
+        try {
+          paneEnvService.revokeForDestroyedWindow(taskId, reason);
+        } catch (err) {
+          failures.push(err);
+        }
       }
       // Reference cleanup (windows table row removal, etc.) — always run on
       // a confirmed kill regardless of whether the token revoke fired, since
       // the destroyed window's own row must go either way.
-      onDestroyed();
+      try {
+        onDestroyed();
+      } catch (err) {
+        failures.push(err);
+      }
+      throwIfFailed(failures);
     }
     return outcome;
   });
@@ -173,14 +220,30 @@ export async function destroyPrimaryTaskWindowsForSessionKill(
       const outcome = await resolveKillOutcome(killSession());
       const handledTargets = new Set<string>();
       if (outcome.success) {
+        const failures: unknown[] = [];
         for (const win of freshWindows) {
-          const stillCurrent = taskRepo.clearTmuxWindowIfMatches(taskRepo.currentRun(win.taskId), win.windowName);
-          if (stillCurrent) {
-            paneEnvService.revokeForDestroyedWindow(win.taskId, reason);
+          let clearResult: WindowClearResult = 'not-current';
+          try {
+            clearResult = clearCurrentRunWindow(taskRepo, taskRepo.currentRun(win.taskId), win.windowName);
+          } catch (err) {
+            failures.push(err);
           }
-          win.onDestroyed();
+          if (shouldRevoke(clearResult)) {
+            try {
+              paneEnvService.revokeForDestroyedWindow(win.taskId, reason);
+            } catch (err) {
+              failures.push(err);
+            }
+          }
+          // One window's cleanup failure must not stop the remaining tasks' cleanup.
+          try {
+            win.onDestroyed();
+          } catch (err) {
+            failures.push(err);
+          }
           handledTargets.add(win.target);
         }
+        throwIfFailed(failures);
       }
       return { retry: false as const, outcome, handledTargets };
     });

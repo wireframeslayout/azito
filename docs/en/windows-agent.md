@@ -196,6 +196,7 @@ A run **with a prefix** (`--prefix <p>`, for a second hub) writes only the hooks
 
 ## Limits
 
+- Codex 0.164.0 and later is started with `--no-daemon` when support can be told ([Task execution](./tasks.md#starting-codex-without-its-shared-background-server)).
 - **It stops at logoff.** Both the agent and misao are tasks tied to the user's logon ([Running and operating it](#running-and-operating-it)).
 - **Protected processes such as Defender cannot be read.** When removal or cleanup looks for processes using a folder, some processes cannot be read. AZITO counts only the kinds that can hold the folder; when a process it cannot judge remains, it keeps the folder and tells you.
 - **It does not defend against a malicious process of the same user.** The safety checks of removal and cleanup (is the task the install's, does the pipe's holder belong to your misao, no links followed) prevent accidents and mix-ups. A race in which a process of the same user swaps the daemon or the folder between the check and the action is an accepted limit (that user can delete outside files anyway, so no boundary is crossed). A path mixing a long name and an 8.3 name that is missed is treated the same way.

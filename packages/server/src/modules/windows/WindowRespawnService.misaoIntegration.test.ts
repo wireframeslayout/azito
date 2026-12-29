@@ -32,7 +32,10 @@ const server = {
 
 function makeTask(overrides: Partial<Task>): Task {
   return {
-    id: 7, projectId: 1, unitId: 10, serverName: null, title: 'T', description: null, status: 'in_progress', currentPhase: null,
+    id: 7, projectId: 1, unitId: 10, serverName: null, title: 'T', description: null, status: 'in_progress',
+    runEngine: overrides.runEngine ?? 'legacy',
+    runStarted: overrides.runStarted ?? !['open', 'pending_approval'].includes(overrides.status ?? 'in_progress'),
+    currentPhase: null,
     selfReviewCount: 0, priority: 0, tmuxWindow: null, selfReviewMaxAttempts: null, requirePlanApproval: false, source: 'local',
     sourceRef: null, worktreePath: null, worktreeBranch: null, baseBranch: 'main', targetBranch: null, skipPr: false, workingDirectory: null,
     branch: null, planMarkdown: null, pendingQuestions: null, changedFiles: null, summaryJson: null, prUrl: null, agentSessionId: null,
@@ -80,7 +83,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('WindowRespawnService against a real 
       id: 1, ownerType: 'task', projectId: null, taskId: 7, serverName: server.name, tmuxTarget: muxWindowTarget(opened.ref), muxRef: opened.ref,
       label: DISPLAY_NAME, isPrimary: true, windowType: 'terminal', workerType: null, workerModel: null, agentSessionId: null, launchCommand: null,
       labelSource: 'auto',
-      workingDirectory: null, paneLayout: null, sleeping: true, createdAt: '2026-01-01T00:00:00Z',
+      workingDirectory: null, paneLayout: null, sleeping: true, messagingEnabled: false, createdAt: '2026-01-01T00:00:00Z',
     };
     task = makeTask({ tmuxWindow: opened.ref.window });
     await driver.closeWindow(server, opened.ref);

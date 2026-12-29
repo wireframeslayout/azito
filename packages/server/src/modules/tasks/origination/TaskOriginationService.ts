@@ -5,7 +5,7 @@ import type { Principal } from '../../../shared/auth/Principal';
 import { OPERATOR_PRINCIPAL, isOperatorEquivalent } from '../../../shared/auth/Principal';
 
 /** Everything a caller must supply to create a task, EXCEPT the fields this service itself derives/stamps (inputTrust, createdByKind, createdById, createdViaGeneration) or the repository stamps (id/createdAt/updatedAt). */
-export type TaskOriginationFields = Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'inputTrust' | 'createdByKind' | 'createdById' | 'createdViaGeneration'>;
+export type TaskOriginationFields = Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'inputTrust' | 'createdByKind' | 'createdById' | 'createdViaGeneration' | 'runEngine' | 'runStarted'>;
 
 export interface TaskOrigin {
   kind: Task['createdByKind'];

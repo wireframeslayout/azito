@@ -1,12 +1,13 @@
 import { useTranslation } from 'react-i18next';
 import { useClickOutside } from '../../hooks/useClickOutside';
+import { messageLabel } from '../../lib/messageAttachments';
 
 const MAX_SHOWN = 10;
 const PREVIEW_MAX_CHARS = 120;
 
 /** 一覧表示用のプレビューを作る: 複数行は1行目のみ、さらに先頭120字でトリムする。選択時は元の全文を渡す。 */
 function previewOf(entry: string): string {
-  const firstLine = entry.split('\n', 1)[0];
+  const firstLine = messageLabel(entry).split('\n', 1)[0];
   return firstLine.length > PREVIEW_MAX_CHARS ? `${firstLine.slice(0, PREVIEW_MAX_CHARS)}…` : firstLine;
 }
 

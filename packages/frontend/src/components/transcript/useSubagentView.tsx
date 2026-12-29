@@ -1,0 +1,59 @@
+import { useCallback, useMemo, useRef, type ReactNode } from 'react';
+import SubagentBar from './SubagentBar';
+import SubagentConversation from './SubagentConversation';
+import SubagentMenu from './SubagentMenu';
+import { groupSubagents } from './subagents';
+import type { Subagents } from './useSubagents';
+import type { TranscriptSource } from './useTranscriptFeed';
+
+interface Options {
+  subagents: Subagents;
+  /** Where a subagent's conversation is read. Must keep its identity: a new one reloads what is shown. */
+  sourceFor: (agentId: string) => TranscriptSource;
+  /** The chat's read-only input; `draftKey` is one no draft of the parent is under. */
+  composer: (draftKey: string) => ReactNode;
+  waiting: boolean;
+}
+
+/** What a chat puts on the screen for its subagents: the heading's button, the conversation over the parent's, and the links. */
+export function useSubagentView({ subagents, sourceFor, composer, waiting }: Options) {
+  const { agents, error, selected, select, refresh } = subagents;
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const selectedId = selected?.id ?? null;
+  const source = useMemo(() => (selectedId === null ? null : sourceFor(selectedId)), [selectedId, sourceFor]);
+
+  const back = useCallback(() => {
+    select(null);
+    buttonRef.current?.focus({ preventScroll: true });
+  }, [select]);
+
+  const openerFor = useMemo(() => {
+    const byCall = new Map(agents.flatMap((agent) => (agent.toolUseId === null ? [] : [[agent.toolUseId, agent.id] as const])));
+    return (toolUseId: string) => {
+      const agentId = byCall.get(toolUseId);
+      if (agentId === undefined) return null;
+      return () => {
+        select(agentId);
+        // The row that was pressed is about to be covered.
+        buttonRef.current?.focus({ preventScroll: true });
+      };
+    };
+  }, [agents, select]);
+
+  const order = groupSubagents(agents).flatMap((group) => group.agents);
+  const at = order.findIndex((agent) => agent.id === selectedId);
+  const step = (to: number) => (order[to] ? () => select(order[to].id) : undefined);
+
+  return {
+    openerFor,
+    menu: <SubagentMenu buttonRef={buttonRef} agents={agents} selected={selectedId} onSelect={select} error={error} onRetry={refresh} />,
+    cover: selected && source ? (
+      <SubagentConversation
+        key={selected.id}
+        source={source}
+        header={<SubagentBar name={selected.name} onBack={back} onPrevious={step(at - 1)} onNext={step(at + 1)} waiting={waiting} />}
+        composer={composer(`subagent-${selected.id}`)}
+      />
+    ) : undefined,
+  };
+}

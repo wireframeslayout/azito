@@ -101,7 +101,7 @@ const makeServer = (overrides: Record<string, any> = {}): import('../../servers/
   isolationIntent: true,
   isolationVerifiedAt: null,
   isolationReport: null,
-  isolationCleanupReport: null,
+  isolationCleanupReport: null, maxChats: 8,
   createdAt: '2026-01-01T00:00:00Z',
   ...overrides,
 });

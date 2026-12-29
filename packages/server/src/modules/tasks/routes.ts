@@ -33,6 +33,7 @@ import { replyToExecutionGateError } from './execution/ExecutionGate';
 import { OutdatedStartError } from './execution/OutdatedStartError';
 import { TaskNotFoundError } from './execution/TaskNotFoundError';
 import { RunReplacedError } from '../../shared/runReplaced';
+import { assertLegacyContinuation, replyToRunEngineError, RUN_ENGINE_UNSUPPORTED_CODE, RunEngineUnsupportedError } from '../runs/runEngine';
 import { DuplicateAgentSessionError } from '../windows/DuplicateAgentSessionError';
 import { hashExecutionManifest } from './execution/ExecutionManifest';
 import { appendLogAndEmit, failAsyncTaskOperation } from './execution/AppendLog';
@@ -217,8 +218,17 @@ const MAX_CHILDREN_PER_PARENT_OPERATOR = 100;
  */
 const LIST_OMITTED_FIELDS = ['planMarkdown', 'description', 'summaryJson', 'changedFiles'] as const;
 
+/** The fields of `Task` that belong to the hub's own checks and are in no answer about a task. */
+const INTERNAL_TASK_FIELDS = ['runEngine', 'runStarted'] as const;
+
+function toTaskResponse(task: Task): Omit<Task, (typeof INTERNAL_TASK_FIELDS)[number]> {
+  const response: Partial<Task> = { ...task };
+  for (const field of INTERNAL_TASK_FIELDS) delete response[field];
+  return response as Omit<Task, (typeof INTERNAL_TASK_FIELDS)[number]>;
+}
+
 function toListItem(task: Task, windows: Window[]): RouteResponse<'GET /api/tasks'>[number] {
-  const item: Record<string, unknown> = { ...task, windows };
+  const item: Record<string, unknown> = { ...toTaskResponse(task), windows };
   for (const field of LIST_OMITTED_FIELDS) delete item[field];
   return item as RouteResponse<'GET /api/tasks'>[number];
 }
@@ -386,7 +396,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         }
       }
 
-      return { ...t, paneAlive, windows, unitType: unitTypeInfo };
+      return { ...toTaskResponse(t), paneAlive, windows, unitType: unitTypeInfo };
     },
     { condition: ownTask },
   );
@@ -599,6 +609,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         }
         origin = body.origin;
       }
+      assertLegacyContinuation(task);
 
       const project = projectRepo.findById(task.projectId);
       const unitId = resolveUnitId(task, project);
@@ -696,6 +707,24 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         // follow-up) — see validateTaskSourceFields' doc comment.
         const sourceFields = validateTaskSourceFields(source, source_ref);
         if ('error' in sourceFields) return { status: 400, body: { error: sourceFields.error } };
+        const changed = <T,>(value: unknown, convert: () => T): T | undefined => (value !== undefined ? convert() : undefined);
+        const runChanges: TaskRunUpdate = {
+          status: (status as TaskStatus) || undefined,
+          tmuxWindow: changed(tmux_window, () => tmux_window as string),
+          changedFiles: changed(changed_files, () => changed_files as string),
+          prUrl: changed(pr_url, () => pr_url as string),
+          worktreePath: changed(worktree_path, () => worktree_path as string),
+          worktreeBranch: changed(worktree_branch, () => worktree_branch as string),
+        };
+        const runFieldsChanged = Object.values(runChanges).some((value) => value !== undefined);
+        // The only exception is archiving alone: archive and deletion are outside this change. Any other write of run state
+        // is refused before the task row is touched, so a steps run is left as it is.
+        const archiveOnly = runChanges.status === 'archived'
+          && Object.entries(runChanges).every(([field, value]) => field === 'status' || value === undefined);
+        if (existing.runEngine === 'steps' && runFieldsChanged && !archiveOnly) {
+          const err = new RunEngineUnsupportedError(id, existing.runEngine);
+          return { status: 409, body: { error: err.message, code: RUN_ENGINE_UNSUPPORTED_CODE } };
+        }
         const reviewSubagent = review_subagent !== undefined
           ? parseSubagentConfigInput(review_subagent, 'review_subagent')
           : undefined;
@@ -716,7 +745,6 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         // between local/github/gitlab via this PUT.
         const nextInputTrust: Task['inputTrust'] =
           existing.inputTrust === 'untrusted' ? 'untrusted' : deriveInputTrust(existing.createdByKind, effectiveSource);
-        const changed = <T,>(value: unknown, convert: () => T): T | undefined => (value !== undefined ? convert() : undefined);
         // Fields not sent stay undefined: the repository keeps what the row holds (re-read under the lock).
         taskRepo.update(id, {
           title: title !== undefined ? ((title as string) || existing.title) : undefined,
@@ -738,15 +766,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
           implementSubagent,
           sleepAfterPush: sleep_after_push !== undefined ? (sleep_after_push != null ? !!sleep_after_push : null) : undefined,
         });
-        const runChanges: TaskRunUpdate = {
-          status: (status as TaskStatus) || undefined,
-          tmuxWindow: changed(tmux_window, () => tmux_window as string),
-          changedFiles: changed(changed_files, () => changed_files as string),
-          prUrl: changed(pr_url, () => pr_url as string),
-          worktreePath: changed(worktree_path, () => worktree_path as string),
-          worktreeBranch: changed(worktree_branch, () => worktree_branch as string),
-        };
-        if (Object.values(runChanges).some((value) => value !== undefined)) taskRepo.updateRun(taskRepo.currentRun(id), runChanges);
+        if (runFieldsChanged) taskRepo.updateRun(taskRepo.currentRun(id), runChanges);
         return { ok: true };
       };
       try {
@@ -766,6 +786,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived')) {
           return reply.status(409).send({ error: err.message, code: err.code });
         }
+        if (replyToRunEngineError(err, reply)) return reply;
         return reply.status(500).send({ error: (err as Error).message });
       }
     },
@@ -953,6 +974,8 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       if (!retryableStatuses.includes(task.status)) {
         return reply.status(400).send({ error: `Task status '${task.status}' is not retryable` });
       }
+      // Refused before any window is closed or state changed: a steps run is not retried by the current execution path.
+      assertLegacyContinuation(task);
 
       // Verify (non-mutating, from this handler's own state-machine point of
       // view) that any abandoned tmux window can actually be killed BEFORE
@@ -1029,6 +1052,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       const id = parseInt(request.params.id, 10);
       const task = taskRepo.findById(id);
       if (!task) return reply.status(404).send({ error: 'Task not found' });
+      assertLegacyContinuation(task);
 
       if (task.status !== 'review' && task.status !== 'waiting_input') {
         return reply.status(400).send({ error: 'Task is not waiting for answers' });
@@ -1165,6 +1189,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       const id = parseInt(request.params.id, 10);
       const task = taskRepo.findById(id);
       if (!task) return reply.status(404).send({ error: 'Task not found' });
+      assertLegacyContinuation(task);
 
       const windows = windowRepo.findByTask(id);
       const primaryWindow = windows.find((w) => w.isPrimary);
@@ -1267,6 +1292,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         // 500 — same conversion every other execution entry point applies
         // (see replyToExecutionGateError's doc comment for the full list).
         if (replyToExecutionGateError(err, reply)) return reply;
+        if (replyToRunEngineError(err, reply)) return reply;
         // Same answer as mapAppError gives (the reason in `error`, `unsupported_os` in `code`).
         if (err instanceof HostProfileError)
           return reply.status(501).send({ error: err.message, code: err.code });

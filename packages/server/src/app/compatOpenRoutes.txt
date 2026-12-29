@@ -29,7 +29,6 @@ GET /api/audit-log
 GET /api/auth/me
 GET /api/browser/devtools
 GET /api/browser/status
-GET /api/chat-commands
 GET /api/debug/activity
 GET /api/files/upload-settings
 GET /api/notifications/vapid-public-key
@@ -113,6 +112,7 @@ GET /api/units
 GET /api/units/:id
 GET /api/units/:id/logs
 GET /api/usage
+GET /api/windows/:id/media-url
 GET /api/windows/:id/panes/:ordinal/capture
 GET /api/windows/activity-status
 GET /api/windows/pane-loading-state

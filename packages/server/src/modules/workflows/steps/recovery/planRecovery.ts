@@ -1,0 +1,53 @@
+import type { RunRef } from '../../../runs/Run';
+import type { WorkflowRunSnapshot } from '../../snapshot/RunSnapshotContent';
+import { recordedRequest, startOfRow } from '../applyDecision';
+import type { StepQuestion } from '../SqliteStepsRunStore';
+import type { StepRow } from '../StepRow';
+import type { RestoredStep, StepRecoveryFacts, StepStart } from '../StepRuntime';
+import { decideStepRecovery } from './decideStepRecovery';
+
+export interface RecoveryInput {
+  run: RunRef;
+  rows: StepRow[];
+  /** The run goes on: of one that does not, only called-off rows are looked at. */
+  active: boolean;
+  snapshot: WorkflowRunSnapshot | null;
+  questions: readonly StepQuestion[];
+  inspect(rowId: number): StepRecoveryFacts;
+  /** Something is being asked about the row now. */
+  isHanding(rowId: number): boolean;
+}
+
+export interface RecoveryPlan {
+  restarts: StepStart[];
+  resumes: Array<{ rowId: number; restored: RestoredStep }>;
+  giveUps: Array<{ rowId: number; reason: string }>;
+  stops: number[];
+}
+
+/** What a restart of the hub leaves to be done for one run. Writes nothing. */
+export function planRecovery({ run, rows, active, snapshot, questions, inspect, isHanding }: RecoveryInput): RecoveryPlan {
+  const plan: RecoveryPlan = { restarts: [], resumes: [], giveUps: [], stops: [] };
+  for (const row of rows) {
+    if (isHanding(row.id) || (row.state !== 'cancelled' && !(active && row.state === 'running'))) continue;
+    const questionId = questions.find((question) => question.stepRowId === row.id)?.questionId ?? null;
+    const decision = decideStepRecovery({ row, facts: inspect(row.id), questionId, snapshotTrusted: snapshot !== null });
+    switch (decision.type) {
+      case 'restart':
+        plan.restarts.push(startOfRow(snapshot!, run, rows, row, recordedRequest(row)));
+        break;
+      case 'resume':
+        plan.resumes.push({ rowId: row.id, restored: decision.restored });
+        break;
+      case 'give_up':
+        plan.giveUps.push({ rowId: row.id, reason: decision.reason });
+        break;
+      case 'stop':
+        plan.stops.push(row.id);
+        break;
+      case 'none':
+        break;
+    }
+  }
+  return plan;
+}

@@ -15,7 +15,7 @@ import { AgentPaneStream } from './AgentPaneStream';
 import { AGENT_PANE_STREAMS_PATH, AgentOutdatedError } from './agentPaneStreamProtocol';
 import { AgentLocalNetworkPermissionError, AgentUnreachableError, type AgentUnreachableReason } from './AgentUnreachableError';
 import type { MuxRuntime } from '../Server';
-import { AGENT_HOST_PATH, AgentHostOutdatedError, parseAgentHostInfo, type AgentHostInfo } from './agentHostProtocol';
+import { AGENT_HOST_PATH, AGENT_RUN_FEATURE_CLOSE_STDIN_WHEN, AGENT_RUN_FEATURE_DROP_ENV, AgentHostOutdatedError, AgentRunOutdatedError, parseAgentHostInfo, type AgentHostInfo } from './agentHostProtocol';
 import { assertPosixHost, toHostProfile, type HostProfile } from '../../../shared/os/hostProfile';
 import { TaskTempFiles, assertTmpDirShellSafe, LEGACY_UNIX_TMP_DIR, type AgentTempHost, type TaskTempServer } from '../../../shared/os/taskTempFiles';
 import { CommandOutputLimitError, CommandSpawnError, type CommandResult, type CommandSpec } from '../../../shared/exec/commandSpec';
@@ -135,9 +135,23 @@ function endWhenSilent(ws: WebSocket, everyMs: number): void {
   ws.once('close', () => clearInterval(timer));
 }
 
+/** The body of a response, or null as soon as it is longer than `maxBytes`. */
+async function readUpTo(res: Response, maxBytes: number): Promise<Buffer | null> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of res.body ?? []) {
+    size += chunk.length;
+    if (size > maxBytes) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 export class AgentTransport implements IServerTransport, IMuxTransport, IHostBoundTransport {
   private baseUrl: string;
   private wsBaseUrl: string;
+  /** What `GET /api/host` said of the agent's `POST /api/run` features; looked up at most once while it answers. */
+  private runFeatures: Promise<string[] | null> | undefined;
   private authHeader: string;
   private useLegacyMuxRoute = false;
   private fileOps: IFileOps | null = null;
@@ -187,6 +201,8 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
    * is never retried through the shell.
    */
   async run(spec: CommandSpec): Promise<CommandResult> {
+    if (spec.closeStdinWhen !== undefined) await this.assertRunFeature(AGENT_RUN_FEATURE_CLOSE_STDIN_WHEN);
+    if (spec.dropEnv !== undefined && spec.dropEnv.length > 0) await this.assertRunFeature(AGENT_RUN_FEATURE_DROP_ENV);
     if (this.hostProfile === null) return this.runThroughShell(spec);
     this.assertCircuitClosed();
     const { status, text } = await this.send(AGENT_RUN_PATH, {
@@ -207,7 +223,7 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
   files(): IFileOps {
     if (this.hostProfile === null) return (this.fileOps ??= new ShellFileOps(this));
     const platform = this.hostProfile.platform;
-    return (this.fileOps ??= new RemoteFileOps(platform, (request, workBytes) => this.sendFileOp(request, workBytes)));
+    return (this.fileOps ??= new RemoteFileOps(platform, (request, workBytes, signal) => this.sendFileOp(request, workBytes, signal)));
   }
 
   /**
@@ -243,19 +259,53 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
   }
 
   /** Performs one file operation on the agent's host (`POST /api/fileops`) and returns the response body, which says how it ended (see `RemoteFileOps`). */
-  private async sendFileOp(request: FileOpRequest, workBytes?: number): Promise<unknown> {
+  private async sendFileOp(request: FileOpRequest, workBytes?: number, cancel?: AbortSignal): Promise<unknown> {
     this.assertCircuitClosed();
     const { status, text } = await this.send(AGENT_FILE_OPS_PATH, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: this.authHeader },
       body: JSON.stringify(request),
-    }, fileOpDeadlineMs(workBytes), { isSlowWork: workBytes !== undefined });
+    }, fileOpDeadlineMs(workBytes), { isSlowWork: workBytes !== undefined, cancel });
     // An agent that has /api/fileops but not this operation rejects the request because its schema has no such `op`; any other 400 is a request it understood and refused.
     if (status === 400 && FILE_OPS_ADDED_LATER.has(request.op) && rejectsOperationName(text)) throw new AgentFileOpOutdatedError(this.serverName, request.op);
     // No such route: an agent from before the file operations, on a host recorded by a later one.
     if (status === 404) throw new AgentFileOpOutdatedError(this.serverName, request.op);
     if (status < 200 || status >= 300) throw new Error(`Agent ${AGENT_FILE_OPS_PATH} failed (${status}): ${text}`);
     return JSON.parse(text);
+  }
+
+  /**
+   * Whether this agent's `POST /api/run` knows `feature`. An unrecorded host predates `/api/run` entirely, and an agent whose
+   * `GET /api/host` does not list the feature is older than the hub: either way the run must not be attempted, since an old
+   * agent ignores a field it does not know.
+   */
+  private async assertRunFeature(feature: string): Promise<void> {
+    if (this.hostProfile === null) throw new AgentRunOutdatedError(this.serverName, feature);
+    let features: string[] | null;
+    try {
+      features = await this.cachedRunFeatures(feature);
+    } catch (err) {
+      if (err instanceof AgentHostOutdatedError) throw new AgentRunOutdatedError(this.serverName, feature);
+      throw err;
+    }
+    if (!features?.includes(feature)) throw new AgentRunOutdatedError(this.serverName, feature);
+  }
+
+  /**
+   * The agent's `runFeatures`, asked when not remembered. A look is remembered only when it listed `feature`: an agent
+   * updated in place is asked again next time instead of keeping the old answer.
+   */
+  private async cachedRunFeatures(feature: string): Promise<string[] | null> {
+    if (!this.runFeatures) {
+      this.runFeatures = this.fetchHostInfo().then((info) => info.runFeatures ?? null, (err: unknown) => {
+        // A failed look is not remembered: a later run may reach the agent.
+        this.runFeatures = undefined;
+        throw err;
+      });
+    }
+    const features = await this.runFeatures;
+    if (!features?.includes(feature)) this.runFeatures = undefined;
+    return features;
   }
 
   /** The run of an agent without `/api/run`: the quoted command line through `exec`. See `toPosixCommandLine` for what a shell cannot report. */
@@ -546,6 +596,16 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
     return { status, body };
   }
 
+  /**
+   * GET a file of the agent as it is. The agent's host is not trusted: more than `maxBytes` is given up (`bytes` null).
+   * A slow transfer does not open the breaker.
+   */
+  async getBytes(path: string, { maxBytes, timeoutMs }: { maxBytes: number; timeoutMs: number }): Promise<{ status: number; bytes: Buffer | null }> {
+    this.assertCircuitClosed();
+    const { status, bytes } = await this.send(path, { method: 'GET', headers: { authorization: this.authHeader } }, timeoutMs, { isSlowWork: true, maxBytes });
+    return { status, bytes };
+  }
+
   /** True while the breaker is open (fail-fast window), so callers can skip the network entirely. */
   isCircuitOpen(): boolean {
     return Date.now() < this.unreachableUntil;
@@ -574,18 +634,23 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
    * or failure, whatever the breaker state) updates the breaker only if it is newer than the last applied outcome,
    * so a late result of an older request never overrides a newer one.
    */
-  private async send(path: string, init: RequestInit, deadlineMs: number, { isSlowWork = false } = {}): Promise<{ status: number; text: string }> {
+  /** With `maxBytes` the body is read as bytes (`bytes`, null when it is longer) and `text` is empty. */
+  private async send(path: string, init: RequestInit, deadlineMs: number, { isSlowWork = false, cancel, maxBytes }: { isSlowWork?: boolean; cancel?: AbortSignal; maxBytes?: number } = {}): Promise<{ status: number; text: string; bytes: Buffer | null }> {
     const seq = ++this.nextSeq;
     try {
-      const res = await fetch(`${this.baseUrl}${path}`, { ...init, signal: AbortSignal.timeout(deadlineMs) });
-      const text = await res.text();
+      const deadline = AbortSignal.timeout(deadlineMs);
+      const res = await fetch(`${this.baseUrl}${path}`, { ...init, signal: cancel ? AbortSignal.any([deadline, cancel]) : deadline });
+      const text = maxBytes === undefined ? await res.text() : '';
+      const bytes = maxBytes === undefined ? null : await readUpTo(res, maxBytes);
       if (seq > this.appliedSeq) {
         this.appliedSeq = seq;
         this.unreachableUntil = 0;
         this.localNetworkDetail = undefined;
       }
-      return { status: res.status, text };
+      return { status: res.status, text, bytes };
     } catch (err) {
+      // Given up by the caller: it says nothing about the agent, and closing the connection is what stops its work.
+      cancel?.throwIfAborted();
       const reason = classifyFetchError(err);
       if (!reason) throw err;
       // A deadline passed on work that grows with a file says nothing about the agent: the breaker stays closed.

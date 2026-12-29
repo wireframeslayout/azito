@@ -15,6 +15,8 @@ export interface BlockSegment {
   key: string;
   entryType: TranscriptEntryType;
   isToolRun: boolean;
+  /** Pictures and files: drawn outside the bubble and the folded tool runs. */
+  isMedia: boolean;
   blocks: ContextBlock[];
 }
 
@@ -59,10 +61,32 @@ export function buildBlockSegments(entries: TranscriptEntry[], prevTimestamp: st
       thinkingSeconds,
     }));
   });
-  return groupToolBlocks(blocks).map((group) => ({
-    key: group[0].key,
-    entryType: group[0].entryType,
-    isToolRun: group.length > 1 && group.some(({ block }) => block.kind === 'tool_use') && group.every(({ block }) => isToolBlock(block)),
-    blocks: group,
-  }));
+  // Media is set aside before the grouping, so that it neither splits a run of tools nor is folded into one, and put
+  // back after the group that holds what stood before it.
+  const after = new Map<string, ContextBlock[]>();
+  const leading: ContextBlock[] = [];
+  const rest: ContextBlock[] = [];
+  for (const item of blocks) {
+    if (item.block.kind !== 'media') { rest.push(item); continue; }
+    const previous = rest[rest.length - 1];
+    if (!previous) leading.push(item);
+    else after.set(previous.key, [...after.get(previous.key) ?? [], item]);
+  }
+
+  const segments: BlockSegment[] = [];
+  const pushMedia = (media: ContextBlock[]) => {
+    if (media.length > 0) segments.push({ key: media[0].key, entryType: media[0].entryType, isToolRun: false, isMedia: true, blocks: media });
+  };
+  pushMedia(leading);
+  for (const group of groupToolBlocks(rest)) {
+    segments.push({
+      key: group[0].key,
+      entryType: group[0].entryType,
+      isToolRun: group.length > 1 && group.some(({ block }) => block.kind === 'tool_use') && group.every(({ block }) => isToolBlock(block)),
+      isMedia: false,
+      blocks: group,
+    });
+    pushMedia(group.flatMap((item) => after.get(item.key) ?? []));
+  }
+  return segments;
 }

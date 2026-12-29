@@ -34,6 +34,8 @@ A code works once, for 5 minutes. Showing a new code cancels the one before.
 
 A device stays signed in for 60 days, extended on each use.
 
+You can remove that expiry: choose **Keep this device signed in without an expiry** when registering, or switch it later on the sub-client under **Settings → Devices** (read-only devices can too). No expiry means that AZITO does not sign the device out. If the browser deletes the site's data (Safari on iPhone may do so for sites you have not interacted with for a while), register the device again. If a device without an expiry is lost, revoke it on a management client. The UI token still expires after 60 days.
+
 **If you ever entered the UI token on another device**, renew it once your devices are registered: that device can still connect with it after its registration is revoked. The steps are on the **Devices** screen of the management client and in [Security setup](security-setup.md). Registered devices keep working.
 
 ## Changing the role
