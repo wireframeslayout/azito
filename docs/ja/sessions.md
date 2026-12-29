@@ -45,7 +45,7 @@
 | `POST /api/sessions/:id/chat` | チャットに戻る。CLI のウィンドウを閉じる。`end`（この会話の claude を終わらせる）と `endSeen`（`terminal_running` の断りの `running`）、`conversation`（`terminal`・`chat`）、`seen` |
 | `POST /api/sessions/:id/confirm-stopped` | `unconfirmed_processes` で断られたあと、人が確かめた起動（`launches`。断りの返りのもの）を指定して続ける（何も終わらせない） |
 | `POST /api/sessions/:id/background/stop` | 裏の作業を 1 つ止める（`taskId`） |
-| `PATCH /api/sessions/:id` | 名前、モデル、考える深さ、許可の方式（次の起動から効く） |
+| `PATCH /api/sessions/:id` | 名前、モデル、考える深さ（次の起動から効く）、許可の方式（その場で効く。効かないときは次の起動から） |
 | `POST /api/sessions/:id/archive` | 止まっている会話をアーカイブする |
 | `POST /api/sessions/:id/turns/:turnId/resolve` | 途切れた発言を続ける（`continue`）か終える（`end`） |
 | `/ws?mode=session&sessionId=` | 書いている途中の文（保存しない） |
@@ -149,6 +149,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 - 番号は `W-<1 以上の整数>`（`^W-[1-9][0-9]*$`）。`sessions.number` を先に引き、無ければ `windows.id` を見る（番号は `windows` の AUTOINCREMENT を `sessions` と共有する）
 - `sessions.window_id = windows.id` のウィンドウ（CLI で開いた会話）は、その会話の正規の番号（`sessions.number`）に寄せる。ほかのウィンドウは端末ターゲット
 - アーカイブ済みの会話は `conversation_not_found`
+- 端末の会話をチャットに移すと（`session_windows`）、前のウィンドウの番号はそのチャットを指す。台帳の `fromNumber` / `toNumber` は移すときに新しい番号へ付け替え（`requestedToNumber` は書かれたまま）、移すのをやめたら戻す。連絡の設定も引き継ぐ。1 つのウィンドウから 2 回移した場合は、移している間も含めて最初のチャットを指す（台帳と連絡の設定を受け継ぐのも最初のチャット）。ウィンドウの `messaging_enabled` は移すときに 0 にする。そのウィンドウの番号の `overview` は `available: false` で相手なし、`PUT /api/messages/enabled` は 404 `conversation_moved`。残ったウィンドウでの `whoami` は 404 `conversation_moved`。移している途中の知らせは `conversation_moving` で待つ
 - `message_peers`・`GET /api/messages/peers`・`azito-message.mjs peers` が返す `number` は `W-n` で、そのまま送り先に渡せる。`message_send` などは `^W-[1-9][0-9]*$` の形だけを受け付ける
 
 ### 相手の一覧

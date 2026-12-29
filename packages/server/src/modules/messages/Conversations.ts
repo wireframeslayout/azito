@@ -131,6 +131,11 @@ const WINDOW_SELECT = `
   LEFT JOIN servers srv ON srv.name = w.server_name
 `;
 
+/** Whether a window's number names this chat only because its conversation was taken from there. */
+export function isOnlyForwarded(target: ConversationTarget, windowId: number): boolean {
+  return target.kind === 'session' && target.number !== windowId && target.windowId !== windowId;
+}
+
 /** Turns W-numbers into the conversations they name. The numbers come from one sequence shared by chats and windows. */
 export class Conversations {
   /** `platform`: the hub's OS, for deciding whether a terminal window can be delivered to. */
@@ -140,13 +145,21 @@ export class Conversations {
     private readonly windowRepo: Pick<SqliteWindowRepository, 'update'> = new SqliteWindowRepository(db),
   ) {}
 
-  /** The conversation a number names: a chat first, then a CLI window (its chat), then a terminal window. */
+  /**
+   * The conversation a number names: a chat first, then the chat that took a window's conversation (the first one open in
+   * it, closed or not: a later move from the same window does not take its number), then a CLI window (its chat), then a
+   * terminal window.
+   */
   resolveNumber(number: number): ConversationTarget | null {
     const byNumber = this.session('WHERE s.number = ?', [number]);
     if (byNumber) return byNumber;
-    const byWindow = this.session('WHERE s.window_id = ?', [number]);
-    if (byWindow) return byWindow;
-    return this.resolveWindow(number);
+    const moved = this.session('WHERE s.id = (SELECT MIN(session_id) FROM session_windows WHERE window_id = ?)', [number]);
+    return moved ?? this.session('WHERE s.window_id = ?', [number]) ?? this.resolveWindow(number);
+  }
+
+  /** The conversation of what is in the window itself: a chat bound to it, else what its number names. */
+  atWindow(windowId: number): ConversationTarget | null {
+    return this.session('WHERE s.window_id = ?', [windowId]) ?? this.resolveNumber(windowId);
   }
 
   resolveSession(sessionId: number): SessionTarget | null {
@@ -179,8 +192,8 @@ export class Conversations {
 
   /**
    * The conversations that accept messages now, other than `exclude`: every enabled chat (a chat opened in the CLI is
-   * listed once, as a chat) and every enabled terminal window that can be delivered to. The bound CLI window of a chat
-   * is not listed again as a terminal window.
+   * listed once, as a chat) and every enabled terminal window that can be delivered to. A window whose number names a
+   * chat is not listed as a terminal window.
    */
   enabledPeers(exclude?: ConversationTarget | null): EnabledPeerRow[] {
     const excludeSession = exclude?.kind === 'session' ? exclude.id : null;
@@ -200,6 +213,7 @@ export class Conversations {
       WHERE w.messaging_enabled = 1
         AND w.owner_type != 'task'
         AND NOT EXISTS (SELECT 1 FROM sessions cs WHERE cs.window_id = w.id)
+        AND NOT EXISTS (SELECT 1 FROM session_windows sw WHERE sw.window_id = w.id)
         ${excludeWindow !== null ? 'AND w.id != ?' : ''}
       ORDER BY w.id
     `).all(...(excludeWindow !== null ? [excludeWindow] : [])) as EnabledWindowRow[];
@@ -232,12 +246,19 @@ export class Conversations {
     this.windowRepo.update(windowId, { agentSessionId });
   }
 
+  /**
+   * The same for a chat's conversation. The windows it has been open in are its own: one left open after a move still
+   * records it.
+   */
+  hasForeignWindowWithAgentSession(agentSessionId: string, sessionId: number): boolean {
+    return this.db.prepare(
+      'SELECT 1 FROM windows WHERE agent_session_id = ? AND id NOT IN (SELECT window_id FROM session_windows WHERE session_id = ?) LIMIT 1',
+    ).get(agentSessionId, sessionId) !== undefined;
+  }
+
   /** Whether another window row claims the same agent conversation (a duplicate record makes the target ambiguous). */
-  hasOtherWindowWithAgentSession(agentSessionId: string, excludingWindowId: number | null): boolean {
-    const row = excludingWindowId === null
-      ? this.db.prepare('SELECT 1 FROM windows WHERE agent_session_id = ? LIMIT 1').get(agentSessionId)
-      : this.db.prepare('SELECT 1 FROM windows WHERE agent_session_id = ? AND id != ? LIMIT 1').get(agentSessionId, excludingWindowId);
-    return row !== undefined;
+  hasOtherWindowWithAgentSession(agentSessionId: string, excludingWindowId: number): boolean {
+    return this.db.prepare('SELECT 1 FROM windows WHERE agent_session_id = ? AND id != ? LIMIT 1').get(agentSessionId, excludingWindowId) !== undefined;
   }
 
   private session(where: string, params: unknown[]): SessionTarget | null {

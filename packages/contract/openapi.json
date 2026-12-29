@@ -27166,6 +27166,22 @@
                           }
                         ]
                       },
+                      "formerNumbers": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "leftWindows": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
                       "forkedFrom": {
                         "anyOf": [
                           {
@@ -27408,6 +27424,8 @@
                       "runnerInstance",
                       "title",
                       "problem",
+                      "formerNumbers",
+                      "leftWindows",
                       "forkedFrom",
                       "createdAt",
                       "updatedAt",
@@ -28294,6 +28312,22 @@
                         }
                       ]
                     },
+                    "formerNumbers": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "leftWindows": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
                     "forkedFrom": {
                       "anyOf": [
                         {
@@ -28536,6 +28570,8 @@
                     "runnerInstance",
                     "title",
                     "problem",
+                    "formerNumbers",
+                    "leftWindows",
                     "forkedFrom",
                     "createdAt",
                     "updatedAt",
@@ -29380,6 +29416,22 @@
                             }
                           ]
                         },
+                        "formerNumbers": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "leftWindows": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
                         "forkedFrom": {
                           "anyOf": [
                             {
@@ -29622,6 +29674,8 @@
                         "runnerInstance",
                         "title",
                         "problem",
+                        "formerNumbers",
+                        "leftWindows",
                         "forkedFrom",
                         "createdAt",
                         "updatedAt",
@@ -31009,6 +31063,22 @@
                         }
                       ]
                     },
+                    "formerNumbers": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "leftWindows": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
                     "forkedFrom": {
                       "anyOf": [
                         {
@@ -31251,6 +31321,8 @@
                     "runnerInstance",
                     "title",
                     "problem",
+                    "formerNumbers",
+                    "leftWindows",
                     "forkedFrom",
                     "createdAt",
                     "updatedAt",
@@ -50746,6 +50818,22 @@
                         }
                       ]
                     },
+                    "formerNumbers": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "leftWindows": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
                     "forkedFrom": {
                       "anyOf": [
                         {
@@ -50988,6 +51076,8 @@
                     "runnerInstance",
                     "title",
                     "problem",
+                    "formerNumbers",
+                    "leftWindows",
                     "forkedFrom",
                     "createdAt",
                     "updatedAt",
@@ -65697,6 +65787,22 @@
                         }
                       ]
                     },
+                    "formerNumbers": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "leftWindows": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
                     "forkedFrom": {
                       "anyOf": [
                         {
@@ -65939,6 +66045,8 @@
                     "runnerInstance",
                     "title",
                     "problem",
+                    "formerNumbers",
+                    "leftWindows",
                     "forkedFrom",
                     "createdAt",
                     "updatedAt",
@@ -67577,6 +67685,22 @@
                         }
                       ]
                     },
+                    "formerNumbers": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "leftWindows": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
                     "forkedFrom": {
                       "anyOf": [
                         {
@@ -67819,6 +67943,8 @@
                     "runnerInstance",
                     "title",
                     "problem",
+                    "formerNumbers",
+                    "leftWindows",
                     "forkedFrom",
                     "createdAt",
                     "updatedAt",

@@ -128,4 +128,8 @@ export const WINDOWS_EXCLUDED_UNIT_TESTS: readonly WindowsExcludeEntry[] = [
     file: 'src/modules/sessions/adoptWindow.test.ts',
     reason: 'sessionHandoff.test.ts と同じ偽の端末（sh）を使う。Git for Windows の sh はもう 1 つ sh を起こし、「ほかに動いているもの」に数えられる',
   },
+  {
+    file: 'src/modules/sessions/adoptWindow.messaging.test.ts',
+    reason: 'adoptWindow.test.ts と同じ偽の端末（sh）を使う',
+  },
 ];

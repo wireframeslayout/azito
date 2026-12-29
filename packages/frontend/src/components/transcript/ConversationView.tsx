@@ -12,6 +12,7 @@ import WindowStopButton from './WindowStopButton';
 import { deriveLiveStatus } from './liveStatus';
 import { selectCard, terminalCardQuestions } from './pendingQuestion';
 import PromptInputBar from './PromptInputBar';
+import { windowDraftKey } from './composerDraftStore';
 import type { WindowViewMode } from '../../lib/windowViewMode';
 import type { PendingQuestion } from './transcriptTypes';
 import type { TranscriptLogHandle } from './TranscriptLog';
@@ -159,7 +160,7 @@ export default function ConversationView({ windowId, serverName, sessionId, agen
             windowId={windowId}
             serverName={serverName}
             paneId={paneId}
-            draftKey={`window-${windowId}`}
+            draftKey={windowDraftKey(windowId)}
             agentDetected={agentDetected}
             slashCommandsVisibleInLog={slashCommandsVisibleInLog}
             agentType={agentType}

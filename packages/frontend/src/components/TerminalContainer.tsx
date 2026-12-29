@@ -3,6 +3,7 @@ import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './ui/Button';
 import MoveToChatDialog from './chat/MoveToChatDialog';
+import type { MoveTarget } from './chat/useMoveToChat';
 import { IconButton } from './ui/IconButton';
 import { Icon } from './ui/Icon';
 import { SegmentedToggle, type SegmentedToggleOption } from './ui/SegmentedToggle';
@@ -184,13 +185,14 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
   /** The hub says which windows "chat" moves into a chat; for the others it only changes what is shown. */
   const moveTarget = windowId !== null && dbWindow?.projectId != null && dbWindow.movableToChat
     ? { windowId, projectId: dbWindow.projectId, serverName } : null;
-  const [moving, setMoving] = useState(false);
+  // The window being moved, kept until the dialog is closed: the hub stops calling it movable as soon as the move begins.
+  const [moving, setMoving] = useState<MoveTarget | null>(null);
   const viewMode = resolveWindowViewMode(windowId, viewModeProp ?? internalViewMode, isMobile, hasAgent);
   const changeViewMode = viewModeProp !== undefined
     ? (mode: WindowViewMode) => onViewModeChange?.(mode)
     : (mode: WindowViewMode) => selectViewMode(mode, windowId);
   /** A press on "chat". What is remembered, or decided for a phone, never moves anything. */
-  const pressViewMode = (mode: WindowViewMode) => (moveTarget && mode === 'chat' ? setMoving(true) : changeViewMode(mode));
+  const pressViewMode = (mode: WindowViewMode) => (moveTarget && mode === 'chat' ? setMoving(moveTarget) : changeViewMode(mode));
 
   const viewModeOptions: SegmentedToggleOption<WindowViewMode>[] = useMemo(() => [
     { value: 'terminal', label: t('terminal.viewMode.terminal'), icon: 'terminal' },
@@ -418,16 +420,16 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
       <div ref={setNoticeSlot} className="chat-return-notice" />
       {moveTarget && viewMode === 'chat' && (
         <div className="chat-move-offer">
-          <Button size="sm" onClick={() => setMoving(true)}>{t('terminal.moveToChat')}</Button>
+          <Button size="sm" onClick={() => setMoving(moveTarget)}>{t('terminal.moveToChat')}</Button>
         </div>
       )}
-      {moving && moveTarget && (
+      {moving && (
         <MoveToChatDialog
-          target={moveTarget}
-          onClose={() => setMoving(false)}
+          target={moving}
+          onClose={() => setMoving(null)}
           onLookOnly={() => changeViewMode('chat')}
           onMoved={() => {
-            setMoving(false);
+            setMoving(null);
             onWindowChanged?.();
             (onTargetRemoved ?? onCloseTab)?.();
           }}

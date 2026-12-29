@@ -62,7 +62,7 @@ function shownBackground(screen: string): string[] {
   ];
 }
 
-/** Throws what stops the move; otherwise returns what is typed and not sent in the input box. */
+/** Throws what stops the move; otherwise returns what is shown in the input box and may be typed and not sent. */
 export function assertCliIdle({ claude, tail, hasPendingQuestion, background }: CliFacts): VisibleInput | null {
   const { screen, shells } = claude;
   if (screen === null) throw new SessionError(409, 'screen_unavailable', 'The screen of the terminal cannot be read');
@@ -77,5 +77,6 @@ export function assertCliIdle({ claude, tail, hasPendingQuestion, background }: 
   const running = [...background.running, ...shells, ...shownBackground(screen)];
   if (running.length > 0) throw new SessionError(409, 'background_running', 'Background work is still running in the terminal', { tasks: running });
   if (background.unidentified) throw new SessionError(409, 'background_unknown', 'Whether what was started in the background has ended cannot be told');
-  return box.state === 'filled' ? visibleInputOf(box.text) : null;
+  // `ambiguous` may be a suggestion or something typed: it is shown, and the person says.
+  return box.state === 'filled' || box.state === 'ambiguous' ? visibleInputOf(box.text) : null;
 }

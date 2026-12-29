@@ -80,11 +80,23 @@ test('starts a chat, answers what it asks, stops it, and goes on across a restar
     const windows = (await hub.harness.tmux(['list-windows', '-a', '-F', '#{session_name}:#{window_name}'])).stdout.split('\n');
     return (await hub.harness.tmux(['capture-pane', '-p', '-J', '-t', windows.find((name) => name.includes('g2-chat-'))!])).stdout;
   }).toContain('fake claude CLI');
-  await page.getByRole('button', { name: 'チャットに戻る' }).click();
+  // Back from the CLI window's own chat: its input takes nothing while the hub has not answered.
+  await page.getByRole('button', { name: 'CLI を開く' }).click();
+  await page.getByRole('tab', { name: 'チャット' }).filter({ visible: true }).click();
+  const inWindow = box(page).filter({ visible: true });
+  await inWindow.fill('CLI で書いた文');
+  let answer = (): void => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route('**/api/sessions/*/chat', async (route) => { await held; await route.continue(); }, { times: 1 });
+  await page.getByRole('button', { name: 'チャットに戻る' }).filter({ visible: true }).click();
+  await expect(inWindow).toBeDisabled();
+  await expect(page.getByRole('note').filter({ hasText: '会話を引き継いでいます' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '送信（Ctrl/Cmd+Enter）' }).filter({ visible: true })).toBeDisabled();
+  answer();
   // This `claude` has no hooks, so which conversation it is in is not known; and it still runs.
   await page.getByRole('button', { name: 'このチャットの会話' }).click();
   await page.getByRole('button', { name: '終了して戻る' }).click();
-  await expect(box(page)).toBeEditable();
+  await expect(box(page).filter({ visible: true })).toHaveValue('CLI で書いた文');
   await say(page, '戻った');
   await expect(page.getByText('done', { exact: true })).toHaveCount(3);
   // Each message was given to claude once.
@@ -375,9 +387,14 @@ test('moves a conversation a user started in a terminal window into a chat by pr
   await page.getByText('移す窓').first().click();
   await page.getByRole('tab', { name: 'チャット' }).click();
   const dialog = page.getByRole('dialog', { name: '端末なしのチャットに移す' });
+  // Something is written in the window's chat first: the move takes it along.
+  await dialog.getByRole('button', { name: '見た目だけ切り替える' }).click();
+  await box(page).fill('書きかけ');
+  await page.getByRole('button', { name: '端末なしのチャットに移す' }).click();
   await dialog.getByRole('button', { name: '移す', exact: true }).click();
 
   await expect(page.getByText('端末の返事')).toBeVisible();
+  await expect(box(page)).toHaveValue('書きかけ');
   await expect.poll(async () => (await harness.tmux(['list-windows', '-a', '-F', '#{window_name}'])).stdout).not.toContain('mine');
   await say(page, '続き');
   await expect(page.getByText('done', { exact: true })).toBeVisible();
