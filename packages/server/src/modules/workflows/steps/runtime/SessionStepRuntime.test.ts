@@ -356,7 +356,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     report(a);
     const { pid, claudePid } = runnerRecord(fixture, a.sessionId!);
     process.kill(pid, 'SIGKILL');
-    process.kill(claudePid, 'SIGKILL');
+    // On Windows claude may be gone with its runner already.
+    if (isAlive(claudePid)) process.kill(claudePid, 'SIGKILL');
     await stateIs('a', 'confirm');
     expect(rowOf('a')!.reason).toBe('error: broken: runner_lost');
   });
@@ -369,7 +370,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     await until(() => harness.sessions.service.progress(a.sessionId!, a.commandId!).turn?.state === 'completed', 'the turn to end');
     const { pid, claudePid } = runnerRecord(fixture, a.sessionId!);
     process.kill(pid, 'SIGKILL');
-    process.kill(claudePid, 'SIGKILL');
+    // On Windows claude may be gone with its runner already.
+    if (isAlive(claudePid)) process.kill(claudePid, 'SIGKILL');
     await stateIs('a', 'confirm');
     expect(rowOf('a')).toMatchObject({ reason: 'error: broken: runner_lost', askedAgain: 0 });
   });
@@ -729,7 +731,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       expect(rowOf('a')!.reason).toBe('conversation_archived');
     });
 
-    const plannedWorktree = (run: RunRef): string => path.join(fixture.project, '.worktrees', `g2-${run.taskId}`);
+    // As the hub writes it down: on Windows the temp folder has a short name too, which git does not list.
+    const plannedWorktree = (run: RunRef): string => path.join(fs.realpathSync.native(fixture.project), '.worktrees', `g2-${run.taskId}`);
     const recordedPath = (run: RunRef): string | null =>
       (harness.db.prepare('SELECT worktree_path AS p FROM runs WHERE id = ?').get(run.runId) as { p: string | null }).p;
 
