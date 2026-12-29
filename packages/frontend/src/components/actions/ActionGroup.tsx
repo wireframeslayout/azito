@@ -4,8 +4,8 @@ import { Icon } from '../ui/Icon';
 import { VisibleText } from '../ui';
 import ActionRow from './ActionRow';
 import type { ActionStore } from './actionStore';
-import type { WaitingItem } from './actionTypes';
 import { isSelected, type Group, type ListKind } from './listModel';
+import type { RowText } from './OpenItemDialog';
 import type { SendAnswers } from './useSendAnswers';
 import { useActionState } from './useWaitingItems';
 
@@ -16,7 +16,7 @@ interface ActionGroupProps {
   onToggle: (id: string) => void;
   store: ActionStore;
   answers: SendAnswers;
-  onOpen: (item: WaitingItem) => void;
+  onOpen: (text: RowText) => void;
 }
 
 export default function ActionGroup({ group, mode, open, onToggle, store, answers, onOpen }: ActionGroupProps) {

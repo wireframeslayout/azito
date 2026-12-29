@@ -586,7 +586,8 @@
       "alreadySent": "もう送りました",
       "unreachable": "送れませんでした",
       "cancelFailed": "取り消せませんでした",
-      "refused": "送れませんでした: {{reason}}"
+      "refused": "送れませんでした: {{reason}}",
+      "pressedChanged": "内容が変わりました。もう一度選んでください"
     },
     "gone": {
       "sent": "送信しました",
@@ -614,7 +615,9 @@
       "notCancelled_one": "{{count}} 件は取り消せませんでした",
       "notCancelled_other": "{{count}} 件は取り消せませんでした",
       "returned_one": "{{count}} 件の答えが戻ってきました",
-      "returned_other": "{{count}} 件の答えが戻ってきました"
+      "returned_other": "{{count}} 件の答えが戻ってきました",
+      "pressedChanged_one": "内容が変わりました。もう一度選んでください",
+      "pressedChanged_other": "内容が変わりました。もう一度選んでください"
     },
     "source": {
       "action": "確認と ToDo",

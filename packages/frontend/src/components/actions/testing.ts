@@ -27,6 +27,11 @@ export class FakeHub {
   refuse = new Map<string, { status: number; code: string }>();
   lose: 'before' | 'after' | null = null;
   listFails = false;
+  /** The answer is taken and listed, and the reply to it waits for this. */
+  replyGate: Promise<void> | null = null;
+  /** The next cancel says it knows no such answer. */
+  cancelUnknownOnce = false;
+  cancels: string[] = [];
   /** When each answer held here is sent, so that what is left of its time goes down. */
   private readonly sendAt = new Map<string, number>();
 
@@ -51,6 +56,11 @@ export class FakeHub {
     }
     const held = this.held.find((candidate) => candidate.id === input!.params!.id)!;
     if (route === 'POST /api/held-answers/:id/cancel') {
+      this.cancels.push(input!.params!.id);
+      if (this.cancelUnknownOnce || !held) {
+        this.cancelUnknownOnce = false;
+        return { status: 404, body: { error: 'No such held answer', code: 'not_found' } };
+      }
       if (held.state !== 'held') return { status: 409, body: { error: 'being sent', code: 'already_sending' } };
     }
     this.held = this.held.filter((candidate) => candidate !== held);
@@ -79,6 +89,7 @@ export class FakeHub {
     this.held = [...this.held.filter((candidate) => candidate.itemId !== body.itemId), held];
     this.sendAt.set(held.id, Date.now() + held.remainingMs);
     if (this.lose === 'after') throw new TypeError('network');
+    await this.replyGate;
     return { status: 201, body: held };
   }
 

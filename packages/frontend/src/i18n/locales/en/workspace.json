@@ -586,7 +586,8 @@
       "alreadySent": "Already sent",
       "unreachable": "Could not send",
       "cancelFailed": "Could not undo",
-      "refused": "Could not send: {{reason}}"
+      "refused": "Could not send: {{reason}}",
+      "pressedChanged": "It changed. Choose again."
     },
     "gone": {
       "sent": "Sent",
@@ -614,7 +615,9 @@
       "notCancelled_one": "Could not undo {{count}}",
       "notCancelled_other": "Could not undo {{count}}",
       "returned_one": "{{count}} answer came back",
-      "returned_other": "{{count}} answers came back"
+      "returned_other": "{{count}} answers came back",
+      "pressedChanged_one": "It changed. Choose again.",
+      "pressedChanged_other": "It changed. Choose again."
     },
     "source": {
       "action": "confirmations and to-dos",

@@ -104,7 +104,8 @@ describe('the list', () => {
     expect(row('Question 2')).toHaveTextContent('SubQuestion 2');
     expect(screen.getByRole('tab', { name: 'Confirm 3' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'To-do 1' }));
-    expect(within(row('A to-do')).queryByRole('button')).toBeNull();
+    // Only its title, which opens the whole of it.
+    expect(within(row('A to-do')).getAllByRole('button')).toHaveLength(1);
   });
 
   it('is narrowed to a thread and its sub-threads', async () => {
@@ -389,7 +390,7 @@ describe('answering', () => {
     await notify();
     expect(row('Question 1')).toHaveTextContent('Answered');
     fireEvent.pointerUp(second, { pointerType: 'touch' });
-    await wait(1);
+    await wait(300);
     expect(screen.queryByText('Question 1')).toBeNull();
   });
 
@@ -488,6 +489,232 @@ describe('answering', () => {
     await pick('Yes 2');
     expect([...new Set(mocks.rows)]).toEqual(['action:2']);
   }, 30_000);
+});
+
+type Way = 'mouse' | 'touch' | 'key';
+
+/** The beginning of a press, and its end with the click in a task of its own, as a finger's comes. */
+function press_(way: Way, element: () => HTMLElement) {
+  const pressed = element();
+  // A key goes to what has the focus, and that holds the list too.
+  if (way === 'key') act(() => pressed.focus());
+  if (way === 'key') fireEvent.keyDown(pressed, { key: ' ' });
+  else fireEvent.pointerDown(pressed, { pointerType: way });
+  return async () => {
+    if (way === 'key') fireEvent.keyUp(pressed, { key: ' ' });
+    else fireEvent.pointerUp(pressed, { pointerType: way });
+    await wait(1);
+    fireEvent.click(element());
+    await settle();
+  };
+}
+
+const button = (name: RegExp | string) => () => screen.getByRole('button', { name });
+const CHANGED = 'It changed. Choose again.';
+
+describe.each<Way>(['mouse', 'touch', 'key'])('pressing with a %s', (way) => {
+  it('keeps the places until the click has come', async () => {
+    hub.items = [confirmation(1), confirmation(2)];
+    await mount();
+    const release = press_(way, button(/Yes 2$/));
+    hub.items = [confirmation(2)];
+    await notify();
+    await release();
+    expect(screen.getByRole('button', { name: /Yes 2$/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(row('Question 1')).toHaveTextContent('Answered');
+  });
+
+  it('chooses nothing that was not there when the press began, and says so', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    const release = press_(way, button(/Yes 1$/));
+    hub.items = [confirmation(1, { rev: '2', title: 'Question 1' })];
+    await notify();
+    await release();
+    expect(screen.getByRole('button', { name: /Yes 1$/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(row('Question 1')).toHaveTextContent(CHANGED);
+    // Read now, it is chosen.
+    await choose('Yes 1');
+    expect(screen.getByRole('button', { name: /Yes 1$/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(row('Question 1')).not.toHaveTextContent(CHANGED);
+  });
+
+  it('keeps the notices of the list out of the way of the rows', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    hub.listFails = true;
+    await notify();
+    const notice = screen.getByText('Could not read again. The list shown may be old.');
+    // After the list, so that nothing of it is pushed down.
+    expect(document.querySelector('.actions-scroll')!.compareDocumentPosition(notice)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('sends what was chosen when the press on "send" began, and no more', async () => {
+    hub.items = [confirmation(1), confirmation(2)];
+    await mount();
+    await choose('Yes 1');
+    await choose('Yes 2');
+    // The second is not listed for a while: a cut list keeps what was chosen for it.
+    const both = hub.items;
+    hub.items = [both[0]];
+    hub.total = 2;
+    await notify();
+    // The bar's button is the same one whatever it counts.
+    const release = press_(way, button(/^Send \d$/));
+    hub.items = both;
+    hub.total = null;
+    await notify();
+    await release();
+    expect(hub.posts.map((post) => post.itemId)).toEqual(['1']);
+  });
+});
+
+describe('a press whose row changed', () => {
+  it.each([
+    ['open', /^Open$/],
+    ['send again', /^Send again$/],
+    ['put away', /^Dismiss$/],
+  ])('does not %s', async (kind, name) => {
+    const changed = (rev: string) => confirmation(1, { rev, openFirst: kind === 'open' });
+    const back = (id: string) => ({
+      id, source: 'action' as const, itemId: '1', rev: '1', state: 'returned' as const, title: 'Question 1', remainingMs: 0,
+      reasonCode: 'unreachable', reason: 'x', answer: { action: 'choose', optionId: 'no' },
+    });
+    hub.items = [changed('1')];
+    if (kind !== 'open') hub.held = [back('first')];
+    await mount();
+    const release = press_('touch', button(name));
+    // Another answer came back, or another content is asked.
+    if (kind === 'open') hub.items = [changed('2')];
+    else hub.held = [back('second')];
+    await notify();
+    await release();
+    expect(row('Question 1')).toHaveTextContent(CHANGED);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(hub.posts).toEqual([]);
+    expect(hub.cancels).toEqual([]);
+    expect(hub.held).toHaveLength(kind === 'open' ? 0 : 1);
+  });
+});
+
+describe('taking back while the reply to the send is on its way', () => {
+  async function sendAndWait() {
+    hub.items = [confirmation(1)];
+    let reply = () => {};
+    hub.replyGate = new Promise<void>((resolve) => { reply = resolve; });
+    await mount();
+    await choose('Yes 1');
+    await press('Send 1');
+    await notify();
+    return reply;
+  }
+
+  it.each([['row', 'Undo'], ['bar', 'Undo 1']])('takes it back from the %s, and the late reply does not bring it back', async (_where, name) => {
+    const reply = await sendAndWait();
+    await press(name);
+    expect(hub.cancels).toHaveLength(1);
+    await act(async () => { reply(); });
+    await settle();
+    await notify();
+    expect(screen.queryByText(/^Sending in/)).toBeNull();
+    expect(screen.getByRole('button', { name: /Yes 1$/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('Could not send')).toBeNull();
+    hub.replyGate = null;
+    await press('Send 1');
+    expect(hub.posts[1].id).not.toBe(hub.posts[0].id);
+  });
+
+  it('asks again after the reply when the hub did not have the answer yet', async () => {
+    const reply = await sendAndWait();
+    hub.cancelUnknownOnce = true;
+    await press('Undo 1');
+    await act(async () => { reply(); });
+    await settle();
+    expect(hub.cancels).toHaveLength(2);
+    expect(hub.held).toEqual([]);
+    expect(screen.getByRole('button', { name: /Yes 1$/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('why it came back, and what failed', () => {
+  it('shows the reason and the choice over an undo that had failed', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    await choose('Yes 1');
+    await press('Send 1');
+    const { id } = hub.held[0];
+    mocks.call = async (route, input) => {
+      if (route === 'POST /api/held-answers/:id/cancel') throw new TypeError('network');
+      return hub.call(route, input);
+    };
+    await press('Undo 1');
+    expect(row('Question 1')).toHaveTextContent('Could not undo');
+    hub.held = [{ ...hub.held[0], id, state: 'returned', reasonCode: 'unreachable', answer: { action: 'choose', optionId: 'yes' } }];
+    await notify();
+    expect(row('Question 1')).toHaveTextContent('Came back: the machine of the conversation could not be reached (you chose: Yes 1)');
+    expect(row('Question 1')).not.toHaveTextContent('Could not undo');
+    // A failure of what is done with the returned answer stands beside why it came back.
+    mocks.call = async (route, input) => {
+      if (route === 'POST /api/held-answers/:id/dismiss') throw new TypeError('network');
+      return hub.call(route, input);
+    };
+    await press('Dismiss');
+    expect(row('Question 1')).toHaveTextContent('Came back:');
+    expect(row('Question 1')).toHaveTextContent('Could not send');
+  });
+});
+
+describe('the notice of what could not be read, above the list', () => {
+  const notice = () => screen.queryByText('Could not be read: wiki proposals');
+
+  it('waits while the list is touched at its top, where it would push the rows', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    const list = document.querySelector('.actions-scroll')!;
+    // Touched: the keyboard is in the list.
+    const title = screen.getByRole('button', { name: 'Question 1' });
+    act(() => title.focus());
+    hub.unavailable = ['wiki_proposal'];
+    await notify();
+    expect(notice()).toBeNull();
+    act(() => title.blur());
+    await settle();
+    expect(notice()).toBeInTheDocument();
+  });
+
+  it('scrolls the list by its height where that keeps the rows in place', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    const list = document.querySelector('.actions-scroll')!;
+    let top = 200;
+    Object.defineProperty(list, 'scrollTop', { get: () => top, set: (value: number) => { top = value; } });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function height(this: HTMLElement) {
+      return this.classList.contains('action-unavailable') && this.childElementCount > 0 ? 78 : 0;
+    });
+    fireEvent.pointerEnter(list, { pointerType: 'mouse' });
+    hub.unavailable = ['wiki_proposal'];
+    await notify();
+    expect(notice()).toBeInTheDocument();
+    expect(top).toBe(278);
+    hub.unavailable = [];
+    await notify();
+    expect(notice()).toBeNull();
+    expect(top).toBe(200);
+  });
+});
+
+describe('reading the whole of a row', () => {
+  it('opens from the title of any row, with all choices and what came back', async () => {
+    hub.items = [confirmation(1)];
+    hub.held = [{ id: 'b', source: 'action', itemId: '1', rev: '1', state: 'returned', title: 'Question 1', remainingMs: 0, reasonCode: 'unreachable', reason: 'x', answer: { action: 'choose', optionId: 'no' } }];
+    await mount();
+    await press('Question 1');
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Yes 1');
+    expect(dialog).toHaveTextContent('(you chose: No 1)');
+    // It can be answered from the row.
+    expect(dialog).not.toHaveTextContent('answer it on the current screen');
+  });
 });
 
 describe('what the list and the sender know of the sources', () => {

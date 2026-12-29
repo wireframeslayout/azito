@@ -4,6 +4,8 @@ import { callApiWithStatus } from '../../api/contractClient';
 import { Button, ChoiceButtons, Spinner, VisibleText } from '../ui';
 import type { ActionStore, RowNote } from './actionStore';
 import { sameAnswer, type Choice, type Held, type WaitingItem } from './actionTypes';
+import type { RowText } from './OpenItemDialog';
+import { pressValue } from './usePressGuard';
 import { canChoose, chosenDraft, type ListKind, type Row } from './listModel';
 import type { SendAnswers } from './useSendAnswers';
 import { useActionState } from './useWaitingItems';
@@ -16,7 +18,7 @@ interface ActionRowProps {
   mode: ListKind;
   store: ActionStore;
   answers: SendAnswers;
-  onOpen: (item: WaitingItem) => void;
+  onOpen: (text: RowText) => void;
 }
 
 /**
@@ -54,7 +56,13 @@ function noteText(t: ReturnType<typeof useTranslation<'workspace'>>['t'], note: 
 }
 
 /** The held answer of a row: counting down, or being sent. */
-function HeldStatus({ held, previous, busy, onCancel }: { held: Held; previous: boolean; busy: boolean; onCancel: () => void }) {
+function HeldStatus({ rowKey, held, previous, busy, onCancel }: {
+  rowKey: string;
+  held: Held;
+  previous: boolean;
+  busy: boolean;
+  onCancel: () => void;
+}) {
   const { t } = useTranslation('workspace');
   const now = useNow(held.state === 'held');
   // To the millisecond first: adding and taking away fractions can leave a hair over a whole second.
@@ -66,7 +74,11 @@ function HeldStatus({ held, previous, busy, onCancel }: { held: Held; previous: 
         {previous && `${t('actions.previous')} `}
         {seconds > 0 ? t('actions.sendingIn', { seconds }) : t('actions.sendingNow')}
       </span>
-      {seconds > 0 && <Button size="sm" data-focus aria-disabled={busy || undefined} onClick={onCancel}>{t('actions.cancel')}</Button>}
+      {seconds > 0 && (
+        <Button size="sm" data-focus data-press={pressValue('cancel', rowKey, held.id)} aria-disabled={busy || undefined} onClick={onCancel}>
+          {t('actions.cancel')}
+        </Button>
+      )}
     </div>
   );
 }
@@ -98,7 +110,9 @@ function ActionRow({ row, mode, store, answers, onOpen }: ActionRowProps) {
   const draft = useActionState(store, (state) => state.drafts[key]);
   const held = useActionState(store, (state) => state.held[key]);
   const note = useActionState(store, (state) => state.notes[key]);
-  const busy = useActionState(store, (state) => state.busy[key] === true);
+  const sending = useActionState(store, (state) => state.sending[key] === true);
+  const acting = useActionState(store, (state) => state.acting[key] === true);
+  const busy = sending || acting;
   const outcome = useActionState(store, (state) => state.outcomes[key]);
   const unread = useActionState(store, (state) => item !== null && (state.list?.unavailable.includes(item.source) ?? false));
 
@@ -125,43 +139,53 @@ function ActionRow({ row, mode, store, answers, onOpen }: ActionRowProps) {
     });
   };
 
-  let message: string | null = null;
+  // Why it came back and what failed here are two things: neither takes the other's place.
+  let came: string | null = null;
   if (returned) {
     const code = returned.reasonCode;
     const reason = code && REASON_CODES.has(code) ? t(`actions.reason.${code}`) : returned.reason ?? t('actions.reason.failed');
-    message = [t('actions.returned', { reason }), answerLabel && t('actions.youChose', { answer: answerLabel })].filter(Boolean).join(' ');
+    came = [t('actions.returned', { reason }), answerLabel && t('actions.youChose', { answer: answerLabel })].filter(Boolean).join(' ');
   }
-  if (outdated) message = t('actions.note.changed');
-  else if (note) message = noteText(t, note);
-
+  const failure = outdated ? t('actions.note.changed') : note ? noteText(t, note) : null;
+  const messages = [came, failure].filter((text): text is string => text !== null);
   const showChoices = mode === 'confirm' && item !== null && canChoose(item);
   const showOpen = mode === 'confirm' && item !== null && !canChoose(item);
+  const read = () => onOpen({
+    title: row.title,
+    choices: item?.choices.map((choice) => choice.label) ?? [],
+    messages,
+    elsewhere: item !== null && !canChoose(item),
+  });
   let status: string | null = null;
   if (gone) status = t(unread ? 'actions.gone.unread' : outcome ? `actions.gone.${outcome}` : 'actions.gone.answered');
   const covered = gone || waiting !== undefined;
 
   return (
     <li ref={focus.ref} tabIndex={-1} onFocus={focus.onFocus} onBlur={focus.onBlur}
-      className={['action-row', covered && 'is-covered-row', message && 'has-message'].filter(Boolean).join(' ')}
+      className={['action-row', covered && 'is-covered-row', messages.length > 0 && 'has-message'].filter(Boolean).join(' ')}
     >
       <div className="action-row-text">
-        <p className="action-row-title" title={row.title}>
-          {row.context && <span className="action-row-context"><VisibleText text={row.context} oneLine /></span>}
-          <VisibleText text={row.title} oneLine />
-        </p>
-        {message && !gone && <p className="action-row-message" title={message}><VisibleText text={message} oneLine /></p>}
+        <button type="button" className="action-row-read" data-press={pressValue('title', key, item?.rev, held?.id)} onClick={read}>
+          <span className="action-row-title" title={row.title}>
+            {row.context && <span className="action-row-context"><VisibleText text={row.context} oneLine /></span>}
+            <VisibleText text={row.title} oneLine />
+          </span>
+        </button>
+        {!gone && messages.map((text) => <p key={text} className="action-row-message" title={text}><VisibleText text={text} oneLine /></p>)}
       </div>
       {/* The choices stay, unseen, under what covers them: the row does not change its height. */}
       <div className="action-row-answer">
         <div className={covered ? 'action-row-controls is-covered' : 'action-row-controls'} inert={covered}>
           {returned && (
             <>
-              <Button size="sm" data-focus aria-disabled={busy || !resendable || undefined}
+              <Button size="sm" data-focus data-press={pressValue('resend', key, returned.id, item?.rev)} aria-disabled={busy || !resendable || undefined}
                 onClick={() => { if (!busy && resendable) void answers.resend(key); }}
               >
                 {t('actions.resend')}
               </Button>
-              <Button size="sm" aria-disabled={busy || undefined} onClick={() => void answers.dismiss(key)}>{t('actions.dismiss')}</Button>
+              <Button size="sm" data-press={pressValue('dismiss', key, returned.id)} aria-disabled={busy || undefined} onClick={() => void answers.dismiss(key)}>
+                {t('actions.dismiss')}
+              </Button>
             </>
           )}
           {showChoices && (!returned || !resendable) && (
@@ -173,17 +197,19 @@ function ActionRow({ row, mode, store, answers, onOpen }: ActionRowProps) {
               ariaLabel={t('actions.choicesFor', { title: row.title })}
               recommendedLabel={t('actions.recommended')}
               renderLabel={(label) => <VisibleText text={label} oneLine />}
+              pressValue={(id) => pressValue('choice', key, item.rev, id, item.choices.find((choice) => choice.id === id)!.answer)}
             />
           )}
-          {showOpen && <Button size="sm" data-focus onClick={() => onOpen(item)}>{t('actions.open')}</Button>}
+          {showOpen && <Button size="sm" data-focus data-press={pressValue('open', key, item.rev)} onClick={read}>{t('actions.open')}</Button>}
         </div>
         {!gone && waiting && (
           <div>
             <HeldStatus
+              rowKey={key}
               held={waiting}
               previous={draft !== undefined && draft.holdId !== waiting.id}
-              busy={busy}
-              onCancel={() => { if (!busy) void answers.cancel([key]); }}
+              busy={acting}
+              onCancel={() => { if (!acting) void answers.cancel([key]); }}
             />
           </div>
         )}

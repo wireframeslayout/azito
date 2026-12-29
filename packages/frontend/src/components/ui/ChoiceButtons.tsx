@@ -14,13 +14,15 @@ interface ChoiceButtonsProps {
   recommendedLabel: string;
   disabled?: boolean;
   renderLabel?: (label: string) => React.ReactNode;
+  /** `data-press` of an option: for a caller that checks a click against what was pressed. */
+  pressValue?: (id: string) => string;
 }
 
 /**
  * One of a few answers, or none yet: pressing the chosen one takes the choice away. Unlike `SegmentedToggle`, which switches views
  * and always has one selected.
  */
-export function ChoiceButtons({ options, value, onChange, ariaLabel, recommendedLabel, disabled = false, renderLabel }: ChoiceButtonsProps) {
+export function ChoiceButtons({ options, value, onChange, ariaLabel, recommendedLabel, disabled = false, renderLabel, pressValue }: ChoiceButtonsProps) {
   return (
     <div role="group" aria-label={ariaLabel} className="choice-buttons">
       {options.map((option) => {
@@ -31,6 +33,7 @@ export function ChoiceButtons({ options, value, onChange, ariaLabel, recommended
             type="button"
             className="choice-button"
             aria-pressed={pressed}
+            data-press={pressValue?.(option.id)}
             disabled={disabled}
             title={option.label}
             onClick={() => onChange(pressed ? null : option.id)}

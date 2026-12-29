@@ -66,6 +66,9 @@ What waits for you to decide (confirmations and to-dos, questions and permission
 - Switch with "Confirm N" and "To-do N" at the top. To-dos are listed by title only for now.
 - Items are grouped by thread. A subthread's are in its parent's group, with its title in the row. Wiki proposals form one group. Groups can be folded.
 - One item per row. The leftmost choice is the suggested one. Choosing sends nothing; pressing the chosen one again takes the choice away.
+- Pressing a title shows the whole of the title and choices, and why an answer came back.
+- When what a button does changes while it is being pressed, nothing is chosen or sent, and it says "It changed. Choose again."
+- Notices about the list appear above the bottom bar. Only the names of what could not be read appear above the list, without moving the rows.
 - What cannot be undone, and what has no choices for a list, offers "Open". In this version it is answered on the current screen.
 - "Send N" at the bottom sends what was chosen. For 5 seconds each can be taken back with "Undo" in its row or "Undo N" at the bottom. The hub sends them even if you close the tab meanwhile.
 - A choice made before the content changed is not sent. An answer that came back shows why and what you chose, with "Send again" and "Dismiss".

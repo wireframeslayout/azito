@@ -55,3 +55,42 @@ test('choose eight, send them, take two back: six are answered in the ledger', a
   await app.getByRole('navigation', { name: '行き先' }).getByRole('button', { name: /^アクション/ }).click();
   await expect(app.getByRole('heading', { name: 'アクション', exact: true })).toBeVisible();
 });
+
+test.describe('a narrow touch screen', () => {
+  test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
+
+  test('a finger on a row still hits that row when one above it goes while it is pressed', async ({ app, harness }) => {
+    const projectId = await harness.createProject('e2e-actions-touch');
+    const { id: threadId } = await harness.api<{ id: number }>('/threads', { method: 'POST', body: JSON.stringify({ title: '指で答えるスレッド', projectId }) });
+    const ids: number[] = [];
+    for (let n = 1; n <= 4; n += 1) {
+      const made = await harness.api<{ id: number }>(`/threads/${threadId}/actions`, {
+        method: 'POST',
+        body: JSON.stringify({
+          requestId: randomUUID(), kind: 'confirm', title: `指の確認 ${n}`, irreversible: false,
+          options: [{ id: 'a', label: `進める ${n}` }, { id: 'b', label: `やめる ${n}` }], recommended: 'a',
+          evidence: [{ type: 'reason', text: '確かめ' }],
+        }),
+      });
+      ids.push(made.id);
+    }
+    await app.addInitScript((thread) => {
+      localStorage.setItem('azito.workspaceFrame', 'next');
+      localStorage.setItem('azito.frame.next.tabs', JSON.stringify({
+        v: 1, activeId: `actions:${thread}`, tabs: [{ id: `actions:${thread}`, kind: 'actions', title: null, openerId: null, data: { threadId: thread } }],
+      }));
+    }, threadId);
+    await app.goto(harness.baseUrl);
+    const choice = (n: number) => app.getByRole('button', { name: new RegExp(`進める ${n}$`) });
+    const box = (await choice(2).boundingBox())!;
+    const finger = await app.context().newCDPSession(app);
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+    await harness.api(`/actions/${ids[0]}/withdraw`, { method: 'POST', body: JSON.stringify({ reason: '確かめ' }) });
+    // The list has read it: the row above says it is gone.
+    await expect(app.locator('.action-row', { hasText: '指の確認 1' })).toContainText('答えが出ました');
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+
+    await expect(choice(2)).toHaveAttribute('aria-pressed', 'true');
+    await expect(app.locator('.choice-button[aria-pressed="true"]')).toHaveCount(1);
+  });
+});

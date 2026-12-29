@@ -24,7 +24,7 @@ const refusal = (body: unknown, status: number) => {
   return { code, reason: error ?? `HTTP ${status}` };
 };
 
-type Outcome = 'held' | 'failed' | 'unreachable';
+type Outcome = 'held' | 'failed' | 'unreachable' | 'takenBack';
 
 /** Sends the chosen answer of one item to be held. */
 async function hold(store: ActionStore, key: string): Promise<Outcome> {
@@ -37,17 +37,25 @@ async function hold(store: ActionStore, key: string): Promise<Outcome> {
   store.setDraft(key, { ...draft, holdId, accepted: false, returned: false });
   store.setNote(key, null);
   const body = { id: holdId, source: item.source, itemId: item.itemId, rev: draft.rev, answer: draft.answer };
+  const request = withTimeout((signal) => callApiWithStatus(
+    'POST /api/held-answers',
+    { body: body as unknown as RouteBody<'POST /api/held-answers'> },
+    { signal },
+  ));
+  // Waited for by an undo that was faster than this; its failure is this function's to handle.
+  store.inflight.set(holdId, request.catch(() => undefined));
   let response;
   try {
-    response = await withTimeout((signal) => callApiWithStatus(
-      'POST /api/held-answers',
-      { body: body as unknown as RouteBody<'POST /api/held-answers'> },
-      { signal },
-    ));
+    response = await request;
   } catch {
+    if (store.takenBack.has(holdId)) return 'takenBack';
     store.setNote(key, { kind: 'unreachable' });
     return 'unreachable';
+  } finally {
+    store.inflight.delete(holdId);
   }
+  // Taken back before this reply came: what it says is no longer so.
+  if (store.takenBack.has(holdId)) return 'takenBack';
   const current = store.getState().drafts[key];
   if (response.status === 200 || response.status === 201) {
     const answer = response.body as HeldAnswer;
@@ -79,33 +87,43 @@ async function hold(store: ActionStore, key: string): Promise<Outcome> {
 
 /** One after another, in the order given. One that is refused stops nothing; a hub that cannot be reached stops the rest. */
 async function send(store: ActionStore, keys: string[]): Promise<void> {
-  const waiting = keys.filter((key) => !store.getState().busy[key]);
+  const waiting = keys.filter((key) => !store.getState().sending[key] && !store.getState().acting[key]);
   if (waiting.length === 0) return;
-  for (const key of waiting) store.setBusy(key, true);
-  let held = 0;
+  for (const key of waiting) store.setSending(key, true);
+  const outcomes: Outcome[] = [];
   let unreachable = false;
   for (const key of waiting) {
     if (unreachable) store.setNote(key, { kind: 'unreachable' });
-    else {
-      const outcome = await hold(store, key);
-      if (outcome === 'held') held += 1;
-      unreachable = outcome === 'unreachable';
-    }
-    store.setBusy(key, false);
+    const outcome: Outcome = unreachable ? 'unreachable' : await hold(store, key);
+    outcomes.push(outcome);
+    unreachable ||= outcome === 'unreachable';
+    store.setSending(key, false);
   }
-  const failed = waiting.length - held;
-  store.announce(failed > 0 ? 'sentPartly' : 'sent', held, failed);
+  const held = outcomes.filter((outcome) => outcome === 'held').length;
+  const failed = outcomes.filter((outcome) => outcome === 'failed' || outcome === 'unreachable').length;
+  if (failed > 0) store.announce('sentPartly', held, failed);
+  else if (held > 0) store.announce('sent', held);
 }
+
+const askToCancel = (id: string) => withTimeout((signal) => callApiWithStatus(
+  'POST /api/held-answers/:id/cancel', { params: { id } }, { signal },
+));
 
 /** Takes one held answer back; true when it was. */
 async function takeBack(store: ActionStore, key: string, held: Held): Promise<boolean> {
-  store.setBusy(key, true);
+  store.setActing(key, true);
   try {
-    const { status, body } = await withTimeout((signal) => callApiWithStatus(
-      'POST /api/held-answers/:id/cancel', { params: { id: held.id } }, { signal },
-    ));
+    let response = await askToCancel(held.id);
+    // The hub has not got the answer yet: ask again once the send is replied to.
+    const sending = store.inflight.get(held.id);
+    if (response.status === 404 && sending) {
+      await sending;
+      response = await askToCancel(held.id);
+    }
+    const { status, body } = response;
     const draft = store.getState().drafts[key];
     if (status === 200) {
+      store.takenBack.add(held.id);
       if (draft?.holdId === held.id) store.setDraft(key, { ...draft, holdId: null, accepted: false });
       store.setNote(key, null);
       store.setHeld(key, null);
@@ -114,7 +132,7 @@ async function takeBack(store: ActionStore, key: string, held: Held): Promise<bo
     const { code, reason } = refusal(body, status);
     if (code === 'already_sending') {
       if (draft?.holdId === held.id) store.setDraft(key, null);
-      store.setNote(key, { kind: 'alreadySent' });
+      if (store.getState().held[key]?.state !== 'returned') store.setNote(key, { kind: 'alreadySent' });
     } else store.setNote(key, { kind: 'refused', reason });
     store.reread();
     return false;
@@ -122,14 +140,14 @@ async function takeBack(store: ActionStore, key: string, held: Held): Promise<bo
     store.setNote(key, { kind: 'cancelFailed' });
     return false;
   } finally {
-    store.setBusy(key, false);
+    store.setActing(key, false);
   }
 }
 
 async function cancel(store: ActionStore, keys: string[]): Promise<void> {
-  const { held, busy } = store.getState();
+  const { held, acting } = store.getState();
   const results = await Promise.all(keys.flatMap((key) => (
-    held[key]?.state === 'held' && !busy[key] ? [takeBack(store, key, held[key])] : []
+    held[key]?.state === 'held' && !acting[key] ? [takeBack(store, key, held[key])] : []
   )));
   const taken = results.filter(Boolean).length;
   if (taken < results.length) store.announce('notCancelled', results.length - taken);
@@ -139,8 +157,8 @@ async function cancel(store: ActionStore, keys: string[]): Promise<void> {
 /** Puts a returned answer away. */
 async function dismiss(store: ActionStore, key: string): Promise<void> {
   const answer = store.getState().held[key];
-  if (!answer || store.getState().busy[key]) return;
-  store.setBusy(key, true);
+  if (!answer || store.getState().acting[key]) return;
+  store.setActing(key, true);
   try {
     const { status, body } = await withTimeout((signal) => callApiWithStatus(
       'POST /api/held-answers/:id/dismiss', { params: { id: answer.id } }, { signal },
@@ -156,7 +174,7 @@ async function dismiss(store: ActionStore, key: string): Promise<void> {
   } catch {
     store.setNote(key, { kind: 'unreachable' });
   } finally {
-    store.setBusy(key, false);
+    store.setActing(key, false);
   }
 }
 

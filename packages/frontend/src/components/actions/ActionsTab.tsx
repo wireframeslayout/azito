@@ -1,17 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import ReadScopeGate from '../ReadScopeGate';
 import { Button, EmptyState, SegmentedToggle } from '../ui';
 import ActionGroup from './ActionGroup';
-import ActionListNotices from './ActionListNotices';
-import type { WaitingItem, WaitingRead } from './actionTypes';
+import ActionListNotices, { UnavailableNotice } from './ActionListNotices';
+import type { WaitingRead } from './actionTypes';
 import { buildGroups, inThread, isSelected, type ListKind } from './listModel';
-import OpenItemDialog from './OpenItemDialog';
+import OpenItemDialog, { type RowText } from './OpenItemDialog';
 import SendBar from './SendBar';
 import { useHeldStill } from './useHeldStill';
 import { useLoadPhase } from './useLoadPhase';
 import { useSendAnswers } from './useSendAnswers';
+import { usePressGuard } from './usePressGuard';
 import { useStableGroups } from './useStableGroups';
+import { useSteadyNotice } from './useSteadyNotice';
 import { useActionState, useActionStore } from './useWaitingItems';
 import './actions.css';
 
@@ -92,8 +94,15 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
   const held = useActionState(store, (state) => state.held);
   const [mode, setMode] = useState<ListKind>('confirm');
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
-  const [opened, setOpened] = useState<WaitingItem | null>(null);
+  const [opened, setOpened] = useState<RowText | null>(null);
   const { still, handlers } = useHeldStill();
+  const scroll = useRef<HTMLDivElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const unavailable = useSteadyNotice(list.unavailable.join(','), scroll, top, still);
+  const guard = usePressGuard(useCallback((key: string) => {
+    store.setNote(key, { kind: 'pressedChanged' });
+    store.announce('pressedChanged', 1);
+  }, [store]));
 
   // The same row objects until what is read changes: choosing an answer then redraws that row only.
   const groups = useMemo(() => buildGroups(list.items, held, threadId, mode), [list, held, threadId, mode]);
@@ -126,17 +135,20 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
           options={[{ value: 'confirm', label: label('confirm') }, { value: 'todo', label: label('todo') }]}
         />
       </header>
-      <ActionListNotices store={store} />
-      <div className="actions-scroll" {...handlers}>
-        {shown.length === 0 && !partial && <EmptyState title={t(mode === 'confirm' ? 'actions.empty' : 'actions.emptyTodo')} />}
-        {shown.map((group) => (
-          <ActionGroup key={group.id} group={group} mode={mode} open={!closed.has(group.id)} onToggle={toggle}
-            store={store} answers={answers} onOpen={setOpened}
-          />
-        ))}
+      <div ref={top} className="action-unavailable">{unavailable && <UnavailableNotice sources={unavailable} />}</div>
+      <div className="actions-press" {...guard.handlers}>
+        <div ref={scroll} className="actions-scroll" {...handlers}>
+          {shown.length === 0 && !partial && <EmptyState title={t(mode === 'confirm' ? 'actions.empty' : 'actions.emptyTodo')} />}
+          {shown.map((group) => (
+            <ActionGroup key={group.id} group={group} mode={mode} open={!closed.has(group.id)} onToggle={toggle}
+              store={store} answers={answers} onOpen={setOpened}
+            />
+          ))}
+        </div>
+        <ActionListNotices store={store} />
+        {mode === 'confirm' && <SendBar store={store} answers={answers} selected={selected} held={pending} guard={guard} />}
       </div>
-      {mode === 'confirm' && <SendBar store={store} answers={answers} selected={selected} held={pending} />}
-      {opened && <OpenItemDialog item={opened} onClose={() => setOpened(null)} />}
+      {opened && <OpenItemDialog text={opened} onClose={() => setOpened(null)} />}
     </>
   );
 }

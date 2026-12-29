@@ -3,7 +3,14 @@ import { Button, Notice } from '../ui';
 import type { ActionStore } from './actionStore';
 import { useActionState } from './useWaitingItems';
 
-/** What has to be known about the list as a whole, above it. */
+/** The sources that could not be read, by name: above the list. */
+export function UnavailableNotice({ sources }: { sources: string }) {
+  const { t } = useTranslation('workspace');
+  const names = sources.split(',').map((source) => t(`actions.source.${source}`)).join(t('actions.notice.separator'));
+  return <Notice tone="warning">{t('actions.notice.unavailable', { names })}</Notice>;
+}
+
+/** What else has to be known about the list as a whole: under it, so that no row is pushed down when one of these appears. */
 export default function ActionListNotices({ store }: { store: ActionStore }) {
   const { t } = useTranslation('workspace');
   const list = useActionState(store, (state) => state.list);
@@ -18,11 +25,6 @@ export default function ActionListNotices({ store }: { store: ActionStore }) {
       {list !== null && error !== null && (
         <Notice tone="warning" sub={error} action={<Button size="sm" onClick={() => store.reread()}>{t('actions.retry')}</Button>}>
           {t('actions.notice.stale')}
-        </Notice>
-      )}
-      {list !== null && list.unavailable.length > 0 && (
-        <Notice tone="warning">
-          {t('actions.notice.unavailable', { names: list.unavailable.map((source) => t(`actions.source.${source}`)).join(t('actions.notice.separator')) })}
         </Notice>
       )}
       {hidden > 0 && <Notice tone="info">{t('actions.notice.truncated', { count: hidden })}</Notice>}

@@ -6,12 +6,12 @@ import { loadDrafts, saveDraft, type Draft, type Drafts } from './answerDrafts';
 
 /** Why an answer of a row was not sent, or could not be taken back. */
 export type RowNote =
-  | { kind: 'changed' | 'elsewhere' | 'alreadySent' | 'unreachable' | 'cancelFailed' }
+  | { kind: 'changed' | 'pressedChanged' | 'elsewhere' | 'alreadySent' | 'unreachable' | 'cancelFailed' }
   | { kind: 'refused'; reason: string };
 
 export interface Announcement {
   seq: number;
-  key: 'sent' | 'sentPartly' | 'cancelled' | 'notCancelled' | 'returned' | 'elsewhere';
+  key: 'sent' | 'sentPartly' | 'cancelled' | 'notCancelled' | 'returned' | 'elsewhere' | 'pressedChanged';
   count: number;
   failed?: number;
 }
@@ -23,8 +23,10 @@ export interface ActionState {
   /** Held, being sent and returned answers by item: the list's, under what a later reply has said. */
   held: Record<string, Held>;
   notes: Record<string, RowNote>;
-  /** Items with a request of their answer under way. */
-  busy: Record<string, true>;
+  /** Items whose answer has been sent and not yet replied to, or waits its turn. */
+  sending: Record<string, true>;
+  /** Items whose held answer is being taken back or put away. */
+  acting: Record<string, true>;
   /** How an item that is no longer listed was left. */
   outcomes: Record<string, 'sent' | 'elsewhere'>;
   /** Chosen answers that were dropped because somebody else answered, not yet told. */
@@ -55,9 +57,17 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   return rest;
 }
 
+/** A failure said of an answer is old once the answer has gone on: it came back, or (for a failed undo) is being sent. */
+function withoutOldNotes(notes: Record<string, RowNote>, before: Record<string, Held>, after: Record<string, Held>): Record<string, RowNote> {
+  return Object.entries(after).reduce((kept, [key, { id, state }]) => {
+    if (before[key]?.id === id && before[key].state === state) return kept;
+    return state === 'returned' || (state === 'sending' && kept[key]?.kind === 'cancelFailed') ? without(kept, key) : kept;
+  }, notes);
+}
+
 export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setItem'>) {
   let state: ActionState = {
-    list: null, error: null, drafts: loadDrafts(storage), held: {}, notes: {}, busy: {}, outcomes: {},
+    list: null, error: null, drafts: loadDrafts(storage), held: {}, notes: {}, sending: {}, acting: {}, outcomes: {},
     elsewhere: 0, saveFailed: false, announcement: null,
   };
   let overrides: Record<string, Override> = {};
@@ -105,10 +115,6 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
         setDraft(key, null);
       }
     }
-    // "Already sent" is not the whole of it once the answer has come back.
-    for (const [key, note] of Object.entries(state.notes)) {
-      if (note.kind === 'alreadySent' && held[key]?.state === 'returned') update({ notes: without(state.notes, key) });
-    }
     if (elsewhere === 0) return;
     update({ elsewhere: state.elsewhere + elsewhere });
     announce('elsewhere', elsewhere);
@@ -140,7 +146,7 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
       const came = Object.entries(held).filter(([key, answer]) => (
         answer.state === 'returned' && state.held[key]?.id === answer.id && state.held[key].state !== 'returned'
       )).length;
-      update({ list, error, held });
+      update({ list, error, held, notes: withoutOldNotes(state.notes, state.held, held) });
       if (came > 0) announce('returned', came);
       reconcile(list, held);
     },
@@ -148,7 +154,8 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     /** What a reply said of the answer of an item (null: none waits any more). A new read is asked for. */
     setHeld: (key: string, answer: HeldAnswer | null) => {
       overrides = { ...overrides, [key]: { held: answer && withDeadline(answer, performance.now()), seq: reread() } };
-      update({ held: effectiveHeld(state.list, overrides) });
+      const held = effectiveHeld(state.list, overrides);
+      update({ held, notes: withoutOldNotes(state.notes, state.held, held) });
     },
 
     /** The hub told that a held answer changed. */
@@ -161,7 +168,11 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     },
 
     setNote: (key: string, note: RowNote | null) => update({ notes: note ? { ...state.notes, [key]: note } : without(state.notes, key) }),
-    setBusy: (key: string, busy: boolean) => update({ busy: busy ? { ...state.busy, [key]: true } : without(state.busy, key) }),
+    setSending: (key: string, on: boolean) => update({ sending: on ? { ...state.sending, [key]: true } : without(state.sending, key) }),
+    setActing: (key: string, on: boolean) => update({ acting: on ? { ...state.acting, [key]: true } : without(state.acting, key) }),
+    /** The requests that send an answer, by its ID, and the IDs that were taken back: a late reply must not undo that. */
+    inflight: new Map<string, Promise<unknown>>(),
+    takenBack: new Set<string>(),
     dismissElsewhere: () => update({ elsewhere: 0 }),
     dismissSaveFailed: () => update({ saveFailed: false }),
   };
