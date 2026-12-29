@@ -20,6 +20,7 @@ export interface HookedSession {
   at?: number;
   /** The hook saw that another `claude` started this one. */
   nested?: boolean;
+  claudePid?: number;
 }
 
 /** A pane as the hook of a tmux or a misao pane names it. */
@@ -87,8 +88,8 @@ export class HookHub {
       recordSubagentSignal: async () => {},
       misao: {
         resolvePane: resolve,
-        recordClaudeSessionHook: (serverName, paneId, sessionId, configDir, timestamp, explicit) => (
-          monitor.recordClaudeSessionHook(serverName, paneId, sessionId, configDir, timestamp, explicit)),
+        recordClaudeSessionHook: (serverName, paneId, sessionId, configDir, timestamp, explicit, claudePid) => (
+          monitor.recordClaudeSessionHook(serverName, paneId, sessionId, configDir, timestamp, explicit, claudePid)),
         recordAgentActivity: (serverName, tmuxTarget, event, sessionId, claudeConfigDir, ordinal, explicit, hook) => (
           monitor.recordResolvedHookSignal(serverName, tmuxTarget, event, sessionId, claudeConfigDir, ordinal, explicit, hook)),
       },
@@ -111,7 +112,7 @@ export class HookHub {
       method: 'POST', url: '/api/webhooks/agent-activity',
       payload: {
         serverName: pane.serverName, ...named, event: 'session', sessionId: hooked.sessionId, claudeConfigDir: hooked.configDir,
-        claudeConfigDirExplicit: hooked.explicit ?? false, hookTimestamp: `${hooked.at ?? this.clock}000000`, claudeNested: hooked.nested,
+        claudeConfigDirExplicit: hooked.explicit ?? false, hookTimestamp: `${hooked.at ?? this.clock}000000`, claudeNested: hooked.nested, claudePid: hooked.claudePid,
       },
     });
     if (answer.statusCode !== 200) throw new Error(`The hook was refused: ${answer.body}`);

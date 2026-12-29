@@ -6,7 +6,7 @@ import { assertCliIdle, type CliFacts } from './cliBusy';
 
 const STARTED = 1_000_000;
 const facts = (screen: string, over: Partial<CliFacts> = {}): CliFacts => ({
-  claude: { pane: '%1', startMs: STARTED, ids: [], screen, shells: [] },
+  claude: { pane: '%1', pids: [1], startMs: STARTED, ids: [], screen, shells: [] },
   tail: { state: 'terminal_final', lastEntryTimestampMs: STARTED + 1 },
   hasPendingQuestion: false,
   background: { running: [], unidentified: false, midTurn: false },

@@ -1,6 +1,6 @@
 import { currentRunSql } from '../../shared/db/currentRun';
 import type { Database as SqliteDatabase, Statement } from 'better-sqlite3';
-import type { Window, PaneLayout, IWindowRepository, ClaudeReport } from './Window';
+import type { Window, PaneLayout, IWindowRepository, ClaudeReport, NewClaudeReport } from './Window';
 import { isSameWindowTarget } from '@azito/shared';
 import { type MuxDriverKind, type MuxRef, formatMuxRef, parseMuxRef, muxRefFromTmuxTarget, tmuxTargetFromMuxRef, isMisaoWindowId } from '@azito/shared';
 import { muxWindowTarget } from '../tmux/muxWindowTarget';
@@ -330,12 +330,20 @@ export class SqliteWindowRepository implements IWindowRepository {
     })();
   }
 
-  recordClaudeReport(windowId: number, report: ClaudeReport): void {
+  recordClaudeReport(windowId: number, { pid, ...said }: NewClaudeReport): void {
     this.db.transaction(() => {
       const reports = this.findClaudeReports(windowId);
-      if (reports.some((other) => other.pane === report.pane && other.atMs > report.atMs)) return;
-      const rest = reports.filter((other) => other.pane !== report.pane);
-      this.db.prepare('UPDATE windows SET claude_reported_session = ? WHERE id = ?').run(JSON.stringify([...rest, report]), windowId);
+      const previous = reports.find((other) => other.pane === said.pane);
+      // `/clear` and a compaction report the same process again: when it was first heard of stays.
+      const firstAtMs = previous?.claude && previous.claude.pid === pid ? Math.min(previous.claude.firstAtMs, said.atMs) : said.atMs;
+      const claude = pid === undefined ? undefined : { pid, firstAtMs };
+      let latest: ClaudeReport = { ...said, ...(claude && { claude }) };
+      if (previous && previous.atMs > said.atMs) {
+        if (!claude || previous.claude?.pid !== pid) return;
+        latest = { ...previous, claude };
+      }
+      const rest = reports.filter((other) => other.pane !== said.pane);
+      this.db.prepare('UPDATE windows SET claude_reported_session = ? WHERE id = ?').run(JSON.stringify([...rest, latest]), windowId);
     })();
   }
 

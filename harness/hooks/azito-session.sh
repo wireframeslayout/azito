@@ -69,8 +69,9 @@ SESSION_FIELD+="$CONFIG_FIELD"
 # A claude started by another one (`claude -p` from its Bash tool) is not the conversation of the pane: above the one
 # that runs this hook there is another, with some other program (a shell) in between. A wrapper that starts the program
 # itself as its child is one Claude Code. What is claude is told as azito-hook.mjs and the hub tell it. The processes are
-# listed once: this runs while Claude Code starts.
-NESTED="$(ps -A -o pid=,ppid=,command= 2>/dev/null | awk -v from="$PPID" '
+# listed once: this runs while Claude Code starts. The first claude above is the one that ran the hook: its pid tells the
+# hub which process is speaking.
+ABOVE="$(ps -A -o pid=,ppid=,command= 2>/dev/null | awk -v from="$PPID" '
   function claude(line,   words, n, i) {
     n = split(line, words)
     if (n == 0) return 0
@@ -87,11 +88,14 @@ NESTED="$(ps -A -o pid=,ppid=,command= 2>/dev/null | awk -v from="$PPID" '
   END {
     for (pid = from; (pid in parent) && !seen[pid]++; pid = parent[pid]) {
       if (!claude(command[pid])) between = below
-      else if (between) { print 1; exit }
-      else below = 1
+      else if (between) { nested = 1; break }
+      else { below = 1; if (!first) first = pid }
     }
+    print first + 0, nested + 0
   }' || true)"
-if [[ "$NESTED" == 1 ]]; then SESSION_FIELD+=',"claudeNested":true'; fi
+read -r CLAUDE_PID NESTED <<< "$ABOVE" || true
+if [[ "${CLAUDE_PID:-}" =~ ^[1-9][0-9]*$ ]]; then SESSION_FIELD+=",\"claudePid\":$CLAUDE_PID"; fi
+if [[ "${NESTED:-}" == 1 ]]; then SESSION_FIELD+=',"claudeNested":true'; fi
 # GNU date provides nanoseconds; BSD date emits a literal N and falls back to seconds.
 HOOK_TIME="$(date +%s%N)"
 if [[ ! "$HOOK_TIME" =~ ^[0-9]+$ ]]; then

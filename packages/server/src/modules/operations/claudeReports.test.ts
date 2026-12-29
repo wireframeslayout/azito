@@ -42,7 +42,7 @@ afterEach(() => {
 
 const ONE = '11111111-1111-4111-8111-111111111111';
 const TWO = '22222222-2222-4222-8222-222222222222';
-const start = (handle: string, sessionId: string, over: { at?: number; nested?: boolean } = {}) => (
+const start = (handle: string, sessionId: string, over: { at?: number; nested?: boolean; claudePid?: number } = {}) => (
   hub.sessionStart(pane(handle), { sessionId, configDir: '/c', ...over })
 );
 
@@ -59,6 +59,33 @@ describe('what a window\'s hooks said of its claude', () => {
     await start('%2', TWO);
 
     expect(reports()).toEqual([['%1', ONE], ['%2', TWO]]);
+  });
+
+  const processes = () => new SqliteWindowRepository(db).findClaudeReports(windowId).map(({ claude }) => claude);
+
+  it('keeps when a process was first heard of through its later reports', async () => {
+    await start('%1', ONE, { at: 1_000, claudePid: 41 });
+    await start('%1', TWO, { at: 5_000, claudePid: 41 });
+    await expect.poll(processes).toEqual([{ pid: 41, firstAtMs: 1_000 }]);
+
+    await start('%1', ONE, { at: 9_000, claudePid: 42 });
+    await expect.poll(processes).toEqual([{ pid: 42, firstAtMs: 9_000 }]);
+  });
+
+  // A hub on the same machine drops a late hook before it gets here; one for an agent server does not.
+  it('keeps the first time of a process whose earlier report arrives late', () => {
+    const record = (sessionId: string, atMs: number) => new SqliteWindowRepository(db).recordClaudeReport(windowId, { pane: '%1', sessionId, configDir: '/c', atMs, pid: 41 });
+    record(TWO, 5_000);
+    record(ONE, 1_000);
+
+    expect(processes()).toEqual([{ pid: 41, firstAtMs: 1_000 }]);
+    expect(reports()).toEqual([['%1', TWO]]);
+  });
+
+  it('names no process for a harness that sends none', async () => {
+    await start('%1', ONE);
+
+    await expect.poll(processes).toEqual([undefined]);
   });
 
   it('keeps nothing of a claude started by another one', async () => {

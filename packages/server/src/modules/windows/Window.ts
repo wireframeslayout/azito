@@ -40,6 +40,16 @@ export interface ClaudeReport {
   configDir: string;
   /** When the hook ran (epoch ms). */
   atMs: number;
+  /** The process that said it; absent from a harness that does not send it. */
+  claude?: {
+    pid: number;
+    /** When the first report of this process in this pane ran (epoch ms). */
+    firstAtMs: number;
+  };
+}
+
+export interface NewClaudeReport extends Omit<ClaudeReport, 'claude'> {
+  pid?: number;
 }
 
 export interface PaneLayout {
@@ -163,7 +173,7 @@ export interface IWindowRepository {
   updateAgentSessionIdByWindow(serverName: string, tmuxTarget: string, sessionId: string): void;
   updateClaudeSessionByPane(serverName: string, tmuxTarget: string, paneOrdinal: number | null, sessionId: string, configDir: string, configDirExplicit: boolean): void;
   /** Kept for its pane; one older than what is there is dropped. */
-  recordClaudeReport(windowId: number, report: ClaudeReport): void;
+  recordClaudeReport(windowId: number, report: NewClaudeReport): void;
   /** The latest of each pane. */
   findClaudeReports(windowId: number): ClaudeReport[];
   remove(id: number): void;

@@ -692,7 +692,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
       }
     },
     misao: {
-      recordClaudeSessionHook: (serverName, paneId, sessionId, configDir, timestamp, explicit) => agentActivityMonitor.recordClaudeSessionHook(serverName, paneId, sessionId, configDir, timestamp, explicit),
+      recordClaudeSessionHook: (serverName, paneId, sessionId, configDir, timestamp, explicit, claudePid) => agentActivityMonitor.recordClaudeSessionHook(serverName, paneId, sessionId, configDir, timestamp, explicit, claudePid),
       // A hook is fire-and-forget: an unreachable daemon is answered like an unknown pane (200, nothing recorded).
       resolvePane: async (serverName, paneId) => {
         const srv = serverRepo.findByName(serverName);

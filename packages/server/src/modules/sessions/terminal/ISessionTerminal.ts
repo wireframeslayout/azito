@@ -17,6 +17,8 @@ export interface TerminalWindow {
 export interface InspectedClaude {
   /** The pane it runs in. */
   pane: string;
+  /** Its process, and those of it that the program it was started through runs it as: one Claude Code. */
+  pids: number[];
   startMs: number | null;
   /** The conversations its command line names. */
   ids: string[];

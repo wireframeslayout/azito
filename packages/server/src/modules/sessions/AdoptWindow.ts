@@ -8,12 +8,13 @@ import { TranscriptAgentOutdatedError } from '../transcripts/sources/AgentTransc
 import type { BackgroundTasks, TranscriptSource } from '../transcripts/sources/TranscriptSource';
 import type { TranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
 import type { VisibleInput } from '../transcripts/chatInputGuard';
-import type { IWindowRepository, Window } from '../windows/Window';
+import type { ClaudeReport, IWindowRepository, Window } from '../windows/Window';
 import type { ClaudeFolderOf } from './claudeFolder';
 import { SessionError, type PermissionMode, type Session } from './Session';
 import { assertMayEnd, followCli, type BackToChat, type SessionHandoff } from './SessionHandoff';
 import { FIRST_GENERATION, type SqliteSessionRepository } from './SqliteSessionRepository';
 import { asRecorded, conversationKey } from './startMode';
+import { lastMessageOf } from './lastMessage';
 import { assertTrusted, type StartLocationPolicy } from './StartLocationPolicy';
 import { HubStoppingError } from './stopGate';
 import type { AskedSession } from './unreportedConversation';
@@ -71,19 +72,19 @@ interface Movable {
   lastMessage: string | null;
 }
 
-const SHOWN_MESSAGE_LIMIT = 120;
-
-/** The latest thing the user said, as far as the newest part of the record holds one. */
-async function lastMessageOf(source: TranscriptSource, conversationId: string): Promise<string | null> {
-  const entries = (await source.readSession(conversationId))?.entries ?? [];
-  const said = entries.filter((entry) => entry.type === 'user')
-    .flatMap((entry) => entry.blocks.flatMap((block) => (block.kind === 'text' ? [block.text] : [])));
-  return said.at(-1)?.slice(0, SHOWN_MESSAGE_LIMIT) ?? null;
-}
-
 function startOf(claude: InspectedClaude): number {
   if (claude.startMs === null) throw new SessionError(409, 'window_unreadable', 'When the Claude Code in the window started cannot be told');
   return claude.startMs;
+}
+
+/**
+ * Whether the running `claude` made this report. A report that names its process is told by it: the start time of a
+ * listed process is reckoned from how long it has run, which drifts from the clock the report was stamped with. One from
+ * an older harness can only be told by time, and is refused when in doubt.
+ */
+function saidBy(claude: InspectedClaude, report: ClaudeReport): boolean {
+  if (report.pane !== claude.pane) return false;
+  return report.claude ? claude.pids.includes(report.claude.pid) : report.atMs >= startOf(claude) - START_SLACK_MS;
 }
 
 const taken = (session: Session): SessionError => (
@@ -199,12 +200,11 @@ export class AdoptWindow {
   }
 
   /** The conversation and its folder, from what a hook said or the command line of what runs: never from a guess. */
-  private conversationOf(window: Window, inspection: WindowInspection): { conversationId: string; reportedDir: string } {
+  private conversationOf(window: Window, inspection: WindowInspection): { conversationId: string; reportedDir: string; reportedSinceMs: number } {
     const [claude] = inspection.claudes;
-    const since = claude ? startOf(claude) - START_SLACK_MS : 0;
-    // What runs speaks for itself only, and only since it started. With nothing running, the panes that are left.
+    // What runs speaks for itself only. With nothing running, the panes that are left.
     const reports = this.deps.windows.findClaudeReports(window.id)
-      .filter((report) => (claude ? report.pane === claude.pane && report.atMs >= since : inspection.panes.includes(report.pane)))
+      .filter((report) => (claude ? saidBy(claude, report) : inspection.panes.includes(report.pane)))
       .sort((a, b) => b.atMs - a.atMs);
     const several = new Set(reports.map((report) => report.sessionId)).size > 1;
     const report = reports[0];
@@ -215,7 +215,7 @@ export class AdoptWindow {
       throw new SessionError(409, 'terminal_occupied', 'The Claude Code in the window does not say on its command line that it has this conversation');
     }
     if (!report) throw new SessionError(409, 'config_dir_unknown', 'Where this conversation is kept is not known');
-    return { conversationId, reportedDir: report.configDir };
+    return { conversationId, reportedDir: report.configDir, reportedSinceMs: report.claude?.firstAtMs ?? report.atMs };
   }
 
   /** Another window that names this conversation and has a `claude` running would be its second writer. */
@@ -246,7 +246,7 @@ export class AdoptWindow {
     const open = this.deps.sessions.isCliWindow(windowId);
     await this.deps.assertServerReady(server);
     const inspection = await this.inspect(server, windowId);
-    const { conversationId, reportedDir } = this.conversationOf(window, inspection);
+    const { conversationId, reportedDir, reportedSinceMs } = this.conversationOf(window, inspection);
     const existing = this.deps.sessions.findByConversation(server.name, conversationId);
     if (existing) throw taken(existing);
     if (open) throw new SessionError(409, 'conversation_taken', 'This window has a chat\'s conversation already');
@@ -263,18 +263,19 @@ export class AdoptWindow {
     const location = await this.deps.locations.resolve(projectId, server.name, recorded);
     assertTrusted(this.deps.sessions, projectId, server.name, location.root);
     const [claude] = inspection.claudes;
-    const draft = claude ? await this.assertIdle(claude, source, server, conversationId, windowId) : null;
+    const draft = claude ? await this.assertIdle(claude, reportedSinceMs, source, server, conversationId, windowId) : null;
     const lastMessage = await lastMessageOf(source, conversationId);
     return { window, server, conversationId, reportedDir, configDir, cwd: location.cwd, draft, lastMessage };
   }
 
-  private async assertIdle(claude: InspectedClaude, source: TranscriptSource, server: ServerConfig, conversationId: string, windowId: number): Promise<VisibleInput | null> {
-    const processStartMs = startOf(claude);
+  private async assertIdle(claude: InspectedClaude, reportedSinceMs: number, source: TranscriptSource, server: ServerConfig, conversationId: string, windowId: number): Promise<VisibleInput | null> {
+    // The earlier of the two: a start reckoned too late would leave out what was started right after it.
+    const since = Math.min(startOf(claude), reportedSinceMs) - START_SLACK_MS;
     return assertCliIdle({
       claude,
       tail: await source.getSessionTailState(conversationId),
       hasPendingQuestion: this.deps.hasPendingQuestion(windowId),
-      background: await this.background(source, server, conversationId, processStartMs - START_SLACK_MS),
+      background: await this.background(source, server, conversationId, since),
     });
   }
 

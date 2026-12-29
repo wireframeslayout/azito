@@ -22,7 +22,7 @@ function isAbsoluteOnAHost(dir: string): boolean {
 export interface MisaoWebhookOptions {
   /** The window a misao pane belongs to, or null when no registered window owns it or the daemon cannot be reached. */
   resolvePane: (serverName: string, paneId: string) => Promise<ResolvedWindow | null>;
-  recordClaudeSessionHook?: (serverName: string, paneId: string, sessionId: string, configDir: string, timestamp: string, explicit: boolean) => boolean;
+  recordClaudeSessionHook?: (serverName: string, paneId: string, sessionId: string, configDir: string, timestamp: string, explicit: boolean, claudePid?: number) => boolean;
   recordAgentActivity: (serverName: string, tmuxTarget: string, event: AgentHookSignal['event'], sessionId?: string, claudeConfigDir?: string, paneOrdinal?: number, claudeConfigDirExplicit?: boolean, hook?: HookPane) => void;
 }
 
@@ -62,6 +62,14 @@ function readMisaoPaneId(body: HookSignalBody): string | null | undefined {
   const hasTmuxFields = [body.sessionName, body.windowIndex, body.windowName, body.paneIndex].some((v) => v !== undefined);
   if (hasTmuxFields) return undefined;
   return typeof body.misaoPaneId === 'string' && isPaneHandleLike(body.misaoPaneId, 'misao') ? body.misaoPaneId : null;
+}
+
+/** The pid of the `claude` that ran a session hook, or `undefined` when the hook is older than the field. */
+function readClaudePid(body: { claudePid?: unknown }, log: { warn: (msg: string) => void }): number | undefined {
+  if (body.claudePid === undefined) return undefined;
+  if (typeof body.claudePid === 'number' && Number.isSafeInteger(body.claudePid) && body.claudePid > 0) return body.claudePid;
+  log.warn('Ignoring invalid claudePid; the report is judged by its time');
+  return undefined;
 }
 
 /**
@@ -155,10 +163,12 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       hookTimestamp?: unknown;
       occurredAtMs?: unknown;
       claudeNested?: unknown;
+      claudePid?: unknown;
     };
     // A `claude` started by another one is not the conversation of its pane: nothing of its start is kept.
     if (body.event === 'session' && body.claudeNested === true) return { ok: true as const };
     const occurredAtMs = readOccurredAtMs(body, request.log);
+    const claudePid = body.event === 'session' ? readClaudePid(body, request.log) : undefined;
 
     const invalidConfig = body.claudeConfigDir !== undefined && (typeof body.claudeConfigDir !== 'string' || body.claudeConfigDir.length === 0 || body.claudeConfigDir.length > 4096 || body.claudeConfigDir.includes('\0') || !isAbsoluteOnAHost(body.claudeConfigDir));
     const invalidExplicit = body.claudeConfigDirExplicit !== undefined && typeof body.claudeConfigDirExplicit !== 'boolean';
@@ -184,11 +194,11 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       const serverName = resolveServerName(body.serverName);
       // A SessionStart the activity monitor takes over (it holds an early one until the window is registered) still ends a question its pane had open.
       const sessionHookHeld = body.event === 'session' && sessionId && claudeConfigDir && hookTimestamp && claudeConfigDirExplicit !== undefined && misao.recordClaudeSessionHook
-        ? misao.recordClaudeSessionHook(serverName, misaoPaneId, sessionId, claudeConfigDir, hookTimestamp, claudeConfigDirExplicit)
+        ? misao.recordClaudeSessionHook(serverName, misaoPaneId, sessionId, claudeConfigDir, hookTimestamp, claudeConfigDirExplicit, claudePid)
         : false;
       const resolved = await misao.resolvePane(serverName, misaoPaneId);
       // Only the first pane carries the window's agent state; a split pane's hook must not stand in for it.
-      if (!sessionHookHeld && resolved && (resolved.ordinal === 1 || body.event === 'session')) misao.recordAgentActivity(serverName, resolved.tmuxTarget, body.event, sessionId, claudeConfigDir, resolved.ordinal, claudeConfigDirExplicit, { pane: misaoPaneId, timestamp: hookTimestamp });
+      if (!sessionHookHeld && resolved && (resolved.ordinal === 1 || body.event === 'session')) misao.recordAgentActivity(serverName, resolved.tmuxTarget, body.event, sessionId, claudeConfigDir, resolved.ordinal, claudeConfigDirExplicit, { pane: misaoPaneId, timestamp: hookTimestamp, claudePid });
       // The pane that made progress closes its own open question, whichever pane it is.
       if (resolved) releaseInteraction({ serverName, target: { windowId: resolved.windowId, paneIndex: resolved.ordinal }, occurredAtMs });
       return { ok: true as const };
@@ -228,6 +238,7 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       claudeConfigDir,
       ...(claudeConfigDirExplicit !== undefined ? { claudeConfigDirExplicit } : {}),
       hookTimestamp,
+      claudePid,
     });
     releaseInteraction({
       serverName: resolveServerName(body.serverName),

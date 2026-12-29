@@ -27,6 +27,9 @@ let dir: string;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azito-nested-')); });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
+/** In every sample the first claude above the hook is its parent's parent. */
+const FIRST_CLAUDE = 900_001;
+
 /** `pid ppid command`, the first one being `parent`. */
 const table = (commands: string[], parent: number): string => commands
   .map((command, i) => `${i === 0 ? parent : 900_000 + i} ${i === commands.length - 1 ? 1 : 900_001 + i} ${command}`).join('\n') + '\n';
@@ -53,15 +56,17 @@ async function shellHookBody(commands: string[]): Promise<Record<string, unknown
 
 describe('whether the claude of a hook was started by another one', () => {
   it.each(SAMPLES)('the Node hook: %s', async (_name, nested, commands) => {
-    const { isNestedClaude } = await import(pathToFileURL(path.join(HOOKS, 'azito-hook.mjs')).href) as {
-      isNestedClaude(platform: string, parent: number, list: () => Promise<string>): Promise<boolean>;
+    const { claudeAbove } = await import(pathToFileURL(path.join(HOOKS, 'azito-hook.mjs')).href) as {
+      claudeAbove(platform: string, parent: number, list: () => Promise<string>): Promise<{ pid: number | null; nested: boolean }>;
     };
 
-    expect(await isNestedClaude('linux', 30, async () => table(commands, 30))).toBe(nested);
+    expect(await claudeAbove('linux', 30, async () => table(commands, 30))).toEqual({ pid: FIRST_CLAUDE, nested });
   });
 
   it.skipIf(process.platform === 'win32').each(SAMPLES)('the shell hook: %s', async (_name, nested, commands) => {
-    expect((await shellHookBody(commands)).claudeNested ?? false).toBe(nested);
+    const body = await shellHookBody(commands);
+
+    expect({ pid: body.claudePid, nested: body.claudeNested ?? false }).toEqual({ pid: FIRST_CLAUDE, nested });
   });
 
   it('is told with the hub\'s own idea of what claude is', () => {

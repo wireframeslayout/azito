@@ -166,29 +166,29 @@ function isClaudeProcess(commandLine) {
 }
 
 /**
- * Whether the `claude` that runs this hook was started by another one (`claude -p` from its Bash tool): above it there is
- * another, with some other program (a shell) in between. A wrapper that starts the program itself as its child is one
- * Claude Code. A list that cannot be read says nothing.
+ * The `claude` that runs this hook: the first one above it (`pid`, null when there is none). `nested`: it was started by
+ * another one (`claude -p` from its Bash tool), that is, above it there is another, with some other program (a shell) in
+ * between. A wrapper that starts the program itself as its child is one Claude Code. A list that cannot be read says nothing.
  */
-export async function isNestedClaude(platform = process.platform, parent = process.ppid, list = listProcesses) {
+export async function claudeAbove(platform = process.platform, parent = process.ppid, list = listProcesses) {
   const byPid = new Map();
   for (const line of (await list(platform)).split(/\r?\n/)) {
     const found = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
     if (found) byPid.set(Number(found[1]), { ppid: Number(found[2]), commandLine: found[3] });
   }
-  let below = false;
+  let first = null;
   let between = false;
   const seen = new Set();
   for (let pid = parent; byPid.has(pid) && !seen.has(pid); pid = byPid.get(pid).ppid) {
     seen.add(pid);
     if (!isClaudeProcess(byPid.get(pid).commandLine)) {
-      between = below;
+      between = first !== null;
     } else {
-      if (between) return true;
-      below = true;
+      if (between) return { pid: first, nested: true };
+      first ??= pid;
     }
   }
-  return false;
+  return { pid: first, nested: false };
 }
 
 /**
@@ -282,7 +282,7 @@ function claudeConfigDir({ env, homeDir, platform, cwd }) {
  * Decides what one hook invocation sends. Returns `{ url, token, body, timeoutMs }`, or null when nothing is to be sent.
  * Everything the invocation depends on is a parameter so the rules can be tested without a process.
  */
-export async function planHook({ args, env, homeDir, stdinText, readFile = (p) => fs.readFileSync(p, 'utf8'), tmux = askTmux, hostname = os.hostname, platform = process.platform, now = Date.now, cwd = process.cwd, nested = isNestedClaude }) {
+export async function planHook({ args, env, homeDir, stdinText, readFile = (p) => fs.readFileSync(p, 'utf8'), tmux = askTmux, hostname = os.hostname, platform = process.platform, now = Date.now, cwd = process.cwd, above = claudeAbove }) {
   const { kind, event, prefix } = args;
 
   // A headless conversation of AZITO (its runner sets this) is reported by the runner itself; only the completion notice goes.
@@ -325,7 +325,10 @@ export async function planHook({ args, env, homeDir, stdinText, readFile = (p) =
       ? candidate
       : buildBody({ serverName, identity, event: hookEvent, occurredAtMs, contentDropped: 'too_large', toolUseId });
   }
-  if (kind === 'session' && await nested(platform)) body = JSON.stringify({ ...JSON.parse(body), claudeNested: true });
+  if (kind === 'session') {
+    const { pid, nested } = await above(platform);
+    body = JSON.stringify({ ...JSON.parse(body), ...(pid !== null ? { claudePid: pid } : {}), ...(nested ? { claudeNested: true } : {}) });
+  }
   const route = kind === 'subagent' ? 'agent-subagent' : kind === 'activity' || kind === 'session' ? 'agent-activity' : 'agent-interaction';
   return { url: `${url}/api/webhooks/${route}`, token, body, timeoutMs: DELIVER_TIMEOUT_MS };
 }

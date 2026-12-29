@@ -34,6 +34,8 @@ function below(processes: ProcessEntry[], roots: ReadonlySet<number>): Set<numbe
 const TOOL_SHELL = /shell-snapshots[\\/]/;
 
 export interface FoundClaude {
+  /** Its process, and the `claude` processes it starts itself (a wrapper and its program). */
+  pids: number[];
   startMs: number | null;
   /** The conversations its command line names. */
   ids: string[];
@@ -58,8 +60,10 @@ export function claudesInWindow(platform: NodeJS.Platform, processes: ProcessEnt
     const starters = new Set<number>([panePid]);
     for (const claude of top) {
       for (let p = byPid.get(claude.ppid); p && !starters.has(p.pid); p = byPid.get(p.ppid)) starters.add(p.pid);
+      const pids = [claude.pid];
+      for (let i = 0; i < pids.length; i++) pids.push(...found.filter((p) => p.ppid === pids[i]).map((p) => p.pid));
       claudes.push({
-        startMs: claude.startMs, ids: openedConversations(argvOf(claude)), panePid,
+        pids, startMs: claude.startMs, ids: openedConversations(argvOf(claude)), panePid,
         shells: [...below(processes, new Set([claude.pid]))].map((pid) => byPid.get(pid)!)
           .filter((p) => TOOL_SHELL.test(p.commandLine)).map((p) => programFileName(argvOf(p)[0])),
       });

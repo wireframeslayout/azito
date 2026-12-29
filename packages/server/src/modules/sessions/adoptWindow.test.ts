@@ -5,6 +5,7 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConversationHeldError } from '../agents/ConversationGate';
+import { LocalTransport } from '../servers/transport/LocalTransport';
 import { SqliteWindowRepository } from '../windows/SqliteWindowRepository';
 import type { MoveRequest } from './AdoptWindow';
 import { ConversationGate } from './ConversationGate';
@@ -274,5 +275,100 @@ describe('moving a terminal window\'s conversation into a chat', () => {
     expect(adoption().movable(windows().findById(windowId)!)).toBe(true);
     windows().update(windowId, { workerType: 'codex' });
     expect(adoption().movable(windows().findById(windowId)!)).toBe(false);
+  });
+});
+
+/** As on a host whose elapsed times fall behind its clock: every start reckoned from them comes out later. */
+function shiftStarts(ms: number): void {
+  const list = LocalTransport.prototype.listProcesses;
+  vi.spyOn(LocalTransport.prototype, 'listProcesses').mockImplementation(async function shifted(this: LocalTransport) {
+    return (await list.call(this)).map((entry) => ({ ...entry, startMs: entry.startMs === null ? null : entry.startMs + ms }));
+  });
+}
+
+/** A background agent the record says was launched at `atMs` and has not said ended. */
+function backgroundAgent(atMs: number): object[] {
+  const timestamp = new Date(atMs).toISOString();
+  return [
+    { type: 'assistant', uuid: randomUUID(), timestamp, message: { role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'a1', name: 'Agent', input: { description: 'digging', run_in_background: true } }] } },
+    { type: 'user', uuid: randomUUID(), timestamp, toolUseResult: { isAsync: true, status: 'async_launched', agentId: 'x1' }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a1', content: 'launched' }] } },
+    { type: 'assistant', uuid: randomUUID(), timestamp, message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'on it' }] } },
+  ];
+}
+
+describe('which process a report is of, on a host whose reckoned start times drift', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** A window whose running claude reported itself; `pid` null as an older harness does. */
+  async function reported(pid: 'running' | 'another' | null): Promise<{ windowId: number; atMs: number }> {
+    const windowId = await userWindow(`--resume ${conversation}`, { report: false });
+    const running = terminal.starts().at(-1)!.pid;
+    const atMs = Date.now();
+    const pane = terminal.windowNames().at(-1)!;
+    windows().recordClaudeReport(windowId, {
+      pane, sessionId: conversation, configDir: claudeDir(), atMs, ...(pid && { pid: pid === 'running' ? running : running + 1_000_000 }),
+    });
+    return { windowId, atMs };
+  }
+
+  it('moves a claude that named its process', async () => {
+    const { windowId } = await reported('running');
+    shiftStarts(60_000);
+
+    expect(await adoption().preview(windowId, 1)).toMatchObject({ refusal: null });
+    await moveAgreeing(windowId);
+  });
+
+  it('finds what was started in the background right after it started', async () => {
+    const { windowId, atMs } = await reported('running');
+    writeRecord(conversation, backgroundAgent(atMs));
+    shiftStarts(60_000);
+
+    await expect(move(windowId)).rejects.toMatchObject({ code: 'background_running', details: { tasks: ['digging'] } });
+  });
+
+  it('takes nothing from a report of another process, however new', async () => {
+    const { windowId } = await reported('another');
+
+    await expect(move(windowId)).rejects.toMatchObject({ code: 'config_dir_unknown' });
+  });
+
+  it('refuses an older harness\'s report once the start has drifted past it', async () => {
+    const { windowId } = await reported(null);
+    shiftStarts(60_000);
+
+    await expect(move(windowId)).rejects.toMatchObject({ code: 'config_dir_unknown' });
+  });
+
+  it('looks for background work from an older harness\'s report when that is the earlier', async () => {
+    const { windowId, atMs } = await reported(null);
+    writeRecord(conversation, backgroundAgent(atMs - 3_500));
+    shiftStarts(4_000);
+
+    await expect(move(windowId)).rejects.toMatchObject({ code: 'background_running' });
+  });
+});
+
+describe('the last thing said that the confirmation shows', () => {
+  const said = (content: string, over: object = {}) => ({ type: 'user', uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'user', content }, ...over });
+  const shown = async () => (await adoption().preview(await userWindow(null), 1)).conversation?.lastMessage;
+
+  it('skips what commands printed, a command\'s own line and a compaction summary', async () => {
+    writeRecord(conversation, [
+      said('fix the bug'),
+      said('<command-name>/compact</command-name>'),
+      said('This session is being continued from a previous conversation', { isCompactSummary: true }),
+      said('<local-command-stdout>Compacted</local-command-stdout>'),
+      said('<bash-stdout>a.txt</bash-stdout><bash-stderr></bash-stderr>'),
+      said('[Request interrupted by user]'),
+    ]);
+
+    expect(await shown()).toBe('fix the bug');
+  });
+
+  it('shows a shell command as it was typed', async () => {
+    writeRecord(conversation, [said('<bash-input>ls -a</bash-input>'), said('<bash-stdout>a.txt</bash-stdout><bash-stderr></bash-stderr>')]);
+
+    expect(await shown()).toBe('! ls -a');
   });
 });
