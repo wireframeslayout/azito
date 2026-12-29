@@ -92,6 +92,8 @@ const taken = (session: Session): SessionError => (
 );
 
 export class AdoptWindow {
+  private readonly moving = new Set<number>();
+
   constructor(private readonly deps: AdoptWindowDeps) {}
 
   /** Whether pressing "chat" on this window moves it (a Claude Code window), or only changes what is shown. */
@@ -113,30 +115,44 @@ export class AdoptWindow {
     }
   }
 
+  /** Whether this window's conversation is being moved now. */
+  isMoving(windowId: number): boolean {
+    return this.moving.has(windowId);
+  }
+
   /** The conversation's ID in the chat. A refusal after something was ended carries `sessionId`: the row stays. */
   move(windowId: number, request: MoveRequest): Promise<number> {
     return this.deps.mutex.withLock(`adopt:${windowId}`, async () => {
-      this.deps.assertNotBlocked();
-      const found = await this.check(windowId, request.projectId);
-      // What is typed there is lost by the move: only what was shown.
-      if ((found.draft?.fingerprint ?? null) !== request.draft) throw new SessionError(409, 'draft_changed', 'What is typed in the terminal is not what was shown');
-      await this.assertGoesOn(found, request);
-      const session = this.writeDown(found, request);
-      this.deps.changed(session.id);
-      let ended = false;
-      const { end, endSeen, conversation, seen } = request;
+      this.moving.add(windowId);
       try {
-        await this.deps.handoff.toChat(session.id, { end, endSeen, conversation, seen, ending: () => { ended = true; } });
-      } catch (err) {
-        // A stopping hub writes nothing: the next one finds it as a conversation the CLI has.
-        if (err instanceof HubStoppingError) throw err;
-        if (!ended) this.deps.sessions.remove(session.id);
-        this.deps.changed(session.id);
-        if (!ended) throw err;
-        throw this.keptRefusal(session.id, err);
+        return await this.moveLocked(windowId, request);
+      } finally {
+        this.moving.delete(windowId);
       }
-      return session.id;
     });
+  }
+
+  private async moveLocked(windowId: number, request: MoveRequest): Promise<number> {
+    this.deps.assertNotBlocked();
+    const found = await this.check(windowId, request.projectId);
+    // What is typed there is lost by the move: only what was shown.
+    if ((found.draft?.fingerprint ?? null) !== request.draft) throw new SessionError(409, 'draft_changed', 'What is typed in the terminal is not what was shown');
+    await this.assertGoesOn(found, request);
+    const session = this.writeDown(found, request);
+    this.deps.changed(session.id);
+    let ended = false;
+    const { end, endSeen, conversation, seen } = request;
+    try {
+      await this.deps.handoff.toChat(session.id, { end, endSeen, conversation, seen, ending: () => { ended = true; } });
+    } catch (err) {
+      // A stopping hub writes nothing: the next one finds it as a conversation the CLI has.
+      if (err instanceof HubStoppingError) throw err;
+      if (!ended) this.deps.sessions.remove(session.id);
+      this.deps.changed(session.id);
+      if (!ended) throw err;
+      throw this.keptRefusal(session.id, err);
+    }
+    return session.id;
   }
 
   /**

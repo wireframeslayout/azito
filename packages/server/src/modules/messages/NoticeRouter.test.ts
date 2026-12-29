@@ -10,12 +10,12 @@ const message = (toNumber: number): ConversationMessage => ({
   state: 'pending', reason: null, createdAt: '2026-01-01 00:00:00', notifiedAt: null, notifiedVia: null, readAt: null,
 });
 
-function routerFor(target: ConversationTarget | null): { router: NoticeRouter; calls: string[] } {
+function routerFor(target: ConversationTarget | null, moving: number | null = null): { router: NoticeRouter; calls: string[] } {
   const calls: string[] = [];
   const conversations = { resolveNumber: () => target } as unknown as Conversations;
   const chat: NoticeCarrier = { carry: async () => { calls.push('chat'); return { outcome: 'delivered' }; } };
   const terminal: NoticeCarrier = { carry: async () => { calls.push('terminal'); return { outcome: 'delivered' }; } };
-  return { router: new NoticeRouter({ conversations, chat, terminal }), calls };
+  return { router: new NoticeRouter({ conversations, chat, terminal, isMoving: (windowId) => windowId === moving }), calls };
 }
 
 const session = (windowId: number | null): ConversationTarget => ({
@@ -45,5 +45,13 @@ describe('NoticeRouter', () => {
     const b = routerFor(null);
     expect(await b.router.carry(message(999))).toEqual({ outcome: 'delivered' });
     expect(b.calls).toEqual(['chat']);
+  });
+
+  it('hands nothing over while the window\'s conversation is being moved', async () => {
+    for (const target of [windowTarget, session(50)]) {
+      const { router, calls } = routerFor(target, 50);
+      expect(await router.carry(message(50))).toEqual({ outcome: 'later', reason: 'conversation_moving' });
+      expect(calls).toEqual([]);
+    }
   });
 });

@@ -26,6 +26,12 @@ describe('the directory of chats and windows', () => {
     expect([10, 11, 30, 31, 32].map((n) => findByNumber(entries, n)!.state)).toEqual(['responding', 'sleeping', 'responding', 'idle', 'responding']);
   });
 
+  it('gives the chat for the number of a window it was taken from, left open or not', () => {
+    const entries = directory([chat(3, 32, { formerNumbers: [12, 99] })]);
+    expect([12, 99].map((n) => findByNumber(entries, n)!.number)).toEqual([32, 32]);
+    expect(offered(entries, '')).not.toContain(12);
+  });
+
   it('gives the chat for the number of its CLI window, and does not offer that window', () => {
     const entries = directory([chat(3, 32, { owner: 'cli', windowId: 12 })]);
     expect(findByNumber(entries, 12)).toMatchObject({ kind: 'chat', number: 32 });

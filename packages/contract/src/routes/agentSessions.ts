@@ -41,6 +41,8 @@ const sessionSchema = z.object({
   title: z.string().nullable(),
   /** Why the conversation was stopped and takes no more messages. */
   problem: z.enum(['conversation_conflict', 'fork_point_missing', 'fork_incomplete']).nullable(),
+  /** Numbers of windows that name this conversation too: it was taken from them. */
+  formerNumbers: z.array(z.number().int().positive()),
   /** Set for a conversation forked from a reply of another one. */
   forkedFrom: z.object({
     /** Null once the source's row is gone. */

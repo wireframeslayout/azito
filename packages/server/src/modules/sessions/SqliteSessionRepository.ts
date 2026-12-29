@@ -1,4 +1,5 @@
 import { conversationKey } from './startMode';
+import { moveLedgerNumber } from '../../shared/db/conversationNumber';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { takeWindowNumber } from '../../shared/db/windowNumber';
 import type { Effort, ForkSource, PermissionMode, Session, SessionOwner, TitleSource, WindowState } from './Session';
@@ -101,13 +102,16 @@ export class SqliteSessionRepository {
 
   /**
    * A conversation a terminal window has, written down as open in the CLI there. Null when a row has that conversation
-   * already: looked at in the same transaction.
+   * already: looked at in the same transaction. The window's messaging goes with it: the setting, and what was written
+   * to and from its number.
    */
   createInCli(data: NewSession, cli: { windowId: number; configDir: string; title: string | null }): Session | null {
     return this.db.transaction(() => {
       if (this.findByConversation(data.serverName, data.harnessSessionId)) return null;
-      const { id } = this.create(data);
+      const { id, number } = this.create(data);
       this.setWindow(id, cli.windowId);
+      this.db.prepare('UPDATE sessions SET messaging_enabled = (SELECT messaging_enabled FROM windows WHERE id = ?) WHERE id = ?').run(cli.windowId, id);
+      moveLedgerNumber(this.db, cli.windowId, number);
       // Nothing of the record was seen by a chat: all of it is read for what it scheduled when it is taken.
       this.db.prepare("UPDATE sessions SET owner = 'cli', cli_record_offset = 0, cli_session_id = ?, cli_config_dir = ?, title = ?, title_source = ? WHERE id = ?")
         .run(data.harnessSessionId, cli.configDir, cli.title, cli.title === null ? null : 'user', id);
@@ -126,9 +130,14 @@ export class SqliteSessionRepository {
     return row ? toSession(row) : null;
   }
 
-  /** Takes back a row made for a move that was refused before anything was ended. */
+  /** Takes back a row made for a move that was refused before anything was ended, and what `createInCli` moved to it. */
   remove(id: number): void {
-    this.db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
+    this.db.transaction(() => {
+      const [windowId] = this.windowsOf(id);
+      // Its number is new: everything under it was the window's.
+      moveLedgerNumber(this.db, this.find(id)!.number, windowId);
+      this.db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
+    })();
   }
 
   /** A conversation that starts as a copy of another one up to a reply. */
@@ -233,6 +242,15 @@ export class SqliteSessionRepository {
   windowsOf(id: number): number[] {
     return (this.db.prepare('SELECT window_id AS windowId FROM session_windows WHERE session_id = ? ORDER BY window_id').all(id) as { windowId: number }[])
       .map((row) => row.windowId);
+  }
+
+  /** The window numbers that now name this conversation: of the windows it was the first chat open in. */
+  forwardedWindowsOf(id: number): number[] {
+    return (this.db.prepare(`
+      SELECT window_id AS windowId FROM session_windows w WHERE session_id = ?
+        AND NOT EXISTS (SELECT 1 FROM session_windows e WHERE e.window_id = w.window_id AND e.session_id < w.session_id)
+      ORDER BY window_id
+    `).all(id) as { windowId: number }[]).map((row) => row.windowId);
   }
 
   /** Every conversation that has been open in the window. */

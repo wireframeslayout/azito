@@ -164,6 +164,10 @@ export class MessageService {
   /** The conversation at a window (a pane's window), as `whoami` names it. A CLI window maps to its chat. */
   whoami(windowId: number): ConversationIdentity {
     const target = this.deps.conversations.resolveNumber(windowId);
+    // Reached only as the number of a window that is gone: what runs there now is not that conversation.
+    if (target?.kind === 'session' && target.number !== windowId && target.windowId !== windowId) {
+      throw new MessageError(404, 'conversation_moved', `This window's conversation moved to the chat ${formatNumber(target.number)}`);
+    }
     if (!target || this.isArchived(target)) throw new MessageError(404, 'conversation_not_found', 'No conversation at this pane');
     const number = formatNumber(target.number);
     return {
@@ -291,11 +295,16 @@ export class MessageService {
     if (id === undefined) return null;
     const known = this.deps.repo.findById(id);
     if (!known) return null;
-    if (known.fromNumber === expected.fromNumber && known.requestedToNumber === expected.requestedToNumber
+    if (known.fromNumber === expected.fromNumber && this.numberNow(known.requestedToNumber) === this.numberNow(expected.requestedToNumber)
       && known.body === expected.body && known.replyTo === expected.replyTo) {
       return { id: known.id, state: known.state, toNumber: known.toNumber };
     }
     throw new MessageError(409, 'id_reused', 'This message ID was used for another message');
+  }
+
+  /** The number a written number stands for today; a conversation that is gone keeps the written one. */
+  private numberNow(number: number): number {
+    return this.deps.conversations.resolveNumber(number)?.number ?? number;
   }
 
   private assertBody(text: string): void {
