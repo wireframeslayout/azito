@@ -983,4 +983,34 @@ conversation = "new"
     target.task.title = 'mutated after';
     expect(result.snapshot.target.task.title).toBe('Title');
   });
+
+  it('keeps the fingerprint of dev-standard, which writes no count', () => {
+    const toml = fs.readFileSync(path.join(resolveRoot(), 'harness', 'workflows', 'dev-standard.toml'), 'utf8');
+    const dir = writeSkillDir('stub');
+    const result = buildRunSnapshot({ workflowName: 'dev-standard', projectId: null, defaultProfile: 'default', target: makeTarget() },
+      makeSources({
+        workflow: loadWorkflowFromToml('dev-standard', toml),
+        profiles: { default: makeProfile('default') },
+        skills: Object.fromEntries(['planning', 'implementing', 'reviewing', 'testing', 'pushing']
+          .map((phase) => [`${phase}-default`, foundSkill(dir)])),
+      }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(hashRunSnapshot(result.snapshot)).toBe('82330d8aca2caccb2672feee2d33dc7322c0b9b774a81ba51e4729a6466b8497');
+  });
+
+  it('writes a count as that many times the one profile, the run\'s default without one', () => {
+    const toml = `name = "demo"\nlabel = "Demo"\n\n[[steps]]\nid = "a"\nskill = "skill-a"\nconversation = "new"\ncount = 2\n\n`
+      + `[[steps]]\nid = "b"\nskill = "skill-a"\nconversation = "new"\ncount = 3\nprofiles = ["p"]\n`;
+    const result = buildRunSnapshot({ workflowName: 'demo', projectId: null, defaultProfile: 'default', target: makeTarget() },
+      simpleSources({ workflow: foundWorkflow(parseWorkflowToml(toml)), profiles: { default: makeProfile('default'), p: makeProfile('p') } }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.snapshot.steps.map((s) => s.profiles)).toEqual([['default', 'default'], ['p', 'p', 'p']]);
+    expect(result.snapshot.steps.some((s) => 'count' in s)).toBe(false);
+    expect(parseRunSnapshot(JSON.stringify(result.snapshot))).toEqual(result.snapshot);
+    const mixed = structuredClone(result.snapshot);
+    mixed.steps[1].profiles = ['p', 'p', 'default'];
+    expect(() => parseRunSnapshot(JSON.stringify(mixed))).toThrow(/duplicate profile "p"/);
+  });
 });

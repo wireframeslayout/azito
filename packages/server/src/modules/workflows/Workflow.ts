@@ -61,6 +61,8 @@ export interface WorkflowStep {
   confirm: boolean;
   writes: boolean;
   conversation: WorkflowConversation;
+  /** How many times the step's one profile is asked at once; absent means once per profile. */
+  count?: number;
   profiles?: string[];
   onFail?: string;
   /** Present only with `onFail`. */

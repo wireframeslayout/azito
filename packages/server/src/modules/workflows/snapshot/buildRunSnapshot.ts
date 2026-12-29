@@ -82,6 +82,12 @@ function sortedRecord<T>(entries: Map<string, T>): Record<string, T> {
   return Object.fromEntries([...entries.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) as Record<string, T>;
 }
 
+/** One name per partner: a `count` becomes that many times the same profile. */
+function partnersOf({ count = 1, profiles }: WorkflowStep, defaultProfile: string): string[] {
+  const named = profiles === undefined ? [defaultProfile] : [...profiles];
+  return count === 1 ? named : Array<string>(count).fill(named[0]);
+}
+
 function normalizedSteps(steps: WorkflowStep[], defaultProfile: string): SnapshotStep[] {
   return steps.map((step) => {
     const out: SnapshotStep = {
@@ -92,7 +98,7 @@ function normalizedSteps(steps: WorkflowStep[], defaultProfile: string): Snapsho
       confirm: step.confirm,
       writes: step.writes,
       conversation: step.conversation,
-      profiles: step.profiles === undefined ? [defaultProfile] : [...step.profiles],
+      profiles: partnersOf(step, defaultProfile),
     };
     if (step.onFail !== undefined) out.onFail = step.onFail;
     if (step.maxRetries !== undefined) out.maxRetries = step.maxRetries;

@@ -220,7 +220,7 @@ function validateUnusedEntries(snapshot: ParsedRunSnapshot): void {
 }
 
 function validateReferences(snapshot: ParsedRunSnapshot): void {
-  const ruleIssues = checkStepRules(snapshot.steps, { onFail: 'onFail', maxRetries: 'maxRetries' });
+  const ruleIssues = checkStepRules(snapshot.steps, 'snapshot');
   if (ruleIssues.length > 0) throw new Error(`Invalid run snapshot: ${formatIssues(ruleIssues)}`);
 
   for (const step of snapshot.steps) {
@@ -233,7 +233,7 @@ function validateReferences(snapshot: ParsedRunSnapshot): void {
       throw new Error(`Invalid run snapshot: step "${step.id}" uses skill "${step.skill}" which is not in the snapshot`);
     }
   }
-  // Steps that continue the run's one conversation cannot change harness (`checkStepRules` limits each to one profile).
+  // Steps that continue the run's one conversation cannot change harness (`checkStepRules` limits each to one partner).
   const runHarnesses = new Set(
     snapshot.steps.filter((step) => step.conversation === 'run').flatMap((step) => step.profiles).map((name) => snapshot.profiles[name].harness),
   );

@@ -554,6 +554,35 @@ ${extra}
     expect(message).toContain('steps[2] (review).profiles');
     expect(message).toContain('duplicate profile');
   });
+
+  it('keeps a count from 1 to 5, and none that is not written', () => {
+    for (const count of [1, 5]) {
+      const w = parseWorkflowToml(withProfiles(`count = ${count}`, 'conversation = "new"'));
+      expect(w.steps[2].count).toBe(count);
+    }
+    expect('count' in parseWorkflowToml(withProfiles('')).steps[2]).toBe(false);
+    for (const count of [0, 6, 1.5]) {
+      expect(errorOf(withProfiles(`count = ${count}`, 'conversation = "new"'))).toContain('steps[2] (review).count');
+    }
+  });
+
+  it('accepts a count with one profile, and refuses it with two', () => {
+    const one = parseWorkflowToml(withProfiles('count = 2\nprofiles = ["review-a"]', 'conversation = "new"'));
+    expect(one.steps[2]).toMatchObject({ count: 2, profiles: ['review-a'] });
+    const message = errorOf(withProfiles('count = 2\nprofiles = ["review-a", "review-b"]', 'conversation = "new"'));
+    expect(message).toContain('steps[2] (review).count');
+  });
+
+  it('asks of a count of 2 or more what it asks of two profiles', () => {
+    expect(errorOf(withProfiles('count = 2'))).toContain('steps[2] (review).conversation: count of 2 or more needs');
+    expect(errorOf(withProfiles('count = 2', 'conversation = "new"\nwrites = true'))).toContain('steps[2] (review).writes');
+    expect(parseWorkflowToml(withProfiles('count = 1', 'writes = true')).steps[2].count).toBe(1);
+  });
+
+  it('refuses more than 5 profiles', () => {
+    const names = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => `"${name}"`).join(', ');
+    expect(errorOf(withProfiles(`profiles = [${names}]`, 'conversation = "new"'))).toContain('steps[2] (review).profiles');
+  });
 });
 
 describe('parseWorkflowToml: verify', () => {

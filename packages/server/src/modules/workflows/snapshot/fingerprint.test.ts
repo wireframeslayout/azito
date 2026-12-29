@@ -379,7 +379,7 @@ describe('parseRunSnapshot', () => {
     expect(() => parseRunSnapshot(JSON.stringify(multiProfileRun))).toThrow(/two or more profiles need conversation = "new"/);
 
     const duplicateProfile = makeSnapshot();
-    duplicateProfile.steps[0].profiles = ['default', 'default'];
+    duplicateProfile.steps[0].profiles = ['default', 'default', 'other'];
     expect(() => parseRunSnapshot(JSON.stringify(duplicateProfile))).toThrow(/duplicate profile "default"/);
 
     const parallelWrites = makeSnapshot();

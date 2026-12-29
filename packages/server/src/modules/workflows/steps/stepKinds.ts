@@ -29,6 +29,7 @@ const agent: StepKind = {
       label: step.label,
       attempt: row.attempt,
       lane: row.lane,
+      lanes: step.profiles.length,
       skill: { name: step.skill, ...snapshot.skills[step.skill] },
       modules: snapshot.modules,
       profile: { name: profileName, ...snapshot.profiles[profileName] },

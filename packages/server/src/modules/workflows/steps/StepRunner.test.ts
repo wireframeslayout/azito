@@ -112,10 +112,18 @@ describe('StepRunner', () => {
     expect(runtime.starts[0]).toMatchObject({ taskId: run.taskId, skill: { name: 'sk', body: 'Do it' }, profile: { name: 'p1' }, previous: [] });
 
     await runner.onEnd(idOf('a'), done);
-    expect(runtime.starts[1].previous).toEqual([{ stepId: 'a', lane: 0, profile: 'p1', summary: 'ok', approvedDespite: null }]);
+    expect(runtime.starts[1].previous).toEqual([{ stepId: 'a', lane: 0, lanes: 1, profile: 'p1', summary: 'ok', approvedDespite: null }]);
     await runner.onEnd(idOf('b'), done);
     expect(runRow(run).status).toBe('review');
     expect(states()).toEqual(['a#1.0:done', 'b#1.0:done']);
+  });
+
+  it('hands what every partner of a step returned to the next one', async () => {
+    const run = makeRun([step('a', [], { profiles: ['p1', 'p1'] }), step('b', ['a'])]);
+    await runner.begin(run);
+    await runner.onEnd(idOf('a', 0), done);
+    await runner.onEnd(idOf('a', 1), done);
+    expect(runtime.starts.at(-1)!.previous).toMatchObject([{ lane: 0, lanes: 2, profile: 'p1' }, { lane: 1, lanes: 2, profile: 'p1' }]);
   });
 
   it('does nothing for the same end twice', async () => {
@@ -228,7 +236,7 @@ describe('StepRunner', () => {
 
     await runner.confirm(run, shown('b', 1), { type: 'approve' });
     expect(runtime.asked().at(-1)).toBe('a#2.0');
-    expect(runtime.starts.at(-1)!.retry).toEqual([{ stepId: 'c', lane: 0, reason: 'broke' }]);
+    expect(runtime.starts.at(-1)!.retry).toEqual([{ stepId: 'c', lane: 0, lanes: 1, profile: 'p1', reason: 'broke' }]);
     expect(rows().at(-1)).toMatchObject({ at: 'a#2.0', causedBy: idOf('c'), comment: null });
   });
 
