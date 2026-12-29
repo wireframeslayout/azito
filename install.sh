@@ -223,13 +223,32 @@ else
   MISAO_SERVICE_FILE="$HOME/Library/LaunchAgents/com.azito.misao.plist"
 fi
 
+# bundle_has <major> <minor> — whether the version that is or will be installed is that one or a later one. A bundle that does
+# not know a command of the CLI starts a hub instead of refusing it: `misao` came with v0.11, `service` with v0.12.
+bundle_has() {
+  local version="${VERSION:-$CURRENT_VERSION}" major minor
+  version="${version#v}"
+  major="${version%%.*}"
+  minor="${version#*.}"
+  minor="${minor%%.*}"
+  case "${major}${minor}" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$major" -gt "$1" ] || { [ "$major" -eq "$1" ] && [ "$minor" -ge "$2" ]; }
+}
+
+# hub_port — the port the hub of this prefix listens on.
+hub_port() {
+  local port=""
+  if [ -f "$ENV_FILE" ]; then port=$(sed -n 's/^PORT=\([0-9][0-9]*\).*$/\1/p' "$ENV_FILE" | tail -1); fi
+  printf '%s' "${port:-3001}"
+}
+
 # hub_service_runs — whether the hub's service is registered and running now.
 hub_service_runs() {
   if [ ! -f "$HUB_SERVICE_FILE" ]; then return 1; fi
   if [ "$PLATFORM" = "linux" ]; then
     systemctl --user is-enabled azito >/dev/null 2>&1 && systemctl --user is-active azito >/dev/null 2>&1
   else
-    "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" service status 2>/dev/null | grep -q '(active)'
+    bundle_has 0 12 && "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" service status 2>/dev/null | grep -q '(active)'
   fi
 }
 
@@ -238,6 +257,11 @@ if [ "$CURRENT_COMPLETE" = true ]; then
     echo "AZITO ${CURRENT_VERSION} is already installed. This installer will not switch versions."
     echo "Update from Settings → System."
     exit 0
+  fi
+  if [ "$NO_SERVICE" != true ] && ! VERSION="" bundle_has 0 12; then
+    echo "AZITO ${CURRENT_VERSION} is too old for this installer to look after its services; they are left as they are."
+    echo "Update from Settings → System."
+    NO_SERVICE=true
   fi
   # Nothing is missing: nothing is touched. `--no-service` does not ask for the services.
   if { [ -f "$ENV_FILE" ] || [ -f "${CURRENT}/.env" ]; } && [ -x "${BIN_DIR}/azito" ] \
@@ -637,15 +661,21 @@ esac
 # CLI unpacks it into ${PREFIX}/misao/<version>/, installs the unit, starts it and writes
 # MISAO_SOCKET to the hub .env (which the hub service reads when it starts below).
 MISAO_INSTALLED=true
+MISAO_ADDED=false
 INSTALL_STAGE="misao service installation"
 if [ "$NO_SERVICE" = true ]; then
   MISAO_INSTALLED=false
   echo "Skipping the misao service (--no-service). Install it later with: azito misao install"
 elif [ "$REPAIR_ONLY" = true ] && [ -f "$MISAO_SERVICE_FILE" ]; then
   echo "The misao service is already set up; leaving it unchanged."
+elif ! bundle_has 0 11; then
+  MISAO_INSTALLED=false
+  echo "AZITO ${VERSION} does not include misao."
 else
   echo "Installing the misao service..."
-  if ! "${INSTALL_DIR}/node" "${INSTALL_DIR}/azito-hub.cjs" misao install --prefix "$PREFIX"; then
+  if "${INSTALL_DIR}/node" "${INSTALL_DIR}/azito-hub.cjs" misao install --prefix "$PREFIX"; then
+    MISAO_ADDED=true
+  else
     MISAO_INSTALLED=false
     echo "" >&2
     echo "WARNING: the misao service could not be installed (see the error above)." >&2
@@ -678,23 +708,39 @@ keep_or_install_service_file() {
   fi
 }
 
+# say_running_hub_is_kept — a running hub is never restarted here: what was changed under it is used from its next start.
+say_running_hub_is_kept() {
+  echo "The AZITO service is already running; it was not restarted."
+  if [ "$REPAIR_ONLY" != true ] || [ "$MISAO_ADDED" = true ]; then
+    echo "  Restart it when your work allows, to use what was just installed (${VERSION}):"
+    if [ "$PLATFORM" = "linux" ]; then echo "    systemctl --user restart azito"; else echo "    azito service reload"; fi
+  fi
+}
+
 # Service setup
 INSTALL_STAGE="hub service setup"
+HUB_PORT=$(hub_port)
+HUB_URL="http://localhost:${HUB_PORT}/"
+if [ "$NO_SERVICE" != true ] && ! hub_service_runs && curl -sf "$HUB_URL" >/dev/null 2>&1; then
+  echo "WARNING: a hub that is not the AZITO service already answers at ${HUB_URL}." >&2
+  echo "  The service was not registered. Stop that hub, then run install.sh again." >&2
+  NO_SERVICE=true
+fi
 if [ "$NO_SERVICE" = true ]; then
-  echo "Skipping misao and service setup (--no-service). To set them up later, rerun install.sh without --no-service."
+  echo "The hub's service was not set up. To set it up later, run install.sh without --no-service."
 elif [ "$PLATFORM" = "linux" ]; then
   keep_or_install_service_file "${INSTALL_DIR}/deploy/azito-release.service"
   loginctl enable-linger "$(whoami)" 2>/dev/null || true
   if hub_service_runs; then
-    echo "The AZITO service is already running; it was not restarted."
+    say_running_hub_is_kept
   else
     systemctl --user daemon-reload
     systemctl --user enable azito
     systemctl --user start azito
     sleep 2
   fi
-  if curl -sf http://localhost:3001/ >/dev/null 2>&1; then
-    echo "AZITO is running at http://localhost:3001/"
+  if curl -sf "$HUB_URL" >/dev/null 2>&1; then
+    echo "AZITO is running at ${HUB_URL}"
   else
     echo "Service started but health check failed. Check logs:"
     echo "  journalctl --user -u azito -f"
@@ -702,7 +748,9 @@ elif [ "$PLATFORM" = "linux" ]; then
 elif [ "$PLATFORM" = "darwin" ]; then
   keep_or_install_service_file "${INSTALL_DIR}/deploy/com.azito.hub.plist"
   if hub_service_runs; then
-    echo "The AZITO service is already running; it was not restarted."
+    say_running_hub_is_kept
+  elif ! bundle_has 0 12; then
+    fail "AZITO ${VERSION} is too old to be set up as a service by this installer; install v0.12.0 or later"
   else
     register_hub_service_launchd || fail "launchd service setup failed"
     echo "AZITO launchd service loaded."

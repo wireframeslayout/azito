@@ -422,6 +422,52 @@ chmod +x "$destination/node"
       expect(result.stdout).toContain('not installed yet: azito misao install');
     });
 
+    it.each(['v0.10.1', 'v0.11.2'])('runs no command of a bundle from before `service` (%s), which would start a second hub', (version) => {
+      for (const os of ['Linux', 'Darwin']) {
+        const { home, prefix, callsFile } = prepareInstaller('empty');
+        scriptStub(path.join(bin, 'uname'), `if [ "$1" = -s ]; then echo ${os}; else echo x86_64; fi`);
+        fs.rmSync(prefix, { recursive: true, force: true });
+        fs.rmSync(home, { recursive: true, force: true });
+        prepareCompleteInstall(home, prefix, version, 'AZITO_UI_TOKEN=keep\n');
+        const units = path.join(home, os === 'Linux' ? '.config/systemd/user/azito.service' : 'Library/LaunchAgents/com.azito.hub.plist');
+        fs.mkdirSync(path.dirname(units), { recursive: true });
+        fs.writeFileSync(units, 'handwritten unit\n');
+        // The command is missing, so there is something to repair.
+        const repaired = rerun(home, prefix);
+        expect(repaired.status, `${repaired.stderr}\n${repaired.stdout}`).toBe(0);
+        expect(repaired.stdout).toContain('Update from Settings → System.');
+        expect(fs.existsSync(path.join(home, '.local/bin/azito'))).toBe(true);
+        const again = rerun(home, prefix);
+        expect(again.status, `${again.stderr}\n${again.stdout}`).toBe(0);
+        expect(again.stdout).toContain('already installed');
+        expect(fs.existsSync(callsFile) ? fs.readFileSync(callsFile, 'utf-8') : '').not.toMatch(/bundle|start azito|enable azito/);
+      }
+    });
+
+    it('does not register a service beside a hub that already answers, on the port the hub is set to', () => {
+      const { home, prefix, callsFile } = prepareEverything();
+      fs.rmSync(path.join(home, '.config/systemd/user/azito.service'));
+      fs.writeFileSync(path.join(prefix, 'hub', '.env'), 'AZITO_UI_TOKEN=keep\nPORT=4123\n');
+      scriptStub(path.join(bin, 'curl'), '[ "$2" = http://localhost:4123/ ]');
+      const result = rerun(home, prefix);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(result.stderr).toContain('already answers at http://localhost:4123/');
+      expect(fs.existsSync(callsFile)).toBe(false);
+      expect(fs.existsSync(path.join(home, '.config/systemd/user/azito.service'))).toBe(false);
+    });
+
+    it('says that a running hub uses a replaced version only from its next start', () => {
+      const { home, prefix, callsFile, versionDir } = prepareEverything();
+      fs.rmSync(path.join(versionDir, 'run.sh'));
+      const result = spawnSync('bash', [INSTALL_PATH, '--version', 'v9.9.9', '--prefix', prefix, '--yes'], {
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: dir, ...RUNNING }, encoding: 'utf-8', timeout: 15000,
+      });
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(fs.realpathSync(path.join(prefix, 'hub', 'current'))).toBe(path.join(prefix, 'hub', 'v9.9.9'));
+      expect(result.stdout).toContain('systemctl --user restart azito');
+      expect(fs.readFileSync(callsFile, 'utf-8')).not.toMatch(/restart azito|start azito/);
+    });
+
     it('switches an incomplete vA symlink to requested vB without putting temporary files in vA', () => {
       const { home, prefix } = prepareInstaller('empty');
       const oldDir = path.join(prefix, 'hub', 'v9.9.8');
