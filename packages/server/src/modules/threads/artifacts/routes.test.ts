@@ -58,7 +58,7 @@ beforeEach(async () => {
     platform: process.platform,
     env: {},
     projects: { findAll: findProjects, findById: () => PROJECT },
-    log: { warn },
+    changed: () => {}, log: { warn },
   });
   app = Fastify();
   // buildServer's decision in compat mode, with the principal taken from a header instead of a token.
