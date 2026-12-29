@@ -7,7 +7,7 @@ const place = { branch: 'task/x', skillDir: '/data/run-skills/1/sk', node: 'node
 
 function start(more: Partial<StepStart> = {}): StepStart {
   return {
-    stepRowId: 1, runId: 1, taskId: 1, stepId: 'b', label: 'B', attempt: 1, lane: 0, lanes: 1,
+    stepRowId: 1, runId: 1, taskId: 1, stepId: 'b', label: 'B', attempt: 1, lane: 0, lanes: 1, parallel: false,
     skill: { name: 'sk', layer: 'builtin', body: 'Do {{task.title}} on {{task.branchName}} with {{sidekick.dir}}/x. {{module.rules}}', files: [] },
     modules: { rules: 'RULES' },
     profile: { name: 'p', harness: 'claude', model: null, effort: null, permissionMode: 'bypassPermissions', extraArgs: ['--secret-flag'], id: 1, rev: 1 },
@@ -57,6 +57,12 @@ describe('stepPrompt', () => {
 
   it('tells the partners of a step that others read the folder', () => {
     expect(stepPrompt(start({ lanes: 2 }), place, 'c')).toContain('reading this same folder');
+  });
+
+  it('tells steps that can run in parallel that others read the folder once', () => {
+    const text = stepPrompt(start({ parallel: true, lanes: 2 }), place, 'c');
+    expect(text.match(/reading this same folder/g)).toHaveLength(1);
+    expect(stepPrompt(start({ parallel: true }), place, 'c')).toContain('reading this same folder');
   });
 
   it('names each partner of an earlier step, whole reasons and all', () => {

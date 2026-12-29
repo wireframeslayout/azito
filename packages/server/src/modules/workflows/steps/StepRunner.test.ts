@@ -48,10 +48,15 @@ let db: Database.Database;
 let runtime: FakeStepRuntime;
 let runner: StepRunner;
 
-function makeRun(steps: SnapshotStep[], engine: 'steps' | 'legacy' = 'steps'): RunRef {
+function makeRun(
+  steps: SnapshotStep[],
+  engine: 'steps' | 'legacy' = 'steps',
+  editSnapshot?: (snapshot: WorkflowRunSnapshot) => void,
+): RunRef {
   const taskId = Number(db.prepare("INSERT INTO tasks (project_id, title) VALUES (1, 't')").run().lastInsertRowid);
   const run = new SqliteRunRepository(db).current(taskId);
   const snapshot = snapshotOf(steps);
+  editSnapshot?.(snapshot);
   db.prepare("INSERT INTO run_snapshots (run_id, kind, content, fingerprint) VALUES (?, 'execution', ?, ?)")
     .run(run.runId, JSON.stringify(snapshot), hashRunSnapshot(snapshot));
   db.prepare('UPDATE runs SET engine = ? WHERE id = ?').run(engine, run.runId);
@@ -183,6 +188,31 @@ describe('StepRunner', () => {
     expect(rows()[0]).toMatchObject({ state: 'confirm', reason: 'unknown_step_kind' });
     await runner.confirm(run, shown('a', 1), { type: 'approve' });
     expect(runRow(run).status).toBe('review');
+  });
+
+  it('holds a previous snapshot whose parallel branches include a writer as a snapshot mismatch', async () => {
+    const run = makeRun([
+      step('a', [], { confirm: true }),
+      step('write', ['a'], { writes: true }),
+      step('read', ['a']),
+    ]);
+    await runner.begin(run);
+    expect(states()).toEqual([]);
+    expect(runRow(run).status).toBe('phase_review');
+    expect(runtime.asked()).toEqual([]);
+    expect((db.prepare('SELECT current_phase AS phase FROM runs WHERE id = ?').get(run.runId) as { phase: string }).phase).toBe('snapshot_mismatch');
+  });
+
+  it('holds an unknown kind with fields this build cannot read as a snapshot mismatch', async () => {
+    const run = makeRun([step('a')], 'steps', (snapshot) => {
+      const first = snapshot.steps[0] as SnapshotStep & Record<string, unknown>;
+      first.kind = 'future';
+      first.opaque = true;
+    });
+    await runner.begin(run);
+    expect(states()).toEqual([]);
+    expect(runRow(run).status).toBe('phase_review');
+    expect((db.prepare('SELECT current_phase AS phase FROM runs WHERE id = ?').get(run.runId) as { phase: string }).phase).toBe('snapshot_mismatch');
   });
 
   it('takes one confirmation only', async () => {

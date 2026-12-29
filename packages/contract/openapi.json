@@ -53537,6 +53537,10 @@
                                 "items": {
                                   "type": "object",
                                   "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
                                     "id": {
                                       "type": "string"
                                     },
@@ -53588,6 +53592,7 @@
                                     }
                                   },
                                   "required": [
+                                    "kind",
                                     "id",
                                     "label",
                                     "skill",
@@ -53955,6 +53960,10 @@
                               "items": {
                                 "type": "object",
                                 "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "id": {
                                     "type": "string"
                                   },
@@ -54006,6 +54015,7 @@
                                   }
                                 },
                                 "required": [
+                                  "kind",
                                   "id",
                                   "label",
                                   "skill",

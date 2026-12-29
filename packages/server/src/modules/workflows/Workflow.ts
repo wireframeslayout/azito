@@ -52,13 +52,17 @@ export interface WorkflowRun {
   maxParallel: number;
 }
 
-export interface WorkflowStep {
+export interface WorkflowStepBase {
   id: string;
   label: string;
-  skill: string;
   /** The steps this one waits for. Always an array: empty is the start of the workflow. */
   after: string[];
   confirm: boolean;
+}
+
+export interface AgentWorkflowStep extends WorkflowStepBase {
+  kind: string;
+  skill: string;
   writes: boolean;
   conversation: WorkflowConversation;
   /** How many times the step's one profile is asked at once; absent means once per profile. */
@@ -69,6 +73,8 @@ export interface WorkflowStep {
   maxRetries?: number;
   verify?: WorkflowVerifyKind;
 }
+
+export type WorkflowStep = AgentWorkflowStep;
 
 export interface Workflow {
   name: string;

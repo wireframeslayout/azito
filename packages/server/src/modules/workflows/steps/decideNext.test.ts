@@ -157,6 +157,26 @@ describe('decideNext', () => {
     expect(asked(everyOrder(steps))).toEqual({ a: 1, b: 1, c: 1, d: 1 });
   });
 
+  it('waits for both failed branches before rewinding the merged graph, in every completion order', () => {
+    const steps = [
+      step('a'),
+      step('b', ['a'], { onFail: 'a', maxRetries: 1 }),
+      step('c', ['a'], { onFail: 'a', maxRetries: 1 }),
+      step('d', ['b', 'c']),
+    ];
+    expect(asked(everyOrder(steps, scripted({ 'b#1': 'fail', 'c#1': 'fail' })))).toEqual({ a: 2, b: 2, c: 2, d: 1 });
+  });
+
+  it('settles B confirmation before rewinding for C failure, in every completion order', () => {
+    const steps = [
+      step('a'),
+      step('b', ['a'], { confirm: true }),
+      step('c', ['a'], { onFail: 'a', maxRetries: 1 }),
+      step('d', ['b', 'c']),
+    ];
+    expect(asked(everyOrder(steps, scripted({ 'c#1': 'fail' })))).toEqual({ a: 2, b: 2, c: 2, d: 1 });
+  });
+
   it('asks every partner of a step and goes on once all have returned', () => {
     const steps = [step('a', [], { profiles: ['p1', 'p2', 'p3'] }), step('b', ['a'])];
     expect(decideNext(steps, [])).toEqual([{ type: 'start', stepId: 'a', attempt: 1, profiles: ['p1', 'p2', 'p3'], causes: [] }]);
