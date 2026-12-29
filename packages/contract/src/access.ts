@@ -61,6 +61,12 @@ export const routeAccess = {
   'POST /api/ws-ticket': { who: 'operator', always: 'in-handler', client: { operation: 'ws.ticket' } },
   // agent-activity
   'GET /api/agent-activity': readable,
+  // actions (confirmations and to-dos)
+  'GET /api/actions': operatorAlways,
+  'GET /api/actions/:id': operatorAlways,
+  'POST /api/threads/:id/actions': operatorAlways,
+  'PATCH /api/actions/:id': operatorAlways,
+  'POST /api/actions/:id/withdraw': operatorAlways,
   // agent-sessions (headless conversations)
   'GET /api/sessions': operatorAlways,
   'POST /api/sessions': operatorAlways,

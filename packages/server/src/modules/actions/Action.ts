@@ -1,0 +1,53 @@
+import type { z } from 'zod';
+import type { actionContentSchema } from '@azito/contract';
+
+export type ActionContent = z.infer<typeof actionContentSchema>;
+export type ActionKind = ActionContent['kind'];
+export type ActionState = 'open' | 'answered' | 'done' | 'withdrawn';
+
+export type ActionAnswer =
+  | { action: 'choose'; optionId: string; comment?: string }
+  | { action: 'comment'; comment: string }
+  | { action: 'done'; comment?: string };
+
+/** A confirmation or a to-do of a thread. */
+export interface Action extends ActionContent {
+  id: number;
+  requestId: string;
+  threadId: number;
+  runId: number | null;
+  sessionId: number | null;
+  rev: number;
+  state: ActionState;
+  answer: ActionAnswer | null;
+  withdrawnReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+  answeredAt: string | null;
+  deliveredAt: string | null;
+}
+
+/** The conversation and execution that asked; both null for one made through the API. */
+export interface ActionOrigin {
+  sessionId: number | null;
+  runId: number | null;
+}
+
+/** What is sent to make one. Only the optional fields have a value when left out; `irreversible` does not. */
+export type NewAction =
+  & { requestId: string }
+  & Pick<ActionContent, 'kind' | 'title' | 'irreversible'>
+  & Partial<Pick<ActionContent, 'detail' | 'options' | 'recommended' | 'evidence' | 'blocks'>>;
+
+export type ActionEdit = { rev: number } & Partial<Omit<ActionContent, 'kind'>>;
+
+export class ActionError extends Error {
+  constructor(
+    readonly status: 400 | 404 | 409,
+    readonly code: string,
+    message: string,
+    readonly details: Record<string, unknown> = {},
+  ) {
+    super(message);
+  }
+}
