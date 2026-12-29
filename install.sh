@@ -239,8 +239,9 @@ bundle_has() {
 
 # hub_port — the port the hub of this prefix listens on.
 hub_port() {
-  local port=""
-  if [ -f "$ENV_FILE" ]; then port=$(sed -n 's/^PORT=\([0-9][0-9]*\).*$/\1/p' "$ENV_FILE" | tail -1); fi
+  local port="" file="$ENV_FILE"
+  [ -f "$file" ] || file="${INSTALL_DIR}/.env"
+  if [ -f "$file" ]; then port=$(sed -n 's/^PORT=\([0-9][0-9]*\).*$/\1/p' "$file" | tail -1); fi
   printf '%s' "${port:-3001}"
 }
 
@@ -680,6 +681,14 @@ elif [ "$NO_SERVICE" = true ]; then
 elif [ "$REPAIR_ONLY" = true ] && [ -f "$MISAO_SERVICE_FILE" ]; then
   echo "The misao service is already set up; leaving it unchanged."
 else
+  # The setup writes the socket into hub/.env, which run.sh then reads INSTEAD of a .env in the version's folder: the
+  # settings are taken along first.
+  if [ ! -f "$ENV_FILE" ] && [ -f "${INSTALL_DIR}/.env" ]; then
+    ENV_TMP=$(mktemp "${PREFIX}/hub/.env.tmp.XXXXXX")
+    cat "${INSTALL_DIR}/.env" > "$ENV_TMP"
+    mv "$ENV_TMP" "$ENV_FILE"
+    echo "Your settings were copied from ${INSTALL_DIR}/.env to ${ENV_FILE}, which AZITO reads from now on."
+  fi
   echo "Installing the misao service..."
   if "${INSTALL_DIR}/node" "${INSTALL_DIR}/azito-hub.cjs" misao install --prefix "$PREFIX"; then
     MISAO_ADDED=true
@@ -725,11 +734,16 @@ say_running_hub_is_kept() {
   fi
 }
 
+# hub_answers — something that takes the connection and says nothing is not a hub, and must not hold the installer.
+hub_answers() {
+  curl -sf --connect-timeout 3 --max-time 10 "$HUB_URL" >/dev/null 2>&1
+}
+
 # Service setup
 INSTALL_STAGE="hub service setup"
 HUB_PORT=$(hub_port)
 HUB_URL="http://localhost:${HUB_PORT}/"
-if [ "$NO_SERVICE" != true ] && ! hub_service_active && curl -sf "$HUB_URL" >/dev/null 2>&1; then
+if [ "$NO_SERVICE" != true ] && ! hub_service_active && hub_answers; then
   echo "WARNING: a hub that is not the AZITO service already answers at ${HUB_URL}." >&2
   echo "  The service was not registered. Stop that hub, then run install.sh again." >&2
   NO_SERVICE=true
@@ -749,7 +763,7 @@ elif [ "$PLATFORM" = "linux" ]; then
     systemctl --user start azito
     sleep 2
   fi
-  if curl -sf "$HUB_URL" >/dev/null 2>&1; then
+  if hub_answers; then
     echo "AZITO is running at ${HUB_URL}"
   else
     echo "Service started but health check failed. Check logs:"

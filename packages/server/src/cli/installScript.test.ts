@@ -451,7 +451,7 @@ chmod +x "$destination/node"
       const { home, prefix, callsFile } = prepareEverything();
       fs.rmSync(path.join(home, '.config/systemd/user/azito.service'));
       fs.writeFileSync(path.join(prefix, 'hub', '.env'), 'AZITO_UI_TOKEN=keep\nPORT=4123\n');
-      scriptStub(path.join(bin, 'curl'), '[ "$2" = http://localhost:4123/ ]');
+      scriptStub(path.join(bin, 'curl'), '[ "${!#}" = http://localhost:4123/ ]');
       const result = rerun(home, prefix);
       expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
       expect(result.stderr).toContain('already answers at http://localhost:4123/');
@@ -470,6 +470,21 @@ chmod +x "$destination/node"
       const calls = fs.readFileSync(callsFile, 'utf-8');
       expect(calls).toContain('systemctl --user enable azito');
       expect(calls).not.toMatch(/start azito/);
+    });
+
+    it('takes the settings of the version folder along before misao writes hub/.env, which hides them', () => {
+      const { home, prefix, versionDir } = prepareEverything();
+      const hubEnv = path.join(prefix, 'hub', '.env');
+      fs.rmSync(hubEnv);
+      fs.writeFileSync(path.join(versionDir, '.env'), 'AZITO_UI_TOKEN=mine\nPORT=4123\n');
+      fs.rmSync(path.join(home, '.config/systemd/user/azito-misao.service'));
+      scriptStub(path.join(versionDir, 'node'), `case "$*" in *"misao install"*) echo MISAO_SOCKET=/s >> "${hubEnv}" ;; esac`);
+      const result = rerun(home, prefix, RUNNING);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(fs.readFileSync(hubEnv, 'utf-8')).toBe('AZITO_UI_TOKEN=mine\nPORT=4123\nMISAO_SOCKET=/s\n');
+      expect(fs.statSync(hubEnv).mode & 0o777).toBe(0o600);
+      expect(fs.readFileSync(path.join(versionDir, '.env'), 'utf-8')).toBe('AZITO_UI_TOKEN=mine\nPORT=4123\n');
+      expect(fs.readdirSync(path.join(prefix, 'hub')).filter((name) => name.includes('.tmp.'))).toEqual([]);
     });
 
     it('says that a running hub uses a replaced version only from its next start', () => {
