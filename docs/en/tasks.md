@@ -274,6 +274,31 @@ Select **Restore** on an archived task to recreate the worktree and tmux window 
 - The global task list has a filter for archived tasks.
 - The status dropdown is disabled for archived tasks.
 
+## References (API)
+
+A thread (a task row, including a thread without a project) can have references. For now there is only the API, no screen.
+
+There are 8 kinds: issue, pull request, file, storage, wiki, another thread, window (the number in `W-12`, chats included) and URL. A reference has a target, a title, who added it and when.
+
+| Operation | Route |
+|---|---|
+| List (in the order added) | `GET /api/threads/:id/references` |
+| Add `{ kind, target, title? }` | `POST /api/threads/:id/references` (201 when added, 200 with `created: false` when already there) |
+| Change the title | `PATCH /api/threads/:id/references/:referenceId` |
+| Remove | `DELETE /api/threads/:id/references/:referenceId` |
+
+- One reference per target. Issues and pull requests are the same when host, repository and number are (case ignored). The URL of an issue or a pull request added as `url` becomes that kind
+- A GitLab `owner/repo#12` does not say its host, so it is a separate reference from the URL of the same issue
+- URLs must be `http` or `https`, without a user name or password
+- Another thread and a window must exist when added. A file, a storage object and a wiki page are not checked. A reference stays after its target is gone
+- Titles hold up to 200 characters, a thread up to 500 references (automatic ones are added regardless)
+- An archived thread is read-only
+- Only the UI token and `operator` devices can use this
+
+### Added automatically
+
+A task's issue and the pull requests of all its runs become references. When the source value changes, the reference changes in the same write. An automatic reference can be renamed but not removed (409 `automatic_reference`). If a target you added first also becomes an automatic one, it stays one reference; when the source changes, only the automatic mark is taken away.
+
 ## Task Detail Tabs
 
 The task detail view has the following tabs:
@@ -355,6 +380,12 @@ A task runs on a Windows agent the same way, with these differences:
 - The pushing phase runs `scripts/push.mjs` (the same contract and variables as `push.sh`).
 - Claude Code's trust entry is written for the project directory and the worktree, under both spellings Claude Code uses (`C:/Users/me/repo` since 2.1.x, `C:\Users\me\repo` before). The node executable in the commands is the host's own (the agent reports it in `GET /api/host` `execPath`; the hub's local server uses the hub's node), so `node` need not be on the worker's PATH; in PowerShell a command that starts with a quoted path needs `& ` in front.
 - Code distribution is not available on a Windows agent (#464).
+
+## Thread Notes
+
+Each thread can keep one Markdown note for decisions and working observations. A new note is empty at version 0. A write sends the version it read as `baseVersion`; a successful change advances the version by one. The latest 20 versions, including their bodies, are retained.
+
+When writes arrive from the same version, the first saved body remains. A different body sent from an old version receives 409 `note_changed` with the current note. Resending a body that already matches the current note succeeds without advancing the version. Empty bodies are allowed. Notes on archived threads remain readable, but writes are refused.
 
 ## Task Logs
 
