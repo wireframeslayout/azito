@@ -66,7 +66,7 @@ test('leaves no title and nothing said once the key is read-only, and names them
   await expect(offer.getByText('未送信の書きかけ: 1 件')).toBeVisible();
   await offer.getByLabel('端末の名前').fill('閲覧だけ');
   await offer.getByRole('button', { name: '登録', exact: true }).click();
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('azito.browserScope'))).toBe('read');
+  await page.waitForFunction(() => localStorage.getItem('azito.browserScope') === 'read');
 
   for (const url of [workspace, `${base}/settings/devices`, workspace]) {
     await page.goto(url);
@@ -79,7 +79,7 @@ test('leaves no title and nothing said once the key is read-only, and names them
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('UI トークン').fill(hub.harness.uiToken);
   await dialog.getByRole('button', { name: '変更' }).click();
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('azito.browserScope'))).toBe('full');
+  await page.waitForFunction(() => localStorage.getItem('azito.browserScope') === 'full');
   await page.goto(workspace);
   await expect(page.getByText(MARK, { exact: false }).first()).toBeVisible();
 });

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setUiToken } from '../api/token';
 import { loadHistory, pushHistory } from '../components/transcript/inputHistory';
 import { forgetDrafts, getDraft, writeDraft } from '../components/transcript/composerDraftStore';
 import { loadDraft, saveAttachments, saveDraft, saveSentPaths } from '../components/transcript/transcriptDrafts';
@@ -120,6 +121,18 @@ describe('what runs after the sweep', () => {
     expect(post).not.toHaveBeenCalled();
     expect(enqueue(5, MARK)).toBe(false);
     expect(everything()).not.toContain(MARK);
+  });
+});
+
+describe('a browser last used as a read-only device, now with the UI token', () => {
+  it('writes before the hub has said what the key may do', () => {
+    applyStorageScope('read');
+    setUiToken('ui-token');
+    pushHistory('kept');
+    saveDraft('session-1', 'kept');
+    expect(loadHistory()).toEqual(['kept']);
+    expect(loadDraft('session-1')).toBe('kept');
+    expect(enqueue(1, 'kept')).toBe(true);
   });
 });
 
