@@ -10,7 +10,7 @@ export interface ActivityCursor {
   sourceId: number;
 }
 
-export interface SessionProposalActivity {
+export type SessionProposalActivity = {
   id: number;
   sessionId: number;
   scope: { type: 'global' } | { type: 'project'; projectId: number };
@@ -21,12 +21,13 @@ export interface SessionProposalActivity {
   decidedAt: string | null;
   activityKind?: 'wiki_proposed' | 'wiki_applied';
   activityAt?: string;
-}
+  unreadable?: never;
+} | { id: number; activityKind: 'wiki_proposed' | 'wiki_applied'; at: string; unreadable: true };
 
 type EventWithoutCursor = ThreadActivityEvent & { _sourceId: number; _unreadable?: true };
 type ProposalLookup = (sessionIds: number[], before: ActivityCursor | null, limit: number) => SessionProposalActivity[];
 
-const ISO = (column: string): string => `strftime('%Y-%m-%dT%H:%M:%fZ', ${column})`;
+const ISO = (column: string): string => `strftime('%Y-%m-%dT%H:%M:%fZ', julianday(${column}))`;
 
 function choiceOf(id: number, options: Array<{ id: string; label: string }>, answer: unknown): string | null {
   if (!answer || typeof answer !== 'object' || !('action' in answer) || answer.action !== 'choose' || !('optionId' in answer) || typeof answer.optionId !== 'string') return null;
@@ -211,6 +212,9 @@ export class SqliteThreadActivityRepository {
     const threadBySession = new Map(sessions.map(({ id }) => [id, threadId]));
     const proposals = proposalsOf(sessions.map(({ id }) => id), before, limit);
     const all = proposals.flatMap((proposal): EventWithoutCursor[] => {
+      if ('unreadable' in proposal && proposal.unreadable) {
+        return [{ id: eventId(proposal.activityKind, proposal.id), at: proposal.at, kind: proposal.activityKind, _sourceId: proposal.id, _unreadable: true } as EventWithoutCursor];
+      }
       if (!threadBySession.has(proposal.sessionId)) return [];
       const common = { proposalId: proposal.id, scope: proposal.scope, pageId: proposal.pageId, title: proposal.title };
       if (proposal.activityKind && proposal.activityAt) {

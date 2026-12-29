@@ -101,6 +101,75 @@ describe('SqliteThreadActivityRepository', () => {
     expect(before).toBeUndefined();
   });
 
+  it('keeps unreadable wiki proposals in their page positions so later proposals remain reachable', () => {
+    const { repo, addSession } = setup();
+    addSession(11, 1);
+    const proposals = [
+      { id: 1000, activityKind: 'wiki_proposed' as const, at: '2026-01-02T03:05:02.000Z', unreadable: true as const },
+      { id: 999, activityKind: 'wiki_proposed' as const, at: '2026-01-02T03:05:01.000Z', unreadable: true as const },
+      ...Array.from({ length: 60 }, (_, index) => ({ id: 998 - index, sessionId: 11, scope: { type: 'global' as const }, pageId: `p-${index}`, title: 'Proposal', status: 'pending' as const,
+        createdAt: `2026-01-02T03:04:${String(59 - index).padStart(2, '0')}.000Z`, decidedAt: null, activityKind: 'wiki_proposed' as const,
+        activityAt: `2026-01-02T03:04:${String(59 - index).padStart(2, '0')}.000Z` })),
+    ];
+    const atOf = (proposal: typeof proposals[number]) => 'unreadable' in proposal ? proposal.at : proposal.activityAt;
+    const activity = new ThreadActivity(repo, (_sessionIds, before, limit) => proposals
+      .filter((proposal) => before === null || [atOf(proposal), proposal.activityKind, proposal.id].join('|') < [before.at, before.kind, before.sourceId].join('|'))
+      .sort((a, b) => atOf(a) === atOf(b) ? (a.activityKind === b.activityKind ? b.id - a.id : a.activityKind < b.activityKind ? 1 : -1) : atOf(a) < atOf(b) ? 1 : -1)
+      .slice(0, limit + 1));
+    const ids: string[] = [];
+    let before: string | undefined;
+    for (let pageNo = 0; pageNo < 10; pageNo += 1) {
+      const page = activity.list(1, { limit: 50, before });
+      ids.push(...page.events.map(({ id }) => id));
+      before = page.next ?? undefined;
+      if (!before) break;
+    }
+    const wikiIds = ids.filter((id) => id.startsWith('wiki_'));
+    expect(wikiIds).toHaveLength(60);
+    expect(wikiIds).toContain('wiki_proposed:939');
+    expect(wikiIds).not.toContain('wiki_proposed:999');
+    expect(wikiIds).not.toContain('wiki_proposed:1000');
+    expect(before).toBeUndefined();
+  });
+
+  it('returns the same seeded mixed wiki events for every requested page size', () => {
+    const { db, repo, addSession } = setup();
+    db.prepare("UPDATE tasks SET created_at = '2026-01-01 00:00:00'").run();
+    addSession(11, 1);
+    let random = 0x644;
+    const nextRandom = () => { random = (random * 1664525 + 1013904223) >>> 0; return random; };
+    const proposals = Array.from({ length: 140 }, (_, index) => {
+      const id = index + 1;
+      const activityKind = nextRandom() % 2 ? 'wiki_proposed' as const : 'wiki_applied' as const;
+      const minute = String(Math.floor(index / 60)).padStart(2, '0');
+      const second = String(index % 60).padStart(2, '0');
+      const activityAt = `2026-01-02T03:${minute}:${second}.000Z`;
+      if (nextRandom() % 5 === 0) return { id, activityKind, at: activityAt, unreadable: true as const };
+      return { id, sessionId: 11, scope: { type: 'global' as const }, pageId: `p-${id}`, title: 'Proposal', status: 'pending' as const,
+        createdAt: activityAt, decidedAt: null, activityKind, activityAt };
+    });
+    const atOf = (proposal: typeof proposals[number]) => 'unreadable' in proposal ? proposal.at : proposal.activityAt;
+    const activity = new ThreadActivity(repo, (_sessionIds, before, limit) => {
+      const older = proposals.filter((proposal) => before === null || atOf(proposal) < before.at ||
+        (atOf(proposal) === before.at && (proposal.activityKind < before.kind || (proposal.activityKind === before.kind && proposal.id < before.sourceId))));
+      older.sort((a, b) => atOf(a) === atOf(b) ? (a.activityKind === b.activityKind ? b.id - a.id : a.activityKind < b.activityKind ? 1 : -1) : atOf(a) < atOf(b) ? 1 : -1);
+      return older.slice(0, limit + 1);
+    });
+    const expected = activity.list(1, { limit: 200 }).events.map(({ id }) => id).filter((id) => id.startsWith('wiki_'));
+    for (const limit of [1, 2, 3, 7, 50]) {
+      const actual: string[] = [];
+      let before: string | undefined;
+      for (let pageNo = 0; pageNo < 200; pageNo += 1) {
+        const page = activity.list(1, { limit, before });
+        actual.push(...page.events.map(({ id }) => id).filter((id) => id.startsWith('wiki_')));
+        before = page.next ?? undefined;
+        if (!before) break;
+      }
+      expect(actual.length, `count limit=${limit}`).toBe(expected.length);
+      expect(actual, `limit=${limit}`).toEqual(expected);
+    }
+  });
+
   it('keeps a prior cursor stable when newer rows are added and works after its source row is deleted', () => {
     const { db, activity } = setup();
     for (let id = 1; id <= 10; id += 1) {
@@ -114,6 +183,18 @@ describe('SqliteThreadActivityRepository', () => {
     const afterDelete = activity.list(1, { limit: 3, before: first.next! });
     expect(initialSecond.events.map(({ id }) => id)).toEqual(afterDelete.events.map(({ id }) => id));
     expect(initialSecond.events.map(({ id }) => id)).not.toContain('action_created:20');
+  });
+
+  it('normalizes SQLite 24:00 timestamps before returning a continuation cursor', () => {
+    const { db, activity } = setup();
+    db.prepare("UPDATE tasks SET created_at = '2026-01-01 00:00:00'").run();
+    db.prepare(`INSERT INTO actions (id, request_id, thread_id, kind, title, detail, options, evidence, irreversible, created_at)
+      VALUES (1, 'late', 1, 'todo', 'Late', '', '[]', '[]', 0, '2026-01-02 24:00:00'),
+             (2, 'midnight', 1, 'todo', 'Midnight', '', '[]', '[]', 0, '2026-01-03 00:00:00')`).run();
+    const first = activity.list(1, { limit: 1 });
+    expect(first.events[0]?.at).toBe('2026-01-03T00:00:00.000Z');
+    expect(first.next).not.toBeNull();
+    expect(activity.list(1, { limit: 1, before: first.next! }).events).toHaveLength(1);
   });
 
   it('emits separate proposal and application events through the supplied wiki reader', () => {

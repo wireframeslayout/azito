@@ -91,7 +91,3 @@ export interface SessionProposal {
   createdAt: string;
   decidedAt: string | null;
 }
-
-export interface RejectedSessionProposal extends Omit<SessionProposal, 'status'> {
-  status: 'rejected';
-}

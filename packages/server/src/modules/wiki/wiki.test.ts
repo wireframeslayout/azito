@@ -104,16 +104,14 @@ describe('scope of a session', () => {
 });
 
 describe('proposals', () => {
-  it('includes rejected conversation proposals only when requested', async () => {
+  it('excludes rejected conversation proposals', async () => {
     const made = await fx.wiki.changes.propose(SESSION, proposal({
       pageId: 'discarded', title: 'Discarded', kind: 'fact', source: 'test', body: 'draft\n', autoApply: false,
     }));
     expect(fx.wiki.queries.sessionProposals(OPERATOR, [1]).map(({ status }) => status)).toEqual(['pending']);
     await fx.wiki.changes.reject(OPERATOR, made.proposalId);
     expect(fx.wiki.queries.sessionProposals(OPERATOR, [1])).toEqual([]);
-    expect(fx.wiki.queries.sessionProposals(OPERATOR, [1], true)).toMatchObject([
-      { id: made.proposalId, sessionId: 1, status: 'rejected' },
-    ]);
+    expect(fx.wiki.queries.sessionProposals(OPERATOR, [1])).toEqual([]);
   });
 
   it('pages proposal activity by event kind, time and id without loading full proposal rows', async () => {

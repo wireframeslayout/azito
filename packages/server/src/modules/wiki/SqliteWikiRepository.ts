@@ -71,14 +71,14 @@ export class SqliteWikiRepository {
   }
 
   /** What these conversations proposed that still stands. Raw rows: the reader decides what one broken row costs. */
-  standingRowsOfSessions(sessionIds: string[], includeRejected = false, includeInactive = false): ProposalRow[] {
+  standingRowsOfSessions(sessionIds: string[]): ProposalRow[] {
     return this.db.prepare(
-      `SELECT * FROM wiki_proposals WHERE external = 1 AND ${includeInactive ? '1 = 1' : `status IN (${includeRejected ? "'pending', 'applied', 'rejected'" : "'pending', 'applied'"})`}
+      `SELECT * FROM wiki_proposals WHERE external = 1 AND status IN ('pending', 'applied')
        AND session_id IN (SELECT value FROM json_each(?))`,
     ).all(JSON.stringify(sessionIds)) as ProposalRow[];
   }
 
-  activityRowsOfSessions(sessionIds: string[], before: { at: string; kind: string; sourceId: number } | null, limit: number): Array<Pick<ProposalRow, 'id' | 'session_id' | 'folder' | 'page_id' | 'content' | 'status' | 'created_at' | 'decided_at'> & { activity_kind: string; activity_at: string | null }> {
+  activityRowsOfSessions(sessionIds: string[], before: { at: string; kind: string; sourceId: number } | null, limit: number): Array<Pick<ProposalRow, 'id' | 'session_id' | 'folder' | 'page_id' | 'content' | 'status' | 'created_at' | 'decided_at'> & { activity_kind: string; activity_at: string | null; at: string | null }> {
     const cursor = before ? 'WHERE (at, activity_kind, id) < (?, ?, ?)' : '';
     const params: unknown[] = [JSON.stringify(sessionIds)];
     if (before) params.push(before.at, before.kind, before.sourceId);
@@ -94,7 +94,7 @@ export class SqliteWikiRepository {
         FROM wiki_proposals WHERE external = 1 AND status = 'applied' AND decided_at IS NOT NULL AND session_id IN (SELECT value FROM json_each(?))
       )
       SELECT * FROM activity ${cursor} ORDER BY at DESC, activity_kind COLLATE BINARY DESC, id DESC LIMIT ?
-    `).all(...[params[0], params[0], ...params.slice(1)]) as Array<Pick<ProposalRow, 'id' | 'session_id' | 'folder' | 'page_id' | 'content' | 'status' | 'created_at' | 'decided_at'> & { activity_kind: string; activity_at: string | null }>;
+    `).all(...[params[0], params[0], ...params.slice(1)]) as Array<Pick<ProposalRow, 'id' | 'session_id' | 'folder' | 'page_id' | 'content' | 'status' | 'created_at' | 'decided_at'> & { activity_kind: string; activity_at: string | null; at: string | null }>;
   }
 
   countPendingOfSession(sessionId: string): number {
