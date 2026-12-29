@@ -1,22 +1,26 @@
 import { useTranslation } from 'react-i18next';
-import { messageStatus, type MessageState as State } from './messageStatus';
+import { messageStatus, type MessageState as DeliveryState } from './messageStatus';
+import './messages.css';
 
-interface MessageStateProps {
-  state: State;
-  reason: string | null;
-}
-
-/** Where a message got to: a dot whose shape and colour differ by state, the words, and what to do next. */
-export function MessageState({ state, reason }: MessageStateProps) {
+/**
+ * What became of a message: a dot and a word, and why it has not arrived with what to do about it. Two pieces of the
+ * wrapping row it is put in; the second takes a line of its own.
+ */
+export function MessageState({ state, reason }: { state: DeliveryState; reason: string | null }) {
   const { t } = useTranslation('messages');
   const { stateKey, reasonKey, nextKey } = messageStatus(state, reason);
   return (
-    <span className={`message-state is-${state}`}>
-      <span className="message-state-dot" aria-hidden="true" />
-      <span className="message-state-words">
-        <span>{t(stateKey)}{reasonKey && ` ・ ${t(reasonKey)}`}</span>
-        {nextKey && <span className="message-state-next">{t(nextKey)}</span>}
+    <>
+      <span className={`message-state is-${state}`} aria-live="polite">
+        <span className="message-state-dot" aria-hidden="true" />
+        {t(stateKey)}
       </span>
-    </span>
+      {reasonKey && (
+        <span className="message-state-detail">
+          <span>{t(reasonKey)}</span>
+          {nextKey && <span>{t(nextKey)}</span>}
+        </span>
+      )}
+    </>
   );
 }

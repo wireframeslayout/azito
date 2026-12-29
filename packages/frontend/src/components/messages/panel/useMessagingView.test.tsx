@@ -384,8 +384,8 @@ describe('the list and the exchange', () => {
     await openList();
     expect(screen.getByRole('dialog')).toHaveTextContent(t('today', { count: 3 }));
     expect(row('W-52')).toHaveTextContent('W-52 ・ Codex');
-    expect(row('W-52')).toHaveTextContent('届きました ・ まだ読まれていません');
-    expect(row('W-30')).toHaveTextContent('送れませんでした ・ 相手の会話がありません');
+    for (const words of ['届きました', 'まだ読まれていません']) expect(row('W-52')).toHaveTextContent(words);
+    for (const words of ['送れませんでした', '相手の会話がありません']) expect(row('W-30')).toHaveTextContent(words);
     expect(row('W-52')).toHaveFocus();
   });
 

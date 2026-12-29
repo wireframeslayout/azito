@@ -42,6 +42,8 @@ import { scheduleName, scheduleWarning } from './scheduleWarning';
 import { usePendingMessages } from './usePendingMessages';
 import { watchChat } from '../../lib/watchedChats';
 import { waitingTurns, withoutWaiting } from './waitingTurns';
+import { placeMessages, replaceNotices } from '../messages/inline/placeMessages';
+import { useInlineMessages } from '../messages/inline/useInlineMessages';
 
 /** Why a conversation's text cannot be read. */
 const WORDED_FAILURES: ReadonlySet<string> = new Set([
@@ -118,7 +120,6 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
   const controls = useSessionControls(session.id, refresh);
   const handoff = useHandoff(session, refresh);
   const inCli = capabilities.handoff === 'to_chat';
-  const contextHistory = useMemo(() => deriveContextHistory(feed.entries), [feed.entries]);
   const pending = usePendingMessages(session.id, detail.turns, feed.entries, feed.readNow);
   const draftKey = `session-${session.id}`;
   const menuRef = useRef<HTMLDivElement>(null);
@@ -133,7 +134,21 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
     onFork: fork.open,
     onOpen,
   });
-  const entries = withoutWaiting(forkView.entries, earlier === null ? waitingTurns(detail.turns) : []);
+  // The log and the history show messages between conversations as rows; everything else counts the record as it is.
+  const inherited = forkView.fork?.folded?.entries;
+  const onScreen = useMemo(() => (inherited ? [...inherited, ...feed.entries] : feed.entries), [inherited, feed.entries]);
+  const messages = useInlineMessages(session.number, onScreen, { paused: subagents.selected !== null });
+  // Kept while its inputs are: an answer that streams draws the footer many times a second, not the entries.
+  const recorded = useMemo(
+    () => withoutWaiting(forkView.entries, earlier === null ? waitingTurns(detail.turns) : []),
+    [forkView.entries, detail.turns, earlier],
+  );
+  const entries = useMemo(() => placeMessages(recorded, messages, { closed: earlier !== null }), [recorded, messages, earlier]);
+  const shownInherited = useMemo(() => inherited && replaceNotices(inherited, messages), [inherited, messages]);
+  const shownFork = forkView.fork?.folded && shownInherited
+    ? { ...forkView.fork, folded: { ...forkView.fork.folded, entries: shownInherited } }
+    : forkView.fork;
+  const contextHistory = useMemo(() => deriveContextHistory(replaceNotices(feed.entries, messages)), [feed.entries, messages]);
   const actions = capabilities.fork ? [{
     name: 'fork',
     description: t('fork.command'),
@@ -241,7 +256,7 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
             ref: logRef,
             entries,
             loading: feed.loading && entries.length === 0 && provisional.length === 0,
-            fork: forkView.fork,
+            fork: shownFork,
             replyActions: forkView.replyActions,
             notFound: feed.notFound,
             notFoundTitle: missing ? t('transcriptMissing.title') : undefined,

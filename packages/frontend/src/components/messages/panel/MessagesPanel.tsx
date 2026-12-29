@@ -78,7 +78,9 @@ export default function MessagesPanel({ overview, stale, onRetry, onClose, toggl
                   <span className="messages-peer-excerpt">
                     {one.last.direction === 'out' ? t('messaging.you', { text: one.last.excerpt }) : one.last.excerpt}
                   </span>
-                  <MessageState state={one.last.state} reason={one.last.reason} />
+                  <span className="messages-state">
+                    <MessageState state={one.last.state} reason={one.last.reason} />
+                  </span>
                 </button>
               </li>
             ))}

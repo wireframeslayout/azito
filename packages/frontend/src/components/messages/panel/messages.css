@@ -29,6 +29,9 @@
 .messages-bubble-meta { color: var(--text-dim); font-size: var(--font-xs); }
 .messages-bubble-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-sm); line-height: var(--leading-body); }
 
+/* The row `MessageState`'s two pieces wrap in: why it has not arrived takes a line of its own. */
+.messages-state { display: flex; flex-wrap: wrap; row-gap: var(--space-1); min-width: 0; font-size: var(--font-xs); line-height: var(--leading-body); }
+
 .messages-foot { padding: var(--space-2) var(--space-1) var(--space-1); border-top: 1px solid var(--border); }
 
 .messaging-dialog-text { display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--font-md); line-height: var(--leading-body); }

@@ -11,4 +11,14 @@ describe('message reasons', () => {
     expect(reasons).toEqual(expect.arrayContaining(['no_wake_path', 'unread_in_terminal', 'messaging_off']));
     expect([...new Set(reasons)].filter((reason) => messageReasonGroup(reason) === null)).toEqual([]);
   });
+
+  // Passed on from a thrown error (a refusal before the start, or the OS's own code), so not found by reading this module.
+  it('has wording for the reasons that are passed on from errors', () => {
+    expect(['isolated_server', 'server_not_found', 'ECONNREFUSED', 'EACCES'].map(messageReasonGroup))
+      .toEqual(['stalled', 'stalled', 'agentNotRunning', 'notNow']);
+  });
+
+  it('promises no retry for a start that failed, which is not sent again', () => {
+    expect(messageReasonGroup('start_failed')).toBeNull();
+  });
 });

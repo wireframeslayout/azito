@@ -110,7 +110,9 @@ export default function MessageThread({ number, peer, about, onBack, onClose }: 
                   <time>{formatRelativeTime(message.createdAt, i18n.language)}</time>
                 </span>
                 <p className="messages-bubble-text">{message.text}</p>
-                <MessageState state={message.state} reason={message.reason} />
+                <span className="messages-state">
+                  <MessageState state={message.state} reason={message.reason} />
+                </span>
               </li>
             ))}
           </ol>

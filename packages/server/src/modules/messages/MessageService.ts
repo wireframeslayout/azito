@@ -95,7 +95,7 @@ export class MessageService {
       let name = names.get(number);
       if (name === undefined) {
         const found = this.deps.conversations.resolveNumber(number);
-        name = this.currentName(number, found, this.deps.repo.lastSentName(number, fromNumber));
+        name = this.currentName(number, found, () => this.deps.repo.lastSentName(number, fromNumber));
         names.set(number, name);
       }
       return name;
@@ -117,14 +117,14 @@ export class MessageService {
   }
 
   /** Who a numbered conversation has been writing with (operator API). `since`: the start of the viewer's day. */
-  overview(numberText: string, since: Date): MessagesOverview {
+  overview(numberText: string, since: string): MessagesOverview {
     const target = this.targetFromText(numberText);
-    const summaries = this.deps.repo.peerSummaries(target.number, toLedgerTime(since), EXCERPT_LENGTH);
+    const summaries = this.deps.repo.peerSummaries(target.number, toLedgerStart(since), EXCERPT_LENGTH);
     const peers = summaries.map((summary): MessageOverviewPeer => {
       const peer = this.deps.conversations.resolveNumber(summary.peerNumber);
       return {
         number: formatNumber(summary.peerNumber),
-        name: this.currentName(summary.peerNumber, peer, summary.peerName),
+        name: this.currentName(summary.peerNumber, peer, () => summary.peerName),
         harness: peer && this.harnessOfTarget(peer),
         exists: peer !== null && !this.isArchived(peer),
         count: summary.count,
@@ -202,9 +202,9 @@ export class MessageService {
   }
 
   /** A conversation's name now; for one that is gone, the name it last wrote under. */
-  private currentName(number: number, target: ConversationTarget | null, lastSentName: string | null): string {
+  private currentName(number: number, target: ConversationTarget | null, lastSentName: () => string | null): string {
     if (target) return this.nameOf(target) ?? formatNumber(number);
-    return lastSentName ?? formatNumber(number);
+    return lastSentName() ?? formatNumber(number);
   }
 
   private harnessOfTarget(target: ConversationTarget): AgentHarness | null {
@@ -378,7 +378,11 @@ export class MessageService {
   }
 }
 
-/** A time as the ledger writes it: UTC, `YYYY-MM-DD HH:MM:SS`. */
-function toLedgerTime(time: Date): string {
-  return time.toISOString().slice(0, 19).replace('T', ' ');
+/**
+ * The first second of the ledger's times (UTC, `YYYY-MM-DD HH:MM:SS`) at or after an ISO 8601 time. A fraction is read
+ * from the text: `Date` drops what is finer than a millisecond.
+ */
+function toLedgerStart(time: string): string {
+  const second = Math.floor(Date.parse(time) / 1000) + (/\.\d*[1-9]/.test(time) ? 1 : 0);
+  return new Date(second * 1000).toISOString().slice(0, 19).replace('T', ' ');
 }

@@ -121,7 +121,7 @@ export class SqliteMessageRepository {
     if (only.peers) {
       conditions.push('(CASE WHEN from_number = @number THEN to_number ELSE from_number END) IN (SELECT value FROM json_each(@peers))');
     }
-    if (only.ids) conditions.push('id IN (SELECT value FROM json_each(@ids))');
+    if (only.ids) conditions.push('lower(id) IN (SELECT lower(value) FROM json_each(@ids))');
     const rows = this.db.prepare(`
       SELECT * FROM conversation_messages WHERE ${conditions.join(' AND ')}
       ORDER BY created_at DESC, rowid DESC LIMIT @limit
