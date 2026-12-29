@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, FormSelect, MenuButton } from '../ui';
 import { Icon } from '../ui/Icon';
+import type { ContextMenuItem } from '../ContextMenu';
 import type { ChatCapabilities } from '../transcript/chatCapabilities';
 import type { SessionDetail } from './sessionTypes';
 import { ChatTitle } from './ChatTitle';
@@ -18,9 +19,12 @@ interface SessionHeaderProps {
   capabilities: ChatCapabilities;
   /** The button of the conversation's subagents. */
   subagents: ReactNode;
+  /** The count of the conversation's messages, and the menu's item that turns them on and off. */
+  messagesButton: ReactNode;
+  messagingItem: ContextMenuItem | null;
 }
 
-export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli, capabilities, subagents }: SessionHeaderProps) {
+export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli, capabilities, subagents, messagesButton, messagingItem }: SessionHeaderProps) {
   const { t } = useTranslation('chat');
   const { session, conversations } = detail;
   return (
@@ -35,6 +39,7 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
         </FormSelect>
       )}
       {subagents}
+      {messagesButton}
       {!session.archivedAt && (
         <>
           {capabilities.handoff === 'to_cli' && onOpenCli && <Button size="sm" onClick={onOpenCli}>{t('cli.open')}</Button>}
@@ -43,6 +48,7 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
             className="icon-btn toolbar-btn"
             items={[
               { label: t('settings'), onClick: onSettings },
+              ...(messagingItem ? [messagingItem] : []),
               { label: t('archive'), onClick: onArchive, disabled: session.activity !== 'idle' || capabilities.handoff !== 'to_cli' },
             ]}
           >

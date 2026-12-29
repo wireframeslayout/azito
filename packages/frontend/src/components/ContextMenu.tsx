@@ -9,6 +9,8 @@ export interface ContextMenuItem {
   icon?: string | ReactNode;
   danger?: boolean;
   selected?: boolean;
+  /** `selected` is a switch of its own, not one of a group. */
+  checkable?: boolean;
   disabled?: boolean;
   title?: string;
   separator?: boolean;
@@ -145,7 +147,7 @@ export default function ContextMenu({ menu, onClose }: { menu: ContextMenuState;
           ? <div key={i} role="separator" className="menu-separator" />
           : (
             <button key={i} type="button" data-menu-item
-              role={item.selected === undefined ? 'menuitem' : 'menuitemradio'}
+              role={item.selected === undefined ? 'menuitem' : item.checkable ? 'menuitemcheckbox' : 'menuitemradio'}
               aria-checked={item.selected}
               tabIndex={-1}
               disabled={item.disabled}

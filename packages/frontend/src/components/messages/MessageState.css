@@ -1,0 +1,11 @@
+.message-state { display: flex; align-items: baseline; gap: var(--space-1); min-width: 0; font-size: var(--font-xs); line-height: var(--leading-body); color: var(--text-dim); }
+.message-state-words { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.message-state-next { display: block; }
+/* A ring for waiting (dashed) and delivered, a disc for read, a cross for failed: the colour is not the only sign. */
+.message-state-dot { position: relative; flex-shrink: 0; width: 8px; height: 8px; border-radius: var(--radius-full); border: 1.5px dashed currentColor; }
+.message-state.is-notified .message-state-dot { border-style: solid; border-color: var(--accent); }
+.message-state.is-read .message-state-dot { border-style: solid; border-color: var(--success); background: var(--success); }
+.message-state.is-failed .message-state-dot { border: 0; }
+.message-state.is-failed .message-state-dot::before,
+.message-state.is-failed .message-state-dot::after { content: ''; position: absolute; inset: 3px 0 auto; height: 2px; background: var(--danger); transform: rotate(45deg); }
+.message-state.is-failed .message-state-dot::after { transform: rotate(-45deg); }

@@ -22,6 +22,8 @@ import { resolveWindowViewMode, type WindowViewMode } from '../lib/windowViewMod
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useToast } from '../hooks/useToast';
 import { useWorkspaceTargets } from '../hooks/useWorkspaceTargets';
+import { useAgentActivity } from '../hooks/useAgentActivity';
+import { useMessagingView } from './messages/panel/useMessagingView';
 import type { Project, Task, Session } from '../pages/workspace/types';
 import { resolveTerminalTarget, resolveTabTargetRef, type TerminalRef } from '../lib/terminalRef';
 import { PENDING_TERMINAL_OPEN_TTL_MS } from '../lib/terminalTargetOpen';
@@ -206,7 +208,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
     if (!showQuickKeyBar) setKeyboardOverlayOpen(false);
   }, [showQuickKeyBar, keyboardOverlayOpen]);
 
-  const handleRespawn = useCallback(async function perform(force = false) {
+  const handleRespawn = useCallback(async function perform(force = false, onDone?: () => void) {
     if (respawnWindowId === null) return;
     setRespawning(true);
     setRespawnError(null);
@@ -217,7 +219,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
           resources: res.resources,
           retry: () => {
             setResourceWarning(null);
-            void perform(true);
+            void perform(true, onDone);
           },
         });
         return;
@@ -237,6 +239,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
       setConnectFailed(false);
       setRespawnError(null);
       setXtermKey((k) => k + 1);
+      onDone?.();
       onRetargetTab?.(serverName, respawnWindowId, await fetchSessionsOrUndefined(serverName));
       onWindowChanged?.();
     } catch (err) {
@@ -245,6 +248,15 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
       setRespawning(false);
     }
   }, [respawnWindowId, serverName, onRetargetTab, onWindowChanged, showToast, t]);
+
+  const { activityStatus } = useAgentActivity();
+  const messaging = useMessagingView({
+    // The window's number is its first pane's: a split pane is not a conversation of its own.
+    number: windowId !== null && (terminalRef?.pane ?? 1) <= 1 ? formatWindowId(windowId) : null,
+    // The record is not read by the terminal view; the window starting and ending work stands for it.
+    changeSignal: activityStatus(serverName, target),
+    restart: { respawn: (onDone) => void handleRespawn(false, onDone), respawning, error: respawnError },
+  });
 
   // The pane-unavailable notice can open a pane in the window, which needs the window's MuxRef.
   const windowMuxRef = useMemo<string | null>(() => {
@@ -362,6 +374,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
         <div style={{ marginLeft: (activePaneName && !isMobile) ? undefined : 'auto', display: 'flex', alignItems: 'center', gap: 8, paddingRight: 4, minWidth: 0 }}>
           {isTaskOwnedPane && <TaskOwnedPaneBadge />}
           <div ref={setSubagentSlot} style={{ display: 'contents' }} />
+          {messaging.button}
           {windowId !== null && <ChatReturnButton windowId={windowId} noticeSlot={noticeSlot} />}
           {!isMobile && windowId !== null && viewModeProp === undefined && (
             <SegmentedToggle
@@ -383,6 +396,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
             projectId={projectId}
             onOpenTask={onOpenTask}
             onChanged={onWindowChanged}
+            messaging={messaging.menuItem}
           />
           {showSplit && onSplitPane && <IconButton title={t('terminal.splitHorizontal')} onClick={() => onSplitPane('h')} size="sm"><Icon name="split-h" size={14} /></IconButton>}
           {showSplit && onSplitPane && <IconButton title={t('terminal.splitVertical')} onClick={() => onSplitPane('v')} size="sm"><Icon name="split-v" size={14} /></IconButton>}
@@ -645,6 +659,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
           onChangeViewMode={windowId !== null ? changeViewMode : undefined}
         />
       )}
+      {messaging.dialog}
       <ResourceWarningDialog
         open={resourceWarning !== null}
         title={t('resourceWarning.title')}

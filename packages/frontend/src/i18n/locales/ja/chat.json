@@ -289,5 +289,41 @@
     "openMade": "そのチャットを開く",
     "unsent": "送った文（新しいフォークで送り直せます）",
     "nameCut": "名前は {{max}} 文字までです。長い分は切りました。"
+  },
+  "messaging": {
+    "toggle": "ほかの会話と連絡する",
+    "title": "連絡",
+    "today_one": "今日 {{count}} 件",
+    "today_other": "今日 {{count}} 件",
+    "count_one": "{{count}} 件",
+    "count_other": "{{count}} 件",
+    "you": "あなた: {{text}}",
+    "empty": "連絡はまだありません",
+    "emptyHint": "連絡をオンにした会話どうしで送り合えます。",
+    "stale": "読み直せませんでした。",
+    "loadFailed": "読み込めませんでした。",
+    "offFailed": "オフにできませんでした: {{error}}",
+    "back": "戻る",
+    "openConversation": "会話を開く",
+    "thread": "{{name}} とのやりとり",
+    "limit": "最新の {{count}} 件です",
+    "sent": "送信",
+    "received": "受信",
+    "confirm": {
+      "peers": "オンにした会話どうしで、連絡を送り合えるようになります。",
+      "usage": "連絡が届くと、この会話は自動で動き、利用枠を使います。",
+      "noWake": "届いた連絡では、自動で動きません。",
+      "unattended": "連絡をきっかけに、確認なしで変更や実行をすることがあります。",
+      "turnOn": "オンにする"
+    },
+    "restart": {
+      "needed": "開き直すまで、連絡は自動で届きません。",
+      "stops": "開き直すと、このウィンドウでいま動いている作業は止まります。",
+      "cli": "開き直すまで、連絡は自動で届きません。CLI を開き直す（チャットに戻して、CLI で開く）と、自動で届きます。",
+      "run": "開き直す",
+      "later": "あとで"
+    },
+    "button_one": "連絡 {{count}} 件",
+    "button_other": "連絡 {{count}} 件"
   }
 }

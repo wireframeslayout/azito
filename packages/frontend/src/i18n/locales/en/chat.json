@@ -289,5 +289,41 @@
     "openMade": "Open that chat",
     "unsent": "What was sent (send it again in a new fork)",
     "nameCut": "A name is at most {{max}} characters: the rest was cut off."
+  },
+  "messaging": {
+    "toggle": "Exchange messages with other conversations",
+    "title": "Messages",
+    "button_one": "{{count}} message",
+    "button_other": "{{count}} messages",
+    "today_one": "{{count}} today",
+    "today_other": "{{count}} today",
+    "count_one": "{{count}} message",
+    "count_other": "{{count}} messages",
+    "you": "You: {{text}}",
+    "empty": "No messages yet",
+    "emptyHint": "Conversations with messaging on can write to each other.",
+    "stale": "Could not be read again.",
+    "loadFailed": "Could not be loaded.",
+    "offFailed": "Could not be turned off: {{error}}",
+    "back": "Back",
+    "openConversation": "Open conversation",
+    "thread": "Messages with {{name}}",
+    "limit": "The latest {{count}}",
+    "sent": "Sent",
+    "received": "Received",
+    "confirm": {
+      "peers": "Conversations that have this on can send messages to each other.",
+      "usage": "When a message arrives, this conversation starts working on its own and uses your usage allowance.",
+      "noWake": "An arriving message does not start any work on its own.",
+      "unattended": "A message may lead to changes or commands being run without asking you.",
+      "turnOn": "Turn on"
+    },
+    "restart": {
+      "needed": "Messages do not arrive on their own until it is started again.",
+      "stops": "Starting it again stops what is running in this window now.",
+      "cli": "Messages do not arrive on their own until it is started again. Start the CLI again (go back to the chat, then open it in the CLI).",
+      "run": "Start again",
+      "later": "Later"
+    }
   }
 }

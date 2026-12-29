@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { stripReferenceBlock } from '@azito/shared';
+import { formatWindowId, stripReferenceBlock } from '@azito/shared';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useConfirm } from '../../hooks/useConfirm';
+import { useMessagingView } from '../messages/panel/useMessagingView';
 import { Button, Notice } from '../ui';
 import ChatComposer from '../transcript/ChatComposer';
 import ChatSurface from '../transcript/ChatSurface';
@@ -120,6 +121,7 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
   const contextHistory = useMemo(() => deriveContextHistory(feed.entries), [feed.entries]);
   const pending = usePendingMessages(session.id, detail.turns, feed.entries, feed.readNow);
   const draftKey = `session-${session.id}`;
+  const messaging = useMessagingView({ number: formatWindowId(session.number), changeSignal: feed.entries.at(-1)?.uuid ?? null });
   const fork = useFork(session.id);
   const forkView = useForkView({
     detail,
@@ -219,6 +221,8 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
               onOpenCli={inCli || session.problem ? undefined : () => void handoff.openCli()}
               capabilities={capabilities}
               subagents={subagentView.menu}
+              messagesButton={messaging.button}
+              messagingItem={messaging.menuItem}
             />
           )}
           notice={(
@@ -292,6 +296,7 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
               onOpenMade={(made) => { fork.close(); refresh(); onOpen(made, null); }}
             />
           )}
+          {messaging.dialog}
           {settingsOpen && <SessionSettingsDialog session={session} onClose={() => setSettingsOpen(false)} onSaved={() => { setSettingsOpen(false); refresh(); }} />}
         </ChatSurface>
       </SubagentLinkContext>

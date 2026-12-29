@@ -1,0 +1,125 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useConversationDirectory } from '../../../hooks/useConversationDirectory';
+import { formatRelativeTime } from '../../../utils/time';
+import { isNearBottom } from '../../transcript/scrollFollow';
+import { Button } from '../../ui/Button';
+import { CompactState } from '../../ui/EmptyState';
+import { LoadingState } from '../../ui/LoadingState';
+import { ToolbarButton } from '../../ui/ToolbarButton';
+import MessageState from '../MessageState';
+import { readThread, type ConversationMessage, type MessagePeerSummary } from './pendingContract';
+
+const INTERVAL_MS = 10_000;
+/** What `GET /api/messages` answers at most. */
+const THREAD_LIMIT = 100;
+
+/** The exchange with one conversation, oldest first; read again every 10 seconds and when a new message is counted. */
+function useThread(number: string, peer: string, lastId: string) {
+  const [thread, setThread] = useState<{ messages: ConversationMessage[] | null; failed: boolean }>({ messages: null, failed: false });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let over = false;
+    let asked = 0;
+    const load = async () => {
+      if (document.visibilityState === 'hidden') return;
+      const mine = ++asked;
+      const answer = await readThread(number, peer).catch(() => null);
+      if (over || mine !== asked) return;
+      const body = answer?.status === 200 ? answer.body : null;
+      // The hub answers newest first; reversed, messages of the same second keep the order they were written in.
+      setThread((before) => (body ? { messages: [...body].reverse(), failed: false } : { ...before, failed: true }));
+    };
+    void load();
+    const timer = setInterval(() => void load(), INTERVAL_MS);
+    const shown = () => void load();
+    document.addEventListener('visibilitychange', shown);
+    return () => {
+      over = true;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', shown);
+    };
+  }, [number, peer, lastId, attempt]);
+  const retry = useCallback(() => {
+    setThread((before) => ({ ...before, failed: false }));
+    setAttempt((n) => n + 1);
+  }, []);
+  return { ...thread, retry };
+}
+
+interface MessageThreadProps {
+  number: string;
+  peer: MessagePeerSummary;
+  /** The peer's number and harness, as the list words them. */
+  about: string;
+  onBack: () => void;
+  onClose: () => void;
+}
+
+export default function MessageThread({ number, peer, about, onBack, onClose }: MessageThreadProps) {
+  const { t, i18n } = useTranslation('chat');
+  const { messages, failed, retry } = useThread(number, peer.number, peer.last.id);
+  const directory = useConversationDirectory();
+  const peerNumber = Number(peer.number.slice(2));
+  const entry = peer.exists ? directory?.find(peerNumber) : null;
+  const view = useRef<HTMLDivElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+
+  useEffect(() => { view.current?.querySelector('button')?.focus(); }, []);
+  useEffect(() => {
+    if (peer.exists && directory?.loaded && !directory.find(peerNumber)) directory.lookFor(peerNumber);
+  }, [peer.exists, peerNumber, directory]);
+  // Followed only by one who is at the end; reading further up, the place stays.
+  useLayoutEffect(() => {
+    if (following.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+  }, [messages]);
+
+  return (
+    <div ref={view} className="messages-view">
+      <div className="messages-head">
+        <ToolbarButton icon="arrow-left" label={t('messaging.back')} onClick={onBack} />
+        <h3 className="messages-title">
+          <span className="messages-peer-name">{peer.name}</span>
+          <span className="messages-peer-about">{about}</span>
+        </h3>
+        {entry && <Button size="sm" onClick={() => { onClose(); directory!.open(entry); }}>{t('messaging.openConversation')}</Button>}
+      </div>
+      {failed && messages && (
+        <p className="messages-stale" role="status">
+          {t('messaging.stale')} <Button size="sm" variant="ghost" onClick={retry}>{t('retry')}</Button>
+        </p>
+      )}
+      <div
+        ref={scroll}
+        className="messages-scroll"
+        tabIndex={0}
+        aria-label={t('messaging.thread', { name: peer.name })}
+        role="region"
+        onScroll={(event) => { following.current = isNearBottom(event.currentTarget); }}
+      >
+        {!messages && !failed && <LoadingState />}
+        {!messages && failed && (
+          <CompactState icon="warning" tone="warning" title={t('messaging.loadFailed')} action={<Button size="sm" onClick={retry}>{t('retry')}</Button>} />
+        )}
+        {messages?.length === 0 && <CompactState icon="link" title={t('messaging.empty')} />}
+        {messages?.length === THREAD_LIMIT && <p className="messages-limit">{t('messaging.limit', { count: THREAD_LIMIT })}</p>}
+        {messages && messages.length > 0 && (
+          <ol className="messages-thread">
+            {messages.map((message) => (
+              <li key={message.id} className={`messages-bubble ${message.direction === 'out' ? 'is-out raised-surface' : 'is-in'}`}>
+                <span className="messages-bubble-meta">
+                  {message.direction === 'out' ? t('messaging.sent') : t('messaging.received')}
+                  {' ・ '}
+                  <time>{formatRelativeTime(message.createdAt, i18n.language)}</time>
+                </span>
+                <p className="messages-bubble-text">{message.text}</p>
+                <MessageState state={message.state} reason={message.reason} />
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </div>
+  );
+}
