@@ -9,7 +9,7 @@ import { hostTarOf } from '../../shared/os/hostTar';
 import { runCommandSpec, runHostOf } from '../../shared/exec/runCommandSpec';
 import { SchtasksClient, rawRunnerOf } from '../../shared/os/taskScheduler/schtasks';
 import { getBundleRoot } from '../../shared/releaseInfo';
-import { UpdateStateManager, type UpdateState, type UpdateStep } from './UpdateStateManager';
+import { UPDATE_RUN_DEADLINE_MS, UpdateStateManager, updateSucceededLine, type UpdateState, type UpdateStep } from './UpdateStateManager';
 import { computeLocalSha256, readSha256FromSumsFile } from '../servers/agent-deploy/integrityVerifier';
 import { HUB_SERVICE, runCommand, serviceManagerOfKind, type AnyServiceManagerKind } from './serviceManager';
 import { createServiceManager } from './createServiceManager';
@@ -65,12 +65,6 @@ function parseArgs(argv: string[]): UpdateArgs {
 
 /** A download that has not finished by then (a server that stopped answering) is a failed step, not a wait with no end. */
 const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
-/**
- * The whole run. The Task Scheduler's own limit for the task is one hour; this is shorter so that a run that hangs ends itself, writes
- * its state and puts the old version back, instead of being cut off without a word.
- */
-const RUN_DEADLINE_MS = 50 * 60_000;
-
 /**
  * Saves `url` to `destPath`. The request and the body share one signal: the download's own time limit, and the run being told to end (the
  * only step that is cut short by that; the others finish and the run stops at the next step). `pipeline` carries an error or an abort of
@@ -154,7 +148,7 @@ export async function runUpdate(argv: string[], host: HostEnv, secretFileGuard: 
   // The run ends by itself when it takes too long, and (Windows) when its task is ended: the Task Scheduler's /End ends only the
   // conhost.exe the task runs under, so the run follows that process the way the hub does (the task's script names it, `AZITO_HUB_EXIT_WITH_PID`).
   const abort = new AbortController();
-  const deadline = setTimeout(() => abort.abort(new Error(`The update did not finish within ${RUN_DEADLINE_MS / 60_000} minutes`)), RUN_DEADLINE_MS);
+  const deadline = setTimeout(() => abort.abort(new Error(`The update did not finish within ${UPDATE_RUN_DEADLINE_MS / 60_000} minutes`)), UPDATE_RUN_DEADLINE_MS);
   const parentPid = takeExitWithPid(process.env);
   const parentWatch = args.serviceManager === 'taskscheduler'
     ? startHubExitWithParent({
@@ -283,7 +277,7 @@ export async function runUpdateSteps(
     state.status = 'success';
     state.completedAt = new Date().toISOString();
     stateManager.write(state);
-    stateManager.appendLog(`Update succeeded: ${args.oldVersion} -> ${args.version}`);
+    stateManager.appendLog(updateSucceededLine(args.oldVersion, args.version));
   } catch (err) {
     const message = (err as Error).message;
     stateManager.appendLog(`Update failed at step "${state.step}": ${message}. Rolling back to ${args.oldVersion}`);

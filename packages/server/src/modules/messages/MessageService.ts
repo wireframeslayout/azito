@@ -109,7 +109,7 @@ export class MessageService {
       direction: row.fromNumber === target.number ? 'out' : 'in',
       text: row.body,
       state: row.state,
-      reason: row.reason,
+      reason: this.shownReason(row.reason, row.toNumber),
       createdAt: row.createdAt,
       notifiedAt: row.notifiedAt,
       readAt: row.readAt,
@@ -138,7 +138,7 @@ export class MessageService {
           direction: summary.last.fromNumber === target.number ? 'out' : 'in',
           excerpt: summary.last.excerpt.replace(/\r\n|\r|\n/g, ' '),
           state: summary.last.state,
-          reason: summary.last.reason,
+          reason: this.shownReason(summary.last.reason, summary.last.fromNumber === target.number ? summary.peerNumber : target.number),
           createdAt: summary.last.createdAt,
         },
       };
@@ -345,6 +345,13 @@ export class MessageService {
 
   private sentOnly(details: MessageSentDetails): MessageSent {
     return { id: details.id, state: details.state, wakes: details.wakes };
+  }
+
+  /** The ledger keeps that it was unread in a terminal; of a recipient that has left that terminal, only that it is unread is said. */
+  private shownReason(reason: string | null, recipient: number): string | null {
+    if (reason !== 'unread_in_terminal') return reason;
+    const target = this.deps.conversations.resolveNumber(recipient);
+    return target?.kind === 'session' && target.windowId === null ? 'unread_moved' : reason;
   }
 
   /** Whether a notice reaches this conversation by itself; false when its agent reads from the inbox instead. */

@@ -343,6 +343,19 @@ describe('a conversation', () => {
     }
   });
 
+  // A runner from before `schedules_unknown` writes nothing of the doubt down for the one that replaces it.
+  it('still cannot tell of the schedules after a runner from before is replaced for another model', async () => {
+    await send(session, '一つ目');
+    await finished(session);
+    type Live = { features: string[] };
+    const runner = (service() as unknown as { deps: { runners: { get(id: number): Live | null } } }).deps.runners.get(session)!;
+    runner.features = runner.features.filter((feature) => feature !== RUNNER_FEATURE_SCHEDULES_UNKNOWN);
+    await service().update(session, { model: 'sonnet' });
+    await send(session, '二つ目');
+    await finished(session);
+    expect(service().detail(session).session.schedulesUnknown).toBe(true);
+  });
+
   it('delivers a message as usual when asking for a title throws', async () => {
     const ask = vi.spyOn(RunnerLink.prototype, 'title').mockImplementation(() => {
       throw new Error('connection closed');
