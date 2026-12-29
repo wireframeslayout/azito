@@ -67,6 +67,12 @@ export function isSameHostPath(platform: HostPlatform, a: string, b: string): bo
   return pathApiFor(platform).relative(a, b) === '';
 }
 
+/** One string for every spelling {@link isSameHostPath} takes as one place, to key a map with. */
+export function hostPathKey(platform: HostPlatform, input: string): string {
+  const resolved = pathApiFor(platform).resolve(input);
+  return platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
 /**
  * Whether `target` is `allowedRoot` or beneath it. Both must already be real, absolute paths of the host (see
  * `IFileOps.realpath`); no resolution happens here. The verdict is `relative()` of the host's path API (another drive or
