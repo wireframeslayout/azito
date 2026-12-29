@@ -38,6 +38,11 @@ describe('migration 118: thread references', () => {
     addRun(db, 2, 2, 'https://github.com/o/r/pull/4');
     addRun(db, 2, 3, null);
     addTask(db, 3, 'github', 'unreadable');
+    // Taken away before it started: not read. One that started and was withdrawn is.
+    addRun(db, 3, 1, 'https://github.com/o/r/pull/5');
+    addRun(db, 3, 2, 'https://github.com/o/r/pull/6');
+    db.prepare("UPDATE runs SET end_reason = 'withdrawn' WHERE task_id = 3").run();
+    db.prepare("UPDATE runs SET started_at = created_at WHERE task_id = 3 AND number = 2").run();
     const tasksBefore = db.prepare('SELECT source, source_ref FROM tasks ORDER BY id').all();
     const runsBefore = db.prepare('SELECT pr_url FROM runs ORDER BY id').all();
 
@@ -55,6 +60,7 @@ describe('migration 118: thread references', () => {
       made(1, 'pull_request', 'github.com/o/r#3', '2025-02-02 00:00:00'),
       made(2, 'pull_request', 'github.com/o/r#4', '2025-02-01 00:00:00'),
       made(3, 'issue', 'raw:unreadable', '2025-01-01 00:00:00'),
+      made(3, 'pull_request', 'github.com/o/r#6', '2025-02-02 00:00:00'),
     ]);
     expect(db.prepare('SELECT source, source_ref FROM tasks ORDER BY id').all()).toEqual(tasksBefore);
     expect(db.prepare('SELECT pr_url FROM runs ORDER BY id').all()).toEqual(runsBefore);

@@ -12,29 +12,32 @@ interface Row {
   key: string;
 }
 
-const FORGE_PATH = /^\/([^/]+(?:\/[^/]+)+?)\/(?:-\/)?(issues|pull|merge_requests)\/(\d+)\/?$/;
+/** An issue, or a pull request with the pages inside it. */
+const FORGE_PATH =
+  /^\/([^/]+(?:\/[^/]+)+?)\/(?:-\/)?(issues|pull|merge_requests)\/(\d+)(?:(?<=\/pull\/\d+)\/(?:files|commits|checks)|(?<=\/merge_requests\/\d+)\/(?:diffs|commits|pipelines))?\/?$/;
 const ISSUE_REF = /^([\w.-]+(?:\/[\w.-]+)+)#([1-9]\d*)$/;
 
-function hasCredentials(text: string): boolean {
-  const trimmed = text.trim();
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) || !URL.canParse(trimmed)) return false;
-  const url = new URL(trimmed);
-  return url.password !== '' || ((url.protocol === 'http:' || url.protocol === 'https:') && url.username !== '');
+function isWeb(url: URL): boolean {
+  return url.protocol === 'http:' || url.protocol === 'https:';
 }
 
-function withoutCredentials(text: string): string {
-  const url = new URL(text.trim());
+// Asked of what `new URL` read, which repairs the text (`https:/u:p@host`).
+function hasCredentials(url: URL): boolean {
+  return url.password !== '' || (isWeb(url) && url.username !== '');
+}
+
+function redact(url: URL): void {
   url.username = '';
   url.password = '';
   url.search = '';
   url.hash = '';
-  return url.toString();
 }
 
 function forgeRow(text: string): Row | null {
-  if (!URL.canParse(text) || hasCredentials(text)) return null;
+  if (!URL.canParse(text)) return null;
   const url = new URL(text);
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  if (!isWeb(url)) return null;
+  if (hasCredentials(url)) redact(url);
   const match = FORGE_PATH.exec(url.pathname);
   if (!match) return null;
   const [, repo, type, digits] = match;
@@ -48,7 +51,14 @@ function forgeRow(text: string): Row | null {
 }
 
 function rawRef(text: string): { ref: string; key: string } {
-  const ref = hasCredentials(text) ? withoutCredentials(text) : text;
+  let ref = text;
+  if (URL.canParse(text)) {
+    const url = new URL(text);
+    if (hasCredentials(url)) {
+      redact(url);
+      ref = url.href;
+    }
+  }
   return { ref, key: `raw:${ref}` };
 }
 
@@ -102,7 +112,10 @@ export function up(db: Database.Database): void {
   const tasks = db.prepare("SELECT id, source, source_ref, created_at FROM tasks WHERE source_ref != '' ORDER BY id").all() as
     { id: number; source: string; source_ref: string; created_at: string }[];
   for (const task of tasks) write(task.id, issueRow(task.source, task.source_ref), task.created_at);
-  const runs = db.prepare("SELECT task_id, pr_url, created_at FROM runs WHERE pr_url != '' ORDER BY task_id, number").all() as
+  // A successor taken away before it started holds only what it was handed: its pull request may since have been corrected.
+  const runs = db.prepare(
+    "SELECT task_id, pr_url, created_at FROM runs WHERE pr_url != '' AND (end_reason IS NOT 'withdrawn' OR started_at IS NOT NULL) ORDER BY task_id, number",
+  ).all() as
     { task_id: number; pr_url: string; created_at: string }[];
   for (const run of runs) write(run.task_id, pullRequestRow(run.pr_url), run.created_at);
 }

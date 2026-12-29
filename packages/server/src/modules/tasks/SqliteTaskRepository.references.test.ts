@@ -81,6 +81,22 @@ describe('the automatic references follow the task and its runs', () => {
     expect(refs(id)).toEqual(['pull_request o/r#2 auto']);
   });
 
+  it('drops the pull request of a withdrawn successor whose row stays', () => {
+    const id = create();
+    const first = repo.startRun(id, { unitId: null, serverName: null });
+    repo.updateRun(first, { prUrl: PR(1), status: 'review' });
+    const successor = repo.prepareRun(id);
+    // Something of its own keeps the row.
+    repo.recordSnapshot(successor, { fingerprint: 'f', content: 'c' });
+    repo.updateRun(first, { prUrl: PR(2) });
+
+    repo.continueRun(id);
+
+    expect(db.prepare('SELECT end_reason, started_at, pr_url FROM runs WHERE id = ?').get(successor.runId))
+      .toEqual({ end_reason: 'withdrawn', started_at: null, pr_url: PR(1) });
+    expect(refs(id)).toEqual(['pull_request o/r#2 auto']);
+  });
+
   it('writes neither the source nor the reference when the reference cannot be written', () => {
     const id = create({ source: 'github', sourceRef: 'o/r#1' });
     const run = repo.currentRun(id);

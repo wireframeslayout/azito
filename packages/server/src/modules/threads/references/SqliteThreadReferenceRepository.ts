@@ -121,8 +121,9 @@ export class SqliteThreadReferenceRepository {
       | { source: string; source_ref: string | null }
       | undefined;
     if (task?.source_ref) targets.push(automaticIssueTarget(task.source, task.source_ref));
+    // A successor taken away before it started holds only what it was handed: its pull request may since have been corrected.
     const runs = this.db
-      .prepare("SELECT pr_url FROM runs WHERE task_id = ? AND pr_url != '' ORDER BY number")
+      .prepare("SELECT pr_url FROM runs WHERE task_id = ? AND pr_url != '' AND (end_reason IS NOT 'withdrawn' OR started_at IS NOT NULL) ORDER BY number")
       .all(threadId) as { pr_url: string }[];
     targets.push(...runs.map((run) => automaticPullRequestTarget(run.pr_url)));
     const byIdentity = new Map<string, NormalizedTarget>();

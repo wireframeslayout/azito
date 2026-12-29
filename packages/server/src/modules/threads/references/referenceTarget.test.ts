@@ -3,6 +3,16 @@ import type { AddReferenceBody } from '@azito/contract';
 import { issueRow, pullRequestRow } from '../../../shared/db/migrations/118_thread_references';
 import { automaticIssueTarget, automaticPullRequestTarget, normalizeTarget } from './referenceTarget';
 
+// Written so that the text does not look like `scheme://user@host`, while `new URL` reads credentials from it.
+const DISGUISED = [
+  'https:u:secret@github.com',
+  'https:/u:secret@github.com',
+  'https:\\\\u:secret@github.com',
+  'ht\ttps://u:secret@github.com',
+  '\u0001https://u:secret@github.com',
+  'https:/secret@github.com',
+];
+
 const url = (kind: 'issue' | 'pull_request' | 'url', value: string): AddReferenceBody => ({ kind, target: { url: value } });
 const keyOf = (input: AddReferenceBody): string => normalizeTarget(input).key;
 
@@ -61,6 +71,34 @@ describe('normalizeTarget', () => {
     expect(() => normalizeTarget(input)).toThrow(expect.objectContaining({ code: 'invalid_target' }));
   });
 
+  it.each(DISGUISED)('refuses credentials however the URL is written: %j', (origin) => {
+    for (const input of [url('url', `${origin}/a`), url('issue', `${origin}/o/r/issues/1`), url('pull_request', `${origin}/o/r/pull/1`)]) {
+      expect(() => normalizeTarget(input)).toThrow(expect.objectContaining({ code: 'invalid_target' }));
+    }
+  });
+
+  it.each([
+    'https://github.com/o/r/pull/3/files',
+    'https://github.com/o/r/pull/3/commits/',
+    'https://github.com/o/r/pull/3/checks?check_run_id=1',
+  ])('reads a page inside a pull request as that pull request: %s', (page) => {
+    expect(normalizeTarget(url('url', page))).toMatchObject({ kind: 'pull_request', key: 'github.com/o/r#3' });
+    expect(normalizeTarget(url('pull_request', page))).toMatchObject({ key: 'github.com/o/r#3' });
+  });
+
+  it.each(['diffs', 'commits', 'pipelines'])('reads the %s page of a merge request as that merge request', (page) => {
+    expect(keyOf(url('url', `https://gitlab.com/g/r/-/merge_requests/4/${page}`))).toBe('gitlab.com/g/r#4');
+  });
+
+  it('keeps a page of an unknown site that its query tells apart as a URL', () => {
+    expect(normalizeTarget(url('url', 'https://example.com/a/b/issues/1?view=x'))).toMatchObject({
+      kind: 'url', key: 'https://example.com/a/b/issues/1?view=x',
+    });
+    expect(normalizeTarget(url('url', 'https://example.com/a/b/issues/1'))).toMatchObject({ kind: 'issue' });
+    expect(normalizeTarget(url('url', 'https://gitlab.example.com/a/b/-/issues/1?view=x'))).toMatchObject({ kind: 'issue' });
+    expect(normalizeTarget(url('url', 'https://gitlab.com/a/b/issues/1?view=x'))).toMatchObject({ kind: 'issue' });
+  });
+
   it('keys the other kinds by every part of their target', () => {
     expect(keyOf({ kind: 'file', target: { projectId: 1, serverName: 'local', path: '/a' } })).toBe('[1,"local","/a"]');
     expect(keyOf({ kind: 'file', target: { projectId: 1, serverName: 'win', path: 'C:\\a' } })).toBe('[1,"win","C:\\\\a"]');
@@ -81,6 +119,7 @@ const ISSUE_SAMPLES: [source: string, sourceRef: string][] = [
   ['github', 'https://github.com/o/r/pull/9'],
   ['github', 'https://u:secret@github.com/o/r/issues/9?token=x'],
   ['local', 'javascript:alert(1)'],
+  ...DISGUISED.flatMap((origin): [string, string][] => [['github', `${origin}/o/r/issues/9`], ['github', `${origin}/x`]]),
 ];
 
 const PR_SAMPLES = [
@@ -92,6 +131,10 @@ const PR_SAMPLES = [
   'ssh://u:secret@example.com/o/r',
   'javascript:alert(1)',
   'made by hand',
+  'https://github.com/o/r/pull/3/files',
+  'https://gitlab.com/g/r/-/merge_requests/4/diffs',
+  'https://example.com/a/b/pull/1?view=x',
+  ...DISGUISED.flatMap((origin) => [`${origin}/o/r/pull/3`, `${origin}/x`]),
 ];
 
 describe('automatic targets', () => {
@@ -101,6 +144,17 @@ describe('automatic targets', () => {
 
   it.each(PR_SAMPLES)('migration 118 reads the pull request %s as the application does', (prUrl) => {
     expect(pullRequestRow(prUrl)).toEqual(automaticPullRequestTarget(prUrl));
+  });
+
+  it.each(DISGUISED)('stores no credential from %j', (origin) => {
+    const made = [
+      automaticIssueTarget('github', `${origin}/o/r/issues/9`),
+      automaticIssueTarget('github', `${origin}/x?token=t`),
+      automaticPullRequestTarget(`${origin}/o/r/pull/3`),
+      automaticPullRequestTarget(`${origin}/x`),
+    ];
+    expect(JSON.stringify(made)).not.toMatch(/secret|token/);
+    expect(made[2]).toMatchObject({ target: { url: 'https://github.com/o/r/pull/3' }, key: 'github.com/o/r#3' });
   });
 
   it('keeps what cannot be read as written, without a link or a credential', () => {

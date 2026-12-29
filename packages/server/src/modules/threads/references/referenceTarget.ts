@@ -1,7 +1,5 @@
 import path from 'node:path';
 import type { AddReferenceBody, ThreadReference } from '@azito/contract';
-import { redactGitUrlCredentials } from '../../git/redactGitUrlCredentials';
-import { urlHasEmbeddedCredentials } from '../../git/urlHasEmbeddedCredentials';
 import { ThreadReferenceError } from './ThreadReference';
 
 // What a target is, and when two are the same one. Migration 118 keeps its own copy of the issue / pull request rules.
@@ -11,18 +9,49 @@ type TargetOf<K extends Kind> = Extract<ThreadReference, { kind: K }>['target'];
 export type NormalizedTarget = { [K in Kind]: { kind: K; target: TargetOf<K>; key: string } }[Kind];
 type ForgeTarget = Extract<NormalizedTarget, { kind: 'issue' | 'pull_request' }>;
 
-const FORGE_PATH = /^\/([^/]+(?:\/[^/]+)+?)\/(?:-\/)?(issues|pull|merge_requests)\/(\d+)\/?$/;
+/** An issue, or a pull request with the pages inside it. */
+const FORGE_PATH =
+  /^\/([^/]+(?:\/[^/]+)+?)\/(?:-\/)?(issues|pull|merge_requests)\/(\d+)(?:(?<=\/pull\/\d+)\/(?:files|commits|checks)|(?<=\/merge_requests\/\d+)\/(?:diffs|commits|pipelines))?\/?$/;
 const ISSUE_REF = /^([\w.-]+(?:\/[\w.-]+)+)#([1-9]\d*)$/;
 
 function invalid(message: string): ThreadReferenceError {
   return new ThreadReferenceError('invalid_target', message);
 }
 
-/** An `http` / `https` URL without credentials, or null. */
+// `new URL` repairs what it reads (`https:/u:p@host`, a tab inside the scheme), so what a URL is and whether it carries
+// credentials is asked of its result, never of the text.
+
+function isWeb(url: URL): boolean {
+  return url.protocol === 'http:' || url.protocol === 'https:';
+}
+
+/** On the web a user name alone may be a token; elsewhere (`ssh://git@host`) only a password is a secret. */
+function hasCredentials(url: URL): boolean {
+  return url.password !== '' || (isWeb(url) && url.username !== '');
+}
+
+/** Drops the credentials, and the query and the fragment, which may carry one too. */
+function redact(url: URL): void {
+  url.username = '';
+  url.password = '';
+  url.search = '';
+  url.hash = '';
+}
+
+/** A URL a person gave: `http` / `https` without credentials, or null. */
 function parseWebUrl(text: string): URL | null {
-  if (!URL.canParse(text) || urlHasEmbeddedCredentials(text)) return null;
+  if (!URL.canParse(text)) return null;
   const url = new URL(text);
-  return url.protocol === 'http:' || url.protocol === 'https:' ? url : null;
+  return isWeb(url) && !hasCredentials(url) ? url : null;
+}
+
+/** Text the task or a run holds: its web URL, if it is one, with any credentials taken out. */
+function readStoredUrl(text: string): URL | null {
+  if (!URL.canParse(text)) return null;
+  const url = new URL(text);
+  if (!isWeb(url)) return null;
+  if (hasCredentials(url)) redact(url);
+  return url;
 }
 
 /** The issue or pull request a URL points at, or null for any other URL. */
@@ -49,15 +78,22 @@ function issueRefTarget(provider: 'github' | 'gitlab', ref: string): NormalizedT
   return { kind: 'issue', target: { url, provider, ref }, key: `github.com/${ref}`.toLowerCase() };
 }
 
-/** Text that is no link we accept, kept as written (minus any credentials). */
+/** Text that is no link we know, kept as written unless it is a URL with credentials. */
 function rawRef(text: string): { ref: string; key: string } {
-  const ref = urlHasEmbeddedCredentials(text) ? redactGitUrlCredentials(text) : text;
+  let ref = text;
+  if (URL.canParse(text)) {
+    const url = new URL(text);
+    if (hasCredentials(url)) {
+      redact(url);
+      ref = url.href;
+    }
+  }
   return { ref, key: `raw:${ref}` };
 }
 
 /** The reference a task's issue gives. Never refuses. */
 export function automaticIssueTarget(source: string, sourceRef: string): NormalizedTarget {
-  const url = parseWebUrl(sourceRef);
+  const url = readStoredUrl(sourceRef);
   const fromUrl = url && forgeTarget(url);
   if (fromUrl?.kind === 'issue') return fromUrl;
   const fromRef = source === 'github' || source === 'gitlab' ? issueRefTarget(source, sourceRef) : null;
@@ -68,7 +104,7 @@ export function automaticIssueTarget(source: string, sourceRef: string): Normali
 
 /** The reference a run's pull request gives. Never refuses. */
 export function automaticPullRequestTarget(prUrl: string): NormalizedTarget {
-  const url = parseWebUrl(prUrl);
+  const url = readStoredUrl(prUrl);
   const fromUrl = url && forgeTarget(url);
   if (fromUrl?.kind === 'pull_request') return fromUrl;
   const { ref, key } = rawRef(prUrl);
@@ -87,6 +123,15 @@ function requireForgeUrl(kind: 'issue' | 'pull_request', text: string): Normaliz
   return target;
 }
 
+/**
+ * Whether a URL added as a plain URL is an issue or a pull request. On a host we do not know, a query without GitLab's `/-/`
+ * may tell pages apart (`/a/b/issues/1?page=x`), so such a URL stays a URL.
+ */
+function forgeTargetOfPage(url: URL): ForgeTarget | null {
+  const isKnownForge = url.host === 'github.com' || url.host === 'gitlab.com' || url.pathname.includes('/-/');
+  return isKnownForge || url.search === '' ? forgeTarget(url) : null;
+}
+
 /** A target a person or a conversation gave. */
 export function normalizeTarget(input: AddReferenceBody): NormalizedTarget {
   switch (input.kind) {
@@ -100,7 +145,7 @@ export function normalizeTarget(input: AddReferenceBody): NormalizedTarget {
       return requireForgeUrl('pull_request', input.target.url);
     case 'url': {
       const url = requireWebUrl(input.target.url);
-      return forgeTarget(url) ?? { kind: 'url', target: { url: url.href }, key: url.href };
+      return forgeTargetOfPage(url) ?? { kind: 'url', target: { url: url.href }, key: url.href };
     }
     case 'file': {
       const { projectId, serverName, path: filePath } = input.target;
