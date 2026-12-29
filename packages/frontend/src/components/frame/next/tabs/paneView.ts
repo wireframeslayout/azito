@@ -7,7 +7,7 @@ const NARROWEST_PANE_PX = 300;
 /** `SplitLayout` takes half the splitter off each side of the ratio, so it is given that much more to keep. */
 export const MIN_PANE_PX = NARROWEST_PANE_PX + SPLITTER_PX / 2;
 /** Under this width there is no room for two panes. */
-export const NARROW_PX = 2 * NARROWEST_PANE_PX + SPLITTER_PX;
+const NARROW_PX = 2 * NARROWEST_PANE_PX + SPLITTER_PX;
 /** Not the id of either pane: the one row keeps its place on screen whichever pane was touched last. */
 const NARROW_PANE_ID = 'narrow';
 
