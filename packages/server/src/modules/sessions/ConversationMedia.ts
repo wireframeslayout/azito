@@ -1,6 +1,6 @@
+import { attachmentNameOf } from '@azito/shared';
 import type { IServerRepository } from '../servers/Server';
 import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
-import { displayNameOf } from '../transcripts/media/attachmentMedia';
 import { parseMediaId, type MediaRef } from '../transcripts/media/mediaId';
 import { MediaTooLargeError } from '../transcripts/media/mediaLimits';
 import {
@@ -62,7 +62,7 @@ export class ConversationMedia {
     try {
       const data = target.scope === 'session' ? await this.ofSession(target, ref) : await this.ofWindow(target, ref);
       if (!data) return GONE;
-      return { ok: true, data, name: ref.kind === 'attachment' ? displayNameOf(ref.name) : 'image' };
+      return { ok: true, data, name: ref.kind === 'attachment' ? attachmentNameOf(ref.name) : 'image' };
     } catch (err) {
       return failureOf(err);
     }

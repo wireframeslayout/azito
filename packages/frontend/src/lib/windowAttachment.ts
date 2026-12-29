@@ -1,4 +1,4 @@
-import { uploadFile } from '../api/client';
+import { postFormWithProgress } from '../api/client';
 import { contractPath } from '../api/contractClient';
 
 export interface WindowAttachment {
@@ -24,42 +24,36 @@ export class WindowAttachmentError extends Error {
   }
 }
 
-function isStored(body: WindowAttachment | WindowAttachmentErrorBody): body is WindowAttachment {
+type Answer = WindowAttachment | WindowAttachmentErrorBody;
+
+function isStored(body: Answer): body is WindowAttachment {
   return 'path' in body;
 }
 
-/** Uploads one file to the host of a window (`POST /api/windows/:id/attachments`) and returns where it was put. Rejects with {@link WindowAttachmentError}. */
-export async function uploadWindowAttachment(windowId: number, file: File): Promise<WindowAttachment> {
-  const body = await uploadFile<WindowAttachment | WindowAttachmentErrorBody>(
-    contractPath('POST /api/windows/:id/attachments', { params: { id: String(windowId) } }),
-    file,
-  );
+export interface UploadOptions {
+  /** How much has gone, 0 to 1. */
+  onProgress: (fraction: number) => void;
+  signal: AbortSignal;
+}
+
+function formOf(file: File): FormData {
+  const form = new FormData();
+  form.append('file', file);
+  return form;
+}
+
+async function storedOf(answer: Promise<{ body: Answer }>): Promise<WindowAttachment> {
+  const { body } = await answer;
   if (!isStored(body)) throw new WindowAttachmentError(body.error, body.maxBytes, body.problem);
   return body;
 }
 
-export interface InsertedText {
-  text: string;
-  /** Where the caret goes: just after the inserted path. */
-  caret: number;
+/** Uploads one file to the host of a window (`POST /api/windows/:id/attachments`) and returns where it was put. Rejects with {@link WindowAttachmentError}. */
+export function uploadWindowAttachment(windowId: number, file: File, options: UploadOptions): Promise<WindowAttachment> {
+  return storedOf(postFormWithProgress<Answer>(contractPath('POST /api/windows/:id/attachments', { params: { id: String(windowId) } }), formOf(file), options));
 }
 
-const isWhitespace = (ch: string): boolean => /\s/.test(ch);
-
-/**
- * Puts `inserted` over the selection `[start, end)` of `text`, with a space on a side only when the neighbouring character is not
- * whitespace (so paths of several files are separated, and a path never sticks to a word).
- */
-export function insertAtSelection(text: string, start: number, end: number, inserted: string): InsertedText {
-  const before = text.slice(0, start);
-  const after = text.slice(end);
-  const lead = before !== '' && !isWhitespace(before[before.length - 1]) ? ' ' : '';
-  const trail = after !== '' && !isWhitespace(after[0]) ? ' ' : '';
-  const insertion = lead + inserted + trail;
-  return { text: before + insertion + after, caret: before.length + lead.length + inserted.length + trail.length };
-}
-
-/** Appends `paths` after `text`, separated like {@link insertAtSelection} separates them (for paths that arrived while the input could not take them). */
-export function appendPaths(text: string, paths: readonly string[]): string {
-  return paths.reduce((acc, path) => insertAtSelection(acc, acc.length, acc.length, path).text, text);
+/** The same for a conversation (`POST /api/sessions/:id/attachments`). */
+export function uploadSessionAttachment(sessionId: number, file: File, options: UploadOptions): Promise<WindowAttachment> {
+  return storedOf(postFormWithProgress<Answer>(contractPath('POST /api/sessions/:id/attachments', { params: { id: String(sessionId) } }), formOf(file), options));
 }

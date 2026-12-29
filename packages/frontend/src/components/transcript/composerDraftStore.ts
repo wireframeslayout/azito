@@ -1,9 +1,14 @@
-// The text being written in chat inputs: one per key in this browser tab, whichever inputs show it. Inputs hold no
+// The text and attachments being written in chat inputs: one per key in this browser tab, whichever inputs show it. Inputs hold no
 // text; every change is made here. localStorage is a copy, read once when a key is first asked for.
 import { useCallback, useSyncExternalStore } from 'react';
-import { appendPaths } from '../../lib/windowAttachment';
+import type { AttachmentSpan } from '@azito/shared';
 import { TEXT_SEPARATOR } from '../../lib/chatOutbox';
-import { clearDraft, loadDraft, saveDraft } from './transcriptDrafts';
+import { composeMessage, splitMessage } from '../../lib/messageAttachments';
+import {
+  attachmentOfSpan, draftCopyOf, recalledAttachment, sendBlockOf, storedOf,
+  type ComposerAttachment, type StoredDraftAttachment, type UploadingAttachment,
+} from './composerAttachments';
+import { clearDraft, loadAttachments, loadDraft, loadSentPaths, saveAttachments, saveDraft, saveSentPaths } from './transcriptDrafts';
 import { followSpan, withoutSpan, type Span } from './sentSpan';
 import { textWithoutWord } from './suggestWords';
 
@@ -11,32 +16,36 @@ const WRITE_DELAY_MS = 300;
 
 export interface ComposerDraft {
   text: string;
-  /** New with every change of the text and every send that starts, never repeated: what was seen under another one is out of date. */
+  /** In the order they were attached. */
+  attachments: readonly ComposerAttachment[];
+  /**
+   * New with every change of the text or of what is attached and every send that starts, never repeated: what was seen under
+   * another one is out of date.
+   */
   revision: number;
   /** A send has no answer yet: no input of this key sends. */
   sending: boolean;
   sendError: string | null;
-  /** The text came from the backup and that has not been pointed out long enough yet. */
+  /** The draft came from the backup and that has not been pointed out long enough yet. */
   restored: boolean;
 }
 
 interface Entry {
   draft: ComposerDraft;
   listeners: Set<() => void>;
-  /** The text differs from what was last written to the backup. */
+  /** The draft differs from what was last written to the backup. */
   unwritten: boolean;
   timer: ReturnType<typeof setTimeout> | null;
   /** Where the text of the unanswered send stands (null once edited), and what takes its place. */
   sent: { span: Span | null; rest: string } | null;
-  /** Paths of uploads that ended while the text could not be changed. */
-  paths: string[];
-  uploads: number;
   /** Inputs converting text with an IME: nothing else changes the text meanwhile. */
   composing: number;
   deferred: (() => void)[];
 }
 
 const entries = new Map<string, Entry>();
+/** Failed uploads of an entry that was let go of: they are written down nowhere, and have still to be shown. */
+const unseenFailures = new Map<string, readonly ComposerAttachment[]>();
 let lastRevision = 0;
 const nextRevision = (): number => ++lastRevision;
 
@@ -44,9 +53,15 @@ function entryOf(key: string): Entry {
   const found = entries.get(key);
   if (found) return found;
   const text = loadDraft(key);
+  const recalled = loadAttachments(key).map(recalledAttachment);
+  const attachments = [...recalled, ...unseenFailures.get(key) ?? []];
+  unseenFailures.delete(key);
+  // One that cannot be used is a failure from here on: left in the backup too, it would be there twice next time.
+  if (recalled.some((item) => item.status === 'failed')) saveAttachments(key, draftCopyOf(recalled));
+  const restored = text !== '' || attachments.length > 0;
   const entry: Entry = {
-    draft: { text, revision: nextRevision(), sending: false, sendError: null, restored: text !== '' },
-    listeners: new Set(), unwritten: false, timer: null, sent: null, paths: [], uploads: 0, composing: 0, deferred: [],
+    draft: { text, attachments, revision: nextRevision(), sending: false, sendError: null, restored },
+    listeners: new Set(), unwritten: false, timer: null, sent: null, composing: 0, deferred: [],
   };
   entries.set(key, entry);
   return entry;
@@ -63,17 +78,27 @@ export function saveNow(key: string): void {
   if (!entry) return;
   if (entry.timer !== null) clearTimeout(entry.timer);
   entry.timer = null;
-  if (entry.unwritten) entry.unwritten = !(entry.draft.text === '' ? clearDraft(key) : saveDraft(key, entry.draft.text));
+  if (!entry.unwritten) return;
+  const textKept = entry.draft.text === '' ? clearDraft(key) : saveDraft(key, entry.draft.text);
+  const attachmentsKept = saveAttachments(key, draftCopyOf(entry.draft.attachments));
+  entry.unwritten = !(textKept && attachmentsKept);
 }
 
-/** Drops an entry that nothing shows or waits for and that the backup holds, after what is happening now is done. */
+/**
+ * Drops an entry that nothing shows or waits for and that the backup holds, after what is happening now is done: what is
+ * shown next time is read again, as another tab may have sent it meanwhile. Pictures are then asked of the hub.
+ */
 function releaseWhenIdle(key: string): void {
   queueMicrotask(() => {
     const entry = entries.get(key);
     if (!entry || entry.listeners.size > 0) return;
     saveNow(key);
-    const waiting = entry.draft.sending || entry.uploads > 0 || entry.composing > 0 || entry.paths.length > 0 || entry.deferred.length > 0;
+    const uploading = entry.draft.attachments.some((item) => item.status === 'uploading');
+    const waiting = entry.draft.sending || uploading || entry.composing > 0 || entry.deferred.length > 0;
     if (entry.unwritten || waiting) return;
+    for (const item of entry.draft.attachments) if (item.previewUrl !== null) URL.revokeObjectURL(item.previewUrl);
+    const failures = entry.draft.attachments.filter((item) => item.status === 'failed');
+    if (failures.length > 0) unseenFailures.set(key, failures.map((item) => ({ ...item, previewUrl: null })));
     entries.delete(key);
   });
 }
@@ -97,9 +122,19 @@ function runDeferred(entry: Entry): void {
   for (const change of entry.deferred.splice(0)) change();
 }
 
-function addQueuedPaths(key: string, entry: Entry): void {
-  if (entry.draft.sending || entry.paths.length === 0) return;
-  setText(key, entry, appendPaths(entry.draft.text, entry.paths.splice(0)));
+/** Every change of what is attached: ends the uploads and frees the pictures of those that are no longer there. */
+function setAttachments(key: string, entry: Entry, next: readonly ComposerAttachment[]): void {
+  for (const item of entry.draft.attachments) {
+    if (item.status === 'uploading' && !next.some((other) => other.id === item.id)) item.controller.abort();
+    if (item.previewUrl !== null && !next.some((other) => other.previewUrl === item.previewUrl)) URL.revokeObjectURL(item.previewUrl);
+  }
+  entry.unwritten = true;
+  update(entry, { attachments: next, revision: nextRevision() });
+  saveNow(key);
+}
+
+function removeAttachments(key: string, entry: Entry, ids: ReadonlySet<string>): void {
+  if (ids.size > 0) setAttachments(key, entry, entry.draft.attachments.filter((item) => !ids.has(item.id)));
 }
 
 export function getDraft(key: string): ComposerDraft {
@@ -144,25 +179,34 @@ export interface ChosenOption {
 
 interface Taken {
   text: string;
+  /** What of the text stays in the input. */
   rest: string;
+  /** The attachments that went with it. */
+  attached: ReadonlySet<string>;
 }
 
 /**
  * What a send takes, read after what waited for a conversion has been put in: a text decided from an earlier drawing of
- * an input would leave out a path added here, or carry a message already sent. Null when there is nothing to send.
+ * an input would carry a message already sent. Null when there is nothing to send, or what is attached is not ready. An
+ * option is sent alone: what is written and attached stays.
  */
 function takeText(entry: Entry, option?: ChosenOption): Taken | null {
   if (entry.composing === 0) runDeferred(entry);
   const current = entry.draft.text;
-  if (!option) return current.trim() ? { text: current.trim(), rest: '' } : null;
-  const word = followSpan(option.word, option.seen, current);
-  return word ? { text: option.value.trim(), rest: textWithoutWord(current, word) } : null;
+  if (option) {
+    const word = followSpan(option.word, option.seen, current);
+    return word ? { text: option.value.trim(), rest: textWithoutWord(current, word), attached: new Set() } : null;
+  }
+  if (sendBlockOf(entry.draft.attachments) !== null) return null;
+  const stored = storedOf(entry.draft.attachments);
+  const text = composeMessage(current.trim(), stored.map((item) => item.path));
+  return text ? { text, rest: '', attached: new Set(stored.map((item) => item.id)) } : null;
 }
 
 /**
  * Starts a send; `text` is what to send, and `settle` takes the refusal, or null when it was taken. A taken send removes
- * what was written when it started, leaving what was written since. Null when nothing is to be sent, or another send of
- * this key has no answer.
+ * what was written and attached when it started, leaving what came since. Null when nothing is to be sent, or another send
+ * of this key has no answer.
  */
 export function beginSend(key: string, option?: ChosenOption): { text: string; settle: (refusal: string | null) => void } | null {
   const entry = entryOf(key);
@@ -178,8 +222,10 @@ export function beginSend(key: string, option?: ChosenOption): { text: string; s
     whenNotComposing(entry, () => {
       const span = entry.sent === sent ? entry.sent.span : null;
       if (entry.sent === sent) entry.sent = null;
-      if (refusal === null && span) setText(key, entry, withoutSpan(entry.draft.text, span, sent.rest));
-      addQueuedPaths(key, entry);
+      if (refusal === null) {
+        if (span) setText(key, entry, withoutSpan(entry.draft.text, span, sent.rest));
+        removeAttachments(key, entry, taken.attached);
+      }
       saveNow(key);
     });
     releaseWhenIdle(key);
@@ -187,50 +233,90 @@ export function beginSend(key: string, option?: ChosenOption): { text: string; s
   return { text: taken.text, settle };
 }
 
-/** For a send that nobody waits on in the input: what it takes leaves the text at once. */
+/** For a send that nobody waits on in the input: what it takes leaves the draft at once. */
 export function takeForSubmit(key: string, option?: ChosenOption): string | null {
   const entry = entryOf(key);
   const taken = takeText(entry, option);
   if (!taken) return null;
+  saveSentPaths(key, storedOf(entry.draft.attachments).filter((item) => taken.attached.has(item.id)).map((item) => item.path));
   setText(key, entry, taken.rest);
+  removeAttachments(key, entry, taken.attached);
   update(entry, { sendError: null });
   // At once: a reload right now must not bring the sent text back.
   saveNow(key);
   return taken.text;
 }
 
-/** Puts a message that was not sent back in front of what was written since. */
-export function giveBack(key: string, restore: string): void {
+/**
+ * Puts messages that were not sent back in front of what was written and attached since. What went out as an attachment
+ * becomes one again; a path the person wrote stays in the text.
+ */
+export function giveBack(key: string, messages: readonly string[]): void {
   const entry = entryOf(key);
+  const sent = new Set(loadSentPaths(key));
+  const parts = messages.map((message) => splitMessage(message, (span) => sent.has(span.path)));
+  const text = parts.map((part) => part.text).filter((part) => part !== '').join(TEXT_SEPARATOR);
+  const attached = parts.flatMap((part) => part.attachments).map(attachmentOfSpan);
   whenNotComposing(entry, () => {
     const current = entry.draft.text;
-    setText(key, entry, current.trim() ? `${restore}${TEXT_SEPARATOR}${current}` : restore);
+    if (text !== '') setText(key, entry, current.trim() ? `${text}${TEXT_SEPARATOR}${current}` : text);
+    if (attached.length > 0) setAttachments(key, entry, [...attached, ...entry.draft.attachments]);
     saveNow(key);
   });
   releaseWhenIdle(key);
 }
 
-/** Keeps the key while a file is uploaded for it; call the result when its path has been added, or it has failed. */
-export function holdForUpload(key: string): () => void {
+/**
+ * Puts the attachments of an earlier message in place of the uploaded ones (those on their way stay), and gives the rest of
+ * that message, for the input to write. `accept` says which paths of it are attachments of this conversation.
+ */
+export function recallAttachments(key: string, message: string, accept: (span: AttachmentSpan) => boolean): string {
   const entry = entryOf(key);
-  entry.uploads += 1;
-  return () => {
-    entry.uploads -= 1;
-    releaseWhenIdle(key);
-  };
+  const { text, attachments } = splitMessage(message, accept);
+  const others = entry.draft.attachments.filter((item) => item.status !== 'stored');
+  if (attachments.length > 0 || others.length !== entry.draft.attachments.length) {
+    setAttachments(key, entry, [...attachments.map(attachmentOfSpan), ...others]);
+  }
+  return text;
 }
 
-/** False while a send or a conversion is going on: a path then waits and follows what is left. */
-export function canInsertPath(key: string): boolean {
+export function addUploads(key: string, uploads: readonly UploadingAttachment[]): void {
   const entry = entryOf(key);
-  return !entry.draft.sending && entry.composing === 0;
+  setAttachments(key, entry, [...entry.draft.attachments, ...uploads]);
 }
 
-/** Adds the path of a stored attachment at the end, where no input puts it at its cursor. */
-export function addPath(key: string, path: string): void {
+export function removeAttachment(key: string, id: string): void {
+  removeAttachments(key, entryOf(key), new Set([id]));
+  releaseWhenIdle(key);
+}
+
+/** An upload that ended, stored or failed. Nothing happens for one that has been removed. */
+export function endUpload(key: string, id: string, end: (upload: UploadingAttachment) => ComposerAttachment): void {
   const entry = entryOf(key);
-  entry.paths.push(path);
-  whenNotComposing(entry, () => addQueuedPaths(key, entry));
+  if (entry.draft.attachments.some((item) => item.id === id)) {
+    setAttachments(key, entry, entry.draft.attachments.map((item) => (item.id === id && item.status === 'uploading' ? end(item) : item)));
+  }
+  releaseWhenIdle(key);
+}
+
+/** What says more about an attachment without changing what would be sent: the `revision` stays. */
+function patchAttachment(key: string, id: string, patch: (item: ComposerAttachment) => ComposerAttachment): void {
+  const entry = entryOf(key);
+  const next = entry.draft.attachments.map((item) => (item.id === id ? patch(item) : item));
+  if (next.some((item, index) => item !== entry.draft.attachments[index])) update(entry, { attachments: next });
+}
+
+export function setUploadProgress(key: string, id: string, progress: number): void {
+  patchAttachment(key, id, (item) => (item.status === 'uploading' ? { ...item, progress } : item));
+}
+
+/** What asking the hub for a file said. `size` is learnt from the bytes. */
+export function setAttachmentCheck(key: string, id: string, check: StoredDraftAttachment['check'], size: number | null): void {
+  patchAttachment(key, id, (item) => (
+    item.status === 'stored' && (item.check !== check || (size !== null && item.size !== size))
+      ? { ...item, check, size: size ?? item.size }
+      : item
+  ));
 }
 
 export function startComposing(key: string): void {
@@ -252,6 +338,7 @@ export function endComposing(key: string): void {
 export function forgetDrafts(): void {
   for (const entry of entries.values()) if (entry.timer !== null) clearTimeout(entry.timer);
   entries.clear();
+  unseenFailures.clear();
 }
 
 function saveAll(): void {
