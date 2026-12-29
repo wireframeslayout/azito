@@ -4,7 +4,7 @@ import { callApiWithStatus } from '../../api/contractClient';
 import { randomUuid } from '../../lib/uuid';
 import type { ActionStore } from './actionStore';
 import { itemKey, type HeldAnswer } from './actionTypes';
-import { draftOfAnswer, sentAnswer } from './draftAnswer';
+import { draftOfAnswer, hasComment, sentAnswer } from './draftAnswer';
 import { canResend, isSelected } from './listModel';
 
 /** After this a request counts as not answered: it is sent again with the same ID, which the hub takes once. */
@@ -198,7 +198,9 @@ async function dismiss(store: ActionStore, key: string): Promise<void> {
       'POST /api/held-answers/:id/dismiss', { params: { id: answer.id } }, { signal },
     ));
     if (status === 200) {
-      if (store.getState().drafts[key]?.holdId === answer.id) store.setDraft(key, null);
+      const draft = store.getState().drafts[key];
+      // Also a note that was erased over this answer: it says nothing without it.
+      if (draft && (draft.holdId === answer.id || (draft.choiceId === null && !hasComment(draft.comment)))) store.setDraft(key, null);
       store.setNote(key, null);
       store.setHeld(key, null);
     } else {

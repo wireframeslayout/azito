@@ -107,7 +107,7 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
   const editable = writable && !covered && !acting;
   // Where this browser kept nothing of an answer that came back, its note is the hub's.
   const comment = draft ? draft.comment : returned && splitAnswer(returned.answer!).comment;
-  const commentShown = !gone && item !== null && item.commentable !== null && (comment !== undefined || (noteOpen && editable));
+  const commentShown = !gone && item !== null && item.commentable !== null && (Boolean(comment) || (noteOpen && editable));
   const noteOnly = chosen !== undefined && chosen.choiceId === null && hasComment(chosen.comment) && !outdated;
 
   const openComment = () => {
@@ -134,6 +134,12 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
     }
   };
 
+  const onBlur = (event: React.FocusEvent<HTMLLIElement>) => {
+    focus.onBlur(event);
+    // Said of a key that was pressed on the row: over once the row is left.
+    if (note?.kind === 'openToAnswer' && !event.currentTarget.contains(event.relatedTarget)) store.setNote(key, null);
+  };
+
   let said = '';
   if (status) said = status;
   else if (waiting || queued) said = t('actions.row.sending');
@@ -144,7 +150,7 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
 
   return (
     <li ref={focus.ref} data-row={key} tabIndex={current ? 0 : -1} aria-labelledby={`${titleId} ${stateId} ${groupNameId}`}
-      onFocus={() => { focus.onFocus(); cursor.set(key); }} onBlur={focus.onBlur} onKeyDown={onKeyDown}
+      onFocus={() => { focus.onFocus(); cursor.set(key); }} onBlur={onBlur} onKeyDown={onKeyDown}
       className={['action-row', covered && 'is-covered-row', messages.length > 0 && 'has-message'].filter(Boolean).join(' ')}
     >
       <div className="action-row-text">
@@ -231,6 +237,8 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
             ? () => store.setDraft(key, { ...chosen, rev: item.rev, holdId: null, accepted: false, returned: false })
             : undefined}
           onChange={(text) => store.writeComment(item, text)}
+          // A field being written in stays, however much of it is erased.
+          onFocus={() => setNoteOpen(true)}
           onLeave={leaveComment}
         />
       )}

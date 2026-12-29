@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import type { ActionStore } from './actionStore';
+import type { Draft } from './answerDrafts';
 import type { Row } from './listModel';
 import { recommendTargets } from './recommend';
 
 export interface RecommendResult {
   view: string;
-  picked: { key: string; rev: string; choiceId: string }[];
+  /** What was put, as it was put: anything done to the row since makes it another. */
+  picked: { key: string; draft: Draft }[];
   toOpen: number;
 }
 
@@ -19,15 +21,17 @@ export function useRecommend(store: ActionStore, rows: Row[], view: string) {
   const apply = () => {
     const { targets, toOpen } = recommendTargets(rows, store.getState());
     if (targets.length === 0) return;
-    for (const { item, choice } of targets) store.choose(item, choice.id);
-    setResult({ view, toOpen, picked: targets.map(({ key, item, choice }) => ({ key, rev: item.rev, choiceId: choice.id })) });
+    const picked = targets.map(({ key, item, choice }) => {
+      store.choose(item, choice.id);
+      return { key, draft: store.getState().drafts[key] };
+    });
+    setResult({ view, toOpen, picked });
     store.announce('recommended', targets.length, toOpen);
   };
 
   const undo = () => {
-    for (const { key, rev, choiceId } of result?.picked ?? []) {
-      const draft = store.getState().drafts[key];
-      if (draft && draft.rev === rev && draft.choiceId === choiceId && !draft.comment && draft.holdId === null) store.setDraft(key, null);
+    for (const { key, draft } of result?.picked ?? []) {
+      if (store.getState().drafts[key] === draft) store.setDraft(key, null);
     }
     setResult(null);
   };

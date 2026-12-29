@@ -35,6 +35,11 @@ export function draftOfAnswer(item: WaitingItem, rev: string, sent: Answer): Dra
   return found ? { rev, choiceId: found.id, answer: found.answer, label: found.label, comment, ...unsent } : null;
 }
 
+/** A note written and erased: kept where nothing kept would bring back the note of an answer that came back. */
+export function blankNote(rev: string): Draft {
+  return { rev, ...noChoice, comment: '', ...unsent };
+}
+
 /**
  * The draft after `choice` was chosen (null: the choice was taken away) on the item as it is shown. A note stays; null when
  * nothing is left.

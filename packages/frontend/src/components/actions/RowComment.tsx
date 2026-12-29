@@ -14,11 +14,12 @@ interface RowCommentProps {
   /** Set when the note was begun on other content: ties it to what is shown now. */
   onRebind?: () => void;
   onChange: (text: string) => void;
+  onFocus: () => void;
   /** Escape: back to the row, the text stays. */
   onLeave: () => void;
 }
 
-export default function RowComment({ title, value, readOnly, autoFocus, hint, onRebind, onChange, onLeave }: RowCommentProps) {
+export default function RowComment({ title, value, readOnly, autoFocus, hint, onRebind, onChange, onFocus, onLeave }: RowCommentProps) {
   const { t } = useTranslation('workspace');
   return (
     <div className="action-row-comment">
@@ -31,6 +32,7 @@ export default function RowComment({ title, value, readOnly, autoFocus, hint, on
         aria-label={t('actions.comment.label', { title })}
         placeholder={t('actions.comment.placeholder')}
         onChange={(event) => onChange(event.target.value)}
+        onFocus={onFocus}
         onKeyDown={(event) => {
           if (event.key !== 'Escape' || isImeKey(event.nativeEvent)) return;
           event.preventDefault();

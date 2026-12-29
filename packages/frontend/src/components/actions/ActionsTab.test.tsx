@@ -977,6 +977,8 @@ describe('the keyboard', () => {
     expect(row('Question 1')).toHaveTextContent('Open it to answer');
     expect(screen.getAllByText('Open it to answer').length).toBeGreaterThan(1);
     expect(localStorage.getItem(DRAFTS_KEY)).toBeNull();
+    act(() => { row('Question 1').blur(); });
+    expect(row('Question 1')).not.toHaveTextContent('Open it to answer');
   });
 
   it('does not send a choice whose item changed after the key', async () => {
@@ -1111,6 +1113,51 @@ describe('a note', () => {
   });
 });
 
+describe('a note that is taken apart again', () => {
+  const back = (answer: Record<string, unknown>) => ({
+    id: 'back', source: 'action' as const, itemId: '1', rev: '1', state: 'returned' as const, title: 'Question 1', remainingMs: 0,
+    reasonCode: 'unreachable', reason: 'x', answer,
+  });
+
+  it('keeps its field while all of it is erased to be written anew, also after a reload', async () => {
+    hub.items = [confirmation(1)];
+    const first = await mount();
+    await press('Add a note to “Question 1”');
+    type('Question 1', 'first words');
+    first.unmount();
+    await mount();
+    const before = field('Question 1');
+    act(() => { before.focus(); });
+    type('Question 1', '');
+    expect(field('Question 1')).toBe(before);
+    expect(before).toHaveFocus();
+  });
+
+  it('stays erased where it came back by itself', async () => {
+    hub.items = [confirmation(1)];
+    hub.held = [back({ action: 'comment', comment: 'not this' })];
+    await mount();
+    act(() => { field('Question 1').focus(); });
+    type('Question 1', '');
+    expect(field('Question 1')).toHaveValue('');
+    expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
+    await key('Escape');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await press('Dismiss', row('Question 1'));
+    expect(JSON.parse(localStorage.getItem(DRAFTS_KEY)!).items).toEqual({});
+  });
+
+  it('stays with another choice made on an answer that came back', async () => {
+    hub.items = [confirmation(1, { rev: '2' })];
+    hub.held = [back({ action: 'choose', optionId: 'no', comment: 'kept' })];
+    await mount();
+    await choose('Yes 1');
+    expect(field('Question 1')).toHaveValue('kept');
+    await press('Send 1');
+    expect(hub.posts[0].answer).toEqual({ action: 'choose', optionId: 'yes', comment: 'kept' });
+  });
+});
+
 describe('choosing the rest as recommended', () => {
   const recommend = () => press('Choose the rest as suggested');
   const noRecommendation = (id: number) => confirmation(id, {
@@ -1132,8 +1179,11 @@ describe('choosing the rest as recommended', () => {
     expect(screen.getByText('Chose 2 answers. 2 have to be opened to be answered.')).toBeInTheDocument();
     expect(hub.posts).toEqual([]);
     await choose('No 2');
+    await choose('Yes 1');
+    await choose('Yes 1');
     await press('Undo choosing');
-    expect(chosen()).toEqual(['No 2', 'No 3']);
+    // Changed by hand, also back to what was put: not taken away.
+    expect(chosen()).toEqual(['SuggestedYes 1', 'No 2', 'No 3']);
   });
 
   it('keeps to the thread the list is narrowed to', async () => {

@@ -3,7 +3,7 @@
 
 import { itemKey, withDeadline, type Held, type HeldAnswer, type WaitingItem, type WaitingRead } from './actionTypes';
 import { loadDrafts, saveDraft, type Draft, type Drafts } from './answerDrafts';
-import { draftOfAnswer, withChoice, withComment } from './draftAnswer';
+import { blankNote, draftOfAnswer, withChoice, withComment } from './draftAnswer';
 
 /** Why an answer of a row was not sent, or could not be taken back. */
 export type RowNote =
@@ -135,6 +135,11 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     announce('elsewhere', elsewhere);
   };
 
+  /** What is written on from: what is kept, else the answer that came back where this browser kept none of it. */
+  const draftOn = (item: WaitingItem, returned: Held | undefined): Draft | undefined => (
+    state.drafts[itemKey(item)] ?? (returned && draftOfAnswer(item, returned.rev, returned.answer!)) ?? undefined
+  );
+
   return {
     getState: () => state,
     subscribe: (listener: () => void) => {
@@ -148,16 +153,15 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     choose: (item: WaitingItem, choiceId: string | null) => {
       const key = itemKey(item);
       const choice = item.choices.find((candidate) => candidate.id === choiceId) ?? null;
+      const returned = returnedOf(key);
       setNote(key, null);
-      setDraft(key, withChoice(state.drafts[key], item, choice, returnedOf(key)?.id));
+      setDraft(key, withChoice(draftOn(item, returned), item, choice, returned?.id));
     },
 
     writeComment: (item: WaitingItem, text: string) => {
       const key = itemKey(item);
       const returned = returnedOf(key);
-      // Writing on an answer that came back, where this browser kept none of it, goes on from that answer.
-      const base = state.drafts[key] ?? (returned && draftOfAnswer(item, returned.rev, returned.answer!)) ?? undefined;
-      setDraft(key, withComment(base, item, text));
+      setDraft(key, withComment(draftOn(item, returned), item, text) ?? (returned ? blankNote(returned.rev) : null));
     },
 
     /** A reader takes over: its reads are numbered from the start. */

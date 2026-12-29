@@ -56,7 +56,6 @@ export function useListKeys(list: ListKeys) {
       const order = items.map((item) => item.dataset.row!);
       const next = moveRow(order, key, intent.step);
       if (next === key) return;
-      if (list.store.getState().notes[key]?.kind === 'openToAnswer') list.store.setNote(key, null);
       items[order.indexOf(next)].focus();
     } else if (intent.type === 'pick') {
       pick(list, key, intent.index);
