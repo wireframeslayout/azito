@@ -106,7 +106,7 @@ async function startHub(db: SqliteDatabase, dataDir: string, claudeEnv: Record<s
   let url = '';
   const wiki = createWikiModule({
     db, files: new WikiFiles(path.join(dataDir, 'wiki')), run: wikiGitRunner(hostEnv), platform: hostEnv.platform, env: process.env,
-    projects: { findAll: () => [], findById: () => null }, log: { warn },
+    projects: { findAll: () => [], findById: () => null }, log: { warn }, changed: () => {},
   });
   await wiki.init();
   const messages = new MessageService({
