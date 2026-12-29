@@ -11,6 +11,8 @@ export interface NotificationHandlers {
   onAgentSessionWaiting?: (payload: SessionWaitingPayload) => void;
   /** A thread was made, renamed, archived or given a conversation. */
   onThreadUpdated?: (threadId: number) => void;
+  /** A confirmation or a to-do of a thread was made or changed. */
+  onActionUpdated?: (payload: { actionId: number; threadId: number }) => void;
   onTaskStatus?: (payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string }) => void;
   onPaneExited?: (serverName: string) => void;
   onAgentActivity?: (payload: AgentActivityPayload) => void;
@@ -125,6 +127,9 @@ export function useNotificationChannel(handlers: NotificationHandlers): void {
           break;
         case 'agent-session:waiting':
           h.onAgentSessionWaiting?.(event.payload);
+          break;
+        case 'action:updated':
+          h.onActionUpdated?.(event.payload);
           break;
         case 'thread:updated':
           h.onThreadUpdated?.(event.payload.threadId);

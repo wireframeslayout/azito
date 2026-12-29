@@ -26,10 +26,12 @@ export function useThreadDetail(threadId: number): Loaded<ThreadDetail> {
     timer.current = undefined;
   }, [reload]);
 
+  const isOwn = (id: number) => id === threadId || data?.subthreads.some((sub) => sub.id === id);
   useNotificationChannel({
     onThreadUpdated: (id) => {
-      if (id === threadId || id === data?.parent?.id || data?.subthreads.some((sub) => sub.id === id)) reload();
+      if (isOwn(id) || id === data?.parent?.id) reload();
     },
+    onActionUpdated: ({ threadId: id }) => { if (isOwn(id)) reload(); },
     onTaskStatus: ({ taskId }) => { if (taskId === threadId) reload(); },
     onAgentSessionUpdated: (id) => {
       const chat = chats.find((c) => c.id === id);

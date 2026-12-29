@@ -124,4 +124,38 @@ describe('SqliteThreadViewRepository', () => {
       { id: first, projectId: 1 }, { id: second, projectId: 2 },
     ]);
   });
+
+  const addAction = (threadId: number, kind: 'confirm' | 'todo', state = 'open') => db.prepare(`
+    INSERT INTO actions (request_id, thread_id, kind, title, detail, options, evidence, irreversible, state)
+    VALUES (hex(randomblob(8)), ?, ?, 'x', '', '[]', '[]', 0, ?)
+  `).run(threadId, kind, state);
+
+  it('counts the confirmations and to-dos of each thread that nobody has answered', () => {
+    const thread = threads.create({ title: 'With actions', projectId: 1 });
+    const none = threads.create({ title: 'Without', projectId: 1 });
+    addAction(thread.id, 'confirm');
+    addAction(thread.id, 'confirm');
+    addAction(thread.id, 'todo');
+    addAction(thread.id, 'confirm', 'answered');
+    addAction(thread.id, 'todo', 'done');
+    addAction(thread.id, 'todo', 'withdrawn');
+
+    expect(views.find(thread.id)?.openActions).toEqual({ confirm: 2, todo: 1 });
+    expect(views.find(none.id)?.openActions).toEqual({ confirm: 0, todo: 0 });
+  });
+
+  it('asks as many queries for a hundred threads as for one', () => {
+    const queries = () => {
+      const prepare = vi.spyOn(db, 'prepare');
+      views.list({ archived: false, limit: 500, offset: 0 });
+      const count = prepare.mock.calls.length;
+      prepare.mockRestore();
+      return count;
+    };
+    addAction(threads.create({ title: 'first', projectId: 1 }).id, 'todo');
+    const one = queries();
+    for (let index = 0; index < 99; index++) addAction(threads.create({ title: `t${index}`, projectId: 1 }).id, 'confirm');
+
+    expect(queries()).toBe(one);
+  });
 });

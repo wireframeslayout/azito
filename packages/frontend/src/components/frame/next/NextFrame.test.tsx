@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../../i18n';
 import i18n from 'i18next';
 import { HotkeyProvider } from '../../../hooks/useHotkeys';
@@ -15,10 +15,13 @@ const mocks = vi.hoisted(() => ({
   theme: vi.fn(),
   broken: false,
   chats: [] as { id: number; taskId: number | null }[],
+  toast: vi.fn(),
   readSession: vi.fn(async (_id: string): Promise<{ status: number; body: unknown }> => ({ status: 404, body: {} })),
   /** The conversations every thread lists. */
   listed: [] as number[],
 }));
+
+import { GIVE_UP_MS } from './useTabRequests';
 
 vi.mock('../../ProjectSidebar', () => ({ default: () => null }));
 vi.mock('../../TerminalBackdrop', () => ({ default: () => null }));
@@ -38,7 +41,7 @@ vi.mock('../../threads/ThreadView', () => ({ default: () => null }));
 // The tabs' own content needs the hub; here only which tabs are open is looked at.
 vi.mock('../../chat/ChatTab', () => ({ default: () => null }));
 vi.mock('../../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
-vi.mock('../../../hooks/useToast', () => ({ useToast: () => ({ showToast: () => {} }) }));
+vi.mock('../../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
 // Only the new screen's own drawing uses the theme: throwing there breaks it and nothing around it.
 vi.mock('../../../hooks/useTerminalTheme', () => ({
   useTerminalTheme: () => {
@@ -281,6 +284,29 @@ describe('a request to open a thread', () => {
     await mount('/?thread=612&chat=8');
     await screen.findByRole('tab', { name: '#612' });
     expect(saved().tabs).toMatchObject([{ id: 'thread:612' }]);
+  });
+
+  describe('when the hub does not answer', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      mocks.toast.mockClear();
+      mocks.readSession.mockReturnValue(new Promise(() => {}));
+    });
+    afterEach(() => vi.useRealTimers());
+    const wait = () => act(async () => { await vi.advanceTimersByTimeAsync(GIVE_UP_MS); });
+
+    it('opens the conversation asked for in a tab of its own', async () => {
+      await mount('/workspace/3?chat=9');
+      await wait();
+      expect(saved().tabs).toMatchObject([{ id: 'chat:9', data: { projectId: 3, sessionId: 9 } }]);
+    });
+
+    it('says it cannot be opened where the address does not say of which project', async () => {
+      await mount('/?thread=612&chat=9');
+      await wait();
+      expect(mocks.toast).toHaveBeenCalledWith(expect.any(String), { error: true });
+      expect(saved()?.tabs ?? []).toEqual([]);
+    });
   });
 
   it('leaves the selection with the later request when the earlier one is answered after it', async () => {

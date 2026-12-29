@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -34,19 +34,39 @@ interface PendingConfirm extends ConfirmOptions {
 export function ConfirmProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation('common');
   const [pending, setPending] = useState<PendingConfirm | null>(null);
-  const resolverRef = useRef<((value: boolean) => void) | null>(null);
+  /** Asked and not answered, in the order asked; the first is the one on screen. */
+  const waiting = useRef<PendingConfirm[]>([]);
+  /** A dialog was just answered and has not given the focus back yet. */
+  const closing = useRef(false);
 
   const confirm = useCallback<ConfirmFn>((opts) => (
     new Promise<boolean>((resolve) => {
-      resolverRef.current = resolve;
-      setPending({ ...opts, resolve });
+      waiting.current.push({ ...opts, resolve });
+      if (!closing.current && waiting.current.length === 1) setPending(waiting.current[0]);
     })
   ), []);
 
   const settle = useCallback((value: boolean) => {
-    resolverRef.current?.(value);
-    resolverRef.current = null;
+    // A second answer before the dialog is gone is not for the next one, which was not seen yet.
+    if (waiting.current[0] !== pending) return;
+    closing.current = true;
+    waiting.current.shift()?.resolve(value);
     setPending(null);
+  }, [pending]);
+
+  // The closed dialog gives the focus back after it has gone. The next one opens after that, or the focus would be taken
+  // out of it again.
+  useEffect(() => {
+    if (pending) return undefined;
+    const timer = setTimeout(() => {
+      closing.current = false;
+      if (waiting.current.length > 0) setPending(waiting.current[0]);
+    });
+    return () => clearTimeout(timer);
+  }, [pending]);
+
+  useEffect(() => () => {
+    for (const { resolve } of waiting.current.splice(0)) resolve(false);
   }, []);
 
   return (
