@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { addUploads, getDraft } from '../transcript/composerDraftStore';
+import { beginSend, getDraft, writeDraft } from '../transcript/composerDraftStore';
+import { attachFiles } from '../transcript/composerUploads';
 import { useHandoff } from './useHandoff';
 import type { ChatSession } from './sessionTypes';
 
@@ -155,17 +156,20 @@ it('takes what is written in the CLI window\'s chat back with it, and leaves it 
   expect(getDraft('window-12').text).toBe('');
 });
 
-it('leaves an upload begun while going back under the key it ends under', async () => {
-  const controller = new AbortController();
+it('takes no message or file in the CLI window\'s chat until the hub has answered, and does again when it refuses', async () => {
+  writeDraft('window-13', 'half a sentence');
+  const upload = vi.fn();
+  let during: unknown;
   vi.mocked(fetch).mockImplementationOnce(async () => {
-    addUploads('window-13', [{ id: 'u', status: 'uploading', name: 'a', size: 1, mediaType: 'text/plain', previewUrl: null, progress: 0, controller }]);
-    return json(200, {});
+    await attachFiles('window-13', [new File(['a'], 'a.txt')], upload);
+    during = { handingOver: getDraft('window-13').handingOver, sent: beginSend('window-13') };
+    return json(409, { error: 'x', code: 'busy' });
   });
   const view = renderHook(() => useHandoff({ ...session, windowId: 13 } as ChatSession, () => {}));
 
   await act(async () => { await view.result.current.backToChat(); });
 
-  expect(getDraft('session-7').attachments).toEqual([]);
-  expect(getDraft('window-13').attachments).toMatchObject([{ id: 'u', status: 'uploading' }]);
-  expect(controller.signal.aborted).toBe(false);
+  expect(during).toEqual({ handingOver: true, sent: null });
+  expect(upload).not.toHaveBeenCalled();
+  expect(getDraft('window-13')).toMatchObject({ handingOver: false, text: 'half a sentence', attachments: [] });
 });

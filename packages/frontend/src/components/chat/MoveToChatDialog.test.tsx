@@ -183,3 +183,17 @@ it.each([
   expect(screen.getByRole('alert').textContent).toContain(`errors.${code}`);
   expect(posts).toEqual([]);
 });
+
+it('stops the window\'s chat while it asks and moves, and lets it go when refused', async () => {
+  forgetDrafts();
+  writeDraft('window-5', 'hi');
+  hub({ refusal: null, draft: null, conversation: null }, answer(409, { error: 'x', code: 'busy' }));
+  render(<MoveToChatDialog {...props()} />, { wrapper: HotkeyProvider });
+  await act(async () => {});
+  expect(getDraft('window-5').handingOver).toBe(true);
+  expect(beginSend('window-5')).toBeNull();
+
+  await press('move.confirm');
+
+  expect(getDraft('window-5')).toMatchObject({ handingOver: false, text: 'hi' });
+});

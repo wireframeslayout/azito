@@ -74,20 +74,22 @@ export function buildDirectory({ projects, tasks, chats, sessions, untitled, isW
   });
 }
 
-/** What a number names, looked up in the hub's order: a chat, a CLI window's chat, the chat taken from a window, a window. */
+/** What a number names, looked up in the hub's order: a chat, the chat taken from a window, a CLI window's chat, a window. */
 export function findByNumber(entries: readonly DirectoryEntry[], number: number): DirectoryEntry | null {
   return entries.find((e) => e.kind === 'chat' && e.number === number)
-    ?? entries.find((e) => e.kind === 'chat' && e.windowId === number)
     ?? entries.find((e) => e.formerNumbers?.includes(number))
+    ?? entries.find((e) => e.kind === 'chat' && e.windowId === number)
     ?? entries.find((e) => e.kind === 'terminal' && e.number === number)
     ?? null;
 }
 
 export function findSender(entries: readonly DirectoryEntry[], sender: ReferenceSender): DirectoryEntry | null {
   if ('windowId' in sender) {
+    const bound = entries.find((e) => e.kind === 'chat' && e.windowId === sender.windowId);
+    if (bound) return bound;
     const named = findByNumber(entries, sender.windowId);
     // A window left open after its conversation was moved is not that chat.
-    return named?.formerNumbers?.includes(sender.windowId) && named.windowId !== sender.windowId
+    return named?.formerNumbers?.includes(sender.windowId)
       ? entries.find((e) => e.kind === 'terminal' && e.number === sender.windowId) ?? null
       : named;
   }

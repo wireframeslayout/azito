@@ -146,16 +146,20 @@ export class Conversations {
   ) {}
 
   /**
-   * The conversation a number names: a chat first, then a CLI window (its chat), then the chat that took a window's
-   * conversation (the first one open in it, closed or not), then a terminal window.
+   * The conversation a number names: a chat first, then the chat that took a window's conversation (the first one open in
+   * it, closed or not: a later move from the same window does not take its number), then a CLI window (its chat), then a
+   * terminal window.
    */
   resolveNumber(number: number): ConversationTarget | null {
     const byNumber = this.session('WHERE s.number = ?', [number]);
     if (byNumber) return byNumber;
-    const byWindow = this.session('WHERE s.window_id = ?', [number]);
-    if (byWindow) return byWindow;
     const moved = this.session('WHERE s.id = (SELECT MIN(session_id) FROM session_windows WHERE window_id = ?)', [number]);
-    return moved ?? this.resolveWindow(number);
+    return moved ?? this.session('WHERE s.window_id = ?', [number]) ?? this.resolveWindow(number);
+  }
+
+  /** The conversation of what is in the window itself: a chat bound to it, else what its number names. */
+  atWindow(windowId: number): ConversationTarget | null {
+    return this.session('WHERE s.window_id = ?', [windowId]) ?? this.resolveNumber(windowId);
   }
 
   resolveSession(sessionId: number): SessionTarget | null {

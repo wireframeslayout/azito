@@ -119,6 +119,11 @@ export class MessageService {
   /** Who a numbered conversation has been writing with (operator API). `since`: the start of the viewer's day. */
   overview(numberText: string, since: string): MessagesOverview {
     const target = this.targetFromText(numberText);
+    const written = parseNumber(numberText)!;
+    // A window whose conversation was taken: its screen has no messaging, and does not show the chat's.
+    if (isOnlyForwarded(target, written)) {
+      return { number: formatNumber(written), available: false, enabled: false, wakes: false, harness: null, asksPermission: null, countSince: 0, peers: [] };
+    }
     const summaries = this.deps.repo.peerSummaries(target.number, toLedgerStart(since), EXCERPT_LENGTH);
     const peers = summaries.map((summary): MessageOverviewPeer => {
       const peer = this.deps.conversations.resolveNumber(summary.peerNumber);
@@ -153,6 +158,7 @@ export class MessageService {
   /** Turns messaging on or off for a numbered chat or terminal window. */
   setEnabled(numberText: string, enabled: boolean): { number: string; enabled: boolean; restartNeeded: boolean } {
     const target = this.requireNumberTarget(numberText);
+    if (isOnlyForwarded(target, parseNumber(numberText)!)) throw movedError(target);
     const wasEnabled = this.deps.conversations.isEnabled(target);
     this.deps.conversations.setEnabled(target, enabled);
     if (enabled) this.deps.nudge();
@@ -163,11 +169,9 @@ export class MessageService {
 
   /** The conversation at a window (a pane's window), as `whoami` names it. A CLI window maps to its chat. */
   whoami(windowId: number): ConversationIdentity {
-    const target = this.deps.conversations.resolveNumber(windowId);
+    const target = this.deps.conversations.atWindow(windowId);
     // Reached only as the number of a window that is gone: what runs there now is not that conversation.
-    if (target && isOnlyForwarded(target, windowId)) {
-      throw new MessageError(404, 'conversation_moved', `This window's conversation moved to the chat ${formatNumber(target.number)}`);
-    }
+    if (target && isOnlyForwarded(target, windowId)) throw movedError(target);
     if (!target || this.isArchived(target)) throw new MessageError(404, 'conversation_not_found', 'No conversation at this pane');
     const number = formatNumber(target.number);
     return {
@@ -388,6 +392,10 @@ export class MessageService {
     return target;
   }
 }
+
+const movedError = (target: ConversationTarget): MessageError => (
+  new MessageError(404, 'conversation_moved', `This window's conversation moved to the chat ${formatNumber(target.number)}`)
+);
 
 /**
  * The first second of the ledger's times (UTC, `YYYY-MM-DD HH:MM:SS`) at or after an ISO 8601 time. A fraction is read

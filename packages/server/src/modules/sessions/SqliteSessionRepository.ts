@@ -102,16 +102,19 @@ export class SqliteSessionRepository {
 
   /**
    * A conversation a terminal window has, written down as open in the CLI there. Null when a row has that conversation
-   * already: looked at in the same transaction. The window's messaging goes with it: the setting, and what was written
-   * to and from its number.
+   * already: looked at in the same transaction. The window's messaging goes with the first conversation taken from it:
+   * the setting (the window's is turned off), and what was written to and from its number.
    */
   createInCli(data: NewSession, cli: { windowId: number; configDir: string; title: string | null }): Session | null {
     return this.db.transaction(() => {
       if (this.findByConversation(data.serverName, data.harnessSessionId)) return null;
       const { id, number } = this.create(data);
       this.setWindow(id, cli.windowId);
-      this.db.prepare('UPDATE sessions SET messaging_enabled = (SELECT messaging_enabled FROM windows WHERE id = ?) WHERE id = ?').run(cli.windowId, id);
-      moveLedgerNumber(this.db, cli.windowId, number);
+      if (this.forwardedWindowsOf(id).includes(cli.windowId)) {
+        this.db.prepare('UPDATE sessions SET messaging_enabled = (SELECT messaging_enabled FROM windows WHERE id = ?) WHERE id = ?').run(cli.windowId, id);
+        this.db.prepare('UPDATE windows SET messaging_enabled = 0 WHERE id = ?').run(cli.windowId);
+        moveLedgerNumber(this.db, cli.windowId, number);
+      }
       // Nothing of the record was seen by a chat: all of it is read for what it scheduled when it is taken.
       this.db.prepare("UPDATE sessions SET owner = 'cli', cli_record_offset = 0, cli_session_id = ?, cli_config_dir = ?, title = ?, title_source = ? WHERE id = ?")
         .run(data.harnessSessionId, cli.configDir, cli.title, cli.title === null ? null : 'user', id);
@@ -134,8 +137,11 @@ export class SqliteSessionRepository {
   remove(id: number): void {
     this.db.transaction(() => {
       const [windowId] = this.windowsOf(id);
-      // Its number is new: everything under it was the window's.
-      moveLedgerNumber(this.db, this.find(id)!.number, windowId);
+      // Its number is new: everything under it was the window's. Nothing was moved where the window's number is another chat's.
+      if (this.forwardedWindowsOf(id).includes(windowId)) {
+        this.db.prepare('UPDATE windows SET messaging_enabled = (SELECT messaging_enabled FROM sessions WHERE id = ?) WHERE id = ?').run(id, windowId);
+        moveLedgerNumber(this.db, this.find(id)!.number, windowId);
+      }
       this.db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
     })();
   }

@@ -34,6 +34,12 @@ describe('the directory of chats and windows', () => {
     expect(findSender(entries, { windowId: 12 })).toMatchObject({ kind: 'terminal', number: 12 });
   });
 
+  it('keeps the number of a window with the chat first taken from it, while a second one is moved from there', () => {
+    const entries = directory([chat(3, 32, { formerNumbers: [12] }), chat(4, 33, { owner: 'cli', windowId: 12, formerNumbers: [] })]);
+    expect(findByNumber(entries, 12)).toMatchObject({ number: 32 });
+    expect(findSender(entries, { windowId: 12 })).toMatchObject({ number: 33 });
+  });
+
   it('gives the chat for the number of its CLI window, and does not offer that window', () => {
     const entries = directory([chat(3, 32, { owner: 'cli', windowId: 12 })]);
     expect(findByNumber(entries, 12)).toMatchObject({ kind: 'chat', number: 32 });

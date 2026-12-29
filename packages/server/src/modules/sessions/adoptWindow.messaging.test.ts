@@ -191,6 +191,54 @@ describe('messages of a conversation moved from a window into a chat', () => {
     expect(repo.findById(sent.id)!.toNumber).toBe(conversations.resolveSession(id)!.number);
   });
 
+  it('turn the window\'s own messaging off, and offer none on its screen', async () => {
+    const window = await userWindow('sleep 60 &');
+    messages.sendByNumber(window.number, { to: peer.number, text: 'before' });
+    const running = await move(window.windowId).catch((err: SessionError) => err.details.running as string) as string;
+    expect(enabled(window.windowId)).toBe(true);
+
+    await hub.sessions.adoption.move(window.windowId, { ...request, end: true, endSeen: running });
+
+    expect(enabled(window.windowId)).toBe(false);
+    expect(messages.overview(window.number, new Date(0).toISOString())).toMatchObject({ available: false, enabled: false, peers: [] });
+    expect(() => messages.setEnabled(window.number, false)).toThrow('moved to the chat');
+  });
+
+  it.each(['is moved', 'stays in the CLI after it failed', 'is refused'] as const)(
+    'keep naming the first chat while a second conversation of the window %s',
+    async (outcome) => {
+      const window = await userWindow('sleep 60 &');
+      const running = await move(window.windowId).catch((err: SessionError) => err.details.running as string) as string;
+      const first = await hub.sessions.adoption.move(window.windowId, { ...request, end: true, endSeen: running });
+      const firstNumber = conversations.resolveSession(first)!.number;
+      const early = messages.send(peer.id, { to: window.number, text: 'to the first' });
+      const name = windows().findById(window.windowId)!.tmuxTarget.split(':')[1];
+      conversation = randomUUID();
+      writeRecord(conversation);
+      windows().update(window.windowId, { agentSessionId: conversation });
+      windows().recordClaudeReport(window.windowId, { pane: name, sessionId: conversation, configDir: path.join(fixture.root, '.claude'), atMs: Date.now() });
+      const listed = await move(window.windowId).catch((err: SessionError) => err.details.running as string) as string;
+      let during = '';
+      const toChat = hub.sessions.handoff.toChat.bind(hub.sessions.handoff);
+      vi.spyOn(hub.sessions.handoff, 'toChat').mockImplementation(async (id, back) => {
+        during = messages.send(peer.id, { to: window.number, text: 'while the second moves' }).id;
+        if (outcome === 'is moved') return toChat(id, back);
+        if (outcome === 'stays in the CLI after it failed') back.ending!();
+        throw new Error('it cannot be taken');
+      });
+
+      const moved = hub.sessions.adoption.move(window.windowId, { ...request, end: true, endSeen: listed });
+
+      if (outcome === 'is moved') await moved;
+      else await expect(moved).rejects.toThrow();
+      for (const id of [early.id, during]) expect(repo.findById(id)!.toNumber).toBe(firstNumber);
+      expect(conversations.resolveNumber(window.windowId)).toMatchObject({ id: first });
+      expect(messages.inbox(formatWindowId(firstNumber)).map((item) => item.id)).toEqual(expect.arrayContaining([early.id, during]));
+      expect(enabled(window.windowId)).toBe(false);
+      expect(rows()).toHaveLength(outcome === 'is refused' ? 1 : 2);
+    },
+  );
+
   it('keep their numbers through the CLI and back, a fork and the archive', async () => {
     const window = await userWindow('sleep 60 &');
     const running = await move(window.windowId).catch((err: SessionError) => err.details.running as string) as string;

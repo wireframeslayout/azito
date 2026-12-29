@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useConfirm } from '../../hooks/useConfirm';
-import { draftHoldOf, handOverDraft, sessionDraftKey, windowDraftKey } from '../transcript/composerDraftStore';
+import { draftHoldOf, handOverDraft, lockDraft, sessionDraftKey, windowDraftKey } from '../transcript/composerDraftStore';
 import { trustFolder } from './createSession';
 import { refusalOf, type SessionRefusal } from './sessionErrors';
 import type { ChatSession } from './sessionTypes';
@@ -53,6 +53,10 @@ export function useMoveToChat({ windowId, projectId, serverName }: MoveTarget, o
   const shown = useRef<MoveSeen>({ draft: null, conversation: null });
   const confirmAgain = () => setStage({ kind: 'confirm', shown: shown.current });
   const params = { id: String(windowId) };
+
+  // From the first look until the chat has what is written there, or a reason is shown, the window's chat takes nothing.
+  const holding = stage.kind !== 'refused';
+  useEffect(() => (holding ? lockDraft(windowDraftKey(windowId)) : undefined), [holding, windowId]);
 
   const failed = (error: unknown) => setStage({ kind: 'refused', refusal: { error: error instanceof Error ? error.message : String(error) } });
 

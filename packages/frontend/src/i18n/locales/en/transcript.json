@@ -106,6 +106,7 @@
     "sendCtrlCHint": "May terminate the agent process"
   },
   "promptBar": {
+    "handingOver": "Handing the conversation over. Nothing can be typed, attached or sent until that ends.",
     "threadPlaceholderShort": "Write an instruction",
     "threadPlaceholder": "Write an instruction, or / for commands",
     "placeholder": "Type a prompt…",

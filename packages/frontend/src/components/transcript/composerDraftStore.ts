@@ -31,6 +31,8 @@ export interface ComposerDraft {
   sendError: string | null;
   /** Whether the last send may or may not have arrived, and nothing of the draft was changed since. */
   outcomeUnknown: boolean;
+  /** It is being moved to another key: nothing is written, attached or sent here meanwhile. */
+  handingOver: boolean;
   /** The draft came from the backup and that has not been pointed out long enough yet. */
   restored: boolean;
 }
@@ -46,6 +48,8 @@ interface Entry {
   /** Inputs converting text with an IME: nothing else changes the text meanwhile. */
   composing: number;
   deferred: (() => void)[];
+  /** How many hand-overs under way hold it (`lockDraft`). */
+  locks: number;
 }
 
 const entries = new Map<string, Entry>();
@@ -65,8 +69,8 @@ function entryOf(key: string): Entry {
   if (recalled.some((item) => item.status === 'failed')) saveAttachments(key, draftCopyOf(recalled));
   const restored = text !== '' || attachments.length > 0;
   const entry: Entry = {
-    draft: { text, attachments, revision: nextRevision(), sending: false, sendError: null, outcomeUnknown: false, restored },
-    listeners: new Set(), unwritten: false, timer: null, sent: null, composing: 0, deferred: [],
+    draft: { text, attachments, revision: nextRevision(), sending: false, sendError: null, outcomeUnknown: false, handingOver: false, restored },
+    listeners: new Set(), unwritten: false, timer: null, sent: null, composing: 0, deferred: [], locks: 0,
   };
   entries.set(key, entry);
   return entry;
@@ -99,7 +103,7 @@ function releaseWhenIdle(key: string): void {
     if (!entry || entry.listeners.size > 0) return;
     saveNow(key);
     const uploading = entry.draft.attachments.some((item) => item.status === 'uploading');
-    const waiting = entry.draft.sending || entry.draft.outcomeUnknown || uploading || entry.composing > 0 || entry.deferred.length > 0;
+    const waiting = entry.draft.sending || entry.draft.outcomeUnknown || uploading || entry.locks > 0 || entry.composing > 0 || entry.deferred.length > 0;
     if (entry.unwritten || waiting) return;
     for (const item of entry.draft.attachments) if (item.previewUrl !== null) URL.revokeObjectURL(item.previewUrl);
     const failures = entry.draft.attachments.filter((item) => item.status === 'failed');
@@ -196,6 +200,7 @@ interface Taken {
  * option is sent alone: what is written and attached stays.
  */
 function takeText(entry: Entry, option?: ChosenOption): Taken | null {
+  if (entry.draft.handingOver) return null;
   if (entry.composing === 0) runDeferred(entry);
   const current = entry.draft.text;
   if (option) {
@@ -348,23 +353,34 @@ export function draftHoldOf(key: string): 'uploading' | 'sending' | 'unknown' | 
   return outcomeUnknown ? 'unknown' : null;
 }
 
-/** Moves what is written and attached under `from` to `to`, after what `to` already has. */
+/** Stops the inputs of a key while its draft is being handed over; call what it returns when that has ended. */
+export function lockDraft(key: string): () => void {
+  const entry = entryOf(key);
+  entry.locks += 1;
+  update(entry, { handingOver: true });
+  return () => {
+    entry.locks -= 1;
+    update(entry, { handingOver: entry.locks > 0 });
+    releaseWhenIdle(key);
+  };
+}
+
+/**
+ * Moves what is written and attached under `from` to `to`, after what `to` already has. Not while something is being
+ * uploaded under `from` (`draftHoldOf`): an upload ends under the key it was started with.
+ */
 export function handOverDraft(from: string, to: string): void {
   const source = entryOf(from);
   const target = entryOf(to);
   whenNotComposing(target, () => {
     const { text, attachments } = source.draft;
     const held = new Set(storedOf(target.draft.attachments).map((item) => item.path));
-    // An upload ends under the key it was started with: moved, it would never end.
-    const staying: ComposerAttachment[] = attachments.filter((item) => item.status === 'uploading');
-    const moved = attachments.filter((item) => item.status !== 'uploading' && (item.status !== 'stored' || !held.has(item.path)));
-    for (const item of attachments) {
-      if (item.previewUrl !== null && !moved.includes(item) && !staying.includes(item)) URL.revokeObjectURL(item.previewUrl);
-    }
+    const moved = attachments.filter((item) => item.status !== 'stored' || !held.has(item.path));
+    for (const item of attachments) if (item.previewUrl !== null && !moved.includes(item)) URL.revokeObjectURL(item.previewUrl);
     moveSentPaths(from, to);
     // Not through `setAttachments`: the pictures are the target's now.
     source.unwritten = true;
-    update(source, { text: '', attachments: staying, revision: nextRevision(), restored: false });
+    update(source, { text: '', attachments: [], revision: nextRevision(), restored: false });
     saveNow(from);
     if (text.trim() !== '') setText(to, target, [target.draft.text, text].filter((part) => part.trim() !== '').join(TEXT_SEPARATOR));
     if (moved.length > 0) setAttachments(to, target, [...target.draft.attachments, ...moved]);

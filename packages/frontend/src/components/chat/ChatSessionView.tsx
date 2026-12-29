@@ -33,6 +33,7 @@ import { useFork } from './useFork';
 import { useForkView } from './useForkView';
 import { useHandoff } from './useHandoff';
 import { useSessionComposer } from './useSessionComposer';
+import { useStrandedDrafts } from './useStrandedDrafts';
 import { useSessionControls } from './useSessionControls';
 import { useSessionDetail } from './useSessions';
 import { useSessionStream } from './useSessionStream';
@@ -122,6 +123,7 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
   const inCli = capabilities.handoff === 'to_chat';
   const pending = usePendingMessages(session.id, detail.turns, feed.entries, feed.readNow);
   const draftKey = sessionDraftKey(session.id);
+  useStrandedDrafts(session);
   const menuRef = useRef<HTMLDivElement>(null);
   const messaging = useMessagingView({ number: formatWindowId(session.number), changeSignal: feed.entries.at(-1)?.uuid ?? null, menuRef });
   const fork = useFork(session.id);

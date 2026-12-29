@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
-import { draftHoldOf, handOverDraft, sessionDraftKey, windowDraftKey } from '../transcript/composerDraftStore';
+import { draftHoldOf, handOverDraft, lockDraft, sessionDraftKey, windowDraftKey } from '../transcript/composerDraftStore';
 import { refusalOf, sessionErrorText, type SessionRefusal } from './sessionErrors';
 import { scheduleWarning } from './scheduleWarning';
 import { useConfirmStopped } from './useConfirmStopped';
@@ -66,11 +66,21 @@ export function useHandoff(session: ChatSession, refresh: () => void, onBack?: (
     openTerminal({ serverName: session.serverName, target: '', windowId: (body as { windowId: number }).windowId }, session.projectId);
   });
 
-  /** `endSeen`: the person agreed to end what the hub said is running, and that holds for this one request only. */
+  /** The CLI window's chat takes nothing from the check until what is written there has moved, or the hub refused. */
   const goBack = async (conversation?: 'terminal' | 'chat', endSeen?: string): Promise<void> => {
     const cliDraft = session.windowId === null ? null : windowDraftKey(session.windowId);
     const hold = cliDraft === null ? null : draftHoldOf(cliDraft);
     if (hold) return tell({ code: `draft_${hold}`, error: hold });
+    const release = cliDraft === null ? null : lockDraft(cliDraft);
+    try {
+      await askBack(cliDraft, conversation, endSeen);
+    } finally {
+      release?.();
+    }
+  };
+
+  /** `endSeen`: the person agreed to end what the hub said is running, and that holds for this one request only. */
+  const askBack = async (cliDraft: string | null, conversation?: 'terminal' | 'chat', endSeen?: string): Promise<void> => {
     const { status, body } = await callApiWithStatus('POST /api/sessions/:id/chat', {
       params, body: { ...(endSeen !== undefined && { end: true, endSeen }), ...(conversation && { conversation, seen: seen.current }) },
     });
