@@ -85,3 +85,5 @@ export {
   appendReferenceBlock,
   stripReferenceBlock,
 } from './conversationReferences';
+export { compareVersions, isNewer } from './semver';
+export { HUB_VERSION_HEADER } from './hubVersionHeader';
