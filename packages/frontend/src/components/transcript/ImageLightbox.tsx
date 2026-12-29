@@ -11,10 +11,11 @@ interface Props {
   index: number;
   onIndexChange: (index: number) => void;
   onClose: () => void;
+  fallbackFocusTo?: HTMLElement | null | (() => HTMLElement | null);
 }
 
 /** A picture at full size, with the others of its place in the conversation one step away. */
-export default function ImageLightbox({ images, index, onIndexChange, onClose }: Props) {
+export default function ImageLightbox({ images, index, onIndexChange, onClose, fallbackFocusTo }: Props) {
   const { t } = useTranslation('transcript');
   const titleId = useId();
   const image = images[index];
@@ -36,7 +37,7 @@ export default function ImageLightbox({ images, index, onIndexChange, onClose }:
   };
 
   return (
-    <Overlay open onClose={onClose} labelledBy={titleId} maxWidth={960}>
+    <Overlay open onClose={onClose} labelledBy={titleId} maxWidth={960} fallbackFocusTo={fallbackFocusTo}>
       <div className="media-lightbox" ref={panel} tabIndex={-1} onKeyDown={onKeyDown}>
         <div className="media-lightbox-bar">
           <h2 id={titleId} className="media-lightbox-title">{image.name}</h2>

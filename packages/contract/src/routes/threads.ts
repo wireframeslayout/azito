@@ -26,6 +26,8 @@ export const threadSchema = z.object({
   lastActivityAt: z.string(),
   conversations: z.object({ open: z.number().int().nonnegative(), working: z.number().int().nonnegative(), waiting: z.number().int().nonnegative() }),
   openSubthreads: z.number().int().nonnegative(),
+  /** The thread's own confirmations and to-dos that nobody has answered yet. */
+  openActions: z.object({ confirm: z.number().int().nonnegative(), todo: z.number().int().nonnegative() }),
   run: z.object({ id: z.number().int().positive(), status: taskStatusSchema }).nullable(),
 });
 

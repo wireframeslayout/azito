@@ -275,6 +275,8 @@ Finished tasks can be archived instead of deleted, and restored later with their
 
 Select **Archive** from the task detail menu. Running execution is stopped, the tmux window and window records are cleaned up, and the status becomes `archived`. Execution logs and task data are preserved.
 
+The "⋯" of a [thread tab](workspace.md#thread-tabs-the-new-screen) on the new screen archives and restores too (restoring there only takes the mark off: no worktree or window is made again).
+
 The conversations of the task (thread) are stopped and archived too, those of subthreads and workflow steps included (their keys stop working).
 
 - While a conversation is responding, has background work or something scheduled, or is open in a terminal (CLI), the request is refused with 409 `conversations_active` (number, title and what is running; `in_terminal` for one in a terminal). The screen asks, then sends again with `endConversations: true`

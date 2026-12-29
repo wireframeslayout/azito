@@ -27,7 +27,7 @@ interface HotkeysContextValue {
   setBinding: (action: HotkeyAction, spec: KeySpec | null) => 'ok' | 'storage-error';
   setChordMs: (ms: number) => 'ok' | 'storage-error';
   register: (id: symbol, reg: Registration) => () => void;
-  addOverlay: (id: symbol, element: HTMLElement, returnFocusTo: HTMLElement | null, fallbackFocusTo?: HTMLElement | null) => () => void;
+  addOverlay: (id: symbol, element: HTMLElement, returnFocusTo: HTMLElement | null, fallbackFocusTo?: HTMLElement | null | (() => HTMLElement | null)) => () => void;
   stack: StackEntry[];
   dispatchFromTerminal: (e: KeyboardEvent) => boolean;
 }
@@ -56,10 +56,11 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
     registrations.current.set(id, reg);
     return () => { registrations.current.delete(id); matchers.current.delete(id); };
   };
-  const addOverlay = (id: symbol, element: HTMLElement, returnFocusTo: HTMLElement | null, fallbackFocusTo?: HTMLElement | null) => {
+  const addOverlay = (id: symbol, element: HTMLElement, returnFocusTo: HTMLElement | null, fallbackFocusTo?: HTMLElement | null | (() => HTMLElement | null)) => {
     setStack(current => [...current.filter(entry => entry.id !== id), { id, element }]);
     return () => {
-      if (fallbackFocusTo) pendingFocus.current.push(fallbackFocusTo);
+      const fallback = typeof fallbackFocusTo === 'function' ? fallbackFocusTo() : fallbackFocusTo;
+      if (fallback) pendingFocus.current.push(fallback);
       if (returnFocusTo) pendingFocus.current.push(returnFocusTo);
       setStack(current => current.filter(entry => entry.id !== id));
     };
@@ -153,7 +154,7 @@ export function useHotkeyBindings(): BindingsContextValue {
 export function useHotkeyDispatch(): Pick<HotkeysContextValue, 'dispatchFromTerminal'> {
   const { dispatchFromTerminal } = useStableContext(); return { dispatchFromTerminal };
 }
-export function useOverlayStack(open: boolean, elementRef: RefObject<HTMLElement | null>, returnFocus = false, fallbackFocusTo?: HTMLElement | null): { id: symbol; isTop: boolean; depth: number } {
+export function useOverlayStack(open: boolean, elementRef: RefObject<HTMLElement | null>, returnFocus = false, fallbackFocusTo?: HTMLElement | null | (() => HTMLElement | null)): { id: symbol; isTop: boolean; depth: number } {
   const { addOverlay } = useStableContext();
   const stack = useContext(StackContext);
   const id = useRef(Symbol('overlay'));

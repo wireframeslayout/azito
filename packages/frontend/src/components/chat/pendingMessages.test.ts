@@ -46,7 +46,7 @@ describe('a message the record does not have yet', () => {
     const turns = [turn(1, 'first'), turn(2, 'second', 'accepted')];
     const pending = pendingMessages([], [heldOf(turns[0])], turns, [out('c3', 'third', { accepted: true }), out('o4', 'fourth')], NOW);
     expect(shown(pending.entries)).toEqual(['first']);
-    expect(pending.queued.map((message) => [message.text, message.state])).toEqual([['second', 'waiting'], ['third', 'waiting'], ['fourth', 'sending']]);
+    expect(pending.queued.map((message) => [message.text, message.state, message.commandId])).toEqual([['second', 'waiting', 'c2'], ['third', 'waiting', undefined], ['fourth', 'sending', undefined]]);
   });
 
   it('is not shown twice once the hub lists it', () => {

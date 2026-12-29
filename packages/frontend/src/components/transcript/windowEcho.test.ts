@@ -2,7 +2,7 @@ import { appendReferenceBlock } from '@azito/shared';
 import { composeMessage } from '../../lib/messageAttachments';
 import { describe, expect, it } from 'vitest';
 import type { TranscriptEntry, TranscriptEntryType } from './transcriptTypes';
-import { ECHO_QUIET_MS, isEchoQuiet, nextEchoQuietAt, normalizeEchoText, reconcileEchoes, type AcceptedEcho } from './windowEcho';
+import { ECHO_QUIET_MS, isEchoQuiet, nextEchoQuietAt, normalizeEchoText, reconcileEchoes, reconcileEchoesWithMatches, type AcceptedEcho } from './windowEcho';
 
 const entry = (type: TranscriptEntryType, text: string, uuid = `${type}-${text}`): TranscriptEntry => ({
   uuid,
@@ -41,6 +41,37 @@ describe('windowEcho', () => {
     ];
     expect(reconcileEchoes(echoes, entries, 0, 1_000)).toEqual([]);
     expect(reconcileEchoes([echo('e1', 'hello\nworld', 0)], entries.slice(0, 4), 0, 1_000)).toHaveLength(1);
+  });
+
+  it('reports exact entry UUIDs for consecutive image-only sends in grouped user turns', () => {
+    const firstPath = '/home/u/.azito/attachments/g2-w7/1700000000000_aaaa1111_first.png';
+    const secondPath = '/home/u/.azito/attachments/g2-w7/1700000000001_bbbb2222_second.png';
+    const echoes = [echo('local-first', firstPath), echo('local-second', secondPath)];
+    const mediaEntry = (uuid: string, mediaId: string): TranscriptEntry => ({
+      uuid, type: 'user', timestamp: null,
+      blocks: [{ kind: 'media', mediaId, name: mediaId.split('/').at(-1)!, mediaType: 'image/png', size: 1, state: 'ready' }],
+    });
+    const result = reconcileEchoesWithMatches(echoes, [
+      mediaEntry('record-first', 'att:g2-w7/1700000000000_aaaa1111_first.png'),
+      mediaEntry('record-second', 'att:g2-w7/1700000000001_bbbb2222_second.png'),
+    ], 0, 1_100);
+    expect(result.echoes).toEqual([]);
+    expect([...result.mediaMatches]).toEqual([['local-first', 'record-first'], ['local-second', 'record-second']]);
+  });
+
+  it('maps shared attachments to the entry that also contains that send’s unique attachment', () => {
+    const common = '/home/u/.azito/attachments/g2-w7/1700000000000_0123abcd_common.png';
+    const first = '/home/u/.azito/attachments/g2-w7/1700000000001_0123abcd_first.png';
+    const second = '/home/u/.azito/attachments/g2-w7/1700000000002_0123abcd_second.png';
+    const mediaEntry = (uuid: string, names: string[]): TranscriptEntry => ({
+      uuid, type: 'user', timestamp: null,
+      blocks: names.map((name) => ({ kind: 'media' as const, mediaId: `att:g2-w7/${name}`, name, mediaType: 'image/png', size: 1, state: 'ready' as const })),
+    });
+    const result = reconcileEchoesWithMatches([echo('local-first', `${common} ${first}`), echo('local-second', `${common} ${second}`)], [
+      mediaEntry('record-first', ['1700000000000_0123abcd_common.png', '1700000000001_0123abcd_first.png']),
+      mediaEntry('record-second', ['1700000000000_0123abcd_common.png', '1700000000002_0123abcd_second.png']),
+    ], 0, 1_100);
+    expect([...result.mediaMatches]).toEqual([['local-first', 'record-first'], ['local-second', 'record-second']]);
   });
 
   it('matches two sends of the same text one by one', () => {

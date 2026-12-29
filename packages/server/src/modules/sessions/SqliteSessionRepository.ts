@@ -19,6 +19,8 @@ export interface NewSession {
   permissionMode: PermissionMode;
   /** For a workflow step, under this name. */
   step?: { title: string };
+  /** The sender's ID of the request and what it asked for. */
+  createRequest?: { id: string; asked: string };
 }
 
 export interface NewFork {
@@ -97,16 +99,24 @@ export class SqliteSessionRepository {
     return this.db.transaction(() => {
       const number = takeWindowNumber(this.db);
       const result = this.db.prepare(`
-        INSERT INTO sessions (number, task_id, project_id, server_name, harness, harness_session_id, cwd, config_dir, model, effort, permission_mode, for_step, title)
-        VALUES (@number, @taskId, @projectId, @serverName, @harness, @harnessSessionId, @cwd, @configDir, @model, @effort, @permissionMode, @forStep, @title)
+        INSERT INTO sessions (number, task_id, project_id, server_name, harness, harness_session_id, cwd, config_dir, model, effort, permission_mode, for_step, title, create_request_id, create_request)
+        VALUES (@number, @taskId, @projectId, @serverName, @harness, @harnessSessionId, @cwd, @configDir, @model, @effort, @permissionMode, @forStep, @title, @requestId, @request)
       `).run({
         number, taskId: data.taskId, projectId: data.projectId, serverName: data.serverName, harness: data.harness,
         harnessSessionId: data.harnessSessionId, cwd: data.cwd, configDir: data.configDir,
         model: data.model, effort: data.effort, permissionMode: data.permissionMode,
         forStep: data.step ? 1 : 0, title: data.step?.title ?? null,
+        requestId: data.createRequest?.id ?? null, request: data.createRequest?.asked ?? null,
       });
       return this.find(Number(result.lastInsertRowid))!;
     })();
+  }
+
+  /** The conversation this request made, and what it asked for. */
+  findByCreateRequest(requestId: string): { session: Session; asked: string } | null {
+    const row = this.db.prepare('SELECT * FROM sessions WHERE create_request_id = ?').get(requestId) as
+      (SessionRow & { create_request: string }) | undefined;
+    return row ? { session: toSession(row), asked: row.create_request } : null;
   }
 
   /**
