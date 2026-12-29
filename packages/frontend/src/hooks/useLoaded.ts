@@ -18,16 +18,22 @@ interface State<T> {
   error: SessionRefusal | null;
 }
 
+/** After this a read that has not been answered no longer holds the next one back; its answer is still taken if it comes first. */
+const SLOW_READ_MS = 10_000;
+
 /**
  * Keeps what it has while it reads again. One read at a time: what is asked for meanwhile is read once more afterwards, so
- * that notices coming faster than the answers do not keep every answer from being taken.
+ * that notices coming faster than the answers do not keep every answer from being taken. A read that is never answered (a
+ * connection lost on the way) holds the others back for `SLOW_READ_MS` only. An answer older than the one shown is dropped.
  */
 export function useLoaded<T>(key: string, read: () => Promise<{ status: number; body: unknown }>): Loaded<T> {
   const [state, setState] = useState<State<T>>({ key, data: null, dataSeq: 0, error: null });
   const [loading, setLoading] = useState(true);
   const sequence = useRef(0);
-  /** The read under way; dropped when the key changes, and its answer with it. */
-  const flight = useRef<{ again: boolean } | null>(null);
+  const settled = useRef(0);
+  /** Replaced when the key changes: the answers to what was read before are dropped. */
+  const scope = useRef({});
+  const flight = useRef<{ again: boolean; timer?: ReturnType<typeof setTimeout> } | null>(null);
   const readRef = useRef(read);
   readRef.current = read;
 
@@ -37,18 +43,26 @@ export function useLoaded<T>(key: string, read: () => Promise<{ status: number; 
       return sequence.current + 1;
     }
     const mine = ++sequence.current;
-    const current = { again: false };
+    const startedIn = scope.current;
+    const current: NonNullable<typeof flight.current> = { again: false };
     flight.current = current;
-    const settle = (next: { data?: T; error: SessionRefusal | null }) => {
+    const release = () => {
+      clearTimeout(current.timer);
       if (flight.current !== current) return;
       flight.current = null;
+      if (current.again) start();
+    };
+    current.timer = setTimeout(release, SLOW_READ_MS);
+    const settle = (next: { data?: T; error: SessionRefusal | null }) => {
+      if (startedIn !== scope.current || mine < settled.current) return;
+      settled.current = mine;
       setState((previous) => {
         const kept = previous.key === key ? previous : { data: null, dataSeq: 0 };
         const held = next.data === undefined ? kept : { data: next.data, dataSeq: mine };
         return { key, data: held.data, dataSeq: held.dataSeq, error: next.error };
       });
       setLoading(false);
-      if (current.again) start();
+      release();
     };
     readRef.current().then(
       ({ status, body }) => settle(status === 200 ? { data: body as T, error: null } : { error: refusalOf(body) ?? { error: `HTTP ${status}` } }),
@@ -60,7 +74,11 @@ export function useLoaded<T>(key: string, read: () => Promise<{ status: number; 
   useEffect(() => {
     setLoading(true);
     refresh();
-    return () => { flight.current = null; };
+    return () => {
+      scope.current = {};
+      clearTimeout(flight.current?.timer);
+      flight.current = null;
+    };
   }, [refresh]);
 
   const current = state.key === key ? state : { data: null, dataSeq: 0, error: null };
