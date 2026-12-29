@@ -44,7 +44,7 @@ describe('MessageDispatcher', () => {
     db = openDatabase(':memory:');
     db.prepare("INSERT INTO projects (id, name) VALUES (1, 'p'), (2, 'q')").run();
     repo = new SqliteMessageRepository(db);
-    conversations = new Conversations(db);
+    conversations = new Conversations(db, 'linux');
     sessionsRepo = new SqliteSessionRepository(db);
     clock = 10_000;
     warnings = [];

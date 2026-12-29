@@ -34431,6 +34431,9 @@
                                             "unsupported",
                                             "unreadable"
                                           ]
+                                        },
+                                        "path": {
+                                          "type": "string"
                                         }
                                       },
                                       "required": [
@@ -34753,6 +34756,9 @@
                                             "unsupported",
                                             "unreadable"
                                           ]
+                                        },
+                                        "path": {
+                                          "type": "string"
                                         }
                                       },
                                       "required": [
@@ -35753,6 +35759,9 @@
                                             "unsupported",
                                             "unreadable"
                                           ]
+                                        },
+                                        "path": {
+                                          "type": "string"
                                         }
                                       },
                                       "required": [
@@ -36075,6 +36084,9 @@
                                             "unsupported",
                                             "unreadable"
                                           ]
+                                        },
+                                        "path": {
+                                          "type": "string"
                                         }
                                       },
                                       "required": [
@@ -41430,6 +41442,9 @@
                                             "unsupported",
                                             "unreadable"
                                           ]
+                                        },
+                                        "path": {
+                                          "type": "string"
                                         }
                                       },
                                       "required": [
@@ -41886,6 +41901,9 @@
                                             "unsupported",
                                             "unreadable"
                                           ]
+                                        },
+                                        "path": {
+                                          "type": "string"
                                         }
                                       },
                                       "required": [
@@ -42611,6 +42629,9 @@
                                             "unsupported",
                                             "unreadable"
                                           ]
+                                        },
+                                        "path": {
+                                          "type": "string"
                                         }
                                       },
                                       "required": [
@@ -43067,6 +43088,9 @@
                                             "unsupported",
                                             "unreadable"
                                           ]
+                                        },
+                                        "path": {
+                                          "type": "string"
                                         }
                                       },
                                       "required": [
@@ -44132,6 +44156,9 @@
                                             "unsupported",
                                             "unreadable"
                                           ]
+                                        },
+                                        "path": {
+                                          "type": "string"
                                         }
                                       },
                                       "required": [
@@ -44454,6 +44481,9 @@
                                             "unsupported",
                                             "unreadable"
                                           ]
+                                        },
+                                        "path": {
+                                          "type": "string"
                                         }
                                       },
                                       "required": [

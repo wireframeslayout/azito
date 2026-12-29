@@ -44,7 +44,7 @@ async function fetchMedia({ scope, id }: MediaScope, mediaId: string): Promise<B
 
 export type MediaLoad =
   | { status: 'loading' }
-  | { status: 'ready'; url: string }
+  | { status: 'ready'; url: string; size: number }
   | { status: 'error'; reason: MediaFailure };
 
 const LOADING: MediaLoad = { status: 'loading' };
@@ -73,7 +73,7 @@ export function useMedia(mediaId: string, type: string, enabled: boolean): { loa
       .then((blob) => {
         if (!active) return;
         url = URL.createObjectURL(new Blob([blob], { type }));
-        setState({ mediaId, load: { status: 'ready', url } });
+        setState({ mediaId, load: { status: 'ready', url, size: blob.size } });
       })
       .catch((err: unknown) => {
         if (active) setState({ mediaId, load: { status: 'error', reason: err instanceof MediaError ? err.reason : 'failed' } });
