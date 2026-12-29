@@ -50,8 +50,6 @@ export interface TabKind<D> {
   watchedId(data: D): string;
   /** The data with a merged server's old name replaced by the current one. */
   renameServer(data: D, currentName: (name: string) => string): D;
-  /** The saved name is made from what was said: a `read` device is not shown it, and it is taken out of the storage there. */
-  isTitlePrivate: boolean;
   title(data: D, savedTitle: string | null, context: TabTitleContext): string;
   icon(data: D, title: string): { name: IconName; color?: string };
   Body: ComponentType<TabBodyProps<D>>;

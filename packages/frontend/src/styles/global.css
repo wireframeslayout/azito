@@ -1744,6 +1744,10 @@ ul.storage-options:has(> li > .list-row) { box-shadow: none; }
 .token-gate-label { display: block; font-size: var(--font-sm); color: var(--text-dim); margin: var(--space-2) 0 var(--space-1); }
 .token-gate-code { font-family: var(--mono); letter-spacing: 0.12em; }
 .token-gate-error { color: var(--danger); font-size: var(--font-sm); margin-top: var(--space-1); }
+.scope-unknown { display: flex; justify-content: center; padding: var(--space-6) var(--space-4); }
+.scope-unknown > * { max-width: 420px; }
+.scope-unknown-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.token-gate-unsent { margin: var(--space-1) 0 0; padding-left: var(--space-4); }
 .token-gate-option { margin-top: var(--space-3); }
 .token-gate-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
 
