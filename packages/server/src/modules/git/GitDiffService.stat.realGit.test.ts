@@ -235,6 +235,7 @@ describe('getStat with a real git', () => {
     const before = objects();
 
     await expect(stat(clone, 'base')).rejects.toThrow('git diff failed');
+    await expect(service.getDiff(server, clone, 'base', undefined, { scope: 'base', includeUncommitted: false })).rejects.toThrow('git diff failed');
     expect(objects()).toBe(before);
   });
 });
@@ -309,6 +310,9 @@ describe.skipIf(isWindows)('getStat and the repository\'s filter programs', () =
     touch(join(repo, 'sub', 'in.txt'));
 
     expect(await stat(repo, null)).toMatchObject({ problem: null, files: 0 });
+    await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' });
+    await service.getDiff(server, repo, 'main', undefined, { scope: 'base', includeUncommitted: false });
+    await service.getDiff(server, repo, '', git('rev-parse', 'HEAD'), { scope: 'commit' });
     expect(existsSync(marker())).toBe(false);
   });
 });

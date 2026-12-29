@@ -122,7 +122,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     idOf: chatId,
     watchedId: chatId,
     renameServer: (data) => data,
-    isTitlePrivate: true,
     title: (data, savedTitle, { t, chats }) => {
       const chat = chats.find((c) => c.id === data.sessionId);
       if (chat) return chat.title ?? t('chat:untitled', { number: chat.number });
@@ -137,7 +136,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     idOf: threadTabId,
     watchedId: (data) => (data.sessionId === undefined ? threadTabId(data) : `chat:${data.sessionId}`),
     renameServer: (data) => data,
-    isTitlePrivate: true,
     // A thread of a conversation that has no name yet has an empty title.
     title: (data, savedTitle) => savedTitle || `#${data.threadId}`,
     icon: () => ({ name: 'transcript' }),
@@ -149,7 +147,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     idOf: fileId,
     watchedId: fileId,
     renameServer: renameServerField,
-    isTitlePrivate: false,
     title: (data, savedTitle) => savedTitle ?? data.path,
     icon: (_data, title) => {
       const { icon, color } = fileIconFor(title);
@@ -163,7 +160,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     idOf: storageFileId,
     watchedId: storageFileId,
     renameServer: (data) => data,
-    isTitlePrivate: false,
     title: (data) => data.originalName,
     icon: (data) => {
       const { icon, color } = fileIconFor(data.originalName);
@@ -177,7 +173,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     idOf: diffId,
     watchedId: diffId,
     renameServer: renameServerField,
-    isTitlePrivate: false,
     title: (data, _savedTitle, { t }) => t('workspace:tab.labels.diff', { base: data.baseBranch || 'HEAD' }),
     icon: () => ({ name: 'kanban' }),
     Body: DiffBody,

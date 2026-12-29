@@ -452,7 +452,16 @@
         "cannotOpen": "This version cannot open this tab",
         "renderFailed": "This tab cannot be shown",
         "editLost": "Unsaved changes were lost",
-        "saveFailed": "This browser cannot save, so the tabs will not come back after a reload."
+        "saveFailed": "This browser cannot save, so the tabs will not come back after a reload.",
+        "leftLabel": "Left tabs",
+        "rightLabel": "Right tabs",
+        "splitRight": "Split right",
+        "unsplit": "Stop splitting",
+        "moveRight": "Move right",
+        "moveLeft": "Move left",
+        "splitter": "Pane divider",
+        "narrow": "The screen is too narrow to split",
+        "needTwo": "Splitting takes two or more tabs"
       }
     },
     "loadFailed": {

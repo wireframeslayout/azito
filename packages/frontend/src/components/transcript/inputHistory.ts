@@ -6,6 +6,7 @@
 // （pane-only モード等）でトランスクリプトを取得できない場合のフォールバックとしてのみ使う。
 // pushHistory は送信の都度そのフォールバック用に貯め続ける（優先度の詳細は PromptInputBar 側）。
 
+import { conversationWritesClosed } from '../../lib/browserScope';
 import { composeMessage } from '../../lib/messageAttachments';
 import type { TranscriptEntry } from './transcriptTypes';
 
@@ -30,7 +31,7 @@ export function loadHistory(): string[] {
  * 先頭に繰り上げる（重複を残さない）。最大 MAX_HISTORY 件を超える古いものは切り捨てる。
  */
 export function pushHistory(text: string): void {
-  if (text.length === 0) return;
+  if (text.length === 0 || conversationWritesClosed()) return;
   try {
     const existing = loadHistory().filter((entry) => entry !== text);
     const next = [text, ...existing].slice(0, MAX_HISTORY);

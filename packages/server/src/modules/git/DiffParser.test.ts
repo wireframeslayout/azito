@@ -232,6 +232,17 @@ index abc..def 100644
     expect(files[0].status).toBe('M');
   });
 
+  it('removes the path separator tab without splitting a filename that contains spaces', () => {
+    const diff = `diff --git a/my file.txt b/my file.txt
+--- a/my file.txt\t
++++ b/my file.txt\t
+@@ -1 +1 @@
+-old
++new
+`;
+    expect(parseUnifiedDiff(diff)[0].file).toBe('my file.txt');
+  });
+
   it('parses ambiguous unquoted path containing " b/" via the +++ line', () => {
     const diff = `diff --git a/dir b/file.txt b/dir b/file.txt
 index abc..def 100644

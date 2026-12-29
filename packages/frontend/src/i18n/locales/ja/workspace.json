@@ -452,7 +452,16 @@
         "cannotOpen": "このタブは、この版では開けません",
         "renderFailed": "このタブを表示できません",
         "editLost": "保存していない変更は失われました",
-        "saveFailed": "このブラウザーに保存できないため、タブは再読み込みすると戻りません。"
+        "saveFailed": "このブラウザーに保存できないため、タブは再読み込みすると戻りません。",
+        "leftLabel": "左のタブ",
+        "rightLabel": "右のタブ",
+        "splitRight": "右に分ける",
+        "unsplit": "分割をやめる",
+        "moveRight": "右へ移す",
+        "moveLeft": "左へ移す",
+        "splitter": "区画の境目",
+        "narrow": "画面が狭いため、分割の操作はできません",
+        "needTwo": "タブが 2 枚以上あると分けられます"
       }
     },
     "loadFailed": {

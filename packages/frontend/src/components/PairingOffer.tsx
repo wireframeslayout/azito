@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { discardPairingCode, openedPairingCode, takePairingCode } from '../lib/pairingLink';
+import { discardPairingCode, keepPairingCode, openedPairingCode, takePairingCode } from '../lib/pairingLink';
 import { useAuthSelf } from '../hooks/useAuthSelf';
 import Modal from './Modal';
 import PairingForm from './tokenGate/PairingForm';
@@ -22,7 +22,9 @@ export default function PairingOffer() {
     const onHashChange = () => {
       const taken = takePairingCode(window.location, window.history);
       // Not in the middle of a registration: that would replace the form that is waiting for its answer.
-      if (taken && !sendingRef.current) setCode(taken);
+      if (!taken || sendingRef.current) return;
+      keepPairingCode(taken);
+      setCode(taken);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
