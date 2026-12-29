@@ -428,7 +428,8 @@ export class SessionService {
     await this.deps.delivery.catchUp(this.requireChat(sessionId));
     const session = this.require(sessionId);
     const runner = await this.deps.runners.attach(session);
-    if (!runner) return { interrupted: await this.endOrphan(session) };
+    // Ending what a lost runner left behind ends the whole conversation, not one message.
+    if (!runner) return { interrupted: only === undefined && await this.endOrphan(session) };
     const unfinished = this.deps.turns.unfinished(sessionId);
     if (only !== undefined && !unfinished.some((turn) => turn.commandId === only)) return { interrupted: false };
     // What claude is at: a message held back (never given to it) is not it.
