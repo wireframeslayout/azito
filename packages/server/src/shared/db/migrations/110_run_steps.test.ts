@@ -33,7 +33,8 @@ describe('migration 110: run_steps', () => {
   it('leaves what the existing tables hold unchanged', () => {
     const database = before110();
     const before = contents(database);
-    applyMigrations(database, {});
+    // Up to this one: later migrations add tables of their own.
+    applyMigrations(database, {}, 111);
     expect(contents(database)).toEqual(before);
   });
 

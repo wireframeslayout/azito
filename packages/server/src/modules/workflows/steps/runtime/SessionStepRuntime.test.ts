@@ -507,6 +507,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     expect(fork.forStep).toBe(false);
     expect(harness.sessions.service.list({ archived: false }).map((session) => session.id)).toEqual([fork.id]);
     await harness.sessions.service.send(fork.id, { id: randomUUID(), text: 'go on', kind: 'typed' });
+    await until(() => startedClaudes().length === 2, 'the fork to start');
     expect(startedClaudes().at(-1)!.start).not.toContain('--disallowed-tools');
   });
 });
