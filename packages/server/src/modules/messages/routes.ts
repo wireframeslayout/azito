@@ -60,6 +60,9 @@ const messagesRoutes: FastifyPluginCallback<MessageRouteOptions> = (fastify, { m
   registerRoute(fastify, 'GET /api/messages/peers', async (request, reply) => (
     answer(reply, () => messages.peersByNumber(request.query.as))
   ), options);
+  registerRoute(fastify, 'GET /api/messages/inbox', async (request, reply) => (
+    answer(reply, () => messages.inbox(request.query.as))
+  ), options);
   registerRoute(fastify, 'POST /api/messages', async (request, reply) => answer(reply, () => {
     const sent = messages.sendByNumber(request.body.from, {
       to: request.body.to,
@@ -67,7 +70,7 @@ const messagesRoutes: FastifyPluginCallback<MessageRouteOptions> = (fastify, { m
       ...(request.body.id !== undefined && { id: request.body.id }),
     });
     auditSent(auditLogService, request.principal, sent);
-    return { id: sent.id, state: sent.state };
+    return { id: sent.id, state: sent.state, wakes: sent.wakes };
   }), options);
   registerRoute(fastify, 'POST /api/messages/:id/read', async (request, reply) => (
     answer(reply, () => messages.readByNumber(request.body.as, request.params.id))
@@ -78,7 +81,7 @@ const messagesRoutes: FastifyPluginCallback<MessageRouteOptions> = (fastify, { m
       ...(request.body.id !== undefined && { id: request.body.id }),
     });
     auditSent(auditLogService, request.principal, sent);
-    return { id: sent.id, state: sent.state };
+    return { id: sent.id, state: sent.state, wakes: sent.wakes };
   }), options);
 
   done();

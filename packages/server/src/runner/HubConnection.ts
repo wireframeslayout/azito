@@ -1,7 +1,7 @@
 import type net from 'net';
 import { createLineReader } from '../shared/sessionRunner/ndjson';
 import { newNonce, proof, proofMatches } from '../shared/sessionRunner/handshake';
-import { RUNNER_FEATURE_PERMISSION_MODE, RUNNER_FEATURE_TITLE, type HubMessage, type RunnerMessage, type RunnerSpec } from '../shared/sessionRunner/protocol';
+import { RUNNER_FEATURE_PERMISSION_MODE, RUNNER_FEATURE_SCHEDULES_UNKNOWN, RUNNER_FEATURE_TITLE, type HubMessage, type RunnerMessage, type RunnerSpec } from '../shared/sessionRunner/protocol';
 import type { Conversation } from './Conversation';
 import type { OutputLog } from './OutputLog';
 
@@ -75,7 +75,7 @@ export class HubConnections {
     this.authed.add(socket);
     this.absentSince = null;
     conversation.drain(false);
-    send(socket, { type: 'welcome', busy: conversation.busy, lastSeq: output.seq, launchSignature: this.launchSignature, openRequests: conversation.requests, work: conversation.work, features: [RUNNER_FEATURE_TITLE, RUNNER_FEATURE_PERMISSION_MODE] });
+    send(socket, { type: 'welcome', busy: conversation.busy, lastSeq: output.seq, launchSignature: this.launchSignature, openRequests: conversation.requests, work: conversation.work, features: [RUNNER_FEATURE_TITLE, RUNNER_FEATURE_PERMISSION_MODE, RUNNER_FEATURE_SCHEDULES_UNKNOWN] });
     for (const record of output.after(message.afterSeq)) send(socket, { type: 'record', record });
   }
 

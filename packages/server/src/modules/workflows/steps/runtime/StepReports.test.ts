@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { stepToolServices } from '../../../../app/createStepExecution';
 import { applyMigrations } from '../../../../shared/db/Database';
 import { SqliteStepSessionRepository } from './SqliteStepSessionRepository';
 import { StepReports } from './StepReports';
@@ -87,5 +88,18 @@ describe('StepReports', () => {
   it('needs the reason of a failure and the question of a question', () => {
     expect(refusal(() => reports.report(own, { code: 'k1', outcome: 'failed', summary: 's' }))).toBe('missing_field');
     expect(refusal(() => reports.report(own, { code: 'k1', outcome: 'question', summary: 's', question: ' ' }))).toBe('missing_field');
+  });
+
+  it('takes in what the runner wrote before it judges a report of a message not known to be begun', async () => {
+    db.prepare("UPDATE session_turns SET state = 'accepted' WHERE command_id = 'c1'").run();
+    const caughtUp: number[] = [];
+    const tool = stepToolServices(reports, async (sessionId) => {
+      caughtUp.push(sessionId);
+      db.prepare("UPDATE session_turns SET state = 'running' WHERE command_id = 'c1'").run();
+    });
+    await tool.report(own, { code: 'k1', outcome: 'done', summary: 's' });
+    await tool.report(own, { code: 'k1', outcome: 'done', summary: 'again' });
+    expect(caughtUp).toEqual([own]);
+    expect(rows.get(1)!.report).toMatchObject({ summary: 'again' });
   });
 });

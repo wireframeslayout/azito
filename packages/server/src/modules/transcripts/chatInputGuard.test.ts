@@ -18,6 +18,10 @@ describe('guardChatInput', () => {
     const screen = ready.replace('❯', '❯ Press up to edit queued messages');
     expect(await guardChatInput(driver('node', screen), server, pane, 'claude', 'hello', null)).toMatchObject({ code: 'not_ready' });
   });
+  it('sends over the captured retry notice, and refuses the same words typed by a person', async () => {
+    expect(await guardChatInput(driver('node', fixture('claude-2.1.358-linux-api-error.ansi')), server, pane, 'claude', 'hello', null)).toBeNull();
+    expect(await guardChatInput(driver('node', fixture('claude-2.1.358-linux-api-error-typed.ansi')), server, pane, 'claude', 'hello', null)).toMatchObject({ code: 'input_not_empty' });
+  });
   it('currently rejects the captured Claude suggestion', async () => {
     const screen = fixture('claude-2.1.319-tmux-ghost.ansi');
     expect(await guardChatInput(driver('node', screen), server, pane, 'claude', 'hello', null)).toMatchObject({ code: 'input_not_empty' });

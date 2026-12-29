@@ -1,4 +1,6 @@
 import { useTranslation } from 'react-i18next';
+import { anyAttachment, mediaBlockOf, splitMessage } from '../../lib/messageAttachments';
+import MediaBlocks from '../transcript/MediaBlocks';
 import { discard, resend } from '../../lib/chatOutbox';
 import MarkdownRenderer from '../MarkdownRenderer';
 import { Badge, Button, Notice, Spinner } from '../ui';
@@ -11,6 +13,7 @@ import type { useSessionControls } from './useSessionControls';
 import type { Pending } from './pendingMessages';
 import type { ChatCapabilities } from '../transcript/chatCapabilities';
 import RequestCards from './requests/RequestCards';
+import type { StopSchedules } from './useStopSchedules';
 
 interface SessionActivityProps {
   detail: SessionDetail;
@@ -21,10 +24,22 @@ interface SessionActivityProps {
   controls: ReturnType<typeof useSessionControls>;
   onSettled: () => void;
   capabilities: ChatCapabilities;
+  stopSchedules: StopSchedules;
+}
+
+/** A message on its way, with what is attached to it. */
+function QueuedMessage({ message }: { message: string }) {
+  const { text, attachments } = splitMessage(message, anyAttachment);
+  return (
+    <>
+      {text !== '' && <p>{text}</p>}
+      {attachments.length > 0 && <MediaBlocks blocks={attachments.map(mediaBlockOf)} />}
+    </>
+  );
 }
 
 /** Below the last entry of a conversation: what is being written, what waits, what went wrong and what can be stopped. */
-export default function SessionActivity({ detail, entries, pending, stream, controls, onSettled, capabilities }: SessionActivityProps) {
+export default function SessionActivity({ detail, entries, pending, stream, controls, onSettled, capabilities, stopSchedules }: SessionActivityProps) {
   const { t } = useTranslation('chat');
   const { session, turns } = detail;
   const written = useStreaming(stream);
@@ -62,7 +77,7 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
               {message.state === 'sending' && <><Spinner size={12} /><Badge tone="neutral">{t('sending')}</Badge></>}
               {message.state === 'waiting' && <Badge tone="orange">{t('queued')}</Badge>}
               {message.state === 'unconfirmed' && <Badge tone="orange">{t('unconfirmed.title')}</Badge>}
-              <p>{message.text}</p>
+              <QueuedMessage message={message.text} />
               {message.state === 'unconfirmed' && message.id !== undefined && (
                 <>
                   {message.error && <p className="chat-hint">{message.error}</p>}
@@ -129,7 +144,21 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
           case 'schedules_unreadable':
             return <Notice key={index} tone="warning">{t('notices.schedulesUnreadable')}</Notice>;
           case 'schedules_copied':
-            return <Notice key={index} tone="warning">{t('notices.schedulesCopied')}</Notice>;
+            return (
+              <Notice
+                key={index}
+                tone="warning"
+                action={!inCli && (session.schedules.length > 0 || session.schedulesUnknown) ? (
+                  <Button size="sm" onClick={() => void stopSchedules.stop()} disabled={stopSchedules.asked || stopSchedules.disabled}>
+                    {t(stopSchedules.asked ? 'schedules.asked' : 'schedules.stopAll')}
+                  </Button>
+                ) : undefined}
+              >
+                {t('notices.schedulesCopied')}
+              </Notice>
+            );
+          case 'schedules_uncounted':
+            return <Notice key={index} tone="warning">{t('notices.schedulesUncounted')}</Notice>;
           case 'schedules_unsaved':
             return <Notice key={index} tone="warning">{t('notices.schedulesUnsaved')}</Notice>;
           case 'schedules_stopped':

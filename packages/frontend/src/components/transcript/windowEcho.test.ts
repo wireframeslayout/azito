@@ -1,4 +1,5 @@
 import { appendReferenceBlock } from '@azito/shared';
+import { composeMessage } from '../../lib/messageAttachments';
 import { describe, expect, it } from 'vitest';
 import type { TranscriptEntry, TranscriptEntryType } from './transcriptTypes';
 import { ECHO_QUIET_MS, isEchoQuiet, nextEchoQuietAt, normalizeEchoText, reconcileEchoes, type AcceptedEcho } from './windowEcho';
@@ -128,6 +129,27 @@ describe('windowEcho', () => {
   });
 });
 
+describe('windowEcho with attachments', () => {
+  const path = '/home/u/.azito/attachments/g2-w1/1700000000000_0123abcd_a.png';
+  const media = { kind: 'media', mediaId: 'att:g2-w1/1700000000000_0123abcd_a.png', name: 'a.png', mediaType: 'image/png', size: 1, state: 'ready' } as const;
+  const recorded = (text: string): TranscriptEntry => ({
+    uuid: 'u', type: 'user', timestamp: null, blocks: [...(text === '' ? [] : [{ kind: 'text' as const, text }]), media],
+  });
+
+  it('matches the record, which shows the attached path as a picture', () => {
+    expect(reconcileEchoes([echo('e1', `look ${path}`)], [recorded('look')], 0, 1_000)).toEqual([]);
+  });
+
+  it('matches a message that was nothing but the attachment', () => {
+    expect(reconcileEchoes([echo('e1', path)], [recorded('')], 0, 1_000)).toEqual([]);
+  });
+
+  it('does not take another message for it', () => {
+    const echoes = [echo('e1', `other ${path}`)];
+    expect(reconcileEchoes(echoes, [recorded('look')], 0, 1_000)).toEqual(echoes);
+  });
+});
+
 describe('the echo of a message with references', () => {
   it('matches the recorded form, with or without the block the hub added', () => {
     const composed = appendReferenceBlock('tell @W-7', [{ number: 'W-7', kind: 'chat', name: 'x', project: 'p', server: 'local', state: 'idle' }]);
@@ -178,5 +200,20 @@ describe('echoes matched by their end and by the whole message', () => {
   it('takes both when each has its record', () => {
     const echoes = [over('e1', 'hello'), echo('e2', 'say hello')];
     expect(reconcileEchoes(echoes, [entry('user', 'draft hello'), entry('user', 'say hello')], 0, 1_000)).toEqual([]);
+  });
+});
+
+describe('an echo of a message with attachments', () => {
+  const path = '/h/.azito/attachments/g2-w5/1700000000000_0123abcd_a.png';
+  const recorded = (text: string): TranscriptEntry => ({
+    uuid: 'r', type: 'user', timestamp: null,
+    blocks: [
+      ...(text ? [{ kind: 'text' as const, text }] : []),
+      { kind: 'media', mediaId: 'att:g2-w5/1700000000000_0123abcd_a.png', name: 'a.png', mediaType: 'image/png', size: 1, state: 'ready', path },
+    ],
+  });
+
+  it.each([['see', 'see'], ['', ''], ['two\nlines', 'two\nlines']])('is dropped once the record has it (%j)', (text, inRecord) => {
+    expect(reconcileEchoes([echo('e1', composeMessage(text, [path]))], [recorded(inRecord)], 0, 1_100)).toEqual([]);
   });
 });

@@ -154,10 +154,8 @@
     },
     "attach": {
       "label": "ファイルを添付",
-      "uploading": "アップロード中 {{done}} / {{total}}",
       "dropHint": "ドロップして添付",
-      "dismiss": "エラーを閉じる",
-      "failed": "{{name}}: {{reason}}",
+      "failed": "送られません: {{reason}}",
       "error": {
         "too_large": "ファイルが大きすぎます（上限 {{size}}）",
         "empty": "空のファイルは添付できません",
@@ -173,7 +171,20 @@
         "unsafe_folder_outside": "保存先のフォルダ（~/.azito/attachments）の実体が、添付用のフォルダの外を指しているため使えません。リンクや別のマウントを外してください",
         "network": "アップロードに失敗しました（{{message}}）",
         "unsafe_folder_permission_denied": "保存先のフォルダ（~/.azito/attachments）を作る権限がありません。ホームフォルダの書き込み権限を確認してください",
-        "unsafe_folder_cannot_create": "保存先のフォルダ（~/.azito/attachments）を作れませんでした。ホームフォルダの書き込み権限とディスクの空きを確認してください"
+        "unsafe_folder_cannot_create": "保存先のフォルダ（~/.azito/attachments）を作れませんでした。ホームフォルダの書き込み権限とディスクの空きを確認してください",
+        "bad_path": "保存先のパスが使えない形です"
+      },
+      "list": "添付",
+      "remove": "「{{name}}」の添付を外す",
+      "uploadingName": "「{{name}}」をアップロード中",
+      "checking": "確認中…",
+      "unavailable": "表示できません。外すまで送れません",
+      "unconfirmed": "ファイルを確認できません。このまま送れます",
+      "blocked": {
+        "uploading": "添付のアップロードが終わるまで送れません",
+        "checking": "添付を確認しています。終わるまで送れません",
+        "unavailable": "表示できない添付を外すまで送れません",
+        "unconfirmed": "確認できない添付がありますが、そのまま送れます"
       }
     },
     "fileSearchFailed": "ファイルを検索できませんでした。"
@@ -241,5 +252,28 @@
     "sheetTitle": "この返事",
     "showInherited": "引き継いだ会話を表示",
     "hideInherited": "引き継いだ会話をたたむ"
+  },
+  "media": {
+    "loading": "読み込み中…",
+    "retry": "もう一度",
+    "open": "{{name}} を拡大",
+    "openMore": "{{name}} を拡大（ほか {{count}} 枚）",
+    "save": "保存",
+    "close": "閉じる",
+    "previous": "前へ",
+    "next": "次へ",
+    "saveOnly": "保存のみ",
+    "openFile": "{{name}} をプレビュー（{{note}}）",
+    "saveFile": "{{name}} を保存（{{note}}）",
+    "agentOutdated": "画像とファイルを表示するには、エージェントの更新が必要です",
+    "failure": {
+      "media_gone": "表示できません（保存期間を過ぎたか、ファイルがありません）",
+      "agent_outdated": "エージェントの更新が必要です",
+      "agent_unreachable": "サーバーに接続できません",
+      "too_large": "大きすぎて表示できません",
+      "failed": "読み込めませんでした",
+      "unreadable": "表示できません（ファイルを読めません）"
+    },
+    "openRest": "ほかの {{count}} 枚を開く"
   }
 }

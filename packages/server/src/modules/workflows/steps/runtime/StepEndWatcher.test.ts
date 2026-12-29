@@ -19,7 +19,7 @@ async function endOf(
 ): Promise<StepEnd> {
   const row: StepSessionRow = {
     id: 1, run: { taskId: 1, runId: 1 }, state: 'running', reason: null, sessionId: 1, commandId: 'c', turnState: 'completed',
-    reportCode: 'k', report, reportTurn: 'c', toldQuestionId: null, askedAgain: false,
+    reportCode: 'k', report, reportTurn: 'c', toldQuestionId: null, askedAgain: false, commandText: null, deliveringAnswer: null, lastTurnKind: null,
   };
   const told = vi.fn(async (_rowId: number, _end: StepEnd) => undefined);
   const watcher = new StepEndWatcher({
@@ -58,26 +58,40 @@ describe('StepEndWatcher', () => {
     expect(stop).not.toHaveBeenCalled();
   });
 
-  it('stops what asking again started when the row was called off while it was sent', async () => {
+  it('stops only the message that asked again, for a row called off while it was sent', async () => {
     const row: StepSessionRow = {
       id: 1, run: { taskId: 1, runId: 1 }, state: 'running', reason: null, sessionId: 1, commandId: 'c', turnState: 'completed',
-      reportCode: 'k', report: null, reportTurn: null, toldQuestionId: null, askedAgain: false,
+      reportCode: 'k', report: null, reportTurn: null, toldQuestionId: null, askedAgain: false, commandText: null,
+      deliveringAnswer: null, lastTurnKind: 'step',
     };
-    let sent = (): void => {};
     const stop = vi.fn(async () => undefined);
-    const send = vi.fn(() => new Promise<void>((resolve) => { sent = resolve; }));
+    const stopMessage = vi.fn(async (_sessionId: number, _commandId: string) => undefined);
+    let sent: string | null = null;
     const watcher = new StepEndWatcher({
-      conversations: { look: () => ({ ...look, background: false }), stop, onChanged: () => () => {} } as unknown as StepConversations,
-      rows: { get: () => row, nextCommand: () => true, running: () => null } as unknown as SqliteStepSessionRepository,
-      sender: { send } as unknown as StepSender,
+      conversations: {
+        look: () => ({ ...look, background: false }),
+        stop,
+        stopMessage,
+        onChanged: () => () => {},
+      } as unknown as StepConversations,
+      rows: {
+        get: () => row, nextCommand: () => true,
+      } as unknown as SqliteStepSessionRepository,
+      sender: {
+        // The row is called off while its message is on the way.
+        send: async ({ commandId }: { commandId: string }) => {
+          watcher.forget(1);
+          sent = commandId;
+        },
+      } as unknown as StepSender,
       steps: { onEnd: async () => undefined, withdrawQuestion: async () => undefined },
       quietMs: 10, scheduleMs: 1000, stopMs: 200, warn: () => {},
     });
     watcher.watch(1, 1);
-    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
-    watcher.forget(1);
-    sent();
-    await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(sent).not.toBeNull());
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(stopMessage.mock.calls).toEqual([[1, sent]]);
+    expect(stop).not.toHaveBeenCalled();
     watcher.close();
   });
 });

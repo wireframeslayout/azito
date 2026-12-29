@@ -33,7 +33,9 @@ export type TranscriptBlock =
   | { kind: 'thinking'; text: string }
   /** `toolUseId` はサブエージェントを起動する呼び出しにだけ付く。 */
   | { kind: 'tool_use'; name: string; input: string; truncated: boolean; toolUseId?: string }
-  | { kind: 'tool_result'; text: string; truncated: boolean; isError?: boolean };
+  | { kind: 'tool_result'; text: string; truncated: boolean; isError?: boolean }
+  /** 画像とファイル。中身は持たない（`mediaId` で取りに行く。transcripts/media）。 */
+  | { kind: 'media'; mediaId: string; name: string; mediaType: string; size: number | null; state: 'ready' | 'expired' | 'unsupported' | 'unreadable'; path?: string };
 
 export type TranscriptEntryType = 'user' | 'assistant' | 'system' | 'tool' | 'other' | 'interrupted' | 'command' | 'interaction';
 
@@ -131,6 +133,8 @@ export interface ReadSessionResult {
    * 計算しない（windowId を知らないため、型定義のみここに置く）。
    */
   pendingInteraction?: boolean;
+  /** 会話のあるサーバーのエージェントが古く、画像とファイルを伝えない。 */
+  mediaUnsupported?: true;
 }
 
 export interface ReadSessionBeforeResult {
@@ -139,9 +143,11 @@ export interface ReadSessionBeforeResult {
   prevOffset: number;
   /** prevOffset より前にまだ読んでいないデータがあるか。 */
   hasOlder: boolean;
+  /** {@link ReadSessionResult.mediaUnsupported} */
+  mediaUnsupported?: true;
 }
 
-/** 後方ページングの読み取り予算。maxExpandWindows: 1 で、巨大行のためのウィンドウ拡張（既定は最大8窓）を無効にする。 */
+/** 後方ページングと差分読みの読み取り予算。maxExpandWindows: 1 で、巨大行のためのウィンドウ拡張（既定は最大8窓）を無効にする。 */
 export interface ReadBudget {
   maxExpandWindows?: number;
 }
@@ -170,12 +176,15 @@ export interface TranscriptReader {
   listSubagents?(sessionId: string): SubagentSummary[] | null;
   readSubagent?(sessionId: string, agentId: string, offset?: number, before?: number, budget?: ReadBudget): ReadSessionResult | ReadSessionBeforeResult | null;
   listSessions(limit?: number, options?: ListSessionsOptions): SessionSummary[];
-  readSession(sessionId: string, offset?: number): ReadSessionResult | null;
+  /** `attachmentFolders`: the attachment folders this conversation may read; without them attached paths stay as text. */
+  readSession(sessionId: string, offset?: number, budget?: ReadBudget, attachmentFolders?: readonly string[]): ReadSessionResult | null;
+  /** The bytes of an image a record of the conversation holds (`mediaId` of its media block); null when it holds none there. */
+  readImage(mediaId: string): Buffer | null;
   /**
    * before（既知の行境界バイト位置）より前を後方ページングで読む。セッション未検出は null。
    * budget を渡すと1回の読み取り量に上限を課せる（エージェント上の同期読み用）。省略時は reader の既定。
    */
-  readSessionBefore(sessionId: string, before: number, budget?: ReadBudget): ReadSessionBeforeResult | null;
+  readSessionBefore(sessionId: string, before: number, budget?: ReadBudget, attachmentFolders?: readonly string[]): ReadSessionBeforeResult | null;
   getSessionCwd(sessionId: string): { cwd: string | null } | null;
   /**
    * セッションの会話ファイルが、このマシンの会話ログのどこかにあるか。他のメソッドと違い、探索が壊れたとき
@@ -288,8 +297,10 @@ export interface TranscriptSource {
   listSubagents?(sessionId: string): Promise<SubagentSummary[] | null>;
   readSubagent?(sessionId: string, agentId: string, offset?: number, before?: number): Promise<ReadSessionResult | ReadSessionBeforeResult | null>;
   listSessions(limit?: number, options?: ListSessionsOptions): Promise<SessionSummary[]>;
-  readSession(sessionId: string, offset?: number): Promise<ReadSessionResult | null>;
-  readSessionBefore(sessionId: string, before: number): Promise<ReadSessionBeforeResult | null>;
+  readSession(sessionId: string, offset?: number, attachmentFolders?: readonly string[]): Promise<ReadSessionResult | null>;
+  readSessionBefore(sessionId: string, before: number, attachmentFolders?: readonly string[]): Promise<ReadSessionBeforeResult | null>;
+  /** {@link TranscriptReader.readImage} */
+  readImage(mediaId: string): Promise<Buffer | null>;
   getSessionCwd(sessionId: string): Promise<{ cwd: string | null } | null>;
   /** {@link TranscriptReader.sessionExists}。エージェントに届かない・古い・応答が壊れている場合も例外（「無い」にしない）。 */
   sessionExists?(sessionId: string): Promise<boolean>;
@@ -300,5 +311,5 @@ export interface TranscriptSource {
 
 /** What the hub asks about headless conversations: reading one, and looking for what a CLI did in its folder. */
 export type ConversationSource = Pick<
-  TranscriptSource, 'readSession' | 'readSessionBefore' | 'sessionExists' | 'getSessionMtimeMs' | 'getSessionCreatedMs' | 'listSessions'
+  TranscriptSource, 'readSession' | 'readSessionBefore' | 'readImage' | 'sessionExists' | 'getSessionMtimeMs' | 'getSessionCreatedMs' | 'listSessions'
 >;

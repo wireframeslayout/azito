@@ -6,6 +6,7 @@ GET /api/execution-profiles preHandler=1
 GET /api/input-candidates preHandler=1
 GET /api/mcp classes=session operation=mcp
 GET /api/messages preHandler=1
+GET /api/messages/inbox preHandler=1
 GET /api/messages/peers preHandler=1
 GET /api/messages/whoami preHandler=1
 GET /api/pairing-codes/:id preHandler=1
@@ -14,6 +15,7 @@ GET /api/sessions preHandler=1
 GET /api/sessions/:id preHandler=1
 GET /api/sessions/:id/files preHandler=1
 GET /api/sessions/:id/fork-preview preHandler=1
+GET /api/sessions/:id/media-url preHandler=1
 GET /api/sessions/:id/subagents preHandler=1
 GET /api/sessions/:id/subagents/:agentId/entries preHandler=1
 GET /api/sessions/:id/transcript preHandler=1

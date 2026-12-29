@@ -112,6 +112,7 @@ GET /api/units
 GET /api/units/:id
 GET /api/units/:id/logs
 GET /api/usage
+GET /api/windows/:id/media-url
 GET /api/windows/:id/panes/:ordinal/capture
 GET /api/windows/activity-status
 GET /api/windows/pane-loading-state

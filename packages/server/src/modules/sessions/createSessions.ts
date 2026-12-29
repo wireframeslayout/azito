@@ -2,6 +2,7 @@ import path from 'path';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { conversationFiles } from './conversationExists';
 import { SessionTranscript } from './SessionTranscript';
+import { AttachmentFolders } from './attachmentFolders';
 import { cliCertainty, type CliCertainty } from './unreportedConversation';
 import type { IWindowRepository } from '../windows/Window';
 import { claudeFolders } from './claudeFolder';
@@ -30,6 +31,7 @@ import { SessionError } from './Session';
 import { SessionRequests } from './requests/SessionRequests';
 import { SqliteRequestRepository } from './requests/SqliteRequestRepository';
 import { ForkPoints, forkRecords } from './forkPoint';
+import { handoffRecords } from './handoffRecords';
 import { SessionDelivery } from './SessionDelivery';
 import { SessionForks } from './SessionForks';
 import { SessionHandoff } from './SessionHandoff';
@@ -106,6 +108,8 @@ export interface Sessions {
   service: SessionService;
   forks: SessionForks;
   transcript: SessionTranscript;
+  /** The attachment folders a conversation or a window's chat may read. */
+  attachmentFolders: AttachmentFolders;
   /** Between the chat and a terminal. */
   handoff: SessionHandoff;
   events: SessionEvents;
@@ -240,7 +244,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const handoff = new SessionHandoff({
     cliCertain: gate.call(cliCertain),
     sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn, tools: deps.tools,
-    claudeFolder: gate.call(claudeFolder),
+    claudeFolder: gate.call(claudeFolder), records: gate.object(handoffRecords(deps.transcriptSourceProvider, deps.warn)),
     terminal: gate.object(deps.terminal(gate)), server: (name) => deps.serverRepo.findByName(name) ?? null,
   });
   const reconcile = (id: number): Promise<void> => pickUp(id).catch((err: unknown) => {
@@ -282,11 +286,13 @@ export function createSessions(deps: SessionsDeps): Sessions {
     storedOn: listed, released: (name) => records.forget(name), log: deps.warn,
   });
   let timer: ReturnType<typeof setInterval> | null = null;
+  const attachmentFolders = new AttachmentFolders(sessions);
   return {
     service,
     forks,
+    attachmentFolders,
     transcript: new SessionTranscript({
-      sessions, turns, transcriptSourceProvider: deps.transcriptSourceProvider, server: (name) => deps.serverRepo.findByName(name) ?? null,
+      sessions, turns, attachmentFolders, transcriptSourceProvider: deps.transcriptSourceProvider, server: (name) => deps.serverRepo.findByName(name) ?? null,
     }),
     handoff,
     cliCertain,
@@ -311,7 +317,11 @@ export function createSessions(deps: SessionsDeps): Sessions {
       }
       if (stopped) return;
       const open = sessions.list({ archived: false });
-      for (const session of open) if (session.runnerInstance > 0) reconnectLater(session.id);
+      for (const session of open) {
+        if (session.runnerInstance === 0) continue;
+        if (session.owner !== 'cli') runners.markUnreached(session.id);
+        reconnectLater(session.id);
+      }
       for (const session of open) {
         await reconcile(session.id);
         // The hub may be going down already (recovering waits on the hosts).

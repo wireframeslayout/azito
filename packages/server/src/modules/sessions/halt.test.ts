@@ -91,4 +91,34 @@ describe('halt', { timeout: 60_000 }, () => {
     await sending;
     await until(() => harness.sessions.service.detail(id).turns[0]?.state === 'interrupted', 'the turn to be stopped');
   });
+
+  it('stops a message on its way before one sent after it was called, which is left to run', async () => {
+    let letStart = (): void => {};
+    const gate = new Promise<void>((resolve) => { letStart = resolve; });
+    let waiting = false;
+    harness.close();
+    harness = await startHarness(fixture, {
+      // The first check is made before the message is written down, the second by the start itself.
+      duringStartCheck: (() => {
+        let checks = 0;
+        return () => {
+          checks += 1;
+          if (checks !== 2) return undefined;
+          waiting = true;
+          return gate;
+        };
+      })(),
+    });
+    const id = await newConversation(harness.sessions, fixture);
+    const first = send(id, `hold:${flag('never')}`);
+    await until(() => waiting, 'the start to be held');
+    const halting = harness.sessions.service.halt(id, 200);
+    const later = send(id, 'go on');
+    await expect(halting).rejects.toMatchObject({ code: 'stop_pending' });
+    letStart();
+    await first;
+    const { turn } = await later;
+    await until(() => harness.sessions.service.progress(id, turn.commandId).turn?.state === 'completed', 'the later message to be answered');
+    expect(harness.sessions.service.detail(id).turns[0].state).toBe('interrupted');
+  });
 });

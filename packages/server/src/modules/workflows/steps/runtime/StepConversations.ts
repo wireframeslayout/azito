@@ -36,6 +36,8 @@ export class NoPlaceError extends Error {}
 /** What the steps need of the conversations that carry them out. */
 export interface StepConversations {
   create(input: NewStepConversation): Promise<{ sessionId: number }>;
+  /** Why the conversation cannot be gone on with at all, or null. */
+  absence(sessionId: number): 'gone' | 'archived' | 'in_terminal' | null;
   /** Whether a message can still go to the conversation. */
   usable(sessionId: number): boolean;
   /** Takes the settings for the messages that follow. */
@@ -47,5 +49,7 @@ export interface StepConversations {
   hasBackground(sessionId: number): boolean;
   /** Stops the turn, the background work and what is scheduled. Resolves when none of it is left; rejects when some is. */
   stop(sessionId: number): Promise<void>;
+  /** Stops one message's turn and nothing else: does nothing when that turn is over, whatever runs or waits after it. */
+  stopMessage(sessionId: number, commandId: string): Promise<void>;
   onChanged(listener: (sessionId: number) => void): () => void;
 }

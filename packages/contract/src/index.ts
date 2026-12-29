@@ -56,6 +56,7 @@ export {
 } from './route';
 export { routeAccess, type AccessKey, type RouteAccess, type TaskAccess } from './access';
 export type * from './types';
+export type { ContractTranscriptBlock } from './routes/transcripts';
 
 /** Raised when a change breaks an existing client (adding routes or fields does not). */
 export const API_VERSION = 1;

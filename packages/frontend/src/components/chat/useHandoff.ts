@@ -4,6 +4,7 @@ import { callApiWithStatus } from '../../api/contractClient';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
 import { refusalOf, sessionErrorText, type SessionRefusal } from './sessionErrors';
+import { scheduleWarning } from './scheduleWarning';
 import { useConfirmStopped } from './useConfirmStopped';
 import type { ChatSession } from './sessionTypes';
 
@@ -51,7 +52,15 @@ export function useHandoff(session: ChatSession, refresh: () => void, onBack?: (
   };
 
   const openCli = () => once(async () => {
-    const { status, body } = await confirmStopped(() => callApiWithStatus('POST /api/sessions/:id/terminal', { params }));
+    const request = (endSchedules: boolean) => confirmStopped(() => callApiWithStatus('POST /api/sessions/:id/terminal', {
+      params, ...(endSchedules && { body: { endSchedules: true } }),
+    }));
+    let { status, body } = await request(false);
+    const asked = refusalOf(body);
+    if (asked?.code === 'schedules_active') {
+      if (!await confirm({ title: t('cli.open'), message: scheduleWarning(t, 'cli', asked.schedules!), confirmLabel: t('cli.open') })) return;
+      ({ status, body } = await request(true));
+    }
     if (status !== 200) return tell(refusalOf(body) ?? { error: `HTTP ${status}` });
     openTerminal({ serverName: session.serverName, target: '', windowId: (body as { windowId: number }).windowId }, session.projectId);
   });

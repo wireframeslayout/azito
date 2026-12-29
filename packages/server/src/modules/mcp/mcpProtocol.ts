@@ -94,7 +94,7 @@ export class McpProtocol {
     try {
       const value = wiki ? await wiki.run(this.deps.wiki, access, args.data)
         : messages ? await messages.run(this.deps.messages, access, args.data)
-          : step!.run(this.deps.steps, access, args.data as Parameters<typeof STEP_REPORT_TOOL.run>[2]);
+          : await step!.run(this.deps.steps, access, args.data as Parameters<typeof STEP_REPORT_TOOL.run>[2]);
       return result(id, textResult(JSON.stringify(value)));
     } catch (err) {
       if (err instanceof WikiError || err instanceof MessageError || err instanceof StepReportError) return result(id, textResult(`${err.code}: ${err.message}`, true));

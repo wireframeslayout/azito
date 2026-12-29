@@ -6,6 +6,7 @@ const SID = '11111111-1111-1111-1111-111111111111';
 
 function clientReturning(responses: Record<string, { status: number; body: unknown }>): AgentJsonClient & { getJson: ReturnType<typeof vi.fn> } {
   return {
+    getBytes: async () => ({ status: 404, bytes: null }),
     getJson: vi.fn(async (path: string) => {
       const hit = responses[path];
       if (!hit) return { status: 404, body: { message: `Route GET:${path} not found`, error: 'Not Found' } };
@@ -35,6 +36,14 @@ describe('AgentTranscriptSource', () => {
     expect(await source.getSessionMtimeMs(SID)).toBe(7);
     expect(await source.getSessionCreatedMs(SID)).toBe(3);
     expect(client.getJson).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the path of an agent's attachment", async () => {
+    const block = { kind: 'media', mediaId: 'att:g2-s1/1700000000000_0123abcd_a.png', name: 'a.png', mediaType: 'image/png', size: 1, state: 'ready', path: '/h/.azito/attachments/g2-s1/1700000000000_0123abcd_a.png' };
+    const entry = { uuid: 'u1', type: 'user', timestamp: null, blocks: [block] };
+    const page = { entries: [entry], nextOffset: 1, truncated: false, startOffset: 0, hasOlder: false };
+    const source = new AgentTranscriptSource('claude', 'srv', clientReturning({ [`/api/transcripts/claude/sessions/${SID}/entries?offset=0`]: { status: 200, body: page } }));
+    expect((await source.readSession(SID, 0))!.entries[0].blocks).toEqual([block]);
   });
 
   it('passes offset and before to the agent so only the requested range is transferred', async () => {
@@ -75,7 +84,7 @@ describe('AgentTranscriptSource', () => {
   });
 
   it('propagates an unreachable agent', async () => {
-    const client: AgentJsonClient = { getJson: async () => { throw new AgentUnreachableError('srv', 'circuit_open'); } };
+    const client: AgentJsonClient = { getBytes: async () => ({ status: 404, bytes: null }), getJson: async () => { throw new AgentUnreachableError('srv', 'circuit_open'); } };
     const source = new AgentTranscriptSource('claude', 'srv', client);
     await expect(source.readSession(SID)).rejects.toBeInstanceOf(AgentUnreachableError);
   });
@@ -203,5 +212,27 @@ describe('AgentTranscriptSource', () => {
       const sessions = await new AgentTranscriptSource('claude', 'srv', client).listSessions(undefined, { metadataOnly: true });
       expect(sessions).toHaveLength(1);
     });
+  });
+});
+
+describe('AgentTranscriptSource and attachments', () => {
+  const path = '/home/u/.azito/attachments/g2-s1/1700000000000_0123abcd_a.png';
+  const page = (media?: true) => ({
+    entries: [{ uuid: 'u', type: 'user', timestamp: null, blocks: [{ kind: 'text', text: `see ${path}` }] }],
+    nextOffset: 1, truncated: false, startOffset: 0, hasOlder: false, ...(media && { media }),
+  });
+  const url = `/api/transcripts/claude/sessions/${SID}/entries?folders=g2-s1%2Cg2-w2`;
+
+  it('sends the folder names and hands on nothing of the agent\'s mark', async () => {
+    const source = new AgentTranscriptSource('claude', 'srv', clientReturning({ [url]: { status: 200, body: page(true) } }));
+    const read = await source.readSession(SID, undefined, ['g2-s1', 'g2-w2']);
+    expect(read).not.toHaveProperty('media');
+    expect(read).not.toHaveProperty('mediaUnsupported');
+  });
+
+  it('says that an agent too old to tell attachments left some out, and keeps the text', async () => {
+    const source = new AgentTranscriptSource('claude', 'srv', clientReturning({ [url]: { status: 200, body: page() } }));
+    const read = await source.readSession(SID, undefined, ['g2-s1', 'g2-w2']);
+    expect(read).toMatchObject({ mediaUnsupported: true, entries: [{ blocks: [{ text: `see ${path}` }] }] });
   });
 });

@@ -21,7 +21,7 @@ const schedule = (id: string, over: Partial<RunnerSchedule> = {}): RunnerSchedul
 const failures: string[] = [];
 const scheduleFile = (generation = 1) => new ScheduleFile(file, generation, (reason) => failures.push(reason));
 const save = (schedules: RunnerSchedule[], unknown = false) => scheduleFile().save({ conversationId: 'c1', schedules, unknown, unconfirmed: [] });
-const resume = (conversationId = 'c1', generation = 1) => scheduleFile(generation).open({ conversationId, resumed: true, forkedFrom: null }, NOW);
+const resume = (conversationId = 'c1', generation = 1) => scheduleFile(generation).open({ conversationId, resumed: true, forkedFrom: null }, NOW, false);
 
 describe('the schedules an earlier runner wrote down', () => {
   it('are none when there is no file', () => {
@@ -43,7 +43,7 @@ describe('the schedules an earlier runner wrote down', () => {
 
   it.each([['a new conversation', { conversationId: 'c1', resumed: false, forkedFrom: null }], ['another conversation', { conversationId: 'c2', resumed: true, forkedFrom: null }]])('are not taken for %s', (_name, start) => {
     save([schedule('a')]);
-    expect(scheduleFile().open(start, NOW).tracker.state.schedules).toEqual([]);
+    expect(scheduleFile().open(start, NOW, false).tracker.state.schedules).toEqual([]);
   });
 
   it.each(['not json', '{"conversationId":"c1","schedules":[{"id":1}]}'])('are not known when the file is %s, and stay unknown to the next one', (content) => {
@@ -76,11 +76,24 @@ describe('the schedules an earlier runner wrote down', () => {
   });
 });
 
+describe('a list that may be missing what a CLI made', () => {
+  it.each([['there is no file', true], ['it is not a resume', false]])('starts as not known when %s', (_name, resumed) => {
+    const opened = scheduleFile().open({ conversationId: 'c1', resumed, forkedFrom: null }, NOW, true);
+    expect(opened.tracker.state).toMatchObject({ unknown: true, schedules: [] });
+  });
+
+  it('keeps what the file says', () => {
+    save([schedule('a')]);
+    const opened = scheduleFile().open({ conversationId: 'c1', resumed: true, forkedFrom: null }, NOW, true);
+    expect(opened.tracker.state).toMatchObject({ unknown: true, schedules: [{ id: 'a' }] });
+  });
+});
+
 describe('the schedules a fork is given', () => {
   const root = () => path.join(dir, 'root');
   const fileOf = (session: string) => path.join(root(), session, 'schedules.json');
   const of = (session: string) => new ScheduleFile(fileOf(session), 1, () => {});
-  const forkOf = (from: string) => of('fork').open({ conversationId: 'new', resumed: false, forkedFrom: from }, NOW);
+  const forkOf = (from: string) => of('fork').open({ conversationId: 'new', resumed: false, forkedFrom: from }, NOW, false);
   const source = (schedules: RunnerSchedule[], unknown = false) => of('source').save({ conversationId: 'c1', schedules, unknown, unconfirmed: [] });
 
   beforeEach(() => {

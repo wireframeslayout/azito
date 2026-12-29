@@ -10,6 +10,7 @@ export function stepConversations(service: SessionService, events: SessionEvents
       const session = await service.create({ taskId, projectId, serverName, cwd, model, effort, permissionMode, step: { title } });
       return { sessionId: session.id };
     },
+    absence: (sessionId) => service.absence(sessionId),
     usable: (sessionId) => service.usable(sessionId),
     adjust: async (sessionId, settings) => { await service.update(sessionId, settings); },
     send: async (sessionId, { id, text }) => {
@@ -23,6 +24,7 @@ export function stepConversations(service: SessionService, events: SessionEvents
     look: (sessionId, commandId) => service.progress(sessionId, commandId),
     hasBackground: (sessionId) => service.hasBackground(sessionId),
     stop: (sessionId) => service.halt(sessionId, haltMs),
+    stopMessage: async (sessionId, commandId) => { await service.interrupt(sessionId, commandId); },
     onChanged: (listener) => events.subscribe(listener),
   };
 }

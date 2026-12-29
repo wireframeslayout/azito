@@ -167,7 +167,7 @@ describe('a reload while sending', () => {
     let answers: Promise<Submitted[]>;
     await act(async () => { answers = Promise.all([view.result.current.submit('A'), view.result.current.submit('B')]); });
     await act(async () => { next = 'refused'; release(202); });
-    expect(await answers!).toMatchObject([null, { restore: 'B' }]);
+    expect(await answers!).toMatchObject([null, { restore: ['B'] }]);
     expect(texts()).toEqual(['A', 'B']);
     expect(kept()).toEqual([['A', true]]);
   });
@@ -205,7 +205,7 @@ describe('a refusal', () => {
     let answers: Promise<Submitted[]>;
     await act(async () => { answers = Promise.all([view.result.current.submit('first'), view.result.current.submit('second')]); });
     await act(async () => release(409));
-    expect(await answers!).toMatchObject([{ restore: 'first\n\nsecond' }, 'returned']);
+    expect(await answers!).toMatchObject([{ restore: ['first', 'second'] }, 'returned']);
     expect(texts()).toEqual(['first']);
     expect(kept()).toEqual([]);
   });
@@ -271,4 +271,12 @@ describe('a resend that is refused because a named conversation is gone', () => 
     expect(localStorage.getItem(DRAFT)).toBe('ask @W-9');
     expect(view.result.current.refusal).toBe('errors.reference_not_found');
   });
+});
+
+it('puts a message sent from outside the input back into it, with the reason, when it is refused', async () => {
+  next = 'refused';
+  const view = open();
+  await act(async () => { await view.result.current.send('cancel everything'); });
+  expect(localStorage.getItem(DRAFT)).toBe('cancel everything');
+  expect(view.result.current.refusal).not.toBeNull();
 });

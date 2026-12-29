@@ -109,6 +109,14 @@ export async function createTaskWorktree(
     }
   }
 
+  await recordTaskWorktree(deps, request, wt);
+  return wt;
+}
+
+/** What follows once the worktree is there and known to be inside the project: it is saved and made ready to work in. */
+export async function recordTaskWorktree(deps: TaskWorktreeDeps, request: TaskWorktreeRequest, wt: WorktreeInfo): Promise<void> {
+  const { server, task, unitId, workingDir, baseBranch } = request;
+  const { taskRepo } = deps;
   // `task.branch` is not written: it is hashed into the execution-gate fingerprint (`branches.work`), and writing the resolved branch
   // back would change the fingerprint the approval was granted under. `worktreeBranch` is the field for the branch the system resolved.
   if (wt.keptAside !== undefined) deps.appendLog(request.run, unitId, 'command', { type: 'worktree_kept_aside', path: wt.keptAside });
@@ -121,7 +129,6 @@ export async function createTaskWorktree(
   if (request.workerType === 'claude') await registerClaudeTrust(deps, server, request.run, unitId, workingDir, wt.path);
   // codex looks the directory it runs in up first, so the worktree is what to register (the project's directory is not needed for it).
   if (request.workerType === 'codex') await registerCodexTrust(deps, server, request.run, unitId, wt.path);
-  return wt;
 }
 
 async function applyGitIdentity(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number | null, worktreePath: string): Promise<void> {

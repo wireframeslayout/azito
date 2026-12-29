@@ -33,6 +33,12 @@ export class StepReports {
     return this.rows.running(sessionId) !== null;
   }
 
+  /** Whether the message the step waits on is not yet known to have been begun: a report of it would be refused. */
+  awaitsBegin(sessionId: number): boolean {
+    const row = this.rows.running(sessionId);
+    return row !== null && (row.turnState === null || row.turnState === 'accepted');
+  }
+
   /** A second report of the same message takes the place of the first, until a question of it waits for its answer. */
   report(sessionId: number, input: StepReportInput): { received: true; next: string } {
     const row = this.runningRow(sessionId, input.code);

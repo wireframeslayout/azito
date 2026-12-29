@@ -2,6 +2,7 @@
 // azito-message — read and send messages between conversations from a terminal Claude Code window.
 //
 //   node azito-message.mjs peers
+//   node azito-message.mjs inbox
 //   node azito-message.mjs send  --to W-n (--stdin | <text>)
 //   node azito-message.mjs read  <id>
 //   node azito-message.mjs reply <id> (--stdin | <text>)
@@ -19,11 +20,12 @@ import { fileURLToPath } from 'node:url';
 import { parseEnvFile } from '../hooks/azito-hook.mjs';
 
 const REQUEST_TIMEOUT_MS = 15_000;
-const COMMANDS = new Set(['peers', 'send', 'read', 'reply']);
+const COMMANDS = new Set(['peers', 'inbox', 'send', 'read', 'reply']);
 const NUMBER = /^W-[1-9][0-9]*$/;
 
 const USAGE = `Usage:
   azito-message.mjs peers
+  azito-message.mjs inbox
   azito-message.mjs send  --to <W-n> (--stdin | <text>)
   azito-message.mjs read  <id>
   azito-message.mjs reply <id> (--stdin | <text>)`;
@@ -66,6 +68,10 @@ export function parseArgs(argv) {
   }
   if (command === 'peers') {
     if (positional.length > 0 || options.stdin || options.to) throw usageError('peers takes no arguments');
+    return { command, id: '', to: '', text: null, stdin: false };
+  }
+  if (command === 'inbox') {
+    if (positional.length > 0 || options.stdin || options.to) throw usageError('inbox takes no arguments');
     return { command, id: '', to: '', text: null, stdin: false };
   }
   if (command === 'send') {
@@ -170,6 +176,10 @@ export async function run(argv, {
   if (parsed.command === 'peers') {
     const peers = await requestJson(config, `/api/messages/peers?${new URLSearchParams({ as })}`, {}, fetchImpl);
     return JSON.stringify(peers, null, 2);
+  }
+  if (parsed.command === 'inbox') {
+    const inbox = await requestJson(config, `/api/messages/inbox?${new URLSearchParams({ as })}`, {}, fetchImpl);
+    return JSON.stringify(inbox, null, 2);
   }
   if (parsed.command === 'read') {
     const message = await requestJson(config, `/api/messages/${encodeURIComponent(parsed.id)}/read`, { method: 'POST', body: { as } }, fetchImpl);

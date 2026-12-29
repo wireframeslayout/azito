@@ -31,7 +31,7 @@ function message(overrides: Partial<ConversationMessage> = {}): ConversationMess
   };
 }
 
-function makeWindow(options: { id?: number; workerType?: string; enabled?: boolean; server?: string; sessionId?: string | null; configDir?: string | null; ownerType?: string } = {}): number {
+function makeWindow(options: { id?: number; workerType?: string | null; enabled?: boolean; server?: string; sessionId?: string | null; configDir?: string | null; ownerType?: string } = {}): number {
   const id = options.id ?? 50;
   const taskId = options.ownerType === 'task'
     ? Number(db.prepare("INSERT INTO tasks (project_id, title) VALUES (1, 't')").run().lastInsertRowid)
@@ -41,7 +41,7 @@ function makeWindow(options: { id?: number; workerType?: string; enabled?: boole
                          messaging_enabled, agent_session_id, claude_config_dir)
     VALUES (?, ?, ?, ?, ?, ?, 'Term', 'agent', ?, ?, ?, ?)
   `).run(
-    id, options.ownerType ?? 'project', taskId === null ? 1 : null, taskId, options.server ?? 'local', `m:${id}`, options.workerType ?? 'claude',
+    id, options.ownerType ?? 'project', taskId === null ? 1 : null, taskId, options.server ?? 'local', `m:${id}`, options.workerType === undefined ? 'claude' : options.workerType,
     options.enabled === false ? 0 : 1, options.sessionId === undefined ? 'session-window' : options.sessionId,
     options.configDir === undefined ? configDir : options.configDir,
   );
@@ -393,14 +393,27 @@ describeWithSockets('TerminalCarrier delivery ledger and terminal rules', () => 
 });
 
 describe('TerminalCarrier targets', () => {
-  it('answers later terminal_not_supported for a harness with no wake path, remote and Windows targets', async () => {
+  it('answers later no_wake_path for an agent window with no wake path on the hub\'s Linux machine', async () => {
     makeWindow({ id: 60, workerType: 'generic' });
+    expect(await carrier().carry(message({ toNumber: 60 }))).toEqual({ outcome: 'later', reason: 'no_wake_path' });
+  });
+
+  it('answers later terminal_not_supported for a shell-only window, remote, Windows, macOS and task windows', async () => {
+    makeWindow({ id: 69, workerType: null });
     db.prepare("INSERT OR IGNORE INTO servers (name, type) VALUES ('remote', 'agent')").run();
     makeWindow({ id: 61, server: 'remote' });
     makeWindow({ id: 50 });
-    expect(await carrier().carry(message({ toNumber: 60 }))).toEqual({ outcome: 'later', reason: 'terminal_not_supported' });
+    expect(await carrier().carry(message({ toNumber: 69 }))).toEqual({ outcome: 'later', reason: 'terminal_not_supported' });
     expect(await carrier().carry(message({ toNumber: 61 }))).toEqual({ outcome: 'later', reason: 'terminal_not_supported' });
     expect(await carrier({ conversations: new Conversations(db, 'win32') }).carry(message({ toNumber: 50 }))).toEqual({ outcome: 'later', reason: 'terminal_not_supported' });
+    expect(await carrier({ conversations: new Conversations(db, 'darwin') }).carry(message({ toNumber: 50 }))).toEqual({ outcome: 'later', reason: 'terminal_not_supported' });
+  });
+
+  it('settles a message waiting on a claude window into no_wake_path when the window becomes generic', async () => {
+    makeWindow({ id: 70, sessionId: null });
+    expect(await carrier().carry(message({ toNumber: 70 }))).toEqual({ outcome: 'later', reason: 'claude_not_running' });
+    db.prepare("UPDATE windows SET worker_type = 'generic' WHERE id = 70").run();
+    expect(await carrier().carry(message({ toNumber: 70 }))).toEqual({ outcome: 'later', reason: 'no_wake_path' });
   });
 
   it('answers later terminal_not_supported for a task window', async () => {

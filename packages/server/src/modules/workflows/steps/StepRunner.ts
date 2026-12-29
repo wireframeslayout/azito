@@ -6,6 +6,7 @@ import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { applyDecision, type SendBack } from './applyDecision';
 import { decideNext } from './decideNext';
 import { StepRequestOutdatedError } from './errors';
+import { planRecovery, type RecoveryPlan } from './recovery/planRecovery';
 import { runStatus } from './runStatus';
 import { SqliteRunStepRepository, type StepRowChange } from './SqliteRunStepRepository';
 import { SqliteStepsRunStore } from './SqliteStepsRunStore';
@@ -42,6 +43,9 @@ export class StepRunner {
   private locks = new KeyedMutex();
   private rows: SqliteRunStepRepository;
   private store: SqliteStepsRunStore;
+  /** Rows something is being asked about now: a recovery leaves them to whoever asks. */
+  private handing = new Set<number>();
+  private closed = false;
 
   constructor(private db: SqliteDatabase, private runtime: StepRuntime) {
     this.rows = new SqliteRunStepRepository(db);
@@ -51,6 +55,49 @@ export class StepRunner {
   /** Starts what can be started. Calling it again asks nothing twice. */
   async begin(run: RunRef): Promise<void> {
     await this.turn(run, () => this.advance(run));
+  }
+
+  /**
+   * Takes the run up after a restart of the hub. Resolves once it is decided what to do about each row; what is asked of
+   * the conversations is not waited for, as a place for one may be waited for without end.
+   */
+  async recover(run: RunRef): Promise<void> {
+    let plan: RecoveryPlan = { restarts: [], resumes: [], giveUps: [], stops: [] };
+    const starts = await this.locked(run, () => {
+      const active = this.store.isActive(run);
+      plan = planRecovery({
+        run,
+        rows: this.rows.list(run.runId),
+        active,
+        snapshot: active ? this.store.snapshot(run) : null,
+        questions: this.store.questions(run),
+        inspect: (rowId) => this.runtime.inspect(rowId),
+        isHanding: (rowId) => this.handing.has(rowId),
+      });
+      return [...plan.restarts, ...(active ? this.advance(run) : [])];
+    });
+    for (const start of starts) this.launch(this.request(run, start), start.stepRowId);
+    for (const { rowId, restored } of plan.resumes) {
+      const ask = () => this.runtime.resume(rowId, restored);
+      this.launch(this.handOver(run, rowId, 'resume_failed', ask, this.rows.get(rowId)!.answeredQuestionId), rowId);
+    }
+    for (const { rowId, reason } of plan.giveUps) this.launch(this.giveUp(run, rowId, reason), rowId);
+    for (const rowId of plan.stops) this.launch(this.cancel(rowId), rowId);
+  }
+
+  /**
+   * A run that could not be taken up: its running rows are left to a person. Not waited for, as in `recover`: what follows
+   * from a row given up may wait for a place.
+   */
+  abandon(run: RunRef, reason: string): void {
+    for (const row of this.rows.list(run.runId)) {
+      if (row.state === 'running') this.launch(this.giveUp(run, row.id, `recovery_failed: ${reason}`), row.id);
+    }
+  }
+
+  /** The hub stops: from here on nothing is written or called off, so that what failed because of the stop is not kept. */
+  close(): void {
+    this.closed = true;
   }
 
   async onEnd(stepRowId: number, end: StepEnd): Promise<void> {
@@ -97,21 +144,14 @@ export class StepRunner {
       this.rows.update(stepRowId, { answeredQuestionId: questionId, deliveringAnswer });
       this.dropQuestion(run, stepRowId);
       this.publishStatus(run);
+      this.handing.add(stepRowId);
       return [];
     });
-    let failure: string | null = null;
     try {
-      await this.runtime.answer(stepRowId, questionId, answer);
-    } catch (err) {
-      failure = `answer_failed: ${messageOf(err)}`;
+      await this.handOver(run, stepRowId, 'answer_failed', () => this.runtime.answer(stepRowId, questionId, answer), questionId);
+    } finally {
+      this.handing.delete(stepRowId);
     }
-    if (failure === null && this.rows.get(stepRowId)) {
-      await this.turn(run, () => {
-        this.rows.markDelivered(stepRowId, questionId);
-        return [];
-      });
-    }
-    await this.afterHandover(run, stepRowId, failure);
   }
 
   /** A question that no longer waits for the run (it was answered where it was asked): the step goes on. */
@@ -152,10 +192,27 @@ export class StepRunner {
     return this.store.refOf(row.runId);
   }
 
-  /** `write` runs in one transaction, refused for a run that is not `steps`; what it returns is asked after the lock. */
   private async turn(run: RunRef, write: () => StepStart[]): Promise<void> {
-    const starts = await this.locks.withLock(String(run.runId), async () => writeStepsRun(this.db, run, write));
+    const starts = await this.locked(run, write);
     await Promise.all(starts.map((start) => this.request(run, start)));
+  }
+
+  /** `write` runs in one transaction, refused for a run that is not `steps`; what it returns is asked after the lock. */
+  private async locked(run: RunRef, write: () => StepStart[]): Promise<StepStart[]> {
+    return this.locks.withLock(String(run.runId), async () => {
+      if (this.closed) return [];
+      const starts = writeStepsRun(this.db, run, write);
+      // Taken before the lock is let go of: a recovery that follows does not ask them again.
+      for (const start of starts) this.handing.add(start.stepRowId);
+      return starts;
+    });
+  }
+
+  private launch(work: Promise<unknown>, stepRowId: number): void {
+    this.handing.add(stepRowId);
+    void work.catch((err: unknown) => {
+      console.warn(`[steps] step row ${stepRowId} could not be taken up: ${messageOf(err)}`);
+    }).finally(() => this.handing.delete(stepRowId));
   }
 
   private advance(run: RunRef, sendBack?: SendBack): StepStart[] {
@@ -223,15 +280,31 @@ export class StepRunner {
   }
 
   private async request(run: RunRef, start: StepStart): Promise<void> {
-    // Nothing is awaited between this look and the call: a row stopped before it is not asked.
-    if (this.rows.get(start.stepRowId)?.state !== 'running') return;
+    try {
+      // Nothing is awaited between this look and the call: a row stopped before it is not asked.
+      if (this.closed || this.rows.get(start.stepRowId)?.state !== 'running') return;
+      await this.handOver(run, start.stepRowId, 'start_failed', () => this.runtime.start(start), null);
+    } finally {
+      this.handing.delete(start.stepRowId);
+    }
+  }
+
+  /** `delivering` is the question whose answer is on record as being handed over with this, or null. */
+  private async handOver(run: RunRef, stepRowId: number, label: string, ask: () => Promise<void>, delivering: string | null): Promise<void> {
     let failure: string | null = null;
     try {
-      await this.runtime.start(start);
+      await ask();
     } catch (err) {
-      failure = `start_failed: ${messageOf(err)}`;
+      failure = `${label}: ${messageOf(err)}`;
     }
-    await this.afterHandover(run, start.stepRowId, failure);
+    if (this.closed) return;
+    if (failure === null && delivering !== null && this.rows.get(stepRowId)) {
+      await this.turn(run, () => {
+        this.rows.markDelivered(stepRowId, delivering);
+        return [];
+      });
+    }
+    await this.afterHandover(run, stepRowId, failure);
   }
 
   private async afterHandover(run: RunRef, stepRowId: number, failure: string | null): Promise<void> {
@@ -271,6 +344,7 @@ export class StepRunner {
 
   /** The message of a failed cancel, or null. */
   private async cancel(stepRowId: number): Promise<string | null> {
+    if (this.closed) return null;
     try {
       await this.runtime.cancel(stepRowId);
       return null;

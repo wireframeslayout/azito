@@ -14,6 +14,7 @@ import { getDistributionInfo } from '../shared/distributionInfo';
 import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
 import { StepReports } from '../modules/workflows/steps/runtime/StepReports';
+import { createStepExecution, DEFAULT_STEP_TIMING, stepToolServices, type StepExecution } from './createStepExecution';
 import { SqliteStepSessionRepository } from '../modules/workflows/steps/runtime/SqliteStepSessionRepository';
 import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
 import { chatNoticeOutcome } from '../modules/messages/chatNoticeOutcome';
@@ -373,6 +374,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   resourceGuard: ResourceGuard;
   /** Headless conversations (their runners are separate processes that outlive the hub). */
   sessions: Sessions;
+  stepExecution: StepExecution;
   /** Shared with FetchDistributionService (its writer) — also read by projectsRoutes to render each project server's last-distribution record (Issue #87 配信状態の可視化). */
   distributionStateRepo: SqliteDistributionStateRepository;
   /** Also handed to projectsRoutes, which only checks its presence (the `service_not_wired` prerequisite stage). */
@@ -1069,7 +1071,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     db,
     wiki,
     messages: messageService,
-    steps: new StepReports(new SqliteStepSessionRepository(db)),
+    // The conversations are made below; asked only when an agent reports.
+    steps: stepToolServices(new StepReports(new SqliteStepSessionRepository(db)), (sessionId) => sessions.service.catchUp(sessionId)),
     serverRepo: repos.serverRepo,
     // Not `localUrl` (the hooks' 127.0.0.1): a hub bound to a Tailscale address is not listening there.
     hubAddress: () => ownHubUrl(listeningAddress(), Object.values(os.networkInterfaces()).flatMap((list) => list ?? []).map((i) => i.address)),
@@ -1151,6 +1154,20 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     tools: mcp.tools,
     waiting: (event) => infra.notificationBus.emit({ type: 'agent-session:waiting', payload: event }),
     warn: (message) => console.warn(message),
+  });
+  const stepExecution = createStepExecution({
+    db,
+    sessions,
+    taskRepo: repos.taskRepo,
+    serverRepo: repos.serverRepo,
+    transportFactory: infra.transportFactory,
+    worktreeServiceFactory: infra.worktreeServiceFactory,
+    contentExtractor: infra.contentExtractor,
+    hubGitIdentity,
+    localHomes: localAgentHomesFromEnv(process.env),
+    dataDir: dataPaths.dir,
+    warn: (message) => console.warn(message),
+    timing: DEFAULT_STEP_TIMING,
   });
   const messageDispatcherInstance = new MessageDispatcher({
     repo: messageRepo,
@@ -1260,6 +1277,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     paneHandleResolver,
     resourceGuard,
     sessions,
+    stepExecution,
     scopedAuthEnabled,
     harnessPrefix,
     hubGitSupport,

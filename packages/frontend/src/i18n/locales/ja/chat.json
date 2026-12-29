@@ -84,6 +84,22 @@
     "stop": "停止",
     "stopLabel": "{{name}} を停止"
   },
+  "schedules": {
+    "title": "予約",
+    "badge": "予約あり",
+    "stopAll": "すべて止める",
+    "asked": "取り消しを頼みました",
+    "next": "次回 {{time}}",
+    "once": "1 回",
+    "unknown": "予約の状態を確認できません",
+    "stopTitle": "予約をすべて止めますか",
+    "stopConfirm": "予約の取り消しを頼む発言を、このチャットに送ります。",
+    "stopMessage": "このチャットの予約をすべて取り消してください（CronList で確かめ、CronDelete で消す。ScheduleWakeup の予約も止める）。",
+    "archiveWarning": "アーカイブすると、このチャットの予約は動かなくなります。",
+    "archiveUnknown": "予約が残っているかを確認できません。アーカイブすると、残っている予約は動かなくなります。",
+    "cliWarning": "予約は CLI の側で動きます。起き直しの予約（ScheduleWakeup）だけは引き継がれません。",
+    "cliUnknown": "予約が残っているかを確認できません。残っている予約は CLI の側で動きます。起き直しの予約（ScheduleWakeup）だけは引き継がれません。"
+  },
   "broken": {
     "title": "前の発言は途中で途切れました。",
     "continue": "続ける",
@@ -104,6 +120,7 @@
     "requestRefused": "ハブにつながっていなかったため、質問または許可の求めが断られました。",
     "settingsAfterSchedule": "設定は、予約が動いたあとに効きます。",
     "permissionPending": "まだ前の許可（{{mode}}）で動いています。",
+    "schedulesUncounted": "このサーバーのエージェントが古いため、CLI で作った予約が動き続けないことがあります。エージェントを更新してください。",
     "schedulesUnsaved": "予約の一覧を保存できませんでした。このあと起動し直すと、予約が数えられないことがあります。",
     "schedulesStopped": "予約が止まっています。起動し直せなかったため、次に起動できるまで予約は動きません。",
     "permissionNextStart": "まだ前の許可（{{mode}}）で動いています。新しい許可は、次の起動から効きます。",

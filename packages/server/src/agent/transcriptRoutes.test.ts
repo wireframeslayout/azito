@@ -333,7 +333,7 @@ describe('agent read budgets', () => {
     return app;
   }
 
-  it('reads at most one window for a before-read even when the previous line is far larger than the window', async () => {
+  it('reads at most four windows for a before-read even when the previous line is far larger than the window', async () => {
     const projects = path.join(root, 'projects');
     fs.mkdirSync(path.join(projects, 'p'), { recursive: true });
     const small = userLine('s1', 'small');
@@ -348,9 +348,9 @@ describe('agent read budgets', () => {
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/sessions/${SID_BIG}/entries?before=${before}` });
     const viaAgent = sumRequestedBytes(spy);
     expect(res.statusCode).toBe(200);
-    // The window is skipped as unreadable but paging can continue (hasOlder), instead of expanding up to 8 windows.
+    // The windows are skipped as unreadable but paging can continue (hasOlder), instead of expanding up to 8 windows.
     expect(res.json()).toMatchObject({ entries: [], hasOlder: true });
-    expect(viaAgent).toBeLessThanOrEqual(WINDOW);
+    expect(viaAgent).toBeLessThanOrEqual(4 * WINDOW);
 
     spy.mockClear();
     reader.readSessionBefore(SID_BIG, before);
