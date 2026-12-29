@@ -38,6 +38,14 @@ export class WikiScopes {
     return this.allFolders();
   }
 
+  /** `scopeOf` for every folder at once, from one read of the projects. */
+  scopesByFolder(): Map<string, WikiScope> {
+    return new Map<string, WikiScope>([
+      [GLOBAL_FOLDER, { type: 'global' }],
+      ...this.projects.findAll().map((p) => [projectFolder(p), { type: 'project', projectId: p.id }] as const),
+    ]);
+  }
+
   allFolders(): string[] {
     return [GLOBAL_FOLDER, ...this.projects.findAll().map(projectFolder)];
   }
