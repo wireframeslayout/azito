@@ -342,8 +342,7 @@ describe('what the tools cannot be made to do', () => {
   });
 
   it('be used by a workflow step, which is not shown them', async () => {
-    const { id, key } = await harness.running();
-    db.prepare('UPDATE sessions SET for_step = 1 WHERE id = ?').run(id);
+    const { key } = await harness.running({ forStep: true });
     const listed = (await harness.post(key, rpc('tools/list'))).json().result.tools as Array<{ name: string }>;
     expect(listed.map((each) => each.name)).toEqual(['wiki_search', 'wiki_read', 'wiki_propose', 'message_peers', 'message_send', 'message_read', 'message_reply']);
     expect((await harness.post(key, rpc('initialize', { protocolVersion: '2025-11-25' }))).json().result.instructions).not.toContain('ask_confirm');
