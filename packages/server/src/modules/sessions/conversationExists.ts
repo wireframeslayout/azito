@@ -10,7 +10,7 @@ export interface ConversationFilesDeps extends RecordFolderDeps {
 }
 
 /** Whether the harness already has a file for this conversation on the server. Rejects when that cannot be told. */
-export function conversationFiles(deps: ConversationFilesDeps): (server: ServerConfig, session: Pick<Session, 'configDir' | 'harnessSessionId'>) => Promise<boolean> {
+export function conversationFiles(deps: ConversationFilesDeps): (server: ServerConfig, session: Pick<Session, 'harness' | 'configDir' | 'harnessSessionId'>) => Promise<boolean> {
   return async (server, session) => {
     const { records } = conversationHarness(session.harness);
     const files = deps.transportFactory.getTransport(server).files();

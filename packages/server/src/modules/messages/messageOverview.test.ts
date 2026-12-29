@@ -23,7 +23,7 @@ beforeEach(() => {
 
 function chat(title: string | null, permissionMode: 'bypassPermissions' | 'default' = 'bypassPermissions') {
   const session = sessionsRepo.create({
-    projectId: 1, serverName: 'local', taskId: null, harnessSessionId: randomUUID(), cwd: '/tmp', configDir: null,
+    projectId: 1, serverName: 'local', taskId: null, harness: 'claude', harnessSessionId: randomUUID(), cwd: '/tmp', configDir: null,
     model: null, effort: null, permissionMode,
   });
   if (title !== null) sessionsRepo.update(session.id, { title, model: null, effort: null, permissionMode });

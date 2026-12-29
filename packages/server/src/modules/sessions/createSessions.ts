@@ -51,6 +51,7 @@ import { onHubMoved, readHubId } from './host/hubId';
 import { Reconnections } from './Reconnections';
 import { ServerConversations } from './ServerConversations';
 import { assertServerReady } from './serverReady';
+import type { ConversationHarness } from './harness/ConversationHarness';
 import { NEW_CONVERSATION_HARNESS, conversationHarness, processesOf } from './harness/conversationHarnesses';
 import { agentHostOf, agentServerOf, remoteSessionIds, storedOn, type AgentHostsDeps } from './runnersEverywhere';
 import { agentRecords } from './agentRecords';
@@ -262,7 +263,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     claudeFolder: gate.call(claudeFolder), localConfigDir: deps.configDir,
     server: (name) => deps.serverRepo.findByName(name) ?? null,
     assertNotBlocked: () => runners.assertNotBlocked(),
-    assertServerReady: gate.call((server: ServerConfig) => assertServerReady(readiness, server)),
+    assertServerReady: gate.call((server: ServerConfig, harness: ConversationHarness) => assertServerReady(readiness, server, harness)),
     hasPendingQuestion: deps.hasPendingQuestion,
   });
   const reconcile = (id: number): Promise<void> => pickUp(id).catch((err: unknown) => {

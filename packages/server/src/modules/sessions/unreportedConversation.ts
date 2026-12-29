@@ -32,7 +32,7 @@ const wasWritten = (session: Pick<Session, 'seenConversations'>, harnessSessionI
 );
 
 /** What of a conversation is looked at: one not written down yet can be asked about too. */
-export type AskedSession = Pick<Session, 'id' | 'cliOpened' | 'cliSessionId' | 'cliConfigDir' | 'configDir' | 'cwd' | 'windowId' | 'seenConversations'>;
+export type AskedSession = Pick<Session, 'id' | 'harness' | 'cliOpened' | 'cliSessionId' | 'cliConfigDir' | 'configDir' | 'cwd' | 'windowId' | 'seenConversations'>;
 
 /** True when the CLI may be in a conversation it did not report, or when that cannot be told. */
 export function unreportedConversation(deps: UnreportedDeps): (server: ServerConfig, session: AskedSession) => Promise<boolean> {
