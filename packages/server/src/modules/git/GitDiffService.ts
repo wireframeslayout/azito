@@ -39,6 +39,10 @@ const READ_GIT_ENV = { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', LC_ALL: '
 const READ_GIT_DROPPED_ENV = ['GIT_CONFIG'];
 
 type ReadGit = (...args: string[]) => Promise<CommandResult>;
+interface ProtectedGit {
+  git: ReadGit;
+  loadFilterOverrides(): Promise<void>;
+}
 
 export type GitStat =
   | { problem: 'gone' | 'not_git' | 'base_missing' }
@@ -102,20 +106,28 @@ function headBranchOf(result: CommandResult): string {
 export class GitDiffService {
   constructor(private readonly transportFactory: TransportFactory) {}
 
-  private async readGit(transport: GitTransport, dirPath: string, timeoutMs?: number): Promise<ReadGit> {
-    let filterArgs: string[] = [];
+  private readGit(transport: GitTransport, dirPath: string, timeoutMs?: number): ProtectedGit {
+    let readOverrides: string[] = [];
     const invoke = (...args: string[]): Promise<CommandResult> =>
-      runGit(transport, undefined, [...READ_GIT_CONFIG, ...filterArgs, '-C', dirPath, ...args], {
+      runGit(transport, undefined, [...READ_GIT_CONFIG, ...readOverrides, '-C', dirPath, ...args], {
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
         env: READ_GIT_ENV,
         dropEnv: READ_GIT_DROPPED_ENV,
       });
-    const filters = await invoke('config', '--null', '--get-regexp', FILTER_CONFIG_PATTERN);
-    if (filters.exitCode !== 1) {
-      assertGitSucceeded(filters, 'git config');
-      filterArgs = filterOverrideArgs(filters.stdout);
-    }
-    return invoke;
+    let filterLoad: Promise<void> | undefined;
+    return {
+      git: invoke,
+      loadFilterOverrides: () => {
+        filterLoad ??= (async () => {
+          const filters = await invoke('config', '--null', '--get-regexp', FILTER_CONFIG_PATTERN);
+          if (filters.exitCode !== 1) {
+            assertGitSucceeded(filters, 'git config');
+            readOverrides = filterOverrideArgs(filters.stdout);
+          }
+        })();
+        return filterLoad;
+      },
+    };
   }
 
   async getCommits(srv: ServerConfig, requestedDirPath: string, base?: string): Promise<GitCommit[]> {
@@ -158,7 +170,7 @@ export class GitDiffService {
     const transport = this.transportFactory.getTransport(srv);
     const dirPath = await existingDirectory(transport, requestedDirPath);
     if (dirPath === null) return { problem: 'gone' };
-    const git = await this.readGit(transport, dirPath, STAT_TIMEOUT_MS);
+    const { git, loadFilterOverrides } = this.readGit(transport, dirPath, STAT_TIMEOUT_MS);
 
     const inside = await git('rev-parse', '--is-inside-work-tree');
     if (inside.exitCode !== 0 || inside.stdout.trim() !== 'true') return { problem: 'not_git' };
@@ -167,6 +179,7 @@ export class GitDiffService {
       assertGitSucceeded(prefix, 'git rev-parse');
       if (prefix.stdout.trim() !== '') return { problem: 'gone' };
     }
+    await loadFilterOverrides();
 
     // Exit 1 is the answer "HEAD is not on a branch".
     const head = await git('symbolic-ref', '--quiet', '--short', 'HEAD');
@@ -216,7 +229,8 @@ export class GitDiffService {
     if ((scope === 'base' || scope === undefined) && base && !SAFE_BRANCH_PATTERN.test(base)) throw new Error(`Invalid base branch: ${base}`);
     if ((scope === 'base' || scope === undefined) && base) assertNotOptionLike(base, 'base branch');
     if ((scope === 'commit' || scope === undefined) && commit && !SAFE_HASH.test(commit)) throw new Error(`Invalid commit hash: ${commit}`);
-    const git = await this.readGit(transport, dirPath);
+    const { git, loadFilterOverrides } = this.readGit(transport, dirPath);
+    await loadFilterOverrides();
 
     if (scope === 'uncommitted') {
       return this.getUncommittedDiff(transport, dirPath, git);
@@ -275,6 +289,9 @@ export class GitDiffService {
       git('rev-parse', '--abbrev-ref', 'HEAD'),
     ]);
 
+    assertGitSucceeded(stagedNamesResult, 'git diff --cached --name-only');
+    assertGitSucceeded(unstagedNamesResult, 'git diff --name-only');
+    assertGitSucceeded(statusResult, 'git status');
     const headBranch = headBranchOf(headResult);
 
     // Parse staged/unstaged name sets

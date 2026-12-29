@@ -190,6 +190,15 @@ describe('GitDiffService.getDiff with scope=uncommitted', () => {
     expect(result.headBranch).toBe('HEAD');
   });
 
+  it.each([
+    ['staged names', (args: string[]) => args.includes('--cached'), 'git diff --cached --name-only failed: missing object'],
+    ['unstaged names', (args: string[]) => args.includes('--name-only') && !args.includes('--cached'), 'git diff --name-only failed: missing object'],
+    ['status', (args: string[]) => args.includes('status'), 'git status failed: missing object'],
+  ] as const)('propagates a failed %s read instead of returning a partial diff', async (_name, matches, message) => {
+    const { service } = makeService((spec) => matches(spec.args) ? failed(128, 'missing object') : ok(''));
+    await expect(service.getDiff(srv, '/repo', '', undefined, { scope: 'uncommitted' })).rejects.toThrow(message);
+  });
+
   describe('untracked files', () => {
     let repo: string;
     beforeEach(() => {
