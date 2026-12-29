@@ -99,6 +99,7 @@ export function useWindowEchoes({ entries, prepended, conversationKey, readNow }
     key: echo.localId,
     text: echo.text,
     quiet: isEchoQuiet(echo, now),
+    terminalEcho: true,
   }));
 
   return { recordOffset, onAccepted, provisional, reset };

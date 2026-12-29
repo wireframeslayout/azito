@@ -29,7 +29,7 @@ export default function ChatSurface({ header, notice, log, afterLog, composer, c
   const covered = Boolean(cover);
   const surfaceRef = useRef<HTMLDivElement>(null);
   return (
-    <MediaLightboxProvider key={conversationKey} isVisible={isVisible} surfaceRef={surfaceRef}>
+    <MediaLightboxProvider conversationKey={conversationKey} isVisible={isVisible} surfaceRef={surfaceRef}>
       <div className="chat-session" ref={surfaceRef}>
         {header}
         {notice}

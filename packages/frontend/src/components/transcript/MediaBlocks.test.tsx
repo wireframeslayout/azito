@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useRef, type ReactNode } from 'react';
+import { Profiler, useRef, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
 import MediaBlocks from './MediaBlocks';
@@ -74,20 +74,20 @@ describe('MediaBlocks', () => {
     await waitFor(() => expect(document.activeElement).toHaveAttribute('data-media-image-key', 'm1:0'));
   });
 
-  it('keeps the open picture when a provisional message is replaced by its recorded entry', async () => {
-    const media = (key: string, mediaId: number) => <MediaBlocks key={key} blocks={[image(mediaId)]} imageKeys={['same-message:0']} />;
-    const view = render(<MediaHarness>{media('provisional-message', 1)}</MediaHarness>);
+  it('keeps the open picture when a terminal echo is replaced by its recorded entry with the same mediaId', async () => {
+    const media = (key: string) => <MediaBlocks key={key} blocks={[image(1), image(1, { name: 'shot-copy.png' })]} imageKeys={[`${key}:0`, `${key}:1`]} role={key === 'localId' ? 'pending' : 'recorded'} />;
+    const view = render(<MediaHarness>{media('localId')}</MediaHarness>);
     await waitFor(() => expect(screen.getByRole('img', { name: 'shot-1.png' })).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: /media\.open .*shot-1/ }));
-    expect(screen.getByRole('dialog')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /media\.open .*shot-copy/ }));
+    expect(screen.getByRole('dialog').textContent).toContain('shot-copy.png');
 
-    // The recorded entry refers to the same message and image position but has a different mediaId.
-    view.rerender(<MediaHarness>{media('recorded-entry', 2)}</MediaHarness>);
-    await waitFor(() => expect(screen.getByRole('dialog').querySelector('img')).toHaveAttribute('alt', 'shot-1.png'));
-    expect(callApiWithStatus.mock.calls.filter(([, input]) => input.query.mediaId === 'm2')).toHaveLength(1);
+    // Terminal echoes use a local ID; the transcript uses its recorded UUID. The attachment identity is stable.
+    view.rerender(<MediaHarness>{media('recorded-uuid')}</MediaHarness>);
+    await waitFor(() => expect(screen.getByRole('dialog').querySelector('h2')).toHaveTextContent('shot-copy.png'));
+    expect(callApiWithStatus.mock.calls.filter(([, input]) => input.query.mediaId === 'm1').length).toBeGreaterThanOrEqual(2);
 
     fireEvent.click(screen.getByRole('button', { name: 'media.close' }));
-    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-media-image-key', 'same-message:0'));
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-media-image-key', 'recorded-uuid:1'));
   });
 
   it('returns focus to the owning conversation when another tab has the same image key', async () => {
@@ -118,6 +118,50 @@ describe('MediaBlocks', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
     view.rerender(<MediaHarness isVisible={false}><MediaBlocks blocks={[image(2)]} imageKeys={['other-message:0']} /></MediaHarness>);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('reads an inherited picture in the scope where its tile was opened', async () => {
+    render(
+      <HotkeyProvider>
+        <MediaScopeContext value={{ scope: 'session', id: 3 }}>
+          <MediaSurface>
+            <MediaScopeContext value={{ scope: 'window', id: 8 }}>
+              <MediaBlocks blocks={[image(1)]} imageKeys={['inherited:0']} />
+            </MediaScopeContext>
+          </MediaSurface>
+        </MediaScopeContext>
+      </HotkeyProvider>,
+    );
+    await waitFor(() => expect(screen.getByRole('img', { name: 'shot-1.png' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /media\.open/ }));
+    await waitFor(() => expect(callApiWithStatus.mock.calls.some(([route, input]) => route === 'GET /api/windows/:id/media-url' && input.params.id === '8')).toBe(true));
+  });
+
+  it('does not redraw every image tile when the lightbox opens or closes', async () => {
+    const commits: string[] = [];
+    render(<MediaHarness><Profiler id="images" onRender={(id, phase) => commits.push(`${id}:${phase}`)}><MediaBlocks blocks={[image(1), image(2)]} imageKeys={['message:0', 'message:1']} /></Profiler></MediaHarness>);
+    await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(2));
+    commits.length = 0;
+    fireEvent.click(screen.getByRole('button', { name: /media\.open .*shot-1/ }));
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeTruthy());
+    expect(commits).toEqual([]);
+  });
+
+  it('does not transfer an open image to another utterance that reuses its mediaId', async () => {
+    const view = render(<MediaHarness><MediaBlocks blocks={[image(1)]} imageKeys={['first-utterance:0']} /></MediaHarness>);
+    await waitFor(() => expect(screen.getByRole('img', { name: 'shot-1.png' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /media\.open/ }));
+    view.rerender(<MediaHarness><MediaBlocks blocks={[image(1)]} imageKeys={['second-utterance:0']} /></MediaHarness>);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('returns focus to a usable chat field when the opener disappears while the lightbox is open', async () => {
+    const view = render(<MediaHarness><input type="file" /><textarea aria-label="message" /><MediaBlocks blocks={[image(1)]} imageKeys={['message:0']} /></MediaHarness>);
+    await waitFor(() => expect(screen.getByRole('img', { name: 'shot-1.png' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /media\.open/ }));
+    view.rerender(<MediaHarness><input type="file" /><textarea aria-label="message" /><MediaBlocks blocks={[image(1, { state: 'expired' })]} imageKeys={['message:0']} /></MediaHarness>);
+    fireEvent.click(screen.getByRole('button', { name: 'media.close' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'message' })));
   });
 
   it('says why a picture that is gone cannot be shown, without asking for it', () => {

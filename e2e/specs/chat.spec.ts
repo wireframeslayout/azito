@@ -352,6 +352,9 @@ test('keeps an enlarged image open when a pending message enters the record afte
     releaseTranscript();
     await expect(log.getByRole('img', { name: 'shot.png' })).toBeVisible();
     await expect(dialog.getByRole('img', { name: 'shot.png' })).toBeVisible();
+    const updatedTile = log.getByRole('button', { name: 'shot.png を拡大' });
+    await dialog.getByRole('button', { name: '閉じる' }).click();
+    await expect(updatedTile).toBeFocused();
   } finally {
     holdTranscript = false;
     releaseTranscript();

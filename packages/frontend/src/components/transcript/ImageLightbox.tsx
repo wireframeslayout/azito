@@ -11,7 +11,7 @@ interface Props {
   index: number;
   onIndexChange: (index: number) => void;
   onClose: () => void;
-  fallbackFocusTo?: HTMLElement | null;
+  fallbackFocusTo?: HTMLElement | null | (() => HTMLElement | null);
 }
 
 /** A picture at full size, with the others of its place in the conversation one step away. */

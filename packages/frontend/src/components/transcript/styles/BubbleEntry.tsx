@@ -32,7 +32,7 @@ function GroupEntries({ entries, prevTimestamp, isUser }: {
       const blocks = segment.blocks.flatMap(({ block }) => (block.kind === 'media' ? [block] : []));
       const imageKeys = segment.blocks.flatMap(({ entryKey, block }) =>
         block.kind === 'media' && block.mediaType.startsWith('image/') && block.state !== 'unsupported' ? [imageKey(entryKey, block)] : []);
-      return <MediaBlocks blocks={blocks} imageKeys={imageKeys} />;
+      return <MediaBlocks blocks={blocks} imageKeys={imageKeys} role="recorded" />;
     }
     const content = segment.blocks.map((item) => <BlockList key={item.key} blocks={[item.block]} markdownText={item.markdownText} thinkingSeconds={item.thinkingSeconds} references={isUser} />);
     if (segment.isToolRun) return <ToolRunGroup blocks={segment.blocks}>{content}</ToolRunGroup>;

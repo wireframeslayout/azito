@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
-import { absenceOf, useMedia } from './mediaScope';
+import { absenceOf, MediaScopeContext, useMedia } from './mediaScope';
 import { useMediaLightbox } from './mediaLightbox';
 import type { MediaBlock } from './transcriptTypes';
 
@@ -66,26 +66,29 @@ function Tile({ image, imageKey, more, onOpen, onOpenRest }: { image: MediaBlock
 }
 
 /** The pictures of one place in a conversation: one large, two side by side, or two and how many more there are. */
-export default function ImageTiles({ images, imageKeys }: { images: MediaBlock[]; imageKeys: readonly string[] }) {
+export default function ImageTiles({ images, imageKeys, role }: { images: MediaBlock[]; imageKeys: readonly string[]; role: 'pending' | 'recorded' | 'other' }) {
   const lightbox = useMediaLightbox();
+  const scope = useContext(MediaScopeContext);
   const shown = images.slice(0, 2);
   const rest = images.length - shown.length;
   const registrationKey = JSON.stringify(images.map((image, i) => [imageKeys[i], image.mediaId, image.name, image.mediaType, image.state, image.size]));
   const registration = useRef({ imageKeys, images });
   registration.current = { imageKeys, images };
-  useEffect(() => lightbox.register(registration.current.imageKeys, registration.current.images), [lightbox.register, registrationKey]);
+  useEffect(() => lightbox.register(registration.current.imageKeys, registration.current.images, role), [lightbox.register, registrationKey, role]);
   // The first of those without a tile that the record has bytes for; the first of them when it has none.
   const openRest = () => lightbox.open(
     imageKeys,
     images,
     Math.max(shown.length, images.findIndex((image, i) => i >= shown.length && !absenceOf(image))),
+    scope,
+    role,
     imageKeys[shown.length - 1],
   );
   return (
     <>
       <div className={images.length === 1 ? 'media-tiles is-single' : 'media-tiles'}>
         {shown.map((image, i) => (
-          <Tile key={`${imageKeys[i]}-${image.mediaId}`} image={image} imageKey={imageKeys[i]} more={i === shown.length - 1 ? rest : 0} onOpen={() => lightbox.open(imageKeys, images, i)} onOpenRest={openRest} />
+          <Tile key={`${image.mediaId}-${i}`} image={image} imageKey={imageKeys[i]} more={i === shown.length - 1 ? rest : 0} onOpen={() => lightbox.open(imageKeys, images, i, scope, role)} onOpenRest={openRest} />
         ))}
       </div>
     </>

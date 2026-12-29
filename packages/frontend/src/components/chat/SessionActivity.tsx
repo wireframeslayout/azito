@@ -80,7 +80,7 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
               {message.state === 'sending' && <><Spinner size={12} /><Badge tone="neutral">{t('sending')}</Badge></>}
               {message.state === 'waiting' && <Badge tone="orange">{t('queued')}</Badge>}
               {message.state === 'unconfirmed' && <Badge tone="orange">{t('unconfirmed.title')}</Badge>}
-              <QueuedMessage message={message.text} messageId={message.key} />
+              <QueuedMessage message={message.text} messageId={message.commandId ?? message.key} />
               {message.state === 'unconfirmed' && message.id !== undefined && (
                 <>
                   {message.error && <p className="chat-hint">{message.error}</p>}
