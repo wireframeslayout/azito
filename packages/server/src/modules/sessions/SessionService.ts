@@ -93,6 +93,8 @@ export interface CreateSessionInput {
   permissionMode: PermissionMode;
   /** For a workflow step, under this name. */
   step?: { title: string };
+  /** The sender's ID: the same one makes one conversation. */
+  requestId?: string;
 }
 
 /** Where a conversation stands with one of its messages: what a workflow step waits on. */
@@ -377,11 +379,21 @@ export class SessionService {
   }
 
   async create(input: CreateSessionInput): Promise<SessionView> {
+    const { requestId, ...asked } = input;
+    // What the sender chose: the settings may differ when it is sent again, the place may not.
+    const createRequest = requestId === undefined ? undefined
+      : { id: requestId, asked: JSON.stringify([asked.projectId, asked.serverName, asked.cwd, asked.taskId]) };
+    // Ahead of looking for the place: another one is refused as that, also when it does not exist.
+    if (createRequest) this.madeBy(createRequest);
     const location = await this.deps.locations.resolve(input.projectId, input.serverName, input.cwd);
     assertTrusted(this.deps.sessions, input.projectId, location.server.name, location.root);
+    // And again after the last wait: of two that come at once, the second finds what the first wrote.
+    const made = createRequest && this.madeBy(createRequest);
+    if (made) return this.madeAgain(made, input);
     const place = { threadId: input.taskId, projectId: input.projectId, forStep: input.step !== undefined };
     const session = addToThread(this.deps.threads, place, (threadId) => this.deps.sessions.create({
-      ...input,
+      ...asked,
+      createRequest,
       taskId: threadId,
       serverName: location.server.name,
       cwd: location.cwd,
@@ -392,6 +404,31 @@ export class SessionService {
     }));
     this.deps.changed(session.id);
     return this.view(session);
+  }
+
+  /** The conversation this request made before. One that asked for another place is told which one that made. */
+  private madeBy({ id, asked }: { id: string; asked: string }): Session | null {
+    const before = this.deps.sessions.findByCreateRequest(id);
+    if (!before) return null;
+    if (before.asked !== asked) {
+      throw new SessionError(409, 'id_reused', 'This request ID already made another conversation', { sessionId: before.session.id });
+    }
+    return before.session;
+  }
+
+  /**
+   * The answer to a request sent again. A conversation nothing was said to takes what is asked for this time, so that it does
+   * not start with a permission the user has since changed; one with a message is left as it is.
+   */
+  private madeAgain({ id }: Session, { model, effort, permissionMode }: CreateSessionInput): Promise<SessionView> {
+    return this.deps.delivery.exclusive(id, async () => {
+      const session = this.require(id);
+      if (session.archivedAt) {
+        throw new SessionError(409, 'request_archived', 'The conversation this request made is archived', { sessionId: id });
+      }
+      if (session.owner !== 'chat' || this.deps.turns.latest(id)) return this.view(session);
+      return this.applySettings(session, { model, effort, permissionMode });
+    });
   }
 
   /** The user's answer to "do you trust this folder?". `path` is the folder that was shown. */
@@ -510,24 +547,26 @@ export class SessionService {
 
   /** Settings take effect at the next start of `claude`: an idle one is ended now, a working or scheduled one before a message. */
   update(sessionId: number, change: Partial<SessionSettings>): Promise<SessionView> {
-    return this.deps.delivery.exclusive(sessionId, async () => {
-      const session = this.requireOpen(sessionId);
-      const settings: SessionSettings = {
-        title: change.title === undefined ? session.title : change.title,
-        model: change.model === undefined ? session.model : change.model,
-        effort: change.effort === undefined ? session.effort : change.effort,
-        permissionMode: change.permissionMode ?? session.permissionMode,
-      };
-      this.deps.sessions.update(sessionId, settings);
-      const updated = this.require(sessionId);
-      // The permission does not wait for a new start where the running `claude` can take it.
-      await this.deps.runners.syncPermissionMode(updated);
-      const runner = this.deps.runners.get(sessionId);
-      const stale = runner !== null && runner.launchSignature !== conversationHarness(updated.harness).settings.signature(updated);
-      if (stale && !this.isBusy(sessionId) && !hasSchedules(this.deps.runners.work(sessionId))) await this.deps.runners.retire(sessionId);
-      this.deps.changed(sessionId);
-      return this.view(updated);
-    });
+    return this.deps.delivery.exclusive(sessionId, async () => this.applySettings(this.requireOpen(sessionId), change));
+  }
+
+  private async applySettings(session: Session, change: Partial<SessionSettings>): Promise<SessionView> {
+    const sessionId = session.id;
+    const settings: SessionSettings = {
+      title: change.title === undefined ? session.title : change.title,
+      model: change.model === undefined ? session.model : change.model,
+      effort: change.effort === undefined ? session.effort : change.effort,
+      permissionMode: change.permissionMode ?? session.permissionMode,
+    };
+    this.deps.sessions.update(sessionId, settings);
+    const updated = this.require(sessionId);
+    // The permission does not wait for a new start where the running `claude` can take it.
+    await this.deps.runners.syncPermissionMode(updated);
+    const runner = this.deps.runners.get(sessionId);
+    const stale = runner !== null && runner.launchSignature !== conversationHarness(updated.harness).settings.signature(updated);
+    if (stale && !this.isBusy(sessionId) && !hasSchedules(this.deps.runners.work(sessionId))) await this.deps.runners.retire(sessionId);
+    this.deps.changed(sessionId);
+    return this.view(updated);
   }
 
   archive(sessionId: number, endSchedules: boolean): Promise<void> {

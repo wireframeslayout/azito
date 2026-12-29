@@ -68,6 +68,7 @@ export function nextEchoQuietAt(echoes: readonly AcceptedEcho[], now: number): n
 
 interface SentMessage extends Recorded {
   position: number;
+  uuid: string;
 }
 
 /** The recorded message each ordinary send takes: the whole text, oldest echo first, each record once. */
@@ -91,20 +92,26 @@ function matchWholeMessages(echoes: readonly AcceptedEcho[], sent: readonly Sent
  * later message has overtaken. A recorded message taken by one echo says nothing about the echoes after it: they only look
  * past it, now and on the next call. Whole-text matches are given out first, so that an echo that may match by its end does
  * not take the record of a later message. `prepended` is how many older entries were put in front; `now` is the clock the quiet
- * mark is read at. Returns the same array when nothing changed.
+ * mark is read at. `echoes` keeps its array identity when nothing changed.
  */
-export function reconcileEchoes(
+export interface EchoReconciliation {
+  echoes: AcceptedEcho[];
+  /** The exact accepted echo mapped to the UUID of the entry that took it. */
+  mediaMatches: ReadonlyMap<string, string>;
+}
+
+export function reconcileEchoesWithMatches(
   echoes: AcceptedEcho[],
   entries: readonly TranscriptEntry[],
   prepended: number,
   now: number,
-): AcceptedEcho[] {
-  if (echoes.length === 0) return echoes;
+): EchoReconciliation {
+  if (echoes.length === 0) return { echoes, mediaMatches: new Map() };
 
   const sent: SentMessage[] = [];
   entries.forEach((entry, index) => {
     const recorded = sentTextOf(entry);
-    if (recorded !== null) sent.push({ position: index - prepended, ...recorded });
+    if (recorded !== null) sent.push({ position: index - prepended, uuid: entry.uuid, ...recorded });
   });
 
   const whole = matchWholeMessages(echoes, sent);
@@ -112,6 +119,7 @@ export function reconcileEchoes(
   // The echo of a whole match is gone on the next call: none that stays may still look at its record.
   const pastWhole = Math.max(-Infinity, ...[...wholePositions].map((position) => position + 1));
   const next: AcceptedEcho[] = [];
+  const mediaMatches = new Map<string, string>();
   let changed = false;
   let takenUpTo = -Infinity;
 
@@ -122,6 +130,8 @@ export function reconcileEchoes(
       ? sent.find((message) => message.position >= Math.max(from, echo.matchFrom ?? from) && !wholePositions.has(message.position) && message.text.endsWith(asRecorded(target, message.attached)))?.position
       : whole.get(echo);
     if (position !== undefined) {
+      const matchedEntry = sent.find((message) => message.position === position);
+      if (matchedEntry) mediaMatches.set(echo.localId, matchedEntry.uuid);
       takenUpTo = Math.max(takenUpTo, position + 1);
       changed = true;
       continue;
@@ -139,5 +149,14 @@ export function reconcileEchoes(
     next.push({ ...echo, afterOffset: from, matchFrom });
   }
 
-  return changed ? next : echoes;
+  return { echoes: changed ? next : echoes, mediaMatches };
+}
+
+export function reconcileEchoes(
+  echoes: AcceptedEcho[],
+  entries: readonly TranscriptEntry[],
+  prepended: number,
+  now: number,
+): AcceptedEcho[] {
+  return reconcileEchoesWithMatches(echoes, entries, prepended, now).echoes;
 }
