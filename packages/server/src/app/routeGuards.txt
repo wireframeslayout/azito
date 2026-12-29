@@ -1,5 +1,7 @@
 # What each guarded route asks for (see contractRatchet.test.ts). Change a line only when the change of guard is meant.
 DELETE /api/execution-profiles/:name preHandler=1
+GET /api/actions preHandler=1
+GET /api/actions/:id preHandler=1
 GET /api/auth/me classes=client operation=auth.me
 GET /api/clients preHandler=1
 GET /api/execution-profiles preHandler=1
@@ -37,10 +39,13 @@ GET /api/windows/:id/files preHandler=1
 GET /api/workflows preHandler=1
 GET /api/workflows/:name preHandler=1
 PATCH /api/clients/:id preHandler=1
+PATCH /api/actions/:id preHandler=1
 PATCH /api/sessions/:id preHandler=1
 POST /api/browser/close-group classes=task operation=browser.close_group
 POST /api/browser/open classes=task operation=browser.open
+POST /api/actions/:id/withdraw preHandler=1
 POST /api/clients preHandler=1
+POST /api/actions preHandler=1
 POST /api/clients/:id/revoke preHandler=1
 POST /api/clients/:id/token preHandler=1
 POST /api/execution-profiles preHandler=1

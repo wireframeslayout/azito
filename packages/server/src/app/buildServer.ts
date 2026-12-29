@@ -60,6 +60,7 @@ import wikiRoutes from '../modules/wiki/routes';
 import workflowsRoutes from '../modules/workflows/routes';
 import profilesRoutes from '../modules/profiles/routes';
 import { ExecutionProfileService } from '../modules/profiles/ExecutionProfileService';
+import actionRoutes from '../modules/actions/routes';
 import sidekicksRoutes from '../modules/sidekicks/routes';
 import inputCandidateRoutes from '../modules/input-candidates/routes';
 import supervisorsRoutes from '../modules/supervisors/routes';
@@ -658,6 +659,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(wikiRoutes, { wiki: wiring.wiki });
   await app.register(workflowsRoutes, { loader: workflowLoader });
   await app.register(profilesRoutes, { service: new ExecutionProfileService(wiring.executionProfileRepo) });
+  await app.register(actionRoutes, { actionService: wiring.actionService });
   // Settles what the last run left unfinished; not awaited, so that the wiki never delays the start. It does not throw.
   void wiring.wiki.init();
   await app.register(providersRoutes, { providerRepo: wiring.providerRepo });
