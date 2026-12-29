@@ -3,7 +3,7 @@ import type { SessionView } from '../sessions/SessionService';
 import {
   MESSAGE_BODY_MAX, MESSAGE_NOTICE_TEXT, MessageError,
   formatNumber, parseNumber,
-  type ConversationIdentity, type MessageListItem, type MessagePeer, type MessageReadView, type MessageSent, type MessageSentDetails,
+  type ConversationIdentity, type MessageInboxItem, type MessageListItem, type MessagePeer, type MessageReadView, type MessageSent, type MessageSentDetails,
 } from './ConversationMessage';
 import { Conversations, type ConversationTarget } from './Conversations';
 import type { SqliteMessageRepository } from './SqliteMessageRepository';
@@ -20,6 +20,7 @@ export interface MessageServiceDeps {
 type SessionTarget = Extract<ConversationTarget, { kind: 'session' }>;
 
 const LIST_LIMIT = 100;
+const INBOX_LIMIT = 50;
 
 /** Writing, reading and replying to messages between conversations. Sending only writes the ledger; delivery is separate. */
 export class MessageService {
@@ -64,6 +65,16 @@ export class MessageService {
   /** Reads a message sent to a numbered conversation (including a terminal window). */
   readByNumber(asText: string, messageId: string): MessageReadView {
     return this.readForTarget(this.requireNumberTarget(asText), messageId);
+  }
+
+  /** The unread messages sent to a numbered conversation, newest first (operator API). Never includes the body. */
+  inbox(numberText: string): MessageInboxItem[] {
+    const target = this.requireNumberTarget(numberText);
+    return this.deps.repo.unreadForNumber(target.number, INBOX_LIMIT).map((row) => ({
+      id: row.id,
+      from: { number: formatNumber(row.fromNumber), name: row.fromName },
+      sentAt: row.createdAt,
+    }));
   }
 
   /** The latest messages sent to or by a numbered conversation, newest first (operator API). */
@@ -117,12 +128,12 @@ export class MessageService {
       const number = formatNumber(row.number);
       const name = row.title ?? number;
       if (row.kind === 'terminal') {
-        peers.push({ number, kind: 'terminal', name, project: row.project, activity: null });
+        peers.push({ number, kind: 'terminal', name, project: row.project, activity: null, harness: row.harness, wakes: row.wakes });
         continue;
       }
       const seen = row.sessionId === null ? undefined : activity.get(row.sessionId);
       if (seen === undefined) continue;
-      peers.push({ number, kind: 'chat', name, project: row.project, activity: seen });
+      peers.push({ number, kind: 'chat', name, project: row.project, activity: seen, harness: row.harness, wakes: row.wakes });
     }
     return peers;
   }
@@ -138,7 +149,7 @@ export class MessageService {
     if (known) {
       return {
         id: known.id, state: known.state, fromNumber: from.number, toNumber: known.toNumber,
-        textLength: input.text.length, created: false,
+        textLength: input.text.length, created: false, wakes: this.wakesForNumber(known.toNumber),
       };
     }
     const to = this.deps.conversations.resolveNumber(toNumber);
@@ -164,7 +175,7 @@ export class MessageService {
     if (known) {
       return {
         id: known.id, state: known.state, fromNumber: from.number, toNumber: known.toNumber,
-        textLength: input.text.length, created: false,
+        textLength: input.text.length, created: false, wakes: this.wakesForNumber(known.toNumber),
       };
     }
     const to = this.deps.conversations.resolveNumber(original.fromNumber);
@@ -238,11 +249,25 @@ export class MessageService {
       reason: null,
     });
     this.deps.nudge();
-    return { id, state: 'pending', fromNumber: from.number, toNumber: to.number, textLength: input.text.length, created: true };
+    return {
+      id, state: 'pending', fromNumber: from.number, toNumber: to.number,
+      textLength: input.text.length, created: true, wakes: this.wakes(to),
+    };
   }
 
   private sentOnly(details: MessageSentDetails): MessageSent {
-    return { id: details.id, state: details.state };
+    return { id: details.id, state: details.state, wakes: details.wakes };
+  }
+
+  /** Whether a notice reaches this conversation by itself; false when its agent reads from the inbox instead. */
+  private wakes(target: ConversationTarget): boolean {
+    if (target.kind === 'session' && target.windowId === null) return true;
+    return target.wakePath !== null;
+  }
+
+  private wakesForNumber(number: number): boolean {
+    const target = this.deps.conversations.resolveNumber(number);
+    return target !== null && this.wakes(target);
   }
 
   private isArchived(target: ConversationTarget): boolean {

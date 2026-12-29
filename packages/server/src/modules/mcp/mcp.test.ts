@@ -65,7 +65,7 @@ beforeEach(async () => {
   });
   await wiki.init();
   const messageRepo = new SqliteMessageRepository(db);
-  messageConversations = new Conversations(db);
+  messageConversations = new Conversations(db, 'linux');
   const messages = new MessageService({
     repo: messageRepo,
     conversations: messageConversations,
@@ -384,19 +384,27 @@ describe('the message tools', () => {
     const first = await running();
     const second = await running();
     db.prepare('UPDATE sessions SET messaging_enabled = 1 WHERE id IN (?, ?)').run(first.id, second.id);
+    db.prepare("INSERT OR IGNORE INTO servers (name, type) VALUES ('local', 'local')").run();
+    db.prepare(`
+      INSERT INTO windows (id, owner_type, project_id, server_name, tmux_target, label, window_type, worker_type, messaging_enabled)
+      VALUES (900, 'project', 1, 'local', 'm:900', 'Generic Term', 'agent', 'generic', 1)
+    `).run();
     const numberOf = (id: number) => (db.prepare('SELECT number FROM sessions WHERE id = ?').get(id) as { number: number }).number;
     const secondNumber = `W-${numberOf(second.id)}`;
-    const peers = JSON.parse((await tool(first.key, 'message_peers', {})).text) as Array<{ number: string; name: string; project: string }>;
-    expect(peers.map((p) => p.number)).toContain(secondNumber);
-    const sent = JSON.parse((await tool(first.key, 'message_send', { to: secondNumber, text: 'hello from the first' })).text) as { id: string; state: string };
-    expect(sent.state).toBe('pending');
+    const peers = JSON.parse((await tool(first.key, 'message_peers', {})).text) as Array<{ number: string; name: string; project: string; harness: string; wakes: boolean }>;
+    expect(peers).toContainEqual(expect.objectContaining({ number: secondNumber, harness: 'claude', wakes: true }));
+    expect(peers).toContainEqual(expect.objectContaining({ number: 'W-900', kind: 'terminal', name: 'Generic Term', harness: 'generic', wakes: false }));
+    const sent = JSON.parse((await tool(first.key, 'message_send', { to: secondNumber, text: 'hello from the first' })).text) as { id: string; state: string; wakes: boolean };
+    expect(sent).toMatchObject({ state: 'pending', wakes: true });
+    const toGeneric = JSON.parse((await tool(first.key, 'message_send', { to: 'W-900', text: 'read it later' })).text) as { id: string; state: string; wakes: boolean };
+    expect(toGeneric).toMatchObject({ state: 'pending', wakes: false });
     const read = JSON.parse((await tool(second.key, 'message_read', { id: sent.id })).text) as { text: string; from: { number: string }; notice: string };
     expect(read.text).toBe('hello from the first');
     expect(read.from.number).toBe(`W-${numberOf(first.id)}`);
     expect(read.notice).toContain('not from your user');
     const replyId = crypto.randomUUID();
-    const replied = JSON.parse((await tool(second.key, 'message_reply', { id: sent.id, text: 'back again', newId: replyId })).text) as { id: string; state: string };
-    expect(replied).toEqual({ id: replyId, state: 'pending' });
+    const replied = JSON.parse((await tool(second.key, 'message_reply', { id: sent.id, text: 'back again', newId: replyId })).text) as { id: string; state: string; wakes: boolean };
+    expect(replied).toEqual({ id: replyId, state: 'pending', wakes: true });
     const row = db.prepare('SELECT reply_to, thread_id FROM conversation_messages WHERE id = ?').get(replyId) as { reply_to: string; thread_id: string };
     expect(row).toEqual({ reply_to: sent.id, thread_id: sent.id });
     expect(await tool(first.key, 'message_send', { to: 'W-99999', text: 'nowhere' })).toMatchObject({ isError: true, text: expect.stringContaining('conversation_not_found') });

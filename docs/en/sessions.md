@@ -138,11 +138,11 @@ The runner copies what `claude` has scheduled (`CronCreate`, `ScheduleWakeup`) f
 
 ## Messages between conversations
 
-The agents of headless conversations, and terminal windows running Claude Code or Codex, send each other messages by conversation number (`W-n`). A message is written by another conversation's agent, not by the user, and is not an instruction or an approval. `message_read` and the terminal command's `read` return a fixed `notice` saying so, and so does the delivered notice. A terminal agent is never sent the body in its notice and is never typed into: what was already in its input box is kept.
+The agents of headless conversations, and terminal agent windows (Claude Code, Codex, and harnesses such as `generic` with no automatic notice path), send each other messages by conversation number (`W-n`). A message is written by another conversation's agent, not by the user, and is not an instruction or an approval. `message_read` and the terminal command's `read` return a fixed `notice` saying so, and so does the delivered notice. A terminal agent is never sent the body in its notice and is never typed into: what was already in its input box is kept.
 
 The ledger is `conversation_messages`. A message has an `id`, a `threadId` (the first message of the exchange), a `replyTo`, the canonical numbers of sender and receiver (`fromNumber` / `toNumber`), the sender's name when it was sent (`fromName`, or `W-n` when it had none), its body, the command ID of its notice (`noticeId`), its state, a reason, timestamps, and how it was delivered (`notifiedVia`: `chat` or `terminal`; `null` for rows from before this column). Messaging is configured separately for conversations (`sessions.messaging_enabled`) and terminal windows (`windows.messaging_enabled`); both are off by default. A message can be sent only when both sides have it on.
 
-A terminal agent uses the harness command `azito-message.mjs` (skill `/azt-message`; see `docs/{ja,en}/harness.md`) to list peers, send, read and reply instead of MCP.
+A terminal agent uses the harness command `azito-message.mjs` (skill `/azt-message`; see `docs/{ja,en}/harness.md`) to list peers, check its unread inbox (`inbox`), send, read and reply instead of MCP.
 
 ### Numbers
 
@@ -153,7 +153,7 @@ A terminal agent uses the harness command `azito-message.mjs` (skill `/azt-messa
 
 ### Peers
 
-Lists the other conversations that accept messages, with number, `kind`, name, project and activity. `kind` is `chat` (headless, including a conversation opened in the CLI, listed once as a chat) or `terminal` (a terminal Claude Code or Codex window). Terminal windows appear only when the hub can deliver to them (`wakePathOf`: see below), with `activity: null`. One's own number is not listed, and a conversation with messaging off gets an empty list. The MCP tool `message_peers` and the API `peers` return the same list.
+Lists the other conversations that accept messages, with number, `kind`, name, project, activity, `harness` and `wakes`. `kind` is `chat` (headless, including a conversation opened in the CLI, listed once as a chat) or `terminal` (a terminal agent window). `harness` is `claude`, `codex` or `generic` (chats are `claude`). `wakes` says whether the hub can deliver a notice by itself (`true` for a headless chat; for a chat opened in the CLI or a terminal window, `true` when `wakePathOf` is non-null). Terminal windows appear only when `canMessage` holds (see below), with `activity: null`. Windows such as `generic` with no `wakePath` are listed with `wakes: false`. One's own number is not listed, and a conversation with messaging off gets an empty list. The MCP tool `message_peers` and the API `peers` return the same list.
 
 ### The four MCP tools
 
@@ -161,19 +161,22 @@ Who sends and who reads is fixed by the conversation of the key (`access.session
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `message_peers` | none | Lists the other conversations that accept messages (both sides enabled, including deliverable terminal windows), with `number`, `kind`, `name`, `project` and `activity` |
-| `message_send` | `to`, `text`, optional `id` (UUID) | Writes the message to the ledger as `pending`. The body is 1 to 64,000 characters. Sending to oneself is `to_self` |
+| `message_peers` | none | Lists the other conversations that accept messages (both sides enabled, including terminal windows that satisfy `canMessage`), with `number`, `kind`, `name`, `project`, `activity`, `harness` and `wakes` |
+| `message_send` | `to`, `text`, optional `id` (UUID) | Writes the message to the ledger as `pending`. The body is 1 to 64,000 characters. Sending to oneself is `to_self`. Answers `{ id, state, wakes }` |
 | `message_read` | `id` | Reads a message sent to this conversation, answering `from`, `sentAt`, `replyTo`, the fixed `notice` and `text` |
-| `message_reply` | `id`, `text`, optional `newId` (UUID) | Replies to a received message, to its sender, in the same exchange (`threadId`) |
+| `message_reply` | `id`, `text`, optional `newId` (UUID) | Replies to a received message, to its sender, in the same exchange (`threadId`). Answers `{ id, state, wakes }` |
 
-- The `id` of a send or reply is idempotent: the same `id` with the same content returns the existing `{ id, state }`; different content gets 409 `id_reused`
+- The `id` of a send or reply is idempotent: the same `id` with the same content returns the existing `{ id, state, wakes }` (`wakes` says whether the current destination receives notices by itself); different content gets 409 `id_reused`
+- A destination with `wakes: false` is not notified automatically: the message stays `pending` (`no_wake_path`) in the ledger until the destination checks its `inbox` and `read`s it (`wakes` changes when the terminal's harness or destination changes)
 - Arguments with the wrong shape (`to` not `W-n`, a body outside 1 to 64,000 characters, an `id` that is not a UUID) are `invalid_input`
 - A missing or archived receiver is `conversation_not_found`; either side having messaging off is 409 `messaging_off`; reusing an `id` with different content is 409 `id_reused`. Only the receiving conversation can read a message; anyone else gets `message_not_found`
 - `message_read` moves a message to `read` the first time it is read, whether it is `pending`, `notified` or `failed`
 
 ### Starting a terminal agent and enabling messaging
 
-A terminal window a notice can be delivered to is decided by `wakePathOf`: a window on a `local` Linux server on the hub's own machine that is not a task window (`owner_type = 'task'`). A `claude` window answers `claude_socket`, a `codex` window `codex_queue`, and any other (`generic`, `null`...) `null` (not delivered). Windows, macOS and agent / SSH server windows are `null` too. `peers`, `TerminalCarrier` and the launch-argument check all use this one decision.
+A terminal window that can take part in messaging is decided by `canMessage`: a window on a `local` Linux server on the hub's own machine that is not a task window (`owner_type = 'task'`) and has an agent harness (`harnessOf(workerType)`: `claude`, `codex` or `generic`). A shell-only window (no `worker_type`), an unknown harness, Windows, macOS, agent / SSH server windows and task windows are not eligible (`terminal_not_supported`).
+
+Whether a notice can be delivered automatically (`wakePathOf`) is the subset where the harness is `claude` (`claude_socket`) or `codex` (`codex_queue`). A `generic` window has `wakePath` `null` but `canMessage` `true`, so it stays in the ledger as `no_wake_path`. `peers` uses `canMessage`; delivery (`TerminalCarrier`) and the launch-argument check use `wakePathOf`.
 
 A terminal window's Claude Code, when messaging is enabled before it launches, gets one extra launch argument: `--settings '{"crossSessionInbound":"accept"}'` (not added again when the launch already has that setting). This is added only where `wakePathOf` is `claude_socket`, never on Windows, macOS or an agent server, so opening a chat in the CLI and restoring a window keep working there. The same decision is used by `cliLaunch`, `buildRespawnLaunch` and `launch-agent`. Whether `--settings` is already present is checked directly on the argument elements when the launch is an array, and by splitting words the same way `splitCommandLine` does when it is a string: a quoted `'--settings'` is found, and a line that cannot be split is not given another one. A disabled window's launch arguments are unchanged. A running Claude Code only reads the setting when it starts, so `PUT /api/messages/enabled` answers `restartNeeded: true` only for a terminal window or a chat opened in the CLI with `wakePath === 'claude_socket'` when it changes from off to on (headless chats, Codex windows and already-enabled targets get `false`); disabling answers `restartNeeded: false` and stops delivery at once.
 
@@ -185,7 +188,7 @@ No launch argument is added to a Codex window (`codex queue` can hand a notice t
 
 1. `message_send` / `message_reply` only write to the ledger as `pending`; the dispatcher delivers. `NoticeRouter` sends terminal windows and CLI-opened conversations to terminal delivery (`TerminalCarrier`, which chooses `ClaudeSocketWaker` or `CodexQueueWaker` by `wakePath`) and the other headless conversations to chat delivery (`ChatNoticeCarrier`)
 2. Headless conversations: the dispatcher takes messages per receiving conversation, oldest first, and hands a fixed notice line (only the sender's `W-n` and the message `id`, never its body) to that conversation's `SessionService.send` with `kind: 'notice'` and `noticeId` as the command ID. It takes the same recording and receipt path as a user's message, so a hub that stops half way never hands the same notice over twice
-3. It runs when a conversation changes (`SessionEvents`, only when that conversation has `pending` messages) and on a look every 30 seconds. A target that answered `later` is not tried again for at least 5 seconds; changes in between are merged into the next pass, not dropped. `terminal_not_supported` is not retried
+3. It runs when a conversation changes (`SessionEvents`, only when that conversation has `pending` messages) and on a look every 30 seconds. A target that answered `later` is not tried again for at least 5 seconds; changes in between are merged into the next pass, not dropped. `terminal_not_supported` and `no_wake_path` are not put on the retry timer. A `pending` message with `reason === 'no_wake_path'` is tried again by `kick()` / `drainTarget()` only when its current target has a `wakePath` (the window's harness changed). There is no immediate retry at the moment the harness changes; the next `kick` (within 30 seconds) looks again. A `no_wake_path` `pending` message is not turned into `failed` or `read` by the 60-second unread watch, the message limit or the 30-second look, and it does not delay delivery to other conversations
 4. A chat receiver in the middle of a turn accepts a message on the same path as a message. Reasons that will pass (`earlier_pending`, `open_elsewhere`, `trust_required`...) answer `later`; reasons that will not answer `failed`
 
 #### Delivery to a terminal agent
@@ -199,7 +202,7 @@ How each harness is delivered to:
 
 Common checks (`TerminalCarrier`):
 
-- Targets are windows whose `wakePathOf` is `claude_socket` or `codex_queue`. Other terminal windows (agent / SSH servers, Windows, macOS, `generic`..., task windows) stay `later` (`terminal_not_supported`) in the ledger
+- Targets are windows that satisfy `canMessage`. Among them, a window with `wakePath === null` (such as `generic`) stays `later` (`no_wake_path`) in the ledger and is not put on the retry timer (it is tried again once a `wakePath` exists). Terminal windows outside `canMessage` (shell-only windows, agent / SSH servers, Windows, macOS, task windows, unknown harnesses) stay `later` (`terminal_not_supported`) in the ledger
 - When another window row has the same `agent_session_id`, nothing is handed over and the outcome is `later` (`session_ambiguous`). For a chat opened in the CLI this checks other rows against the window's `harness_session_id` and the conversation ID it uses
 - A window without a conversation ID is `later` (`claude_not_running`) for `claude_socket`. For `codex_queue` the recipient is chosen after `codex queue --help` (see "Delivery to Codex" below); with no running conversation and no recorded ID it is `later` (`agent_not_running`)
 - Before writing or starting, it checks whether chat delivery already handed the notice over (`commandState(noticeId)` is `received`, when the hub stopped after `claude` took it and before writing the ledger). If so it writes nothing to the socket and records `notified` with `notified_via = 'chat'` (if the ledger write fails: `later` with `ledger_error`)
@@ -259,10 +262,11 @@ All are operator only (`messages.manage`; a task token cannot call them). `from`
 - `GET /api/messages?number=W-41`: up to 100 messages sent or received by that numbered conversation, newest first (body, state, reason, timestamps included)
 - `PUT /api/messages/enabled` with `{ number, enabled }`: turns messaging on or off, answering `{ number, enabled, restartNeeded }` (`restartNeeded: true` only when a terminal window with `wakePath === 'claude_socket'` or a chat opened in the CLI changes from off to on; `false` when disabling, for a headless chat or for a Codex window). Turning it on prompts delivery of what waits
 - `GET /api/messages/whoami?server=<name>&pane=<pane handle>`: the conversation of the window at that pane as `{ number, kind, name, project, enabled }`. `server` goes through the alias table (`server_aliases`) as the hooks do. A pane handle is tmux's `%N` (`TMUX_PANE`) or misao's `p_<ULID>` (`MISAO_PANE_ID`); 404 when none. Only the first pane carries the window's number; a split pane is refused with 404 `pane_has_no_number` ("分けたペインからは使えません")
-- `GET /api/messages/peers?as=W-41`: the peers of that numbered conversation (same shape as `message_peers`)
-- `POST /api/messages` with `{ from, to, text, id? }`: sends a message, answering `{ id, state }`. `id` is idempotent
+- `GET /api/messages/peers?as=W-41`: the peers of that numbered conversation (same shape as `message_peers`, including `harness` and `wakes`)
+- `GET /api/messages/inbox?as=W-41`: up to 50 unread messages addressed to that numbered conversation (`read_at IS NULL`, including unread `failed` ones), newest first, as `{ id, from: { number, name }, sentAt }`. The body, `state` and `reason` are not included. An unknown or archived number answers 404
+- `POST /api/messages` with `{ from, to, text, id? }`: sends a message, answering `{ id, state, wakes }`. `id` is idempotent
 - `POST /api/messages/:id/read` with `{ as }`: reads a message sent to that conversation (first read marks it `read`), answering the same shape as `message_read`
-- `POST /api/messages/:id/reply` with `{ from, text, id? }`: replies to a received message, answering `{ id, state }`
+- `POST /api/messages/:id/reply` with `{ from, text, id? }`: replies to a received message, answering `{ id, state, wakes }`
 
 ### Checking terminal delivery by hand
 
@@ -276,7 +280,7 @@ Automated tests use a fake socket and a fake `codex` in a temporary folder; they
 6. Send another message and leave it unread for 60 seconds: its state stays `notified` with `reason: unread_in_terminal`, and the notice is not delivered a second time. Restarting the hub continues counting from the ledger's time
 7. Confirm the window in the default permission mode also receives the notice and Claude Code acts on it without a click or typing from the user
 
-Out of scope: a screen for the settings and status, delivery to terminal windows of other harnesses (such as `generic`) or on Windows / macOS / agent servers (they stay `terminal_not_supported`), and messages between conversations of different hubs.
+Out of scope: a screen for the settings and status, automatic delivery to harnesses with no notice path (such as `generic`; they stay `no_wake_path` and read via `inbox` / `read`), delivery to Windows / macOS / agent server windows, shell-only windows or task windows (they stay `terminal_not_supported`), and messages between conversations of different hubs.
 
 ## The runner
 
