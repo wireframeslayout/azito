@@ -65,15 +65,18 @@ export function useSessionStream(sessionId: number, running: boolean, onRequests
   // A turn that is over leaves nothing behind for the next one.
   const wasRunning = useRef(running);
   useEffect(() => {
-    if (wasRunning.current && !running) store.update(() => NOTHING);
+    if (wasRunning.current && !running) store.clear();
     wasRunning.current = running;
   }, [running, store]);
 
+  const lastSessionId = useRef(sessionId);
   useEffect(() => {
-    if (!enabled || !documentVisible) {
-      store.clear();
-      return;
-    }
+    if (lastSessionId.current !== sessionId) store.clear();
+    lastSessionId.current = sessionId;
+  }, [sessionId, store]);
+
+  useEffect(() => {
+    if (!enabled || !documentVisible) return;
     let stopped = false;
     let socket: WebSocket | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -105,7 +108,6 @@ export function useSessionStream(sessionId: number, running: boolean, onRequests
       cancelOpening?.();
       if (timer !== undefined) clearTimeout(timer);
       if (socket) { socket.onclose = null; socket.close(); }
-      store.clear();
     };
   }, [sessionId, store, enabled, documentVisible]);
 

@@ -34,24 +34,38 @@ it('is already listening when a turn starts, and leaves nothing for the next one
   expect(opened).toHaveLength(1);
 });
 
-it('clears partial text and reconnects when the conversation becomes visible again mid-turn', () => {
-  const owner = renderHook(({ enabled }) => useSessionStream(1, true, undefined, enabled), { initialProps: { enabled: true } });
+it('keeps a partial reply and continues it when the conversation becomes visible again mid-turn', () => {
+  const owner = renderHook(({ enabled, running }) => useSessionStream(1, running, undefined, enabled), { initialProps: { enabled: true, running: true } });
   const shown = renderHook(() => useStreaming(owner.result.current));
   push({ type: 'message_start', message: { id: 'm1' } });
   delta('partial reply');
   frame();
   expect(shown.result.current.text).toBe('partial reply');
 
-  owner.rerender({ enabled: false });
-  expect(shown.result.current.text).toBe('');
+  owner.rerender({ enabled: false, running: true });
+  expect(shown.result.current.text).toBe('partial reply');
   expect(opened[0].close).toHaveBeenCalledOnce();
 
-  owner.rerender({ enabled: true });
+  owner.rerender({ enabled: true, running: true });
   expect(opened).toHaveLength(2);
-  push({ type: 'message_start', message: { id: 'm2' } });
-  delta('continued');
+  delta(' continued');
   frame();
-  expect(shown.result.current.text).toBe('continued');
+  expect(shown.result.current.text).toBe('partial reply continued');
+});
+
+it('drops a partial reply when the turn finishes while hidden', () => {
+  const owner = renderHook(({ enabled, running }) => useSessionStream(1, running, undefined, enabled), { initialProps: { enabled: true, running: true } });
+  const shown = renderHook(() => useStreaming(owner.result.current));
+  push({ type: 'message_start', message: { id: 'm1' } });
+  delta('partial reply');
+  frame();
+
+  owner.rerender({ enabled: false, running: true });
+  owner.rerender({ enabled: false, running: false });
+  expect(shown.result.current.text).toBe('');
+
+  owner.rerender({ enabled: true, running: false });
+  expect(shown.result.current.text).toBe('');
 });
 
 it('also stops and resumes with browser visibility', () => {
