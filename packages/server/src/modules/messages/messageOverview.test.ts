@@ -195,3 +195,30 @@ describe('list', () => {
     expect(service.list(me.w).map((item) => item.to.name)).toEqual(['W-901', 'Gone name', 'Me']);
   });
 });
+
+describe('a message that was unread in a terminal', () => {
+  const unreadInTerminal = (from: number, to: number): string => {
+    const id = message(from, to, '2026-01-16 00:00:00');
+    repo.markNotified(id, 'terminal');
+    repo.markUnreadInTerminal(id);
+    return id;
+  };
+
+  it('is only said to be unread once its recipient is a chat with no terminal, and the ledger keeps why', () => {
+    const me = chat('Me');
+    const moved = chat('Moved');
+    const id = unreadInTerminal(me.number, moved.number);
+    expect(service.list(me.w)).toMatchObject([{ id, reason: 'unread_moved' }]);
+    expect(service.overview(me.w, DAY_START).peers[0].last.reason).toBe('unread_moved');
+    expect(service.overview(moved.w, DAY_START).peers[0].last.reason).toBe('unread_moved');
+    expect(repo.findById(id)?.reason).toBe('unread_in_terminal');
+  });
+
+  it('keeps the reason while the recipient is in a terminal', () => {
+    const me = chat('Me');
+    terminal(60);
+    unreadInTerminal(me.number, 60);
+    expect(service.list(me.w)).toMatchObject([{ reason: 'unread_in_terminal' }]);
+    expect(service.overview(me.w, DAY_START).peers[0].last.reason).toBe('unread_in_terminal');
+  });
+});

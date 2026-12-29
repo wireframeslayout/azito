@@ -8,7 +8,7 @@ import type { ReadFork } from './forkPoint';
 import { conversationHarness } from './harness/conversationHarnesses';
 import { SessionError, type Session } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
-import { assertChatHasIt, assertNoProblem } from './SessionRunners';
+import { assertChatHasIt, assertNoProblem, type SessionRunners } from './SessionRunners';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import { assertTrusted, type StartLocationPolicy } from './StartLocationPolicy';
 import { forkOf } from './startMode';
@@ -16,6 +16,7 @@ import { forkOf } from './startMode';
 export interface SessionForksDeps {
   sessions: SqliteSessionRepository;
   delivery: SessionDelivery;
+  runners: Pick<SessionRunners, 'schedulesOf'>;
   locations: StartLocationPolicy;
   records: ReadFork;
   threads: Pick<ThreadConversations, 'add'>;
@@ -54,7 +55,7 @@ export class SessionForks {
       }, {
         forkedFromSessionId: source.id,
         // `claude` gives a fork what its source has.
-        schedulesUnknown: source.schedulesUnknown,
+        schedulesUnknown: this.deps.runners.schedulesOf(source).schedulesUnknown,
         requestId: request.requestId,
         title: request.title,
         source: {

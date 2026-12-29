@@ -27,6 +27,7 @@
   - macOS の agent は実機で確かめていない（arm64 の agent はまだ無いため）
 - 許可の既定は確認なし（`bypassPermissions`）。`default`（確認する）にすると、変更とコマンドの前に許可の問い合わせが来る。質問（AskUserQuestion）は、どちらの方式でも来る
 - 同時に動くのは、サーバーごとに設定した上限まで（既定は 8 つ、無制限も選べる。`servers.max_chats`、ハブを再起動せずに次の起動から効く。起動中と、つながらないがプロセスの残っているものも数える。ハブの起動直後は、数え終わるまで起動しない）。上限を下げても、動いている会話は終わらない。空きが無いときは、止まっている（裏の作業も予約も無い）会話のうち、いちばん長く使われていないもののプロセスを終える（次の発言で再開する）。終えられるものが無いときだけ断る。断りの答え（`too_many_conversations`）には、予約があるために残した会話（`scheduled`）を入れる。
+- **版を上げた直後は、前の版（`schedules_unknown` を持たない rc）から動いたままのチャットが枠を空けないことがある。** 予約の有無が分からないので、空きを作るための終了の対象にせず、上限に達していると `too_many_conversations` で断る。空け方: そのチャットをアーカイブする（予約が止まる確認が出る）か、そのランナーが自分で終わるのを待つ（裏の作業が無ければ、最後の動きから約 5 分）。モデルなどを変えて発言すると今の版のランナーに入れ替わるが、「確認できません」は引き継がれ、枠も使ったままになる。そのチャットで予約の一覧を出すよう頼み、`claude` が一覧を出せば、分かるようになって終了の対象に戻る
 - 版を上げた直後の確認が済むまで（`azito db confirm`）と、前の版に戻す途中は、起動も送信もしない。起動の前にリソースの確認をする
 
 ## API
@@ -172,8 +173,10 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 - フォークの最初の起動は、同じマシンのほかの会話の `schedules.json` から元の会話のものを探す（本物の `claude` は元の予約を同じ ID で写す）。予約があれば「分からない」で始めて `schedules_copied` の印を付ける。元の一覧が「分からない」・読めない・見つからない（そのあとアーカイブや `/clear` をした、など）ときは、印を付けずに「分からない」で始める。予約が無いと分かっているときだけ、無しで始める
 - `schedules.json` を書けないときは、会話を止めずに書き直し続け、`schedules_unsaved` の印を 1 回付ける（古いファイルは消す）
 - アーカイブと「CLI で開く」は、予約（分からないを含む）があると `schedules_active` で断り、`endSchedules: true` で通す。裏の作業の断り（`background_running`）が先
+- CLI のウィンドウを作れないのが mux のためのときは、`app_control_blocked`（Windows のアプリの制御が misao を止めている。ハブのローカルサーバーは、失敗した時点で Windows に聞いて確かめる）か `mux_unavailable`（それ以外。確かめられないときも）を返す
 - CLI に渡すとき、ハブは会話の記録の終端（`sessions.cli_record_offset`）を控える。チャットに戻すとき、そこより後（別の会話に替わったときは全体）に `CronCreate` があるか、記録を読めなければ、`sessions.schedules_unknown` を立てる（`scheduledInRecord.ts`）。次に起動するランナーに渡し、ランナーは一覧を「分からない」で始める。予約があるまま CLI に渡したときも、同じ印を立てる（戻してから次の起動までの間も「分からない」を出す）。窓を開き直せずにチャットへ戻るときも、記録を調べる。会話の ID か設定フォルダーを書き換えるときは、同じ書き込みで `cli_record_offset` を 0 にする
 - 印は、それを受け取れるランナー（`welcome.features` の `schedules_unknown`）につながったら下ろす。持たないランナー（更新前の agent）では残し、`schedules_uncounted` の印で知らせる
+- `schedules_unknown` を持たないランナー（前の版から動いたままのもの）の予約は、一覧に何が載っていても 0 件とは扱わず「確認できません」にする（載っている予約は出したまま）。表示だけでなく、空きを作るための終了の対象から外し、CLI で開く・アーカイブの前には確認を出し、フォークにも引き継ぐ。前の版に戻すときの停止は、今までどおりランナーの返事をそのまま見る
 - ハブが終了を頼んでいないのに、予約（分からないを含む）を持ったランナーか `claude` が終わったら、同じ印を立てる。CLI の窓を開けずにチャットへ戻ったときは `schedules_stopped` の印も付ける
 - ハブが切れて 10 分後からは、予約で始まった回の質問と許可の求めを断り、次につながったときに `request_refused` の印を付ける
 
@@ -229,6 +232,8 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 自動で知らせを届ける経路（`wakePathOf`）は `canMessage` のうちハーネスが `claude`（`claude_socket`）か `codex`（`codex_queue`）のときだけ。`generic` は `wakePath` が `null` だが `canMessage` は `true` で、`no_wake_path` として台帳に残る。`peers` は `canMessage` を、配達（`TerminalCarrier`）と起動引数の判定は `wakePathOf` を使う。
 
 端末のウィンドウの Claude Code は、連絡を有効にして起動すると、起動引数に `--settings '{"crossSessionInbound":"accept"}'` を 1 つ受け取る（この設定が既にある起動には重ねない）。付けるのは `wakePathOf` が `claude_socket` のときだけで、Windows・macOS・エージェントのサーバーでは付けない（Windows で CLI から開く・復元することが壊れないようにするため）。判定は `cliLaunch`・`buildRespawnLaunch`・`launch-agent` で同じものを使う。`--settings` が既にあるかは、引数の配列なら各要素を直接見て、文字列なら `splitCommandLine` と同じ分け方で語に分けて見る。引用符付きの `'--settings'` も見つけ、語に分けられない文字列のときは重ねて付けない。無効なウィンドウの起動引数は変わらない。動いている Claude Code は起動時にしか設定を受け取らないため、`PUT /api/messages/enabled` の `restartNeeded` は、`wakePath === 'claude_socket'` の端末のウィンドウまたは CLI で開いているチャットで、無効から有効に変わったときだけ `true` になる（ヘッドレスの会話・Codex のウィンドウ・すでに有効なものへの操作では `false`）。無効にすると `restartNeeded: false`（その場で配達を止める）。
+
+ハブは知らせを書く前に、相手の `claude` のプロセスの引数（`/proc/<pid>/cmdline`）にこの設定（`--settings` の JSON の `crossSessionInbound: "accept"`）があるかを確かめる。無ければ何も書かず、`later`（`restart_needed`）にする。連絡を有効にする前から開いている端末に、承認のダイアログを出さないためで、開き直すと届く。**自分の `settings.json` だけで `crossSessionInbound` を許可している端末や、`--settings <ファイル>` で起動した端末には、自動では届かない。** 届かない間も連絡は台帳に残り、`inbox` と `read` で今までどおり読める。引数が読めないときは `claude_not_verified`。自分の `--settings` があって受け取りの設定が無い端末は `own_settings` にする（開き直しても AZITO は設定を足さないので、「相手の会話で『連絡を読んで』と頼んでください」と出す）。
 
 Codex のウィンドウには起動引数を足さない（`codex queue` で動いている会話に外から渡せる）。有効にすると `restartNeeded: false` で、配達待ちがあればすぐに配達を試みる。
 
@@ -289,7 +294,7 @@ Codex のウィンドウには起動引数を足さない（`codex queue` で動
 
 #### 読まれないとき（60 秒）
 
-`notified_via = 'terminal'` の連絡が `notified` のまま 60 秒読まれないと、`reason` に `unread_in_terminal` を付ける。`pending`（`no_wake_path` を含む）はこの見張りの対象にしない（`state` は `pending` のまま）。`unread_in_terminal` は、知らせを渡したが、まだ読まれていない（渡せなかった場合もある）という意味の印で、台帳を確定したあとのソケットや `codex queue` の失敗・時間切れも含む。見張るのは台帳の `notified_via` と `notified_at` だけで、いまの `windowId` も、ウィンドウの行がまだあるかどうかも見ない。そのため CLI からチャットに戻したあとも、ウィンドウの行を消したあとも、時間が来れば理由が付く。`state` は `notified` のままで、知らせをもう一度送ることはない。チャットに渡したもの（`notified_via = 'chat'`）は数えない。時刻は台帳の `notified_at`（DB の時刻）から計算するので、ハブを再起動しても続きから数え直す。誰かが `read` すると `reason` は消える。タイマーは unref し、dispatcher の停止時に片付ける。
+`notified_via = 'terminal'` の連絡が `notified` のまま 60 秒読まれないと、`reason` に `unread_in_terminal` を付ける。`pending`（`no_wake_path` を含む）はこの見張りの対象にしない（`state` は `pending` のまま）。`unread_in_terminal` は、知らせを渡したが、まだ読まれていない（渡せなかった場合もある）という意味の印で、台帳を確定したあとのソケットや `codex queue` の失敗・時間切れも含む。見張るのは台帳の `notified_via` と `notified_at` だけで、いまの `windowId` も、ウィンドウの行がまだあるかどうかも見ない。そのため CLI からチャットに戻したあとも、ウィンドウの行を消したあとも、時間が来れば理由が付く。`state` は `notified` のままで、知らせをもう一度送ることはない。チャットに渡したもの（`notified_via = 'chat'`）は数えない。時刻は台帳の `notified_at`（DB の時刻）から計算するので、ハブを再起動しても続きから数え直す。誰かが `read` すると `reason` は消える。タイマーは unref し、dispatcher の停止時に片付ける。 画面向けの API（一覧と概要）は、相手がその端末を離れてチャットになっていれば、これを `unread_moved`（「まだ読まれていません」だけ）にして返す。台帳の理由は変えない。
 
 | 状態 | 意味 |
 |---|---|

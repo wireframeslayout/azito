@@ -17,6 +17,7 @@ import { cliToolsFiles, type CliToolsFor } from './terminal/cliTools';
 import type { ConversationTools } from './ConversationTools';
 import { ConversationGate } from './ConversationGate';
 import type { SessionError } from './Session';
+import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import { TranscriptAgentOutdatedError } from '../transcripts/sources/AgentTranscriptSource';
 import { seenToken } from './SessionHandoff';
 import { RunnerLink } from './host/RunnerLink';
@@ -33,11 +34,13 @@ let fixture: Fixture;
 let terminal: FakeTerminal;
 let hub: Harness;
 let session: number;
+let blocksMisao: () => Promise<boolean>;
 
 beforeEach(async () => {
   fixture = createFixture();
   terminal = new FakeTerminal(fixture);
-  hub = await startHarness(fixture, { terminal: (db, gate) => terminal.build(db, gate) });
+  blocksMisao = async () => false;
+  hub = await startHarness(fixture, { terminal: (db, gate) => terminal.build(db, gate), appControlBlocksMisao: () => blocksMisao() });
   session = await newConversation(hub.sessions, fixture);
 });
 
@@ -177,6 +180,22 @@ describe('handing a conversation to a terminal', () => {
     expect(windows().findAll()).toEqual([]);
     await run('two');
     expect(turns().at(-1)!.state).toBe('completed');
+  });
+
+  it.each([
+    ['Windows refuses its program', async () => true, 'app_control_blocked', 'application control'],
+    ['it is only not answering', async () => false, 'mux_unavailable', 'not reachable'],
+    ['it cannot be told why it does not answer', async () => { throw new Error('no powershell'); }, 'mux_unavailable', 'not reachable'],
+  ])('says why when the misao does not answer and %s', async (_name, probe, code, words) => {
+    await run('one');
+    blocksMisao = probe;
+    terminal.openError = new MuxDriverUnavailableError('misao', 'daemon_unreachable');
+    // What the hub's own Windows refuses says nothing of an agent's machine.
+    const ofHub = hub.serverRepo.findByName('local')!.type === 'local';
+    await expect(handoff().toTerminal(session, false)).rejects.toMatchObject(
+      ofHub ? { code, message: expect.stringContaining(words) } : { code: 'mux_unavailable' },
+    );
+    expect(view()).toMatchObject({ owner: 'chat', windowId: null });
   });
 
   it('leaves the terminal to itself when the hub goes back to an earlier version', async () => {

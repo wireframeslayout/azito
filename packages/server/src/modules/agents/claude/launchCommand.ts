@@ -26,6 +26,21 @@ export function claudeMessagingArgs(): LaunchArg[] {
   return [flag('--settings'), value(CLAUDE_MESSAGING_SETTINGS)];
 }
 
+/** Whether a running `claude`'s arguments carry settings that accept notices from other sessions without asking. */
+export function acceptsCrossSessionInbound(args: readonly string[]): boolean {
+  const values = args.flatMap((word, i) => {
+    if (word === '--settings') return args[i + 1] === undefined ? [] : [args[i + 1]];
+    return word.startsWith('--settings=') ? [word.slice('--settings='.length)] : [];
+  });
+  return values.some((text) => {
+    try {
+      return (JSON.parse(text) as { crossSessionInbound?: unknown } | null)?.crossSessionInbound === 'accept';
+    } catch {
+      return false; // a settings file, which is not looked into
+    }
+  });
+}
+
 /** Whether an argument already is `--settings` (with its value as the next word) or `--settings=...`. */
 export function hasClaudeSettingsArg(args: readonly string[]): boolean {
   return args.some((word) => word === '--settings' || word.startsWith('--settings='));

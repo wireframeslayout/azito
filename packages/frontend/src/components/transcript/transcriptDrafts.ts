@@ -1,6 +1,8 @@
 // 会話ビューの入力バー下書きを localStorage に永続化するユーティリティ（F2）。
 // 入力欄の文そのものは composerDraftStore が持ち、ここはその写しの読み書きだけを行う。
 
+import { conversationWritesClosed } from '../../lib/browserScope';
+
 const DRAFT_KEY_PREFIX = 'azito.transcript.draft.';
 
 function draftKey(sessionId: string): string {
@@ -22,6 +24,7 @@ export function loadDraft(sessionId: string): string {
 export function saveDraft(sessionId: string, text: string): boolean {
   try {
     if (text === '') localStorage.removeItem(draftKey(sessionId));
+    else if (conversationWritesClosed()) return false;
     else localStorage.setItem(draftKey(sessionId), text);
     return true;
   } catch {
@@ -65,11 +68,22 @@ export function loadAttachments(sessionId: string): DraftAttachment[] {
 export function saveAttachments(sessionId: string, attachments: DraftAttachment[]): boolean {
   try {
     if (attachments.length === 0) localStorage.removeItem(`${ATTACHMENTS_KEY_PREFIX}${sessionId}`);
+    else if (conversationWritesClosed()) return false;
     else localStorage.setItem(`${ATTACHMENTS_KEY_PREFIX}${sessionId}`, JSON.stringify(attachments));
     return true;
   } catch {
     return false;
   }
+}
+
+/** How many inputs (also those of a conversation not made yet) hold a text or attached files. */
+export function unsentDraftCount(): number {
+  const inputs = new Set<string>();
+  for (const key of Object.keys(localStorage)) {
+    const prefix = [DRAFT_KEY_PREFIX, ATTACHMENTS_KEY_PREFIX].find((candidate) => key.startsWith(candidate));
+    if (prefix) inputs.add(key.slice(prefix.length));
+  }
+  return inputs.size;
 }
 
 const SENT_KEY_PREFIX = 'azito.transcript.sentAttachments.';
@@ -86,7 +100,7 @@ export function loadSentPaths(sessionId: string): string[] {
 }
 
 export function saveSentPaths(sessionId: string, paths: readonly string[]): void {
-  if (paths.length === 0) return;
+  if (paths.length === 0 || conversationWritesClosed()) return;
   try {
     localStorage.setItem(`${SENT_KEY_PREFIX}${sessionId}`, JSON.stringify([...loadSentPaths(sessionId), ...paths].slice(-MAX_SENT_PATHS)));
   } catch {

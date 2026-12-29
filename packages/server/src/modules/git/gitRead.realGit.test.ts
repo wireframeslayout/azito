@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -28,6 +29,7 @@ const profile = toHostProfile(hostEnv.platform, hostEnv.arch);
 const transport = new LocalTransport({ bin: 'tmux', baseArgs: [] } as never, 'http://hub', hostEnv, TaskTempFiles.fromHostEnv(hostEnv), profile);
 const factory = { getTransport: () => transport } as unknown as TransportFactory;
 const server = { name: 'local', type: 'local' } as unknown as ServerConfig;
+const isWindows = process.platform === 'win32';
 
 let root: string;
 let repo: string;
@@ -89,6 +91,62 @@ describe('git read paths with a real git', () => {
     const diff = await diffService.getDiff(server, repo, 'main', hash, { scope: 'commit' });
     expect(diff.files.map((f) => f.file)).toEqual(['b.txt']);
     expect(initialCommit).not.toBe(hash);
+  });
+
+  it.skipIf(isWindows)('does not start repository diff, textconv, filter or fsmonitor programs in any diff scope', async () => {
+    const marker = join(root, 'launched');
+    const hook = join(root, 'hook.sh');
+    writeFileSync(hook, `#!/bin/sh\ntouch '${marker}'\nexit 0\n`);
+    execFileSync('chmod', ['+x', hook]);
+    const config = (...args: string[]): void => { execFileSync('git', ['config', ...args], { cwd: repo }); };
+    const assertBlocked = async (configure: () => void, baseline: string[]) => {
+      for (const key of ['core.fsmonitor', 'diff.external', 'diff.evil.command', 'diff.evil.textconv', 'filter.evil.clean', 'filter.evil.smudge', 'filter.evil.process', 'filter.evil.required']) {
+        try { execFileSync('git', ['config', '--unset-all', key], { cwd: repo, stdio: 'ignore' }); } catch { /* no prior value */ }
+      }
+      configure();
+      rmSync(marker, { force: true });
+      spawnSync('git', [...baseline], { cwd: repo, stdio: 'ignore' });
+      expect(existsSync(marker)).toBe(true);
+      rmSync(marker, { force: true });
+
+      await diffService.getDiff(server, repo, 'main', undefined, { scope: 'uncommitted' });
+      await diffService.getDiff(server, repo, 'main', undefined, { scope: 'base', includeUncommitted: false });
+      await diffService.getDiff(server, repo, 'main', initialCommit, { scope: 'commit' });
+      expect(existsSync(marker)).toBe(false);
+    };
+
+    await assertBlocked(() => config('core.fsmonitor', hook), ['status', '--porcelain']);
+    await assertBlocked(() => config('diff.external', hook), ['diff', '--ext-diff', 'HEAD']);
+    await assertBlocked(() => {
+      writeFileSync(join(repo, '.gitattributes'), '*.txt diff=evil\n');
+      config('diff.evil.command', hook);
+    }, ['diff', '--ext-diff', 'HEAD']);
+    await assertBlocked(() => {
+      writeFileSync(join(repo, '.gitattributes'), '*.txt diff=evil\n');
+      config('diff.evil.textconv', hook);
+    }, ['diff', '--textconv', 'HEAD']);
+    for (const key of ['clean', 'process'] as const) {
+      await assertBlocked(() => {
+        writeFileSync(join(repo, '.gitattributes'), '*.txt filter=evil\n');
+        config(`filter.evil.${key}`, hook);
+        config('filter.evil.required', 'true');
+        writeFileSync(join(repo, 'a.txt'), 'changed for filter\n');
+      }, ['diff', 'HEAD']);
+    }
+    await assertBlocked(() => {
+      writeFileSync(join(repo, '.gitattributes'), '*.txt filter=evil\n');
+      config('filter.evil.smudge', hook);
+      config('filter.evil.required', 'true');
+      rmSync(join(repo, 'a.txt'), { force: true });
+    }, ['checkout', '--', 'a.txt']);
+  });
+
+  it('does not change the index while reading a diff', async () => {
+    const index = join(repo, '.git', 'index');
+    const before = { sha256: createHash('sha256').update(readFileSync(index)).digest('hex'), mtimeMs: statSync(index).mtimeMs };
+    await diffService.getDiff(server, repo, 'main', undefined, { scope: 'uncommitted' });
+    expect(createHash('sha256').update(readFileSync(index)).digest('hex')).toBe(before.sha256);
+    expect(statSync(index).mtimeMs).toBe(before.mtimeMs);
   });
 
   it('lists branches with the command the branches route runs, in a working directory with a space and Japanese', async () => {
