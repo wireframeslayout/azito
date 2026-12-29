@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentActivityInfo } from '../../hooks/useAgentActivity';
 import type { FinishedEntry } from '../../lib/finishedWindows';
 import { buildThreadTree } from './threadList';
-import { markSources, mustShow, ownSignals, pickMark, totalSignals, type ThreadSignals } from './threadMark';
+import { markSources, mustShow, ownSignals, pickMark, totalSignals, type ThreadSignals } from './threadSignals';
 import { aChat, aThread } from './testThreads';
 
 const windowOf = (windowId: number, taskId: number, status: 'working' | 'blocked') =>

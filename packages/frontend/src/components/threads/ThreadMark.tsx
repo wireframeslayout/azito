@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Badge } from '../ui/Badge';
 import { Icon } from '../ui/Icon';
 import { BrailleSpinner, FinishedIndicator } from '../ui/WindowActivityIndicator';
-import { pickMark, type ThreadSignals } from './threadMark';
+import { pickMark, type ThreadSignals } from './threadSignals';
 
 /** The one mark at the right end of a row, said in words to a screen reader and on hover. */
 export default function ThreadMark({ signals }: { signals: ThreadSignals }) {

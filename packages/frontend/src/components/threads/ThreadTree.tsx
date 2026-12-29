@@ -19,7 +19,7 @@ import { CompactState } from '../ui/EmptyState';
 import ThreadMark from './ThreadMark';
 import ThreadRow from './ThreadRow';
 import { buildThreadTree, chatKey, FIRST_THREADS, MORE_THREADS, rowGroups, threadKey, threadRows, visibleThreads, type ThreadNode, type ThreadRowModel } from './threadList';
-import { chatSignals, markSources, mustShow, pickMark, rowSignals, totalSignals, undrawnWaiting } from './threadMark';
+import { chatSignals, markSources, mustShow, pickMark, rowSignals, totalSignals, undrawnWaiting } from './threadSignals';
 import { useTreeKeys } from './useTreeKeys';
 import './threadTree.css';
 
