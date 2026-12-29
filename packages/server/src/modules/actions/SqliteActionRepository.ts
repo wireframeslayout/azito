@@ -1,7 +1,8 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
-import type { Action, ActionAnswer, ActionContent, ActionKind, ActionOrigin, ActionState } from './Action';
+import { readEach, type Unreadable } from '../../shared/readEach';
+import type { Action, ActionAnswer, ActionContent, ActionKind, ActionOrigin, ActionState, OpenAction } from './Action';
 
-interface ActionRow {
+export interface ActionRow {
   id: number;
   request_id: string;
   thread_id: number;
@@ -27,7 +28,7 @@ interface ActionRow {
 
 const CLOSED_LIMIT = 100;
 
-function toAction(row: ActionRow): Action {
+export function toAction(row: ActionRow): Action {
   return {
     id: row.id,
     requestId: row.request_id,
@@ -132,14 +133,22 @@ export class SqliteActionRepository {
 
   /** Open actions, oldest first, without those of archived threads. */
   openItems(threadId?: number): Action[] {
-    const rows = this.db
+    return this.openRows(threadId).map(toAction);
+  }
+
+  /** `openItems` of every thread with its project; a row that cannot be read is left out. */
+  openItemsWithProject(unreadable: Unreadable): OpenAction[] {
+    return readEach(this.openRows(), (row) => ({ ...toAction(row), projectId: row.project_id }), unreadable);
+  }
+
+  private openRows(threadId?: number): Array<ActionRow & { project_id: number | null }> {
+    return this.db
       .prepare(
-        `SELECT actions.* FROM actions JOIN tasks ON tasks.id = actions.thread_id
+        `SELECT actions.*, tasks.project_id FROM actions JOIN tasks ON tasks.id = actions.thread_id
          WHERE actions.state = 'open' AND tasks.archived_at IS NULL ${threadId === undefined ? '' : 'AND actions.thread_id = ?'}
          ORDER BY actions.id`,
       )
-      .all(...(threadId === undefined ? [] : [threadId])) as ActionRow[];
-    return rows.map(toAction);
+      .all(...(threadId === undefined ? [] : [threadId])) as Array<ActionRow & { project_id: number | null }>;
   }
 
   /** The newest actions that are no longer open. */

@@ -17,10 +17,16 @@ const ref = z.object({ sessionId, sessionGeneration: generation });
 const launchId = z.object({ generation, instance: z.number().int().positive() });
 /** Every conversation ID `claude` may carry on its command line; only the hub knows them. */
 const known = { conversationIds: z.array(z.string()) };
+/**
+ * As `sessions.harness` names it; decides how processes are told apart and what is started. Not sent by a hub from before
+ * it: Claude Code. An agent from before it drops the field.
+ */
+const named = { harness: z.string().min(1).max(64).optional() };
 
 export const runnerRequests = {
   launch: z.object({
     ...scope,
+    ...named,
     ref,
     instance: z.number().int().positive(),
     cwd: z.string().min(1),
@@ -38,14 +44,16 @@ export const runnerRequests = {
   }),
   key: z.object({ ...scope, ref }),
   'claude-home': z.object({}),
+  /** Asked before a harness that not every agent runs is started; an agent without the route is too old for it. */
+  'harness-home': z.object({ harness: z.string().min(1).max(64) }),
   'reach-hub': z.object({ url: z.string().url() }),
   'write-cli-tools': z.object({ ...session, content: z.string().max(10_000) }),
-  'end-claudes': z.object({ ...known, processes: z.array(z.object({ pid: z.number().int().positive(), startMs: z.number() })).max(1000) }),
+  'end-claudes': z.object({ ...named, ...known, processes: z.array(z.object({ pid: z.number().int().positive(), startMs: z.number() })).max(1000) }),
   ready: z.object(scope),
-  'what-runs': z.object({ ...session, ...known }),
-  'open-elsewhere': z.object({ ...session, ...known }),
-  'confirm-stopped': z.object({ ...session, ...known, launches: z.array(launchId) }),
-  'end-orphans': z.object({ ...session, ...known }),
+  'what-runs': z.object({ ...session, ...named, ...known }),
+  'open-elsewhere': z.object({ ...session, ...named, ...known }),
+  'confirm-stopped': z.object({ ...session, ...named, ...known, launches: z.array(launchId) }),
+  'end-orphans': z.object({ ...session, ...named, ...known }),
   probe: z.object(session),
   stop: z.object({ ...session, ifIdle: z.boolean() }),
   remove: z.object(session),

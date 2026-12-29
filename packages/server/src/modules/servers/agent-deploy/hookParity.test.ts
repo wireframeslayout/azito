@@ -51,6 +51,8 @@ beforeEach(async () => {
   fs.mkdirSync(binDir);
   // A stand-in tmux that answers display-message with a fixed identity.
   fs.writeFileSync(path.join(binDir, 'tmux'), '#!/bin/sh\necho "$TEST_TMUX_IDENT"\n', { mode: 0o755 });
+  // And a stand-in ps: both hooks are children of this process, which it lists as claude.
+  fs.writeFileSync(path.join(binDir, 'ps'), `#!/bin/sh\necho '${process.pid} 1 claude'\n`, { mode: 0o755 });
 });
 
 afterEach(async () => {
@@ -186,7 +188,7 @@ describeOnPosix('azito-hook.mjs sends what the bash hooks send', () => {
 
   it('session sends event "session" and needs a valid session id', async () => {
     const [req] = await expectSame({ hook: 'session', stdin: JSON.stringify({ session_id: SESSION }), env: { ...fullEnv(), MISAO_PANE_ID: MISAO_PANE } });
-    expect(JSON.parse(req.body)).toEqual({ serverName: 'srv one', misaoPaneId: MISAO_PANE, event: 'session', sessionId: SESSION, claudeConfigDir: `${home}/.claude`, claudeConfigDirExplicit: false, hookTimestamp: expect.stringMatching(/^[0-9]+$/), occurredAtMs: expect.any(Number) });
+    expect(JSON.parse(req.body)).toEqual({ serverName: 'srv one', misaoPaneId: MISAO_PANE, event: 'session', sessionId: SESSION, claudeConfigDir: `${home}/.claude`, claudeConfigDirExplicit: false, hookTimestamp: expect.stringMatching(/^[0-9]+$/), occurredAtMs: expect.any(Number), claudePid: process.pid });
     const specialDir = '/tmp/quote"-backslash\\-line\n';
     const [special] = await expectSame({ hook: 'session', stdin: JSON.stringify({ session_id: SESSION }), env: { ...fullEnv(), MISAO_PANE_ID: MISAO_PANE, CLAUDE_CONFIG_DIR: specialDir } });
     expect(JSON.parse(special.body).claudeConfigDir).toBe(specialDir);

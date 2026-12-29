@@ -1,7 +1,7 @@
 import { EventEmitter } from 'events';
-import Fastify from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OPERATOR_PRINCIPAL } from '../../shared/auth/Principal';
+import { OPERATOR_PRINCIPAL, type Principal } from '../../shared/auth/Principal';
 import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
@@ -18,6 +18,9 @@ import { TaskThreadRunCloser } from './TaskThreadRunCloser';
 import { decideExecutionApproval } from './execution/ExecutionApprovalDecision';
 import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import type { IExecutionLogRepository } from './ExecutionLog';
+import { NO_CONVERSATIONS } from './testing/noConversations';
+import { mapAppError } from '../../app/mapAppError';
+import { SessionError } from '../sessions/Session';
 
 let db: SqliteDatabase;
 let taskRepo: SqliteTaskRepository;
@@ -88,7 +91,7 @@ function buildArchive(): ThreadArchiveService {
     auditLog: auditLog as unknown as ConstructorParameters<typeof TaskThreadRunCloser>[0]['auditLog'],
     log: { warn: noop },
   });
-  return new ThreadArchiveService(threadRepo, closer, gate);
+  return new ThreadArchiveService(threadRepo, closer, NO_CONVERSATIONS, gate);
 }
 
 function makeRouteOpts(): TasksRouteOptions {
@@ -384,7 +387,7 @@ describe('PUT /api/tasks/:id re-reads under the thread lock (real DB and gate)',
     });
     expect(archivedAt(root)).toBeNull();
 
-    await archiveService.archive(child, OPERATOR_PRINCIPAL);
+    await archiveService.archive(child, OPERATOR_PRINCIPAL, { endConversations: false });
     expect(archivedAt(child)).not.toBeNull();
 
     const allowed = await app.inject({ method: 'PUT', url: `/api/tasks/${root}`, payload: { status: 'archived' } });
@@ -547,6 +550,19 @@ describe('denying a restore approval tidies active children under the archived p
     expect(closeWindow).not.toHaveBeenCalled();
   });
 
+  it('tidies the conversations that came back while the restore waited', async () => {
+    const { root } = seedPendingRestoreRoot(false);
+    db.prepare("INSERT INTO sessions (task_id, project_id, server_name, harness, harness_session_id, cwd, permission_mode, number) VALUES (?, 1, 'srv', 'claude', 'h', '/w', 'default', 1)").run(root);
+    const close = vi.spyOn(NO_CONVERSATIONS, 'close').mockImplementation(async (threadId) => {
+      db.prepare("UPDATE sessions SET archived_at = datetime('now') WHERE task_id = ?").run(threadId);
+    });
+
+    const outcome = await decideExecutionApproval(approvalDeps(), { taskId: root, unitId: 7, approved: false }, { error: vi.fn(), warn: vi.fn() });
+
+    expect(outcome.status).toBe(200);
+    expect(close).toHaveBeenCalledWith(root, { endConversations: false });
+  });
+
   it('keeps the denial as failed and says cleanup is pending when cleanup fails, and archiving again finishes it', async () => {
     const { root, child } = seedPendingRestoreRoot(true);
     closeWindow.mockRejectedValueOnce(new MuxDriverUnavailableError('tmux', 'daemon_unreachable'));
@@ -565,7 +581,7 @@ describe('denying a restore approval tidies active children under the archived p
     expect(threadRepo.find(child!)?.archivedAt).toBeNull();
     expect(taskRepo.findById(child!)?.status).not.toBe('archived');
 
-    await archiveService.archive(root, OPERATOR_PRINCIPAL);
+    await archiveService.archive(root, OPERATOR_PRINCIPAL, { endConversations: false });
 
     expect(taskRepo.findById(root)).toMatchObject({ status: 'archived', pendingOperation: null });
     expect(archivedAt(root)).not.toBeNull();
@@ -573,5 +589,125 @@ describe('denying a restore approval tidies active children under the archived p
     expect(threadRepo.find(child!)?.archivedAt).not.toBeNull();
     expect(taskRepo.findById(child!)?.status).toBe('archived');
     expect(windowRepo.findByTask(child!)).toHaveLength(0);
+  });
+});
+
+describe('the task routes and the conversations of a thread (real DB)', () => {
+  const conversation = (taskId: number): void => {
+    db.prepare("INSERT INTO sessions (task_id, project_id, server_name, harness, harness_session_id, cwd, permission_mode, number) VALUES (?, 1, 'srv', 'claude', 'h', '/w', 'default', 1)").run(taskId);
+  };
+
+  async function buildApp(principal: Principal = OPERATOR_PRINCIPAL): Promise<FastifyInstance> {
+    const app = Fastify();
+    app.setErrorHandler((err, _request, reply) => {
+      const mapped = mapAppError(err);
+      return mapped ? reply.status(mapped.status).send(mapped.body) : reply.send(err);
+    });
+    app.addHook('onRequest', async (request) => { request.principal = principal; });
+    await app.register(tasksRoutes, makeRouteOpts());
+    await app.ready();
+    return app;
+  }
+
+  it('PUT refuses to only mark a task with open conversations as archived', async () => {
+    const id = createTask();
+    seedActive(id);
+    conversation(id);
+    const app = await buildApp();
+
+    const res = await app.inject({ method: 'PUT', url: `/api/tasks/${id}`, payload: { status: 'archived' } });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ code: 'has_open_conversations' });
+    expect(archivedAt(id)).toBeNull();
+    await app.close();
+  });
+
+  it('answers with what is at work, and goes through with endConversations', async () => {
+    const at = { number: 3, title: 'chat', running: ['responding'] };
+    const assertIdle = vi.spyOn(NO_CONVERSATIONS, 'assertIdle').mockImplementation(() => {
+      throw new SessionError(409, 'conversations_active', 'at work', { conversations: [at] });
+    });
+    const id = createTask();
+    const app = await buildApp();
+
+    const refused = await app.inject({ method: 'POST', url: `/api/tasks/${id}/archive` });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toEqual({ error: 'at work', code: 'conversations_active', conversations: [at] });
+    expect(archivedAt(id)).toBeNull();
+
+    const done = await app.inject({ method: 'POST', url: `/api/tasks/${id}/archive`, payload: { endConversations: true } });
+    expect(done.statusCode).toBe(200);
+    expect(assertIdle).toHaveBeenCalledTimes(1);
+    await app.close();
+  });
+
+  it('does not let a task key archive a task that has conversations', async () => {
+    const id = createTask();
+    conversation(id);
+    const app = await buildApp({ class: 'task', id });
+
+    const res = await app.inject({ method: 'POST', url: `/api/tasks/${id}/archive` });
+
+    expect(res.statusCode).toBe(403);
+    expect(archivedAt(id)).toBeNull();
+    await app.close();
+  });
+});
+
+describe('restoring a thread whose run is the new execution system\'s (real DB)', () => {
+  /** Archived with its conversation; the run is of the other engine. */
+  async function stepsThread(parentId: number | null = null): Promise<number> {
+    const id = createTask('steps', parentId);
+    const run = taskRepo.startRun(id, { unitId: null, serverName: 'srv' });
+    taskRepo.updateRun(run, { status: 'in_progress' });
+    db.prepare("UPDATE runs SET engine = 'steps' WHERE id = ?").run(run.runId);
+    taskRepo.updateRun(taskRepo.currentRun(id), { status: 'archived' });
+    db.prepare("INSERT INTO sessions (task_id, project_id, server_name, harness, harness_session_id, cwd, permission_mode, number, archived_at, archived_with_thread) VALUES (?, 1, 'srv', 'claude', 'h' || ?, '/w', 'default', ?, datetime('now'), 1)").run(id, id, id);
+    return id;
+  }
+
+  const conversationArchived = (taskId: number): boolean => db.prepare('SELECT archived_at FROM sessions WHERE task_id = ?').pluck().get(taskId) !== null;
+  const runStatus = (taskId: number): unknown => db.prepare('SELECT status FROM runs WHERE task_id = ?').pluck().get(taskId);
+
+  it('takes the mark off the thread and its subthread, brings the conversations back and leaves the runs', async () => {
+    const root = await stepsThread();
+    db.prepare('UPDATE tasks SET archived_at = NULL WHERE id = ?').run(root);
+    db.prepare("UPDATE sessions SET archived_at = datetime('now'), archived_with_thread = 1 WHERE task_id = ?").run(root);
+    const child = await stepsThread(root);
+    db.prepare('UPDATE tasks SET archived_with_parent = 1 WHERE id = ?').run(child);
+    db.prepare("UPDATE tasks SET archived_at = datetime('now') WHERE id = ?").run(root);
+
+    await archiveService.unarchive(root);
+
+    expect([root, child].map(archivedAt)).toEqual([null, null]);
+    expect([root, child].map(conversationArchived)).toEqual([false, false]);
+    expect([root, child].map(runStatus)).toEqual(['archived', 'archived']);
+  });
+
+  it('is not marked archived again when the next run is made, which does not take over the archived status', async () => {
+    const id = await stepsThread();
+    await archiveService.unarchive(id);
+
+    taskRepo.prepareRun(id);
+
+    expect(archivedAt(id)).toBeNull();
+    expect(taskRepo.findById(id)?.status).toBe('open');
+    expect(conversationArchived(id)).toBe(false);
+  });
+
+  it('does the same when the status is written', async () => {
+    const id = await stepsThread();
+    const app = Fastify();
+    app.addHook('onRequest', async (request) => { request.principal = OPERATOR_PRINCIPAL; });
+    await app.register(tasksRoutes, makeRouteOpts());
+
+    const res = await app.inject({ method: 'PUT', url: `/api/tasks/${id}`, payload: { status: 'open' } });
+
+    expect(res.statusCode).toBe(200);
+    expect(archivedAt(id)).toBeNull();
+    expect(conversationArchived(id)).toBe(false);
+    expect(runStatus(id)).toBe('archived');
+    await app.close();
   });
 });

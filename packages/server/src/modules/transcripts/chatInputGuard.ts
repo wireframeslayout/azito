@@ -12,7 +12,7 @@ const VISIBLE_INPUT_MAX_CHARS = 200;
 export interface VisibleInput { text: string; truncated: boolean; fingerprint: string }
 export interface ChatInputRejection { code: string; error: string; input?: VisibleInput }
 
-function visibleInputOf(text: string): VisibleInput {
+export function visibleInputOf(text: string): VisibleInput {
   const chars = Array.from(text);
   return {
     text: chars.slice(0, VISIBLE_INPUT_MAX_CHARS).join(''),

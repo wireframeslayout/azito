@@ -13,9 +13,9 @@ export function stepConversations(service: SessionService, events: SessionEvents
     absence: (sessionId) => service.absence(sessionId),
     usable: (sessionId) => service.usable(sessionId),
     adjust: async (sessionId, settings) => { await service.update(sessionId, settings); },
-    send: async (sessionId, { id, text }) => {
+    send: async (sessionId, { id, text }, calledOff) => {
       try {
-        await service.send(sessionId, { id, text, kind: 'step' });
+        await service.send(sessionId, { id, text, kind: 'step' }, calledOff);
       } catch (err) {
         if (err instanceof SessionError && err.code === 'too_many_conversations') throw new NoPlaceError(err.message);
         throw err;

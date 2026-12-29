@@ -5,7 +5,7 @@ import { attachmentTypeOf, isAttachmentPath } from '../../lib/messageAttachments
 import { randomUuid } from '../../lib/uuid';
 import type { UploadOptions, WindowAttachment } from '../../lib/windowAttachment';
 import { badPathError, type UploadingAttachment } from './composerAttachments';
-import { addUploads, endUpload, setUploadProgress } from './composerDraftStore';
+import { addUploads, endUpload, getDraft, setUploadProgress } from './composerDraftStore';
 
 export type UploadAttachment = (file: File, options: UploadOptions) => Promise<WindowAttachment>;
 
@@ -25,6 +25,8 @@ function uploadingOf(file: File): UploadingAttachment {
 
 /** Shows every file at once and uploads them one after another; one that fails does not stop the rest. */
 export async function attachFiles(key: string, files: File[], upload: UploadAttachment): Promise<void> {
+  // Chosen in a dialog opened before the input was stopped.
+  if (getDraft(key).handingOver) return;
   const queued = files.map((file) => ({ file, item: uploadingOf(file) }));
   addUploads(key, queued.map(({ item }) => item));
   for (const { file, item: { id, controller } } of queued) {

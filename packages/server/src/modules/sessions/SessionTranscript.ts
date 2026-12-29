@@ -2,6 +2,7 @@ import type { ServerConfig } from '../servers/Server';
 import { toReadBeforeResponse, toReadResponse, withNotices } from '../transcripts/readResponse';
 import type { ReadSessionBeforeResult, ReadSessionResult } from '../transcripts/sources/TranscriptSource';
 import type { TranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
+import { conversationHarness } from './harness/conversationHarnesses';
 import { SessionError, type Session } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
@@ -41,12 +42,13 @@ export class SessionTranscript {
   async read(sessionId: number, { conversation, offset, before }: TranscriptRead): Promise<ReadSessionResult | ReadSessionBeforeResult> {
     const session = this.deps.sessions.find(sessionId);
     if (!session) throw new SessionError(404, 'session_not_found', 'No such conversation');
+    const { records } = conversationHarness(session.harness);
     const id = conversation ?? session.harnessSessionId;
     const configDir = configDirOfConversation(this.deps.sessions, session, id);
     if (configDir === undefined) throw new SessionError(404, 'conversation_not_found', 'This conversation never had that ID');
     const folders = this.deps.attachmentFolders.ofSession(session.id);
     const server = this.deps.server(session.serverName);
-    const source = server && this.deps.transcriptSourceProvider.forConversation(server, configDir);
+    const source = server && this.deps.transcriptSourceProvider.forConversation(server, records.agent, configDir);
     if (!source) throw new SessionError(501, 'unsupported_server', `The conversation files of ${session.serverName} cannot be read`);
     const isNotice = (commandId: string) => this.deps.turns.isNoticeTurn(commandId);
 
@@ -73,6 +75,7 @@ export class SessionTranscript {
 
   private assertNeverWritten(session: Session, id: string, configDir: string | null): void {
     if (!session.seenConversations.includes(conversationKey(id, configDir))) return;
-    throw new SessionError(404, 'conversation_missing', `The conversation's file was not found in ${configDir ?? 'the Claude configuration folder'}`);
+    const folder = configDir ?? conversationHarness(session.harness).records.folderNoun;
+    throw new SessionError(404, 'conversation_missing', `The conversation's file was not found in ${folder}`);
   }
 }

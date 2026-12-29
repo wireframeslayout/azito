@@ -7,12 +7,12 @@ const idle: StepTurn = {
   lastResult: { end: 'completed', reason: null, reply: 'all good' }, requestId: null,
 };
 const report = (more: Partial<StepReport> = {}): StepReport => (
-  { outcome: 'done', summary: 's', reason: null, question: null, questionId: 'q1', ...more }
+  { outcome: 'done', summary: 's', reason: null, choice: null, question: null, questionId: 'q1', ...more }
 );
 const decide = (look: Partial<StepTurn> = {}, more: Partial<StepEndInput> = {}) => decideStepEnd({
   look: { ...idle, ...look }, report: null, askedAgain: false, quiet: true, scheduleExpired: false, ...more,
 });
-const done = { type: 'end', end: { outcome: 'done', summary: 's', reason: null } };
+const done = { type: 'end', end: { outcome: 'done', summary: 's', reason: null, choice: null } };
 
 describe('decideStepEnd', () => {
   it('waits for the turn a report was made in', () => {

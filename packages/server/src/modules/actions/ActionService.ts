@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { actionWithdrawReasonSchema } from '@azito/contract';
 import type { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
 import { ThreadError } from '../threads/Thread';
+import type { Unreadable } from '../../shared/readEach';
 import {
-  ActionError, type Action, type ActionAnswer, type ActionContent, type ActionEdit, type ActionOrigin, type NewAction,
+  ActionError, type Action, type ActionAnswer, type ActionContent, type ActionEdit, type ActionOrigin, type NewAction, type OpenAction,
 } from './Action';
 import { assertAnswerFits, assertContent } from './actionRules';
 import type { SqliteActionRepository } from './SqliteActionRepository';
@@ -74,9 +75,9 @@ export class ActionService {
     return this.announce(id);
   }
 
-  /** Open actions, oldest first, without those of archived threads. */
-  openItems(): Action[] {
-    return this.actions.openItems();
+  /** Open actions with their projects, oldest first, without those of archived threads. */
+  openItems(unreadable: Unreadable): OpenAction[] {
+    return this.actions.openItemsWithProject(unreadable);
   }
 
   list({ threadId, state }: { threadId?: number; state: 'open' | 'closed' }): Action[] {

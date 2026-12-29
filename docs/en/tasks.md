@@ -12,6 +12,8 @@ AZITO disables prompt suggestions when it starts a new Claude Code process. A wi
 
 Threads created for chats and conversations are the same task rows, but stay out of task lists until a run exists. They remain visible in `GET /api/threads` throughout.
 
+`GET /api/threads/:id/activity?limit=50&before=<cursor>` returns retained conversation, turn, run, step, action, reference, note, and wiki activity for one thread, newest first. `limit` is 1–200. Pass the response's `next` as `before` to read another page. Conversation text, permission request contents, and free text in action answers are omitted. Activity inside subthreads is not included; their creation is.
+
 For a `read` device such a row without a run is 404 on `GET /api/tasks/:id` too. A title that follows a chat's (made from what was said) is given to it as `#<number>` (lists, detail and the titles in summaries, agent activity, the events WebSocket). A title the user gave is shown as it is. The notice of a waiting question or permission carries no chat name to it, and the window of a chat opened in the CLI is named `W-<number>`.
 
 A run started on a thread whose title follows its chat does not summarise the title into the branch name: the branch is named by number alone (`task/g2-<number>-task`).
@@ -273,9 +275,22 @@ Finished tasks can be archived instead of deleted, and restored later with their
 
 Select **Archive** from the task detail menu. Running execution is stopped, the tmux window and window records are cleaned up, and the status becomes `archived`. Execution logs and task data are preserved.
 
+The conversations of the task (thread) are stopped and archived too, those of subthreads and workflow steps included (their keys stop working).
+
+- While a conversation is responding, has background work or something scheduled, or is open in a terminal (CLI), the request is refused with 409 `conversations_active` (number, title and what is running; `in_terminal` for one in a terminal). The screen asks, then sends again with `endConversations: true`
+- What a conversation in a terminal is doing is not seen, so it is always asked about: archiving ends Claude Code there (not asked where its window is known to be gone). What else runs in that window is left, and then so is the window. It is refused while another `claude` runs there
+- If one cannot be stopped (an unreachable server, say), the thread is not archived. Those already stopped stay archived, and archiving again goes on from there (`POST /api/threads/:id/unarchive` gives up and brings them back)
+- A task with a run is `archived` as soon as the run is stopped. If a conversation cannot be stopped after that, 409 `conversations_left` is answered: restore the task and archive it again to finish
+- A task key cannot archive a task that has conversations (403)
+- `PUT /api/tasks/:id` that only writes `archived` is refused with 409 `has_open_conversations` while there are conversations
+
 ### Restore
 
 Select **Restore** on an archived task to recreate the worktree and tmux window and return the status to `open` (an existing work branch is checked out as-is; the operation rolls back on failure).
+
+The conversations archived with the task come back (not those archived before). None starts until a message is sent.
+
+A thread whose run belongs to the workflow execution system is restored by taking the archived mark off only: the run keeps its state and is not resumed (`POST /api/threads/:id/unarchive`, or a `PUT /api/tasks/:id` that writes the status alone).
 
 - The global task list has a filter for archived tasks.
 - The status dropdown is disabled for archived tasks.

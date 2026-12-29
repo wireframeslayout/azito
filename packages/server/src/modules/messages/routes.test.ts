@@ -22,7 +22,7 @@ let activity: Map<number, string>;
 function makeSession(projectId = 1, title: string | null = null): { id: number; number: number } {
   const sessions = new SqliteSessionRepository(db);
   const session = sessions.create({
-    projectId, serverName: 'local', taskId: null, harnessSessionId: randomUUID(), cwd: '/tmp', configDir: null,
+    projectId, serverName: 'local', taskId: null, harness: 'claude', harnessSessionId: randomUUID(), cwd: '/tmp', configDir: null,
     model: null, effort: null, permissionMode: 'bypassPermissions',
   });
   if (title !== null) sessions.update(session.id, { title, model: null, effort: null, permissionMode: 'bypassPermissions' });
@@ -54,7 +54,8 @@ beforeEach(async () => {
   resolveServerName = (name: string) => name;
   app = Fastify();
   app.addHook('onRequest', async (request) => {
-    request.principal = request.headers['x-test-task'] === '1' ? { class: 'task', id: 1 } : { class: 'operator' };
+    if (request.headers['x-test-read'] === '1') request.principal = { class: 'client', id: 1, scope: 'read' };
+    else request.principal = request.headers['x-test-task'] === '1' ? { class: 'task', id: 1 } : { class: 'operator' };
   });
   await app.register(messagesRoutes, {
     messages: service,
@@ -71,6 +72,34 @@ afterEach(async () => {
 });
 
 describe('messages routes', () => {
+  it('serves the overview, taking since with an offset', async () => {
+    makeWindow(50);
+    const ok = await app.inject({ method: 'GET', url: `/api/messages/overview?${new URLSearchParams({ number: 'W-50', since: '2026-01-16T00:00:00+09:00' })}` });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toMatchObject({ number: 'W-50', countSince: 0, peers: [] });
+  });
+
+  it('takes ids as a comma-separated list and refuses wrong queries', async () => {
+    makeWindow(50);
+    const ids = (count: number): string => Array.from({ length: count }, () => randomUUID()).join(',');
+    expect((await app.inject({ method: 'GET', url: `/api/messages?number=W-50&with=W-9&ids=${ids(100)}` })).statusCode).toBe(200);
+    for (const url of [
+      `/api/messages?number=W-50&ids=${ids(101)}`, '/api/messages?number=W-50&ids=', '/api/messages?number=W-50&ids=abc',
+      '/api/messages?number=W-50&with=9', '/api/messages/overview?number=W-50', '/api/messages/overview?number=W-50&since=today',
+    ]) {
+      expect((await app.inject({ method: 'GET', url })).statusCode, url).toBe(400);
+    }
+  });
+
+  it('refuses the list and the overview to a task key and to a read-only device', async () => {
+    makeWindow(50);
+    for (const header of ['x-test-task', 'x-test-read']) {
+      for (const url of ['/api/messages?number=W-50', '/api/messages/overview?number=W-50&since=2026-01-15T15:00:00.000Z']) {
+        expect((await app.inject({ method: 'GET', url, headers: { [header]: '1' } })).statusCode, `${header} ${url}`).toBe(403);
+      }
+    }
+  });
+
   it('whoami resolves a pane to its window and refuses an unknown pane', async () => {
     makeWindow(50);
     resolvePane = (server, pane) => (server === 'local' && pane === '1' ? { windowId: 50, ordinal: 1 } : null);

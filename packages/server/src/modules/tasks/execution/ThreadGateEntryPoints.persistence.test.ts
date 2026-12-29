@@ -26,6 +26,7 @@ import { ExecutionGatePendingApprovalError } from './ExecutionGate';
 import { RunReplacedError } from '../../../shared/runReplaced';
 import { TuiWorkerRuntime, markWorkerPromptSubmission } from './runtime/TuiWorkerRuntime';
 import { createFakeWorkerPane } from './runtime/fakeWorkerScreen';
+import { NO_CONVERSATIONS } from '../testing/noConversations';
 
 const PREP_RELEASED = 'prep released before start';
 const LEGACY_SESSION = '11111111-1111-1111-1111-111111111111';
@@ -224,7 +225,7 @@ function buildWorld(): World {
     auditLog: auditLog as unknown as ConstructorParameters<typeof TaskThreadRunCloser>[0]['auditLog'],
     log: { warn: noop },
   });
-  const archiveService = new ThreadArchiveService(threadRepo, closer, gate);
+  const archiveService = new ThreadArchiveService(threadRepo, closer, NO_CONVERSATIONS, gate);
 
   const executeUseCase = new ExecuteTaskUseCase(
     taskRepo,
@@ -471,7 +472,7 @@ describe.each(entries.map((entry) => [entry.name, entry] as const))('six entry p
       await world.transport.entered;
 
       let archiveCompleted = false;
-      const archiving = world.archiveService.archive(root, OPERATOR_PRINCIPAL);
+      const archiving = world.archiveService.archive(root, OPERATOR_PRINCIPAL, { endConversations: false });
       const archiveResult = archiving.then(() => { archiveCompleted = true; });
       await microtasks();
 
@@ -529,7 +530,7 @@ describe.each(entries.map((entry) => [entry.name, entry] as const))('six entry p
       const wait = new Promise<void>((r) => { continueClose = r; });
       world.setClosePause({ enter: closeEntered, wait });
 
-      const archiving = world.archiveService.archive(root, OPERATOR_PRINCIPAL);
+      const archiving = world.archiveService.archive(root, OPERATOR_PRINCIPAL, { endConversations: false });
       await entered;
 
       const result = entry.call(world, target, targetRun).then(() => 'resolved', (err: unknown) => err);
@@ -791,7 +792,7 @@ it('takes the new lock key when the parent disappears while a child waits, and d
   let continueClose!: () => void;
   const wait = new Promise<void>((r) => { continueClose = r; });
   world.setClosePause({ enter: closeEntered, wait });
-  const archiving = world.archiveService.archive(child, OPERATOR_PRINCIPAL);
+  const archiving = world.archiveService.archive(child, OPERATOR_PRINCIPAL, { endConversations: false });
   await entered;
 
   releaseRoot();
@@ -1655,7 +1656,7 @@ async function archiveWhileSending(marked: Error): Promise<{ id: number }> {
   const res = await app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload: { answers: [{ index: 0, value: 'Option A' }] } });
   expect(res.statusCode).toBe(200);
   await waitFor(() => runtime.sendPrompt.mock.calls.length === 1);
-  await world.archiveService.archive(id, OPERATOR_PRINCIPAL);
+  await world.archiveService.archive(id, OPERATOR_PRINCIPAL, { endConversations: false });
   expect(world.taskArchivedAt(id)).not.toBeNull();
   rejectPrompt(marked);
   await app.close();

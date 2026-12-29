@@ -7,7 +7,7 @@ const WAIT_MS = 50;
 
 const sleep = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
-/** Renames over the target; a momentary hold is waited out (the callers are synchronous, between two steps of a change). */
+/** Renames over the target; a momentary hold is waited out, synchronously so that no other step of a change comes in between. */
 export function replaceFile(from: string, to: string, rename: typeof fs.renameSync = fs.renameSync, wait = sleep): void {
   for (let attempt = 1; ; attempt++) {
     try {

@@ -5,7 +5,8 @@ import type { ProposalInput } from '../wikiTypes';
 import { dirname, join } from 'node:path';
 import { writeFileSync } from 'node:fs';
 
-const [dir, stage, action, id] = process.argv.slice(2);
+// `answerId`: of a held answer that the apply is the giving of.
+const [dir, stage, action, id, answerId = null] = process.argv.slice(2);
 const die = (): never => {
   process.kill(process.pid, 'SIGKILL');
   throw new Error('unreachable');
@@ -38,7 +39,7 @@ async function main(): Promise<void> {
   });
   await wiki.init();
   armed = true;
-  if (action === 'apply') await wiki.changes.apply(OPERATOR, Number(id), { revision: 1 });
+  if (action === 'apply') await wiki.changes.apply(OPERATOR, Number(id), { revision: 1 }, answerId);
   else if (action === 'auto') await wiki.changes.propose(OPERATOR, JSON.parse(id) as ProposalInput);
   else await wiki.pages.revert(OPERATOR, Number(id));
   process.exit(3); // the stage was never reached

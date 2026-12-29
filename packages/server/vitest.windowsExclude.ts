@@ -53,6 +53,10 @@ export const WINDOWS_EXCLUDED_UNIT_TESTS: readonly WindowsExcludeEntry[] = [
     reason: 'sessions.test.ts と同じ。ランナーを POSIX の経路で起こし、SIGKILL で終わらせる試験',
   },
   {
+    file: 'src/modules/sessions/perTurnHarness.test.ts',
+    reason: 'sessions.test.ts と同じ。ランナーを POSIX の経路で起こす試験',
+  },
+  {
     file: 'src/modules/sessions/onAgent.sessions.test.ts',
     reason: 'sessions.test.ts を agent の経路で回す（同じ POSIX の前提）',
   },
@@ -97,6 +101,10 @@ export const WINDOWS_EXCLUDED_UNIT_TESTS: readonly WindowsExcludeEntry[] = [
     reason: 'sessions.test.ts と同じ。ランナーを POSIX の経路で起こし、SIGKILL で終わらせる試験',
   },
   {
+    file: 'src/modules/sessions/onAgent.harness.test.ts',
+    reason: 'ほかの onAgent.* と同じく、テスト用の agent が POSIX の前提（process.getuid、フォルダーの symlink）',
+  },
+  {
     file: 'src/modules/sessions/onAgent.sessionHandoff.test.ts',
     reason: 'sessionHandoff.test.ts を agent の経路で回す（同じ POSIX の前提）',
   },
@@ -123,5 +131,17 @@ export const WINDOWS_EXCLUDED_UNIT_TESTS: readonly WindowsExcludeEntry[] = [
   {
     file: 'src/modules/sessions/sessionHandoff.test.ts',
     reason: 'sessions.test.ts と同じ。ランナーと端末の見本を POSIX の経路で起こす試験',
+  },
+  {
+    file: 'src/modules/sessions/threadPutAway.test.ts',
+    reason: 'sessions.test.ts と同じ。ランナーと端末の見本を POSIX の経路で起こす試験',
+  },
+  {
+    file: 'src/modules/sessions/adoptWindow.test.ts',
+    reason: 'sessionHandoff.test.ts と同じ偽の端末（sh）を使う。Git for Windows の sh はもう 1 つ sh を起こし、「ほかに動いているもの」に数えられる',
+  },
+  {
+    file: 'src/modules/sessions/adoptWindow.messaging.test.ts',
+    reason: 'adoptWindow.test.ts と同じ偽の端末（sh）を使う',
   },
 ];

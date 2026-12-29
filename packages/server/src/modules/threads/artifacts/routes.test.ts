@@ -58,7 +58,7 @@ beforeEach(async () => {
     platform: process.platform,
     env: {},
     projects: { findAll: findProjects, findById: () => PROJECT },
-    log: { warn },
+    changed: () => {}, log: { warn },
   });
   app = Fastify();
   // buildServer's decision in compat mode, with the principal taken from a header instead of a token.
@@ -296,10 +296,10 @@ describe('the cases that can happen', () => {
       expect(answer.json().artifacts).toEqual([expect.objectContaining({ pageId: 'page' })]);
     }
     expect(warn.mock.calls.map(([message]) => message).sort()).toEqual([
-      `Wiki proposal ${content} cannot be read: Error`,
-      `Wiki proposal ${reasons} cannot be read: SyntaxError`,
-      `Wiki proposal ${created} cannot be read: RangeError`,
-      `Wiki proposal ${decided} cannot be read: RangeError`,
+      `Wiki proposal ${content} cannot be read (Error)`,
+      `Wiki proposal ${reasons} cannot be read (SyntaxError)`,
+      `Wiki proposal ${created} cannot be read (RangeError)`,
+      `Wiki proposal ${decided} cannot be read (RangeError)`,
     ]);
   });
 

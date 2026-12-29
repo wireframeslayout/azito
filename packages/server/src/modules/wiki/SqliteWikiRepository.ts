@@ -64,6 +64,32 @@ export class SqliteWikiRepository {
     return rows.map(toProposal);
   }
 
+  /** The waiting proposals of these folders, oldest first. Raw rows: the reader decides what one broken row costs. */
+  pendingRowsIn(folders: string[]): ProposalRow[] {
+    return this.db.prepare(
+      `SELECT * FROM wiki_proposals WHERE status = 'pending' AND folder IN (${folders.map(() => '?').join(', ')}) ORDER BY id`,
+    ).all(...folders) as ProposalRow[];
+  }
+
+  /** What a person last saw of each page that has automatic updates nobody has looked at (`unreviewedAuto`), in one query. */
+  seenOfUnreviewedPages(): Array<{ folder: string; pageId: string; seenContent: string | null }> {
+    return this.db.prepare(
+      `SELECT folder, page_id AS pageId, seen_content AS seenContent FROM wiki_page_state AS state WHERE EXISTS (
+         SELECT 1 FROM wiki_operations AS op WHERE op.folder = state.folder AND op.page_id = state.page_id
+           AND op.status = 'done' AND op.auto = 1 AND op.reviewed_at IS NULL AND op.reverted_at IS NULL)`,
+    ).all() as Array<{ folder: string; pageId: string; seenContent: string | null }>;
+  }
+
+  setAnswerId(id: number, answerId: string | null): void {
+    this.db.prepare('UPDATE wiki_proposals SET answer_id = ? WHERE id = ?').run(answerId, id);
+  }
+
+  /** The change that put this proposal into its page. */
+  appliedOperationOf(proposalId: number): number {
+    return this.db.prepare("SELECT id FROM wiki_operations WHERE proposal_id = ? AND status = 'done' ORDER BY id DESC")
+      .pluck().get(proposalId) as number;
+  }
+
   pendingOfPage(folder: string, pageId: string): ProposalRecord[] {
     const rows = this.db.prepare("SELECT * FROM wiki_proposals WHERE folder = ? AND page_id = ? AND status = 'pending'")
       .all(folder, pageId) as ProposalRow[];
@@ -76,6 +102,25 @@ export class SqliteWikiRepository {
       `SELECT * FROM wiki_proposals WHERE external = 1 AND status IN ('pending', 'applied')
        AND session_id IN (SELECT value FROM json_each(?))`,
     ).all(JSON.stringify(sessionIds)) as ProposalRow[];
+  }
+
+  activityRowsOfSessions(sessionIds: string[], before: { at: string; kind: string; sourceId: number } | null, limit: number): Array<Pick<ProposalRow, 'id' | 'session_id' | 'folder' | 'page_id' | 'content' | 'status' | 'created_at' | 'decided_at'> & { activity_kind: string; activity_at: string | null; at: string | null }> {
+    const cursor = before ? 'WHERE (at, activity_kind, id) < (?, ?, ?)' : '';
+    const params: unknown[] = [JSON.stringify(sessionIds)];
+    if (before) params.push(before.at, before.kind, before.sourceId);
+    params.push(limit + 1);
+    return this.db.prepare(`
+      WITH activity AS (
+        SELECT id, session_id, folder, page_id, content, status, created_at, decided_at, 'wiki_proposed' AS activity_kind,
+          strftime('%Y-%m-%dT%H:%M:%fZ', julianday(created_at)) AS at, created_at AS activity_at
+        FROM wiki_proposals WHERE external = 1 AND session_id IN (SELECT value FROM json_each(?))
+        UNION ALL
+        SELECT id, session_id, folder, page_id, content, status, created_at, decided_at, 'wiki_applied' AS activity_kind,
+          strftime('%Y-%m-%dT%H:%M:%fZ', julianday(decided_at)) AS at, decided_at AS activity_at
+        FROM wiki_proposals WHERE external = 1 AND status = 'applied' AND decided_at IS NOT NULL AND session_id IN (SELECT value FROM json_each(?))
+      )
+      SELECT * FROM activity ${cursor} ORDER BY at DESC, activity_kind COLLATE BINARY DESC, id DESC LIMIT ?
+    `).all(...[params[0], params[0], ...params.slice(1)]) as Array<Pick<ProposalRow, 'id' | 'session_id' | 'folder' | 'page_id' | 'content' | 'status' | 'created_at' | 'decided_at'> & { activity_kind: string; activity_at: string | null; at: string | null }>;
   }
 
   countPendingOfSession(sessionId: string): number {

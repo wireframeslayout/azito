@@ -2,14 +2,13 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { parse } = require('smol-toml') as { parse: (raw: string) => Record<string, unknown> };
 import { z } from 'zod';
-import { checkStepRules } from './stepRules';
+import { checkStepRules, type UnreadField } from './stepRules';
+import { DEFAULT_WORKFLOW_STEP_KIND, isWorkflowStepKind, STEP_KIND_RULES, stepKindRule, type WorkflowStepToml } from './stepKindRules';
 import {
-  WORKFLOW_CONVERSATIONS,
   WORKFLOW_EVENTS,
   WORKFLOW_INPUT_KINDS,
   WORKFLOW_RUN_EACH,
   WORKFLOW_TRIGGER_KINDS,
-  WORKFLOW_VERIFY_KINDS,
   WORKFLOW_WHEN_WAITING,
   type Workflow,
   type WorkflowEvent,
@@ -22,20 +21,14 @@ const LABEL_MAX_CHARS = 200;
 const DESCRIPTION_MAX_CHARS = 1000;
 const EXAMPLE_MAX_CHARS = 1000;
 const STEPS_MAX = 50;
-
-const stepSchema = z.object({
+const commonStepShape = {
   id: z.string().regex(NAME_PATTERN),
   label: z.string().max(LABEL_MAX_CHARS).optional(),
-  skill: z.string().min(1),
+  kind: z.string().optional(),
   after: z.array(z.string()).optional(),
   confirm: z.boolean().default(false),
-  writes: z.boolean().default(false),
-  conversation: z.enum(WORKFLOW_CONVERSATIONS).default('run'),
-  profiles: z.array(z.string().regex(NAME_PATTERN)).min(1).optional(),
-  on_fail: z.string().optional(),
-  max_retries: z.number().int().min(1).max(5).optional(),
-  verify: z.enum(WORKFLOW_VERIFY_KINDS).optional(),
-}).strict();
+  when: z.record(z.string(), z.string()).refine((when) => Object.keys(when).length > 0, 'must name at least one step').optional(),
+} satisfies z.ZodRawShape;
 
 const inputSchema = z.object({
   kind: z.enum(WORKFLOW_INPUT_KINDS),
@@ -68,77 +61,61 @@ const baseWorkflowTomlSchema = z.object({
   trigger: triggerSchema.optional(),
   target: targetSchema.optional(),
   run: runSchema.optional(),
-  steps: z.array(stepSchema).min(1).max(STEPS_MAX),
+  steps: z.array(z.unknown()).min(1).max(STEPS_MAX),
 }).strict();
 
-type WorkflowToml = z.infer<typeof baseWorkflowTomlSchema>;
+type WorkflowToml = Omit<z.infer<typeof baseWorkflowTomlSchema>, 'steps'> & { steps: WorkflowStepToml[] };
 type TriggerToml = z.infer<typeof triggerSchema>;
 type ScheduleToml = z.infer<typeof runSchema>;
-type RefineCtx = z.core.$RefinementCtx;
 
-function checkSteps(val: WorkflowToml, ctx: RefineCtx): void {
-  const steps = val.steps.map((step) => ({
-    id: step.id,
-    after: step.after,
-    confirm: step.confirm,
-    writes: step.writes,
-    conversation: step.conversation,
-    profiles: step.profiles,
-    onFail: step.on_fail,
-    maxRetries: step.max_retries,
-  }));
-  for (const issue of checkStepRules(steps, { onFail: 'on_fail', maxRetries: 'max_retries' })) {
-    ctx.addIssue({ code: 'custom', message: issue.message, path: issue.path });
-  }
+interface Issue {
+  path: PropertyKey[];
+  message: string;
 }
+
+type AddIssue = (issue: Issue) => void;
+
+const DEFAULT_TRIGGER: TriggerToml = { allow: ['now'], default: 'now', events: [] };
 
 function knownEventInput(event: string): WorkflowInputKind | undefined {
   return Object.prototype.hasOwnProperty.call(WORKFLOW_EVENTS, event) ? WORKFLOW_EVENTS[event as WorkflowEvent] : undefined;
 }
 
-function checkTrigger(trigger: TriggerToml, inputKind: WorkflowInputKind, ctx: RefineCtx): void {
+function checkTrigger(trigger: TriggerToml, inputKind: WorkflowInputKind, addIssue: AddIssue): void {
   if (!trigger.allow.includes(trigger.default)) {
-    ctx.addIssue({
-      code: 'custom',
+    addIssue({
       message: `"${trigger.default}" must be one of allow (${trigger.allow.join(', ')})`,
       path: ['trigger', 'default'],
     });
   }
   trigger.allow.forEach((kind, j) => {
     if (trigger.allow.indexOf(kind) !== j) {
-      ctx.addIssue({ code: 'custom', message: `duplicate trigger "${kind}" in allow`, path: ['trigger', 'allow', j] });
+      addIssue({ message: `duplicate trigger "${kind}" in allow`, path: ['trigger', 'allow', j] });
     }
   });
   if (trigger.allow.includes('event') && trigger.events.length === 0) {
-    ctx.addIssue({ code: 'custom', message: 'allow includes "event", so events must name at least one event', path: ['trigger', 'events'] });
+    addIssue({ message: 'allow includes "event", so events must name at least one event', path: ['trigger', 'events'] });
   }
   if (trigger.events.length > 0 && !trigger.allow.includes('event')) {
-    ctx.addIssue({ code: 'custom', message: 'events can be used only when allow includes "event"', path: ['trigger', 'events'] });
+    addIssue({ message: 'events can be used only when allow includes "event"', path: ['trigger', 'events'] });
   }
   trigger.events.forEach((event, j) => {
     if (trigger.events.indexOf(event) !== j) {
-      ctx.addIssue({ code: 'custom', message: `duplicate event "${event}"`, path: ['trigger', 'events', j] });
+      addIssue({ message: `duplicate event "${event}"`, path: ['trigger', 'events', j] });
     }
     const needed = knownEventInput(event);
     if (needed === undefined) {
-      ctx.addIssue({ code: 'custom', message: `unknown event "${event}"`, path: ['trigger', 'events', j] });
+      addIssue({ message: `unknown event "${event}"`, path: ['trigger', 'events', j] });
       return;
     }
     if (needed !== inputKind) {
-      ctx.addIssue({
-        code: 'custom',
+      addIssue({
         message: `event "${event}" needs input.kind = "${needed}" (input.kind is "${inputKind}")`,
         path: ['trigger', 'events', j],
       });
     }
   });
 }
-
-const workflowTomlSchema = baseWorkflowTomlSchema.superRefine((val, ctx) => {
-  checkSteps(val, ctx);
-  const trigger: TriggerToml = val.trigger ?? { allow: ['now'], default: 'now', events: [] };
-  checkTrigger(trigger, val.input?.kind ?? 'none', ctx);
-});
 
 /** Raw TOML value at a step index, to name the step in an error even when the step itself failed the schema. */
 function stepIdAt(raw: unknown, index: number): string | undefined {
@@ -166,22 +143,101 @@ function formatIssues(issues: readonly { path: readonly PropertyKey[]; message: 
   return issues.map((issue) => `${formatLocation(issue.path, raw)}: ${issue.message}`).join('; ');
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Each field on its own: a wrong one is left out, so that the rules between steps still see the rest. */
+function readFields(shape: z.ZodRawShape, raw: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(shape).flatMap(([field, schema]) => {
+    const read = z.safeParse(schema, raw[field]);
+    return read.success && read.data !== undefined ? [[field, read.data]] : [];
+  }));
+}
+
+interface ReadStep {
+  step: WorkflowStepToml;
+  unread: Set<UnreadField>;
+}
+
+/** Reports what is wrong with one step, and returns as much of it as can be read. */
+function readStep(rawStep: unknown, index: number, addIssue: AddIssue): ReadStep {
+  const record = isRecord(rawStep) ? rawStep : {};
+  const common = z.object(commonStepShape).passthrough().safeParse(rawStep);
+  if (!common.success) {
+    for (const issue of common.error.issues) addIssue({ path: ['steps', index, ...issue.path], message: issue.message });
+  }
+  const unreadKind = record.kind !== undefined && typeof record.kind !== 'string';
+  const kind = typeof record.kind === 'string' ? record.kind : DEFAULT_WORKFLOW_STEP_KIND;
+  const rule = stepKindRule(kind)!;
+  // Which fields a step may have follows from its kind.
+  if (isRecord(rawStep) && !unreadKind) {
+    const allowed = new Set([...Object.keys(commonStepShape), ...Object.keys(rule.tomlFields)]);
+    for (const field of Object.keys(record)) {
+      if (!allowed.has(field)) addIssue({ path: ['steps', index, field], message: `field is not allowed for kind "${kind}"` });
+    }
+    const missingRequired = rule.requiredToml.filter((field) => record[field] === undefined);
+    for (const field of missingRequired) addIssue({ path: ['steps', index, field], message: `required for kind "${kind}"` });
+    const kindResult = z.object(rule.tomlFields).passthrough().safeParse(record);
+    if (!kindResult.success) {
+      for (const issue of kindResult.error.issues) {
+        if (issue.path.length === 1 && missingRequired.includes(String(issue.path[0]))) continue;
+        addIssue({ path: ['steps', index, ...issue.path], message: issue.message });
+      }
+    }
+  }
+  const read: Record<string, unknown> = { ...readFields(commonStepShape, record), ...readFields(rule.tomlFields, record) };
+  const unread = new Set<UnreadField>(unreadKind ? ['kind'] : []);
+  for (const field of ['after', 'when'] as const) {
+    if (record[field] !== undefined && read[field] === undefined) unread.add(field);
+  }
+  // Without the step it goes back to, `max_retries` cannot be judged.
+  if (record.on_fail !== undefined && read.on_fail === undefined) delete read.max_retries;
+  const step = {
+    // An id that is wrong still names the step for the others; a step without one keeps its place under a name of its own.
+    id: typeof record.id === 'string' ? record.id : `?${index}`,
+    // A `confirm` that cannot be read may have been meant as true.
+    confirm: true,
+    ...read,
+    kind,
+  } as WorkflowStepToml;
+  return { step, unread };
+}
+
+/** An unknown kind stops at once: nothing else about its step can be checked. */
+function assertKnownKinds(rawSteps: readonly unknown[], rawWorkflow: unknown): void {
+  rawSteps.forEach((rawStep, index) => {
+    if (isRecord(rawStep) && typeof rawStep.kind === 'string' && !isWorkflowStepKind(rawStep.kind)) {
+      throw new Error(formatIssues([{
+        path: ['steps', index, 'kind'],
+        message: `unknown kind "${rawStep.kind}" (available: ${Object.keys(STEP_KIND_RULES).join(', ')})`,
+      }], rawWorkflow));
+    }
+  });
+}
+
+/** The steps as far as they can be read; what is wrong with each and between them goes to `addIssue`. */
+function readSteps(rawSteps: readonly unknown[], addIssue: AddIssue): WorkflowStepToml[] {
+  const read = rawSteps.map((rawStep, index) => readStep(rawStep, index, addIssue));
+  // More steps than allowed are refused anyway, and comparing them with each other takes long.
+  if (rawSteps.length <= STEPS_MAX) {
+    const inputs = read.map(({ step, unread }) => ({ ...stepKindRule(step.kind)!.ruleInput(step, 'definition'), unread }));
+    for (const issue of checkStepRules(inputs, 'definition')) addIssue(issue);
+  }
+  return read.map(({ step }) => step);
+}
+
+function readTrigger(raw: Record<string, unknown>, addIssue: AddIssue): void {
+  const trigger = triggerSchema.optional().safeParse(raw.trigger);
+  const input = inputSchema.optional().safeParse(raw.input);
+  if (trigger.success && input.success) checkTrigger(trigger.data ?? DEFAULT_TRIGGER, input.data?.kind ?? 'none', addIssue);
+}
+
 function toWorkflow(v: WorkflowToml): Workflow {
-  const trigger: TriggerToml = v.trigger ?? { allow: ['now'], default: 'now', events: [] };
+  const trigger: TriggerToml = v.trigger ?? DEFAULT_TRIGGER;
   const run: ScheduleToml = v.run ?? { each: 'subthread', when_waiting: 'start_next', max_parallel: 3 };
 
-  const steps: WorkflowStep[] = v.steps.map((s, i) => ({
-    id: s.id,
-    label: s.label ?? s.id,
-    skill: s.skill,
-    after: s.after ?? (i === 0 ? [] : [v.steps[i - 1].id]),
-    confirm: s.confirm,
-    writes: s.writes,
-    conversation: s.conversation,
-    ...(s.profiles !== undefined && { profiles: s.profiles }),
-    ...(s.on_fail !== undefined && { onFail: s.on_fail, maxRetries: s.max_retries ?? 2 }),
-    ...(s.verify !== undefined && { verify: s.verify }),
-  }));
+  const steps: WorkflowStep[] = v.steps.map((step, index) => stepKindRule(step.kind)!.normalizeToml(step, index, v.steps));
 
   const input = v.input
     ? { kind: v.input.kind, label: v.input.label, required: v.input.required, ...(v.input.example !== undefined && { example: v.input.example }) }
@@ -202,9 +258,16 @@ function toWorkflow(v: WorkflowToml): Workflow {
 /** Reads one workflow definition from TOML. Throws an Error whose message names each wrong step and field. */
 export function parseWorkflowToml(raw: string): Workflow {
   const parsed = parse(raw);
-  const result = workflowTomlSchema.safeParse(parsed);
-  if (!result.success) {
-    throw new Error(formatIssues(result.error.issues, parsed));
-  }
-  return toWorkflow(result.data);
+  const rawSteps = Array.isArray(parsed.steps) ? parsed.steps : [];
+  assertKnownKinds(rawSteps, parsed);
+
+  const issues: Issue[] = [];
+  const addIssue: AddIssue = (issue) => issues.push(issue);
+  const root = baseWorkflowTomlSchema.safeParse(parsed);
+  if (!root.success) issues.push(...root.error.issues);
+  const steps = readSteps(rawSteps, addIssue);
+  readTrigger(parsed, addIssue);
+
+  if (!root.success || issues.length > 0) throw new Error(formatIssues(issues, parsed));
+  return toWorkflow({ ...root.data, steps });
 }

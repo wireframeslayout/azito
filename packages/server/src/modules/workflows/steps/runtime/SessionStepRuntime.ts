@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'crypto';
 import type { SqliteDatabase } from '../../../../shared/db/Database';
 import type { RunRef } from '../../../runs/Run';
 import type { ITaskRepository } from '../../../tasks/Task';
+import { laneName } from '../laneName';
 import type { RestoredStep, StepRecoveryFacts, StepRuntime, StepStart } from '../StepRuntime';
 import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { ConversationSettings, StepConversations } from './StepConversations';
@@ -146,13 +147,14 @@ export class SessionStepRuntime implements StepRuntime {
       projectId: task.projectId,
       serverName: workspace.server.name,
       cwd: workspace.cwd,
-      title: `${step.label}: ${step.target.task.title}`,
+      title: `${laneName({ ...step, profile: step.profile.name }) ?? step.label}: ${step.target.task.title}`,
     });
     return sessionId;
   }
 
+  /** A run has one conversation: it is gone on with also after going back gave another answer and so another route. */
   private previousSession(step: StepStart, run: RunRef): number | null {
-    const sameConversation = this.store.snapshot(run)!.steps.filter((s) => s.conversation === 'run').map((s) => s.id);
+    const sameConversation = this.store.snapshot(run)!.steps.filter((s) => s.kind !== 'evaluate' && s.conversation === 'run').map((s) => s.id);
     return this.deps.rows.previousSession(run, sameConversation, step.stepRowId);
   }
 }

@@ -171,7 +171,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('a conversation on an agent server an
         uiTokenEnv: () => ({}),
         claudeCommand,
         claudeFolder: claudeFolders(transportFactory, null),
-        trustFolder: (target, folder, configDir) => ensureClaudeTrust(transportFactory.getTransport(target), folder, configDir),
+        trustFolder: (_terminal, target, folder, configDir) => ensureClaudeTrust(transportFactory.getTransport(target), folder, configDir),
         cliTools: (conversation) => cliToolsFiles({
           tools, root: path.join(fixture.dataDir, 'sessions'), dbGeneration: CURRENT_GENERATION, guard,
           warn: (message) => warnings.push(message),

@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'child_process';
 import fs from 'fs';
 import { createLineReader } from '../shared/sessionRunner/ndjson';
 import { notFoundOnPath, planSpawn } from './claudeCommand';
+import type { HarnessExit } from './harness/HarnessDriver';
 
 const STDERR_TAIL_BYTES = 4096;
 /** How long `claude` gets to end after its input is closed before its process tree is ended. */
@@ -9,15 +10,9 @@ const END_GRACE_MS = 10_000;
 /** How long its pipes are still read after it has exited: a child of its own may hold them open forever. */
 const DRAIN_MS = 3000;
 
-export interface ClaudeExit {
-  code: number | null;
-  signal: string | null;
-  stderrTail: string;
-}
-
 export interface ClaudeHandlers {
   onLine(data: Record<string, unknown>): void;
-  onExit(exit: ClaudeExit): void;
+  onExit(exit: HarnessExit): void;
 }
 
 /** `ENOENT` says nothing of where the program was looked for; it is also what a folder that is gone gives. */

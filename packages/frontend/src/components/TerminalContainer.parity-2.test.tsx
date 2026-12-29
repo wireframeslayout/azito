@@ -20,6 +20,7 @@ vi.mock('./XTermView', async () => {
 });
 vi.mock('./WindowStatusDropdown', async (importOriginal) => ({ ...await importOriginal<typeof import('./WindowStatusDropdown')>(), WindowStatusDropdown: () => null }));
 vi.mock('./chat/ChatReturnButton', () => ({ default: () => null }));
+vi.mock('./messages/panel/useMessagingView', () => ({ useMessagingView: () => ({ button: null, menuItem: null, dialog: null }) }));
 vi.mock('./transcript/WindowChatPanel', () => ({ default: () => null }));
 vi.mock('../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [{ name: 'local', defaultMux: 'tmux' }], statuses: {} }) }));
 vi.mock('../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ onOpenTabSwitcher: null }) }));

@@ -18,6 +18,7 @@ See [Chat](chat.md) for how to use it. It opens from **Chat** in the workspace s
 - Agent servers: the runner runs on the agent's machine, and the hub starts and reaches it through the agent. Its files are in `~/.azito/agent-sessions/<hub ID>/` there (the hub ID is `hub-id` in the data dir). A conversation survives a restart of the agent and an upgrade of it. An agent that is too old answers `agent_outdated`. On Linux, an agent running in the user's systemd needs lingering (`loginctl enable-linger`; without it a start is refused with that reason). On a Windows agent the runner is started as a one-shot task of that machine's Task Scheduler (`AzitoRunner-…`), so ending the agent's task (a restart, an update) leaves it; only while the user is signed in. Removing the agent is refused while a conversation of this hub has work there; idle processes, files and tasks are removed first (another hub's are not touched). Opening in the CLI is not available on a Windows agent yet. `ANTHROPIC_*` set only in the user's shell do not reach it.
 - Agent servers, conditions and cleanup:
   - Nothing is started on a server whose harness hooks are older than chat conversations (`harness_outdated`: update the harness in the server's settings)
+  - The hub names the conversation's harness in the requests that start a program or tell processes apart. A request without a name (an earlier hub) is Claude Code to the agent, and a Claude Code conversation runs on an earlier agent as before. For any other harness the hub first asks `harness-home` whether the agent can run it (`agent_outdated` for an earlier agent, `harness_unsupported` for one that lacks it; nothing is started). If the answer to a start names another harness, what was started is stopped and the start fails. For a name it does not have, the agent refuses to start or end anything and refuses `harness-home`, and where it only looks it takes any process with the conversation's ID on its command line as having it open (so after a hub is put back to an earlier version, a conversation whose runner has ended can still be archived). A conversation of a harness without a CLI is not opened in one (`terminal_unsupported`) and stays in the chat.
   - A runner keeps working while the server is out of reach, and the hub connects again by itself once it can. After 10 minutes with no hub, a runner refuses new questions and permission requests, and ends after the message it is on when it has no background or scheduled work (otherwise it goes on for up to 24 hours)
   - Removing a server, or changing it away from agent, is refused while a conversation there has work; idle processes and their files are removed first. A server that cannot be reached can be removed when the hub has no work of it on record (runners left there end by themselves). Declaring it isolated is refused while a conversation has a process. A change of the server's address or token makes its conversations connect again
   - Files of conversations the hub no longer has are removed from the agent at the next start
@@ -45,7 +46,7 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 | `POST /api/sessions/:id/chat` | Back to the chat, closing the CLI window. `end` with `endSeen` (the `running` of the `terminal_running` refusal), `conversation` (`terminal` / `chat`), `seen` |
 | `POST /api/sessions/:id/confirm-stopped` | After a refusal with `unconfirmed_processes`, continue for the checked `launches` the refusal named (ends nothing) |
 | `POST /api/sessions/:id/background/stop` | Stop one background task (`taskId`) |
-| `PATCH /api/sessions/:id` | Name, model, effort, permission mode (from the next start) |
+| `PATCH /api/sessions/:id` | Name, model and effort (from the next start), permission mode (at once, or from the next start when it cannot) |
 | `POST /api/sessions/:id/archive` | Archive an idle conversation |
 | `POST /api/sessions/:id/turns/:turnId/resolve` | `continue` or `end` a broken turn |
 | `/ws?mode=session&sessionId=` | Text as it is being written (not stored) |
@@ -69,6 +70,8 @@ Every conversation is in one thread (`taskId`; a thread is the same row as a tas
 - Creating one without `taskId` makes its thread too. A fork goes into its source's thread. On each start the hub gives every conversation without a thread (made by an earlier version, or left by a deleted task) a thread of its own; an archived conversation gets an archived thread. A workflow step's conversation is left out of this
 - A thread with a project takes conversations of that project only (`task_of_another_project`); a thread with no project takes any. An archived thread takes none (409 `thread_archived`)
 - The first conversation of a thread is the one opened first; a step's conversation never is
+- Archiving a thread stops and archives its conversations (`sessions.archived_with_thread`). When the thread's mark comes off, those come back (a database trigger, migration 117). A message not delivered yet is not sent: its turn is `broken` (`archived`; `delivery_unknown` for one sent with no receipt that cannot be told)
+- A thread made for a chat is archived with its last conversation by `POST /api/sessions/:id/archive` (not while it has a run or an active subthread). Archiving the conversation opened first makes the one that moved last take its place
 - The title of a thread made for a conversation follows the title of the one opened first, until the user renames the thread
 
 ## Forks
@@ -110,7 +113,7 @@ What was asked and answered is text of the conversation, so it is removed from t
 
 ### Held answers (sent 5 seconds later)
 
-An answer can be left with the hub for 5 seconds, during which it can be taken back. It covers the questions and permission requests of conversations (`session_request`) and the confirmations and to-dos of threads (`action`). `POST /api/sessions/:id/requests/:requestId/answer` is a separate route and still sends at once. Operator only (no task key, conversation key or read-only device).
+An answer can be left with the hub for 5 seconds, during which it can be taken back. It covers the questions and permission requests of conversations (`session_request`), the confirmations and to-dos of threads (`action`), and proposals to the wiki (`wiki_proposal`). `POST /api/sessions/:id/requests/:requestId/answer` is a separate route and still sends at once. Operator only (no task key, conversation key or read-only device).
 
 | API | What it does |
 |---|---|
@@ -119,15 +122,29 @@ An answer can be left with the hub for 5 seconds, during which it can be taken b
 | `POST /api/held-answers/:id/cancel` | Take back. 409 `already_sending` once it is being sent |
 | `POST /api/held-answers/:id/dismiss` | Put a `returned` one away |
 
-- `id` is a UUID the sender makes. `itemId` is `requests[].id` of `GET /api/sessions/:id` for `session_request`, and the `id` of the confirmation or to-do for `action`.
-- `rev` stands for the content as it was read, and is compared both when holding and when sending. For `action` it is the `rev` of `GET /api/actions` as text. No API returns the `rev` of a `session_request` yet (it comes with the screen).
-- What cannot be undone (a permission request, or a confirmation marked `irreversible`) needs `openedDetail: true`, else 409 `open_detail_first`.
+- `id` is a UUID the sender makes. `itemId` is `requests[].id` of `GET /api/sessions/:id` for `session_request`, the `id` of the confirmation or to-do for `action`, and the `id` of the proposal for `wiki_proposal`.
+- The answer to a `wiki_proposal` is `{ action: 'apply', acknowledgeSecrets?, confirmUnseen? }` or `{ action: 'reject' }`; its `rev` is the proposal's `revision`.
+- `rev` stands for the content as it was read, and is compared both when holding and when sending. For `action` it is the `rev` of `GET /api/actions` as text. The `rev` of a `session_request` is returned by `GET /api/waiting-items`.
+- What is answered only after it was opened (`openFirst` in the list: a permission request, a confirmation or to-do marked `irreversible`, a wiki proposal with something that looks like a secret, a conflict other than `none`, or automatic updates nobody has looked at) needs `openedDetail: true`, else 409 `open_detail_first`.
 - One answer is held per item (409 `already_held`). An answer that does not fit is refused with 400 when it is held.
 - An answer that could not be given becomes `returned`, and keeps why (`reasonCode`) and what was answered. It is not sent again by itself. `dismiss` it, or answer the same item again, to remove it.
 - If the item is answered directly meanwhile, the direct answer goes and the held one is `returned` (`already_answered`). A confirmation or to-do gives `already_answered` when it was answered first and `withdrawn` when it was withdrawn.
 - A held answer outlives the hub and is sent after the restart (after conversations are recovered). An answer of one `id` is taken once. Nothing is sent while an upgrade waits for confirmation or during a rollback.
 - Once sent, cancelled or put away, the answer and the title are removed from the database.
 - The notification is `held-answer:updated` (`id`, `source`, `itemId`, `state`).
+
+### The list of what waits for you
+
+Everything that waits for an answer in one list, wherever it is kept (the ledger, conversations, wiki proposals). Nothing is copied: each read asks every source. Operator only. Answers go through `POST /api/held-answers` above.
+
+| API | What it does |
+|---|---|
+| `GET /api/waiting-items` | `{ items, held, unavailable, total }`. `items`: oldest first, 500 at most (`total` counts all). `held`: the held, being sent and returned answers. A source that could not be read is named in `unavailable` and the others are returned. What is in an archived thread or conversation is left out |
+| `GET /api/waiting-items/:source/:itemId` | `{ item, detail }`: all that is needed to answer it. A closed one has `open: false`; 404 when there is none |
+
+- An item carries the names of its thread (and parent) and project, `kind` (`confirm` / `todo`), `openFirst` and `choices`. `choices[].answer` can be sent as it is (the recommended one first); with none, open the item to answer it.
+- The `apply` choice of a wiki proposal carries the confirmations it needs now (`acknowledgeSecrets` / `confirmUnseen`). A screen shows `secretFindings` and `unseenChanges` of the detail before letting `apply` be chosen.
+- `waiting-items:updated` (no content) is sent only when the list (source, ID, `rev`) changes.
 
 ## Background work
 
@@ -181,6 +198,7 @@ A terminal agent uses the harness command `azito-message.mjs` (skill `/azt-messa
 - A number is `W-<positive integer>` (`^W-[1-9][0-9]*$`). `sessions.number` is looked up first, then `windows.id` (numbers share the `windows` AUTOINCREMENT with `sessions`)
 - A window with `sessions.window_id = windows.id` (a conversation opened in the CLI) maps to that conversation's canonical number (`sessions.number`); any other window is a terminal target
 - An archived conversation is `conversation_not_found`
+- After a terminal conversation is moved into a chat (`session_windows`), the old window's number names that chat. The ledger's `fromNumber` / `toNumber` are rewritten to the new number as it moves (`requestedToNumber` stays as written) and put back when the move is refused, and the messaging setting goes along. A window moved from twice names the first chat, also while the second move is under way (the ledger and the setting are the first chat's too). The window's `messaging_enabled` is set to 0 as it moves; `overview` of that number answers `available: false` with no peers, and `PUT /api/messages/enabled` answers 404 `conversation_moved`. `whoami` in a window that stayed answers 404 `conversation_moved`. Notices wait with `conversation_moving` while a move is under way
 - The `number` returned by `message_peers`, `GET /api/messages/peers` and `azito-message.mjs peers` is `W-n` and can be passed directly as a destination. Sending and replying accept only the `^W-[1-9][0-9]*$` form
 
 ### Peers
@@ -291,7 +309,9 @@ A message with `notified_via = 'terminal'` that is still `notified` and unread a
 
 All are operator only (`messages.manage`; a task token cannot call them). `from` and `as` are numbers the caller declares, not proof (anyone holding an operator token can claim another number). A terminal agent calls `whoami` with its pane and the `AZITO_URL` / `AZITO_UI_TOKEN` in its environment to learn its own number, then calls the rest.
 
-- `GET /api/messages?number=W-41`: up to 100 messages sent or received by that numbered conversation, newest first (body, state, reason, timestamps included)
+- `GET /api/messages?number=W-41[&with=W-52][&ids=<UUID>,<UUID>]`: up to 100 messages sent or received by that numbered conversation, newest first. `with` narrows them to one peer (a CLI window number is read as its chat's), `ids` to those messages (up to 100; an ID this conversation neither sent nor received is left out). Each is `{ id, threadId, replyTo, from: { number, name }, to: { number, name }, direction, text, state, reason, createdAt, notifiedAt, readAt }`. `from.name` is the name it was sent under, `to.name` the name now, `direction` `in` / `out`. Times are UTC `YYYY-MM-DD HH:MM:SS`
+- `GET /api/messages/overview?number=W-41&since=<ISO 8601>`: who the conversation has been writing with. `since` (required, an offset is accepted) is the start of the viewer's day. Answers `{ number, available, enabled, wakes, harness, asksPermission, countSince, peers }`. `available` says whether messaging can be turned on, `asksPermission` is `null` for a terminal window, `countSince` counts messages sent and received at or after `since`. `peers` has the one written with last first, as `{ number, name, harness, exists, count, last: { id, direction, excerpt, state, reason, createdAt } }`. `excerpt` is the first 120 characters (line breaks as spaces). A peer that is gone keeps its count and last message, with `exists: false` (also for an archived one)
+- The list and the overview can be read for an archived conversation. Neither marks a message read
 - `PUT /api/messages/enabled` with `{ number, enabled }`: turns messaging on or off, answering `{ number, enabled, restartNeeded }` (`restartNeeded: true` only when a terminal window with `wakePath === 'claude_socket'` or a chat opened in the CLI changes from off to on; `false` when disabling, for a headless chat or for a Codex window). Turning it on prompts delivery of what waits
 - `GET /api/messages/whoami?server=<name>&pane=<pane handle>`: the conversation of the window at that pane as `{ number, kind, name, project, enabled }`. `server` goes through the alias table (`server_aliases`) as the hooks do. A pane handle is tmux's `%N` (`TMUX_PANE`) or misao's `p_<ULID>` (`MISAO_PANE_ID`); 404 when none. Only the first pane carries the window's number; a split pane is refused with 404 `pane_has_no_number` ("分けたペインからは使えません")
 - `GET /api/messages/peers?as=W-41`: the peers of that numbered conversation (same shape as `message_peers`, including `harness` and `wakes`)

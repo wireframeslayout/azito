@@ -1,0 +1,80 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`what a terminal is given > is the same whole line on a POSIX host (resume false) 1`] = `
+[
+  "cd -- '/work/it' && CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION='false' CLAUDE_CONFIG_DIR='/cfg' NO_PROXY='127.0.0.1' no_proxy='127.0.0.1' claude --session-id 11111111-2222-4333-8444-555555555555 --dangerously-skip-permissions --model 'opus[1m]' --effort high --settings '{"crossSessionInbound":"accept"}' --mcp-config '/data/it/cli-mcp.json' --allowedTools 'a,b'",
+  "Enter",
+]
+`;
+
+exports[`what a terminal is given > is the same whole line on a POSIX host (resume true) 1`] = `
+[
+  "cd -- '/work/it' && CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION='false' CLAUDE_CONFIG_DIR='/cfg' NO_PROXY='127.0.0.1' no_proxy='127.0.0.1' claude --resume 11111111-2222-4333-8444-555555555555 --dangerously-skip-permissions --model 'opus[1m]' --effort high --settings '{"crossSessionInbound":"accept"}' --mcp-config '/data/it/cli-mcp.json' --allowedTools 'a,b'",
+  "Enter",
+]
+`;
+
+exports[`what a terminal is given > is the same whole program on a Windows host (CLAUDE_CONFIG_DIR /cfg) 1`] = `
+{
+  "exactName": true,
+  "extraEnv": {},
+  "program": {
+    "argv": [
+      "claude",
+      "--resume",
+      "11111111-2222-4333-8444-555555555555",
+      "--dangerously-skip-permissions",
+      "--model",
+      "opus[1m]",
+      "--effort",
+      "high",
+      "--mcp-config",
+      "/data/it/cli-mcp.json",
+      "--allowedTools",
+      "a,b",
+    ],
+    "cols": 120,
+    "cwd": "C:\\work",
+    "env": {
+      "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false",
+      "CLAUDE_CONFIG_DIR": "/cfg",
+      "NO_PROXY": "127.0.0.1",
+      "no_proxy": "127.0.0.1",
+    },
+    "rows": 40,
+  },
+  "windowName": "g2-chat-7-2",
+}
+`;
+
+exports[`what a terminal is given > is the same whole program on a Windows host (CLAUDE_CONFIG_DIR null) 1`] = `
+{
+  "exactName": true,
+  "extraEnv": {},
+  "program": {
+    "argv": [
+      "claude",
+      "--resume",
+      "11111111-2222-4333-8444-555555555555",
+      "--dangerously-skip-permissions",
+      "--model",
+      "opus[1m]",
+      "--effort",
+      "high",
+      "--mcp-config",
+      "/data/it/cli-mcp.json",
+      "--allowedTools",
+      "a,b",
+    ],
+    "cols": 120,
+    "cwd": "C:\\work",
+    "env": {
+      "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false",
+      "NO_PROXY": "127.0.0.1",
+      "no_proxy": "127.0.0.1",
+    },
+    "rows": 40,
+  },
+  "windowName": "g2-chat-7-2",
+}
+`;

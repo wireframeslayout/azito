@@ -11,6 +11,7 @@ const WAITING_FOR_PLACE = 'waiting_for_place';
 export interface StepSessionRow {
   id: number;
   run: RunRef;
+  stepId: string;
   state: StepState;
   reason: string | null;
   sessionId: number | null;
@@ -38,6 +39,7 @@ interface Row {
   id: number;
   runId: number;
   taskId: number;
+  stepId: string;
   state: StepState;
   reason: string | null;
   sessionId: number | null;
@@ -55,7 +57,7 @@ interface Row {
 
 const LAST_TURN_KIND = '(SELECT turn_kind FROM session_turns WHERE session_id = s.session_id ORDER BY id DESC LIMIT 1)';
 
-const SELECT = `SELECT s.id, s.run_id AS runId, r.task_id AS taskId, s.state, s.reason, s.session_id AS sessionId,
+const SELECT = `SELECT s.id, s.run_id AS runId, r.task_id AS taskId, s.step_id AS stepId, s.state, s.reason, s.session_id AS sessionId,
   s.command_id AS commandId, t.state AS turnState, s.report_code AS reportCode, s.report, s.report_turn AS reportTurn, s.told_question_id AS toldQuestionId, s.asked_again AS askedAgain,
   s.command_text AS commandText, s.delivering_answer AS deliveringAnswer,
   ${LAST_TURN_KIND} AS lastTurnKind

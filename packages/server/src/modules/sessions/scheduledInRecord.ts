@@ -25,7 +25,9 @@ export async function mayHaveSchedules(
       const read = await source.readSession(conversationId, offset);
       if (!read) return unreadable('the record was not found');
       if (madeASchedule(read)) return true;
-      // A reader that cannot get past a line (an older agent's, at one longer than a read).
+      // A line too long to be read was passed over: what it says is not known.
+      if (read.truncated) return unreadable(`a line at byte ${offset} is too long to be read`);
+      // What is not passed now is being written still.
       if (read.nextOffset <= offset) return unreadable(`the record cannot be read past byte ${offset}`);
       offset = read.nextOffset;
     }

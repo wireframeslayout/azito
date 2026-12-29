@@ -1,0 +1,236 @@
+{"at":1798521417565,"t":"command","command":{"id":"cmd-1","kind":"user","text":"hi"}}
+{"at":1798521417608,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-1","state":"queued","session_id":"conv-1"}}
+{"at":1798521417609,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-1","state":"started","session_id":"conv-1"}}
+{"at":1798521417609,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521417610,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}},"session_id":"conv-1"}}
+{"at":1798521417610,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"},"session_id":"conv-1"}}
+{"at":1798521417610,"t":"line","data":{"type":"result","user_message_uuids":["cmd-1"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"done","terminal_reason":"completed","session_id":"conv-1"}}
+{"at":1798521417611,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-1","state":"completed","session_id":"conv-1"}}
+{"at":1798521417676,"t":"title","requestId":"t1","text":"title-return:Greeting"}
+{"at":1798521417678,"t":"line","data":{"type":"control_response","response":{"subtype":"success","request_id":"title:t1","response":{"title":"Greeting"}},"session_id":"conv-1"}}
+{"at":1798521417877,"t":"title","requestId":"t2","text":"title-error"}
+{"at":1798521417878,"t":"line","data":{"type":"control_response","response":{"subtype":"error","request_id":"title:t2","error":"no title"},"session_id":"conv-1"}}
+{"at":1798521418078,"t":"command","command":{"id":"cmd-2","kind":"user","text":"ask"}}
+{"at":1798521418100,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-2","state":"queued","session_id":"conv-1"}}
+{"at":1798521418101,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-2","state":"started","session_id":"conv-1"}}
+{"at":1798521418101,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521418101,"t":"line","data":{"type":"control_request","request_id":"req-u-1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which color?","header":"Color","multiSelect":false,"options":[{"label":"Red","description":"r"},{"label":"Blue","description":"b"}]},{"question":"Which extras?","header":"Extras","multiSelect":true,"options":[{"label":"A","preview":"a()"},{"label":"B","preview":"b()"}]}]}},"session_id":"conv-1"}}
+{"at":1798521418171,"t":"respond","requestId":"req-u-1","answer":{"action":"answer","answers":[{"selected":["Red"]},{"selected":["A","B"]}]}}
+{"at":1798521418177,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"answered: allow"}},"session_id":"conv-1"}}
+{"at":1798521418177,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"answered: allow"}],"stop_reason":"end_turn"},"session_id":"conv-1"}}
+{"at":1798521418177,"t":"line","data":{"type":"result","user_message_uuids":["cmd-2"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"answered: allow","terminal_reason":"completed","session_id":"conv-1"}}
+{"at":1798521418177,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-2","state":"completed","session_id":"conv-1"}}
+{"at":1798521418248,"t":"command","command":{"id":"cmd-3","kind":"user","text":"permit:ls"}}
+{"at":1798521418257,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-3","state":"queued","session_id":"conv-1"}}
+{"at":1798521418258,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-3","state":"started","session_id":"conv-1"}}
+{"at":1798521418258,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521418258,"t":"line","data":{"type":"control_request","request_id":"req-u-2","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"ls *"}],"behavior":"allow","destination":"localSettings"},{"type":"addDirectories","directories":["/project"],"destination":"session"},{"type":"setMode","mode":"acceptEdits","destination":"session"}]},"session_id":"conv-1"}}
+{"at":1798521418328,"t":"respond","requestId":"req-u-2","answer":{"action":"allow","scope":"session"}}
+{"at":1798521418335,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"answered: allow"}},"session_id":"conv-1"}}
+{"at":1798521418335,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"answered: allow"}],"stop_reason":"end_turn"},"session_id":"conv-1"}}
+{"at":1798521418335,"t":"line","data":{"type":"result","user_message_uuids":["cmd-3"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"answered: allow","terminal_reason":"completed","session_id":"conv-1"}}
+{"at":1798521418335,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-3","state":"completed","session_id":"conv-1"}}
+{"at":1798521418406,"t":"command","command":{"id":"cmd-4","kind":"user","text":"permit:rm"}}
+{"at":1798521418414,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-4","state":"queued","session_id":"conv-1"}}
+{"at":1798521418414,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-4","state":"started","session_id":"conv-1"}}
+{"at":1798521418414,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521418414,"t":"line","data":{"type":"control_request","request_id":"req-u-3","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"rm *"}],"behavior":"allow","destination":"localSettings"},{"type":"addDirectories","directories":["/project"],"destination":"session"},{"type":"setMode","mode":"acceptEdits","destination":"session"}]},"session_id":"conv-1"}}
+{"at":1798521418484,"t":"respond","requestId":"req-u-3","answer":{"action":"deny"}}
+{"at":1798521418489,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"answered: deny"}},"session_id":"conv-1"}}
+{"at":1798521418489,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"answered: deny"}],"stop_reason":"end_turn"},"session_id":"conv-1"}}
+{"at":1798521418489,"t":"line","data":{"type":"result","user_message_uuids":["cmd-4"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"answered: deny","terminal_reason":"completed","session_id":"conv-1"}}
+{"at":1798521418489,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-4","state":"completed","session_id":"conv-1"}}
+{"at":1798521418558,"t":"line","data":{"type":"control_request","request_id":"req-again","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"ls *"}],"behavior":"allow","destination":"localSettings"},{"type":"addDirectories","directories":["/project"],"destination":"session"},{"type":"setMode","mode":"acceptEdits","destination":"session"}]},"session_id":"conv-1"}}
+{"at":1798521418559,"t":"line","data":{"type":"control_request","request_id":"req-other","request":{"subtype":"mcp_message"},"session_id":"conv-1"}}
+{"at":1798521418559,"t":"line","data":{"type":"unreadable_line","line":"x"}}
+{"at":1798521418559,"t":"line","data":{"type":"control_cancel_request","request_id":"req-again"}}
+{"at":1798521418559,"t":"command","command":{"id":"cmd-5","kind":"user","text":"ask again"}}
+{"at":1798521418565,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-5","state":"queued","session_id":"conv-1"}}
+{"at":1798521418565,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-5","state":"started","session_id":"conv-1"}}
+{"at":1798521418565,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521418565,"t":"line","data":{"type":"control_request","request_id":"req-u-4","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which color?","header":"Color","multiSelect":false,"options":[{"label":"Red","description":"r"},{"label":"Blue","description":"b"}]},{"question":"Which extras?","header":"Extras","multiSelect":true,"options":[{"label":"A","preview":"a()"},{"label":"B","preview":"b()"}]}]}},"session_id":"conv-1"}}
+{"at":1798521418636,"t":"command","command":{"id":"int-1","kind":"interrupt","target":"cmd-5"}}
+{"at":1798521418643,"t":"line","data":{"type":"control_response","response":{"subtype":"success","request_id":"int-1"},"session_id":"conv-1"}}
+{"at":1798521418643,"t":"line","data":{"type":"control_cancel_request","request_id":"req-u-4","session_id":"conv-1"}}
+{"at":1798521418643,"t":"line","data":{"type":"result","user_message_uuids":["cmd-5"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_tools","session_id":"conv-1"}}
+{"at":1798521418643,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-5","state":"cancelled","session_id":"conv-1"}}
+{"at":1798521418713,"t":"command","command":{"id":"int-2","kind":"interrupt","target":"cmd-5"}}
+{"at":1798521418713,"t":"command","command":{"id":"cmd-6","kind":"user","text":"fail"}}
+{"at":1798521418720,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-6","state":"queued","session_id":"conv-1"}}
+{"at":1798521418720,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-6","state":"started","session_id":"conv-1"}}
+{"at":1798521418720,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521418720,"t":"line","data":{"type":"result","user_message_uuids":["cmd-6"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"error_during_execution","is_error":true,"errors":["it failed"],"session_id":"conv-1"}}
+{"at":1798521418721,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-6","state":"completed","session_id":"conv-1"}}
+{"at":1798521418791,"t":"command","command":{"id":"cmd-7","kind":"user","text":"bg:/project/release"}}
+{"at":1798521418799,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-7","state":"queued","session_id":"conv-1"}}
+{"at":1798521418799,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-7","state":"started","session_id":"conv-1"}}
+{"at":1798521418799,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521418800,"t":"line","data":{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"bg1","task_type":"local_bash","description":"task bg1"}],"session_id":"conv-1"}}
+{"at":1798521418800,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}},"session_id":"conv-1"}}
+{"at":1798521418800,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"},"session_id":"conv-1"}}
+{"at":1798521418800,"t":"line","data":{"type":"result","user_message_uuids":["cmd-7"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"done","terminal_reason":"completed","session_id":"conv-1"}}
+{"at":1798521418800,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-7","state":"completed","session_id":"conv-1"}}
+{"at":1798521418878,"t":"line","data":{"type":"system","subtype":"background_tasks_changed","tasks":[],"session_id":"conv-1"}}
+{"at":1798521418878,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521419079,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"went on by itself"}},"session_id":"conv-1"}}
+{"at":1798521419079,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"went on by itself"}],"stop_reason":"end_turn"},"session_id":"conv-1"}}
+{"at":1798521419079,"t":"line","data":{"type":"result","user_message_uuids":[],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"went on by itself","terminal_reason":"completed","session_id":"conv-1"}}
+{"at":1798521419140,"t":"command","command":{"id":"cmd-8","kind":"user","text":"bg:/project/never"}}
+{"at":1798521419163,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-8","state":"queued","session_id":"conv-1"}}
+{"at":1798521419163,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-8","state":"started","session_id":"conv-1"}}
+{"at":1798521419163,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521419163,"t":"line","data":{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"bg1","task_type":"local_bash","description":"task bg1"}],"session_id":"conv-1"}}
+{"at":1798521419163,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}},"session_id":"conv-1"}}
+{"at":1798521419163,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"},"session_id":"conv-1"}}
+{"at":1798521419163,"t":"line","data":{"type":"result","user_message_uuids":["cmd-8"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"done","terminal_reason":"completed","session_id":"conv-1"}}
+{"at":1798521419163,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-8","state":"completed","session_id":"conv-1"}}
+{"at":1798521419234,"t":"command","command":{"id":"stop-1","kind":"stop_task","taskId":"bg1"}}
+{"at":1798521419241,"t":"line","data":{"type":"system","subtype":"background_tasks_changed","tasks":[],"session_id":"conv-1"}}
+{"at":1798521419241,"t":"line","data":{"type":"control_response","response":{"subtype":"success","request_id":"stop-1","response":{}},"session_id":"conv-1"}}
+{"at":1798521419442,"t":"command","command":{"id":"cmd-9","kind":"user","text":"cron-once:200"}}
+{"at":1798521419447,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-9","state":"queued","session_id":"conv-1"}}
+{"at":1798521419448,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-9","state":"started","session_id":"conv-1"}}
+{"at":1798521419448,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521419448,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_u-5","name":"CronCreate","input":{"prompt":"job 200"}}]},"session_id":"conv-1"}}
+{"at":1798521419448,"t":"line","data":{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_u-5","content":"ok"}]},"tool_use_result":{"id":"3b77bfe0","humanSchedule":"every 200ms","recurring":false,"durable":false,"nextFireAt":1798521419645},"session_id":"conv-1"}}
+{"at":1798521419451,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}},"session_id":"conv-1"}}
+{"at":1798521419451,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"},"session_id":"conv-1"}}
+{"at":1798521419451,"t":"line","data":{"type":"result","user_message_uuids":["cmd-9"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"done","terminal_reason":"completed","session_id":"conv-1"}}
+{"at":1798521419451,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-9","state":"completed","session_id":"conv-1"}}
+{"at":1798521419655,"t":"line","data":{"type":"command_lifecycle","command_uuid":"u-6","state":"started","wakeup_source":"schedule_wakeup","session_id":"conv-1"}}
+{"at":1798521419655,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521419655,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"fired"}},"session_id":"conv-1"}}
+{"at":1798521419656,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"fired"}],"stop_reason":"end_turn"},"session_id":"conv-1"}}
+{"at":1798521419656,"t":"line","data":{"type":"result","user_message_uuids":["u-6"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"fired","terminal_reason":"completed","session_id":"conv-1"}}
+{"at":1798521419656,"t":"line","data":{"type":"command_lifecycle","command_uuid":"u-6","state":"completed","session_id":"conv-1"}}
+{"at":1798521419721,"t":"command","command":{"id":"cmd-10","kind":"user","text":"wakeup:200"}}
+{"at":1798521419743,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-10","state":"queued","session_id":"conv-1"}}
+{"at":1798521419743,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-10","state":"started","session_id":"conv-1"}}
+{"at":1798521419743,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521419744,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_u-7","name":"ScheduleWakeup","input":{"delaySeconds":0.2,"reason":"wake 200","prompt":"go on"}}]},"session_id":"conv-1"}}
+{"at":1798521419744,"t":"line","data":{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_u-7","content":"ok"}]},"tool_use_result":{"scheduledFor":1798521419941,"wasClamped":false},"session_id":"conv-1"}}
+{"at":1798521419744,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}},"session_id":"conv-1"}}
+{"at":1798521419744,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"},"session_id":"conv-1"}}
+{"at":1798521419744,"t":"line","data":{"type":"result","user_message_uuids":["cmd-10"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"done","terminal_reason":"completed","session_id":"conv-1"}}
+{"at":1798521419745,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-10","state":"completed","session_id":"conv-1"}}
+{"at":1798521419958,"t":"line","data":{"type":"command_lifecycle","command_uuid":"u-8","state":"started","wakeup_source":"loop_wakeup","scheduled_for":1798521419941,"session_id":"conv-1"}}
+{"at":1798521419958,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521419958,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"fired"}},"session_id":"conv-1"}}
+{"at":1798521419958,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"fired"}],"stop_reason":"end_turn"},"session_id":"conv-1"}}
+{"at":1798521419959,"t":"line","data":{"type":"result","user_message_uuids":["u-8"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"fired","terminal_reason":"completed","session_id":"conv-1"}}
+{"at":1798521419959,"t":"line","data":{"type":"command_lifecycle","command_uuid":"u-8","state":"completed","session_id":"conv-1"}}
+{"at":1798521420027,"t":"command","command":{"id":"cmd-11","kind":"user","text":"cron-question:200"}}
+{"at":1798521420032,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-11","state":"queued","session_id":"conv-1"}}
+{"at":1798521420032,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-11","state":"started","session_id":"conv-1"}}
+{"at":1798521420032,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521420032,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_u-9","name":"CronCreate","input":{"prompt":"job 200"}}]},"session_id":"conv-1"}}
+{"at":1798521420032,"t":"line","data":{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_u-9","content":"ok"}]},"tool_use_result":{"id":"f003f5e0","humanSchedule":"every 200ms","recurring":false,"durable":false,"nextFireAt":1798521420230},"session_id":"conv-1"}}
+{"at":1798521420032,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}},"session_id":"conv-1"}}
+{"at":1798521420032,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"},"session_id":"conv-1"}}
+{"at":1798521420032,"t":"line","data":{"type":"result","user_message_uuids":["cmd-11"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"done","terminal_reason":"completed","session_id":"conv-1"}}
+{"at":1798521420032,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-11","state":"completed","session_id":"conv-1"}}
+{"at":1798521420239,"t":"line","data":{"type":"command_lifecycle","command_uuid":"u-10","state":"started","wakeup_source":"schedule_wakeup","session_id":"conv-1"}}
+{"at":1798521420239,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521420240,"t":"line","data":{"type":"control_request","request_id":"req-u-11","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which color?","header":"Color","multiSelect":false,"options":[{"label":"Red","description":"r"},{"label":"Blue","description":"b"}]},{"question":"Which extras?","header":"Extras","multiSelect":true,"options":[{"label":"A","preview":"a()"},{"label":"B","preview":"b()"}]}]}},"session_id":"conv-1"}}
+{"at":1798521420305,"t":"respond","requestId":"req-u-11","answer":{"action":"deny"}}
+{"at":1798521420321,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"answered: deny"}},"session_id":"conv-1"}}
+{"at":1798521420321,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"answered: deny"}],"stop_reason":"end_turn"},"session_id":"conv-1"}}
+{"at":1798521420321,"t":"line","data":{"type":"result","user_message_uuids":["u-10"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"answered: deny","terminal_reason":"completed","session_id":"conv-1"}}
+{"at":1798521420321,"t":"line","data":{"type":"command_lifecycle","command_uuid":"u-10","state":"completed","session_id":"conv-1"}}
+{"at":1798521420391,"t":"command","command":{"id":"cmd-12","kind":"user","text":"cron:100000 sub-cron:100000"}}
+{"at":1798521420397,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-12","state":"queued","session_id":"conv-1"}}
+{"at":1798521420398,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-12","state":"started","session_id":"conv-1"}}
+{"at":1798521420398,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521420398,"t":"line","data":{"type":"assistant","parent_tool_use_id":"toolu_task","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_u-12","name":"CronCreate","input":{"prompt":"job 100000"}}]},"session_id":"conv-1"}}
+{"at":1798521420398,"t":"line","data":{"type":"user","parent_tool_use_id":"toolu_task","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_u-12","content":"ok"}]},"session_id":"conv-1"}}
+{"at":1798521420398,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_u-13","name":"CronCreate","input":{"prompt":"job 100000"}}]},"session_id":"conv-1"}}
+{"at":1798521420398,"t":"line","data":{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_u-13","content":"ok"}]},"tool_use_result":{"id":"95b997b1","humanSchedule":"every 100000ms","recurring":true,"durable":false,"nextFireAt":1798521520396,"maxAgeMs":2592000000},"session_id":"conv-1"}}
+{"at":1798521420398,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}},"session_id":"conv-1"}}
+{"at":1798521420398,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"},"session_id":"conv-1"}}
+{"at":1798521420398,"t":"line","data":{"type":"result","user_message_uuids":["cmd-12"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"done","terminal_reason":"completed","session_id":"conv-1"}}
+{"at":1798521420398,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-12","state":"completed","session_id":"conv-1"}}
+{"at":1798521420468,"t":"command","command":{"id":"cmd-13","kind":"user","text":"cron-list"}}
+{"at":1798521420474,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-13","state":"queued","session_id":"conv-1"}}
+{"at":1798521420474,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-13","state":"started","session_id":"conv-1"}}
+{"at":1798521420474,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521420474,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_u-14","name":"CronList","input":{}}]},"session_id":"conv-1"}}
+{"at":1798521420474,"t":"line","data":{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_u-14","content":"ok"}]},"tool_use_result":{"jobs":[{"id":"2f19db3d","cron":"* * * * *","humanSchedule":"every 100000ms","prompt":"job 100000","durable":false,"nextFireAt":1798521520396,"recurring":true},{"id":"95b997b1","cron":"* * * * *","humanSchedule":"every 100000ms","prompt":"job 100000","durable":false,"nextFireAt":1798521520396,"recurring":true}]},"session_id":"conv-1"}}
+{"at":1798521420476,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}},"session_id":"conv-1"}}
+{"at":1798521420476,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"},"session_id":"conv-1"}}
+{"at":1798521420476,"t":"line","data":{"type":"result","user_message_uuids":["cmd-13"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"done","terminal_reason":"completed","session_id":"conv-1"}}
+{"at":1798521420476,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-13","state":"completed","session_id":"conv-1"}}
+{"at":1798521420545,"t":"command","command":{"id":"cmd-14","kind":"user","text":"cron-delete"}}
+{"at":1798521420553,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-14","state":"queued","session_id":"conv-1"}}
+{"at":1798521420553,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-14","state":"started","session_id":"conv-1"}}
+{"at":1798521420553,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521420553,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_u-15","name":"CronDelete","input":{"id":"2f19db3d"}}]},"session_id":"conv-1"}}
+{"at":1798521420553,"t":"line","data":{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_u-15","content":"ok"}]},"tool_use_result":{"id":"2f19db3d"},"session_id":"conv-1"}}
+{"at":1798521420554,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_u-16","name":"CronDelete","input":{"id":"95b997b1"}}]},"session_id":"conv-1"}}
+{"at":1798521420554,"t":"line","data":{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_u-16","content":"ok"}]},"tool_use_result":{"id":"95b997b1"},"session_id":"conv-1"}}
+{"at":1798521420554,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}},"session_id":"conv-1"}}
+{"at":1798521420554,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"},"session_id":"conv-1"}}
+{"at":1798521420555,"t":"line","data":{"type":"result","user_message_uuids":["cmd-14"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"done","terminal_reason":"completed","session_id":"conv-1"}}
+{"at":1798521420555,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-14","state":"completed","session_id":"conv-1"}}
+{"at":1798521420623,"t":"command","command":{"id":"cmd-15","kind":"user","text":"wakeup:200"}}
+{"at":1798521420629,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-15","state":"queued","session_id":"conv-1"}}
+{"at":1798521420630,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-15","state":"started","session_id":"conv-1"}}
+{"at":1798521420630,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521420630,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_u-17","name":"ScheduleWakeup","input":{"delaySeconds":0.2,"reason":"wake 200","prompt":"go on"}}]},"session_id":"conv-1"}}
+{"at":1798521420630,"t":"line","data":{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_u-17","content":"ok"}]},"tool_use_result":{"scheduledFor":1798521420828,"wasClamped":false},"session_id":"conv-1"}}
+{"at":1798521420630,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}},"session_id":"conv-1"}}
+{"at":1798521420630,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"},"session_id":"conv-1"}}
+{"at":1798521420630,"t":"line","data":{"type":"result","user_message_uuids":["cmd-15"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"done","terminal_reason":"completed","session_id":"conv-1"}}
+{"at":1798521420630,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-15","state":"completed","session_id":"conv-1"}}
+{"at":1798521420844,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521420844,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"fired"}},"session_id":"conv-1"}}
+{"at":1798521420844,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"fired"}],"stop_reason":"end_turn"},"session_id":"conv-1"}}
+{"at":1798521420845,"t":"line","data":{"type":"result","user_message_uuids":[],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"fired","terminal_reason":"completed","session_id":"conv-1"}}
+{"at":1798521420912,"t":"mode","id":"m-plan","mode":"plan"}
+{"at":1798521420913,"t":"line","data":{"type":"control_response","response":{"subtype":"success","request_id":"mode:m-plan","response":{"mode":"plan"}},"session_id":"conv-1"}}
+{"at":1798521420913,"t":"line","data":{"type":"system","subtype":"status","permissionMode":"plan","session_id":"conv-1"}}
+{"at":1798521421014,"t":"mode","id":"m-bypassPermissions","mode":"bypassPermissions"}
+{"at":1798521421014,"t":"line","data":{"type":"control_response","response":{"subtype":"error","request_id":"mode:m-bypassPermissions","error":"not allowed"},"session_id":"conv-1"}}
+{"at":1798521421115,"t":"command","command":{"id":"cmd-16","kind":"user","text":"/clear"}}
+{"at":1798521421135,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-16","state":"queued","session_id":"conv-1"}}
+{"at":1798521421135,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-16","state":"started","session_id":"conv-1"}}
+{"at":1798521421135,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-1"}}
+{"at":1798521421135,"t":"line","data":{"type":"conversation_reset","new_conversation_id":"u-18","trigger":"clear","user_message_uuid":"cmd-16","session_id":"conv-1"}}
+{"at":1798521421136,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-2"}}
+{"at":1798521421136,"t":"line","data":{"type":"result","user_message_uuids":["cmd-16"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"","session_id":"conv-2"}}
+{"at":1798521421136,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-16","state":"completed","session_id":"conv-2"}}
+{"at":1798521421206,"t":"command","command":{"id":"cmd-17","kind":"user","text":"cron:100000"}}
+{"at":1798521421212,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-17","state":"queued","session_id":"conv-2"}}
+{"at":1798521421213,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-17","state":"started","session_id":"conv-2"}}
+{"at":1798521421213,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-2"}}
+{"at":1798521421213,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_u-19","name":"CronCreate","input":{"prompt":"job 100000"}}]},"session_id":"conv-2"}}
+{"at":1798521421213,"t":"line","data":{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_u-19","content":"ok"}]},"tool_use_result":{"id":"e860962a","humanSchedule":"every 100000ms","recurring":true,"durable":false,"nextFireAt":1798521521211,"maxAgeMs":2592000000},"session_id":"conv-2"}}
+{"at":1798521421213,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}},"session_id":"conv-2"}}
+{"at":1798521421213,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"},"session_id":"conv-2"}}
+{"at":1798521421213,"t":"line","data":{"type":"result","user_message_uuids":["cmd-17"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"done","terminal_reason":"completed","session_id":"conv-2"}}
+{"at":1798521421213,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-17","state":"completed","session_id":"conv-2"}}
+{"at":1798521421282,"t":"command","command":{"id":"cmd-18","kind":"user","text":"danger"}}
+{"at":1798521421288,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-18","state":"queued","session_id":"conv-2"}}
+{"at":1798521421288,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-18","state":"started","session_id":"conv-2"}}
+{"at":1798521421288,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-2"}}
+{"at":1798521421288,"t":"line","data":{"type":"control_request","request_id":"req-u-20","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"danger"},"permission_suggestions":[]},"session_id":"conv-2"}}
+{"at":1798521421359,"t":"drain","on":true}
+{"at":1798521421360,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"answered: deny"}},"session_id":"conv-2"}}
+{"at":1798521421360,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"answered: deny"}],"stop_reason":"end_turn"},"session_id":"conv-2"}}
+{"at":1798521421360,"t":"line","data":{"type":"result","user_message_uuids":["cmd-18"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"answered: deny","terminal_reason":"completed","session_id":"conv-2"}}
+{"at":1798521421360,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-18","state":"completed","session_id":"conv-2"}}
+{"at":1798521421429,"t":"drain","on":false}
+{"at":1798521421429,"t":"command","command":{"id":"cmd-unwritable","kind":"user","text":"lost"},"writeFails":true}
+{"at":1798521421429,"t":"command","command":{"id":"cmd-19","kind":"user","text":"bg:/project/never2"}}
+{"at":1798521421435,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-19","state":"queued","session_id":"conv-2"}}
+{"at":1798521421435,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-19","state":"started","session_id":"conv-2"}}
+{"at":1798521421435,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-2"}}
+{"at":1798521421435,"t":"line","data":{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"bg1","task_type":"local_bash","description":"task bg1"}],"session_id":"conv-2"}}
+{"at":1798521421435,"t":"line","data":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}},"session_id":"conv-2"}}
+{"at":1798521421435,"t":"line","data":{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"},"session_id":"conv-2"}}
+{"at":1798521421435,"t":"line","data":{"type":"result","user_message_uuids":["cmd-19"],"usage":{"input_tokens":1,"output_tokens":1},"subtype":"success","is_error":false,"result":"done","terminal_reason":"completed","session_id":"conv-2"}}
+{"at":1798521421435,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-19","state":"completed","session_id":"conv-2"}}
+{"at":1798521421505,"t":"command","command":{"id":"cmd-20","kind":"user","text":"orphan"}}
+{"at":1798521421510,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-20","state":"queued","session_id":"conv-2"}}
+{"at":1798521421510,"t":"line","data":{"type":"command_lifecycle","command_uuid":"cmd-20","state":"started","session_id":"conv-2"}}
+{"at":1798521421510,"t":"line","data":{"type":"system","subtype":"init","cwd":"/project","session_id":"conv-2"}}
+{"at":1798521424515,"t":"exit","exit":{"code":1,"signal":null,"stderrTail":""}}
