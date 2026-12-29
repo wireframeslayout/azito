@@ -87,6 +87,16 @@ What waits for you to decide (confirmations and to-dos, questions and permission
 - The panes, order, selections, divider and pane touched last are saved in this browser. A version without panes opens all the tabs in one row.
 - With the keyboard, ArrowDown on a tab goes into its content. No key goes straight back from the content to its row: Shift+Tab goes backwards (when split, the order is left row, divider, right row, left content, right content).
 
+### Tabs and panes inside a thread (the new screen)
+
+The area under a thread's heading can be split into tabs. The first is "Chat" (the conversation row and the conversations) and cannot be closed. With "Chat" alone no tab row is shown. In the conversation row, "Open to the right" in a conversation's menu (right-click, Shift+F10 or long press) opens it in a tab of the pane on the right.
+
+- There are at most three panes, side by side and stacked. A pane is never smaller than 300px wide and 160px high; where one does not fit, it cannot be split. Moving, splitting, closing and reordering work as for the tabs above, with "Split down", "Move down" and "Move up" added.
+- A thread or the list of actions opened from inside opens in the tabs above.
+- Tabs, panes, selections and dividers are saved in this browser for each thread: the 50 threads opened last (and those with a tab open now). Closing a thread's tab keeps them.
+- An unsaved edit in a tab inside marks the thread's tab. Closing that tab or switching screens names what would be lost.
+- When the content is narrow they are shown in one row, as above.
+
 ## Sidebar Modes
 
 Click icons in the Activity Bar to switch between sidebar modes.

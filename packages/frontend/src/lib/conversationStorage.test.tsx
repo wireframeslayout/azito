@@ -64,6 +64,17 @@ describe('applyStorageScope', () => {
     expect(JSON.parse(localStorage.getItem('azito.frame.next.tabs')!).tabs.map((tab: { title: string | null }) => tab.title)).toEqual([null, null, 'a']);
   });
 
+  it('takes the titles out of the tabs saved inside threads, and deletes the copy set aside', () => {
+    useAsOperator();
+    localStorage.setItem('azito.frame.next.thread.612', JSON.stringify({ v: 1, tabs: [{ id: 'chat:1', kind: 'chat', title: MARK }] }));
+    localStorage.setItem('azito.frame.next.thread.612.broken', MARK);
+    localStorage.setItem('azito.frame.next.threadTabs', '[612]');
+    becomeReadOnly();
+    expect(everything()).not.toContain(MARK);
+    expect(JSON.parse(localStorage.getItem('azito.frame.next.thread.612')!).tabs).toEqual([{ id: 'chat:1', kind: 'chat', title: null }]);
+    expect(localStorage.getItem('azito.frame.next.threadTabs')).toBe('[612]');
+  });
+
   it('deletes saved tabs that cannot be read', () => {
     localStorage.setItem('workspace-tabs', `{${MARK}`);
     localStorage.setItem('azito.frame.next.tabs', `{${MARK}`);
