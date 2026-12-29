@@ -1,0 +1,141 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useEffect } from 'react';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '../../../i18n';
+import i18n from 'i18next';
+import { HotkeyProvider } from '../../../hooks/useHotkeys';
+import { useWorkspaceTargets, WorkspaceTargetsProvider } from '../../../hooks/useWorkspaceTargets';
+import { FrameProvider } from '../FrameProvider';
+import FrameHost from '../FrameHost';
+
+const mocks = vi.hoisted(() => ({ theme: vi.fn(), broken: false }));
+
+vi.mock('../../ProjectSidebar', () => ({ default: () => null }));
+vi.mock('../../TerminalBackdrop', () => ({ default: () => null }));
+vi.mock('../../../pages/Workspace', () => ({ default: () => <div>current-body</div> }));
+vi.mock('../../global/GlobalPageShell', () => ({ default: () => null }));
+vi.mock('../../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
+vi.mock('../../../hooks/useToast', () => ({ useToast: () => ({ showToast: () => {} }) }));
+vi.mock('../../../hooks/useTerminalTheme', () => ({ useTerminalTheme: () => ({ setActiveProjectId: mocks.theme }) }));
+vi.mock('../../../hooks/useWorkspaceCatalog', () => ({
+  useWorkspaceCatalog: () => {
+    if (mocks.broken) throw new Error('broken');
+    return { allProjects: [{ id: 3, name: 'Alpha' }], allTasks: [{ id: 12, projectId: 5 }], projectsLoaded: true, error: null };
+  },
+}));
+
+type Targets = ReturnType<typeof useWorkspaceTargets>;
+let targets: Targets;
+function Watch() {
+  const value = useWorkspaceTargets();
+  targets = value;
+  const { setActiveTabId } = value;
+  useEffect(() => { setActiveTabId('chat:1'); }, [setActiveTabId]);
+  return null;
+}
+
+async function mount(path: string | { pathname: string; state: unknown }) {
+  const router = createMemoryRouter([{
+    path: '*',
+    element: <HotkeyProvider><WorkspaceTargetsProvider><Watch /><FrameProvider><FrameHost /></FrameProvider></WorkspaceTargetsProvider></HotkeyProvider>,
+  }], { initialEntries: [path] });
+  await act(async () => { render(<RouterProvider router={router} />); });
+  return router;
+}
+const openInCurrent = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open in the current screen' })); });
+const notice = () => screen.getByRole('alertdialog', { name: 'The new screen cannot open this yet' });
+
+beforeEach(async () => {
+  localStorage.clear();
+  localStorage.setItem('azito.workspaceFrame', 'next');
+  mocks.broken = false;
+  await i18n.changeLanguage('en');
+});
+
+describe('the new screen', () => {
+  it('shows the project of the URL, remembers it, themes for it and stops counting the old tab as watched', async () => {
+    await mount('/workspace/3');
+    expect(await screen.findByText('Alpha')).toBeInTheDocument();
+    expect(localStorage.getItem('azito.frame.next.activeProject')).toBe('3');
+    expect(localStorage.getItem('workspace-active-project')).toBeNull();
+    expect(mocks.theme).toHaveBeenLastCalledWith('3');
+    expect(targets.activeTabId).toBeNull();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('opens with the remembered project when the URL names none', async () => {
+    localStorage.setItem('azito.frame.next.activeProject', '3');
+    await mount('/settings/appearance');
+    expect(await screen.findByText('Alpha')).toBeInTheDocument();
+  });
+
+  it('offers the way back when it cannot be drawn', async () => {
+    mocks.broken = true;
+    localStorage.setItem('workspace-active-project', '7');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const router = await mount('/workspace/3');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The new screen cannot be shown');
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
+    expect(targets.activeTabId).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Back to the current screen' })); });
+    expect(localStorage.getItem('azito.workspaceFrame')).toBe('current');
+    expect(router.state.location.pathname).toBe('/workspace/7');
+  });
+});
+
+describe('a request to open something', () => {
+  const chat = { projectId: 3, sessionId: 9, title: 'Hi' };
+
+  async function expectOpens(router: Awaited<ReturnType<typeof mount>>, pathname: string, search: string, state: unknown) {
+    notice();
+    await openInCurrent();
+    expect(await screen.findByText('current-body')).toBeInTheDocument();
+    expect(localStorage.getItem('azito.workspaceFrame')).toBe('current');
+    expect(router.state.location).toMatchObject({ pathname, search, state: state ?? null });
+  }
+
+  it('takes a task from search or a notification, in its own project', async () => {
+    const router = await mount('/workspace/3');
+    await screen.findByText('Alpha');
+    await act(async () => { targets.onOpenTask!(12); });
+    await expectOpens(router, '/workspace/5', '', { openTaskId: 12 });
+  });
+
+  it('takes a terminal, in the project of the screen', async () => {
+    const router = await mount('/workspace/3');
+    await screen.findByText('Alpha');
+    await act(async () => { targets.onOpenInTerminal!({ serverName: 'local', target: 'a:1', windowId: 4 }); });
+    await expectOpens(router, '/workspace/3', '?windowId=4&server=local', null);
+  });
+
+  it('takes a terminal asked for on a global page to the project the current screen had', async () => {
+    localStorage.setItem('workspace-active-project', '7');
+    const router = await mount('/settings/appearance');
+    await act(async () => {});
+    await act(async () => { targets.onOpenInTerminal!({ serverName: 'local', target: 'a:1' }); });
+    await expectOpens(router, '/workspace/7', '?server=local&target=a%3A1', null);
+  });
+
+  it('takes a chat from the location state, and removes it from the new screen', async () => {
+    const router = await mount({ pathname: '/workspace/3', state: { openChat: chat } });
+    await screen.findByText('Alpha');
+    expect(router.state.location.state).toEqual({});
+    await expectOpens(router, '/workspace/3', '', { openChat: chat });
+  });
+
+  it.each(['?task=12', '?chat=9', '?windowId=4&server=local', '?server=local&target=a%3A1'])('takes %s from the URL', async (search) => {
+    const router = await mount(`/workspace/3${search}`);
+    await screen.findByText('Alpha');
+    expect(router.state.location.search).toBe('');
+    await expectOpens(router, '/workspace/3', search, null);
+  });
+
+  it('stays in the new screen when closed', async () => {
+    await mount('/workspace/3?chat=9');
+    await screen.findByText('Alpha');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByText('Alpha')).toBeInTheDocument();
+  });
+});

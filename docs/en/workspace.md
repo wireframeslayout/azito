@@ -29,6 +29,15 @@ runs of a Unit) are global resources shared across all projects, not something b
 project. They aren't part of the per-project sidebar — open them as tabs in the main area from the top
 **Units** / **Sidekicks** / **Operations** navigation links.
 
+## Switching screens (the new screen, in progress)
+
+Settings → Appearance → "Screen" chooses the outermost frame of the workspace: "Current screen" (the default) or "New screen (in progress)". It switches without a reload and is saved in that browser only (another tab of the same browser changes when it is reloaded). If the browser cannot save it, the choice lasts until the next reload.
+
+- With unsaved file edits or an open input form, you are asked first, with their names. Half-typed input inside panels may be lost too.
+- Back on the current screen, tabs, splits and the sidebar are as they were. A half-written chat message and a message being sent are kept on either screen. Terminals reconnect.
+- Each screen remembers its own selected project.
+- The new screen has only its heading, "Settings" and "Back to the current screen" so far. When search or a notification asks to open a task, chat or terminal there, you can choose "Open in the current screen".
+
 ## Sidebar Modes
 
 Click icons in the Activity Bar to switch between sidebar modes.
