@@ -780,7 +780,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       expect(rowOf('a')!.reason).toBe('conversation_archived');
     });
 
-    const plannedWorktree = (run: RunRef): string => path.join(fixture.project, '.worktrees', `g2-${run.taskId}`);
+    // As the hub writes it down: on Windows the temp folder has a short name too, which git does not list.
+    const plannedWorktree = (run: RunRef): string => path.join(fs.realpathSync.native(fixture.project), '.worktrees', `g2-${run.taskId}`);
     const recordedPath = (run: RunRef): string | null =>
       (harness.db.prepare('SELECT worktree_path AS p FROM runs WHERE id = ?').get(run.runId) as { p: string | null }).p;
 
