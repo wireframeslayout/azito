@@ -54,6 +54,23 @@ export function collectAncestors(steps: readonly { id: string; after: readonly s
   return ancestors;
 }
 
+/** Step ids with at least one incomparable peer in the workflow graph. */
+export function parallelStepIds(steps: readonly { id: string; after: readonly string[] }[]): Set<string> {
+  const ancestors = collectAncestors(steps);
+  const parallel = new Set<string>();
+  for (let i = 0; i < steps.length; i++) {
+    for (let j = i + 1; j < steps.length; j++) {
+      const a = steps[i].id;
+      const b = steps[j].id;
+      if (!ancestors.get(a)!.has(b) && !ancestors.get(b)!.has(a)) {
+        parallel.add(a);
+        parallel.add(b);
+      }
+    }
+  }
+  return parallel;
+}
+
 function checkDuplicateIds(steps: readonly StepRuleInput[], addIssue: AddIssue): { idIndex: Map<string, number>; hasDuplicate: boolean } {
   const idIndex = new Map<string, number>();
   let hasDuplicate = false;
@@ -150,8 +167,8 @@ function checkParallelSteps(steps: readonly StepRuleInput[], deps: StepDependenc
       if (!areParallel(steps, deps, i, j)) continue;
       const a = steps[i];
       const b = steps[j];
-      if (a.writes && b.writes) {
-        addIssue({ message: `parallel with "${a.id}": both have writes = true`, path: ['steps', j, 'writes'] });
+      if (a.writes || b.writes) {
+        addIssue({ message: `parallel with "${a.id}": a step with writes = true cannot run in parallel`, path: ['steps', j, 'writes'] });
       }
       if (a.conversation === 'run' && b.conversation === 'run') {
         addIssue({

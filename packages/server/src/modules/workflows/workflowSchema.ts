@@ -3,6 +3,7 @@
 const { parse } = require('smol-toml') as { parse: (raw: string) => Record<string, unknown> };
 import { z } from 'zod';
 import { checkStepRules } from './stepRules';
+import { isWorkflowStepKind, STEP_KIND_RULES } from './stepKindRules';
 import {
   WORKFLOW_CONVERSATIONS,
   WORKFLOW_EVENTS,
@@ -28,7 +29,8 @@ const PARTNERS_MAX = 5;
 const stepSchema = z.object({
   id: z.string().regex(NAME_PATTERN),
   label: z.string().max(LABEL_MAX_CHARS).optional(),
-  skill: z.string().min(1),
+  kind: z.string().optional(),
+  skill: z.string().min(1).optional(),
   after: z.array(z.string()).optional(),
   confirm: z.boolean().default(false),
   writes: z.boolean().default(false),
@@ -38,7 +40,25 @@ const stepSchema = z.object({
   on_fail: z.string().optional(),
   max_retries: z.number().int().min(1).max(5).optional(),
   verify: z.enum(WORKFLOW_VERIFY_KINDS).optional(),
-}).strict();
+}).passthrough().superRefine((step, ctx) => {
+  const kind = step.kind ?? 'agent';
+  if (!isWorkflowStepKind(kind)) {
+    ctx.addIssue({ code: 'custom', message: `unknown kind "${kind}" (available: ${Object.keys(STEP_KIND_RULES).join(', ')})`, path: ['kind'] });
+    return;
+  }
+  const common = new Set(['id', 'label', 'kind', 'after', 'confirm']);
+  const rules = STEP_KIND_RULES[kind];
+  for (const field of Object.keys(step)) {
+    if (!common.has(field) && !(rules.allowed as readonly string[]).includes(field)) {
+      ctx.addIssue({ code: 'custom', message: `field is not allowed for kind "${kind}"`, path: [field] });
+    }
+  }
+  for (const field of rules.required) {
+    if (step[field] === undefined) {
+      ctx.addIssue({ code: 'custom', message: `required for kind "${kind}"`, path: [field] });
+    }
+  }
+});
 
 const inputSchema = z.object({
   kind: z.enum(WORKFLOW_INPUT_KINDS),
@@ -174,19 +194,23 @@ function toWorkflow(v: WorkflowToml): Workflow {
   const trigger: TriggerToml = v.trigger ?? { allow: ['now'], default: 'now', events: [] };
   const run: ScheduleToml = v.run ?? { each: 'subthread', when_waiting: 'start_next', max_parallel: 3 };
 
-  const steps: WorkflowStep[] = v.steps.map((s, i) => ({
-    id: s.id,
-    label: s.label ?? s.id,
-    skill: s.skill,
-    after: s.after ?? (i === 0 ? [] : [v.steps[i - 1].id]),
-    confirm: s.confirm,
-    writes: s.writes,
-    conversation: s.conversation,
-    ...(s.count !== undefined && { count: s.count }),
-    ...(s.profiles !== undefined && { profiles: s.profiles }),
-    ...(s.on_fail !== undefined && { onFail: s.on_fail, maxRetries: s.max_retries ?? 2 }),
-    ...(s.verify !== undefined && { verify: s.verify }),
-  }));
+  const steps: WorkflowStep[] = v.steps.map((s, i) => {
+    if ((s.kind ?? 'agent') !== 'agent' || s.skill === undefined) throw new Error(`Invalid agent step "${s.id}" after workflow validation`);
+    return {
+      id: s.id,
+      label: s.label ?? s.id,
+      kind: 'agent',
+      skill: s.skill,
+      after: s.after ?? (i === 0 ? [] : [v.steps[i - 1].id]),
+      confirm: s.confirm,
+      writes: s.writes,
+      conversation: s.conversation,
+      ...(s.count !== undefined && { count: s.count }),
+      ...(s.profiles !== undefined && { profiles: s.profiles }),
+      ...(s.on_fail !== undefined && { onFail: s.on_fail, maxRetries: s.max_retries ?? 2 }),
+      ...(s.verify !== undefined && { verify: s.verify }),
+    };
+  });
 
   const input = v.input
     ? { kind: v.input.kind, label: v.input.label, required: v.input.required, ...(v.input.example !== undefined && { example: v.input.example }) }

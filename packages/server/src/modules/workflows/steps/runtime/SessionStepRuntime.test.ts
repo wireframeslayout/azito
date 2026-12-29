@@ -43,10 +43,7 @@ afterEach(async () => {
   await destroyFixture(fixture);
 });
 
-async function start(options: HarnessOptions = {}, timing: { quietMs?: number } = {}): Promise<void> {
-  // Every task of these tests is in project 1.
-  harness = await startHarness(fixture, { ...options, taskBelongsTo: () => true });
-  await harness.sessions.service.trust(1, 'local', fixture.project);
+function attachExecution(timing: { quietMs?: number } = {}): void {
   execution = createStepExecution({
     db: harness.db,
     sessions: harness.sessions,
@@ -62,6 +59,13 @@ async function start(options: HarnessOptions = {}, timing: { quietMs?: number } 
     timing: { quietMs: 300, scheduleMs: 60_000, retryMs: 200, haltMs: 2000, stopMs: 40_000, ...timing },
   });
   reports = new StepReports(new SqliteStepSessionRepository(harness.db));
+}
+
+async function start(options: HarnessOptions = {}, timing: { quietMs?: number } = {}): Promise<void> {
+  // Every task of these tests is in project 1.
+  harness = await startHarness(fixture, { ...options, taskBelongsTo: () => true });
+  await harness.sessions.service.trust(1, 'local', fixture.project);
+  attachExecution(timing);
 }
 
 /** A file the fake claude is told to wait for, or to be released by. */
@@ -150,7 +154,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     await execution.runner.begin(run);
     const a = await handedOver('a');
     report(a);
-    release('a');
+    release('a1');
     const b = await handedOver('b');
     expect(b.sessionId).toBe(a.sessionId);
     expect(texts(b.commandId!)).toContain('a is done');
@@ -569,6 +573,154 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     expect(startedClaudes().at(-1)!.start).not.toContain('--disallowed-tools');
   });
 
+  it('starts the merge once after both parallel branches finish and includes both summaries', async () => {
+    await start();
+    const run = makeRun(
+      [step('a'), step('b', ['a']), step('c', ['a']), step('d', ['b', 'c'])],
+      { a: `hold:${flag('a')}`, b: `hold:${flag('b')}`, c: `hold:${flag('c')}`, d: `hold:${flag('d')}` },
+    );
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    report(a);
+    release('a');
+    const b = await handedOver('b');
+    const c = await handedOver('c');
+    expect(b.sessionId).not.toBe(c.sessionId);
+    expect(texts(b.commandId!)).toContain('reading this same folder');
+    expect(texts(c.commandId!)).toContain('reading this same folder');
+    report(b, { summary: 'branch B' });
+    report(c, { summary: 'branch C' });
+    release('b');
+    release('c');
+    const d = await handedOver('d');
+    expect(texts(d.commandId!)).toContain('branch B');
+    expect(texts(d.commandId!)).toContain('branch C');
+    expect(rows().filter((row) => row.stepId === 'd')).toHaveLength(1);
+  });
+
+  it('lets C finish while B asks a question and keeps D behind both branches', async () => {
+    await start();
+    const run = makeRun(
+      [step('a'), step('b', ['a']), step('c', ['a']), step('d', ['b', 'c'])],
+      { a: `hold:${flag('a')}`, b: `hold:${flag('b')}`, c: `hold:${flag('c')}`, d: 'done' },
+    );
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    report(a);
+    release('a');
+    const b = await handedOver('b');
+    const c = await handedOver('c');
+    report(b, { outcome: 'question', question: 'Need a choice' });
+    report(c);
+    release('b');
+    release('c');
+    await until(() => runStatus(run) === 'waiting_input' && rowOf('c')?.state === 'done', 'B question and C completion');
+    expect(rowOf('b')?.state).toBe('running');
+    expect(rowOf('d')).toBeUndefined();
+  });
+
+  it('waits for C before returning to A after B fails, then retries both branches', async () => {
+    await start();
+    const run = makeRun(
+      [step('a'), step('b', ['a'], { onFail: 'a', maxRetries: 1 }), step('c', ['a'], { onFail: 'a', maxRetries: 1 })],
+      { a: `hold:${flag('a')}{{selfReview.attempt}}`, b: `hold:${flag('b')}{{selfReview.attempt}}`, c: `hold:${flag('c')}{{selfReview.attempt}}` },
+    );
+    await execution.runner.begin(run);
+    const a1 = await handedOver('a');
+    report(a1);
+    release('a1');
+    const b1 = await handedOver('b');
+    const c1 = await handedOver('c');
+    report(b1, { outcome: 'failed', reason: 'B failed' });
+    release('b1');
+    await stateIs('b', 'failed');
+    expect(rows().filter((row) => row.stepId === 'a')).toHaveLength(1);
+    report(c1);
+    release('c1');
+    const a2 = await handedOver('a', 0, 2);
+    expect(texts(a2.commandId!)).toContain('Step b failed: B failed');
+    report(a2);
+    release('a2');
+    await handedOver('b', 0, 2);
+    await handedOver('c', 0, 2);
+    expect(rows().filter((row) => row.stepId === 'b' && row.attempt === 2)).toHaveLength(1);
+    expect(rows().filter((row) => row.stepId === 'c' && row.attempt === 2)).toHaveLength(1);
+  });
+
+  it('resolves B confirmation before returning to A for C failure', async () => {
+    await start();
+    const run = makeRun(
+      [step('a'), step('b', ['a'], { confirm: true }), step('c', ['a'], { onFail: 'a', maxRetries: 1 })],
+      { a: `hold:${flag('a')}{{selfReview.attempt}}`, b: `hold:${flag('b')}`, c: `hold:${flag('c')}` },
+    );
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    report(a);
+    release('a1');
+    const b = await handedOver('b');
+    const c = await handedOver('c');
+    report(b);
+    report(c, { outcome: 'failed', reason: 'C failed' });
+    release('b');
+    release('c');
+    await until(() => rowOf('b')?.state === 'confirm' && rowOf('c')?.state === 'failed', 'confirmation and branch failure');
+    expect(rows().filter((row) => row.stepId === 'a')).toHaveLength(1);
+    await execution.runner.confirm(run, { stepId: 'b', attempt: 1, rowIds: [b.id] }, { type: 'approve' });
+    await handedOver('a', 0, 2);
+  });
+
+  it('waits for C and B approval after B exhausts retries, then starts D', async () => {
+    await start();
+    const run = makeRun(
+      [step('a'), step('b', ['a'], { onFail: 'a', maxRetries: 1 }), step('c', ['a']), step('d', ['b', 'c'])],
+      { a: `hold:${flag('a')}{{selfReview.attempt}}`, b: `hold:${flag('b')}{{selfReview.attempt}}`, c: `hold:${flag('c')}{{selfReview.attempt}}`, d: `hold:${flag('d')}` },
+    );
+    await execution.runner.begin(run);
+    const a1 = await handedOver('a');
+    report(a1);
+    release('a1');
+    const b1 = await handedOver('b');
+    const c1 = await handedOver('c');
+    report(b1, { outcome: 'failed', reason: 'first failure' });
+    report(c1);
+    release('b1');
+    release('c1');
+    const a2 = await handedOver('a', 0, 2);
+    report(a2);
+    release('a2');
+    const b2 = await handedOver('b', 0, 2);
+    const c2 = await handedOver('c', 0, 2);
+    report(b2, { outcome: 'failed', reason: 'last failure' });
+    release('b2');
+    await stateIs('b', 'confirm');
+    expect(rowOf('c')?.state).toBe('running');
+    expect(rowOf('d')).toBeUndefined();
+    report(c2);
+    release('c2');
+    await stateIs('c', 'done');
+    expect(rowOf('d')).toBeUndefined();
+    await execution.runner.confirm(run, { stepId: 'b', attempt: 2, rowIds: [b2.id] }, { type: 'approve' });
+    await handedOver('d');
+  });
+
+  it('stopping a parallel run twice leaves rows and deliveries unchanged', async () => {
+    await start();
+    const run = makeRun([step('a'), step('b', ['a']), step('c', ['a'])], { a: `hold:${flag('a')}`, b: `hold:${flag('b')}`, c: `hold:${flag('c')}` });
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    report(a);
+    release('a');
+    const b = await handedOver('b');
+    const c = await handedOver('c');
+    await execution.runner.stop(run);
+    const stoppedRows = rows();
+    const stoppedDeliveries = [deliveries(fixture, b.commandId!), deliveries(fixture, c.commandId!)];
+    await execution.runner.stop(run);
+    expect(rows()).toEqual(stoppedRows);
+    expect([deliveries(fixture, b.commandId!), deliveries(fixture, c.commandId!)]).toEqual(stoppedDeliveries);
+    expect(stoppedRows.filter((row) => row.stepId === 'b' || row.stepId === 'c').every((row) => row.state === 'cancelled')).toBe(true);
+  });
+
   describe('after a restart of the hub', () => {
     /** The hub goes away (its runners stay) and is put together again, picking the conversations up. */
     async function restartHub(options: HarnessOptions = {}): Promise<void> {
@@ -585,6 +737,72 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     const commandText = (id: number): string | null =>
       (harness.db.prepare('SELECT command_text AS text FROM run_steps WHERE id = ?').get(id) as { text: string | null }).text;
     const sessionCount = (): number => (harness.db.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n;
+
+    it('recovers both running branches without handing either message over twice', async () => {
+      await start();
+      const run = makeRun([step('a'), step('b', ['a']), step('c', ['a']), step('d', ['b', 'c'])],
+        { a: `hold:${flag('a')}`, b: `hold:${flag('b')}`, c: `hold:${flag('c')}`, d: `hold:${flag('d')}` });
+      await execution.runner.begin(run);
+      const a = await handedOver('a');
+      report(a);
+      release('a');
+      const b = await handedOver('b');
+      const c = await handedOver('c');
+      await restartHub();
+      await recover();
+      expect(rowOf('b')).toMatchObject({ state: 'running', commandId: b.commandId, askedAgain: 0 });
+      expect(rowOf('c')).toMatchObject({ state: 'running', commandId: c.commandId, askedAgain: 0 });
+      expect(deliveries(fixture, b.commandId!)).toBe(1);
+      expect(deliveries(fixture, c.commandId!)).toBe(1);
+      report(rowOf('b')!);
+      report(rowOf('c')!);
+      release('b');
+      release('c');
+      await handedOver('d');
+    });
+
+    it('resumes only C when B completed before the hub restart', async () => {
+      await start();
+      const run = makeRun([step('a'), step('b', ['a']), step('c', ['a']), step('d', ['b', 'c'])],
+        { a: `hold:${flag('a')}`, b: `hold:${flag('b')}`, c: `hold:${flag('c')}`, d: `hold:${flag('d')}` });
+      await execution.runner.begin(run);
+      const a = await handedOver('a');
+      report(a);
+      release('a');
+      const b = await handedOver('b');
+      const c = await handedOver('c');
+      report(b);
+      release('b');
+      await stateIs('b', 'done');
+      expect(rowOf('d')).toBeUndefined();
+      await restartHub();
+      await recover();
+      expect(rowOf('b')).toMatchObject({ state: 'done', commandId: b.commandId });
+      expect(rowOf('c')).toMatchObject({ state: 'running', commandId: c.commandId, askedAgain: 0 });
+      expect(deliveries(fixture, b.commandId!)).toBe(1);
+      expect(deliveries(fixture, c.commandId!)).toBe(1);
+      report(rowOf('c')!);
+      release('c');
+      await handedOver('d');
+    });
+
+    it('does not send C when the conversation limit has left it waiting and the run is stopped', async () => {
+      await start({ maxChatsOf: () => 1 });
+      const run = makeRun([step('a'), step('b', ['a']), step('c', ['a'])],
+        { a: `hold:${flag('a')}`, b: `hold:${flag('b')}`, c: `hold:${flag('c')}` });
+      await execution.runner.begin(run);
+      const a = await handedOver('a');
+      report(a);
+      release('a');
+      const b = await handedOver('b');
+      await until(() => rowOf('c')?.reason === 'waiting_for_place', 'C to wait for a conversation');
+      const c = rowOf('c')!;
+      await execution.runner.stop(run);
+      expect(rowOf('c')?.state).toBe('cancelled');
+      expect(deliveries(fixture, b.commandId!)).toBe(1);
+      expect(c.commandId).not.toBeNull();
+      expect(deliveries(fixture, c.commandId!)).toBe(0);
+    });
 
     it('watches a turn that is still going, and takes a report made before the steps are taken up', async () => {
       await start();

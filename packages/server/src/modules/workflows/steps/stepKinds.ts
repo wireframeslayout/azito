@@ -1,4 +1,6 @@
 import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
+import { parallelStepIds } from '../stepRules';
+import { isWorkflowStepKind, type WorkflowStepKind } from '../stepKindRules';
 import type { StepRow } from './StepRow';
 import type { PreviousResult, RetryCause, StepStart } from './StepRuntime';
 
@@ -21,6 +23,7 @@ export interface StepKind {
 const agent: StepKind = {
   buildStart({ snapshot, step, taskId, row, comment, previous, retry }) {
     const profileName = row.profile!;
+    if (step.skill === undefined) throw new Error(`Agent step "${step.id}" has no skill in its snapshot`);
     return {
       stepRowId: row.id,
       runId: row.runId,
@@ -30,6 +33,7 @@ const agent: StepKind = {
       attempt: row.attempt,
       lane: row.lane,
       lanes: step.profiles.length,
+      parallel: parallelStepIds(snapshot.steps).has(step.id),
       skill: { name: step.skill, ...snapshot.skills[step.skill] },
       modules: snapshot.modules,
       profile: { name: profileName, ...snapshot.profiles[profileName] },
@@ -44,10 +48,10 @@ const agent: StepKind = {
   },
 };
 
-const STEP_KINDS: Readonly<Record<string, StepKind>> = { agent };
+const STEP_KINDS = { agent } satisfies Record<WorkflowStepKind, StepKind>;
 
 /** Null for a kind this build does not know. */
 export function stepKindOf(step: SnapshotStep): StepKind | null {
   const name = step.kind ?? 'agent';
-  return Object.hasOwn(STEP_KINDS, name) ? STEP_KINDS[name] : null;
+  return isWorkflowStepKind(name) ? STEP_KINDS[name] : null;
 }

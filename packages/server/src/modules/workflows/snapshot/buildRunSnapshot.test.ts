@@ -111,6 +111,7 @@ function makeWorkflow(steps: WorkflowStep[], name = 'wf'): Workflow {
 
 function step(overrides: Partial<WorkflowStep> & { id: string }): WorkflowStep {
   return {
+    kind: 'agent',
     label: overrides.id,
     skill: 'skill-a',
     after: [],
@@ -997,6 +998,16 @@ conversation = "new"
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(hashRunSnapshot(result.snapshot)).toBe('82330d8aca2caccb2672feee2d33dc7322c0b9b774a81ba51e4729a6466b8497');
+    const explicitToml = toml.replaceAll('skill = ', 'kind = "agent"\nskill = ');
+    const explicit = buildRunSnapshot({ workflowName: 'dev-standard', projectId: null, defaultProfile: 'default', target: makeTarget() },
+      makeSources({
+        workflow: loadWorkflowFromToml('dev-standard', explicitToml),
+        profiles: { default: makeProfile('default') },
+        skills: Object.fromEntries(['planning', 'implementing', 'reviewing', 'testing', 'pushing']
+          .map((phase) => [`${phase}-default`, foundSkill(dir)])),
+      }));
+    expect(explicit.ok).toBe(true);
+    if (explicit.ok) expect(hashRunSnapshot(explicit.snapshot)).toBe('82330d8aca2caccb2672feee2d33dc7322c0b9b774a81ba51e4729a6466b8497');
   });
 
   it('writes a count as that many times the one profile, the run\'s default without one', () => {

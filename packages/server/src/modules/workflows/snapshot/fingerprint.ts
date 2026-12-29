@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { EFFORTS, EXECUTION_HARNESSES, PERMISSION_MODES } from '@azito/contract';
 import { sanitizeDiscoveredRemoteUrl } from '../../../shared/sanitizeDiscoveredRemoteUrl';
 import { checkStepRules } from '../stepRules';
+import { isWorkflowStepKind, STEP_KIND_RULES } from '../stepKindRules';
 import { WORKFLOW_CONVERSATIONS, WORKFLOW_VERIFY_KINDS, type WorkflowLayer } from '../Workflow';
 import { RUN_SNAPSHOT_FORMAT, moduleNamesIn, type SnapshotStep, type WorkflowRunSnapshot } from './RunSnapshotContent';
 
@@ -27,14 +28,14 @@ function stepContent(step: SnapshotStep): Record<string, unknown> {
   const content: Record<string, unknown> = {
     id: step.id,
     label: step.label,
-    skill: step.skill,
     after: [...step.after],
     confirm: step.confirm,
     writes: step.writes,
     conversation: step.conversation,
     profiles: [...step.profiles],
   };
-  if (step.kind !== undefined) content.kind = step.kind;
+  if (step.skill !== undefined) content.skill = step.skill;
+  if (step.kind !== undefined && step.kind !== 'agent') content.kind = step.kind;
   if (step.onFail !== undefined) content.onFail = step.onFail;
   if (step.maxRetries !== undefined) content.maxRetries = step.maxRetries;
   if (step.verify !== undefined) content.verify = step.verify;
@@ -88,7 +89,7 @@ const stepSchema = z.object({
   id: z.string().min(1),
   kind: z.string().min(1).optional(),
   label: z.string(),
-  skill: z.string().min(1),
+  skill: z.string().min(1).optional(),
   after: z.array(z.string()),
   confirm: z.boolean(),
   writes: z.boolean(),
@@ -97,7 +98,17 @@ const stepSchema = z.object({
   onFail: z.string().optional(),
   maxRetries: z.number().int().min(1).max(5).optional(),
   verify: z.enum(WORKFLOW_VERIFY_KINDS).optional(),
-}).strict();
+}).strict().superRefine((step, ctx) => {
+  if ((step.kind === undefined || step.kind === 'agent') && step.skill === undefined) {
+    ctx.addIssue({ code: 'custom', message: 'required for kind "agent"', path: ['skill'] });
+  }
+  if (step.kind !== undefined && isWorkflowStepKind(step.kind)) {
+    const allowed = new Set(['id', 'kind', 'label', 'after', 'confirm', ...STEP_KIND_RULES[step.kind].snapshotAllowed]);
+    for (const field of Object.keys(step)) {
+      if (!allowed.has(field)) ctx.addIssue({ code: 'custom', message: `field is not allowed for kind "${step.kind}"`, path: [field] });
+    }
+  }
+});
 
 const profileSchema = z.object({
   harness: z.enum(EXECUTION_HARNESSES),
@@ -206,13 +217,15 @@ function validateUnusedEntries(snapshot: ParsedRunSnapshot): void {
   for (const name of Object.keys(snapshot.profiles)) {
     if (!usedProfiles.has(name)) throw new Error(`Invalid run snapshot: profile "${name}" is not used by any step`);
   }
-  const usedSkills = new Set(snapshot.steps.map((step) => step.skill));
+  const usedSkills = new Set(snapshot.steps.flatMap((step) => step.skill === undefined ? [] : [step.skill]));
   for (const name of Object.keys(snapshot.skills)) {
     if (!usedSkills.has(name)) throw new Error(`Invalid run snapshot: skill "${name}" is not used by any step`);
   }
   const usedModules = new Set<string>();
   for (const name of usedSkills) {
-    for (const moduleName of moduleNamesIn(snapshot.skills[name].body)) usedModules.add(moduleName);
+    const skill = snapshot.skills[name];
+    if (!skill) continue;
+    for (const moduleName of moduleNamesIn(skill.body)) usedModules.add(moduleName);
   }
   for (const name of Object.keys(snapshot.modules)) {
     if (!usedModules.has(name)) throw new Error(`Invalid run snapshot: module "${name}" is not used by any skill`);
@@ -229,7 +242,7 @@ function validateReferences(snapshot: ParsedRunSnapshot): void {
         throw new Error(`Invalid run snapshot: step "${step.id}" uses profile "${profile}" which is not in the snapshot`);
       }
     }
-    if (!hasOwn(snapshot.skills, step.skill)) {
+    if (step.skill !== undefined && !hasOwn(snapshot.skills, step.skill)) {
       throw new Error(`Invalid run snapshot: step "${step.id}" uses skill "${step.skill}" which is not in the snapshot`);
     }
   }

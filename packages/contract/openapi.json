@@ -50862,6 +50862,10 @@
                                 "items": {
                                   "type": "object",
                                   "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "agent"
+                                    },
                                     "id": {
                                       "type": "string"
                                     },
@@ -50913,6 +50917,7 @@
                                     }
                                   },
                                   "required": [
+                                    "kind",
                                     "id",
                                     "label",
                                     "skill",
@@ -51280,6 +51285,10 @@
                               "items": {
                                 "type": "object",
                                 "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "agent"
+                                  },
                                   "id": {
                                     "type": "string"
                                   },
@@ -51331,6 +51340,7 @@
                                   }
                                 },
                                 "required": [
+                                  "kind",
                                   "id",
                                   "label",
                                   "skill",

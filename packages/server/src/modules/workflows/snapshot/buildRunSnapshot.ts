@@ -12,8 +12,8 @@ import {
   moduleNamesIn,
   type RunTarget,
   type SnapshotProfile,
+  type SnapshotAgentStep,
   type SnapshotSkill,
-  type SnapshotStep,
   type WorkflowRunSnapshot,
 } from './RunSnapshotContent';
 
@@ -88,9 +88,9 @@ function partnersOf({ count = 1, profiles }: WorkflowStep, defaultProfile: strin
   return count === 1 ? named : Array<string>(count).fill(named[0]);
 }
 
-function normalizedSteps(steps: WorkflowStep[], defaultProfile: string): SnapshotStep[] {
+function normalizedSteps(steps: WorkflowStep[], defaultProfile: string): SnapshotAgentStep[] {
   return steps.map((step) => {
-    const out: SnapshotStep = {
+    const out: SnapshotAgentStep = {
       id: step.id,
       label: step.label,
       skill: step.skill,

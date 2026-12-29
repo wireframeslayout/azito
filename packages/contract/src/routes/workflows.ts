@@ -13,6 +13,7 @@ const layerSchema = z.enum(['builtin', 'global', 'project']);
 const overrideLayerSchema = z.enum(['builtin', 'global']);
 
 const stepSchema = z.object({
+  kind: z.literal('agent'),
   id: z.string(),
   label: z.string(),
   skill: z.string(),
