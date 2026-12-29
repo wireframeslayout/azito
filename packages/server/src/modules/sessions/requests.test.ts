@@ -42,7 +42,7 @@ const send = (text: string) => service().send(session, { id: randomUUID(), text,
 const finished = () => until(() => !['accepted', 'running'].includes(turns().at(-1)!.state), 'the turn');
 const open = () => until(() => requests().at(-1)?.state === 'open', 'a request');
 const delivered = () => until(() => requests().at(-1)?.state === 'delivered', `delivery (${requests().at(-1)?.state})`);
-const answer = (body: Parameters<ReturnType<typeof service>['answer']>[2], id = requests().at(-1)!.id) => service().answer(session, id, body);
+const answer = (body: Parameters<ReturnType<typeof service>['answer']>[2], id = requests().at(-1)!.id) => service().answer(session, id, body, null);
 const responses = () => fakeLog(fixture).filter((e) => e.response).map((e) => (e.response as { response: Record<string, unknown> }).response);
 const GOOD = { action: 'answer' as const, answers: [{ selected: ['Blue'] }, { selected: ['A', 'B'], text: 'and more' }] };
 

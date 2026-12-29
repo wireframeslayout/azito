@@ -5,6 +5,7 @@ GET /api/actions/:id preHandler=1
 GET /api/auth/me classes=client operation=auth.me
 GET /api/clients preHandler=1
 GET /api/execution-profiles preHandler=1
+GET /api/held-answers preHandler=1
 GET /api/input-candidates preHandler=1
 GET /api/mcp classes=session operation=mcp
 GET /api/messages preHandler=1
@@ -48,6 +49,9 @@ POST /api/clients preHandler=1
 POST /api/clients/:id/revoke preHandler=1
 POST /api/clients/:id/token preHandler=1
 POST /api/execution-profiles preHandler=1
+POST /api/held-answers preHandler=1
+POST /api/held-answers/:id/cancel preHandler=1
+POST /api/held-answers/:id/dismiss preHandler=1
 POST /api/mcp classes=session operation=mcp bodyLimit=2097152
 POST /api/messages preHandler=1
 POST /api/messages/:id/read preHandler=1

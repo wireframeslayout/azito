@@ -1,0 +1,85 @@
+import { z } from 'zod';
+import { apiErrorSchema } from '../common';
+import type { RouteDefinition } from '../route';
+import { actionAnswerSchema } from './actions';
+import { answerSchema } from './agentSessions';
+
+// Answers kept for a few seconds, during which they can be taken back, before they are given. `access`: the operator only.
+
+export const heldAnswerSourceSchema = z.enum(['action', 'session_request']);
+export const heldAnswerStateSchema = z.enum(['held', 'sending', 'sent', 'cancelled', 'returned', 'closed']);
+
+const itemIdSchema = z.string().regex(/^[1-9][0-9]*$/);
+const holdShape = {
+  id: z.uuid(),
+  itemId: itemIdSchema,
+  /** The `rev` of the item as it was read. */
+  rev: z.string().min(1).max(100),
+  /** Required to be true for what cannot be undone. */
+  openedDetail: z.boolean().optional(),
+};
+
+const holdSchema = z.discriminatedUnion('source', [
+  z.object({ ...holdShape, source: z.literal('action'), answer: actionAnswerSchema }),
+  z.object({ ...holdShape, source: z.literal('session_request'), answer: answerSchema }),
+]);
+
+const heldAnswerSchema = z.object({
+  id: z.string(),
+  source: heldAnswerSourceSchema,
+  itemId: z.string(),
+  rev: z.string(),
+  state: heldAnswerStateSchema,
+  title: z.string().nullable(),
+  remainingMs: z.number(),
+  reasonCode: z.string().nullable(),
+  reason: z.string().nullable(),
+  answer: z.record(z.string(), z.unknown()).nullable(),
+});
+
+const itemSchema = z.object({
+  source: heldAnswerSourceSchema,
+  itemId: z.string(),
+  threadId: z.number().nullable(),
+  projectId: z.number().nullable(),
+  title: z.string(),
+  open: z.boolean(),
+  rev: z.string(),
+  irreversible: z.boolean(),
+  createdAt: z.string(),
+});
+
+/** `changed`, `not_open`, `open_detail_first` and `already_held` carry the item as it is now. */
+const conflictSchema = apiErrorSchema.extend({ item: itemSchema.optional() });
+
+const params = z.object({ id: z.string() });
+
+export const heldAnswerRouteContract = {
+  'POST /api/held-answers': {
+    summary: 'Hold an answer; it is given 5 seconds later. The same `id` again answers 200 with the one already held.',
+    body: holdSchema,
+    response: heldAnswerSchema,
+    status: [200, 201],
+    errors: { 400: apiErrorSchema, 404: apiErrorSchema, 409: conflictSchema },
+    validateInput: true,
+  },
+  'GET /api/held-answers': {
+    summary: 'Held, being sent and returned answers, oldest first. A returned one carries why, and what was answered.',
+    response: z.array(heldAnswerSchema),
+    validateInput: true,
+  },
+  'POST /api/held-answers/:id/cancel': {
+    summary: 'Take a held answer back (409 `already_sending` once it is being sent).',
+    params,
+    response: heldAnswerSchema,
+    errors: { 404: apiErrorSchema, 409: apiErrorSchema },
+    validateInput: true,
+  },
+  'POST /api/held-answers/:id/dismiss': {
+    summary: 'Put a returned answer away.',
+    params,
+    response: heldAnswerSchema,
+    errors: { 404: apiErrorSchema, 409: apiErrorSchema },
+    validateInput: true,
+  },
+} satisfies Record<string, RouteDefinition>;

@@ -21,14 +21,18 @@ export function startLiveWork(app: FastifyInstance, wiring: Wiring): void {
 }
 
 /**
- * The headless conversations whose runners outlived the hub, and after them the workflow steps they carry out. Steps are
- * taken up also when the conversations could not all be: each row then says what became of it.
+ * The headless conversations whose runners outlived the hub, and after them the workflow steps they carry out and the held
+ * answers. Both are taken up also when the conversations could not all be: each row then says what became of it.
  */
 function recoverConversations(app: FastifyInstance, wiring: Wiring): void {
-  void wiring.sessions.recover()
-    .catch((err) => { app.log.warn(`Recovery of conversations failed: ${err}`); })
+  const recovered = wiring.sessions.recover()
+    .catch((err) => { app.log.warn(`Recovery of conversations failed: ${err}`); });
+  void recovered
     .then(() => wiring.stepExecution.recover())
     .catch((err) => { app.log.warn(`Recovery of workflow steps failed: ${err}`); });
+  void recovered
+    .then(() => wiring.heldAnswers.start())
+    .catch((err) => { app.log.warn(`Recovery of held answers failed: ${err}`); });
 }
 
 /** Linked sessions leaked by an earlier run. */

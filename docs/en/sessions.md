@@ -97,6 +97,27 @@ Answer with `POST /api/sessions/:id/requests/:requestId/answer`. The first answe
 
 What was asked and answered is text of the conversation, so it is removed from the database once the request is closed.
 
+### Held answers (sent 5 seconds later)
+
+An answer can be left with the hub for 5 seconds, during which it can be taken back. It covers the questions and permission requests of conversations (`session_request`) and the confirmations and to-dos of threads (`action`). `POST /api/sessions/:id/requests/:requestId/answer` is a separate route and still sends at once. Operator only (no task key, conversation key or read-only device).
+
+| API | What it does |
+|---|---|
+| `POST /api/held-answers` `{ id, source, itemId, rev, answer, openedDetail? }` | Hold. 201; the same `id` again is 200 (409 `id_reused` if the content differs) |
+| `GET /api/held-answers` | The `held`, `sending` and `returned` ones; the time left is `remainingMs` |
+| `POST /api/held-answers/:id/cancel` | Take back. 409 `already_sending` once it is being sent |
+| `POST /api/held-answers/:id/dismiss` | Put a `returned` one away |
+
+- `id` is a UUID the sender makes. `itemId` is `requests[].id` of `GET /api/sessions/:id` for `session_request`, and the `id` of the confirmation or to-do for `action`.
+- `rev` stands for the content as it was read, and is compared both when holding and when sending. For `action` it is the `rev` of `GET /api/actions` as text. No API returns the `rev` of a `session_request` yet (it comes with the screen).
+- What cannot be undone (a permission request, or a confirmation marked `irreversible`) needs `openedDetail: true`, else 409 `open_detail_first`.
+- One answer is held per item (409 `already_held`). An answer that does not fit is refused with 400 when it is held.
+- An answer that could not be given becomes `returned`, and keeps why (`reasonCode`) and what was answered. It is not sent again by itself. `dismiss` it, or answer the same item again, to remove it.
+- If the item is answered directly meanwhile, the direct answer goes and the held one is `returned` (`already_answered`).
+- A held answer outlives the hub and is sent after the restart (after conversations are recovered). An answer of one `id` is taken once. Nothing is sent while an upgrade waits for confirmation or during a rollback.
+- Once sent, cancelled or put away, the answer and the title are removed from the database.
+- The notification is `held-answer:updated` (`id`, `source`, `itemId`, `state`).
+
 ## Background work
 
 A `run_in_background` command and the like keeps running after its turn is completed, and when it ends `claude` starts a turn of its own. While any runs, the process is not ended for being idle. One that never ends (a dev server) is not ended behind the user's back: it is listed in `background` with an operation to stop it. A conversation with background work cannot be archived, and after a settings change a message is refused until the work is stopped. The exception: with no hub for 24 hours the runner ends once the current turn is over, background tasks included, and the next hub puts a `background_ended` notice on the turn.
