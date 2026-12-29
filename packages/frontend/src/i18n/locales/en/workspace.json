@@ -433,7 +433,18 @@
       "settings": "Settings",
       "back": "Back to the current screen",
       "emptyTitle": "Nothing here yet",
-      "emptyDescription": "The new screen is still being built. You can go on working in the current screen."
+      "emptyDescription": "The new screen is still being built. You can go on working in the current screen.",
+      "tabs": {
+        "label": "Open tabs",
+        "close": "Close {{name}}",
+        "closeTab": "Close tab",
+        "unsaved": "Unsaved",
+        "unknownTitle": "Unreadable tab",
+        "cannotOpen": "This version cannot open this tab",
+        "renderFailed": "This tab cannot be shown",
+        "editLost": "Unsaved changes were lost",
+        "saveFailed": "This browser cannot save, so the tabs will not come back after a reload."
+      }
     },
     "loadFailed": {
       "title": "The screen cannot be loaded",

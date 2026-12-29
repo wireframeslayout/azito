@@ -1,0 +1,148 @@
+import type { TFunction } from 'i18next';
+import { useServerPathApi } from '../../../../hooks/useServerPath';
+import { fileDisplayName, fileTabPath, joinRelative } from '../../../../lib/serverPath';
+import ChatTab from '../../../chat/ChatTab';
+import { DiffViewer } from '../../../diff';
+import { fileIconFor } from '../../../files/fileIconFor';
+import FileTabContent from '../../../files/FileTabContent';
+import StorageFilePreview from '../../../StorageFilePreview';
+import type { CloseConfirm, KnownTab, TabBodyProps, TabData, TabKind, TabKindName } from './tabTypes';
+
+type Guard = (value: unknown) => boolean;
+const text: Guard = (value) => typeof value === 'string' && value !== '';
+const count: Guard = (value) => Number.isInteger(value) && (value as number) > 0;
+const optional = (guard: Guard): Guard => (value) => value === undefined || guard(value);
+
+export function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+/** Reads exactly the fields of `D`: each has a guard (so none is forgotten), and no other is taken. */
+function shape<D>(guards: { [K in keyof D]-?: Guard }): (data: unknown) => D | null {
+  return (data) => {
+    const source = asRecord(data);
+    if (!source) return null;
+    const entries = Object.entries(guards as Record<string, Guard>);
+    if (!entries.every(([name, guard]) => guard(source[name]))) return null;
+    return Object.fromEntries(entries.filter(([name]) => source[name] !== undefined).map(([name]) => [name, source[name]])) as D;
+  };
+}
+
+function confirmDirtyClose({ dirty, name, t }: { dirty: boolean; name: string; t: TFunction }): CloseConfirm | null {
+  if (!dirty) return null;
+  return {
+    title: t('workspace:tab.closeDirtyTitle'),
+    message: t('workspace:tab.closeDirtyMessage', { name }),
+    confirmLabel: t('workspace:tab.closeDirtyConfirm'),
+  };
+}
+
+function ChatBody({ data, open, setTitle }: TabBodyProps<TabData['chat']>) {
+  return (
+    <ChatTab
+      projectId={data.projectId}
+      sessionId={data.sessionId}
+      onOpenSession={(sessionId, title) => open('chat', { projectId: data.projectId, sessionId }, title)}
+      onTitle={setTitle}
+    />
+  );
+}
+
+const renameServerField = <D extends { serverName: string }>(data: D, currentName: (name: string) => string): D =>
+  ({ ...data, serverName: currentName(data.serverName) });
+
+const fileId = (data: TabData['file']): string => `file:${data.serverName}:${data.path}`;
+
+function FileBody({ data, close, setDirty }: TabBodyProps<TabData['file']>) {
+  return (
+    <FileTabContent
+      tabId={fileId(data)}
+      serverName={data.serverName}
+      filePath={data.path}
+      projectId={data.projectId}
+      line={data.line}
+      onClose={close}
+      onDirtyChange={setDirty}
+    />
+  );
+}
+
+function StorageFileBody({ data, setDirty }: TabBodyProps<TabData['storage-file']>) {
+  return <StorageFilePreview projectId={data.projectId} filename={data.filename} originalName={data.originalName} onDirtyChange={setDirty} />;
+}
+
+function DiffBody({ data, open }: TabBodyProps<TabData['diff']>) {
+  const serverPathApi = useServerPathApi();
+  return (
+    <DiffViewer
+      serverName={data.serverName}
+      path={data.path}
+      baseBranch={data.baseBranch}
+      onOpenFile={(relativePath) => {
+        const api = serverPathApi(data.serverName);
+        if (!api) return; // the server's OS is not known yet
+        const path = fileTabPath(api, joinRelative(api, data.path, relativePath));
+        open('file', { serverName: data.serverName, path, projectId: data.projectId }, fileDisplayName(api, path));
+      }}
+    />
+  );
+}
+
+/** Everything that differs between the kinds of tab. */
+export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
+  chat: {
+    parse: shape<TabData['chat']>({ projectId: count, sessionId: optional(count) }),
+    idOf: (data) => (data.sessionId === undefined ? `chat:list:${data.projectId}` : `chat:${data.sessionId}`),
+    renameServer: (data) => data,
+    title: (data, savedTitle, { t, chats }) => {
+      const chat = chats.find((c) => c.id === data.sessionId);
+      if (chat) return chat.title ?? t('chat:untitled', { number: chat.number });
+      return savedTitle ?? t('workspace:tab.labels.chat');
+    },
+    icon: () => ({ name: 'transcript' }),
+    Body: ChatBody,
+    closeConfirm: confirmDirtyClose,
+  },
+  file: {
+    parse: shape<TabData['file']>({ serverName: text, path: text, projectId: optional(count), line: optional(count) }),
+    idOf: fileId,
+    renameServer: renameServerField,
+    title: (data, savedTitle) => savedTitle ?? data.path,
+    icon: (_data, title) => {
+      const { icon, color } = fileIconFor(title);
+      return { name: icon, color };
+    },
+    Body: FileBody,
+    closeConfirm: confirmDirtyClose,
+  },
+  'storage-file': {
+    parse: shape<TabData['storage-file']>({ projectId: count, filename: text, originalName: text }),
+    idOf: (data) => `storage-file:${data.projectId}:${data.filename}`,
+    renameServer: (data) => data,
+    title: (data) => data.originalName,
+    icon: (data) => {
+      const { icon, color } = fileIconFor(data.originalName);
+      return { name: icon, color };
+    },
+    Body: StorageFileBody,
+    closeConfirm: confirmDirtyClose,
+  },
+  diff: {
+    parse: shape<TabData['diff']>({ serverName: text, path: text, baseBranch: optional(text), projectId: optional(count) }),
+    idOf: (data) => `diff:${data.serverName}:${data.path}:${data.baseBranch || 'HEAD'}`,
+    renameServer: renameServerField,
+    title: (data, _savedTitle, { t }) => t('workspace:tab.labels.diff', { base: data.baseBranch || 'HEAD' }),
+    icon: () => ({ name: 'kanban' }),
+    Body: DiffBody,
+    closeConfirm: confirmDirtyClose,
+  },
+};
+
+export function isKindName(value: unknown): value is TabKindName {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(TAB_KINDS, value);
+}
+
+/** The entry for a tab, typed to be called with that tab's own data. */
+export function kindFor(tab: Pick<KnownTab, 'kind'>): TabKind<KnownTab['data']> {
+  return TAB_KINDS[tab.kind] as unknown as TabKind<KnownTab['data']>;
+}

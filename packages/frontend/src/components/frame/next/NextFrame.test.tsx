@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../../i18n';
@@ -8,6 +8,8 @@ import { HotkeyProvider } from '../../../hooks/useHotkeys';
 import { useWorkspaceTargets, WorkspaceTargetsProvider } from '../../../hooks/useWorkspaceTargets';
 import { FrameProvider } from '../FrameProvider';
 import FrameHost from '../FrameHost';
+// Loaded up front: the lazy screen would otherwise take longer than a query waits for.
+import './NextFrame';
 
 const mocks = vi.hoisted(() => ({ theme: vi.fn(), broken: false }));
 
@@ -15,6 +17,9 @@ vi.mock('../../ProjectSidebar', () => ({ default: () => null }));
 vi.mock('../../TerminalBackdrop', () => ({ default: () => null }));
 vi.mock('../../../pages/Workspace', () => ({ default: () => <div>current-body</div> }));
 vi.mock('../../global/GlobalPageShell', () => ({ default: () => null }));
+vi.mock('../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
+// The tabs' own content needs the hub; here only which tabs are open is looked at.
+vi.mock('../../chat/ChatTab', () => ({ default: () => null }));
 vi.mock('../../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
 vi.mock('../../../hooks/useToast', () => ({ useToast: () => ({ showToast: () => {} }) }));
 // Only the new screen's own drawing uses the theme: throwing there breaks it and nothing around it.
@@ -34,7 +39,8 @@ function Watch() {
   const value = useWorkspaceTargets();
   targets = value;
   const { setActiveTabId } = value;
-  useEffect(() => { setActiveTabId('chat:1'); }, [setActiveTabId]);
+  // As the current screen leaves it: set before the new one is drawn.
+  useLayoutEffect(() => { setActiveTabId('chat:1'); }, [setActiveTabId]);
   return null;
 }
 
@@ -50,6 +56,9 @@ const openInCurrent = () => act(async () => { fireEvent.click(screen.getByRole('
 const notice = () => screen.getByRole('alertdialog', { name: 'The new screen cannot open this yet' });
 
 beforeEach(async () => {
+  // jsdom has neither; the tab row scrolls its selected tab into view.
+  Element.prototype.scrollIntoView = () => {};
+  vi.stubGlobal('CSS', { escape: (value: string) => value });
   localStorage.clear();
   localStorage.setItem('azito.workspaceFrame', 'next');
   mocks.broken = false;
@@ -104,8 +113,6 @@ describe('the new screen', () => {
 });
 
 describe('a request to open something', () => {
-  const chat = { projectId: 3, sessionId: 9, title: 'Hi' };
-
   async function expectOpens(router: Awaited<ReturnType<typeof mount>>, pathname: string, search: string, state: unknown) {
     notice();
     await openInCurrent();
@@ -137,19 +144,12 @@ describe('a request to open something', () => {
   });
 
   it('takes what a /projects URL asks for', async () => {
-    const router = await mount('/projects/3?chat=9');
+    const router = await mount('/projects/3?task=12');
     await screen.findByText('Alpha');
-    await expectOpens(router, '/workspace/3', '?chat=9', null);
+    await expectOpens(router, '/workspace/3', '?task=12', null);
   });
 
-  it('takes a chat from the location state, and removes it from the new screen', async () => {
-    const router = await mount({ pathname: '/workspace/3', state: { openChat: chat } });
-    await screen.findByText('Alpha');
-    expect(router.state.location.state).toEqual({});
-    await expectOpens(router, '/workspace/3', '', { openChat: chat });
-  });
-
-  it.each(['?task=12', '?chat=9', '?windowId=4&server=local', '?server=local&target=a%3A1'])('takes %s from the URL', async (search) => {
+  it.each(['?task=12', '?windowId=4&server=local', '?server=local&target=a%3A1'])('takes %s from the URL', async (search) => {
     const router = await mount(`/workspace/3${search}`);
     await screen.findByText('Alpha');
     expect(router.state.location.search).toBe('');
@@ -157,10 +157,50 @@ describe('a request to open something', () => {
   });
 
   it('stays in the new screen when closed', async () => {
-    await mount('/workspace/3?chat=9');
+    await mount('/workspace/3?task=12');
     await screen.findByText('Alpha');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(screen.getByText('Alpha')).toBeInTheDocument();
+  });
+});
+
+describe('a request to open a conversation', () => {
+  const chat = { projectId: 3, sessionId: 9, title: 'Hi' };
+  const tab = () => screen.getByRole('tab', { name: 'Hi' });
+
+  it('opens it in a tab, and takes the state off the location', async () => {
+    const router = await mount({ pathname: '/workspace/3', state: { openChat: chat } });
+    expect(await screen.findByRole('tab', { name: 'Hi' })).toHaveAttribute('aria-selected', 'true');
+    expect(router.state.location.state).toEqual({});
+    expect(targets.activeTabId).toBe('chat:9');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it.each(['/workspace/3?chat=9', '/projects/3?chat=9'])('opens %s in a tab, and takes it off the URL', async (url) => {
+    const router = await mount(url);
+    expect(await screen.findByRole('tab', { name: 'Chat' })).toBeInTheDocument();
+    expect(router.state.location.search).toBe('');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps one tab for the same conversation asked for twice', async () => {
+    const router = await mount({ pathname: '/workspace/3', state: { openChat: chat } });
+    await screen.findByRole('tab', { name: 'Hi' });
+    await act(async () => { await router.navigate('/workspace/3', { state: { openChat: chat } }); });
+    expect(screen.getAllByRole('tab')).toHaveLength(1);
+    expect(tab()).toBeInTheDocument();
+  });
+
+  it('offers the current screen for a chat asked for while the new one cannot be shown', async () => {
+    mocks.broken = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const router = await mount('/workspace/3');
+    await screen.findByRole('alert');
+    await act(async () => { await router.navigate('/workspace/3', { state: { openChat: chat } }); });
+    notice();
+    await openInCurrent();
+    expect(await screen.findByText('current-body')).toBeInTheDocument();
+    expect(router.state.location).toMatchObject({ pathname: '/workspace/3', state: { openChat: chat } });
   });
 });

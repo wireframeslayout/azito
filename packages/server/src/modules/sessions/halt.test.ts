@@ -39,7 +39,8 @@ describe('halt', { timeout: 60_000 }, () => {
     const { pid, claudePid } = runnerRecord(fixture, id);
     process.kill(pid, 'SIGKILL');
     await until(() => !isAlive(pid), 'the runner to be gone');
-    expect(isAlive(claudePid)).toBe(true);
+    // On Windows it may go with its runner, whose pipes it had: there is nothing left to end then.
+    if (process.platform !== 'win32') expect(isAlive(claudePid)).toBe(true);
     await harness.sessions.service.halt(id, 5000);
     expect(isAlive(claudePid)).toBe(false);
     expect(fs.existsSync(flag('never'))).toBe(false);

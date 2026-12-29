@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { paths } from '../../paths';
@@ -7,9 +7,7 @@ import { findWindow } from '../WindowStatusDropdown';
 import { useAgentActivity } from '../../hooks/useAgentActivity';
 import { isAgentWindow } from '../../lib/windowViewMode';
 import type { ConnectPaneFn } from '../../lib/terminalRef';
-import { FilePreviewPanel } from '../FileExplorer';
-import { ServersUnavailableNotice } from '../files/ServersUnavailableNotice';
-import { fileTabServersView, retryServersFetch } from '../../lib/serversFetch';
+import FileTabContent from '../files/FileTabContent';
 import StorageFilePreview from '../StorageFilePreview';
 import UnitPanel from './UnitPanel';
 import TaskPanel from './TaskPanel';
@@ -24,12 +22,10 @@ import { SettingsContent, useProjectSettings } from '../ProjectSettings';
 import { DiffViewer } from '../diff';
 import BrowserView from '../BrowserView';
 import ChatTab from '../chat/ChatTab';
-import { Button, LoadingState, Notice } from '../ui';
+import { Button } from '../ui';
 import type { PersistedTab } from '../../hooks/useTabPersistence';
 import { useServerPathApi } from '../../hooks/useServerPath';
-import { useServerStatuses } from '../../hooks/useServerStatuses';
 import { joinRelative } from '../../lib/serverPath';
-import { isFileTabSettled } from '../../lib/fileTabMigration';
 import type { Task, Unit, Project, Session, SidebarMode } from '../../pages/workspace/types';
 import { isSupportedProvider } from '../../lib/gitProvider';
 
@@ -126,15 +122,7 @@ export default function TabContentRenderer({
 }: TabContentRendererProps) {
   const { entries } = useAgentActivity();
   const { t } = useTranslation(['tasks', 'workspace', 'units']);
-  const { t: tf } = useTranslation('files');
   const serverPathApi = useServerPathApi();
-  const { servers, serversLoaded, serversError, refresh: refreshServers } = useServerStatuses();
-  const [retryingServers, setRetryingServers] = useState(false);
-  // A failure stays in `serversError` (the provider sets it) and is shown in the notice; the 30 s poll keeps retrying on its own too.
-  const retryServers = (): void => { void retryServersFetch(refreshServers, setRetryingServers); };
-  const { t: tc } = useTranslation('common');
-  // A saved file tab whose server is gone: not listed, and not a merged server's old name either (that one is renamed).
-  const isServerGone = (name: string): boolean => serversLoaded && !servers.some((s) => s.name === name || (s.aliases ?? []).includes(name));
   const navigate = useNavigate();
 
   // "Back to list" idiom shared with TaskPanel's onBack: activate/open the
@@ -194,46 +182,17 @@ export default function TabContentRenderer({
               reconnectKey={tab.reconnectKey}
             />
       )}
-      {tab.type === 'file' && tab.serverName && tab.filePath && (() => {
-        const view = fileTabServersView({
-          serversLoaded,
-          serversError,
-          settled: isFileTabSettled(tab, serverPathApi(tab.serverName)),
-          serverGone: isServerGone(tab.serverName),
-        });
-        if (view === 'server-gone') {
-          return (
-            <div style={{ padding: 16 }}>
-              <Notice tone="warning" action={<Button variant="default" size="sm" onClick={() => closeTab(tab.id)}>{tf('explorer.closeTab')}</Button>}>
-                {tf('explorer.serverMissing', { server: tab.serverName })}
-              </Notice>
-            </div>
-          );
-        }
-        // A restored tab can still be re-keyed (server renamed, path normalized) once this page load has the server list;
-        // an editor mounted now would be rebuilt then and lose its unsaved content.
-        if (view === 'servers-unavailable') {
-          return (
-            <ServersUnavailableNotice
-              message={tf('explorer.serversUnavailable', { reason: serversError })}
-              retryLabel={tc('actions.retry')}
-              retryingLabel={tc('actions.retrying')}
-              onRetry={retryServers}
-              retrying={retryingServers}
-            />
-          );
-        }
-        if (view === 'loading') return <LoadingState />;
-        return (
-          <FilePreviewPanel
-            serverName={tab.serverName}
-            filePath={tab.filePath}
-            projectId={tab.projectId}
-            initialLine={tab.line}
-            onDirtyChange={setTabDirty ? (dirty) => setTabDirty(tab.id, dirty) : undefined}
-          />
-        );
-      })()}
+      {tab.type === 'file' && tab.serverName && tab.filePath && (
+        <FileTabContent
+          tabId={tab.id}
+          serverName={tab.serverName}
+          filePath={tab.filePath}
+          projectId={tab.projectId}
+          line={tab.line}
+          onClose={() => closeTab(tab.id)}
+          onDirtyChange={setTabDirty ? (dirty) => setTabDirty(tab.id, dirty) : undefined}
+        />
+      )}
       {tab.type === 'storage-file' && tab.storageFileData && (
         <StorageFilePreview
           projectId={tab.storageFileData.projectId}
