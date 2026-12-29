@@ -44,7 +44,7 @@ function Tile({ image, imageKey, more, onOpen, onOpenRest }: { image: MediaBlock
           <span role="status">{t(`media.failure.${reason}`)}</span>
           {!absence && <button type="button" className="btn media-retry" onClick={retry}>{t('media.retry')}</button>}
           {more > 0 && (
-            <button type="button" className="btn media-retry" onClick={onOpenRest} aria-label={t('media.openRest', { count: more })}>+{more}</button>
+            <button type="button" className="btn media-retry" data-media-image-key={imageKey} onClick={onOpenRest} aria-label={t('media.openRest', { count: more })}>+{more}</button>
           )}
         </div>
       ) : (

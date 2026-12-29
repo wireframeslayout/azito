@@ -132,6 +132,8 @@ describe('MediaBlocks', () => {
     fireEvent.click(screen.getByRole('button', { name: /media\.openRest .*2/ }));
     expect(screen.getByRole('dialog').textContent).toContain('3 / 4');
     await waitFor(() => expect(screen.getByRole('img', { name: 'shot-3.png' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'media.close' }));
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-media-image-key', 'm2:1'));
   });
 
   it('says so, with another try, for bytes that cannot be drawn: on the tile and enlarged', async () => {
