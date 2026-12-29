@@ -670,11 +670,13 @@ A Windows agent is also updated automatically when the hub starts and its versio
 ### From v0.14: `azito rollback`
 
 ```bash
-azito rollback --yes                # after an in-app update: back to the version it came from
+azito rollback --yes                # back to the version before the last in-app update
 azito rollback --to v0.13.0 --yes   # name the version
 ```
 
-It refuses when the version has no database to go back to (an installation that started with v0.14 cannot go back). It refuses while tasks are running or a chat is working, unfinished tasks have open turns or questions, or a process runs in an agent window (including one that cannot be told). What cannot be checked is not taken as stopped. A server that cannot be reached is named; to go on without checking it add `--accept-unreachable <server>`. Between stopping the hub and switching the version, typing into attached terminals is refused too (before the confirmation, terminal input is accepted). Windows that were never registered (made from the older sessions screen) cannot be checked: close them yourself. It stops the hub, checks that it stopped, switches the version and starts it. If it was cut off, run it again to finish (after the switch, `azito start`). **What was written after the upgrade is not shown by the older version** (it stays in `data.g2.db`). From a source checkout, stop the hub and check out the older version.
+Without a version, the previous one is taken from the last successful update recorded in `update.log`, and only when that update went to the version in use and the version has not been switched since (`current` / `current.txt` not rewritten). After an `azito rollback`, a switch by hand, or a reinstall with `install.sh` / `install.ps1`, it is not known: nothing is changed and the installed versions are listed, to be chosen with `--to`.
+
+It refuses when the version has no database to go back to (an installation that started with v0.14 cannot go back). It refuses while tasks are running or a chat is working, unfinished tasks have open turns or questions, or a process runs in an agent window (including one that cannot be told). What cannot be checked is not taken as stopped. A server that cannot be reached is named; to go on without checking it add `--accept-unreachable <server>`. Between stopping the hub and switching the version, typing into attached terminals is refused too (before the confirmation, terminal input is accepted). Windows that were never registered (made from the older sessions screen) cannot be checked: close them yourself. It stops the hub, checks that it stopped, switches the version and starts it. If it was cut off, run it again to finish (after the switch, `azito start`). **After going back across a change of database generation, what was written after the upgrade is not shown by the older version** (it stays in `data.g2.db`). Within one generation the same database is used. From a source checkout, stop the hub and check out the older version.
 
 Switching by hand, below, does not check for running work.
 

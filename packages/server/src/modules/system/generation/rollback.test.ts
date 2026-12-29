@@ -13,6 +13,8 @@ function machine() {
   const host: RollbackHost = {
     currentVersion: () => world.version,
     isInstalled: (version) => version === 'v0.13.0',
+    installedVersions: () => ['v0.13.0', 'v0.14.0'],
+    usesSameDatabase: () => false,
     databaseProblem: () => world.noDatabase,
     activeWork: async () => world.active,
     readState: () => world.state,
@@ -104,5 +106,24 @@ describe('rollback', () => {
   it('refuses a version that is not installed', async () => {
     const { host } = machine();
     await expect(runRollback(host, 'v0.1.0')).rejects.toThrow(/not installed/);
+  });
+
+  it('has the person choose among the other installed versions when the version is not known', async () => {
+    const { world, host } = machine();
+    await expect(runRollback(host, undefined)).rejects.toThrow(/--to <version> --yes`: v0\.13\.0$/);
+    expect(world).toMatchObject({ version: 'v0.14.0', hub: true, state: null, calls: [] });
+  });
+
+  it('says that later writes are not shown only when the databases differ', async () => {
+    const said = async (same: boolean): Promise<string> => {
+      const { host } = machine();
+      const lines: string[] = [];
+      host.usesSameDatabase = () => same;
+      host.log = (line) => { lines.push(line); };
+      await runRollback(host, 'v0.13.0');
+      return lines.at(-1)!;
+    };
+    expect(await said(false)).toContain('is not shown by v0.13.0');
+    expect(await said(true)).not.toContain('not shown');
   });
 });

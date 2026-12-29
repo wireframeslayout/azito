@@ -61,6 +61,25 @@ export class UpdateStateManager {
     this.guard.appendSecretFile(this.logPath, `[${timestamp}] ${line}\n`);
   }
 
+  /**
+   * The version the in-app update that last succeeded came from, when `current` is still where it left the hub: it went to
+   * `current`, and the pointer has not been written since (`switchedAtMs`: a rollback, a switch by hand or a reinstall writes
+   * it). Null when that cannot be told. The log is read, not the state: the state is cleared once it has been shown.
+   */
+  previousVersionOf(current: string, switchedAtMs: number): string | null {
+    let content: string;
+    try {
+      content = fs.readFileSync(this.logPath, 'utf-8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw err;
+    }
+    const last = content.split('\n').map((line) => SUCCESS_LINE.exec(line.trimEnd())).filter((match) => match !== null).at(-1);
+    if (!last) return null;
+    const [, at, fromVersion, toVersion] = last;
+    return toVersion === current && switchedAtMs <= Date.parse(at) ? fromVersion : null;
+  }
+
   readLog(tailLines: number = LOG_TAIL_DEFAULT): string[] {
     let content: string;
     try {
@@ -72,6 +91,13 @@ export class UpdateStateManager {
     return currentRunLines(lines).slice(-tailLines);
   }
 }
+
+/** What `update-run` of every version so far writes when it succeeds; `previousVersionOf` reads it back. */
+export function updateSucceededLine(fromVersion: string, toVersion: string): string {
+  return `Update succeeded: ${fromVersion} -> ${toVersion}`;
+}
+
+const SUCCESS_LINE = /^\[([^\]]*)\] Update succeeded: (\S+) -> (\S+)$/;
 
 const RUN_START_LINE = /^\[[^\]]*\] Update started:/;
 

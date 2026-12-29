@@ -3,6 +3,10 @@ import type { RollbackState } from './rollbackState';
 /** What a rollback does to this machine; the CLI wires the real ones. */
 export interface RollbackHost {
   currentVersion(): string;
+  /** The versions whose folders are there. */
+  installedVersions(): string[];
+  /** Whether both versions use the same database, so that the earlier one shows everything written since. */
+  usesSameDatabase(a: string, b: string): boolean;
   /** Whether the version's folder is there to go back to. */
   isInstalled(version: string): boolean;
   /** Why the database `version` uses cannot be gone back to, or null. `read`: the hub is stopped, so it can be opened. */
@@ -51,6 +55,13 @@ async function whatForbidsSwitching(host: RollbackHost, toVersion: string): Prom
   return host.stopRunners().then(() => null, (err: unknown) => new Error(`Nothing was changed: ${(err as Error).message}`));
 }
 
+function unknownVersion(others: string[]): Error {
+  const choose = others.length === 0
+    ? 'No other version is installed here.'
+    : `Choose one of the installed versions and run \`azito rollback --to <version> --yes\`: ${others.join(', ')}`;
+  return new Error(`Nothing was changed: which version to go back to is not known. ${choose}`);
+}
+
 function begin(host: RollbackHost, toVersion: string | undefined): RollbackState {
   const earlier = host.readState();
   // Switched once and switched back since (a new upgrade): that rollback is over.
@@ -60,8 +71,8 @@ function begin(host: RollbackHost, toVersion: string | undefined): RollbackState
     }
     return earlier;
   }
-  if (toVersion === undefined) throw new Error('Which version to go back to is not known: name it, for example `azito rollback --to v0.13.0 --yes`');
   const fromVersion = host.currentVersion();
+  if (toVersion === undefined) throw unknownVersion(host.installedVersions().filter((version) => version !== fromVersion));
   if (toVersion === fromVersion) throw new Error(`${toVersion} is the version in use`);
   if (!host.isInstalled(toVersion)) throw new Error(`${toVersion} is not installed here, so it cannot be gone back to`);
   return { fromVersion, toVersion, step: 'checking' };
@@ -107,5 +118,8 @@ export async function runRollback(host: RollbackHost, toVersion: string | undefi
   const asked = await host.startHub();
   host.clearState();
   // Where nothing could be asked, how to start it has just been said.
-  host.log(`Switched to ${state.toVersion}${asked ? ' and asked it to start (check with `azito status`)' : ''}. What was written after the upgrade stays in this version's database and is not shown by ${state.toVersion}.`);
+  const notShown = host.usesSameDatabase(state.fromVersion, state.toVersion)
+    ? ''
+    : ` What was written after the upgrade stays in ${state.fromVersion}'s database and is not shown by ${state.toVersion}.`;
+  host.log(`Switched to ${state.toVersion}${asked ? ' and asked it to start (check with `azito status`)' : ''}.${notShown}`);
 }

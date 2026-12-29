@@ -9,7 +9,7 @@ import { hostTarOf } from '../../shared/os/hostTar';
 import { runCommandSpec, runHostOf } from '../../shared/exec/runCommandSpec';
 import { SchtasksClient, rawRunnerOf } from '../../shared/os/taskScheduler/schtasks';
 import { getBundleRoot } from '../../shared/releaseInfo';
-import { UpdateStateManager, type UpdateState, type UpdateStep } from './UpdateStateManager';
+import { UpdateStateManager, updateSucceededLine, type UpdateState, type UpdateStep } from './UpdateStateManager';
 import { computeLocalSha256, readSha256FromSumsFile } from '../servers/agent-deploy/integrityVerifier';
 import { HUB_SERVICE, runCommand, serviceManagerOfKind, type AnyServiceManagerKind } from './serviceManager';
 import { createServiceManager } from './createServiceManager';
@@ -283,7 +283,7 @@ export async function runUpdateSteps(
     state.status = 'success';
     state.completedAt = new Date().toISOString();
     stateManager.write(state);
-    stateManager.appendLog(`Update succeeded: ${args.oldVersion} -> ${args.version}`);
+    stateManager.appendLog(updateSucceededLine(args.oldVersion, args.version));
   } catch (err) {
     const message = (err as Error).message;
     stateManager.appendLog(`Update failed at step "${state.step}": ${message}. Rolling back to ${args.oldVersion}`);
