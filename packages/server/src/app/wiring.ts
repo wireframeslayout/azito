@@ -133,6 +133,9 @@ import { SqliteThreadNoteRepository } from '../modules/threads/notes/SqliteThrea
 import { ThreadArchiveService } from '../modules/threads/ThreadArchiveService';
 import { SqliteThreadViewRepository } from '../modules/threads/SqliteThreadViewRepository';
 import { ThreadViews } from '../modules/threads/ThreadViews';
+import { ThreadChanges } from '../modules/threads/changes/ThreadChanges';
+import { SqliteThreadPlaceRepository } from '../modules/threads/changes/SqliteThreadPlaceRepository';
+import { GitDiffService } from '../modules/git/GitDiffService';
 import { ThreadGate } from '../modules/threads/ThreadGate';
 import { SqliteRunRepository } from '../modules/runs/SqliteRunRepository';
 import { SqliteThreadReferenceRepository } from '../modules/threads/references/SqliteThreadReferenceRepository';
@@ -385,6 +388,8 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   executeTaskUseCase: ExecuteTaskUseCase;
   threadArchiveService: ThreadArchiveService;
   threadViews: ThreadViews;
+  /** One for the hub: it holds what was counted a moment ago. */
+  threadChanges: ThreadChanges;
   threadArtifacts: ThreadArtifacts;
   agentActivityMonitor: AgentActivityMonitor;
   interactionMonitor: InteractionMonitor;
@@ -1292,6 +1297,11 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   });
   const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, appServices.threadGate);
   const threadViews = new ThreadViews(new SqliteThreadViewRepository(db), (sessionIds) => sessions.service.activitiesOf(sessionIds));
+  const threadChanges = new ThreadChanges({
+    places: new SqliteThreadPlaceRepository(db),
+    servers: repos.serverRepo,
+    git: new GitDiffService(infra.transportFactory),
+  });
   const threadArtifacts = new ThreadArtifacts(
     new SqliteThreadArtifactRepository(db),
     (sessionIds) => wiki.queries.sessionProposals({ role: 'operator' }, sessionIds),
@@ -1327,6 +1337,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     executeTaskUseCase,
     threadArchiveService,
     threadViews,
+    threadChanges,
     threadArtifacts,
     agentActivityMonitor,
     interactionMonitor,

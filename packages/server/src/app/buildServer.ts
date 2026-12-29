@@ -100,6 +100,7 @@ import { handleNotificationStream } from '../modules/notifications/ws/notificati
 import sessionRoutes from '../modules/sessions/routes';
 import threadRoutes from '../modules/threads/routes';
 import threadReferenceRoutes from '../modules/threads/references/routes';
+import threadChangeRoutes from '../modules/threads/changes/routes';
 import threadArtifactRoutes from '../modules/threads/artifacts/routes';
 import sessionBrowseRoutes from '../modules/sessions/browseRoutes';
 import subagentRoutes from '../modules/sessions/subagentRoutes';
@@ -649,6 +650,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
       });
     },
   });
+  await app.register(threadChangeRoutes, { threadRepo, threadChanges: wiring.threadChanges });
   await app.register(threadNoteRoutes, { notes: new ThreadNoteService(threadNoteRepo, notificationBus) });
   await app.register(windowsRoutes, {
     windowRepo, projectRepo, taskRepo, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory,
