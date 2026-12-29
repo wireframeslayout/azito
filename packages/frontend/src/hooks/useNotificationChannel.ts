@@ -9,6 +9,8 @@ export interface NotificationHandlers {
   /** A headless conversation changed (its state, turns or name). */
   onAgentSessionUpdated?: (sessionId: number) => void;
   onAgentSessionWaiting?: (payload: SessionWaitingPayload) => void;
+  /** A thread was made, renamed, archived or given a conversation. */
+  onThreadUpdated?: (threadId: number) => void;
   onTaskStatus?: (payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string }) => void;
   onPaneExited?: (serverName: string) => void;
   onAgentActivity?: (payload: AgentActivityPayload) => void;
@@ -123,6 +125,9 @@ export function useNotificationChannel(handlers: NotificationHandlers): void {
           break;
         case 'agent-session:waiting':
           h.onAgentSessionWaiting?.(event.payload);
+          break;
+        case 'thread:updated':
+          h.onThreadUpdated?.(event.payload.threadId);
           break;
         case 'task:status':
           h.onTaskStatus?.(event.payload);

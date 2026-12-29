@@ -1,5 +1,5 @@
 .next-tabs {
-  display: flex; flex-shrink: 0; min-width: 0; overflow-x: auto; scrollbar-width: thin;
+  display: flex; flex-shrink: 0; min-width: 0; overflow-x: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--surface-fg) 22%, transparent) transparent;
   gap: var(--space-1); padding: var(--space-1) var(--space-2); background: var(--bg-card);
 }
 .next-tab {

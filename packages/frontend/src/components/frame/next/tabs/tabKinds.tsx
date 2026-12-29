@@ -6,6 +6,7 @@ import { DiffViewer } from '../../../diff';
 import { fileIconFor } from '../../../files/fileIconFor';
 import FileTabContent from '../../../files/FileTabContent';
 import StorageFilePreview from '../../../StorageFilePreview';
+import ThreadView from '../../../threads/ThreadView';
 import type { CloseConfirm, KnownTab, TabBodyProps, TabData, TabKind, TabKindName } from './tabTypes';
 
 type Guard = (value: unknown) => boolean;
@@ -48,6 +49,24 @@ function ChatBody({ data, isVisible, open, setTitle }: TabBodyProps<TabData['cha
     />
   );
 }
+
+function ThreadBody({ data, isVisible, close, setData, setTitle }: TabBodyProps<TabData['thread']>) {
+  return (
+    <ThreadView
+      threadId={data.threadId}
+      sessionId={data.sessionId}
+      isVisible={isVisible}
+      onSelectSession={(sessionId) => setData({ threadId: data.threadId, sessionId })}
+      onTitle={setTitle}
+      onClose={close}
+    />
+  );
+}
+
+const chatId = (data: TabData['chat']): string => (data.sessionId === undefined ? `chat:list:${data.projectId}` : `chat:${data.sessionId}`);
+const threadTabId = (data: TabData['thread']): string => `thread:${data.threadId}`;
+const storageFileId = (data: TabData['storage-file']): string => `storage-file:${data.projectId}:${data.filename}`;
+const diffId = (data: TabData['diff']): string => `diff:${data.serverName}:${data.path}:${data.baseBranch || 'HEAD'}`;
 
 const renameServerField = <D extends { serverName: string }>(data: D, currentName: (name: string) => string): D =>
   ({ ...data, serverName: currentName(data.serverName) });
@@ -93,8 +112,10 @@ function DiffBody({ data, open }: TabBodyProps<TabData['diff']>) {
 export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
   chat: {
     parse: shape<TabData['chat']>({ projectId: count, sessionId: optional(count) }),
-    idOf: (data) => (data.sessionId === undefined ? `chat:list:${data.projectId}` : `chat:${data.sessionId}`),
+    idOf: chatId,
+    watchedId: chatId,
     renameServer: (data) => data,
+    isTitlePrivate: true,
     title: (data, savedTitle, { t, chats }) => {
       const chat = chats.find((c) => c.id === data.sessionId);
       if (chat) return chat.title ?? t('chat:untitled', { number: chat.number });
@@ -104,10 +125,24 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     Body: ChatBody,
     closeConfirm: confirmDirtyClose,
   },
+  thread: {
+    parse: shape<TabData['thread']>({ threadId: count, sessionId: optional(count) }),
+    idOf: threadTabId,
+    watchedId: (data) => (data.sessionId === undefined ? threadTabId(data) : `chat:${data.sessionId}`),
+    renameServer: (data) => data,
+    isTitlePrivate: true,
+    // A thread of a conversation that has no name yet has an empty title.
+    title: (data, savedTitle) => savedTitle || `#${data.threadId}`,
+    icon: () => ({ name: 'transcript' }),
+    Body: ThreadBody,
+    closeConfirm: confirmDirtyClose,
+  },
   file: {
     parse: shape<TabData['file']>({ serverName: text, path: text, projectId: optional(count), line: optional(count) }),
     idOf: fileId,
+    watchedId: fileId,
     renameServer: renameServerField,
+    isTitlePrivate: false,
     title: (data, savedTitle) => savedTitle ?? data.path,
     icon: (_data, title) => {
       const { icon, color } = fileIconFor(title);
@@ -118,8 +153,10 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
   },
   'storage-file': {
     parse: shape<TabData['storage-file']>({ projectId: count, filename: text, originalName: text }),
-    idOf: (data) => `storage-file:${data.projectId}:${data.filename}`,
+    idOf: storageFileId,
+    watchedId: storageFileId,
     renameServer: (data) => data,
+    isTitlePrivate: false,
     title: (data) => data.originalName,
     icon: (data) => {
       const { icon, color } = fileIconFor(data.originalName);
@@ -130,8 +167,10 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
   },
   diff: {
     parse: shape<TabData['diff']>({ serverName: text, path: text, baseBranch: optional(text), projectId: optional(count) }),
-    idOf: (data) => `diff:${data.serverName}:${data.path}:${data.baseBranch || 'HEAD'}`,
+    idOf: diffId,
+    watchedId: diffId,
     renameServer: renameServerField,
+    isTitlePrivate: false,
     title: (data, _savedTitle, { t }) => t('workspace:tab.labels.diff', { base: data.baseBranch || 'HEAD' }),
     icon: () => ({ name: 'kanban' }),
     Body: DiffBody,

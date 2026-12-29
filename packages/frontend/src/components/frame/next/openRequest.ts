@@ -19,7 +19,15 @@ interface ChatRequest {
   title: string | null;
 }
 
+export interface ThreadRequest {
+  threadId: number;
+  /** Not set: the conversation the thread's tab already had, or the thread's own first one. */
+  sessionId?: number;
+  title?: string | null;
+}
+
 interface LocationState {
+  openThread?: ThreadRequest;
   openTaskId?: number;
   openTaskTitle?: string;
   from?: 'global' | 'workspace';
@@ -37,6 +45,21 @@ export function terminalRequest(req: TerminalOpenTarget, projectId?: string): Op
   return { projectId, search: `?${new URLSearchParams(params)}`, onAccepted: req.onAccepted };
 }
 
+const positiveId = (value: string | null): number | undefined => {
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : undefined;
+};
+
+/** The thread the location asks to open. Only the new screen has tabs for threads. */
+export function threadRequestFromLocation(search: string, state: unknown): ThreadRequest | null {
+  const asked = state as LocationState | null;
+  if (asked?.openThread) return asked.openThread;
+  if (asked?.openChat || asked?.openTaskId) return null;
+  const params = new URLSearchParams(search);
+  const threadId = positiveId(params.get('thread'));
+  return threadId === undefined ? null : { threadId, sessionId: positiveId(params.get('chat')) };
+}
+
 /** The conversation the location asks to open, if that is what it asks for first. */
 export function chatRequestFromLocation(search: string, state: unknown, projectId?: string): ChatRequest | null {
   const asked = state as LocationState | null;
@@ -51,6 +74,8 @@ export function chatRequestFromLocation(search: string, state: unknown, projectI
 /** What the location asks to open, in the order the current screen reads it. */
 export function requestFromLocation(search: string, state: unknown, projectId?: string): OpenRequest | null {
   const asked = state as LocationState | null;
+  // Not for the current screen: it stays where it is, and a reload of the new one opens it.
+  if (threadRequestFromLocation(search, state)) return null;
   if (asked?.openChat) return { projectId: asked.openChat.projectId, state: { openChat: asked.openChat } };
   if (asked?.openTaskId) {
     const { openTaskId, openTaskTitle, from } = asked;
