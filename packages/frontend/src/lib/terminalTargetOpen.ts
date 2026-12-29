@@ -7,6 +7,8 @@ export interface TerminalOpenTarget {
   serverName: string;
   target: string;
   windowId?: number;
+  /** Called by a screen that asked before opening, once the person says yes. */
+  onAccepted?: () => void;
 }
 
 /** The other direction of `resolveTerminalOpen`, for an opener that takes a request instead of a ref. */

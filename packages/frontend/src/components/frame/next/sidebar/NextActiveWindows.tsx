@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { useCrossProjectNavigation } from '../../../../hooks/useCrossProjectNavigation';
 import { useWorkspaceCatalog } from '../../../../hooks/useWorkspaceCatalog';
 import type { ConnectPaneFn } from '../../../../lib/terminalRef';
@@ -19,11 +19,15 @@ export default function NextActiveWindows({ onOpen }: { onOpen?: () => void }) {
   }), [allProjects, allTasks]);
   const taskWindows = useMemo(() => taskWindowEntries(allTasks), [allTasks]);
 
+  // Given by the row just before it opens; goes with the request, and is called if the person says yes.
+  const markSeen = useRef<() => void>(undefined);
+
   const connectPane: ConnectPaneFn = (refOrServerName, targetOrProjectId, projectId) => {
+    const onAccepted = markSeen.current;
     if (typeof refOrServerName === 'string') {
-      openTerminal({ serverName: refOrServerName, target: targetOrProjectId as string }, projectId);
+      openTerminal({ serverName: refOrServerName, target: targetOrProjectId as string, onAccepted }, projectId);
     } else {
-      openTerminal(openTargetOfRef(refOrServerName), targetOrProjectId as number | undefined);
+      openTerminal({ ...openTargetOfRef(refOrServerName), onAccepted }, targetOrProjectId as number | undefined);
     }
     onOpen?.();
   };
@@ -33,7 +37,8 @@ export default function NextActiveWindows({ onOpen }: { onOpen?: () => void }) {
       titleData={titleData}
       taskWindows={taskWindows}
       connectPane={connectPane}
-      openTask={(taskId, _title, projectId) => { openTaskInProject(taskId, projectId); onOpen?.(); }}
+      openTask={(taskId, _title, projectId) => { openTaskInProject(taskId, projectId, markSeen.current); onOpen?.(); }}
+      holdSeen={(mark) => { markSeen.current = mark; }}
       collapseStorageKey={COLLAPSE_KEY}
     />
   );

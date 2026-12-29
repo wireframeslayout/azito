@@ -1,4 +1,4 @@
-import type { Ref } from 'react';
+import type { CSSProperties, Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useIsReadOnly } from '../../../../hooks/useAuthSelf';
@@ -9,6 +9,9 @@ import { IconButton } from '../../../ui/IconButton';
 import { useReturnToCurrentFrame } from '../../useReturnToCurrentFrame';
 import NextActiveWindows from './NextActiveWindows';
 import SidebarNav from './SidebarNav';
+
+/** The settings button while the settings are open: inline, over the button's own inline colors. */
+const LIT_STYLE: CSSProperties = { color: 'var(--accent)', background: 'var(--selected-bg-strong)' };
 
 export interface NextSidebarProps {
   onSearch: () => void;
@@ -26,6 +29,7 @@ export default function NextSidebar({ onSearch, onAddEnvironment, collapse, onOp
   const { pathname } = useLocation();
   const readOnly = useIsReadOnly();
   const returnToCurrent = useReturnToCurrentFrame();
+  const onSettings = matchSettingsPath(pathname) !== null;
 
   return (
     <div className="next-sidebar-body">
@@ -41,7 +45,10 @@ export default function NextSidebar({ onSearch, onAddEnvironment, collapse, onOp
           type="button"
           title={t('frame.next.settings')}
           aria-label={t('frame.next.settings')}
-          aria-current={matchSettingsPath(pathname) ? 'page' : undefined}
+          aria-current={onSettings ? 'page' : undefined}
+          // IconButton takes a given class in place of its own, so both are named.
+          className={onSettings ? 'icon-btn raised-surface' : 'icon-btn'}
+          style={onSettings ? LIT_STYLE : undefined}
           onClick={() => navigate(paths.settings())}
         >
           <Icon name="settings" size={16} />

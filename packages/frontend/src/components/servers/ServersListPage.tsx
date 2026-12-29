@@ -84,7 +84,7 @@ export default function ServersListPage() {
         )}
       </div>
 
-      <ManagedAddServerModal mgmt={mgmt} />
+      <ManagedAddServerModal form={mgmt} />
     </div>
   );
 }

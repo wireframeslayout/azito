@@ -6,7 +6,7 @@ const onResize = vi.fn();
 const onCommit = vi.fn();
 
 function mount(drawn = { width: 320, limit: 600 }) {
-  render(<SidebarResizeHandle label="width" width={320} minWidth={200} maxWidth={600} defaultWidth={320}
+  render(<SidebarResizeHandle label="width" width={320} drawn={drawn} minWidth={200} defaultWidth={320}
     measure={() => drawn} onResize={onResize} onCommit={onCommit} />);
   return screen.getByRole('separator', { name: 'width' });
 }

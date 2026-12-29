@@ -139,12 +139,16 @@ test('keeps the sidebar over the global pages, and folded across a reload', asyn
   await page.goBack();
   await expect(settings).toHaveAttribute('aria-current', 'page');
 
+  // Nothing to take hold of, a scrollbar first, is drawn under the width handle.
+  const handle = sidebar(page).getByRole('separator', { name: 'サイドバーの幅' });
+  const body = (await page.locator('.next-sidebar-body').boundingBox())!;
+  expect(body.x + body.width).toBeLessThanOrEqual((await handle.boundingBox())!.x);
+
   await sidebar(page).getByRole('button', { name: 'サイドバーを折りたたむ' }).click();
   await page.reload();
   await sidebar(page).getByRole('button', { name: 'サイドバーを開く' }).click();
   await expect(environments).toBeVisible();
 
-  const handle = sidebar(page).getByRole('separator', { name: 'サイドバーの幅' });
   await handle.focus();
   await page.keyboard.press('ArrowRight');
   await page.reload();

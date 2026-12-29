@@ -39,9 +39,14 @@ export interface ActiveWindowsSectionProps {
   taskWindows: Array<{ serverName: string; tmuxTarget: string; taskId: number }>;
   /** Where the open / closed state is kept; a screen of its own gives its own. */
   collapseStorageKey?: string;
+  /**
+   * For a screen that asks before it opens a terminal or a task: called just before `connectPane` / `openTask` with
+   * what marks a finished row as seen, to be called once the person says yes. Without it the row is marked at once.
+   */
+  holdSeen?: (markSeen: () => void) => void;
 }
 
-export default function ActiveWindowsSection({ titleData, connectPane, openTask, taskWindows, collapseStorageKey = COLLAPSE_STORAGE_KEY }: ActiveWindowsSectionProps) {
+export default function ActiveWindowsSection({ titleData, connectPane, openTask, taskWindows, collapseStorageKey = COLLAPSE_STORAGE_KEY, holdSeen }: ActiveWindowsSectionProps) {
   const openTerminal = useOpenTerminalTarget(connectPane);
   const { openChat } = useCrossProjectNavigation();
   const { t } = useTranslation(['workspace', 'tasks']);
@@ -137,13 +142,17 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
             const handleRowOpen = () => {
               if (row.sessionId != null) {
                 openChat(row.projectId!, row.sessionId, row.sessionTitle ?? null);
-              } else if (taskId != null) {
+                markSeenIfFinished();
+                return;
+              }
+              holdSeen?.(markSeenIfFinished);
+              if (taskId != null) {
                 selectTaskTerminal(taskId, { serverName: row.serverName, target: row.target });
                 openTask(taskId, t('tasks:detail.taskRef', { id: taskId }), row.projectId);
               } else {
                 openTerminal({ serverName: row.serverName, target: row.target, windowId: row.windowId }, row.projectId);
               }
-              markSeenIfFinished();
+              if (!holdSeen) markSeenIfFinished();
             };
             const historyStart = row.seenAt != null && (index === 0 || rows[index - 1].seenAt == null);
             return (

@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => ({
   sidebarBroken: false,
   contentBroken: false,
   search: vi.fn(),
+  widen: new Set<() => void>(),
+  resized: new Set<() => void>(),
 }));
 
 vi.mock('../../../../api/client', () => ({ api: vi.fn(async () => []) }));
@@ -31,7 +33,20 @@ vi.mock('../../../../hooks/useChatSessions', () => ({ useChatSessions: () => [] 
 vi.mock('../../../../hooks/useWorkspaceCatalog', () => ({ useWorkspaceCatalog: () => ({ allProjects: [], allTasks: [], projectsLoaded: true, error: null }) }));
 vi.mock('../../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
 vi.mock('../../../../hooks/useAuthSelf', () => ({ useIsReadOnly: () => mocks.readOnly }));
-vi.mock('../../../../hooks/useIsMobile', () => ({ useIsMobile: () => mocks.mobile }));
+vi.mock('../../../../hooks/useIsMobile', async () => {
+  const { useEffect, useState } = await import('react');
+  return {
+    useIsMobile: () => {
+      const [, redraw] = useState(0);
+      useEffect(() => {
+        const update = () => redraw((n) => n + 1);
+        mocks.widen.add(update);
+        return () => { mocks.widen.delete(update); };
+      }, []);
+      return mocks.mobile;
+    },
+  };
+});
 vi.mock('../../../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
 vi.mock('../../../../hooks/useToast', () => ({ useToast: () => ({ showToast: () => {} }) }));
 vi.mock('../../../../hooks/useTerminalTheme', () => ({
@@ -52,7 +67,11 @@ vi.mock('../../../TerminalBackdrop', () => ({ default: () => null }));
 vi.mock('../../../../pages/Workspace', () => ({ default: () => <div>current-body</div> }));
 vi.mock('../../../global/GlobalPageShell', () => ({ default: () => <div>global-body</div> }));
 
-vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+vi.stubGlobal('ResizeObserver', class {
+  constructor(private readonly update: () => void) {}
+  observe() { mocks.resized.add(this.update); }
+  disconnect() { mocks.resized.delete(this.update); }
+});
 
 async function mount(path: string) {
   const router = createMemoryRouter([{
@@ -165,6 +184,94 @@ describe('the sidebar of the new screen', () => {
     await press('Search');
     expect(mocks.search).toHaveBeenCalledWith(button('Menu'));
     expect(screen.getByRole('dialog', { name: 'Menu' })).not.toHaveClass('is-open');
+  });
+});
+
+describe('the focus and the handle of the sidebar', () => {
+  const widen = () => act(async () => { mocks.mobile = false; mocks.widen.forEach((update) => update()); });
+
+  it('gives the focus to "Menu" when a terminal is not opened after all', async () => {
+    mocks.mobile = true;
+    await mount('/workspace/3');
+    await screen.findByRole('button', { name: 'Menu' });
+    act(() => mocks.send(window()));
+    button('Menu').focus();
+    await press('Menu');
+    const row = screen.getByTitle('win1 · W-1');
+    row.focus();
+    await act(async () => { fireEvent.click(row); });
+    await press('Cancel');
+    await vi.waitFor(() => expect(button('Menu')).toHaveFocus());
+  });
+
+  it('gives the focus to the column when the screen is widened with the sheet open', async () => {
+    mocks.mobile = true;
+    await mount('/workspace/3');
+    await screen.findByRole('button', { name: 'Menu' });
+    await press('Menu');
+    await widen();
+    await vi.waitFor(() => expect(button('Collapse the sidebar')).toHaveFocus());
+  });
+
+  it('leaves the focus alone when the screen is widened with the sheet closed', async () => {
+    mocks.mobile = true;
+    await mount('/workspace/3');
+    await screen.findByRole('button', { name: 'Menu' });
+    await widen();
+    expect(button('Collapse the sidebar')).not.toHaveFocus();
+  });
+
+  it('tells the drawn width and its limit, and follows the window without saving', async () => {
+    let row = 769;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const width = this.tagName === 'ASIDE' ? Math.min(600, row - 320) : row;
+      return { width } as DOMRect;
+    });
+    localStorage.setItem(SIDEBAR_KEY, JSON.stringify({ v: 1, width: 600 }));
+    await mount('/workspace/3');
+    const handle = await screen.findByRole('separator', { name: 'Sidebar width' });
+    expect(handle).toHaveAttribute('aria-valuenow', '449');
+    expect(handle).toHaveAttribute('aria-valuemax', '449');
+    row = 1440;
+    act(() => mocks.resized.forEach((update) => update()));
+    expect(handle).toHaveAttribute('aria-valuenow', '600');
+    expect(handle).toHaveAttribute('aria-valuemax', '600');
+    expect(JSON.parse(localStorage.getItem(SIDEBAR_KEY)!)).toEqual({ v: 1, width: 600 });
+  });
+
+  it('shows on the settings button that the settings are open', async () => {
+    const router = await mount('/settings/appearance');
+    const gear = await screen.findByRole('button', { name: 'Settings' });
+    expect(gear.style.color).toBe('var(--accent)');
+    expect(gear.style.background).toBe('var(--selected-bg-strong)');
+    await act(async () => { await router.navigate('/servers'); });
+    expect(gear.style.color).toBe('var(--text-dim)');
+  });
+});
+
+describe('a finished window', () => {
+  async function pressFinished() {
+    await mount('/workspace/3');
+    await screen.findByRole('button', { name: 'Environments' });
+    act(() => mocks.send(window()));
+    act(() => mocks.send(window({ running: false, reason: 'completed' })));
+    await act(async () => { fireEvent.click(screen.getByTitle(/win1 · W-1/)); });
+  }
+  const unseen = () => screen.queryByRole('button', { name: 'Clear history' }) === null;
+
+  it('stays unseen when it is not opened after all', async () => {
+    await pressFinished();
+    await press('Cancel');
+    expect(unseen()).toBe(true);
+  });
+
+  it('is seen once it is opened in the current screen', async () => {
+    await pressFinished();
+    expect(unseen()).toBe(true);
+    await press('Open in the current screen');
+    expect(await screen.findByText('current-body')).toBeInTheDocument();
+    const saved = Object.values(localStorage).join();
+    expect(saved).toContain('"seenAt"');
   });
 });
 

@@ -4,9 +4,11 @@ const KEY_STEP = 16;
 
 interface SidebarResizeHandleProps {
   label: string;
+  /** The saved width. */
   width: number;
+  /** The drawn width and its widest, as last measured: what is told of the handle. */
+  drawn: { width: number; limit: number };
   minWidth: number;
-  maxWidth: number;
   defaultWidth: number;
   /** The width as drawn now and the widest it can be drawn: a narrow window draws less than the saved width. */
   measure: () => { width: number; limit: number };
@@ -25,7 +27,7 @@ interface Drag {
 }
 
 /** The handle on the right edge of a column: dragged, moved with the left and right arrows, double-clicked to reset. */
-export default function SidebarResizeHandle({ label, width, minWidth, maxWidth, defaultWidth, measure, onResize, onCommit }: SidebarResizeHandleProps) {
+export default function SidebarResizeHandle({ label, width, drawn, minWidth, defaultWidth, measure, onResize, onCommit }: SidebarResizeHandleProps) {
   const drag = useRef<Drag | null>(null);
   const clamp = (value: number, limit: number): number => Math.round(Math.max(minWidth, Math.min(limit, value)));
 
@@ -41,8 +43,8 @@ export default function SidebarResizeHandle({ label, width, minWidth, maxWidth, 
     event.preventDefault();
     event.currentTarget.focus();
     event.currentTarget.setPointerCapture(event.pointerId);
-    const drawn = measure();
-    drag.current = { startX: event.clientX, startWidth: Math.round(drawn.width), limit: drawn.limit, savedWidth: width, width: null };
+    const start = measure();
+    drag.current = { startX: event.clientX, startWidth: start.width, limit: start.limit, savedWidth: width, width: null };
   };
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -59,9 +61,9 @@ export default function SidebarResizeHandle({ label, width, minWidth, maxWidth, 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
-    const drawn = measure();
-    const next = clamp(drawn.width + (event.key === 'ArrowLeft' ? -KEY_STEP : KEY_STEP), drawn.limit);
-    if (next !== Math.round(drawn.width)) onCommit(next);
+    const start = measure();
+    const next = clamp(start.width + (event.key === 'ArrowLeft' ? -KEY_STEP : KEY_STEP), start.limit);
+    if (next !== start.width) onCommit(next);
   };
 
   return (
@@ -72,8 +74,8 @@ export default function SidebarResizeHandle({ label, width, minWidth, maxWidth, 
       aria-orientation="vertical"
       aria-label={label}
       aria-valuemin={minWidth}
-      aria-valuemax={maxWidth}
-      aria-valuenow={width}
+      aria-valuemax={drawn.limit}
+      aria-valuenow={drawn.width}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={end}

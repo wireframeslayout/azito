@@ -6,12 +6,13 @@
 .next-sidebar.is-collapsed { width: auto; align-items: center; padding: var(--space-3) var(--space-1); }
 
 .next-sidebar-body { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow-y: auto; }
+/* The width handle lies over the right edge: nothing to be taken hold of, a scrollbar first, is drawn under it. */
+.next-sidebar > .next-sidebar-body { margin-right: var(--space-2); }
 .next-sidebar-top { display: flex; flex-shrink: 0; align-items: center; gap: var(--space-1); padding: var(--space-3) var(--space-3) var(--space-2) var(--space-4); }
 .next-sidebar-brand { flex: 1; min-width: 0; }
 .next-sidebar-brand h2 { margin: 0; font-size: var(--font-lg); line-height: 1.4; color: var(--text); }
 .next-sidebar-brand p { margin: 0; font-size: var(--font-xs); line-height: 1.4; color: var(--text-dim); overflow-wrap: anywhere; }
 .next-sidebar-top .icon-btn { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; border-radius: var(--radius-sm); }
-.next-sidebar-top .icon-btn[aria-current="page"] { color: var(--accent); }
 
 .next-sidebar-nav { flex-shrink: 0; padding: 0 var(--space-2); }
 .next-sidebar-nav ul { display: flex; flex-direction: column; gap: var(--space-1); list-style: none; }

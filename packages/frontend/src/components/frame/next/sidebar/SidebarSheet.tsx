@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
@@ -10,7 +10,11 @@ import { Icon } from '../../../ui/Icon';
 import NextSidebar from './NextSidebar';
 
 /** The sidebar of a narrow screen: a thin row at the top, whose "Menu" opens it in a sheet. */
-export default function SidebarSheet({ onAddEnvironment }: { onAddEnvironment: () => void }) {
+export default function SidebarSheet({ onAddEnvironment, openRef }: {
+  onAddEnvironment: () => void;
+  /** Kept true while the sheet is open, also over the moment a widened screen takes it away. */
+  openRef: MutableRefObject<boolean>;
+}) {
   const { t } = useTranslation('workspace');
   const openSearch = useOpenGlobalSearch();
   const slot = useMobileShellPortalNode();
@@ -21,6 +25,13 @@ export default function SidebarSheet({ onAddEnvironment }: { onAddEnvironment: (
 
   // A destination was chosen.
   useEffect(() => { setOpen(false); }, [key]);
+  useEffect(() => { openRef.current = open; }, [open, openRef]);
+
+  // A confirmation may follow: it gives the focus back to where it is now, and the row pressed is leaving with the sheet.
+  const closeForOpen = () => {
+    trigger.current?.focus();
+    close();
+  };
 
   return (
     <>
@@ -35,7 +46,7 @@ export default function SidebarSheet({ onAddEnvironment }: { onAddEnvironment: (
         slot,
       )}
       <BottomSheet open={open} onClose={close} label={t('frame.next.menu')}>
-        <NextSidebar onSearch={() => { close(); openSearch(trigger.current); }} onAddEnvironment={onAddEnvironment} onOpen={close} />
+        <NextSidebar onSearch={() => { close(); openSearch(trigger.current); }} onAddEnvironment={onAddEnvironment} onOpen={closeForOpen} />
       </BottomSheet>
     </>
   );

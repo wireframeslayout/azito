@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useIsMobile } from '../../../../hooks/useIsMobile';
 import AddServerDialog from './AddServerDialog';
 import SidebarColumn from './SidebarColumn';
@@ -12,12 +12,13 @@ export default function NextSidebarRoot() {
   const isMobile = useIsMobile();
   const [addRequest, setAddRequest] = useState(0);
   const addEnvironment = () => setAddRequest((count) => count + 1);
+  const sheetOpen = useRef(false);
 
   return (
     <>
       {isMobile
-        ? <SidebarSheet onAddEnvironment={addEnvironment} />
-        : <SidebarColumn layout={layout} onAddEnvironment={addEnvironment} />}
+        ? <SidebarSheet onAddEnvironment={addEnvironment} openRef={sheetOpen} />
+        : <SidebarColumn layout={layout} onAddEnvironment={addEnvironment} replacedSheet={sheetOpen} />}
       {addRequest > 0 && <AddServerDialog openRequest={addRequest} />}
     </>
   );
