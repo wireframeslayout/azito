@@ -11,6 +11,8 @@ import { isLaunchdHub } from '../modules/servers/launchdHub';
 import { execFileSync } from 'child_process';
 import { hkdfSync } from 'node:crypto';
 import { getDistributionInfo } from '../shared/distributionInfo';
+import { ActionService } from '../modules/actions/ActionService';
+import { SqliteActionRepository } from '../modules/actions/SqliteActionRepository';
 import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
 import { ownHubUrl } from '../modules/mcp/hubAddress';
@@ -343,6 +345,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   harnessPrefix: string;
   /** The wiki's services; the routes and (later) MCP share them. */
   wiki: WikiModule;
+  actionService: ActionService;
   mcp: McpModule;
   /** GIT_ASKPASS launcher and the empty hooks directory for the git commands that run on the hub's own machine. */
   hubGitSupport: HubGitSupport;
@@ -974,6 +977,10 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     log: { warn: (m) => console.warn(m) },
   });
 
+  const actionService = new ActionService(new SqliteActionRepository(db), repos.threadRepo, (action) => {
+    infra.notificationBus.emit({ type: 'action:updated', payload: { actionId: action.id, threadId: action.threadId } });
+  });
+
   const mcp = createMcpModule({
     db,
     wiki,
@@ -1088,6 +1095,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
 
   return {
     wiki,
+    actionService,
     mcp,
     uiToken,
     confirmationGate,
