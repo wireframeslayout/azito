@@ -49,7 +49,7 @@ const referenceFields = {
 const reference = <K extends string, T extends z.ZodType>(kind: K, target: T) =>
   z.object({ ...referenceFields, kind: z.literal(kind), target });
 
-const threadReferenceSchema = z.discriminatedUnion('kind', [
+export const threadReferenceSchema = z.discriminatedUnion('kind', [
   // `url: null`: the ref could not be turned into a link.
   reference('issue', z.object({ url: z.string().nullable(), provider: provider.nullable(), ref: z.string() })),
   reference('pull_request', z.object({ url: z.string().nullable(), ref: z.string() })),

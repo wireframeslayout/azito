@@ -1,7 +1,7 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
 import type { Action, ActionAnswer, ActionContent, ActionKind, ActionOrigin, ActionState } from './Action';
 
-interface ActionRow {
+export interface ActionRow {
   id: number;
   request_id: string;
   thread_id: number;
@@ -27,7 +27,7 @@ interface ActionRow {
 
 const CLOSED_LIMIT = 100;
 
-function toAction(row: ActionRow): Action {
+export function toAction(row: ActionRow): Action {
   return {
     id: row.id,
     requestId: row.request_id,

@@ -7,7 +7,7 @@ import { automaticIssueTarget, automaticPullRequestTarget, normalizeTarget, type
 
 const MAX_REFERENCES = 500;
 
-interface ReferenceRow {
+export interface ReferenceRow {
   id: number;
   thread_id: number;
   kind: string;
@@ -20,7 +20,7 @@ interface ReferenceRow {
   created_at: string;
 }
 
-function toReference(row: ReferenceRow): ThreadReference {
+export function toReference(row: ReferenceRow): ThreadReference {
   return {
     id: row.id,
     threadId: row.thread_id,

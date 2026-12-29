@@ -34,6 +34,9 @@ import tasksRoutes from '../modules/tasks/routes';
 import { visibleEvent } from '../modules/tasks/visibleTo';
 import threadNoteRoutes from '../modules/threads/notes/routes';
 import { ThreadNoteService } from '../modules/threads/notes/ThreadNoteService';
+import threadActivityRoutes from '../modules/threads/activity/routes';
+import { ThreadActivity } from '../modules/threads/activity/ThreadActivity';
+import type { SessionProposalActivity } from '../modules/threads/activity/SqliteThreadActivityRepository';
 import providersRoutes from '../modules/agents/routes';
 import phasePromptsRoutes from '../modules/prompt/routes';
 import storageRoutes, { fileBrowseRoutes } from '../modules/files/routes';
@@ -633,6 +636,12 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(threadReferenceRoutes, {
     referenceRepo: wiring.threadReferenceRepo,
     changed: (threadId) => notificationBus.emit({ type: 'thread-references:updated', payload: { threadId } }),
+  });
+  const wikiProposalQueries = wiring.wiki.queries as unknown as {
+    sessionProposals(access: { role: 'operator' }, sessionIds: number[]): SessionProposalActivity[];
+  };
+  await app.register(threadActivityRoutes, {
+    activity: new ThreadActivity(wiring.threadActivityRepo, (sessionIds) => wikiProposalQueries.sessionProposals({ role: 'operator' }, sessionIds)),
   });
   await app.register(tasksRoutes, {
     muxDriverRegistry,

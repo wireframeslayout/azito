@@ -5,6 +5,7 @@ import { auditRouteContract } from './routes/audit';
 import { operationRouteContract } from './routes/operations';
 import { runRouteContract } from './routes/runs';
 import { threadReferenceRouteContract } from './routes/threadReferences';
+import { threadActivityRouteContract } from './routes/threadActivity';
 import { sidekickRouteContract } from './routes/sidekicks';
 import { supervisorRouteContract } from './routes/supervisors';
 import { systemRouteContract } from './routes/system';
@@ -66,6 +67,7 @@ export { routeAccess, type AccessKey, type RouteAccess, type TaskAccess } from '
 export type * from './types';
 export type { ContractTranscriptBlock } from './routes/transcripts';
 export type { AddReferenceBody, ThreadReference } from './routes/threadReferences';
+export type { ThreadActivityEvent } from './routes/threadActivity';
 
 /** Raised when a change breaks an existing client (adding routes or fields does not). */
 export const API_VERSION = 1;
@@ -87,6 +89,7 @@ export const contract = {
   ...operationRouteContract,
   ...runRouteContract,
   ...threadReferenceRouteContract,
+  ...threadActivityRouteContract,
   ...sidekickRouteContract,
   ...supervisorRouteContract,
   ...systemRouteContract,

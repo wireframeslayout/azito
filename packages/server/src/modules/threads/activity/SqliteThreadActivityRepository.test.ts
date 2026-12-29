@@ -1,0 +1,157 @@
+import Database from 'better-sqlite3';
+import { performance } from 'node:perf_hooks';
+import { afterEach, describe, expect, it } from 'vitest';
+import { applyMigrations, type SqliteDatabase } from '../../../shared/db/Database';
+import { SqliteThreadActivityRepository } from './SqliteThreadActivityRepository';
+import { ThreadActivity } from './ThreadActivity';
+
+const databases: Database.Database[] = [];
+afterEach(() => { while (databases.length) databases.pop()!.close(); });
+
+function setup() {
+  const db = new Database(':memory:');
+  databases.push(db);
+  db.pragma('foreign_keys = ON');
+  applyMigrations(db, {});
+  db.prepare("INSERT INTO projects (id, name, slug) VALUES (1, 'p', 'p')").run();
+  db.prepare("INSERT INTO tasks (id, project_id, title, parent_id) VALUES (1, 1, 'Thread now', NULL), (2, 1, 'Child now', 1), (3, 1, 'Other', NULL)").run();
+  const repo = new SqliteThreadActivityRepository(db as SqliteDatabase);
+  const activity = new ThreadActivity(repo, () => []);
+  const addSession = (id: number, taskId: number, forStep = 0) => db.prepare(`
+    INSERT INTO sessions (id, number, task_id, project_id, server_name, harness, harness_session_id, cwd, permission_mode, for_step, title, created_at)
+    VALUES (?, ?, ?, 1, 'local', 'claude', ?, '/', 'default', ?, ?, '2026-01-02 03:04:05')`).run(id, id, taskId, `h-${id}`, forStep, `Conversation ${id}`);
+  return { db, repo, activity, addSession };
+}
+
+describe('SqliteThreadActivityRepository', () => {
+  it('reads each record kind for the thread and omits private transcript, permission and answer text', () => {
+    const { db, activity, addSession } = setup();
+    addSession(11, 1);
+    addSession(12, 1, 1);
+    addSession(13, 3);
+    db.prepare("UPDATE sessions SET archived_at = '2026-01-02 03:04:06' WHERE id = 11").run();
+    db.prepare("INSERT INTO session_commands (id, session_id, generation, kind, state) VALUES ('c1', 11, 1, 'chat', 'done')").run();
+    db.prepare("INSERT INTO session_turns (session_id, command_id, state, created_at, started_at, ended_at, resolution) VALUES (11, 'c1', 'completed', '2026-01-02 03:04:05', '2026-01-02 03:04:05', '2026-01-02 03:04:07', 'PRIVATE_TURN_TEXT')").run();
+    db.prepare(`INSERT INTO pending_requests (session_id, generation, runner_instance, request_id, kind, tool_name, input, response, state, created_at, answered_at)
+      VALUES (11, 1, 1, 'q1', 'question', 'AskUserQuestion', 'PRIVATE_QUESTION_TEXT', 'PRIVATE_FREE_TEXT_ANSWER', 'answered', '2026-01-02 03:04:05', '2026-01-02 03:04:08'),
+             (11, 1, 1, 'p1', 'permission', 'Bash', 'PRIVATE_PERMISSION_TEXT', 'yes', 'answered', '2026-01-02 03:04:05', '2026-01-02 03:04:09')`).run();
+    db.prepare("INSERT INTO runs (id, task_id, number, status, started_at, ended_at, end_reason) VALUES (21, 1, 2, 'failed', '2026-01-02 03:04:10', '2026-01-02 03:04:11', 'superseded')").run();
+    db.prepare("INSERT INTO run_steps (id, run_id, step_id, attempt, lane, state, summary, comment, started_at, ended_at, session_id) VALUES (31, 21, 'test', 1, 1, 'failed', 'safe summary', 'PRIVATE_STEP_COMMENT', '2026-01-02 03:04:10', '2026-01-02 03:04:12', 12)").run();
+    db.prepare(`INSERT INTO actions (id, request_id, thread_id, kind, title, detail, options, recommended, evidence, irreversible, state, answer, answered_at, updated_at, created_at)
+      VALUES (41, 'a1', 1, 'confirm', 'Confirm title', 'PRIVATE_ACTION_DETAIL', '[{"id":"allow","label":"Allow option"}]', 'allow', '[]', 0, 'answered', '{"action":"choose","optionId":"allow","comment":"PRIVATE_ACTION_ANSWER"}', '2026-01-02 03:04:13', '2026-01-02 03:04:13', '2026-01-02 03:04:12'),
+             (42, 'a2', 1, 'todo', 'Done title', 'PRIVATE_DONE_DETAIL', '[]', NULL, '[]', 0, 'done', NULL, NULL, '2026-01-02 03:04:13', '2026-01-02 03:04:12'),
+             (43, 'a3', 1, 'confirm', 'Withdrawn title', 'PRIVATE_WITHDRAW_DETAIL', '[]', NULL, '[]', 0, 'withdrawn', NULL, NULL, '2026-01-02 03:04:13', '2026-01-02 03:04:12')`).run();
+    db.prepare(`INSERT INTO thread_references (id, thread_id, kind, target, target_key, title, automatic, created_by_kind, created_at)
+      VALUES (51, 1, 'url', '{"url":"https://example.test"}', 'u', 'Ref', 0, 'operator', '2026-01-02 03:04:14')`).run();
+    db.prepare("INSERT INTO thread_note_versions (thread_id, version, body, updated_by_kind, updated_at) VALUES (1, 1, 'PRIVATE_NOTE_BODY', 'operator', '2026-01-02T03:04:15.000Z')").run();
+    db.prepare("UPDATE tasks SET archived_at = '2026-01-02 03:04:16' WHERE id = 1").run();
+
+    const { events } = activity.list(1, {});
+    const kinds = events.map((item) => item.kind);
+    expect(kinds).toEqual(expect.arrayContaining([
+      'conversation_started', 'conversation_archived', 'turn_ended', 'question_answered', 'run_started', 'run_ended',
+      'step_ended', 'action_created', 'action_answered', 'action_done', 'action_withdrawn', 'reference_added', 'note_updated', 'subthread_created', 'thread_archived',
+    ]));
+    expect(kinds).not.toContain('wiki_proposed');
+    expect(events.find((item) => item.kind === 'turn_ended')).toMatchObject({ sessionId: 11, title: 'Conversation 11' });
+    expect(events.find((item) => item.kind === 'action_answered')).toMatchObject({ choice: 'Allow option' });
+    expect(events.find((item) => item.kind === 'run_ended')).toMatchObject({ endReason: 'superseded' });
+    const body = JSON.stringify(events);
+    for (const secret of ['PRIVATE_TURN_TEXT', 'PRIVATE_QUESTION_TEXT', 'PRIVATE_FREE_TEXT_ANSWER', 'PRIVATE_PERMISSION_TEXT', 'PRIVATE_ACTION_DETAIL', 'PRIVATE_ACTION_ANSWER', 'PRIVATE_DONE_DETAIL', 'PRIVATE_WITHDRAW_DETAIL', 'PRIVATE_NOTE_BODY', 'PRIVATE_STEP_COMMENT']) {
+      expect(body).not.toContain(secret);
+    }
+    expect(events.filter((item) => item.kind === 'conversation_started').map((item) => item.sessionId)).toEqual([11]);
+    expect(events.filter((item) => item.kind === 'question_answered')).toHaveLength(1);
+    expect(events.filter((item) => item.kind === 'subthread_created')).toEqual([expect.objectContaining({ threadId: 2, title: 'Child now' })]);
+  });
+
+  it('pages mixed records at the same instant with numeric source ids and no gaps', () => {
+    const { db, activity } = setup();
+    for (let id = 1; id <= 60; id += 1) {
+      db.prepare(`INSERT INTO actions (id, request_id, thread_id, kind, title, detail, options, recommended, evidence, irreversible, created_at)
+        VALUES (?, ?, 1, 'todo', ?, '', '[]', NULL, '[]', 0, '2026-01-02 03:04:05')`).run(id, `a-${id}`, `Action ${id}`);
+    }
+    db.prepare("INSERT INTO tasks (id, project_id, title, parent_id, created_at) VALUES (4, 1, 'Child 4', 1, '2026-01-02 03:04:05'), (5, 1, 'Child 5', 1, '2026-01-02 03:04:05')").run();
+    db.prepare(`INSERT INTO thread_references (id, thread_id, kind, target, target_key, title, automatic, created_by_kind, created_at)
+      VALUES (51, 1, 'url', '{"url":"https://one.test"}', 'one', 'One', 0, 'operator', '2026-01-02 03:04:05'),
+             (52, 1, 'url', '{"url":"https://two.test"}', 'two', 'Two', 0, 'operator', '2026-01-02 03:04:05')`).run();
+    const all: string[] = [];
+    let before: string | undefined;
+    for (let count = 0; count < 20; count += 1) {
+      const page = activity.list(1, { limit: 7, before });
+      all.push(...page.events.map(({ id }) => id));
+      before = page.next ?? undefined;
+      if (!before) break;
+    }
+    expect(all).toHaveLength(65);
+    expect(new Set(all).size).toBe(65);
+    expect(all).toContain('action_created:9');
+    expect(all).toContain('action_created:10');
+    expect(all).toContain('subthread_created:4');
+    expect(all).toContain('subthread_created:5');
+    expect(all).toContain('reference_added:51');
+    expect(all).toContain('reference_added:52');
+    expect(before).toBeUndefined();
+  });
+
+  it('keeps a prior cursor stable when newer rows are added and works after its source row is deleted', () => {
+    const { db, activity } = setup();
+    for (let id = 1; id <= 10; id += 1) {
+      db.prepare(`INSERT INTO actions (id, request_id, thread_id, kind, title, detail, options, recommended, evidence, irreversible, created_at)
+        VALUES (?, ?, 1, 'todo', ?, '', '[]', NULL, '[]', 0, ? )`).run(id, `a-${id}`, `Action ${id}`, `2026-01-02 03:04:${String(id).padStart(2, '0')}`);
+    }
+    const first = activity.list(1, { limit: 3 });
+    db.prepare("INSERT INTO actions (id, request_id, thread_id, kind, title, detail, options, recommended, evidence, irreversible, created_at) VALUES (20, 'new', 1, 'todo', 'New', '', '[]', NULL, '[]', 0, '2026-01-02 03:05:00')").run();
+    const initialSecond = activity.list(1, { limit: 3, before: first.next! });
+    db.prepare('DELETE FROM actions WHERE id = 9').run();
+    const afterDelete = activity.list(1, { limit: 3, before: first.next! });
+    expect(initialSecond.events.map(({ id }) => id)).toEqual(afterDelete.events.map(({ id }) => id));
+    expect(initialSecond.events.map(({ id }) => id)).not.toContain('action_created:20');
+  });
+
+  it('emits separate proposal and application events through the supplied wiki reader', () => {
+    const { addSession, repo } = setup();
+    addSession(11, 1);
+    const activity = new ThreadActivity(repo, () => [
+      { id: 71, sessionId: 11, scope: { type: 'global' }, pageId: 'guide', title: 'Guide', status: 'applied', createdAt: '2026-01-02T03:04:05.000Z', decidedAt: '2026-01-02T03:04:08.000Z' },
+      { id: 72, sessionId: 11, scope: { type: 'project', projectId: 1 }, pageId: 'other', title: 'Other', status: 'rejected', createdAt: '2026-01-02T03:04:06.000Z', decidedAt: '2026-01-02T03:04:09.000Z' },
+    ]);
+    const result = activity.list(1, {});
+    expect(result.events).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'wiki_proposed:71', kind: 'wiki_proposed', at: '2026-01-02T03:04:05.000Z' }),
+      expect.objectContaining({ id: 'wiki_applied:71', kind: 'wiki_applied', at: '2026-01-02T03:04:08.000Z' }),
+      expect.objectContaining({ id: 'wiki_proposed:72', kind: 'wiki_proposed', at: '2026-01-02T03:04:06.000Z' }),
+    ]));
+    expect(result.events.some((item) => item.id === 'wiki_applied:72')).toBe(false);
+  });
+
+  it('keeps query count constant and returns a page under 200ms for 1,000 conversations and 10,000 turns', () => {
+    const { db, activity, addSession } = setup();
+    db.transaction(() => {
+      const command = db.prepare("INSERT INTO session_commands (id, session_id, generation, kind, state) VALUES (?, ?, 1, 'chat', 'done')");
+      const turn = db.prepare(`INSERT INTO session_turns (session_id, command_id, state, created_at, started_at, ended_at)
+        VALUES (?, ?, 'completed', '2026-01-02 03:04:05', '2026-01-02 03:04:05', '2026-01-02 03:04:06')`);
+      for (let session = 1; session <= 1000; session += 1) {
+        addSession(session, 1);
+        for (let n = 0; n < 10; n += 1) {
+          const id = `perf-${session}-${n}`;
+          command.run(id, session);
+          turn.run(session, id);
+        }
+      }
+    })();
+    let queryCount = 0;
+    const prepare = db.prepare.bind(db);
+    db.prepare = ((...args: Parameters<Database.Database['prepare']>) => {
+      queryCount += 1;
+      return prepare(...args);
+    }) as Database.Database['prepare'];
+    const start = performance.now();
+    const result = activity.list(1, { limit: 50 });
+    const durationMs = performance.now() - start;
+    expect(result.events).toHaveLength(50);
+    expect(result.next).not.toBeNull();
+    expect(queryCount).toBeLessThanOrEqual(20);
+    expect(durationMs).toBeLessThan(200);
+  });
+});
