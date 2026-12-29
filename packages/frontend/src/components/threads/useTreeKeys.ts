@@ -35,7 +35,12 @@ export function useTreeKeys({ rows, selectedKey, onToggle, onActivate, onUsingKe
       ? rows[Math.min(lastIndex.current, rows.length - 1)]?.key
       : has(selectedKey) ? selectedKey : rows[0]?.key;
 
+  // The row that has the focus before this draw: moving its element takes the focus away.
+  const focusedBefore = [...elements.current].find(([, element]) => element === document.activeElement)?.[0];
+
   useLayoutEffect(() => {
+    const before = focusedBefore === undefined ? undefined : elements.current.get(focusedBefore);
+    if (before && document.activeElement !== before) before.focus();
     const index = rows.findIndex((row) => row.key === tabKey);
     if (index >= 0) lastIndex.current = index;
     // Removing or moving the focused row drops the focus on the page.

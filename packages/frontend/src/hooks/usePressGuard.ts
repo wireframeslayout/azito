@@ -40,28 +40,41 @@ export function usePressGuard(onRefused: (key: string, pressedKey: string | unde
   const taken = useRef<Press | null>(null);
   const forgetting = useRef<ReturnType<typeof setTimeout>>(undefined);
 
+  const begin = (target: EventTarget, by: Press['by']) => {
+    clearTimeout(forgetting.current);
+    const button = buttonOf(target);
+    press.current = { button, value: button?.dataset.press, by };
+  };
+
+  // Every press is seen, also one begun outside the list: what grows under it can bring a button of the list to where it
+  // is lifted. Such a press is on none of the list's buttons (the list's own handler, which runs after, says otherwise).
   // Lifted and no click came (lifted elsewhere): the press is over, and a later click without one is not checked against it.
   useEffect(() => {
+    // A second finger does not take the place of the one that is down.
+    const pressed = (event: globalThis.PointerEvent) => {
+      if (event.isPrimary === false) return;
+      clearTimeout(forgetting.current);
+      press.current = { button: null, value: undefined, by: event.pointerId };
+    };
+    const cancelled = (event: globalThis.PointerEvent) => { if (press.current?.by === event.pointerId) press.current = null; };
     const lifted = (event: globalThis.PointerEvent | globalThis.KeyboardEvent) => {
       // Another finger or key is no end of it.
       if (press.current?.by !== ('key' in event ? event.key : event.pointerId)) return;
       clearTimeout(forgetting.current);
       forgetting.current = setTimeout(() => { press.current = null; }, CLICK_WAIT_MS);
     };
+    window.addEventListener('pointerdown', pressed, true);
+    window.addEventListener('pointercancel', cancelled, true);
     window.addEventListener('pointerup', lifted, true);
     window.addEventListener('keyup', lifted, true);
     return () => {
       clearTimeout(forgetting.current);
+      window.removeEventListener('pointerdown', pressed, true);
+      window.removeEventListener('pointercancel', cancelled, true);
       window.removeEventListener('pointerup', lifted, true);
       window.removeEventListener('keyup', lifted, true);
     };
   }, []);
-
-  const begin = (target: EventTarget, by: Press['by']) => {
-    clearTimeout(forgetting.current);
-    const button = buttonOf(target);
-    press.current = { button, value: button?.dataset.press, by };
-  };
 
   const click = (event: MouseEvent) => {
     const before = press.current;

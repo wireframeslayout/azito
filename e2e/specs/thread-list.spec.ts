@@ -1,4 +1,5 @@
 // The thread list of the new screen's sidebar, through a real hub and a scripted `claude`.
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
@@ -87,5 +88,37 @@ test('opens the row a finger is on although the list changes before it is lifted
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await expect(page.getByRole('tab', { name: /指で押す仕事/ })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('tab', { name: /あとから来た仕事/ })).toHaveCount(0);
+  await context.close();
+});
+
+test('keeps the sheet where it is while "Environments" is pressed and the active windows grow, at 390px', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block', locale: 'ja-JP' });
+  const page = await context.newPage();
+  await page.addInitScript(([token]) => {
+    sessionStorage.setItem('azito_ui_token', token);
+    localStorage.setItem('azito-language', 'ja');
+    localStorage.setItem('azito.workspaceFrame', 'next');
+  }, [hub.harness.uiToken]);
+  const post = <T,>(url: string, body: object) => hub.harness.api<T>(url, { method: 'POST', body: JSON.stringify(body) });
+  await post('/sessions/trust', { projectId: hub.projectId, serverName: 'local', path: hub.projectDir });
+  await thread('押さないはずの仕事');
+  await page.goto(hub.harness.baseUrl);
+  await page.getByRole('button', { name: 'メニュー', exact: true }).tap();
+  const environments = page.getByRole('button', { name: '環境', exact: true });
+  await expect(row(page, '押さないはずの仕事')).toBeVisible();
+  await environments.tap({ trial: true });
+  const box = (await environments.boundingBox())!;
+  const touch = await context.newCDPSession(page);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+  // Three conversations start working: each is a row under the list.
+  for (let i = 0; i < 3; i++) {
+    const { id } = await post<{ id: number }>('/sessions', { projectId: hub.projectId, serverName: 'local' });
+    await post(`/sessions/${id}/turns`, { id: randomUUID(), text: `hold:${path.join(hub.harness.rootDir, 'never-ends')}` });
+  }
+  await expect.poll(() => page.getByRole('dialog').getByText(/never-ends/).count()).toBeGreaterThanOrEqual(3);
+  expect((await environments.boundingBox())!.y).toBe(box.y);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(page).toHaveURL(/\/servers$/);
+  await expect(page.getByRole('tab', { name: /仕事/ })).toHaveCount(0);
   await context.close();
 });

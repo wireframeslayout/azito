@@ -41,8 +41,8 @@ const EMPTY: ThreadList = { threads: [], complete: false, loaded: false, stale: 
 const ThreadsContext = createContext<ThreadList>(EMPTY);
 
 /**
- * Every page once, without a thread twice (the order may change between two pages). Null when given up: the reader was
- * stopped, or the browser tab was hidden before the next page.
+ * Every page once, without a thread twice (the order may change between two pages). Null when given up: the read was
+ * cancelled, or the browser tab is hidden before the next page.
  */
 async function readPages(cancel: AbortSignal): Promise<Listing | Failure | null> {
   const byId = new Map<number, ThreadSummary>();
@@ -75,7 +75,9 @@ async function readThreads(cancel: AbortSignal): Promise<Listing | Failure | nul
  * last thing that asked for it. Nothing is read in a hidden browser tab; it is read when the tab is seen again.
  */
 function startReading(take: (result: Listing | Failure) => void): { request: () => void; stop: () => void } {
-  const stopped = new AbortController();
+  let stopped = false;
+  /** Cancels the read under way. */
+  let cancel = new AbortController();
   let reading = false;
   let asked = false;
   let failures = 0;
@@ -94,12 +96,13 @@ function startReading(take: (result: Listing | Failure) => void): { request: () 
     if (document.visibilityState === 'hidden') return;
     reading = true;
     asked = false;
-    const result = await readThreads(stopped.signal);
+    cancel = new AbortController();
+    const result = await readThreads(cancel.signal);
     reading = false;
     readAt = Date.now();
-    if (stopped.signal.aborted) return;
+    if (stopped) return;
     // Given up in a hidden tab: asked for again when the tab is seen.
-    if (result === null) {
+    if (cancel.signal.aborted || result === null) {
       if (asked) request();
       return;
     }
@@ -110,18 +113,22 @@ function startReading(take: (result: Listing | Failure) => void): { request: () 
     else if (failed && !result.refused) schedule(RETRY_DELAYS_MS[Math.min(failures++, RETRY_DELAYS_MS.length - 1)]);
   };
 
-  const shown = () => { if (document.visibilityState !== 'hidden') request(); };
-  document.addEventListener('visibilitychange', shown);
+  const visibilityChanged = () => {
+    if (document.visibilityState === 'hidden') cancel.abort();
+    else request();
+  };
+  document.addEventListener('visibilitychange', visibilityChanged);
   window.addEventListener(PROJECTS_CHANGED_EVENT, request);
   const every = setInterval(request, READ_EVERY_MS);
   request();
   return {
     request,
     stop: () => {
-      stopped.abort();
+      stopped = true;
+      cancel.abort();
       clearTimeout(timer);
       clearInterval(every);
-      document.removeEventListener('visibilitychange', shown);
+      document.removeEventListener('visibilitychange', visibilityChanged);
       window.removeEventListener(PROJECTS_CHANGED_EVENT, request);
     },
   };

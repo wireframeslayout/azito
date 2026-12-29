@@ -95,6 +95,20 @@ it('reads nothing in a hidden tab, and once when it is seen again', async () => 
   expect(mocks.call).toHaveBeenCalledTimes(2);
 });
 
+it('reads again once a tab hidden in the middle of a read is seen, without reporting a failure', async () => {
+  mocks.call.mockImplementationOnce((_route: string, _input: unknown, options: { signal: AbortSignal }) => new Promise((_, reject) => {
+    options.signal.addEventListener('abort', () => reject(new Error('aborted')));
+  }));
+  await mount();
+  await act(async () => hide('hidden'));
+  await wait(READ_EVERY_MS);
+  expect(state()).toMatchObject({ loaded: false, error: null });
+  await act(async () => hide('visible'));
+  await wait(MIN_READ_INTERVAL_MS);
+  expect(mocks.call).toHaveBeenCalledTimes(2);
+  expect(state()).toMatchObject({ loaded: true, error: null });
+});
+
 it('keeps the list when a later read fails, and tries again', async () => {
   await mount();
   mocks.call.mockResolvedValueOnce({ status: 500, body: { error: 'broken' } });
@@ -114,7 +128,7 @@ it('says why when it has never been read', async () => {
 
 it.each([
   ['the screen is switched', (view: ReturnType<typeof render>) => view.rerender(<ThreadsProvider enabled={false}><Probe /></ThreadsProvider>), true],
-  ['the browser tab is hidden', () => hide('hidden'), false],
+  ['the browser tab is hidden', () => hide('hidden'), true],
 ])('asks for no further page once %s', async (_name, leave, aborted) => {
   all = threads(1_200);
   let release!: () => void;

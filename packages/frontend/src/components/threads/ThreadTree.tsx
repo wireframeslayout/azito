@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { formatWindowId } from '@azito/shared';
 import { useAgentActivity } from '../../hooks/useAgentActivity';
 import { useHeldStill } from '../../hooks/useHeldStill';
 import { useKeptPlaces } from '../../hooks/useKeptPlaces';
+import { useMouseRest } from '../../hooks/useMouseRest';
 import { pressValue, usePressGuard } from '../../hooks/usePressGuard';
 import { useChatSessions } from '../../hooks/useChatSessions';
 import { useThreads } from '../../hooks/useThreads';
@@ -18,7 +19,7 @@ import { CompactState } from '../ui/EmptyState';
 import ThreadMark from './ThreadMark';
 import ThreadRow from './ThreadRow';
 import { buildThreadTree, chatKey, FIRST_THREADS, MORE_THREADS, rowGroups, threadKey, threadRows, visibleThreads, type ThreadNode, type ThreadRowModel } from './threadList';
-import { chatSignals, markSources, mustShow, ownSignals, pickMark, totalSignals } from './threadMark';
+import { chatSignals, markSources, mustShow, pickMark, rowSignals, totalSignals, undrawnWaiting } from './threadMark';
 import { useTreeKeys } from './useTreeKeys';
 import './threadTree.css';
 
@@ -71,8 +72,11 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
   const openThread = useOpenThread();
   const { open, setOpen } = useOpenThreads();
   const [limit, setLimit] = useState(FIRST_THREADS);
-  const { still, handlers: stillHandlers } = useHeldStill();
+  const { still, pressed, handlers: stillHandlers } = useHeldStill();
   const [usingKeys, setUsingKeys] = useState(false);
+  /** Numbers the times a resting mouse had what waited shown. */
+  const [rests, setRests] = useState(0);
+  const mouseRest = useMouseRest(pressed || usingKeys, useCallback(() => setRests((n) => n + 1), []));
   /** Numbers the times a pressed row was found gone, so that each is said. */
   const [goneNotice, setGoneNotice] = useState(0);
   const viewed = useViewed(chats);
@@ -83,8 +87,8 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
   const totals = useMemo(() => new Map(tree.map((node) => [node.thread.id, totalSignals(node, sources)])), [tree, sources]);
   const projectNames = useMemo(() => new Map(allProjects.map((project) => [project.id, project.name])), [allProjects]);
 
-  // Asking for more lays the list out anew; nothing else does while it is held.
-  const view = String(limit);
+  // Asking for more, and a mouse left still, lay the list out anew; nothing else does while it is held.
+  const view = `${limit}:${rests}`;
   const placed = (still || usingKeys) && drawn.current.view === view && drawn.current.keys.size > 0 ? drawn.current.keys : null;
   const isViewed = (node: ThreadNode): boolean => node.thread.id === viewed.threadId
     || node.chats.some((chat) => chat.id === viewed.sessionId)
@@ -99,6 +103,8 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
   // The same for the same input, so it can be noted while drawing.
   drawn.current = { view, keys: new Set(groups.flatMap((group) => group.rows.map((row) => row.key))), more, stale: staleShown };
   const selectedKey = selectedKeyOf(rows, viewed);
+  const drawnThreads = new Set(rows.flatMap((row) => (row.kind === 'thread' && !row.gone ? [row.node.thread.id] : [])));
+  const isDrawn = (threadId: number) => drawnThreads.has(threadId);
   /** The place of the "more" row: the last of the top level. */
   const moreAt = rows.filter((row) => row.level === 1).length + 1;
 
@@ -123,6 +129,8 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
       sayGone();
       return;
     }
+    // What was asked for is on its way: the arrows hold the order no longer.
+    setUsingKeys(false);
     if (row.kind === 'chat') openThread({ threadId: row.node.thread.id, sessionId: row.chat.id });
     else openThread({ threadId: row.node.thread.id, title: row.node.thread.title || null });
     onOpen?.();
@@ -169,8 +177,15 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
         guard.handlers.onPointerDownCapture(event);
         stillHandlers.onPointerDownCapture();
       }}
-      onPointerEnter={stillHandlers.onPointerEnter}
-      onPointerLeave={stillHandlers.onPointerLeave}
+      onPointerEnter={(event) => {
+        stillHandlers.onPointerEnter(event);
+        mouseRest.onPointerEnter(event);
+      }}
+      onPointerMove={mouseRest.onPointerMove}
+      onPointerLeave={() => {
+        stillHandlers.onPointerLeave();
+        mouseRest.onPointerLeave();
+      }}
       onWheel={stillHandlers.onWheel}
     >
       <span className="sr-only" aria-live="polite">
@@ -210,8 +225,7 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
               );
             }
             const { node, parent, expandable, expanded, gone } = row;
-            // A closed row speaks for its subthreads too; an open one leaves them to their own rows.
-            const signals = expanded || parent ? ownSignals(node, sources) : totalSignals(node, sources);
+            const signals = rowSignals(node, sources, isDrawn);
             const showsProject = !parent || parent.thread.projectId !== node.thread.projectId;
             return (
               <ThreadRow
@@ -238,7 +252,8 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
               data-press={pressValue('more', 'more/')}
               onClick={() => activate(MORE_KEY)}
             >
-              {t('frame.next.threads.more', { count: more })}
+              <span className="thread-more-label">{t('frame.next.threads.more', { count: more })}</span>
+              <ThreadMark signals={undrawnWaiting(tree, sources, isDrawn)} />
             </div>
           )}
         </div>

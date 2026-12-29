@@ -90,6 +90,19 @@ export function totalSignals(node: ThreadNode, sources: MarkSources): ThreadSign
   return node.children.map((child) => totalSignals(child, sources)).reduce(addSignals, ownSignals(node, sources));
 }
 
+/** What a row says: its own, and that of the subthreads that have no row of their own (closed, or not drawn yet). */
+export function rowSignals(node: ThreadNode, sources: MarkSources, isDrawn: (threadId: number) => boolean): ThreadSignals {
+  const undrawn = node.children.filter((child) => !isDrawn(child.thread.id));
+  return undrawn.map((child) => totalSignals(child, sources)).reduce(addSignals, ownSignals(node, sources));
+}
+
+/** What waits among the threads that have no row: said on "more". */
+export function undrawnWaiting(nodes: ThreadNode[], sources: MarkSources, isDrawn: (threadId: number) => boolean): ThreadSignals {
+  const undrawn = nodes.filter((node) => !isDrawn(node.thread.id));
+  const mine = undrawn.reduce((sum, node) => sum + rowSignals(node, sources, isDrawn).mine, 0);
+  return { stopped: false, mine, working: false, fresh: false };
+}
+
 export function pickMark({ stopped, mine, working, fresh }: ThreadSignals): ThreadMarkKind | null {
   if (stopped) return 'stopped';
   if (mine > 0) return 'mine';
