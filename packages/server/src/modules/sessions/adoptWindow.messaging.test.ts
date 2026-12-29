@@ -236,6 +236,10 @@ describe('messages of a conversation moved from a window into a chat', () => {
       expect(messages.inbox(formatWindowId(firstNumber)).map((item) => item.id)).toEqual(expect.arrayContaining([early.id, during]));
       expect(enabled(window.windowId)).toBe(false);
       expect(rows()).toHaveLength(outcome === 'is refused' ? 1 : 2);
+      // What is written in the window's chat from now on was written to the chat that was in it last.
+      const left = (id: number) => hub.sessions.service.detail(id).session.leftWindows;
+      const second = rows().find((row) => row.id !== first);
+      expect([left(first), second && left(second.id)]).toEqual(second ? [[], [window.windowId]] : [[window.windowId], undefined]);
     },
   );
 
