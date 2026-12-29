@@ -60,7 +60,8 @@ export class TaskThreadRunCloser implements ThreadRunCloser {
   }
 
   reopen(threadId: number): void {
-    if (!this.deps.taskRepo.findThreadTask(threadId)) return;
+    const row = this.deps.taskRepo.findThreadTask(threadId);
+    if (!row || (row.hasRun && row.runEngine === 'steps')) return;
     this.deps.taskRepo.updateLatestRunStatus(threadId, 'open');
   }
 

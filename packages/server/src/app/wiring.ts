@@ -16,10 +16,15 @@ import { HeldAnswerService, SEND_DELAY_MS, systemClock } from '../modules/held-a
 import { SqliteHeldAnswerRepository } from '../modules/held-answers/SqliteHeldAnswerRepository';
 import { actionSource } from '../modules/held-answers/sources/actionSource';
 import { sessionRequestSource } from '../modules/held-answers/sources/sessionRequestSource';
+import { wikiProposalSource } from '../modules/held-answers/sources/wikiProposalSource';
+import { SqliteWaitingNamesRepository } from '../modules/waiting-items/SqliteWaitingNamesRepository';
+import { WaitingItems } from '../modules/waiting-items/WaitingItems';
+import { WaitingItemsWatcher } from '../modules/waiting-items/WaitingItemsWatcher';
 import { SqliteActionRepository } from '../modules/actions/SqliteActionRepository';
 import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
 import { StepReports } from '../modules/workflows/steps/runtime/StepReports';
+import { SqliteStepsRunStore } from '../modules/workflows/steps/SqliteStepsRunStore';
 import { createStepExecution, DEFAULT_STEP_TIMING, stepToolServices, type StepExecution } from './createStepExecution';
 import { SqliteStepSessionRepository } from '../modules/workflows/steps/runtime/SqliteStepSessionRepository';
 import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
@@ -74,7 +79,6 @@ import { ConversationGate } from '../modules/sessions/ConversationGate';
 import { CURRENT_GENERATION } from '../shared/db/generation/generations';
 import { cliToolsFiles, type CliToolsFor } from '../modules/sessions/terminal/cliTools';
 import { conversationFiles } from '../modules/sessions/conversationExists';
-import { ensureClaudeTrust } from '../modules/agents/claude/ensureClaudeTrust';
 import { claudeFolders } from '../modules/sessions/claudeFolder';
 import { remoteCliTarget, remoteHubEndpoint } from '../modules/sessions/remoteTools';
 import { readHubId } from '../modules/sessions/host/hubId';
@@ -130,6 +134,7 @@ import { TaskThreadRunCloser } from '../modules/tasks/TaskThreadRunCloser';
 import { SqliteThreadRepository } from '../modules/threads/SqliteThreadRepository';
 import { ThreadConversations } from '../modules/threads/ThreadConversations';
 import { SqliteThreadNoteRepository } from '../modules/threads/notes/SqliteThreadNoteRepository';
+import { SqliteThreadActivityRepository } from '../modules/threads/activity/SqliteThreadActivityRepository';
 import { ThreadArchiveService } from '../modules/threads/ThreadArchiveService';
 import { SqliteThreadViewRepository } from '../modules/threads/SqliteThreadViewRepository';
 import { ThreadViews } from '../modules/threads/ThreadViews';
@@ -284,6 +289,7 @@ export interface Repositories {
   threadRepo: SqliteThreadRepository;
   threadConversations: ThreadConversations;
   threadNoteRepo: SqliteThreadNoteRepository;
+  threadActivityRepo: SqliteThreadActivityRepository;
   runRepo: SqliteRunRepository;
   threadReferenceRepo: SqliteThreadReferenceRepository;
   taskTokenRepo: SqliteTaskTokenRepository;
@@ -409,6 +415,8 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   wiki: WikiModule;
   actionService: ActionService;
   heldAnswers: HeldAnswerService;
+  waitingItems: WaitingItems;
+  waitingItemsWatcher: WaitingItemsWatcher;
   mcp: McpModule;
   /** Messages between conversations: the routes, MCP tools and the dispatcher share them. */
   messages: MessagesModule;
@@ -530,6 +538,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
   const threadRepo = new SqliteThreadRepository(db);
   const threadConversations = new ThreadConversations(db);
   const threadNoteRepo = new SqliteThreadNoteRepository(db);
+  const threadActivityRepo = new SqliteThreadActivityRepository(db);
   const runRepo = new SqliteRunRepository(db);
   const threadReferenceRepo = new SqliteThreadReferenceRepository(db);
   const logRepo = new SqliteExecutionLogRepository(db);
@@ -560,6 +569,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
     threadRepo,
     threadConversations,
     threadNoteRepo,
+    threadActivityRepo,
     runRepo,
     threadReferenceRepo,
     taskTokenRepo,
@@ -675,7 +685,7 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   };
   const conversationGate = new ConversationGate({
     sessions: repos.headlessConversations, mutex: infra.sessionMutex, claudeCommand: ['claude'],
-    claudeFolder: (serverName) => claudeFolder(serverOf(serverName)),
+    folder: (terminal, serverName) => terminal.folderOf({ claudeFolder }, serverOf(serverName)),
     terminalTarget: (serverName) => {
       const server = serverOf(serverName);
       return { platform: infra.transportFactory.hostProfileFor(server)?.platform ?? null, serverType: server.type, ownerType: 'project' };
@@ -1069,6 +1079,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   });
   const resourceGuard = new ResourceGuard(infra.transportFactory, repos.resourceGuardSettingsRepo);
   const executeTaskUseCase = buildExecuteTaskUseCase(infra, repos, appServices, resourceGuard, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, dataPaths, hubGitSupport, hubGitIdentity, harnessPrefix);
+  // Made after what it lists; the wiki, made first, tells it through this.
+  let waitingItemsWatcher: WaitingItemsWatcher | null = null;
   const wiki = createWikiModule({
     db,
     files: new WikiFiles(dataPaths.wiki),
@@ -1077,6 +1089,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     env: process.env,
     projects: repos.projectRepo,
     log: { warn: (m) => console.warn(m) },
+    changed: () => waitingItemsWatcher?.touch(),
   });
 
   const messageRepo = new SqliteMessageRepository(db);
@@ -1107,7 +1120,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     wiki,
     messages: messageService,
     // The conversations are made below; asked only when an agent reports.
-    steps: stepToolServices(new StepReports(new SqliteStepSessionRepository(db)), (sessionId) => sessions.service.catchUp(sessionId)),
+    steps: stepToolServices(new StepReports(new SqliteStepSessionRepository(db), new SqliteStepsRunStore(db)), (sessionId) => sessions.service.catchUp(sessionId)),
     serverRepo: repos.serverRepo,
     // Not `localUrl` (the hooks' 127.0.0.1): a hub bound to a Tailscale address is not listening there.
     hubAddress: () => ownHubUrl(listeningAddress(), Object.values(os.networkInterfaces()).flatMap((list) => list ?? []).map((i) => i.address)),
@@ -1137,6 +1150,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const sessions = createSessions({
     db,
     windows: repos.windowRepo,
+    // Made further below; asked only when a window is moved.
+    hasPendingQuestion: (windowId) => interactionMonitor.hasNamedQuestion(windowId),
     cliStarts,
     dataDir: dataPaths.dir,
     hostEnv,
@@ -1161,7 +1176,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       uiTokenEnv: (server) => uiTokenEnvForServer(uiToken, server),
       claudeCommand: ['claude'],
       claudeFolder: claudeFolders(infra.transportFactory, localAgentHomesFromEnv(process.env).claudeConfigDir),
-      trustFolder: (server, folder, configDir) => ensureClaudeTrust(infra.transportFactory.getTransport(server), folder, configDir),
+      trustFolder: (terminal, server, folder, configDir) => terminal.trustFolder(infra.transportFactory.getTransport(server), folder, configDir),
       cliTools,
       warn: (message) => console.warn(message),
       windowsChanged: (serverName) => {
@@ -1186,6 +1201,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     resourceGuard,
     transcriptSourceProvider: appServices.transcriptSourceProvider,
     threads: repos.threadConversations,
+    threadChanged: (threadId) => infra.notificationBus.emit({ type: 'thread:updated', payload: { threadId } }),
     composeReferences: (text, sessionId) => composeReferences(text, { sessionId }),
     notify: (sessionId) => infra.notificationBus.emit({ type: 'agent-session:updated', payload: { sessionId } }),
     tools: mcp.tools,
@@ -1211,6 +1227,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     conversations: messageConversations,
     carrier: new NoticeRouter({
       conversations: messageConversations,
+      isMoving: (windowId) => sessions.adoption.isMoving(windowId),
       chat: new ChatNoticeCarrier({
         conversations: messageConversations,
         sessions: () => sessions.service,
@@ -1256,12 +1273,16 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   messageDispatcher = messageDispatcherInstance;
   sessions.events.subscribe((sessionId) => messageDispatcherInstance.conversationChanged(sessionId));
 
+  const answerSources = {
+    action: actionSource({ actions: actionService, threads: repos.threadRepo, warn: (message) => console.warn(message) }),
+    session_request: sessionRequestSource({
+      requests: sessions.requests, service: sessions.service, sessions: repos.headlessConversations, warn: (message) => console.warn(message),
+    }),
+    wiki_proposal: wikiProposalSource({ wiki, sessions: repos.headlessConversations, warn: (message) => console.warn(message) }),
+  };
   const heldAnswers = new HeldAnswerService({
     repo: new SqliteHeldAnswerRepository(db),
-    sources: {
-      action: actionSource({ actions: actionService, threads: repos.threadRepo }),
-      session_request: sessionRequestSource({ requests: sessions.requests, service: sessions.service, sessions: repos.headlessConversations }),
-    },
+    sources: answerSources,
     blocked,
     clock: systemClock,
     delayMs: SEND_DELAY_MS,
@@ -1269,6 +1290,23 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       infra.notificationBus.emit({ type: 'held-answer:updated', payload: { id, source, itemId, state } });
     },
     warn: (message) => console.warn(message),
+  });
+  const waitingItems = new WaitingItems({
+    sources: answerSources,
+    names: new SqliteWaitingNamesRepository(db),
+    held: () => heldAnswers.list(),
+    warn: (message) => console.warn(message),
+  });
+  const watcher = new WaitingItemsWatcher({
+    items: waitingItems,
+    changed: () => infra.notificationBus.emit({ type: 'waiting-items:updated', payload: {} }),
+    clock: systemClock,
+    warn: (message) => console.warn(message),
+  });
+  watcher.start();
+  waitingItemsWatcher = watcher;
+  infra.notificationBus.on(({ type }) => {
+    if (type === 'action:updated' || type === 'agent-session:updated' || type === 'thread:updated' || type === 'task:status') watcher.touch();
   });
   const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);
   const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
@@ -1295,7 +1333,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     auditLog: repos.auditLogService,
     log: { warn: (message) => console.warn(message) },
   });
-  const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, appServices.threadGate);
+  const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, sessions.putAway, appServices.threadGate);
   const threadViews = new ThreadViews(new SqliteThreadViewRepository(db), (sessionIds) => sessions.service.activitiesOf(sessionIds));
   const threadChanges = new ThreadChanges({
     places: new SqliteThreadPlaceRepository(db),
@@ -1312,6 +1350,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     wiki,
     actionService,
     heldAnswers,
+    waitingItems,
+    waitingItemsWatcher,
     mcp,
     composeReferences,
     messages: { service: messageService, dispatcher: messageDispatcherInstance, repo: messageRepo, conversations: messageConversations },

@@ -34,4 +34,5 @@ export type NotificationEvent =
   | { type: 'action:updated'; payload: { actionId: number; threadId: number } }
   | { type: 'thread:updated'; payload: { threadId: number } }
   | { type: 'held-answer:updated'; payload: { id: string; source: SourceKind; itemId: string; state: HeldAnswerState } }
+  | { type: 'waiting-items:updated'; payload: Record<string, never> }
   | { type: 'workspace:refresh'; payload: Record<string, never> };

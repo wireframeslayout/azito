@@ -140,9 +140,11 @@ export class CliConversationHooks {
     const place = await this.locate(started);
     if (this.pending.get(key) !== started) return 'dealt';
     if (place === null) return 'unplaced';
-    if (!place.workspaces.includes(chatWorkspaceName)) return this.done(key);
-    if (place.windowId === null) return 'unplaced';
-    if (!this.deps.conversations.holds(place.windowId)) return 'elsewhere';
+    // A window the user made may hold a conversation too (moved from the terminal), in whatever workspace it is.
+    if (place.windowId === null || !this.deps.conversations.holds(place.windowId)) {
+      if (!place.workspaces.includes(chatWorkspaceName)) return this.done(key);
+      return place.windowId === null ? 'unplaced' : 'elsewhere';
+    }
     const still = await this.locate(started);
     if (this.pending.get(key) !== started) return 'dealt';
     if (still?.windowId !== place.windowId || still.ordinal !== place.ordinal) return 'unplaced';

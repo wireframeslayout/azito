@@ -19,6 +19,8 @@ export interface WikiStateDeps {
   index: SqliteWikiIndexRepository;
   scopes: WikiScopes;
   log: { warn(message: string): void };
+  /** Told after anything that may have added, decided or moved a proposal; must not throw. */
+  changed(): void;
 }
 
 export class WikiRepositoryState {
@@ -46,6 +48,7 @@ export class WikiRepositoryState {
         await this.settle();
         this.rebuildIndex();
       });
+      this.deps.changed();
       return { available: true };
     } catch (err) {
       const missing = err instanceof CommandSpawnError && err.code === 'ENOENT';
@@ -90,7 +93,11 @@ export class WikiRepositoryState {
   write<T>(work: () => Promise<T>): Promise<T> {
     const running = this.exclusive(work);
     this.writing.add(running);
-    const done = (): void => { this.writing.delete(running); };
+    // A refused write may still have moved proposals.
+    const done = (): void => {
+      this.writing.delete(running);
+      this.deps.changed();
+    };
     running.then(done, done);
     return running;
   }

@@ -427,6 +427,15 @@ export class InteractionMonitor {
   }
 
   /**
+   * Whether a question the agent asked is open: one a hook named. A bare signal alone does not say so, since Claude Code also
+   * sends it when it has only been idle for a while; what else waits for the user is on the screen.
+   */
+  hasNamedQuestion(windowId: number): boolean {
+    const state = this.getValidState(windowId);
+    return state !== undefined && (state.toolUseId !== undefined || state.content !== undefined || state.contentIssue !== undefined);
+  }
+
+  /**
    * Close the question when it was last signalled before `observedAt` (the hub's time at which the caller took the observation
    * that says the agent is gone). A question that opened, or was reminded of, after the observation is a newer one and stays.
    * Returns whether it closed.

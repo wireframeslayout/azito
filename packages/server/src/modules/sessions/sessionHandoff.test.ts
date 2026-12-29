@@ -75,7 +75,7 @@ const toChat = async (end = false, conversation: 'terminal' | 'chat' | null = nu
 };
 const repo = () => new SqliteSessionRepository(hub.db);
 const gate = (mutex = new KeyedMutex()) => new ConversationGate({
-    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, certain: async () => true, windowRemade: () => {}, isRunning: async () => terminal.live().length > 0, terminalTarget: () => ({ platform: 'linux', serverType: 'local', ownerType: 'project' }), claudeFolder: async () => ({ folder: path.join(fixture.root, '.claude'), named: null, inherited: null, asProgram: false }), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
+    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, certain: async () => true, windowRemade: () => {}, isRunning: async () => terminal.live().length > 0, terminalTarget: () => ({ platform: 'linux', serverType: 'local', ownerType: 'project' }), folder: async () => ({ folder: path.join(fixture.root, '.claude'), named: null, inherited: null, asProgram: false }), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
   });
 /** What the hooks record for a window: the conversation its CLI is in. */
 const hook = (windowId: number, conversation: string, configDir = path.join(fixture.root, '.claude')) => (
@@ -652,7 +652,7 @@ describe('what the CLI is in, when the hub could not take it all in', () => {
     const again = new ConversationGate({
       sessions: repo(), mutex: new KeyedMutex(), claudeCommand: ['claude'], cliTools: terminal.cliTools, isRunning: async () => false,
       terminalTarget: () => ({ platform: 'linux', serverType: 'local', ownerType: 'project' }),
-      claudeFolder: async () => ({ folder: configDir(), named: null, inherited: null, asProgram: false }), conversationExists: async () => true,
+      folder: async () => ({ folder: configDir(), named: null, inherited: null, asProgram: false }), conversationExists: async () => true,
       windowRemade: (windowId) => hooks.starts.remade(windowId),
       certain: (current) => hub.sessions.cliCertain(hub.serverRepo.findByName('local')!, current),
     });

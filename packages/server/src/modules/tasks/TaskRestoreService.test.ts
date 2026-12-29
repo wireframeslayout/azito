@@ -169,6 +169,8 @@ function makeDeps(overrides: Partial<WithTaskKeyedRepo<TaskRestoreDeps>> = {}): 
       remove: vi.fn(),
       removeByServerAndTarget: vi.fn(() => 0),
       updatePaneLayout: vi.fn(),
+      recordClaudeReport: vi.fn(),
+      findClaudeReports: vi.fn(() => []),
       now: vi.fn(() => '2026-01-01 00:00:00'),
     },
     muxDriverRegistry: (() => {

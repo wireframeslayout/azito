@@ -238,7 +238,8 @@
       "resuming": "Resuming…",
       "openFirstPane": "Open the window's first pane",
       "closeTab": "Close this tab"
-    }
+    },
+    "moveToChat": "Move to a chat without a terminal"
   },
   "resourceWarning": {
     "title": "Server resources are constrained",

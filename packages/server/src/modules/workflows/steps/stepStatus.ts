@@ -1,8 +1,11 @@
 import type { SnapshotStep } from '../snapshot/RunSnapshotContent';
+import { skipsStep } from '../workflowRoutes';
 import type { StepRow } from './StepRow';
 
 export type StepStatus =
   | 'complete'
+  /** Not on the route the answers chose. Nothing records this: it follows from the answers. */
+  | 'skipped'
   | 'running'
   /** A person's decision is awaited. */
   | 'waiting'
@@ -21,8 +24,14 @@ export interface StepProgress {
   status: StepStatus;
   /** The newest attempt that has a row; 0 for none. */
   attempt: number;
-  /** The rows of that attempt, by lane. */
+  /** The rows of that attempt, by lane; none for a skipped step, whose rows are from another route. */
   rows: StepRow[];
+  /** The newest row this standing follows from: rows of a step behind it count only when younger. */
+  since: number;
+}
+
+export function isSettled({ status }: StepProgress): boolean {
+  return status === 'complete' || status === 'skipped';
 }
 
 /** How many times the step failed before its newest attempt. An attempt a person sent back does not count. */
@@ -59,16 +68,21 @@ export function stepProgress(steps: readonly SnapshotStep[], rows: readonly Step
     const attempt = own.reduce((max, row) => Math.max(max, row.attempt), 0);
     const newest = own.filter((row) => row.attempt === attempt).sort((a, b) => a.lane - b.lane);
     const deps = step.after.map((id) => result.get(id)!);
+    const after = Math.max(0, ...deps.map((dep) => dep.since));
     let status: StepStatus;
-    if (deps.every((dep) => dep.status === 'complete')) {
-      const after = Math.max(0, ...deps.flatMap((dep) => dep.rows.map((row) => row.id)));
+    if (deps.every(isSettled)) {
+      const ran = (id: string) => result.get(id)!.status === 'complete';
+      if (skipsStep(step, ran, (id) => result.get(id)!.rows[0].choice)) {
+        result.set(step.id, { step, status: 'skipped', attempt, rows: [], since: after });
+        continue;
+      }
       const current = newest.length > 0 && newest.every((row) => row.id > after);
       status = current ? statusOfAttempt(step, own, newest) : 'ready';
     } else {
       const behindFailure = deps.some((dep) => dep.status === 'failed' || dep.status === 'blocked');
       status = behindFailure ? 'blocked' : 'pending';
     }
-    result.set(step.id, { step, status, attempt, rows: newest });
+    result.set(step.id, { step, status, attempt, rows: newest, since: Math.max(0, ...newest.map((row) => row.id)) });
   }
   return result;
 }

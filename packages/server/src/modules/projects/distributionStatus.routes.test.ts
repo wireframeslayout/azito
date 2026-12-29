@@ -123,6 +123,7 @@ function makeOpts(overrides: Partial<ProjectsRouteOptions> = {}): ProjectsRouteO
     localRepoCloneService: { clone: vi.fn() } as unknown as ProjectsRouteOptions['localRepoCloneService'],
     distributionStateRepo: { upsert: vi.fn(), deleteByServer: vi.fn(), find: vi.fn(() => null), findManyByRepositoryIds: vi.fn(() => []) },
     fetchDistributionService: {} as FetchDistributionService,
+    movableToChat: () => false,
     ...overrides,
   } as ProjectsRouteOptions;
 }

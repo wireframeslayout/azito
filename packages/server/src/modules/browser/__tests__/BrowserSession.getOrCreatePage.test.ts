@@ -138,5 +138,21 @@ describe('BrowserSession.getOrCreatePage', () => {
 
       expect(listener).toHaveBeenCalledWith('group-a');
     });
+
+    it('emits group-tabs-changed as soon as the page leaves the map, before close settles', async () => {
+      const page = await session.getOrCreatePage('group-a', 'tab-a');
+      let finishClose!: () => void;
+      (page as unknown as { close: ReturnType<typeof vi.fn> }).close.mockImplementation(
+        () => new Promise<void>((resolve) => { finishClose = resolve; }),
+      );
+      const listener = vi.fn();
+      session.onGroupTabsChanged(listener);
+
+      const closing = session.closePage('group-a', 'tab-a');
+      expect(listener).toHaveBeenCalledWith('group-a');
+      expect(session.getPage('group-a', 'tab-a')).toBeUndefined();
+      finishClose();
+      await closing;
+    });
   });
 });

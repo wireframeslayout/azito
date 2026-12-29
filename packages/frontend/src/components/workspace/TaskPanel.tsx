@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { api, apiWithStatus } from '../../api/client';
 import { callApiAt } from '../../api/contractClient';
 import { isOperatorRequiredError, reportIfOperatorRequired } from '../../api/operatorRequired';
-import { taskMutationFailure, type TaskMutationFailure } from '../../lib/taskMutationResult';
+import { conversationLines, taskMutationFailure, type TaskMutationFailure } from '../../lib/taskMutationResult';
 import { useNotificationChannel } from '../../hooks/useNotificationChannel';
 import { useWindowActions } from '../../hooks/useWindowActions';
 import { useServerPathApi } from '../../hooks/useServerPath';
@@ -701,34 +701,39 @@ export default function TaskPanel({
     return () => setFocusedTarget(null);
   }, [isVisible, isPaneFocused, focusedWindowTarget, windows, taskId, setFocusedTarget]);
 
-  // Shows a failed delete / archive and tells the caller to stop (nothing changed on the hub).
-  const reportTaskMutationFailure = useCallback((failure: TaskMutationFailure | null): boolean => {
-    if (!failure) return false;
-    showToast(failure.kind === 'mux_driver_unavailable' ? t('tasks:actions.muxUnavailable') : t('tasks:actions.mutationFailed', { error: failure.message }));
-    return true;
+  // Shows a failed delete / archive.
+  const reportTaskMutationFailure = useCallback((failure: TaskMutationFailure): void => {
+    if (failure.kind === 'mux_driver_unavailable') showToast(t('tasks:actions.muxUnavailable'));
+    else if (failure.kind === 'conversations_left') showToast(t('tasks:actions.conversationsLeft', { error: failure.message }));
+    else if (failure.kind === 'error') showToast(t('tasks:actions.mutationFailed', { error: failure.message }));
   }, [showToast, t]);
 
-  // Sends a delete / archive and reports whether the caller may carry on (false: it failed and was shown).
-  const requestTaskMutation = useCallback(async (path: string, method: 'DELETE' | 'POST'): Promise<boolean> => {
+  // Sends a delete / archive. 'done': the caller may carry on; 'failed': it was shown. Conversations still at work are the
+  // caller's to ask about.
+  const requestTaskMutation = useCallback(async (path: string, method: 'DELETE' | 'POST', payload?: { endConversations: true }): Promise<'done' | 'failed' | TaskMutationFailure> => {
     try {
-      const { status, body } = await apiWithStatus(path, { method });
+      const { status, body } = await apiWithStatus(path, { method, ...(payload && { body: JSON.stringify(payload) }) });
       if (isOperatorRequiredError(status, body)) {
         // Its own notice is shown; no second "failed" toast.
         reportIfOperatorRequired(status, body);
-        return false;
+        return 'failed';
       }
-      return !reportTaskMutationFailure(taskMutationFailure(status, body));
+      const failure = taskMutationFailure(status, body);
+      if (!failure) return 'done';
+      if (failure.kind === 'conversations_active') return failure;
+      reportTaskMutationFailure(failure);
+      return failure.kind === 'conversations_left' ? failure : 'failed';
     } catch (e) {
       // Not JSON (a proxy's 502, say) or a network failure: the hub's answer is unknown, so nothing is assumed done.
       showToast(t('tasks:actions.mutationFailed', { error: (e as Error).message }));
-      return false;
+      return 'failed';
     }
   }, [reportTaskMutationFailure, showToast, t]);
 
   const handleDelete = useCallback(async () => {
     const ok = await confirm({ title: t('actions.deleteTask'), message: t('actions.deleteConfirm'), danger: true });
     if (!ok) return;
-    if (!(await requestTaskMutation(`/tasks/${taskId}`, 'DELETE'))) return;
+    if ((await requestTaskMutation(`/tasks/${taskId}`, 'DELETE')) !== 'done') return;
     if (onDelete) onDelete(taskId);
     onRefresh();
   }, [taskId, onDelete, onRefresh, confirm, requestTaskMutation]);
@@ -736,10 +741,24 @@ export default function TaskPanel({
   const handleArchive = useCallback(async () => {
     const ok = await confirm({ title: t('actions.archiveTask'), message: t('actions.archiveConfirm'), danger: true });
     if (!ok) return;
-    if (!(await requestTaskMutation(`/tasks/${taskId}/archive`, 'POST'))) return;
-    onRefresh();
-    fetchTaskData();
-  }, [taskId, onRefresh, fetchTaskData, confirm, requestTaskMutation]);
+    const path = `/tasks/${taskId}/archive`;
+    let result = await requestTaskMutation(path, 'POST');
+    if (typeof result === 'object' && result.kind === 'conversations_active') {
+      const stop = await confirm({
+        title: t('actions.stopConversations'),
+        message: t('actions.stopConversationsConfirm', { list: conversationLines(result.conversations, t) }),
+        confirmLabel: t('actions.stopAndArchive'),
+        danger: true,
+      });
+      if (!stop) return;
+      result = await requestTaskMutation(path, 'POST', { endConversations: true });
+    }
+    // With conversations left, the task is archived all the same.
+    if (result === 'done' || (typeof result === 'object' && result.kind === 'conversations_left')) {
+      onRefresh();
+      fetchTaskData();
+    }
+  }, [taskId, onRefresh, fetchTaskData, confirm, requestTaskMutation, t]);
 
   const handleRestore = useCallback(async () => {
     await callApiAt('POST /api/tasks/:id/restore', `/tasks/${taskId}/restore`);

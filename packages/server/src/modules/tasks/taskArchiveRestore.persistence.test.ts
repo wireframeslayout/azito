@@ -20,6 +20,7 @@ import type { RunRef } from '../runs/Run';
 import type { IExecutionLogRepository } from './ExecutionLog';
 import type { AuditLogService } from '../../shared/audit/AuditLogService';
 import type { ExecuteTaskUseCase } from './execution/ExecuteTaskUseCase';
+import { NO_CONVERSATIONS } from './testing/noConversations';
 
 let db: SqliteDatabase;
 let taskRepo: SqliteTaskRepository;
@@ -84,7 +85,7 @@ function makeArchiveService(cleanup: TaskCleanupService = makeCleanup()): Thread
     auditLog: auditLog as unknown as AuditLogService,
     log: { warn: noop },
   });
-  return new ThreadArchiveService(threadRepo, closer, gate);
+  return new ThreadArchiveService(threadRepo, closer, NO_CONVERSATIONS, gate);
 }
 
 function makeRestore(serverPresent: boolean): TaskRestoreService {
@@ -171,7 +172,7 @@ describe('archived_at follows the latest run across archive and restore (real DB
     const id = addTask();
     const { first, second } = gateBlockedSecondRun(id);
     archiveService = makeArchiveService();
-    await archiveService.archive(id, OPERATOR_PRINCIPAL);
+    await archiveService.archive(id, OPERATOR_PRINCIPAL, { endConversations: false });
 
     expect(taskRepo.findById(id)?.status).toBe('archived');
     expect(archiveColumns(id).archived_at).toEqual(expect.any(String));
@@ -195,7 +196,7 @@ describe('archived_at follows the latest run across archive and restore (real DB
     const id = addTask({ inputTrust: 'untrusted' });
     const { first, second } = gateBlockedSecondRun(id);
     archiveService = makeArchiveService();
-    await archiveService.archive(id, OPERATOR_PRINCIPAL);
+    await archiveService.archive(id, OPERATOR_PRINCIPAL, { endConversations: false });
     expect(taskRepo.findById(id)?.status).toBe('archived');
 
     const restore = makeRestore(true);

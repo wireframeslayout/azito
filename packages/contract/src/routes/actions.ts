@@ -48,7 +48,7 @@ export const actionAnswerSchema = z.discriminatedUnion('action', [
 export const actionWithdrawReasonSchema = z.string().max(500).refine((value) => value.trim() !== '', 'blank');
 
 /** As answered: no object here may refuse an extra field. */
-const actionSchema = z.object({
+export const actionSchema = z.object({
   id: z.number(),
   requestId: z.string(),
   threadId: z.number(),

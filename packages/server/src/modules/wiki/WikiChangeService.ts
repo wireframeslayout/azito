@@ -13,7 +13,7 @@ import type { ProposalRecord } from './wikiRecords';
 import type { WikiRepositoryState } from './WikiRepositoryState';
 import { assertOperator, GLOBAL_FOLDER, type WikiScopes } from './wikiScope';
 import { parseWikiInput, proposalInputSchema } from './wikiSchemas';
-import { WikiError, type PageContent, type ProposalInput, type ProposalResult, type WikiAccess, type WikiScope } from './wikiTypes';
+import { WikiError, type PageContent, type ProposalInput, type ProposalResult, type ProposalStatus, type WikiAccess, type WikiScope } from './wikiTypes';
 
 /** How many proposals of one conversation may wait for a person at once. */
 export const SESSION_PENDING_LIMIT = 20;
@@ -81,9 +81,13 @@ export class WikiChangeService {
     });
   }
 
-  async apply(access: WikiAccess, proposalId: number, options: ApplyOptions, now = new Date()): Promise<{ operationId: number }> {
+  /** `answerId`: of a held answer, taken once however often it comes; null when a person applies it directly. */
+  async apply(
+    access: WikiAccess, proposalId: number, options: ApplyOptions, answerId: string | null, now = new Date(),
+  ): Promise<{ operationId: number }> {
     assertOperator(access);
     return this.state.write(async () => {
+      if (this.wasDecidedBy(proposalId, answerId, 'applied')) return { operationId: this.store.appliedOperationOf(proposalId) };
       const proposal = this.pending(proposalId);
       const { folder, pageId } = proposal;
       const current = this.state.readPage(folder, pageId);
@@ -98,6 +102,8 @@ export class WikiChangeService {
       }
       // Confirmed: the whole result has been seen, and the automatic updates with it.
       const content = serializePage(apart === null ? { ...page, autoUpdated: false } : page);
+      // Written before the change: one cut short is finished at the next start, and the same answer finds it done.
+      this.store.setAnswerId(proposalId, answerId);
       const operationId = await this.journal.execute({ folder, pageId, kind: 'apply', proposalId, content, seenAfter: apart ?? content });
       return { operationId };
     });
@@ -105,18 +111,22 @@ export class WikiChangeService {
 
   /**
    * A refusal stops automatic updates of the page until a person allows them again. A proposal that can no longer be
-   * applied is only put away.
+   * applied is only put away, by a person directly. `revision`: the one looked at, when it is to be compared.
    */
-  async reject(access: WikiAccess, proposalId: number): Promise<void> {
+  async reject(access: WikiAccess, proposalId: number, revision: number | null, answerId: string | null): Promise<void> {
     assertOperator(access);
     await this.state.write(async () => {
+      if (this.wasDecidedBy(proposalId, answerId, 'rejected')) return;
       const status = this.store.findProposal(proposalId)?.status;
-      if (status === 'stale' || status === 'failed') {
+      if (answerId === null && (status === 'stale' || status === 'failed')) {
         this.store.setProposalStatus(proposalId, 'rejected');
         return;
       }
-      const { folder, pageId } = this.pending(proposalId);
+      const proposal = this.pending(proposalId);
+      if (revision !== null) this.assertRevision(proposal, revision);
+      const { folder, pageId } = proposal;
       this.store.transaction(() => {
+        this.store.setAnswerId(proposalId, answerId);
         this.store.setProposalStatus(proposalId, 'rejected');
         this.store.setAutoBlocked(folder, pageId, true);
       });
@@ -141,12 +151,23 @@ export class WikiChangeService {
       rebasePending(this.store, proposal.folder, proposal.pageId, current);
       throw pageChanged();
     }
-    if (options.revision !== proposal.revision) {
-      throw new WikiError(409, 'proposal_changed', 'The proposal was moved onto a newer page: look at the difference again');
-    }
+    this.assertRevision(proposal, options.revision);
     if (proposal.secretFindings.length > 0 && options.acknowledgeSecrets !== true) {
       throw new WikiError(409, 'secret_acknowledgement_required', 'Something in the proposal looks like a secret: check the listed places and confirm');
     }
+  }
+
+  private assertRevision(proposal: ProposalRecord, revision: number): void {
+    if (revision !== proposal.revision) {
+      throw new WikiError(409, 'proposal_changed', 'The proposal was moved onto a newer page: look at the difference again');
+    }
+  }
+
+  /** Whether this held answer already brought the proposal to that status. */
+  private wasDecidedBy(proposalId: number, answerId: string | null, status: ProposalStatus): boolean {
+    if (answerId === null) return false;
+    const proposal = this.store.findProposal(proposalId);
+    return proposal?.answerId === answerId && proposal.status === status;
   }
 
   private readCurrent(folder: string, pageId: string, baseVersion: string | undefined): PageContent | null {

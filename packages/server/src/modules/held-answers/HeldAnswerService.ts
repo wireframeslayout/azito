@@ -136,8 +136,8 @@ export class HeldAnswerService {
     if (!item) throw new HeldAnswerError(404, 'not_found', 'There is no such thing to answer');
     if (!item.open) throw new HeldAnswerError(409, 'not_open', 'It does not wait for an answer any more', item);
     if (item.rev !== input.rev) throw new HeldAnswerError(409, 'changed', 'It has changed since it was read', item);
-    if (item.irreversible && input.openedDetail !== true) {
-      throw new HeldAnswerError(409, 'open_detail_first', 'It cannot be undone: open its detail first', item);
+    if (item.openFirst && input.openedDetail !== true) {
+      throw new HeldAnswerError(409, 'open_detail_first', 'Open its detail before answering it', item);
     }
     try {
       source.check(input.itemId, input.answer);

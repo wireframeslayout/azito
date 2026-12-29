@@ -17,7 +17,7 @@ describe('SessionRunners.close', () => {
       machineOf: () => 'box',
     } as unknown as SessionRunnersDeps;
     const runners = new SessionRunners(deps);
-    const attached = runners.attach({ id: 1, generation: 1, runnerInstance: 1, updatedAt: '2026-01-01 00:00:00' } as never);
+    const attached = runners.attach({ id: 1, harness: 'claude', generation: 1, runnerInstance: 1, updatedAt: '2026-01-01 00:00:00' } as never);
     runners.close();
     connected();
     await expect(attached).resolves.toBeNull();

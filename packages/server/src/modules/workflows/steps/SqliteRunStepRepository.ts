@@ -1,7 +1,7 @@
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import type { StepRow, StepState } from './StepRow';
 
-const COLUMNS = `id, run_id AS runId, step_id AS stepId, attempt, lane, state, profile, reason, summary, comment,
+const COLUMNS = `id, run_id AS runId, step_id AS stepId, attempt, lane, state, profile, reason, summary, choice, comment,
   caused_by AS causedBy, ended_at AS endedAt, answered_question_id AS answeredQuestionId`;
 
 export interface NewStepRow {
@@ -20,6 +20,7 @@ export interface StepRowChange {
   state?: StepState;
   reason?: string | null;
   summary?: string | null;
+  choice?: string;
   answeredQuestionId?: string;
   /** The question and answer being handed over (JSON); cleared by `markDelivered`. Says so only while the row is `running`: one that was given up or stopped keeps it for a person to read. */
   deliveringAnswer?: string;
@@ -28,7 +29,7 @@ export interface StepRowChange {
 }
 
 const CHANGE_COLUMNS = [
-  ['state', 'state'], ['reason', 'reason'], ['summary', 'summary'],
+  ['state', 'state'], ['reason', 'reason'], ['summary', 'summary'], ['choice', 'choice'],
   ['answeredQuestionId', 'answered_question_id'], ['deliveringAnswer', 'delivering_answer'],
 ] as const;
 

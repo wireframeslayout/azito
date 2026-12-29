@@ -5,6 +5,7 @@ import { AgentUnreachableError } from '../servers/transport/AgentUnreachableErro
 import { HubStoppingError } from './stopGate';
 import { RunnerUnreachableError, type Receipt } from './host/RunnerLink';
 import type { SessionRequests } from './requests/SessionRequests';
+import { findConversationHarness } from './harness/conversationHarnesses';
 import { SessionError, type Session, type SessionCommand, type SessionProblem } from './Session';
 import { RunnerBusyError, type LiveRunner, type SessionRunners } from './SessionRunners';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
@@ -117,6 +118,8 @@ export class SessionDelivery {
    * order it was accepted, before anything new is sent.
    */
   async catchUp(session: Session): Promise<void> {
+    // What a harness this version does not have left is not read or decided: a version that has it takes it up as it was.
+    if (!findConversationHarness(session.harness)) return;
     // Attach even when nothing is pending: a runner that hears from no hub ends itself.
     const live = await this.deps.runners.attach(session);
     if (this.deps.runners.isClosing) return;

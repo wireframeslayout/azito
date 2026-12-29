@@ -172,6 +172,8 @@ function makeOpts(taskOverrides?: Partial<Task>): WithTaskKeyedRepo<TasksRouteOp
       remove: vi.fn(),
       removeByServerAndTarget: vi.fn(() => 0),
       updatePaneLayout: vi.fn(),
+      recordClaudeReport: vi.fn(),
+      findClaudeReports: vi.fn(() => []),
       now: vi.fn(() => '2026-01-01 00:00:00'),
     },
     respawnService: {
@@ -405,6 +407,7 @@ describe('PUT /api/tasks/:id', () => {
     return {
       find: vi.fn((id: number) => (id === 1 ? thread(1, 2, null) : id === 2 ? thread(2, null, '2026-01-01T00:00:00Z') : null)),
       list: vi.fn(() => []),
+      hasOpenConversations: vi.fn(() => false),
     } as unknown as NonNullable<Parameters<typeof withThreadArchive>[1]>;
   };
 

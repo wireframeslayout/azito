@@ -1,6 +1,7 @@
 // A runner that ends itself (SIGKILL) at the step named in `crash-runner` of the fixture, once.
 import fs from 'fs';
 import path from 'path';
+import { HARNESS_DRIVERS } from '../harness/harnessDrivers';
 import { runSession, type RunnerSteps } from '../runSession';
 
 const specFile = process.argv[2];
@@ -29,4 +30,4 @@ const steps: RunnerSteps = {
   beforeReceipt: at('beforeReceipt'),
 };
 
-void runSession(specFile, steps).then(() => process.exit(0));
+void runSession(specFile, HARNESS_DRIVERS, steps).then(() => process.exit(0));
