@@ -48,20 +48,39 @@ export interface NextTabs {
   setFailed: (key: string, failed: boolean) => void;
 }
 
+/** What differs between the screen's tabs and the tabs inside one of them. */
+export interface TabSetConfig {
+  load: () => ReturnType<typeof loadTabs>;
+  /** False when the browser did not take it. */
+  save: (saved: Parameters<typeof saveTabs>[1]) => boolean;
+}
+
+export interface TabSet extends NextTabs {
+  /** What the selected tab of the pane last touched counts as watched; null when it cannot be shown. */
+  watchedId: string | null;
+}
+
+const UPPER_TABS: TabSetConfig = {
+  load: () => loadTabs(TABS_KEY),
+  save: (saved) => saveTabs(TABS_KEY, saved),
+};
+
+/** Once for the page, however many sets of tabs there are. */
+let saveFailureSaid = false;
+
 /** Keeps the saved tabs up to date, and says once when the browser does not take them. */
-function usePersistedTabs() {
+function usePersistedTabs({ load, save }: TabSetConfig) {
   const { t } = useTranslation('workspace');
   const { showToast } = useToast();
-  const [initial] = useState(() => loadTabs(TABS_KEY));
+  const [initial] = useState(load);
   const [state, setState] = useState(initial.state);
-  const warned = useRef(false);
 
   useEffect(() => {
     // Only a change is written: opening the screen alone leaves the saved value as another tab of the browser left it.
-    if (state === initial.state || (initial.canSave && saveTabs(TABS_KEY, { state, envelope: initial.envelope })) || warned.current) return;
-    warned.current = true;
+    if (state === initial.state || (initial.canSave && save({ state, envelope: initial.envelope })) || saveFailureSaid) return;
+    saveFailureSaid = true;
     showToast(t('frame.next.tabs.saveFailed'), { error: true });
-  }, [state, initial, showToast, t]);
+  }, [state, initial, save, showToast, t]);
 
   return [state, setState] as const;
 }
@@ -98,13 +117,13 @@ function useKeySet(): [ReadonlySet<string>, (key: string, included: boolean) => 
   return [keys, set];
 }
 
-export function useNextTabs(): NextTabs {
+/** One set of tabs in panes, kept in the browser where `config` says (the same object at every render). */
+export function useTabSet(config: TabSetConfig): TabSet {
   const { t } = useTranslation('workspace');
   const confirm = useConfirm();
   const chats = useChatSessions();
   const readOnly = useIsReadOnly();
-  const { setActiveTabId } = useWorkspaceTargets();
-  const [state, setState] = usePersistedTabs();
+  const [state, setState] = usePersistedTabs(config);
   useRenamedServers(state.tabs, setState);
   useForgottenTitles(readOnly, state.tabs, setState);
   const [dirty, setDirty] = useKeySet();
@@ -157,9 +176,24 @@ export function useNextTabs(): NextTabs {
       .finally(() => { asking.current = false; });
   }, [confirm, setDirty, setState, t]);
 
-  useReportUnsavedNames(items.filter((item) => item.dirty).map((item) => item.title));
+  // The selected tab of the pane last touched counts as watched (its conversation is not announced); one that cannot be
+  // shown does not.
+  const activeId = activeKey(state);
+  const shown = state.tabs.find((tab) => tab.key === activeId);
+  const watchedId = shown?.status === 'ok' && !failed.has(shown.key) ? kindFor(shown).watchedId(shown.data) : null;
 
-  const hasDirty = items.some((item) => item.dirty);
+  return { items, layout: state.layout, activeId, watchedId, open: open as OpenTab, select, close, move, moveTo, merge, focusPane, resize, setTitle, setData, setDirty, setFailed };
+}
+
+/** The tabs of the screen: what they watch and would lose is told to the rest of the app. */
+export function useNextTabs(): NextTabs {
+  const tabs = useTabSet(UPPER_TABS);
+  const { setActiveTabId } = useWorkspaceTargets();
+  const unsaved = tabs.items.filter((item) => item.dirty);
+
+  useReportUnsavedNames(unsaved.map((item) => item.title));
+
+  const hasDirty = unsaved.length > 0;
   useEffect(() => {
     if (!hasDirty) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -170,13 +204,9 @@ export function useNextTabs(): NextTabs {
     return () => window.removeEventListener('beforeunload', warn);
   }, [hasDirty]);
 
-  // The selected tab of the pane last touched counts as watched (its conversation is not announced); one that cannot be
-  // shown does not.
-  const activeId = activeKey(state);
-  const shown = state.tabs.find((tab) => tab.key === activeId);
-  const shownId = shown?.status === 'ok' && !failed.has(shown.key) ? kindFor(shown).watchedId(shown.data) : null;
-  useEffect(() => { setActiveTabId(shownId); }, [shownId, setActiveTabId]);
+  const { watchedId } = tabs;
+  useEffect(() => { setActiveTabId(watchedId); }, [watchedId, setActiveTabId]);
   useEffect(() => () => setActiveTabId(null), [setActiveTabId]);
 
-  return { items, layout: state.layout, activeId, open: open as OpenTab, select, close, move, moveTo, merge, focusPane, resize, setTitle, setData, setDirty, setFailed };
+  return tabs;
 }
