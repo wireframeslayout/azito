@@ -16,7 +16,11 @@ export interface StepRuleInput {
   when?: Record<string, string>;
   /** Present on an `evaluate` step. */
   choices?: string[];
+  /** What the definition has but could not be read: the rules that rest on it say nothing of this step. */
+  unread?: ReadonlySet<UnreadField>;
 }
+
+export type UnreadField = 'kind' | 'after' | 'when';
 
 /**
  * Where the steps come from. A definition writes `on_fail` / `max_retries` and names each profile once; a run snapshot
@@ -41,6 +45,10 @@ interface StepDependencies {
   after: string[][];
   /** For each step, the steps reachable by following `after` (its ancestors). */
   ancestors: Set<string>[];
+  /** For each step, whether its own `after` could not be read in full: unreadable, or a name of no step above. */
+  unknownAfter: boolean[];
+  /** For each step, whether it or one of its ancestors has such an `after`: what is before it is not all known. */
+  unknownAncestry: boolean[];
 }
 
 type AddIssue = (issue: StepRuleIssue) => void;
@@ -125,7 +133,14 @@ function resolveStepDependencies(
   });
 
   const byId = collectAncestors(steps.map((step, i) => ({ id: step.id, after: deps[i] })));
-  return { idIndex, after: deps, ancestors: steps.map((step) => byId.get(step.id)!) };
+  const ancestors = steps.map((step) => byId.get(step.id)!);
+  const unknownAfter = steps.map((step, i) => (
+    step.unread?.has('after') === true || deps[i].some((dep) => !(idIndex.get(dep)! < i))
+  ));
+  const unknownAncestry = steps.map((_step, i) => (
+    unknownAfter[i] || [...ancestors[i]].some((id) => unknownAfter[idIndex.get(id)!])
+  ));
+  return { idIndex, after: deps, ancestors, unknownAfter, unknownAncestry };
 }
 
 function hasConfirmAncestor(i: number, steps: readonly StepRuleInput[], deps: StepDependencies): boolean {
@@ -184,33 +199,43 @@ function checkChoices(steps: readonly StepRuleInput[], addIssue: AddIssue): void
   });
 }
 
-/** Whether every `when` names an `evaluate` step of the step's `after` and one of its answers. */
-function checkWhen(steps: readonly StepRuleInput[], deps: StepDependencies, addIssue: AddIssue): boolean {
-  let valid = true;
+/** The steps whose `when` cannot be told: unreadable, or one of its entries is wrong or rests on something unread. */
+function checkWhen(steps: readonly StepRuleInput[], deps: StepDependencies, addIssue: AddIssue): Set<number> {
+  const unknown = new Set<number>();
   steps.forEach((step, i) => {
+    if (step.unread?.has('when')) unknown.add(i);
     for (const [id, value] of Object.entries(step.when ?? {})) {
       const refuse = (message: string): void => {
-        valid = false;
+        unknown.add(i);
         addIssue({ message, path: ['steps', i, 'when', id] });
       };
       const index = deps.after[i].includes(id) ? deps.idIndex.get(id) : undefined;
       if (index === undefined) {
-        refuse(`"${id}" is not a step in this step's after`);
+        // The step meant may be the one `after` failed to name.
+        if (deps.unknownAfter[i]) unknown.add(i);
+        else refuse(`"${id}" is not a step in this step's after`);
         continue;
       }
-      const { kind, choices } = steps[index];
-      if (kind !== 'evaluate') refuse(`"${id}" is not an evaluate step`);
-      // Answers that could not be read are reported on the step that names them; no route can be told without them.
-      else if (choices === undefined) valid = false;
+      const { kind, choices, unread } = steps[index];
+      // An unreadable kind or choices is reported on the step that has it.
+      if (unread?.has('kind')) unknown.add(i);
+      else if (kind !== 'evaluate') refuse(`"${id}" is not an evaluate step`);
+      else if (choices === undefined) unknown.add(i);
       else if (!choices.includes(value)) refuse(`"${value}" is not one of the choices of "${id}" (${choices.join(', ')})`);
     }
   });
-  return valid;
+  return unknown;
 }
 
-/** Null when the routes cannot be told: what is checked along them is left until that is put right. */
-function routesOf(steps: readonly StepRuleInput[], deps: StepDependencies, addIssue: AddIssue): WorkflowRoute[] | null {
-  const validWhen = checkWhen(steps, deps, addIssue);
+interface Routes {
+  all: readonly WorkflowRoute[];
+  /** The steps counted as running for want of a readable `when`: the routes say nothing about them. */
+  unknownWhen: ReadonlySet<number>;
+}
+
+/** Null when there are too many to count: what is checked along them is left until that is put right. */
+function routesOf(steps: readonly StepRuleInput[], deps: StepDependencies, addIssue: AddIssue): Routes | null {
+  const unknownWhen = checkWhen(steps, deps, addIssue);
   const count = countAnswerCombinations(steps);
   if (count > MAX_ANSWER_COMBINATIONS) {
     const over = steps.findIndex((_step, i) => countAnswerCombinations(steps.slice(0, i + 1)) > MAX_ANSWER_COMBINATIONS);
@@ -220,7 +245,13 @@ function routesOf(steps: readonly StepRuleInput[], deps: StepDependencies, addIs
     });
     return null;
   }
-  return validWhen ? enumerateRoutes(steps.map((step, i) => ({ ...step, after: deps.after[i] }))) : null;
+  const all = enumerateRoutes(steps.map((step, i) => ({
+    ...step,
+    // A step that waits for a name of no step is counted as running: skipped, it would hide what is wrong behind it.
+    after: deps.unknownAfter[i] ? [] : deps.after[i],
+    when: unknownWhen.has(i) ? undefined : step.when,
+  })));
+  return { all, unknownWhen };
 }
 
 /** One route, to name it in an issue: ` (when size = small)`. Empty for a workflow without answers. */
@@ -233,12 +264,13 @@ function checkStepAlongRoutes(
   steps: readonly StepRuleInput[],
   i: number,
   deps: StepDependencies,
-  routes: readonly WorkflowRoute[],
+  routes: Routes,
   onFailField: string,
   addIssue: AddIssue,
 ): void {
+  if (routes.unknownWhen.has(i) || deps.unknownAncestry[i]) return;
   const step = steps[i];
-  const running = routes.filter((route) => route.running.has(step.id));
+  const running = routes.all.filter((route) => route.running.has(step.id));
   const { onFail } = step;
   if (onFail !== undefined && deps.ancestors[i].has(onFail)) {
     const skipped = running.find((route) => !route.running.has(onFail));
@@ -258,8 +290,8 @@ function checkStepAlongRoutes(
   }
 }
 
-function checkAlwaysSkipped(steps: readonly StepRuleInput[], deps: StepDependencies, routes: readonly WorkflowRoute[], addIssue: AddIssue): void {
-  const ran = new Set(routes.flatMap((route) => [...route.running]));
+function checkAlwaysSkipped(steps: readonly StepRuleInput[], deps: StepDependencies, routes: Routes, addIssue: AddIssue): void {
+  const ran = new Set(routes.all.flatMap((route) => [...route.running]));
   steps.forEach((step, i) => {
     // What only follows from a step before it that never runs is reported there.
     const follows = (deps.after[i].length > 0 && deps.after[i].every((id) => !ran.has(id)))
@@ -271,10 +303,12 @@ function checkAlwaysSkipped(steps: readonly StepRuleInput[], deps: StepDependenc
 }
 
 /** Steps neither of which is before the other (in `after`), and that some route runs together: they run at the same time. */
-function checkParallelSteps(steps: readonly StepRuleInput[], deps: StepDependencies, routes: readonly WorkflowRoute[], addIssue: AddIssue): void {
+function checkParallelSteps(steps: readonly StepRuleInput[], deps: StepDependencies, routes: Routes, addIssue: AddIssue): void {
+  const unknown = (i: number): boolean => routes.unknownWhen.has(i) || steps[i].unread?.has('after') === true;
   for (let i = 0; i < steps.length; i++) {
     for (let j = i + 1; j < steps.length; j++) {
-      if (!areParallel(steps, deps, i, j) || !runTogether(routes, steps[i].id, steps[j].id)) continue;
+      if (unknown(i) || unknown(j)) continue;
+      if (!areParallel(steps, deps, i, j) || !runTogether(routes.all, steps[i].id, steps[j].id)) continue;
       const a = steps[i];
       const b = steps[j];
       if (a.writes === true || b.writes === true) {
@@ -312,13 +346,15 @@ export function checkStepRules(steps: readonly StepRuleInput[], form: StepRuleFo
       addIssue({ message: `${fields.maxRetries} needs ${fields.onFail}`, path: ['steps', i, fields.maxRetries] });
     }
     if (deps !== undefined) {
-      if (step.onFail !== undefined && !deps.ancestors[i].has(step.onFail)) {
+      // With part of what is before it unknown, a step above may still be reached; a name of no step above cannot.
+      const mayBeBefore = (id: string): boolean => deps.unknownAncestry[i] && deps.idIndex.get(id)! < i;
+      if (step.onFail !== undefined && !deps.ancestors[i].has(step.onFail) && !mayBeBefore(step.onFail)) {
         addIssue({
           message: `"${step.onFail}" is not an earlier step reachable through after`,
           path: ['steps', i, fields.onFail],
         });
       }
-      if (step.writes && !hasConfirmAncestor(i, steps, deps)) {
+      if (step.writes && !deps.unknownAncestry[i] && !hasConfirmAncestor(i, steps, deps)) {
         addIssue({
           message: 'writes = true needs a confirm = true step before it (reachable through after)',
           path: ['steps', i, 'writes'],

@@ -999,6 +999,54 @@ describe('parseWorkflowToml: evaluate and when', () => {
     expect(lines(message)).toHaveLength(1);
   });
 
+  it('says nothing that rests on a field it could not read', () => {
+    const only = (body: string, part: string): void => {
+      const message = errorOf(doc(body));
+      expect(message).toContain(part);
+      expect(lines(message)).toHaveLength(1);
+    };
+    const gate = (confirm: string): string => `[[steps]]\nid = "plan"\nskill = "s"\nconfirm = ${confirm}\n`;
+    only(gate('"yes"') + writer('implement', 'after = ["plan"]'), 'steps[0] (plan).confirm');
+    only(plan + writer('implement', 'after = "plan"'), 'steps[1] (implement).after');
+    only(plan + agent('x', 'on_fail = 1\nmax_retries = 2'), 'steps[1] (x).on_fail');
+    only(
+      '[[steps]]\nid = "size"\nkind = 1\nquestion = "q"\nchoices = ["a", "b"]\n' + agent('x', 'after = ["size"]\nwhen = { size = "a" }'),
+      'steps[0] (size).kind',
+    );
+    only(gate('true').replace('"plan"', '"Plan"') + writer('implement', 'after = ["Plan"]'), 'steps[0] (Plan).id');
+    only(
+      plan + size() + writer('small', 'after = ["size"]\nwhen = "small"') + writer('large', 'after = ["size"]\nwhen = { size = "large" }'),
+      'steps[2] (small).when',
+    );
+  });
+
+  it('counts a step that waits for an unknown name as running, and keeps what is wrong behind it', () => {
+    const message = errorOf(doc(
+      plan + agent('a', 'after = ["nope"]') + writer('one', 'after = ["plan", "a"]') + writer('two', 'after = ["plan", "a"]'),
+    ));
+    expect(message).toContain('steps[1] (a).after.0');
+    expect(message).toContain('parallel with "two": writes = true cannot run in parallel');
+    expect(message).not.toContain('needs a confirm');
+  });
+
+  it('checks the other steps along the routes beside one whose when is wrong', () => {
+    const small = 'after = ["size"]\nwhen = { size = "small" }';
+    const message = errorOf(doc(
+      plan + size() + agent('bad', 'after = ["size"]\nwhen = { size = "huge" }') + writer('one', small) + writer('two', small),
+    ));
+    expect(message).toContain('steps[2] (bad).when.size');
+    expect(message).toContain('parallel with "two": writes = true cannot run in parallel');
+  });
+
+  it('refuses thousands of steps at once, comparing none of them', () => {
+    const many = Array.from({ length: 5000 }, (_, i) => `[[steps]]\nid = "s${i}"\nskill = "s"\nafter = []\nwrites = true\n`).join('');
+    const started = performance.now();
+    const message = errorOf(doc(many));
+    expect(performance.now() - started).toBeLessThan(5000);
+    expect(message).toContain('steps:');
+    expect(message).not.toContain('parallel');
+  });
+
   it('refuses writing on a route without the confirmation, once for each step', () => {
     const message = errorOf(doc(
       size('question = "q"\nchoices = ["a", "b", "c", "d", "e"]')

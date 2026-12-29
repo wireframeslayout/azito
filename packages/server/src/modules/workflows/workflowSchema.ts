@@ -2,7 +2,7 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { parse } = require('smol-toml') as { parse: (raw: string) => Record<string, unknown> };
 import { z } from 'zod';
-import { checkStepRules } from './stepRules';
+import { checkStepRules, type UnreadField } from './stepRules';
 import { DEFAULT_WORKFLOW_STEP_KIND, isWorkflowStepKind, STEP_KIND_RULES, stepKindRule, type WorkflowStepToml } from './stepKindRules';
 import {
   WORKFLOW_EVENTS,
@@ -155,16 +155,23 @@ function readFields(shape: z.ZodRawShape, raw: Record<string, unknown>): Record<
   }));
 }
 
+interface ReadStep {
+  step: WorkflowStepToml;
+  unread: Set<UnreadField>;
+}
+
 /** Reports what is wrong with one step, and returns as much of it as can be read. */
-function readStep(rawStep: unknown, index: number, addIssue: AddIssue): WorkflowStepToml {
+function readStep(rawStep: unknown, index: number, addIssue: AddIssue): ReadStep {
   const record = isRecord(rawStep) ? rawStep : {};
   const common = z.object(commonStepShape).passthrough().safeParse(rawStep);
   if (!common.success) {
     for (const issue of common.error.issues) addIssue({ path: ['steps', index, ...issue.path], message: issue.message });
   }
+  const unreadKind = record.kind !== undefined && typeof record.kind !== 'string';
   const kind = typeof record.kind === 'string' ? record.kind : DEFAULT_WORKFLOW_STEP_KIND;
   const rule = stepKindRule(kind)!;
-  if (isRecord(rawStep)) {
+  // Which fields a step may have follows from its kind.
+  if (isRecord(rawStep) && !unreadKind) {
     const allowed = new Set([...Object.keys(commonStepShape), ...Object.keys(rule.tomlFields)]);
     for (const field of Object.keys(record)) {
       if (!allowed.has(field)) addIssue({ path: ['steps', index, field], message: `field is not allowed for kind "${kind}"` });
@@ -179,14 +186,22 @@ function readStep(rawStep: unknown, index: number, addIssue: AddIssue): Workflow
       }
     }
   }
-  // A step whose id cannot be read gets one of its own, so that the steps keep their places.
-  return {
-    id: `?${index}`,
-    confirm: false,
-    ...readFields(commonStepShape, record),
-    ...readFields(rule.tomlFields, record),
+  const read: Record<string, unknown> = { ...readFields(commonStepShape, record), ...readFields(rule.tomlFields, record) };
+  const unread = new Set<UnreadField>(unreadKind ? ['kind'] : []);
+  for (const field of ['after', 'when'] as const) {
+    if (record[field] !== undefined && read[field] === undefined) unread.add(field);
+  }
+  // Without the step it goes back to, `max_retries` cannot be judged.
+  if (record.on_fail !== undefined && read.on_fail === undefined) delete read.max_retries;
+  const step = {
+    // An id that is wrong still names the step for the others; a step without one keeps its place under a name of its own.
+    id: typeof record.id === 'string' ? record.id : `?${index}`,
+    // A `confirm` that cannot be read may have been meant as true.
+    confirm: true,
+    ...read,
     kind,
   } as WorkflowStepToml;
+  return { step, unread };
 }
 
 /** An unknown kind stops at once: nothing else about its step can be checked. */
@@ -203,10 +218,13 @@ function assertKnownKinds(rawSteps: readonly unknown[], rawWorkflow: unknown): v
 
 /** The steps as far as they can be read; what is wrong with each and between them goes to `addIssue`. */
 function readSteps(rawSteps: readonly unknown[], addIssue: AddIssue): WorkflowStepToml[] {
-  const steps = rawSteps.map((rawStep, index) => readStep(rawStep, index, addIssue));
-  const inputs = steps.map((step) => stepKindRule(step.kind)!.ruleInput(step, 'definition'));
-  for (const issue of checkStepRules(inputs, 'definition')) addIssue(issue);
-  return steps;
+  const read = rawSteps.map((rawStep, index) => readStep(rawStep, index, addIssue));
+  // More steps than allowed are refused anyway, and comparing them with each other takes long.
+  if (rawSteps.length <= STEPS_MAX) {
+    const inputs = read.map(({ step, unread }) => ({ ...stepKindRule(step.kind)!.ruleInput(step, 'definition'), unread }));
+    for (const issue of checkStepRules(inputs, 'definition')) addIssue(issue);
+  }
+  return read.map(({ step }) => step);
 }
 
 function readTrigger(raw: Record<string, unknown>, addIssue: AddIssue): void {
