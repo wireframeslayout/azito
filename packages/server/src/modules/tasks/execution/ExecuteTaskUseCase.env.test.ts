@@ -293,7 +293,8 @@ function buildUseCase(opts: {
     findById: vi.fn(() => opts.task),
     create: vi.fn(() => 1),
     update: vi.fn(),
-    updateStatus: vi.fn(),
+    // A follow-up takes the task and reads back later whether it is still its own (the real table keeps the status per run).
+    updateStatus: vi.fn((_taskId: number, status: Task['status']) => { if (status === 'in_progress') opts.task.status = status; }),
     updateCurrentPhase: vi.fn(),
     touch: vi.fn(),
     delete: vi.fn(),
@@ -864,9 +865,6 @@ describe('ExecuteTaskUseCase execution-env resolution', () => {
       project: makeProject({ defaultUnitId: null }),
       units: [unit],
     });
-
-    // A follow-up writes `failed` only over a status it still owns, so the fake has to keep what was written.
-    (taskRepo.updateStatus as ReturnType<typeof vi.fn>).mockImplementation((_id: number, status: Task['status']) => { task.status = status; });
 
     // Make the worker launch fail: sendKeysToHandle throws when the claude
     // launch command is sent (the second call â€” the first is `cd`).
@@ -1773,7 +1771,8 @@ describe('ExecuteTaskUseCase.followUp http-signal execution mode (Issue: AZITOç›
       findById: vi.fn(() => task),
       create: vi.fn(() => 1),
       update: vi.fn(),
-      updateStatus: vi.fn(),
+      // A follow-up takes the task and reads back later whether it is still its own (the real table keeps the status per run).
+      updateStatus: vi.fn((_taskId: number, status: Task['status']) => { if (status === 'in_progress') task.status = status; }),
       updateCurrentPhase: vi.fn(),
       touch: vi.fn(),
       delete: vi.fn(),
@@ -4419,8 +4418,6 @@ describe('ExecuteTaskUseCase.followUp state-machine continuation uses the task-r
         projectServer: { workingDirectory: null, branch: null, tmuxSession: 'azito', distributeCode: false, distributionRepositoryId: null },
         server,
       });
-      // A follow-up writes `failed` only over a status it still owns, so the fake has to keep what was written.
-      (built.taskRepo.updateStatus as ReturnType<typeof vi.fn>).mockImplementation((_id: number, status: Task['status']) => { task.status = status; });
       (built.unitTypeLoader.get as ReturnType<typeof vi.fn>).mockReturnValue(makeUnitTypeWithImplementingPhase());
       (built.tmux.listSessions as ReturnType<typeof vi.fn>).mockResolvedValue([{ name: 'azito', windows: [{ name: 'task-1', index: 1 }] }]);
       if (files) (built.transportFactory.getFileOps as ReturnType<typeof vi.fn>).mockReturnValue({ platform: 'linux', realpath: async () => '/home/test', write: async () => ({ mtimeMs: 0, sha256: '' }), ...files });

@@ -1391,7 +1391,7 @@ describe('TaskRestoreService', () => {
       const transport = deps.transportFactory.getTransport({} as never);
       (deps.transportFactory.getTransport as ReturnType<typeof vi.fn>).mockReturnValue({ ...transport, run: windowsCodexHost, files: () => transport.files() });
 
-      await service.restore(makeTask({ serverName: 'test-server', agentSessionId: '7a8b0f9c-1d2e-4f30-8a45-6b7c8d9e0f12', unitId: 1 }), log);
+      await restoreStored(service, deps, makeTask({ serverName: 'test-server', agentSessionId: '7a8b0f9c-1d2e-4f30-8a45-6b7c8d9e0f12', unitId: 1 }), log);
 
       const options = (mockDriver().openWindow as ReturnType<typeof vi.fn>).mock.calls[0][3];
       expect(options.program.argv[0]).toBe(WINDOWS_CODEX_PATH);

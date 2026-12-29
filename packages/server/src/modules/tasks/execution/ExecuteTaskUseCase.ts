@@ -223,10 +223,9 @@ export class ExecuteTaskUseCase {
   }
 
   /** A follow-up that no longer owns the task (archived, or moved on by another action) must not write its status back. */
-  private isStillWorking(run: RunRef): boolean {
+  private wasTakenAway(run: RunRef): boolean {
     const status = this.taskRepo.findByRun(run)?.status;
-    // `running`: the state machine went on to a next phase.
-    return status === 'in_progress' || status === 'running';
+    return status === 'archived' || status === 'open';
   }
 
   private readonly gitInfoCollector: GitInfoCollector;
@@ -2277,7 +2276,7 @@ export class ExecuteTaskUseCase {
           // follow-up (answer, plan approval) only turns the thrown error into its own failure. An answer goes back to waiting instead.
           if (!attempt) {
             if (notReady) this.logWorkerNotReady(run, unitId, launchErr);
-            if (this.isStillWorking(run)) this.taskRepo.updateStatus(run, 'failed');
+            if (!this.wasTakenAway(run)) this.taskRepo.updateStatus(run, 'failed');
           }
           if (tokenId) {
             try {
@@ -2396,7 +2395,7 @@ export class ExecuteTaskUseCase {
         followUpSignalStream.stop();
         if (this.restoreUnsentAnswer(attempt, unitId, new Error(streamFailure.message))) return;
         this.appendLog(run, unitId, 'status_change', { status: 'error', message: streamFailure.message });
-        if (this.isStillWorking(run)) this.taskRepo.updateStatus(run, 'failed');
+        if (!this.wasTakenAway(run)) this.taskRepo.updateStatus(run, 'failed');
         return;
       }
       try {
@@ -2413,7 +2412,7 @@ export class ExecuteTaskUseCase {
           ...(notReady ? { reason: notReady } : {}),
           message: (err as Error).message,
         });
-        if (this.isStillWorking(run)) this.taskRepo.updateStatus(run, 'failed');
+        if (!this.wasTakenAway(run)) this.taskRepo.updateStatus(run, 'failed');
         return;
       }
 
@@ -2526,7 +2525,7 @@ export class ExecuteTaskUseCase {
       .catch((err: Error) => {
         if (this.restoreUnsentAnswer(attempt, unitId, err)) return;
         this.appendLog(run, unitId, 'status_change', { status: 'error', message: err.message });
-        if (this.isStillWorking(run)) this.taskRepo.updateStatus(run, 'failed');
+        if (!this.wasTakenAway(run)) this.taskRepo.updateStatus(run, 'failed');
       })
       .finally(() => {
         const remainingFollowUp = (this.runningExecutions.get(unitId) || []).filter((e) => e.runId !== run.runId);
