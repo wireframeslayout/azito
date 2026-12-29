@@ -64,11 +64,15 @@ test('two conversations of a thread are both read after it is archived and resto
   await expect(page.getByText('done', { exact: true }).filter({ visible: true })).toHaveCount(1);
 
   // The keyboard: a dialog closed gives the focus back to the button that opened the menu.
-  await menu(page, '名前を変える');
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'スレッドのメニュー' })).toBeFocused();
-  await menu(page, 'サブスレッドを作る');
-  await page.keyboard.press('Escape');
+  for (const item of ['名前を変える', 'サブスレッドを作る']) {
+    await menu(page, item);
+    const dialog = page.getByRole('dialog', { name: item });
+    // Escape is the dialog's once it has taken the focus.
+    await expect(dialog.getByRole('textbox', { name: '題名' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'スレッドのメニュー' })).toBeFocused();
+  }
   await page.getByRole('button', { name: '会話を足す' }).click();
   await page.getByRole('button', { name: 'キャンセル' }).click();
   await expect(page.getByRole('button', { name: '会話を足す' })).toBeFocused();
