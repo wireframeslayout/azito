@@ -169,7 +169,8 @@ describeWithSockets('TerminalCarrier delivery', () => {
 
   it.each([
     ['without the setting (opened before messaging was turned on)', ['claude', '--resume', 'x'], 'restart_needed'],
-    ['with other settings', ['claude', '--settings={"model":"opus"}'], 'restart_needed'],
+    ['with other settings of its own (opening it again would not help)', ['claude', '--settings={"model":"opus"}'], 'own_settings'],
+    ['with a settings file of its own', ['claude', '--settings', '/tmp/s.json'], 'own_settings'],
     ['with arguments that cannot be read', null, 'claude_not_verified'],
   ])('writes nothing to a claude started %s', async (_name, args, reason) => {
     makeWindow();

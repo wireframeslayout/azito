@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runRollback, type RollbackHost } from './rollback';
+import { runRollback, unfinishedRollback, type RollbackHost } from './rollback';
 import type { RollbackState } from './rollbackState';
 
 function machine() {
@@ -125,5 +125,25 @@ describe('rollback', () => {
     };
     expect(await said(false)).toContain('is not shown by v0.13.0');
     expect(await said(true)).not.toContain('not shown');
+  });
+
+  it.each(['checking', 'stopping', 'switching', 'starting'] as const)(
+    'drops the record of a rollback cut off at "%s" once another version has been installed', async (step) => {
+      const { world, host } = machine();
+      world.state = { fromVersion: 'v0.14.0', toVersion: 'v0.13.0', step };
+      world.version = 'v0.16.0';
+      expect(unfinishedRollback(host)).toBeNull();
+      await expect(runRollback(host, undefined)).rejects.toThrow('not known');
+      expect(world).toMatchObject({ version: 'v0.16.0', state: null, calls: [] });
+    },
+  );
+
+  it('keeps the record while one of its versions is in use', () => {
+    const { world, host } = machine();
+    const state = { fromVersion: 'v0.14.0', toVersion: 'v0.13.0', step: 'stopping' as const };
+    world.state = state;
+    expect(unfinishedRollback(host)).toEqual(state);
+    world.version = 'v0.13.0';
+    expect(unfinishedRollback(host)).toEqual(state);
   });
 });

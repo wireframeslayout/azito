@@ -27,6 +27,7 @@
   - macOS の agent は実機で確かめていない（arm64 の agent はまだ無いため）
 - 許可の既定は確認なし（`bypassPermissions`）。`default`（確認する）にすると、変更とコマンドの前に許可の問い合わせが来る。質問（AskUserQuestion）は、どちらの方式でも来る
 - 同時に動くのは、サーバーごとに設定した上限まで（既定は 8 つ、無制限も選べる。`servers.max_chats`、ハブを再起動せずに次の起動から効く。起動中と、つながらないがプロセスの残っているものも数える。ハブの起動直後は、数え終わるまで起動しない）。上限を下げても、動いている会話は終わらない。空きが無いときは、止まっている（裏の作業も予約も無い）会話のうち、いちばん長く使われていないもののプロセスを終える（次の発言で再開する）。終えられるものが無いときだけ断る。断りの答え（`too_many_conversations`）には、予約があるために残した会話（`scheduled`）を入れる。
+- **版を上げた直後は、前の版（`schedules_unknown` を持たない rc）から動いたままのチャットが枠を空けないことがある。** 予約の有無が分からないので、空きを作るための終了の対象にせず、上限に達していると `too_many_conversations` で断る。空け方: そのチャットをアーカイブする（予約が止まる確認が出る）か、そのランナーが自分で終わるのを待つ（裏の作業が無ければ、最後の動きから約 5 分）。モデルなどを変えて発言すると今の版のランナーに入れ替わるが、「確認できません」は引き継がれ、枠も使ったままになる。そのチャットで予約の一覧を出すよう頼み、`claude` が一覧を出せば、分かるようになって終了の対象に戻る
 - 版を上げた直後の確認が済むまで（`azito db confirm`）と、前の版に戻す途中は、起動も送信もしない。起動の前にリソースの確認をする
 
 ## API
@@ -232,7 +233,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 
 端末のウィンドウの Claude Code は、連絡を有効にして起動すると、起動引数に `--settings '{"crossSessionInbound":"accept"}'` を 1 つ受け取る（この設定が既にある起動には重ねない）。付けるのは `wakePathOf` が `claude_socket` のときだけで、Windows・macOS・エージェントのサーバーでは付けない（Windows で CLI から開く・復元することが壊れないようにするため）。判定は `cliLaunch`・`buildRespawnLaunch`・`launch-agent` で同じものを使う。`--settings` が既にあるかは、引数の配列なら各要素を直接見て、文字列なら `splitCommandLine` と同じ分け方で語に分けて見る。引用符付きの `'--settings'` も見つけ、語に分けられない文字列のときは重ねて付けない。無効なウィンドウの起動引数は変わらない。動いている Claude Code は起動時にしか設定を受け取らないため、`PUT /api/messages/enabled` の `restartNeeded` は、`wakePath === 'claude_socket'` の端末のウィンドウまたは CLI で開いているチャットで、無効から有効に変わったときだけ `true` になる（ヘッドレスの会話・Codex のウィンドウ・すでに有効なものへの操作では `false`）。無効にすると `restartNeeded: false`（その場で配達を止める）。
 
-ハブは知らせを書く前に、相手の `claude` のプロセスの引数（`/proc/<pid>/cmdline`）にこの設定（`--settings` の JSON の `crossSessionInbound: "accept"`）があるかを確かめる。無ければ何も書かず、`later`（`restart_needed`）にする。連絡を有効にする前から開いている端末に、承認のダイアログを出さないためで、開き直すと届く。**自分の `settings.json` だけで `crossSessionInbound` を許可している端末や、`--settings <ファイル>` で起動した端末には、自動では届かない。** 届かない間も連絡は台帳に残り、`inbox` と `read` で今までどおり読める。引数が読めないときは `claude_not_verified`。
+ハブは知らせを書く前に、相手の `claude` のプロセスの引数（`/proc/<pid>/cmdline`）にこの設定（`--settings` の JSON の `crossSessionInbound: "accept"`）があるかを確かめる。無ければ何も書かず、`later`（`restart_needed`）にする。連絡を有効にする前から開いている端末に、承認のダイアログを出さないためで、開き直すと届く。**自分の `settings.json` だけで `crossSessionInbound` を許可している端末や、`--settings <ファイル>` で起動した端末には、自動では届かない。** 届かない間も連絡は台帳に残り、`inbox` と `read` で今までどおり読める。引数が読めないときは `claude_not_verified`。自分の `--settings` があって受け取りの設定が無い端末は `own_settings` にする（開き直しても AZITO は設定を足さないので、「相手の会話で『連絡を読んで』と頼んでください」と出す）。
 
 Codex のウィンドウには起動引数を足さない（`codex queue` で動いている会話に外から渡せる）。有効にすると `restartNeeded: false` で、配達待ちがあればすぐに配達を試みる。
 

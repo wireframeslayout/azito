@@ -18,7 +18,7 @@ const MESSAGE_REASONS = {
   ],
   openTwice: ['session_ambiguous', 'open_elsewhere'],
   outdated: ['agent_outdated', 'harness_outdated'],
-  noWake: ['no_wake_path', 'terminal_not_supported'],
+  noWake: ['no_wake_path', 'terminal_not_supported', 'own_settings'],
   unread: ['unread_in_terminal'],
   // Unread in a terminal the recipient no longer is in (moved to the chat): nothing there is waiting for an answer.
   unreadMoved: ['unread_moved'],

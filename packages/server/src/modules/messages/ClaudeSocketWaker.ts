@@ -2,7 +2,7 @@ import { constants as fsConstants, readFileSync } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
 import * as net from 'node:net';
 import * as path from 'node:path';
-import { acceptsCrossSessionInbound } from '../agents/claude/launchCommand';
+import { acceptsCrossSessionInbound, hasClaudeSettingsArg } from '../agents/claude/launchCommand';
 import { terminalNoticeLine } from './ConversationMessage';
 import type { CarryOutcome } from './MessageDispatcher';
 import type { TerminalWakeRequest, TerminalWaker } from './TerminalCarrier';
@@ -123,7 +123,10 @@ export class ClaudeSocketWaker implements TerminalWaker {
   private asStarted({ socketPath, pid }: { socketPath: string; pid: number }): { kind: 'ok'; socketPath: string } | { kind: 'later'; reason: string } {
     const args = (this.deps.readCommandLine ?? readProcCommandLine)(pid);
     if (args === null) return { kind: 'later', reason: 'claude_not_verified' };
-    return acceptsCrossSessionInbound(args) ? { kind: 'ok', socketPath } : { kind: 'later', reason: 'restart_needed' };
+    if (acceptsCrossSessionInbound(args)) return { kind: 'ok', socketPath };
+    // With settings of its own AZITO adds none when it opens the terminal again: that would change nothing.
+    if (hasClaudeSettingsArg(args)) return { kind: 'later', reason: 'own_settings' };
+    return { kind: 'later', reason: 'restart_needed' };
   }
 
   /** Reads a session file without following links; broken, partial or oversized files are skipped (null). */

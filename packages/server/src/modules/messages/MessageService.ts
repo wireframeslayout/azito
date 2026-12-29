@@ -347,7 +347,6 @@ export class MessageService {
     return { id: details.id, state: details.state, wakes: details.wakes };
   }
 
-  /** Whether a notice reaches this conversation by itself; false when its agent reads from the inbox instead. */
   /** The ledger keeps that it was unread in a terminal; of a recipient that has left that terminal, only that it is unread is said. */
   private shownReason(reason: string | null, recipient: number): string | null {
     if (reason !== 'unread_in_terminal') return reason;
@@ -355,6 +354,7 @@ export class MessageService {
     return target?.kind === 'session' && target.windowId === null ? 'unread_moved' : reason;
   }
 
+  /** Whether a notice reaches this conversation by itself; false when its agent reads from the inbox instead. */
   private wakes(target: ConversationTarget): boolean {
     if (target.kind === 'session' && target.windowId === null) return true;
     return target.wakePath !== null;

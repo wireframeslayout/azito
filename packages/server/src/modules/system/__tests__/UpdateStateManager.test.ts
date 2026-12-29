@@ -103,6 +103,17 @@ describe('UpdateStateManager.previousVersionOf', () => {
     expect(manager.previousVersionOf('v1.0.0', switched('v1.0.0', 5))).toBeNull();
   });
 
+  it('allows for the time an update takes from the switch to its success', () => {
+    const at = switched('v1.1.0', -14 * 60);
+    manager.appendLog(updateSucceededLine('v1.0.0', 'v1.1.0'));
+    expect(manager.previousVersionOf('v1.1.0', at)).toBe('v1.0.0');
+  });
+
+  it('is not taken from a record written much later than the switch: the clock was set back before a switch by hand', () => {
+    updated('v1.0.0', 'v1.1.0');
+    expect(manager.previousVersionOf('v1.1.0', switched('v1.1.0', -3600))).toBeNull();
+  });
+
   it('is not known once the version was switched by hand or installed again', () => {
     updated('v1.0.0', 'v1.1.0');
     expect(manager.previousVersionOf('v1.2.0', switched('v1.2.0', 5))).toBeNull();

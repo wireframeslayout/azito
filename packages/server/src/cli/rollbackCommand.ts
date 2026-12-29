@@ -35,7 +35,7 @@ import { createServiceManager } from '../modules/system/createServiceManager';
 import { HUB_SERVICE, runCommand, type ServiceManager } from '../modules/system/serviceManager';
 import { resolveWindowsHub, runOnWindows, type ServiceCommandContext } from '../modules/system/windowsHubOperations';
 import { processesOf } from '../modules/sessions/harness/conversationHarnesses';
-import { runRollback, type RollbackHost } from '../modules/system/generation/rollback';
+import { runRollback, unfinishedRollback, type RollbackHost } from '../modules/system/generation/rollback';
 import { clearRollbackState, readRollbackState, writeRollbackState } from '../modules/system/generation/rollbackState';
 
 const USAGE = `Usage: azito rollback [--to <version>] [--accept-unreachable <server>]... [--yes]
@@ -228,7 +228,7 @@ export async function rollbackCommand(argv: string[], host: HostEnv, guard: Secr
     }
     const { hubDir } = resolveHubInstallPaths({ platform: host.platform, bundleRoot: context.bundleRoot });
     const rollback = createRollbackHost(host, guard, context, hubDir, args.accepted);
-    const to = args.to ?? (rollback.readState() ? undefined : updatedFrom(host, guard, hubDir));
+    const to = args.to ?? (unfinishedRollback(rollback) ? undefined : updatedFrom(host, guard, hubDir));
     const run = (): Promise<void> => runRollback(rollback, to);
     // Windows: one at a time with `azito service` and the in-app update.
     if (host.platform === 'win32') await underHubLock(createHubLock(hubDir, guard, host.systemRoot!), run);

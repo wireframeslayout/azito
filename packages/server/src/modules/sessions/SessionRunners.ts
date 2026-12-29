@@ -517,6 +517,8 @@ export class SessionRunners {
   private async endRunner(sessionId: number, ifIdle: boolean, keepSchedules = false): Promise<boolean> {
     const runner = this.live.get(sessionId);
     if (!runner) return false;
+    // A runner that was not told of the doubt writes nothing of it down: without this the next one would say there is nothing.
+    if (!runner.features.includes(RUNNER_FEATURE_SCHEDULES_UNKNOWN)) this.deps.sessions.setSchedulesUnknown(sessionId, true);
     runner.endAsked = true;
     runner.link.shutdown(ifIdle, keepSchedules);
     let timer: ReturnType<typeof setTimeout> | undefined;

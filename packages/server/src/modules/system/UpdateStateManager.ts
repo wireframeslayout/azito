@@ -26,6 +26,14 @@ export interface UpdateState {
 const LOG_TAIL_DEFAULT = 200;
 
 /**
+ * The longest an `update-run` can be between switching the pointer and writing that it succeeded: the service restart (each
+ * of its commands is cut at 60 s; on Windows also the hub's 20 s to end and the sweeps of its processes), the health wait
+ * (30 s, 90 s on Windows), and on Windows the tidying of the old versions (60 s for each look, 5 min for each folder removed).
+ * 15 min covers that with room. A run that somehow takes longer is answered "not known", never with a wrong version.
+ */
+const MAX_SWITCH_TO_SUCCESS_MS = 15 * 60_000;
+
+/**
  * Persists the in-progress/last-run update state and log across hub restarts
  * (the update itself restarts the hub process, so this state must live on
  * disk rather than in memory). One state file per hub install — a new
@@ -63,8 +71,9 @@ export class UpdateStateManager {
 
   /**
    * The version the in-app update that last succeeded came from, when `current` is still where it left the hub: it went to
-   * `current`, and the pointer has not been written since (`switchedAtMs`: a rollback, a switch by hand or a reinstall writes
-   * it). Null when that cannot be told. The log is read, not the state: the state is cleared once it has been shown.
+   * `current`, and the pointer was last written by that run (`switchedAtMs`: a rollback, a switch by hand or a reinstall
+   * writes it too). A later write is not the run's, and neither is one longer before the success than a run can take: the
+   * clock has been set back since. Null when that cannot be told. The log is read, not the state: the state is cleared once it has been shown.
    */
   previousVersionOf(current: string, switchedAtMs: number): string | null {
     let content: string;
@@ -77,7 +86,8 @@ export class UpdateStateManager {
     const last = content.split('\n').map((line) => SUCCESS_LINE.exec(line.trimEnd())).filter((match) => match !== null).at(-1);
     if (!last) return null;
     const [, at, fromVersion, toVersion] = last;
-    return toVersion === current && switchedAtMs <= Date.parse(at) ? fromVersion : null;
+    const took = Date.parse(at) - switchedAtMs;
+    return toVersion === current && took >= 0 && took <= MAX_SWITCH_TO_SUCCESS_MS ? fromVersion : null;
   }
 
   readLog(tailLines: number = LOG_TAIL_DEFAULT): string[] {

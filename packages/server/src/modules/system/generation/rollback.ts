@@ -62,15 +62,28 @@ function unknownVersion(others: string[]): Error {
   return new Error(`Nothing was changed: which version to go back to is not known. ${choose}`);
 }
 
-function begin(host: RollbackHost, toVersion: string | undefined): RollbackState {
+/**
+ * The rollback that was cut off and is to be finished, or null. A record counts only while one of its two versions is in
+ * use: with any other, something has been installed since, and going on would put an old version back.
+ */
+export function unfinishedRollback(host: Pick<RollbackHost, 'readState' | 'currentVersion'>): RollbackState | null {
   const earlier = host.readState();
+  if (!earlier) return null;
+  const current = host.currentVersion();
+  if (current === earlier.toVersion) return earlier;
   // Switched once and switched back since (a new upgrade): that rollback is over.
-  if (earlier && !(earlier.step === 'starting' && host.currentVersion() === earlier.fromVersion)) {
+  return current === earlier.fromVersion && earlier.step !== 'starting' ? earlier : null;
+}
+
+function begin(host: RollbackHost, toVersion: string | undefined): RollbackState {
+  const earlier = unfinishedRollback(host);
+  if (earlier) {
     if (toVersion !== undefined && toVersion !== earlier.toVersion) {
       throw new Error(`A rollback to ${earlier.toVersion} did not finish. Run \`azito rollback --yes\` without a version to finish it first`);
     }
     return earlier;
   }
+  host.clearState();
   const fromVersion = host.currentVersion();
   if (toVersion === undefined) throw unknownVersion(host.installedVersions().filter((version) => version !== fromVersion));
   if (toVersion === fromVersion) throw new Error(`${toVersion} is the version in use`);
