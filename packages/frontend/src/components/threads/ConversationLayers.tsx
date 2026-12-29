@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import ChatSessionView from '../chat/ChatSessionView';
 import { conversationPanelId, conversationTabId } from './domIds';
 import type { ThreadConversation } from './threadTypes';
@@ -12,6 +12,8 @@ interface ConversationLayersProps {
   threadTitle: string;
   /** A conversation asked for from one of them (the source of a fork, or one forked from it): it may be of another thread. */
   onOpenSession: (projectId: number, sessionId: number, title: string | null) => void;
+  /** Shown instead of every conversation's input. */
+  inPlaceOfInput?: ReactNode;
 }
 
 /** The conversations looked at so far, one over another: an answer half chosen in a question card is kept by nothing else. */
@@ -23,7 +25,7 @@ function useDrawn(conversations: readonly ThreadConversation[], selected: number
   return kept;
 }
 
-export default function ConversationLayers({ conversations, selected, isVisible, idPrefix, threadTitle, onOpenSession }: ConversationLayersProps) {
+export default function ConversationLayers({ conversations, selected, isVisible, idPrefix, threadTitle, onOpenSession, inPlaceOfInput }: ConversationLayersProps) {
   const drawn = useDrawn(conversations, selected);
   return drawn.map((id) => {
     const shown = id === selected;
@@ -44,6 +46,7 @@ export default function ConversationLayers({ conversations, selected, isVisible,
           sessionId={id}
           isVisible={isVisible && shown}
           threadTitle={threadTitle}
+          inPlaceOfInput={inPlaceOfInput}
           onTitle={() => {}}
           onOpenSession={(sessionId, title) => onOpenSession(projectId, sessionId, title)}
         />

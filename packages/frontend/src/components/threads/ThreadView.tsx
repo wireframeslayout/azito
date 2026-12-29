@@ -1,14 +1,20 @@
-import { useEffect, useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useIsReadOnly } from '../../hooks/useAuthSelf';
 import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
 import { useWorkspaceTargets } from '../../hooks/useWorkspaceTargets';
 import ReadScopeGate from '../ReadScopeGate';
 import { Button, EmptyState, LoadingState, Notice } from '../ui';
 import ConversationLayers from './ConversationLayers';
 import ConversationTabs from './ConversationTabs';
+import ThreadArchivedBar from './ThreadArchivedBar';
+import ThreadComposer from './ThreadComposer';
+import ThreadFailureNotice from './ThreadFailureNotice';
 import ThreadHeader from './ThreadHeader';
 import type { ThreadDetail } from './threadTypes';
 import { useShownConversation } from './useShownConversation';
+import { useThreadArchive } from './useThreadArchive';
+import { useThreadCompose } from './useThreadCompose';
 import { useThreadDetail } from './useThreadDetail';
 import '../chat/chat.css';
 import '../transcript/transcript.css';
@@ -34,21 +40,21 @@ export default function ThreadView(props: ThreadViewProps) {
   );
 }
 
-function NoConversation({ thread }: { thread: ThreadDetail }) {
+/** A thread with a run and no conversation is worked on in the current screen. */
+function OpenTaskButton({ thread }: { thread: ThreadDetail }) {
   const { t } = useTranslation('workspace');
   const { onOpenTask } = useWorkspaceTargets();
+  const { id, projectId, run } = thread;
+  if (projectId === null || !run || !onOpenTask) return null;
+  return <Button size="sm" onClick={() => onOpenTask(id, projectId)}>{t('frame.openElsewhere.open')}</Button>;
+}
+
+function NoConversation({ thread }: { thread: ThreadDetail }) {
+  const { t } = useTranslation('workspace');
   if (thread.conversationList.length > 0) {
     return <EmptyState title={t('thread.noActive')} description={t('thread.noActiveHint')} />;
   }
-  const { id, projectId, run } = thread;
-  return (
-    <EmptyState
-      title={t('thread.noConversations')}
-      action={projectId !== null && run && onOpenTask
-        ? <Button onClick={() => onOpenTask(id, projectId)}>{t('frame.openElsewhere.open')}</Button>
-        : undefined}
-    />
-  );
+  return <EmptyState title={t('thread.noConversations')} action={<OpenTaskButton thread={thread} />} />;
 }
 
 function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onClose }: ThreadViewProps) {
@@ -58,7 +64,11 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
   const { openChat } = useCrossProjectNavigation();
   const detail = useThreadDetail(threadId);
   const shown = useShownConversation(detail, sessionId, onSelectSession);
-  const { data, error } = detail;
+  const { data, error, refresh } = detail;
+  const readOnly = useIsReadOnly();
+  const compose = useThreadCompose(data, sessionId, readOnly);
+  const archive = useThreadArchive(refresh);
+  const addRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (data) onTitle(data.title);
     // The callback is made anew at every render; the name is what changes.
@@ -74,29 +84,69 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
       ? <div role="alert"><EmptyState title={t('thread.loadFailed')} description={error.error} action={retry} /></div>
       : <LoadingState />;
   }
+  const archived = data.archivedAt !== null;
+  const hasConversations = data.conversationList.length > 0;
+  // While the form is in front, no conversation is.
+  const selected = compose.front ? null : shown;
+  const archivedBar = archived ? <ThreadArchivedBar busy={archive.busy !== null} onRestore={() => void archive.unarchive(threadId)} /> : undefined;
+  const select = (id: number) => {
+    compose.hide();
+    onSelectSession(id);
+  };
+  const cancel = () => {
+    compose.close();
+    // Once the form is gone.
+    requestAnimationFrame(() => addRef.current?.focus());
+  };
+
   return (
     <div className="thread-view">
-      <ThreadHeader thread={data} />
+      <ThreadHeader thread={data} shown={selected ?? null} archive={archive} onChanged={refresh} />
+      <ThreadFailureNotice archive={archive} parent={data.parent} />
       {error && (
         <div className="thread-notice">
           <Notice tone="danger" role="alert" sub={error.error} action={retry}>{t('thread.loadFailed')}</Notice>
         </div>
       )}
-      {data.conversationList.length > 0 && (
-        <ConversationTabs conversations={data.conversationList} selected={shown} onSelect={onSelectSession} idPrefix={idPrefix} />
+      {hasConversations && (
+        <ConversationTabs
+          conversations={data.conversationList}
+          selected={selected}
+          onSelect={select}
+          idPrefix={idPrefix}
+          add={archived || readOnly ? undefined : { onAdd: compose.show, active: compose.front, ref: addRef }}
+        />
       )}
       <div className="thread-body">
         <ConversationLayers
           conversations={data.conversationList}
-          selected={shown}
+          selected={selected}
+          inPlaceOfInput={archivedBar}
           isVisible={isVisible}
           idPrefix={idPrefix}
           threadTitle={data.title}
           onOpenSession={openChat}
         />
-        {shown === null && <NoConversation thread={data} />}
-        {shown === undefined && !error && <LoadingState />}
+        {selected === null && !compose.front && <NoConversation thread={data} />}
+        {selected === undefined && !error && <LoadingState />}
+        {/* Hidden rather than taken away: what was written and chosen, and a conversation already made, stay with it. */}
+        {compose.open && (
+          <div
+            ref={compose.ref}
+            className="thread-layer thread-compose"
+            inert={!compose.front}
+            style={compose.front ? undefined : { visibility: 'hidden', pointerEvents: 'none' }}
+          >
+            {!hasConversations && <div className="thread-compose-task"><OpenTaskButton thread={data} /></div>}
+            <ThreadComposer
+              thread={data}
+              onCreated={(session) => { compose.close(); onSelectSession(session.id); refresh(); }}
+              onCancel={hasConversations ? cancel : undefined}
+            />
+          </div>
+        )}
       </div>
+      {selected === null && !compose.front && archivedBar}
     </div>
   );
 }

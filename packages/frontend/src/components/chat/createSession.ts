@@ -13,9 +13,16 @@ export interface NewSession {
 
 export type Created = { session: ChatSession } | { refusal: SessionRefusal };
 
+const createdOf = ({ status, body }: { status: number; body: unknown }): Created =>
+  (status === 201 ? { session: body as ChatSession } : { refusal: refusalOf(body) ?? { error: `HTTP ${status}` } });
+
 export async function createSession(input: NewSession): Promise<Created> {
-  const { status, body } = await callApiWithStatus('POST /api/sessions', { body: input });
-  return status === 201 ? { session: body as ChatSession } : { refusal: refusalOf(body) ?? { error: `HTTP ${status}` } };
+  return createdOf(await callApiWithStatus('POST /api/sessions', { body: input }));
+}
+
+/** A conversation made in a thread. */
+export async function createThreadConversation(threadId: number, input: NewSession): Promise<Created> {
+  return createdOf(await callApiWithStatus('POST /api/threads/:id/conversations', { params: { id: String(threadId) }, body: input }));
 }
 
 /** The person's answer to "do you trust this folder?" for the folder the refusal showed. */

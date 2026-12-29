@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConfirm } from '../../hooks/useConfirm';
 import { loadChatDefaults, saveChatDefaults } from '../../lib/chatDefaults';
@@ -9,7 +9,7 @@ import { loadDraft, saveDraft } from '../transcript/transcriptDrafts';
 import { Icon } from '../ui/Icon';
 import { Button, LoadingState, Notice, Spinner } from '../ui';
 import { ModelEffortFields, type AgentSettings } from './AgentSettingsFields';
-import { createSession, trustFolder, type NewSession } from './createSession';
+import { createSession, trustFolder, type Created, type NewSession } from './createSession';
 import { sessionErrorText, type SessionRefusal } from './sessionErrors';
 import type { ChatSession } from './sessionTypes';
 import { folderName, useStartFolders } from './useStartFolders';
@@ -17,29 +17,49 @@ import { folderName, useStartFolders } from './useStartFolders';
 interface NewChatFormProps {
   projectId: number;
   onCreated: (session: ChatSession, title: string | null) => void;
-  onCancel: () => void;
+  /** Absent where the form cannot be closed. */
+  onCancel?: () => void;
+  /** Where what is written is kept; `new-<projectId>` when absent. */
+  draftKey?: string;
+  /** Makes the conversation; `POST /api/sessions` when absent. */
+  create?: (input: NewSession) => Promise<Created>;
+  /**
+   * Beside the server and the folder, in every state of the form: what is there chooses what the form is for, so the form
+   * stays as it is while that project's folders are read or when it has none.
+   */
+  place?: ReactNode;
 }
 
-export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatFormProps) {
+export default function NewChatForm({ projectId, onCreated, onCancel, draftKey = `new-${projectId}`, create = createSession, place }: NewChatFormProps) {
   const { t } = useTranslation(['chat', 'common']);
   const confirm = useConfirm();
   const [selectedServer, setSelectedServer] = useState('');
   const [cwd, setCwd] = useState('');
   const [settings, setSettings] = useState<AgentSettings>(loadChatDefaults);
-  // What is written before there is a conversation is kept for the project.
-  const draftKey = `new-${projectId}`;
+  // What is written before there is a conversation is kept.
   const [message, setWritten] = useState(() => loadDraft(draftKey));
   const setMessage = (text: string) => { setWritten(text); saveDraft(draftKey, text); };
   const [agentOpen, setAgentOpen] = useState(false);
   const { agents } = useAgentDefinitions('worker');
   const [refusal, setRefusal] = useState<SessionRefusal | null>(null);
   const [busy, setBusy] = useState(false);
+  // What was chosen for another project is not of this one. What was written stays.
+  const [chosenFor, setChosenFor] = useState(projectId);
+  if (chosenFor !== projectId) {
+    setChosenFor(projectId);
+    setSelectedServer('');
+    setCwd('');
+    setRefusal(null);
+  }
   const start = useStartFolders(projectId, selectedServer);
+  const ready = !start.loading && !start.error && start.servers.length > 0;
   // Set at once, unlike `busy`: a second press before the next render must not start a second chat.
   const starting = useRef(false);
   /** A conversation made whose first message could not be kept: the next press uses it instead of making another. */
   const made = useRef<{ input: string; session: ChatSession } | null>(null);
+  useEffect(() => { made.current = null; }, [projectId]);
   const textRef = useRef<HTMLTextAreaElement>(null);
+  const placeRef = useRef<HTMLFieldSetElement>(null);
   // As tall as what is written, up to the limit of the style sheet; then it scrolls.
   useLayoutEffect(() => {
     const element = textRef.current;
@@ -48,28 +68,29 @@ export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatF
     element.style.height = `${element.scrollHeight}px`;
   }, [message, start.loading]);
   // It takes the place of the list and its button: the focus goes to where one writes.
-  useEffect(() => { if (!start.loading) textRef.current?.focus(); }, [start.loading]);
+  // Not from `place`: the person is still choosing there.
+  useEffect(() => { if (!start.loading && !placeRef.current?.contains(document.activeElement)) textRef.current?.focus(); }, [start.loading]);
   const panelId = useId();
   const hintId = useId();
-  const selected = start.folders.find((folder) => folder.cwd === cwd) ?? start.folders[0];
+  const selected = ready ? start.folders.find((folder) => folder.cwd === cwd) ?? start.folders[0] : undefined;
 
   /** The conversation to start with; a folder used for the first time is asked about once. Null when none was made. */
   const make = async (input: NewSession): Promise<ChatSession | null> => {
     const wanted = JSON.stringify(input);
     if (made.current?.input === wanted) return made.current.session;
-    let result = await createSession(input);
+    let result = await create(input);
     if ('refusal' in result && result.refusal.code === 'trust_required' && result.refusal.path) {
       const trusted = await confirm({ title: t('trust.title'), message: t('trust.message', { path: result.refusal.path }), confirmLabel: t('trust.confirm') });
       if (!trusted) return null;
       const failed = await trustFolder(input.projectId, input.serverName, result.refusal.path);
-      result = failed ? { refusal: failed } : await createSession(input);
+      result = failed ? { refusal: failed } : await create(input);
     }
     if (!('session' in result)) { setRefusal(result.refusal); return null; }
     made.current = { input: wanted, session: result.session };
     return result.session;
   };
 
-  const create = async (input: NewSession) => {
+  const begin = async (input: NewSession) => {
     const session = await make(input);
     if (!session) return;
     saveChatDefaults(settings);
@@ -86,7 +107,7 @@ export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatF
     setBusy(true);
     setRefusal(null);
     try {
-      await create({
+      await begin({
         projectId,
         serverName: start.serverName,
         cwd: selected.isProjectFolder ? undefined : selected.cwd,
@@ -101,25 +122,28 @@ export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatF
     setBusy(false);
   };
 
-  if (start.loading) return <LoadingState />;
-  if (start.error) {
-    return (
-      <Notice
-        tone="danger"
-        role="alert"
-        action={(
-          <div className="chat-actions">
-            <Button size="sm" onClick={start.refresh}>{t('retry')}</Button>
-            <Button size="sm" onClick={onCancel}>{t('common:actions.close')}</Button>
-          </div>
-        )}
-      >
-        {start.error}
-      </Notice>
-    );
-  }
-  if (start.servers.length === 0) {
-    return <Notice tone="warning" action={<Button size="sm" onClick={onCancel}>{t('common:actions.close')}</Button>}>{t('errors.no_project_folder')}</Notice>;
+  const close = onCancel && <Button size="sm" onClick={onCancel}>{t('common:actions.close')}</Button>;
+  const loadError = start.error && (
+    <Notice
+      tone="danger"
+      role="alert"
+      action={(
+        <div className="chat-actions">
+          <Button type="button" size="sm" onClick={start.refresh}>{t('retry')}</Button>
+          {!place && close}
+        </div>
+      )}
+    >
+      {start.error}
+    </Notice>
+  );
+  const noFolder = !start.loading && !start.error && start.servers.length === 0 && (
+    <Notice tone="warning" action={!place && close}>{t('errors.no_project_folder')}</Notice>
+  );
+  if (!place) {
+    if (start.loading) return <LoadingState />;
+    if (loadError) return loadError;
+    if (noFolder) return noFolder;
   }
   const model = agents.find((agent) => agent.type === 'claude')?.models.find((entry) => entry.id === settings.model)?.label ?? settings.model;
   const chevron = <span className="chat-new-chevron" aria-hidden="true"><Icon name="chevron-down" size={14} /></span>;
@@ -165,7 +189,9 @@ export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatF
         </div>
       )}
       <div className="chat-new-settings">
-        {start.servers.length > 1 ? (
+        {place && <fieldset ref={placeRef} className="chat-new-place" disabled={busy}>{place}</fieldset>}
+        {place && start.loading && <span className="chat-new-chip chat-new-fixed" role="status"><Spinner size={14} />{t('common:states.loading')}</span>}
+        {ready && (start.servers.length > 1 ? (
           <span className="chat-new-chip chat-new-choice">
             <Icon name="servers" size={14} />
             <select aria-label={t('server')} value={start.serverName} onChange={(e) => { setSelectedServer(e.target.value); setCwd(''); }}>
@@ -179,8 +205,8 @@ export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatF
             <span className="sr-only">{t('server')}: </span>
             {start.serverName}
           </span>
-        )}
-        <span className="chat-new-chip chat-new-choice">
+        ))}
+        {ready && <span className="chat-new-chip chat-new-choice">
           <Icon name="folder-open" size={14} />
           <select aria-label={t('folder')} title={selected?.cwd} value={selected?.cwd ?? ''} disabled={!selected} aria-busy={start.foldersLoading} onChange={(e) => setCwd(e.target.value)}>
             {start.folders.map((folder) => (
@@ -190,7 +216,7 @@ export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatF
             ))}
           </select>
           {chevron}
-        </span>
+        </span>}
         <span className={settings.permissionMode === 'bypassPermissions' ? 'chat-new-chip chat-new-choice is-warning' : 'chat-new-chip chat-new-choice'}>
           <Icon name="lock" size={14} />
           <select
@@ -204,9 +230,11 @@ export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatF
           </select>
           {chevron}
         </span>
-        <button type="button" className="chat-new-chip chat-new-cancel" onClick={onCancel} disabled={busy}>{t('common:actions.cancel')}</button>
+        {onCancel && <button type="button" className="chat-new-chip chat-new-cancel" onClick={onCancel} disabled={busy}>{t('common:actions.cancel')}</button>}
       </div>
       <p id={hintId} className="chat-hint">{t(`permission.hint.${settings.permissionMode}`)}</p>
+      {place && loadError}
+      {place && noFolder}
       {refusal && <Notice tone="danger" role="alert">{sessionErrorText(t, refusal)}</Notice>}
     </form>
   );

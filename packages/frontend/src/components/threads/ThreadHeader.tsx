@@ -1,25 +1,18 @@
 import { useTranslation } from 'react-i18next';
-import { useToast } from '../../hooks/useToast';
-import { paths } from '../../paths';
-import { useOpenThread } from '../frame/next/useOpenThread';
-import { copyText } from '../storage/storageFiles';
-import { Badge, MenuButton } from '../ui';
-import { Icon } from '../ui/Icon';
+import { Badge } from '../ui';
+import ThreadMenu from './ThreadMenu';
 import type { ThreadDetail } from './threadTypes';
+import type { ThreadArchive } from './useThreadArchive';
 
-export default function ThreadHeader({ thread }: { thread: ThreadDetail }) {
+interface ThreadHeaderProps {
+  thread: ThreadDetail;
+  shown: number | null;
+  archive: ThreadArchive;
+  onChanged: () => void;
+}
+
+export default function ThreadHeader({ thread, shown, archive, onChanged }: ThreadHeaderProps) {
   const { t } = useTranslation('workspace');
-  const { showToast } = useToast();
-  const openThread = useOpenThread();
-  const { parent } = thread;
-
-  const copyLink = () => {
-    void copyText(`${window.location.origin}${paths.root()}?thread=${thread.id}`).then(
-      () => showToast(t('thread.linkCopied')),
-      (err: unknown) => showToast(t('thread.copyFailed', { reason: err instanceof Error ? err.message : String(err) }), { error: true }),
-    );
-  };
-
   return (
     <header className="thread-header">
       <h2 className="thread-title" title={thread.title}>
@@ -27,16 +20,7 @@ export default function ThreadHeader({ thread }: { thread: ThreadDetail }) {
         <span className="thread-name">{thread.title}</span>
       </h2>
       {thread.archivedAt !== null && <Badge>{t('thread.archived')}</Badge>}
-      <MenuButton
-        label={t('thread.menu')}
-        className="icon-btn toolbar-btn thread-menu"
-        items={[
-          { label: t('thread.copyLink'), onClick: copyLink },
-          ...(parent ? [{ label: t('thread.openParent'), onClick: () => openThread({ threadId: parent.id, title: parent.title }) }] : []),
-        ]}
-      >
-        <Icon name="more" size={16} />
-      </MenuButton>
+      <ThreadMenu thread={thread} shown={shown} archive={archive} onChanged={onChanged} />
     </header>
   );
 }

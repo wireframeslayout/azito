@@ -9,7 +9,7 @@ const header = (threadTitle?: string) => render(
   <SessionHeader
     detail={{ session: { title: 'Plan', number: 34, harnessSessionId: 'h', archivedAt: '2026' }, conversations: [] } as unknown as SessionDetail}
     shown="h" onShow={() => {}} onSettings={() => {}} onArchive={() => {}} capabilities={headlessCapabilities('chat')} subagents={null}
-    threadTitle={threadTitle}
+    threadTitle={threadTitle} messagesButton={null} messagingItem={null} menuRef={{ current: null }}
   />,
 );
 
