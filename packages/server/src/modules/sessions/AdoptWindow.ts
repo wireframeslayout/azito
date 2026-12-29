@@ -172,7 +172,7 @@ export class AdoptWindow {
     };
     const certain = await this.deps.cliCertain(server, written);
     followCli(written, request, (await this.deps.claudeFolder(server)).folder, certain);
-    const running = await this.deps.terminal.find(server, window.id, [conversationId]);
+    const running = await this.deps.terminal.find(server, window.id, WINDOW_HARNESS.name, [conversationId]);
     if (running) assertMayEnd(written, running, request);
   }
 

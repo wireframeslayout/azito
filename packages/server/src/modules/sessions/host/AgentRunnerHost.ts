@@ -18,6 +18,12 @@ export interface RunnerAgent {
   connectRunnerRelay(query: RunnerRelayQuery): Promise<Duplex>;
 }
 
+/** What the host needs to know of the harness of a conversation. */
+export interface AgentHarness {
+  name: string;
+  everyAgentRunsIt: boolean;
+}
+
 export interface AgentRunnerHostOptions {
   serverName: string;
   agent: RunnerAgent;
@@ -25,7 +31,13 @@ export interface AgentRunnerHostOptions {
   dbGeneration: number;
   timing: RunnerTiming;
   conversationIds(sessionId: number): string[];
+  /** Null when the hub has no record of the conversation any more. */
+  harnessOf(sessionId: number): AgentHarness | null;
 }
+
+/** As long as a start is waited for (`SessionRunners`): what was started need not listen yet. */
+const STOP_TIMEOUT_MS = 30_000;
+const STOP_POLL_MS = 100;
 
 /**
  * The runners of an agent server (`IRunnerHost`): the same files and processes, reached through the agent. Whatever cannot be
@@ -39,11 +51,20 @@ export class AgentRunnerHost implements IRunnerHost {
     await this.call('ready', this.scope());
   }
 
+  /** Rejects when the agent cannot run the harness of that name: `agent_outdated` for one from before the question. */
+  async assertHarness(name: string): Promise<void> {
+    await this.call('harness-home', { harness: name });
+  }
+
   async launch(request: LaunchRequest): Promise<void> {
+    const harness = this.options.harnessOf(request.ref.sessionId);
+    if (!harness) throw new Error(`Conversation ${request.ref.sessionId} has no record: nothing was started`);
     const { toolsUnavailable, ...sent } = request;
     // The agent takes no environment with the tools (the key is in the config file), and refuses a request that has one.
     const mcp = sent.mcp && { ...sent.mcp, env: sent.mcp.env as Record<string, never> };
-    const answer = await this.call('launch', { ...this.scope(), ...sent, mcp, timing: this.options.timing });
+    const answer = await this.call('launch', { ...this.scope(), ...sent, harness: harness.name, mcp, timing: this.options.timing });
+    // The agent may have been put back to an earlier version since it was asked.
+    if (!harness.everyAgentRunsIt && answer.harness !== harness.name) await this.refuseStarted(request.ref.sessionId, harness.name, answer.harness);
     if (typeof answer.toolsUnavailable === 'string') toolsUnavailable(answer.toolsUnavailable);
   }
 
@@ -117,7 +138,24 @@ export class AgentRunnerHost implements IRunnerHost {
   }
 
   private about(sessionId: number) {
-    return { ...this.scope(), sessionId, conversationIds: this.options.conversationIds(sessionId) };
+    const harness = this.options.harnessOf(sessionId);
+    return { ...this.scope(), sessionId, ...(harness && { harness: harness.name }), conversationIds: this.options.conversationIds(sessionId) };
+  }
+
+  /** Ends what the agent started as another harness than asked, then fails the start. */
+  private async refuseStarted(sessionId: number, wanted: string, started: unknown): Promise<never> {
+    const deadline = Date.now() + STOP_TIMEOUT_MS;
+    let running = true;
+    while (running && Date.now() < deadline) {
+      await this.stop(sessionId);
+      running = await this.isRunning(sessionId);
+      if (running) await new Promise((resolve) => setTimeout(resolve, STOP_POLL_MS));
+    }
+    const outcome = running ? 'what it started is still running' : 'what it started was ended';
+    throw new SessionError(
+      409, started === undefined ? 'agent_outdated' : 'harness_unsupported',
+      `The agent on ${this.options.serverName} did not start this conversation as "${wanted}": ${outcome}`,
+    );
   }
 
   private async call<K extends RunnerOp>(op: K, request: RunnerRequest<K>): Promise<Record<string, unknown>> {

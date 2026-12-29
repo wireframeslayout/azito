@@ -14,7 +14,9 @@ export async function assertServerReady(
 ): Promise<void> {
   if (server.type !== 'agent') return;
   try {
-    await agentHostOf(deps, server).assertReady();
+    const host = agentHostOf(deps, server);
+    await host.assertReady();
+    if (!harness.everyAgentRunsIt) await host.assertHarness(harness.name);
     await harness.assertServerReady(deps.transportFactory.getTransport(server).files(), deps.harnessPrefix, server.name);
   } catch (err) {
     if (err instanceof AgentUnreachableError) throw new SessionError(409, 'server_unreachable', `${server.name} cannot be reached`);

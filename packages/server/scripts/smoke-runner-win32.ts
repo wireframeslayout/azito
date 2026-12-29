@@ -203,7 +203,7 @@ async function agent(dir: string): Promise<void> {
 function hubOf(dir: string): AgentRunnerHost {
   const port = (): number => (JSON.parse(fs.readFileSync(path.join(dir, 'agent.json'), 'utf-8')) as { port: number }).port;
   return new AgentRunnerHost({
-    serverName: 'smoke', ...SCOPE, conversationIds: () => [], timing: { idleMs: 120_000, hublessMs: 120_000, hublessWorkMs: 120_000, maxOutputBytes: 1024 * 1024 },
+    serverName: 'smoke', ...SCOPE, conversationIds: () => [], harnessOf: () => ({ name: 'claude', everyAgentRunsIt: true }), timing: { idleMs: 120_000, hublessMs: 120_000, hublessWorkMs: 120_000, maxOutputBytes: 1024 * 1024 },
     agent: {
       runnerCall: async (op, body) => {
         const answer = await fetch(`http://127.0.0.1:${port()}${RUNNER_ROUTES_PREFIX}/${op}`, {

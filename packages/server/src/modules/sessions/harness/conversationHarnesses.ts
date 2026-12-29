@@ -1,7 +1,8 @@
 import type { HarnessProcesses } from '../host/harness/HostHarness';
+import { UNKNOWN_PROCESSES } from '../host/harness/hostHarnesses';
 import { SessionError } from '../Session';
 import { claudeHarness } from './claudeHarness';
-import type { ConversationHarness } from './ConversationHarness';
+import type { ConversationHarness, HarnessTerminal } from './ConversationHarness';
 
 const HARNESSES: readonly ConversationHarness[] = [claudeHarness];
 
@@ -20,14 +21,12 @@ export function conversationHarness(name: string): ConversationHarness {
   throw new SessionError(409, 'harness_unsupported', `This version cannot run conversations of the harness "${name}"`);
 }
 
-/** For a harness this version does not have: any program that names the conversation. Only ever refuses. */
-const UNKNOWN_PROCESSES: HarnessProcesses = {
-  programName: 'program',
-  isProcess: () => false,
-  isCommand: () => true,
-  mayBe: () => true,
-  opensConversation: (argv, ids) => argv.some((arg) => [...ids].some((id) => arg.includes(id))),
-};
+/** For what opens a conversation in a terminal, or takes it back from one. */
+export function terminalOf(name: string): HarnessTerminal {
+  const harness = conversationHarness(name);
+  if (harness.terminal) return harness.terminal;
+  throw new SessionError(409, 'terminal_unsupported', `${harness.label} has no CLI: its conversations are not opened in a terminal`);
+}
 
 /**
  * The programs that may have a conversation open; `name`: its harness, undefined when there is no row any more (every one

@@ -56,11 +56,11 @@ export interface ISessionTerminal {
   /** Whether the window is there and awake. Rejects when that cannot be told. */
   exists(server: ServerConfig, windowId: number): Promise<boolean>;
   /** Null when the window is gone. Rejects when that cannot be told. */
-  find(server: ServerConfig, windowId: number, conversationIds: readonly string[]): Promise<TerminalWindow | null>;
+  find(server: ServerConfig, windowId: number, harness: string, conversationIds: readonly string[]): Promise<TerminalWindow | null>;
   /** Null when the window is gone. Rejects when that cannot be told, or a pane cannot be looked into. */
   inspect(server: ServerConfig, windowId: number): Promise<WindowInspection | null>;
-  /** Ends these processes (`claude` with one of these conversations) and what runs below them. Nothing else of the window. */
-  end(server: ServerConfig, processes: readonly ProcessId[], conversationIds: readonly string[]): Promise<void>;
+  /** Ends these processes (the harness's, with one of these conversations) and what runs below them. Nothing else of the window. */
+  end(server: ServerConfig, harness: string, processes: readonly ProcessId[], conversationIds: readonly string[]): Promise<void>;
   /** Closes the window with what runs in it. Rejects when it is still there afterwards. */
   close(server: ServerConfig, windowId: number): Promise<void>;
 }
