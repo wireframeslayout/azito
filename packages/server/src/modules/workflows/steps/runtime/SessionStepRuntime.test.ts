@@ -43,7 +43,7 @@ afterEach(async () => {
   await destroyFixture(fixture);
 });
 
-async function start(options: HarnessOptions = {}, timing: { quietMs?: number } = {}): Promise<void> {
+async function start(options: HarnessOptions = {}, timing: { quietMs?: number; haltMs?: number } = {}): Promise<void> {
   harness = await startHarness(fixture, options);
   await harness.sessions.service.trust(1, 'local', fixture.project);
   execution = createStepExecution({
@@ -363,7 +363,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
   });
 
   it('leaves it to a person when the runner is lost while only background work ran', async () => {
-    await start();
+    // Letting go of the lost runner takes more than 2 s on the Windows CI: waited for as long as the hub waits.
+    await start({}, { haltMs: 10_000 });
     const run = makeRun([step('a')], { a: `bg:${flag('task')}` });
     await execution.runner.begin(run);
     const a = await handedOver('a');
