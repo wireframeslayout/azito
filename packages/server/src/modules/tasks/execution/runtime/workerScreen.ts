@@ -164,8 +164,11 @@ function screenLines(output: string): string[] {
 const CLAUDE_QUEUED_HINT = 'Press up to';
 /** The hints that say the input is not free, though nothing is typed in it. Compared without white space: a narrow pane wraps them. */
 const CLAUDE_HELD_HINTS = [/^Pressupto/, /^Takingyourmessageback/, /^PressEntertoedittheselectedmessage/, /^Message@.+…$/];
-/** Below the input while the voice input listens or writes down what was said: what it heard so far is dim until then. */
-const CLAUDE_VOICE = /listening|transcribing|\bREC\b/i;
+/**
+ * Below the input while the voice input listens or writes down what was said (what it heard so far is dim until then), or a notice that
+ * can stand in the place of that mark. With their signs and in their own case: a branch or folder may be named after one of the words.
+ */
+const CLAUDE_VOICE = /(?:listening|Transcribing|processing|Pasting)…|● REC\b|Press \S+ again to exit/;
 
 /** What Claude Code shows in an empty input: the `Try "..."` hint, and `Press up to edit queued messages` while a message waits for the turn to end. */
 function isClaudePlaceholder(text: string): boolean {
