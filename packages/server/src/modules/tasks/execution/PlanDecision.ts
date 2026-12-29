@@ -1,11 +1,11 @@
-import type { ITaskRepository } from '../Task';
+import type { ITaskDecisionRepository, ITaskRepository } from '../Task';
 import type { IUnitRepository } from '../../units/Unit';
 import type { IExecutionLogRepository } from '../ExecutionLog';
 import type { ExecuteTaskUseCase } from './ExecuteTaskUseCase';
 import type { IProjectServerRepository } from '../../projects/ProjectServer';
 import type { IServerRepository } from '../../servers/Server';
 import type { FailureLogger } from './AppendLog';
-import { appendLogAndEmit, failAsyncTaskOperation } from './AppendLog';
+import { appendLogAndEmit, emitCommittedLog, failAsyncTaskOperation } from './AppendLog';
 import { OutdatedStartError } from './OutdatedStartError';
 import { RunReplacedError } from '../../../shared/runReplaced';
 import { TaskNotFoundError } from './TaskNotFoundError';
@@ -15,7 +15,7 @@ import { resolveTaskServerName } from './TaskExecutionEnv';
 import { RunEngineUnsupportedError } from '../../runs/runEngine';
 
 export interface PlanDecisionDeps {
-  taskRepo: Pick<ITaskRepository, 'findById' | 'continueRun' | 'updateRun' | 'updateStatus' | 'updateCurrentPhase' | 'rejectPlan'>;
+  taskRepo: Pick<ITaskRepository, 'findById' | 'continueRun' | 'updateStatus'> & ITaskDecisionRepository;
   unitRepo: Pick<IUnitRepository, 'findById'>;
   projectServerRepo: IProjectServerRepository;
   serverRepo: Pick<IServerRepository, 'findByName'>;
@@ -65,14 +65,14 @@ export async function decidePlan(deps: PlanDecisionDeps, input: PlanDecisionInpu
   }
   try {
     if (!input.approved && !input.feedback) {
-      const rejected = taskRepo.rejectPlan(run, task.planMarkdown, input.answerId);
+      const rejected = taskRepo.rejectPlanWithLog(run, task.planMarkdown, input.answerId, input.unitId);
       if (!rejected) {
         const current = taskRepo.findById(input.taskId);
         if (!current) return { status: 404, body: { error: 'Task not found' } };
         if (current.status !== 'phase_review') return { status: 409, body: { error: 'The plan decision was already taken', code: 'already_answered' } };
         return { status: 409, body: { error: 'The plan changed before the decision was taken', code: 'plan_outdated' } };
       }
-      logRepo.append(run, input.unitId, 'status_change', { status: 'plan_rejected' });
+      if (rejected) emitCommittedLog(executeTaskUseCase.events, run, input.unitId, 'status_change', { status: 'plan_rejected' });
       return ok();
     }
     if (!input.approved) {
@@ -81,8 +81,10 @@ export async function decidePlan(deps: PlanDecisionDeps, input: PlanDecisionInpu
         executeTaskUseCase.followUp(input.unitId, input.taskId, input.feedback!, {
           expected: { run, statuses: ['phase_review'], planMarkdown: task.planMarkdown },
           transition: (_current, currentRun) => {
-            taskRepo.updateRun(currentRun, { decisionAnswerId: input.answerId, status: 'running', currentPhase: 'planning' });
-            logRepo.append(currentRun, input.unitId, 'status_change', { status: 'plan_changes_requested', feedback: input.feedback });
+            const content = { status: 'plan_changes_requested', feedback: input.feedback };
+            if (taskRepo.recordDecisionTransition(currentRun, { decisionAnswerId: input.answerId, status: 'running', currentPhase: 'planning' }, input.unitId, content)) {
+              emitCommittedLog(executeTaskUseCase.events, currentRun, input.unitId, 'status_change', content);
+            }
           },
           onStarted: () => { didStart = true; resolve(); },
         }).then(() => { if (!didStart) reject(new Error('The plan follow-up ended before it started')); }, (err: unknown) => {
@@ -105,8 +107,10 @@ export async function decidePlan(deps: PlanDecisionDeps, input: PlanDecisionInpu
             const section = '\n\n### 追加指示\n' + input.feedback;
             if (input.answerId === null || !currentPlan.endsWith(section)) update.planMarkdown = currentPlan + section;
           }
-          taskRepo.updateRun(currentRun, update);
-          logRepo.append(currentRun, input.unitId, 'status_change', { status: 'plan_approved', feedback: input.feedback || undefined });
+          const content = { status: 'plan_approved', feedback: input.feedback || undefined };
+          if (taskRepo.recordDecisionTransition(currentRun, update, input.unitId, content)) {
+            emitCommittedLog(executeTaskUseCase.events, currentRun, input.unitId, 'status_change', content);
+          }
         },
         onStarted: () => { didStart = true; resolve(); },
       }).then(() => { if (!didStart) reject(new Error('The plan resume ended before it started')); }, (err: unknown) => {

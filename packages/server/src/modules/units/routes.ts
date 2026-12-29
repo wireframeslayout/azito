@@ -1,6 +1,6 @@
 import type { FastifyPluginCallback } from 'fastify';
 import type { IUnitRepository, SubagentConfig, WorkerExecutionMode, WorkerRuntime } from './Unit';
-import type { ITaskRepository, Task } from '../tasks/Task';
+import type { ITaskDecisionRepository, ITaskRepository, Task } from '../tasks/Task';
 import type { TaskStatus } from '../tasks/TaskStatus';
 import type { IExecutionLogRepository } from '../tasks/ExecutionLog';
 import type { ExecuteTaskUseCase } from '../tasks/execution/ExecuteTaskUseCase';
@@ -373,7 +373,8 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
     if (!taskId) return reply.status(400).send({ error: 'taskId required' });
     if (approved === undefined) return reply.status(400).send({ error: 'approved required' });
     const result = await decidePlan({
-      taskRepo, unitRepo, projectServerRepo, serverRepo, logRepo, executeTaskUseCase, log: request.log,
+      taskRepo: taskRepo as ITaskRepository & ITaskDecisionRepository,
+      unitRepo, projectServerRepo, serverRepo, logRepo, executeTaskUseCase, log: request.log,
     }, { unitId, taskId, approved, feedback, answerId: null });
     return reply.status(result.status).send(result.body);
   });

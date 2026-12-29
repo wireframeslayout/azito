@@ -18,7 +18,7 @@ const run: RunRef = { taskId: 1, runId: 8 };
 
 describe('answerQuestions', () => {
   it('persists the id with clearing questions in the transition', async () => {
-    const taskRepo = { findById: vi.fn(() => task), continueRun: vi.fn(() => run), updateRun: vi.fn(), updateStatus: vi.fn() };
+    const taskRepo = { findById: vi.fn(() => task), continueRun: vi.fn(() => run), recordDecisionTransition: vi.fn(() => true), updateStatus: vi.fn() };
     const executeTaskUseCase = {
       enforceExecutionGate: vi.fn(), events: { emit: vi.fn() },
       followUp: vi.fn((_unit: number, _id: number, _comment: string, opts: { transition?: (t: Task, r: RunRef) => void; onStarted?: () => void }) => {
@@ -31,16 +31,16 @@ describe('answerQuestions', () => {
       logRepo: { append: vi.fn() }, executeTaskUseCase, log: { error: vi.fn() },
     } as never;
     await expect(answerQuestions(deps, { taskId: 1, answers: [{ index: 0, value: 1 }], answerId: 'answer-1' })).resolves.toEqual({ status: 200, body: { ok: true } });
-    expect(taskRepo.updateRun).toHaveBeenCalledTimes(1);
-    expect(taskRepo.updateRun).toHaveBeenCalledWith(run, {
+    expect(taskRepo.recordDecisionTransition).toHaveBeenCalledTimes(1);
+    expect(taskRepo.recordDecisionTransition).toHaveBeenCalledWith(run, {
       decisionAnswerId: 'answer-1', pendingQuestions: null, status: 'in_progress', currentPhase: 'implementing',
-    });
+    }, 3, { status: 'answers_submitted', answers: [{ index: 0, value: 1 }] });
     expect(taskRepo.updateStatus).not.toHaveBeenCalled();
   });
 
   it('lets a legacy route answer a question without a type after parsing JSON only', async () => {
     const legacyTask = { ...task, pendingQuestions: JSON.stringify([{ text: 'Choose' }]) };
-    const taskRepo = { findById: vi.fn(() => legacyTask), continueRun: vi.fn(() => run), updateRun: vi.fn(), updateStatus: vi.fn() };
+    const taskRepo = { findById: vi.fn(() => legacyTask), continueRun: vi.fn(() => run), recordDecisionTransition: vi.fn(() => true), updateStatus: vi.fn() };
     const executeTaskUseCase = {
       enforceExecutionGate: vi.fn(), events: { emit: vi.fn() },
       followUp: vi.fn((_unit: number, _id: number, comment: string, opts: { transition?: (t: Task, r: RunRef) => void; onStarted?: () => void }) => {

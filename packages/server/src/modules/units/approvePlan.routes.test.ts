@@ -99,6 +99,9 @@ function makeOpts(task: Task, unit: Unit, opts: { gateAllows: boolean }): { opts
     if (!opts.gateAllows) throw new ExecutionGatePendingApprovalError(task.id);
     return { project: null, projectServer: null };
   });
+  const logRepo = {
+    findByTask: vi.fn(() => []), findByRun: vi.fn(() => []), findByUnit: vi.fn(() => []), append: vi.fn(),
+  };
 
   const routeOpts: WithTaskKeyedRepo<UnitsRouteOptions> = {
     unitRepo: {
@@ -125,6 +128,16 @@ function makeOpts(task: Task, unit: Unit, opts: { gateAllows: boolean }): { opts
       updateCurrentPhase: vi.fn((id: number, phase: string) => {
         if (id === task.id) currentTask = { ...currentTask, currentPhase: phase };
       }),
+      recordDecisionTransition: vi.fn((_run, data, unitId, content) => {
+        currentTask = { ...currentTask, ...data };
+        logRepo.append(1, unitId, 'status_change', content);
+        return true;
+      }),
+      rejectPlanWithLog: vi.fn((_run, _plan, _answerId, unitId) => {
+        currentTask = { ...currentTask, status: 'failed' };
+        logRepo.append(1, unitId, 'status_change', { status: 'plan_rejected' });
+        return true;
+      }),
       touch: vi.fn(),
       delete: vi.fn(),
       // Not exercised by these approve-plan tests (approve-execution's
@@ -138,11 +151,7 @@ function makeOpts(task: Task, unit: Unit, opts: { gateAllows: boolean }): { opts
       clearTmuxWindowIfMatches: vi.fn(() => true),
       updateStatusIfWindowMatches: vi.fn(() => true),
     },
-    logRepo: {
-      findByTask: vi.fn(() => []), findByRun: vi.fn(() => []),
-      findByUnit: vi.fn(() => []),
-      append: vi.fn(),
-    },
+    logRepo,
     executeTaskUseCase: {
       execute: vi.fn(async () => {}),
       followUp: vi.fn(async (_unitId: number, _taskId: number, _comment: string, options?: FollowUpOptions) => {

@@ -17,8 +17,8 @@ const run: RunRef = { taskId: 1, runId: 8 };
 
 function setup() {
   const taskRepo = {
-    findById: vi.fn(() => task), continueRun: vi.fn(() => run), updateRun: vi.fn(), updateStatus: vi.fn(), updateCurrentPhase: vi.fn(),
-    rejectPlan: vi.fn(() => true),
+    findById: vi.fn(() => task), continueRun: vi.fn(() => run), recordDecisionTransition: vi.fn(() => true), updateStatus: vi.fn(),
+    rejectPlanWithLog: vi.fn(() => true),
   };
   const executeTaskUseCase = {
     enforceExecutionGate: vi.fn(), events: { emit: vi.fn() },
@@ -42,18 +42,17 @@ describe('decidePlan', () => {
   it('writes the answer id, plan feedback, status and phase together', async () => {
     const fx = setup();
     await expect(decidePlan(fx.deps, { unitId: 3, taskId: 1, approved: true, feedback: 'ship it', answerId: 'answer-1' })).resolves.toEqual({ status: 200, body: { ok: true } });
-    expect(fx.taskRepo.updateRun).toHaveBeenCalledTimes(1);
-    expect(fx.taskRepo.updateRun).toHaveBeenCalledWith(run, {
+    expect(fx.taskRepo.recordDecisionTransition).toHaveBeenCalledTimes(1);
+    expect(fx.taskRepo.recordDecisionTransition).toHaveBeenCalledWith(run, {
       decisionAnswerId: 'answer-1', status: 'running', currentPhase: 'implementing', planMarkdown: 'plan\n\n### 追加指示\nship it',
-    });
+    }, 3, { status: 'plan_approved', feedback: 'ship it' });
     expect(fx.taskRepo.updateStatus).not.toHaveBeenCalled();
-    expect(fx.taskRepo.updateCurrentPhase).not.toHaveBeenCalled();
   });
 
   it('rejects without a resume and records the id before failing the task', async () => {
     const fx = setup();
     await decidePlan(fx.deps, { unitId: 3, taskId: 1, approved: false, answerId: 'answer-2' });
-    expect(fx.taskRepo.rejectPlan).toHaveBeenCalledWith(run, 'plan', 'answer-2');
+    expect(fx.taskRepo.rejectPlanWithLog).toHaveBeenCalledWith(run, 'plan', 'answer-2', 3);
     expect(fx.executeTaskUseCase.resumeStateMachine).not.toHaveBeenCalled();
   });
 
@@ -63,6 +62,6 @@ describe('decidePlan', () => {
     await expect(decidePlan(fx.deps, { unitId: 3, taskId: 1, approved: true, feedback: 'private feedback', answerId: null }))
       .rejects.toThrow('gate failed');
     expect(fx.logRepo.append).not.toHaveBeenCalled();
-    expect(fx.taskRepo.updateRun).not.toHaveBeenCalled();
+    expect(fx.taskRepo.recordDecisionTransition).not.toHaveBeenCalled();
   });
 });

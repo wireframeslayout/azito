@@ -669,3 +669,9 @@ export interface ITaskRepository {
     extraFields?: { worktreePath: string | null; worktreeBranch: string | null },
   ): boolean;
 }
+
+/** Persistence boundary for decisions whose run transition and execution log must commit together. */
+export interface ITaskDecisionRepository {
+  recordDecisionTransition(run: RunRef, data: TaskRunUpdate, unitId: number, content: unknown): boolean;
+  rejectPlanWithLog(run: RunRef, planMarkdown: string | null, answerId: string | null, unitId: number): boolean;
+}

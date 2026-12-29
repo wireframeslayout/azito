@@ -1,6 +1,6 @@
 import type { RunRef } from '../../runs/Run';
 import type { ExecutionLog, IExecutionLogRepository, LogType } from '../ExecutionLog';
-import type { ITaskRepository, Task } from '../Task';
+import type { ITaskDecisionRepository, ITaskRepository, Task } from '../Task';
 import type { TaskStatus } from '../TaskStatus';
 
 type RunMethods =
@@ -22,6 +22,8 @@ export interface TaskKeyedRepo extends Omit<ITaskRepository, RunMethods> {
     id: number, expectedWindowName: string, status: TaskStatus, tokenId: number,
     extraFields?: { worktreePath: string | null; worktreeBranch: string | null },
   ): boolean;
+  recordDecisionTransition?: ITaskDecisionRepository['recordDecisionTransition'];
+  rejectPlanWithLog?: ITaskDecisionRepository['rejectPlanWithLog'];
 }
 
 /** The one run each task of such a fake has. */

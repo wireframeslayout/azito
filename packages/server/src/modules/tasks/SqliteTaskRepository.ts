@@ -1,6 +1,6 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { currentRunSql } from '../../shared/db/currentRun';
-import type { Task, ITaskRepository, TaskRequestUpdate, TaskRunUpdate, ThreadTask, RunStateField } from './Task';
+import type { Task, ITaskRepository, ITaskDecisionRepository, TaskRequestUpdate, TaskRunUpdate, ThreadTask, RunStateField } from './Task';
 import type { RunEngine, RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
 import { SqliteRunRepository } from '../runs/SqliteRunRepository';
 import { writeRun } from '../runs/runWrite';
@@ -159,7 +159,7 @@ function parseSubagentConfig(raw: unknown): SubagentConfig | null {
   return { enabled: obj['enabled'], provider: obj['provider'], model: obj['model'] };
 }
 
-export class SqliteTaskRepository implements ITaskRepository {
+export class SqliteTaskRepository implements ITaskRepository, ITaskDecisionRepository {
   private readonly runs: SqliteRunRepository;
   private readonly references: SqliteThreadReferenceRepository;
   private listStmt;
@@ -412,11 +412,34 @@ export class SqliteTaskRepository implements ITaskRepository {
     }, { archivedStatusWrite });
   }
 
+  recordDecisionTransition(run: RunRef, data: TaskRunUpdate, unitId: number, content: unknown): boolean {
+    return this.db.transaction(() => {
+      this.updateRun(run, data);
+      this.appendDecisionLog(run, unitId, content);
+      return !this.runs.isReplaced(run);
+    })();
+  }
+
   rejectPlan(run: RunRef, planMarkdown: string | null, answerId: string | null): boolean {
     return writeRun(this.db, run, () => this.applyStateWrite(run, 'rejectPlan', () => this.db.prepare(`
       UPDATE runs SET decision_answer_id = ?, status = 'failed'
       WHERE id = ? AND status = 'phase_review' AND plan_markdown IS ?
     `).run(answerId, run.runId, planMarkdown).changes, 'failed'));
+  }
+
+  rejectPlanWithLog(run: RunRef, planMarkdown: string | null, answerId: string | null, unitId: number): boolean {
+    return this.db.transaction(() => {
+      if (!this.rejectPlan(run, planMarkdown, answerId)) return false;
+      this.appendDecisionLog(run, unitId, { status: 'plan_rejected' });
+      return !this.runs.isReplaced(run);
+    })();
+  }
+
+  private appendDecisionLog(run: RunRef, unitId: number, content: unknown): void {
+    const serialized = typeof content === 'string' ? content : JSON.stringify(content);
+    this.db.prepare(
+      "INSERT INTO execution_log (task_id, unit_id, type, content, run_id) VALUES (?, ?, 'status_change', ?, (SELECT id FROM runs WHERE id = ?))",
+    ).run(run.taskId, unitId, serialized, run.runId);
   }
 
   /**

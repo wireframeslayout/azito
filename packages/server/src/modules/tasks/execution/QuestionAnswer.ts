@@ -1,4 +1,4 @@
-import type { ITaskRepository } from '../Task';
+import type { ITaskDecisionRepository, ITaskRepository } from '../Task';
 import type { IUnitRepository } from '../../units/Unit';
 import type { IProjectRepository } from '../../projects/Project';
 import type { IProjectServerRepository } from '../../projects/ProjectServer';
@@ -6,7 +6,7 @@ import type { IServerRepository } from '../../servers/Server';
 import type { IExecutionLogRepository } from '../ExecutionLog';
 import type { ExecuteTaskUseCase } from './ExecuteTaskUseCase';
 import type { FailureLogger } from './AppendLog';
-import { failAsyncTaskOperation } from './AppendLog';
+import { emitCommittedLog, failAsyncTaskOperation } from './AppendLog';
 import { OutdatedStartError } from './OutdatedStartError';
 import { RunReplacedError } from '../../../shared/runReplaced';
 import { TaskNotFoundError } from './TaskNotFoundError';
@@ -14,10 +14,10 @@ import { ThreadError } from '../../threads/Thread';
 import { ExecutionGateDeniedError, ExecutionGatePendingApprovalError } from './ExecutionGate';
 import { resolveTaskServerName } from './TaskExecutionEnv';
 import { RunEngineUnsupportedError } from '../../runs/runEngine';
-import { parseQuestionJson } from './QuestionJson';
+import { parseQuestionJson, readQuestionJson } from './QuestionJson';
 
 export interface QuestionAnswerDeps {
-  taskRepo: Pick<ITaskRepository, 'findById' | 'continueRun' | 'updateRun' | 'updateStatus'>;
+  taskRepo: Pick<ITaskRepository, 'findById' | 'continueRun' | 'updateStatus'> & Pick<ITaskDecisionRepository, 'recordDecisionTransition'>;
   unitRepo: Pick<IUnitRepository, 'findById'>;
   projectRepo: Pick<IProjectRepository, 'findById'>;
   projectServerRepo: IProjectServerRepository;
@@ -60,13 +60,13 @@ export async function answerQuestions(deps: QuestionAnswerDeps, input: QuestionA
     let unreadableQuestions = false;
     if (task.pendingQuestions) {
       try {
-        const parsed = parseQuestionJson(task.pendingQuestions);
         if (input.answerId === null) {
+          const parsed = parseQuestionJson(task.pendingQuestions);
           questions = parsed as Array<{ text: string; type?: string; options?: string[] }>;
-        } else if (!Array.isArray(parsed) || parsed.some((q) => !q || typeof q !== 'object' || typeof q.text !== 'string')) {
-          unreadableQuestions = true;
         } else {
-          questions = parsed as Array<{ text: string; type?: string; options?: string[] }>;
+          const parsed = readQuestionJson(task.pendingQuestions);
+          if (!parsed.readable || parsed.value === null) unreadableQuestions = true;
+          else questions = parsed.value;
         }
       } catch (err) {
         if (input.answerId === null) throw err;
@@ -91,10 +91,11 @@ export async function answerQuestions(deps: QuestionAnswerDeps, input: QuestionA
         answersQuestion: true,
         expected: { run, statuses: ['waiting_input', 'review'], pendingQuestions: task.pendingQuestions },
         transition: (current, currentRun) => {
-          taskRepo.updateRun(currentRun, {
+          const content = { status: 'answers_submitted', answers: input.answers };
+          const isCurrent = taskRepo.recordDecisionTransition(currentRun, {
             decisionAnswerId: input.answerId, pendingQuestions: null, status: 'in_progress', currentPhase: current.currentPhase,
-          });
-          logRepo.append(currentRun, unitId, 'status_change', { status: 'answers_submitted', answers: input.answers });
+          }, unitId, content);
+          if (isCurrent) emitCommittedLog(executeTaskUseCase.events, currentRun, unitId, 'status_change', content);
         },
         onStarted: () => { didStart = true; resolve(); },
       }).then(() => { if (!didStart) reject(new Error('The answer follow-up ended before it started')); }, (err: unknown) => {

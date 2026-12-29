@@ -1,6 +1,6 @@
 import type { FastifyPluginCallback } from 'fastify';
 import { HostProfileError } from '../../shared/os/hostProfile';
-import type { ITaskRepository, Task, TaskRunUpdate } from './Task';
+import type { ITaskDecisionRepository, ITaskRepository, Task, TaskRunUpdate } from './Task';
 import { deriveInputTrust, validateTaskSourceFields } from './Task';
 import type { TaskStatus } from './TaskStatus';
 import type { IProjectRepository } from '../projects/Project';
@@ -1079,7 +1079,8 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
     const { answers, additionalComment } = request.body as { answers?: Array<{ index: number; value: string | number }>; additionalComment?: string };
     if (!answers || !Array.isArray(answers)) return reply.status(400).send({ error: 'answers array is required' });
     const result = await answerQuestions({
-      taskRepo, unitRepo, projectRepo, projectServerRepo, serverRepo, logRepo, executeTaskUseCase, log: request.log,
+      taskRepo: taskRepo as ITaskRepository & ITaskDecisionRepository,
+      unitRepo, projectRepo, projectServerRepo, serverRepo, logRepo, executeTaskUseCase, log: request.log,
     }, { taskId, answers, additionalComment, answerId: null });
     return reply.status(result.status).send(result.body);
   });

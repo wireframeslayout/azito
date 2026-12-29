@@ -55,6 +55,7 @@ describe('reading the list', () => {
       names: new SqliteWaitingNamesRepository(db), held: () => [], warn,
     });
     const pages: string[] = [];
+    let decisionCount = 1;
 
     /** One more of each kind, each with a thread, a conversation and (for the proposal) a page with an unseen update. */
     const addOne = async (n: number): Promise<void> => {
@@ -82,7 +83,7 @@ describe('reading the list', () => {
     const queriesOfOneRead = (): number => {
       const all = vi.spyOn(statement, 'all');
       const get = vi.spyOn(statement, 'get');
-      expect(items.list().total).toBe(pages.length * 3 + 1);
+      expect(items.list().total).toBe(pages.length * 3 + decisionCount);
       const count = all.mock.calls.length + get.mock.calls.length;
       vi.restoreAllMocks();
       return count;
@@ -92,6 +93,11 @@ describe('reading the list', () => {
     const one = queriesOfOneRead();
     await addOne(2);
     await addOne(3);
+    for (const n of [2, 3]) {
+      const threadId = threads.create({ title: `run decision ${n}`, projectId: 1 }).id;
+      db.prepare("INSERT INTO runs (task_id, number, status, engine, started_at, pending_questions) VALUES (?, 1, 'waiting_input', 'legacy', datetime('now'), '[{\"text\":\"answer\"}]')").run(threadId);
+    }
+    decisionCount = 3;
     expect(queriesOfOneRead()).toBe(one);
     expect(one).toBeGreaterThan(0);
   }, 120_000);

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import { currentRunSql } from '../../../shared/db/currentRun';
-import type { ITaskRepository } from '../../tasks/Task';
+import type { ITaskDecisionRepository, ITaskRepository } from '../../tasks/Task';
 import type { IUnitRepository } from '../../units/Unit';
 import type { IProjectRepository } from '../../projects/Project';
 import type { IProjectServerRepository } from '../../projects/ProjectServer';
@@ -10,7 +10,7 @@ import type { ExecuteTaskUseCase } from '../../tasks/execution/ExecuteTaskUseCas
 import type { IExecutionLogRepository } from '../../tasks/ExecutionLog';
 import { decidePlan } from '../../tasks/execution/PlanDecision';
 import { answerQuestions } from '../../tasks/execution/QuestionAnswer';
-import { parseQuestionJson } from '../../tasks/execution/QuestionJson';
+import { readQuestionJson, type ReadableQuestion } from '../../tasks/execution/QuestionJson';
 import { SourceRefusal, type AnswerChoice, type AnswerSource, type SourceItem } from '../AnswerSource';
 
 export type RunDecisionAnswer =
@@ -27,7 +27,7 @@ type Row = {
 
 export interface RunDecisionSourceDeps {
   db: SqliteDatabase;
-  taskRepo: Pick<ITaskRepository, 'findByRun' | 'findById' | 'continueRun' | 'updateRun' | 'updateStatus' | 'updateCurrentPhase' | 'rejectPlan'>;
+  taskRepo: Pick<ITaskRepository, 'findByRun' | 'findById' | 'continueRun' | 'updateStatus'> & ITaskDecisionRepository;
   unitRepo: Pick<IUnitRepository, 'findById'>;
   projectRepo: Pick<IProjectRepository, 'findById'>;
   projectServerRepo: IProjectServerRepository;
@@ -37,37 +37,11 @@ export interface RunDecisionSourceDeps {
   warn: (message: string) => void;
 }
 
-function parseQuestions(raw: string | null): { value: Array<{ text: string; type: string; options?: string[] }> | null; readable: boolean } {
-  try {
-    const value = parseQuestionJson(raw);
-    if (!Array.isArray(value) || value.some((entry) => {
-      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return true;
-      const q = entry as Record<string, unknown>;
-      return typeof q['text'] !== 'string';
-    })) {
-      return { value: null, readable: false };
-    }
-    return {
-      value: value.map((entry) => {
-        const q = entry as Record<string, unknown>;
-        return {
-          text: q['text'] as string,
-          type: typeof q['type'] === 'string' ? q['type'] : 'text',
-          ...(Array.isArray(q['options']) && q['options'].every((option) => typeof option === 'string') && { options: q['options'] as string[] }),
-        };
-      }),
-      readable: true,
-    };
-  } catch {
-    return { value: null, readable: false };
-  }
-}
-
 function hash(status: string, content: string | null): string {
   return createHash('sha256').update(JSON.stringify([status, content])).digest('hex');
 }
 
-function questionChoices(questions: ReturnType<typeof parseQuestions>['value']): AnswerChoice[] {
+function questionChoices(questions: ReadableQuestion[] | null): AnswerChoice[] {
   if (!questions || questions.length !== 1 || questions[0].type !== 'select' || !Array.isArray(questions[0].options)) return [];
   return questions[0].options.map((label, index) => ({
     id: String(index), label, recommended: false,
@@ -118,7 +92,7 @@ export function runDecisionSource(deps: RunDecisionSourceDeps): AnswerSource<Run
   };
   const itemOf = (row: Row): SourceItem => {
     const isPlan = row.status === 'phase_review';
-    const parsed = parseQuestions(row.pendingQuestions);
+    const parsed = readQuestionJson(row.pendingQuestions);
     const first = parsed.value?.[0]?.text;
     return {
       source: 'run_decision', itemId: String(row.runId), threadId: row.taskId, projectId: row.projectId,
@@ -144,7 +118,7 @@ export function runDecisionSource(deps: RunDecisionSourceDeps): AnswerSource<Run
     detail: async (itemId) => {
       const row = find(itemId);
       if (!row || row.engine !== 'legacy') return null;
-      const parsed = parseQuestions(row.pendingQuestions);
+      const parsed = readQuestionJson(row.pendingQuestions);
       return {
         taskId: row.taskId, unitId: row.unitId, phase: row.currentPhase,
         branch: row.worktreeBranch ?? row.branch, serverName: row.serverName,
@@ -163,7 +137,7 @@ export function runDecisionSource(deps: RunDecisionSourceDeps): AnswerSource<Run
       if (row.status !== 'waiting_input' || row.pendingQuestions === null || answer.action !== 'answer') {
         throw new SourceRefusal('already_answered', 'The run is not waiting for this answer');
       }
-      const parsed = parseQuestions(row.pendingQuestions);
+      const parsed = readQuestionJson(row.pendingQuestions);
       if (!parsed.value) {
         if (answer.answers.some((a) => a.index !== 0 || typeof a.value !== 'string')) throw new SourceRefusal('invalid_answer', 'Unreadable questions accept a free-text answer');
         return;
