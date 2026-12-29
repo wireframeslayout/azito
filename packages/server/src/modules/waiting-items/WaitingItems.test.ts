@@ -67,6 +67,7 @@ beforeEach(() => {
     action: actionSource({ actions, threads, warn: () => {} }),
     session_request: sessionRequestSource({ requests, warn: () => {}, sessions: new SqliteSessionRepository(db), service: { answer: async () => { throw new Error('not used'); } } }),
     wiki_proposal: stub(),
+    run_decision: stub(),
     run_step: stub(),
   };
   warnings = [];

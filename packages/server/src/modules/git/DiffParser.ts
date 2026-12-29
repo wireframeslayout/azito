@@ -87,7 +87,7 @@ function parseHeaderBPath(headerLine: string): string | null {
 
 /** Extracts the path from a `--- a/…` / `+++ b/…` line (quoted or plain form). */
 function parseFileLine(line: string, prefix: 'a/' | 'b/'): string | null {
-  const path = unquoteGitPath(line.slice(4));
+  const path = unquoteGitPath(line.slice(4).replace(/\t$/, ''));
   return path.startsWith(prefix) ? path.slice(prefix.length) : null;
 }
 

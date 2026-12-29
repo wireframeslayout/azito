@@ -76,6 +76,7 @@ export class SqliteAgentTurnRepository {
   private createStmt;
   private getStmt;
   private latestByRunPhaseStmt;
+  private latestFollowUpByRunStmt;
   private latestByTaskStmt;
   private findRunningByTaskStmt;
   private findRunningByRunStmt;
@@ -93,6 +94,9 @@ export class SqliteAgentTurnRepository {
     this.getStmt = db.prepare('SELECT * FROM agent_turns WHERE id = ?');
     this.latestByRunPhaseStmt = db.prepare(
       'SELECT * FROM agent_turns WHERE run_id = ? AND phase = ? ORDER BY id DESC LIMIT 1',
+    );
+    this.latestFollowUpByRunStmt = db.prepare(
+      "SELECT * FROM agent_turns WHERE run_id = ? AND kind = 'follow_up' ORDER BY id DESC LIMIT 1",
     );
     this.latestByTaskStmt = db.prepare('SELECT * FROM agent_turns WHERE task_id = ? ORDER BY id DESC LIMIT 1');
     this.findRunningByTaskStmt = db.prepare(
@@ -143,6 +147,12 @@ export class SqliteAgentTurnRepository {
   /** The run's own last turn of a phase: another run's completion or questions are not this one's. */
   findLatestByRunPhase(run: RunRef, phase: string): AgentTurn | null {
     const row = this.latestByRunPhaseStmt.get(run.runId, phase) as AgentTurnRow | undefined;
+    return row ? this.toEntity(row) : null;
+  }
+
+  /** A follow-up has no phase of its own, so it is not found by one. */
+  findLatestFollowUpByRun(run: RunRef): AgentTurn | null {
+    const row = this.latestFollowUpByRunStmt.get(run.runId) as AgentTurnRow | undefined;
     return row ? this.toEntity(row) : null;
   }
 

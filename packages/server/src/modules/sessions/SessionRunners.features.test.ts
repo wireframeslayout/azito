@@ -44,9 +44,20 @@ describe('SessionRunners features', () => {
 });
 
 describe('SessionRunners work', () => {
-  it('takes a runner from before schedules to have none', async () => {
+  it('does not take a runner from before schedules to have none', async () => {
     const work = { selfTurn: null, background: [] };
-    expect((await attachWith({ work })).work).toEqual({ ...work, schedules: [], schedulesUnknown: false });
+    expect((await attachWith({ work })).work).toEqual({ ...work, schedules: [], schedulesUnknown: true });
+  });
+
+  it('keeps what a runner from before `schedules_unknown` lists, and says there may be more', async () => {
+    const schedules = [{ id: 's1' }];
+    const work = { selfTurn: null, background: [], schedules, schedulesUnknown: false };
+    expect((await attachWith({ features: ['title'], work })).work).toMatchObject({ schedules, schedulesUnknown: true });
+  });
+
+  it('takes a runner that knows of the doubt at its word', async () => {
+    const work = { selfTurn: null, background: [], schedules: [], schedulesUnknown: false };
+    expect((await attachWith({ features: ['schedules_unknown'], work })).work).toEqual(work);
   });
 });
 

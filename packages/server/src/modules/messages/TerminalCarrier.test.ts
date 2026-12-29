@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
 import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
 import { noticeText, terminalNoticeText } from '@azito/shared';
+import { CLAUDE_MESSAGING_SETTINGS } from '../agents/claude/launchCommand';
 import { terminalNoticeLine, type ConversationMessage } from './ConversationMessage';
 import { ClaudeSocketWaker, type ClaudeSocketWakerDeps } from './ClaudeSocketWaker';
 import { TerminalCarrier, type TerminalWaker } from './TerminalCarrier';
@@ -111,6 +112,7 @@ function carrier(options: CarrierOptions = {}): TerminalCarrier {
         uid: process.getuid?.() ?? null,
         timeoutMs: 200,
         readProcessStat: (pid) => stats.get(pid) ?? { kind: 'missing' },
+        readCommandLine: () => ['claude', '--settings', CLAUDE_MESSAGING_SETTINGS],
         ...wakerOptions,
       }),
       codex_queue: codexQueueWaker,
@@ -163,6 +165,20 @@ describeWithSockets('TerminalCarrier delivery', () => {
     expect(raw).not.toContain('private body');
     expect(raw).not.toContain('CLAUDE_CODE_MESSAGING_TOKEN');
     expect(raw).toBe(terminalNoticeLine(m.noticeId, terminalNoticeText(999, m.id)));
+  });
+
+  it.each([
+    ['without the setting (opened before messaging was turned on)', ['claude', '--resume', 'x'], 'restart_needed'],
+    ['with other settings of its own (opening it again would not help)', ['claude', '--settings={"model":"opus"}'], 'own_settings'],
+    ['with a settings file of its own', ['claude', '--settings', '/tmp/s.json'], 'own_settings'],
+    ['with arguments that cannot be read', null, 'claude_not_verified'],
+  ])('writes nothing to a claude started %s', async (_name, args, reason) => {
+    makeWindow();
+    const { socketPath, received } = await listen(103);
+    register(103, { messagingSocketPath: socketPath });
+    expect(await carrier({ readCommandLine: () => args }).carry(message({ toNumber: 50 }))).toEqual({ outcome: 'later', reason });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(received).toEqual([]);
   });
 
   it('keeps the MCP notice for a chat opened in the CLI, using its CLI conversation ID and config folder', async () => {

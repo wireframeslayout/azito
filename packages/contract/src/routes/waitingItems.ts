@@ -42,6 +42,19 @@ const detailSchema = z.union([
     detail: z.object({ request: sessionRequestSchema, session: z.object({ id: z.number(), number: z.number(), title: z.string().nullable() }) }),
   }),
   z.object({ item: itemOf('wiki_proposal'), detail: proposalDetailSchema }),
+  z.object({
+    item: itemOf('run_decision'),
+    detail: z.object({
+      taskId: z.number(),
+      unitId: z.number().nullable(),
+      phase: z.string().nullable(),
+      branch: z.string().nullable(),
+      serverName: z.string().nullable(),
+      plan: z.string().nullable(),
+      questions: z.array(z.object({ text: z.string(), type: z.string(), options: z.array(z.string()).optional() })).nullable(),
+      questionsReadable: z.boolean(),
+    }),
+  }),
   z.object({ item: itemOf('run_step'), detail: runStepDetailSchema }),
 ]);
 

@@ -112,6 +112,8 @@ export interface SessionsDeps {
   /** A question or permission request started waiting for the user (a push notification goes out). */
   waiting(event: SessionWaiting): void;
   warn(message: string): void;
+  /** See `SessionHandoffDeps.appControlBlocksMisao`. */
+  appControlBlocksMisao(): Promise<boolean>;
 }
 
 export interface Sessions {
@@ -261,7 +263,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     cliCertain: gate.call(cliCertain),
     sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn, tools: deps.tools,
     claudeFolder: gate.call(claudeFolder), records: gate.object(handoffRecords(deps.transcriptSourceProvider, deps.warn)),
-    terminal, server: (name) => deps.serverRepo.findByName(name) ?? null,
+    terminal, server: (name) => deps.serverRepo.findByName(name) ?? null, appControlBlocksMisao: deps.appControlBlocksMisao,
   });
   const adoption = new AdoptWindow({
     sessions, terminal, handoff, locations, cliCertain: gate.call(unwrittenCertainty(certainty)), conversationExists, changed, warn: deps.warn,
@@ -292,7 +294,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     void settled.then(() => underWay.delete(settled));
   };
   const forks = new SessionForks({
-    sessions, delivery, locations, records: readFork, threads: deps.threads, transportFactory: deps.transportFactory, changed, warn: deps.warn,
+    sessions, delivery, runners, locations, records: readFork, threads: deps.threads, transportFactory: deps.transportFactory, changed, warn: deps.warn,
   });
   runners.listen({
     changed: (id) => {

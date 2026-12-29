@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 import type { titleKeySchema } from '@azito/contract';
 
-export type SourceKind = 'action' | 'session_request' | 'wiki_proposal' | 'run_step';
+export type SourceKind = 'action' | 'session_request' | 'wiki_proposal' | 'run_decision' | 'run_step';
 
 /** An answer that can be given from a list, as it is sent. */
 export interface AnswerChoice {

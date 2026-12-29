@@ -1,0 +1,70 @@
+// The answers that were chosen and not sent yet, kept in the browser. No React.
+
+/** Holds text of what is asked: it goes with the token (see the keys a change to a read-only token removes). */
+export const DRAFTS_KEY = 'azito.actions.drafts';
+
+export interface Draft {
+  /** The `rev` of the item the choice was made on. */
+  rev: string;
+  choiceId: string;
+  answer: Record<string, unknown>;
+  label: string;
+  /** The ID the answer is sent with, made before the first send; null until then. */
+  holdId: string | null;
+  /** The hub has taken it under `holdId`. */
+  accepted: boolean;
+  /** It came back under `holdId`: once the hub no longer has it, it was put away, and is not chosen again. */
+  returned: boolean;
+}
+
+export type Drafts = Record<string, Draft>;
+
+type DraftStorage = Pick<Storage, 'getItem' | 'setItem'>;
+
+function isDraft(value: unknown): value is Draft {
+  if (typeof value !== 'object' || value === null) return false;
+  const draft = value as Record<string, unknown>;
+  return typeof draft.rev === 'string' && typeof draft.choiceId === 'string' && typeof draft.label === 'string'
+    && typeof draft.answer === 'object' && draft.answer !== null
+    && (draft.holdId === null || typeof draft.holdId === 'string') && typeof draft.accepted === 'boolean' && typeof draft.returned === 'boolean';
+}
+
+/** What is saved. A value this cannot read counts as nothing saved; an entry it cannot read is left out. */
+function parse(text: string | null): Drafts {
+  if (text === null) return {};
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return {};
+  }
+  const saved = value as { v?: unknown; items?: unknown } | null;
+  if (saved?.v !== 1 || typeof saved.items !== 'object' || saved.items === null) return {};
+  return Object.fromEntries(Object.entries(saved.items).filter((entry): entry is [string, Draft] => isDraft(entry[1])));
+}
+
+export function loadDrafts(storage: () => DraftStorage): Drafts {
+  try {
+    return parse(storage().getItem(DRAFTS_KEY));
+  } catch {
+    // The browser gives no storage: the first save says so.
+    return {};
+  }
+}
+
+/**
+ * Writes the change of one item over what is saved now, so that another tab of the browser keeps its own choices. False when the
+ * browser does not take it.
+ */
+export function saveDraft(storage: () => DraftStorage, key: string, draft: Draft | null): boolean {
+  try {
+    const target = storage();
+    const items = parse(target.getItem(DRAFTS_KEY));
+    if (draft) items[key] = draft;
+    else delete items[key];
+    target.setItem(DRAFTS_KEY, JSON.stringify({ v: 1, items }));
+    return true;
+  } catch {
+    return false;
+  }
+}

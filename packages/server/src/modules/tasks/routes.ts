@@ -1,12 +1,13 @@
 import type { FastifyPluginCallback } from 'fastify';
 import { HostProfileError } from '../../shared/os/hostProfile';
-import type { ITaskRepository, Task, TaskRunUpdate } from './Task';
+import type { ITaskDecisionRepository, ITaskRepository, Task, TaskRunUpdate } from './Task';
 import { deriveInputTrust, validateTaskSourceFields } from './Task';
 import type { TaskStatus } from './TaskStatus';
 import type { IProjectRepository } from '../projects/Project';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
 import { resolveEffectiveInputPolicy } from '../projects/ProjectServer';
 import type { IExecutionLogRepository } from './ExecutionLog';
+import { userInstructionsOf } from './followUpText';
 import type { ExecuteTaskUseCase } from './execution/ExecuteTaskUseCase';
 import type { IUnitRepository, SubagentConfig } from '../units/Unit';
 import type { IServerRepository } from '../servers/Server';
@@ -33,13 +34,9 @@ import type { KillOutcome } from '../tmux/killOutcome';
 import { muxWindowTarget } from '../tmux/muxWindowTarget';
 import type { ExecResult } from '../servers/transport/ServerTransport';
 import { replyToExecutionGateError } from './execution/ExecutionGate';
-import { OutdatedStartError } from './execution/OutdatedStartError';
-import { TaskNotFoundError } from './execution/TaskNotFoundError';
-import { RunReplacedError } from '../../shared/runReplaced';
 import { assertLegacyContinuation, replyToRunEngineError, RUN_ENGINE_UNSUPPORTED_CODE, RunEngineUnsupportedError } from '../runs/runEngine';
 import { DuplicateAgentSessionError } from '../windows/DuplicateAgentSessionError';
 import { hashExecutionManifest } from './execution/ExecutionManifest';
-import { appendLogAndEmit, failAsyncTaskOperation } from './execution/AppendLog';
 import { buildExecutionSnapshot } from './execution/ExecutionSnapshot';
 import { decideExecutionApproval, decideExecutionPreApproval, resolvePendingApprovalManifest, type ApprovalOrigin } from './execution/ExecutionApprovalDecision';
 import type { UnitTypeLoader } from '../sidekicks/UnitTypeLoader';
@@ -54,6 +51,7 @@ import { isValidModelId } from '@azito/shared';
 import { taskWindowRef } from '../tmux/windowIdentity';
 import { resolveStoredWindowKind } from '../tmux/storedWindowKind';
 import { registerRoute } from '../../shared/http/registerRoute';
+import { answerQuestions } from './execution/QuestionAnswer';
 
 function parseSubagentConfigInput(raw: unknown, fieldName: string): SubagentConfig | null {
   if (raw === null || raw === undefined) return null;
@@ -557,9 +555,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         secretNames,
         pendingFollowUpPreview: (() => {
           if (!task.pendingFollowUpBody) return null;
-          const marker = '## User Instructions\n';
-          const idx = task.pendingFollowUpBody.indexOf(marker);
-          const userPart = idx >= 0 ? task.pendingFollowUpBody.slice(idx + marker.length) : task.pendingFollowUpBody;
+          const userPart = userInstructionsOf(task.pendingFollowUpBody);
           return userPart.slice(0, 200) + (userPart.length > 200 ? '…' : '');
         })(),
         pendingFollowUpPhases: task.pendingFollowUpPhases
@@ -1071,141 +1067,22 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
   );
 
   // ── POST /api/tasks/:id/answer ──
-  registerRoute(fastify, 'POST /api/tasks/:id/answer',
-    async (request, reply) => {
-      const id = parseInt(request.params.id, 10);
-      const task = taskRepo.findById(id);
-      if (!task) return reply.status(404).send({ error: 'Task not found' });
-      assertLegacyContinuation(task);
-
-      if (task.status !== 'review' && task.status !== 'waiting_input') {
-        return reply.status(400).send({ error: 'Task is not waiting for answers' });
-      }
-
-      const { answers, additionalComment } = request.body as { answers: Array<{ index: number; value: string | number }>; additionalComment?: string };
-      if (!answers || !Array.isArray(answers)) {
-        return reply.status(400).send({ error: 'answers array is required' });
-      }
-
-      // Same Unit resolution as ExecuteTaskUseCase.resolveExecutionEnv
-      // (task.unitId ?? project.defaultUnitId) so follow-up resumes with the
-      // exact Unit the execution runs/logs under.
-      const answerUnitId = resolveUnitId(task, projectRepo.findById(task.projectId));
-      if (!answerUnitId) return reply.status(400).send({ error: 'Task has no unit assigned and its project has no default unit' });
-      const unit = unitRepo.findById(answerUnitId);
-      if (!unit) return reply.status(404).send({ error: 'Unit not found' });
-
-      const resolvedServerName = resolveTaskServerName(task, projectServerRepo);
-      const server = resolvedServerName ? serverRepo.findByName(resolvedServerName) : null;
-      if (!server) return reply.status(404).send({ error: 'Server not found' });
-
-      // Untrusted-input execution gate (Issue #328), checked synchronously
-      // BEFORE anything below consumes task.pendingQuestions or the
-      // submitted answers. followUp() runs this same check internally, but
-      // by then it's too late: the answer route used to clear
-      // pendingQuestions and fire followUp() with `.catch(() => {})` before
-      // knowing whether the gate would block it, so a block silently lost
-      // both the question record (needed to resubmit) and the human's
-      // answer text (never persisted anywhere), while the client had already
-      // been told `{ ok: true }` (sixth-round review finding 1). Checking
-      // here first, with nothing mutated yet, means a block leaves
-      // pendingQuestions/task.status exactly as they were and returns 409 —
-      // the human can resubmit the same answers from the same screen once a
-      // human approves via POST /api/tasks/:id/approve-execution.
-      //
-      // 'resume_await_answer', NOT plain 'resume' (Issue #328 seventh-round
-      // review symptom A): plain 'resume' is auto-resumed via
-      // resumeStateMachine() by the approval handler, which would restart the
-      // task WITHOUT the answers ever reaching it (they are never persisted
-      // above this check). The approval handler instead restores task.status
-      // to pendingOperationPriorStatus ('waiting_input') and leaves it for
-      // the human to resubmit this same /answer call. See the transition
-      // table on Task.pendingOperation.
-      const run = taskRepo.continueRun(id);
-      try {
-        executeTaskUseCase.enforceExecutionGate(task, answerUnitId, { operation: 'resume_await_answer', run });
-      } catch (err) {
-        if (replyToExecutionGateError(err, reply)) return reply;
-        throw err;
-      }
-
-      const questions = task.pendingQuestions ? JSON.parse(task.pendingQuestions) as Array<{ text: string; type: string; options?: string[] }> : [];
-
-      // Build human-readable answer text for the agent
-      const answerLines = answers.map((answer) => {
-        const question = questions[answer.index];
-        if (!question) return null;
-        const answerText = question.type === 'select' && typeof answer.value === 'number' && question.options
-          ? question.options[answer.value] ?? String(answer.value)
-          : String(answer.value);
-        return `Q: ${question.text}\nA: ${answerText}`;
-      }).filter(Boolean);
-
-      let followUpComment = answerLines.length > 0
-        ? `Here are the answers to your questions:\n\n${answerLines.join('\n\n')}\n\nPlease continue with the task based on these answers.`
-        : 'User confirmed. Continue with the task.';
-      if (additionalComment) {
-        followUpComment += `\n\nAdditional instructions from the user:\n${additionalComment}`;
-      }
-
-      // Resume execution via followUp with actual answer content. The task and run seen above are checked again under
-      // the thread lock: if another answer or a new run took over while this waited, nothing is written or sent and the
-      // caller gets 409 answer_outdated. The questions and answers_submitted are written only after that check passes,
-      // and the reply waits just until the follow-up has marked the task in_progress (not for the work to finish).
-      let resolveStarted!: () => void;
-      let rejectStarted!: (err: unknown) => void;
-      const started = new Promise<void>((resolve, reject) => {
-        resolveStarted = resolve;
-        rejectStarted = reject;
-      });
-      let didStart = false;
-      const failAnswerFollowUp = (err: unknown): void => {
-        failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log: request.log }, run, answerUnitId, 'answer_followup', err, 'answer follow-up failed');
-      };
-      executeTaskUseCase.followUp(answerUnitId, id, followUpComment, {
-        answersQuestion: true,
-        expected: { run, statuses: ['waiting_input', 'review'], pendingQuestions: task.pendingQuestions },
-        transition: (_task, currentRun) => {
-          taskRepo.updateRun(currentRun, { pendingQuestions: null });
-          logRepo.append(currentRun, answerUnitId, 'status_change', { status: 'answers_submitted', answers });
-        },
-        onStarted: () => {
-          didStart = true;
-          resolveStarted();
-        },
-      }).then(
-        () => {
-          if (!didStart) rejectStarted(new Error('The answer follow-up ended before it started'));
-        },
-        (err: unknown) => {
-          if (didStart) {
-            failAnswerFollowUp(err);
-            return;
-          }
-          rejectStarted(err);
-        },
-      );
-
-      try {
-        await started;
-      } catch (err) {
-        if (err instanceof OutdatedStartError || err instanceof RunReplacedError) {
-          return reply.status(409).send({ error: err.message, code: 'answer_outdated' });
-        }
-        if (err instanceof ThreadError) {
-          return reply.status(409).send({ error: err.message, code: err.code });
-        }
-        if (err instanceof TaskNotFoundError) {
-          return reply.status(404).send({ error: 'Task not found' });
-        }
-        if (replyToExecutionGateError(err, reply)) return reply;
-        // The answer did not start the worker: followUp() already recorded its text once, before any check could refuse.
-        throw err;
-      }
-
-      return { ok: true as const };
-    },
-  );
+  registerRoute(fastify, 'POST /api/tasks/:id/answer', async (request, reply) => {
+    const taskId = parseInt(request.params.id, 10);
+    const task = taskRepo.findById(taskId);
+    if (!task) return reply.status(404).send({ error: 'Task not found' });
+    assertLegacyContinuation(task);
+    if (task.status !== 'review' && task.status !== 'waiting_input') {
+      return reply.status(400).send({ error: 'Task is not waiting for answers' });
+    }
+    const { answers, additionalComment } = request.body as { answers?: Array<{ index: number; value: string | number }>; additionalComment?: string };
+    if (!answers || !Array.isArray(answers)) return reply.status(400).send({ error: 'answers array is required' });
+    const result = await answerQuestions({
+      taskRepo: taskRepo as ITaskRepository & ITaskDecisionRepository,
+      unitRepo, projectRepo, projectServerRepo, serverRepo, logRepo, executeTaskUseCase, log: request.log,
+    }, { taskId, answers, additionalComment, answerId: null });
+    return reply.status(result.status).send(result.body);
+  });
 
   // ── POST /api/tasks/:id/recover-session (backward-compat wrapper) ──
   registerRoute(fastify, 'POST /api/tasks/:id/recover-session',

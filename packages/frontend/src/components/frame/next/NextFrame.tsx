@@ -6,8 +6,7 @@ import { useTerminalTheme } from '../../../hooks/useTerminalTheme';
 import { EmptyState } from '../../ui';
 import { readNextProjectId, saveNextProjectId } from './nextFrameStorage';
 import { focusWhenUsable } from './tabs/focusWhenUsable';
-import NextTabBar from './tabs/NextTabBar';
-import TabHost from './tabs/TabHost';
+import TabPanes from './tabs/TabPanes';
 import { useNextTabs } from './tabs/useNextTabs';
 import { useTabRequests } from './useTabRequests';
 
@@ -50,10 +49,7 @@ export default function NextFrame() {
     <div className="next-frame">
       <main className={tabs.items.length > 0 ? 'next-frame-content has-tabs' : 'next-frame-content'}>
         {tabs.items.length > 0 ? (
-          <>
-            <NextTabBar items={tabs.items} activeId={tabs.activeId} onSelect={tabs.select} onClose={tabs.close} onMove={tabs.move} />
-            <TabHost tabs={tabs} />
-          </>
+          <TabPanes tabs={tabs} />
         ) : (
           <div ref={emptyRef} className="next-frame-empty" tabIndex={-1}>
             <EmptyState title={t('frame.next.emptyTitle')} description={t('frame.next.emptyDescription')} />

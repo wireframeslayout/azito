@@ -18,6 +18,7 @@ import { actionSource } from '../modules/held-answers/sources/actionSource';
 import { runStepSource } from '../modules/held-answers/sources/runStepSource';
 import { sessionRequestSource } from '../modules/held-answers/sources/sessionRequestSource';
 import { wikiProposalSource } from '../modules/held-answers/sources/wikiProposalSource';
+import { runDecisionSource } from '../modules/held-answers/sources/runDecisionSource';
 import { SqliteWaitingNamesRepository } from '../modules/waiting-items/SqliteWaitingNamesRepository';
 import { WaitingItems } from '../modules/waiting-items/WaitingItems';
 import { WaitingItemsWatcher } from '../modules/waiting-items/WaitingItemsWatcher';
@@ -1155,6 +1156,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     // Made further below; asked only when a window is moved.
     hasPendingQuestion: (windowId) => interactionMonitor.hasNamedQuestion(windowId),
     cliStarts,
+    // Made further below; asked only when a CLI window could not be made.
+    appControlBlocksMisao: () => systemUpdateModule.misaoService.isBlockedByAppControl(),
     dataDir: dataPaths.dir,
     hostEnv,
     env: process.env,
@@ -1282,6 +1285,11 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       requests: sessions.requests, service: sessions.service, sessions: repos.headlessConversations, warn: (message) => console.warn(message),
     }),
     wiki_proposal: wikiProposalSource({ wiki, sessions: repos.headlessConversations, warn: (message) => console.warn(message) }),
+    run_decision: runDecisionSource({
+      db, taskRepo: repos.taskRepo, unitRepo: repos.unitRepo, projectRepo: repos.projectRepo,
+      projectServerRepo: repos.projectServerRepo, serverRepo: repos.serverRepo, logRepo: repos.logRepo,
+      executeTaskUseCase, warn: (message) => console.warn(message),
+    }),
     run_step: runStepSource({ waiting: new WaitingSteps(db, (message) => console.warn(message)), runner: stepExecution.runner }),
   };
   const heldAnswers = new HeldAnswerService({

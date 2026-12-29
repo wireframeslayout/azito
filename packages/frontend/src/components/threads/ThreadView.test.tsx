@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   readOnly: false,
   openTask: vi.fn(),
   openThread: vi.fn(),
+  openActions: vi.fn(),
   openChat: vi.fn(),
   toast: vi.fn(),
   copy: vi.fn(async (_value: string) => {}),
@@ -44,6 +45,7 @@ vi.mock('../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false
 vi.mock('../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ onOpenTask: mocks.openTask }) }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }), useToastClearance: () => {} }));
 vi.mock('../frame/next/useOpenThread', () => ({ useOpenThread: () => mocks.openThread }));
+vi.mock('../frame/next/useOpenActions', () => ({ useOpenActions: () => mocks.openActions }));
 vi.mock('../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openChat: mocks.openChat }) }));
 vi.mock('../storage/storageFiles', () => ({ copyText: mocks.copy }));
 vi.mock('./ThreadComposer', () => ({ default: () => <p>new conversation form</p> }));
@@ -313,6 +315,14 @@ it('opens the parent of a subthread', async () => {
   await click(screen.getByRole('button', { name: 'Thread menu' }));
   await click(screen.getByRole('menuitem', { name: 'Open parent thread' }));
   expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 5, title: 'Up' });
+});
+
+it('opens the list of actions of the thread from the menu, also when it is archived', async () => {
+  answer.body = thread({ archivedAt: '2026-01-01T00:00:00Z' });
+  await mount();
+  await click(screen.getByRole('button', { name: 'Thread menu' }));
+  await click(screen.getByRole('menuitem', { name: 'Actions of this thread' }));
+  expect(mocks.openActions).toHaveBeenCalledWith({ threadId: (answer.body as { id: number }).id });
 });
 
 it('asks nothing of the hub on a read-only device', async () => {

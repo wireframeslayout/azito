@@ -1,6 +1,6 @@
 import type { FastifyPluginCallback } from 'fastify';
 import type { IUnitRepository, SubagentConfig, WorkerExecutionMode, WorkerRuntime } from './Unit';
-import type { ITaskRepository, Task } from '../tasks/Task';
+import type { ITaskDecisionRepository, ITaskRepository, Task } from '../tasks/Task';
 import type { TaskStatus } from '../tasks/TaskStatus';
 import type { IExecutionLogRepository } from '../tasks/ExecutionLog';
 import type { ExecuteTaskUseCase } from '../tasks/execution/ExecuteTaskUseCase';
@@ -15,16 +15,13 @@ import { isValidModelId } from '@azito/shared';
 import { HostProfileError } from '../../shared/os/hostProfile';
 import { ResourceExhaustedError } from '../servers/resources/ResourceGuard';
 import { replyToExecutionGateError } from '../tasks/execution/ExecutionGate';
-import { OutdatedStartError } from '../tasks/execution/OutdatedStartError';
-import { TaskNotFoundError } from '../tasks/execution/TaskNotFoundError';
-import { RunReplacedError } from '../../shared/runReplaced';
 import { assertLegacyContinuation, assertLegacyStart, replyToRunEngineError } from '../runs/runEngine';
 import { resolveTaskServerName } from '../tasks/execution/TaskExecutionEnv';
-import { appendLogAndEmit, failAsyncTaskOperation } from '../tasks/execution/AppendLog';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import { ThreadError } from '../threads/Thread';
 import { registerRoute } from '../../shared/http/registerRoute';
+import { decidePlan } from '../tasks/execution/PlanDecision';
 
 // ─── Types ───
 
@@ -369,197 +366,18 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
   );
 
   // ── POST /api/units/:id/approve-plan ──
-  registerRoute(
-    fastify,
-    'POST /api/units/:id/approve-plan',
-    async (request, reply) => {
-      const id = parseInt(request.params.id, 10);
-      const unit = unitRepo.findById(id);
-      if (!unit) return reply.status(404).send({ error: 'Unit not found' });
-
-      const { taskId, approved, feedback } = request.body as {
-        taskId?: number;
-        approved?: boolean;
-        feedback?: string;
-      };
-      if (!taskId) return reply.status(400).send({ error: 'taskId required' });
-      if (approved === undefined) return reply.status(400).send({ error: 'approved required' });
-
-      const task = taskRepo.findById(taskId);
-      if (!task || task.status !== ('phase_review' as TaskStatus)) {
-        return reply.status(400).send({ error: 'Task is not in phase_review state' });
-      }
-      assertLegacyContinuation(task);
-
-      // Both branches below that actually resume a worker (feedback-driven
-      // followUp / approved resumeStateMachine) need the resolved server for
-      // the untrusted-input execution gate (Issue #328) — resolved once here
-      // and gate-checked synchronously in each branch, BEFORE either mutates
-      // task.status/currentPhase or persists `feedback`. Previously those
-      // mutations ran first and the resume call was fire-and-forget with
-      // `.catch(() => {})`: a gate block silently discarded `feedback` (never
-      // persisted anywhere else) while leaving the task stuck in a status
-      // ('running'/'planning' or 'running'/'implementing') that no longer
-      // matched what actually happened (sixth-round review finding 1, same
-      // failure mode as /api/tasks/:id/answer).
-      //
-      // Gate checks below pass 'resume_await_plan_review', NOT plain
-      // 'resume' (seventh-round review symptom A): `feedback` is not
-      // persisted anywhere until AFTER the gate check passes, so a block here
-      // must not auto-resume via resumeStateMachine() on approval — that
-      // would restart the task without ever delivering the feedback the
-      // human just typed. The approval handler (approve-execution below)
-      // instead restores task.status to 'phase_review' and leaves it for the
-      // human to resubmit this same approve-plan call. See the transition
-      // table on Task.pendingOperation.
-      const resolvedServerName = resolveTaskServerName(task, projectServerRepo);
-      const server = resolvedServerName ? serverRepo.findByName(resolvedServerName) : null;
-      if (!server) return reply.status(404).send({ error: 'Server not found' });
-
-      // Delegates to failAsyncTaskOperation() (tasks/execution/AppendLog.ts)
-      // — the same shared helper approve-execution's failApprovedOperation
-      // and POST /api/tasks/:id/answer's follow-up catch use, so this
-      // failure ALSO emits on the shared events EventEmitter (not just
-      // logRepo.append()), and therefore reaches other connected clients as
-      // a `task:status` WS event / push notification instead of leaving
-      // them stuck showing `phase_review` forever.
-      const run = taskRepo.continueRun(taskId);
-      const failResumedOperation = (op: string, err: unknown): void => {
-        failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log: request.log }, run, id, op, err, `approve-plan ${op} failed`);
-      };
-
-      if (!approved) {
-        // Rejected
-        if (feedback) {
-          // Send feedback and restart planning via followUp. The task/run seen at the top are checked again under the
-          // thread lock; a concurrent decision that changed them wins and this one writes nothing (409 plan_outdated).
-          try {
-            executeTaskUseCase.enforceExecutionGate(task, id, { operation: 'resume_await_plan_review', run });
-          } catch (err) {
-            if (replyToExecutionGateError(err, reply)) return reply;
-            throw err;
-          }
-          let resolveStarted!: () => void;
-          let rejectStarted!: (err: unknown) => void;
-          const started = new Promise<void>((resolve, reject) => {
-            resolveStarted = resolve;
-            rejectStarted = reject;
-          });
-          let didStart = false;
-          executeTaskUseCase.followUp(id, taskId, feedback, {
-            expected: { run, statuses: ['phase_review'], planMarkdown: task.planMarkdown },
-            transition: (_task, currentRun) => {
-              logRepo.append(currentRun, id, 'status_change', { status: 'plan_changes_requested', feedback });
-              taskRepo.updateStatus(currentRun, 'running');
-              taskRepo.updateCurrentPhase(currentRun, 'planning');
-            },
-            onStarted: () => {
-              didStart = true;
-              resolveStarted();
-            },
-          }).then(
-            () => {
-              if (!didStart) rejectStarted(new Error('The plan follow-up ended before it started'));
-            },
-            (err: unknown) => {
-              if (didStart) {
-                failResumedOperation('follow-up', err);
-                return;
-              }
-              rejectStarted(err);
-            },
-          );
-          try {
-            await started;
-          } catch (err) {
-            if (err instanceof OutdatedStartError || err instanceof RunReplacedError) {
-              return reply.status(409).send({ error: err.message, code: 'plan_outdated' });
-            }
-            if (err instanceof ThreadError) {
-              return reply.status(409).send({ error: err.message, code: err.code });
-            }
-            if (err instanceof TaskNotFoundError) {
-              return reply.status(404).send({ error: 'Task not found' });
-            }
-            if (replyToExecutionGateError(err, reply)) return reply;
-            // The feedback did not start the worker: keep it in the run's log and leave the plan and status as they were, so it can be sent again.
-            appendLogAndEmit(logRepo, executeTaskUseCase.events, run, id, 'user_comment', { text: feedback });
-            throw err;
-          }
-        } else {
-          // No feedback = full rejection — no worker is resumed, so no gate check needed.
-          logRepo.append(run, id, 'status_change', { status: 'plan_rejected' });
-          taskRepo.updateStatus(run, 'failed' as TaskStatus);
-        }
-        return { ok: true as const };
-      }
-
-      // Approved - resume execution from implementing phase. Same
-      // 'resume_await_plan_review' operation as the rejected-with-feedback
-      // branch above: an approved-with-feedback plan appends `feedback` to
-      // planMarkdown only AFTER this gate check passes (below), so a block
-      // here must not auto-resume either — see the comment above this
-      // handler and the transition table on Task.pendingOperation.
-      try {
-        executeTaskUseCase.enforceExecutionGate(task, id, { operation: 'resume_await_plan_review', run });
-      } catch (err) {
-        if (replyToExecutionGateError(err, reply)) return reply;
-        throw err;
-      }
-      let resolveResumeStarted!: () => void;
-      let rejectResumeStarted!: (err: unknown) => void;
-      const resumeStarted = new Promise<void>((resolve, reject) => {
-        resolveResumeStarted = resolve;
-        rejectResumeStarted = reject;
-      });
-      let didResumeStart = false;
-      executeTaskUseCase.resumeStateMachine(id, run, {
-        expected: { run, statuses: ['phase_review'], planMarkdown: task.planMarkdown },
-        transition: (currentTask, currentRun) => {
-          logRepo.append(currentRun, id, 'status_change', { status: 'plan_approved', feedback: feedback || undefined });
-          if (feedback) {
-            const plan = currentTask.planMarkdown || '';
-            taskRepo.updateRun(currentRun, { planMarkdown: plan + '\n\n### 追加指示\n' + feedback });
-          }
-          taskRepo.updateStatus(currentRun, 'running');
-          taskRepo.updateCurrentPhase(currentRun, 'implementing');
-        },
-        onStarted: () => {
-          didResumeStart = true;
-          resolveResumeStarted();
-        },
-      }).then(
-        () => {
-          if (!didResumeStart) rejectResumeStarted(new Error('The plan resume ended before it started'));
-        },
-        (err: unknown) => {
-          if (didResumeStart) {
-            failResumedOperation('resume', err);
-            return;
-          }
-          rejectResumeStarted(err);
-        },
-      );
-      try {
-        await resumeStarted;
-      } catch (err) {
-        if (err instanceof OutdatedStartError || err instanceof RunReplacedError) {
-          return reply.status(409).send({ error: err.message, code: 'plan_outdated' });
-        }
-        if (err instanceof ThreadError) {
-          return reply.status(409).send({ error: err.message, code: err.code });
-        }
-        if (err instanceof TaskNotFoundError) {
-          return reply.status(404).send({ error: 'Task not found' });
-        }
-        if (replyToExecutionGateError(err, reply)) return reply;
-        // The approval did not start the worker: keep its feedback in the run's log and leave the plan and status as they were.
-        if (feedback) appendLogAndEmit(logRepo, executeTaskUseCase.events, run, id, 'user_comment', { text: feedback });
-        throw err;
-      }
-      return { ok: true as const };
-    },
-  );
+  registerRoute(fastify, 'POST /api/units/:id/approve-plan', async (request, reply) => {
+    const unitId = parseInt(request.params.id, 10);
+    const { taskId, approved, feedback } = request.body as { taskId?: number; approved?: boolean; feedback?: string };
+    if (!unitRepo.findById(unitId)) return reply.status(404).send({ error: 'Unit not found' });
+    if (!taskId) return reply.status(400).send({ error: 'taskId required' });
+    if (approved === undefined) return reply.status(400).send({ error: 'approved required' });
+    const result = await decidePlan({
+      taskRepo: taskRepo as ITaskRepository & ITaskDecisionRepository,
+      unitRepo, projectServerRepo, serverRepo, logRepo, executeTaskUseCase, log: request.log,
+    }, { unitId, taskId, approved, feedback, answerId: null });
+    return reply.status(result.status).send(result.body);
+  });
 
   // POST /api/units/:id/approve-execution was removed (Issue #328 hardening
   // follow-up): it approved the SAME untrusted-input execution gate as

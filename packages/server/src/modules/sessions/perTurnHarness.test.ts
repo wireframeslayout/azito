@@ -51,7 +51,8 @@ beforeEach(() => {
 
 /** Ends only what this test started: each wrote its own process ID. */
 afterEach(() => {
-  link?.shutdown(false);
+  // Closed, not only asked to end: the last record of this runner would be taken for one of the next test's.
+  link?.close();
   link = null;
   const pids = [...agentLog().map((entry) => entry.pid)];
   const record = runnerRecord();
