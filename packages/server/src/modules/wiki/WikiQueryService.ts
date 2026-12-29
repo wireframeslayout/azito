@@ -8,10 +8,11 @@ import type { SqliteWikiRepository } from './SqliteWikiRepository';
 import { normalizeText } from './textNormalize';
 import type { ProposalRecord } from './wikiRecords';
 import type { WikiRepositoryState } from './WikiRepositoryState';
+import { toProposal } from './wikiRows';
 import { assertOperator, GLOBAL_FOLDER, type WikiScopes } from './wikiScope';
 import { buildToc } from './wikiToc';
 import { WikiError, type PageContent, type ProposalStatus, type WikiAccess, type WikiScope, type WikiSettings, type WikiStatus } from './wikiTypes';
-import type { HistoryEntry, PageSummary, PageView, ProposalDetail, ProposalView, RevertPreview, SearchHit } from './wikiViews';
+import type { HistoryEntry, PageSummary, PageView, ProposalDetail, ProposalView, RevertPreview, SearchHit, SessionProposal } from './wikiViews';
 
 export const SEARCH_DEFAULT_LIMIT = 20;
 const MAX_TERMS = 10;
@@ -30,6 +31,7 @@ export class WikiQueryService {
     private readonly store: SqliteWikiRepository,
     private readonly index: SqliteWikiIndexRepository,
     private readonly scopes: WikiScopes,
+    private readonly log: { warn(message: string): void },
   ) {}
 
   status(): Promise<WikiStatus> {
@@ -101,6 +103,28 @@ export class WikiQueryService {
     const folders = this.scopes.visibleFolders(access, query.projectId);
     await this.state.assertAvailable();
     return this.store.listProposals(folders, query.status).map((p) => this.proposalView(p));
+  }
+
+  /**
+   * From the database alone, whatever state the page files are in. A proposal that cannot be read is left out with a
+   * warning, so that one of them never hides the rest.
+   */
+  sessionProposals(access: WikiAccess, sessionIds: number[]): SessionProposal[] {
+    assertOperator(access);
+    const rows = this.store.standingRowsOfSessions(sessionIds.map(String));
+    const scopes = this.scopes.scopesByFolder();
+    return rows.flatMap((row) => {
+      try {
+        const scope = scopes.get(row.folder);
+        if (!scope) throw new Error(`no scope has the folder ${row.folder}`);
+        const { id, pageId, title, createdAt, decidedAt } = this.proposalView(toProposal(row), scope);
+        const status = row.status as SessionProposal['status'];
+        return [{ id, sessionId: Number(row.session_id), scope, pageId, title, status, createdAt, decidedAt }];
+      } catch (err) {
+        this.log.warn(`Wiki proposal ${row.id} cannot be read: ${err instanceof Error ? err.message : String(err)}`);
+        return [];
+      }
+    });
   }
 
   async getProposal(access: WikiAccess, id: number): Promise<ProposalDetail> {
@@ -196,10 +220,10 @@ export class WikiQueryService {
     };
   }
 
-  private proposalView(p: ProposalRecord): ProposalView {
+  private proposalView(p: ProposalRecord, scope: WikiScope = this.scopes.scopeOf(p.folder)!): ProposalView {
     return {
       id: p.id,
-      scope: this.scopes.scopeOf(p.folder)!,
+      scope,
       pageId: p.pageId,
       title: parsePage(p.content).title,
       status: p.status,

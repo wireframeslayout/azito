@@ -30,21 +30,22 @@ describe('SqliteThreadReferenceRepository', () => {
     repo.add(threadId, page('https://example.com/b'), { kind: 'session', sessionId: 3 });
 
     expect(first.created).toBe(true);
-    expect(again).toEqual({ created: false, reference: first.reference });
+    expect(again).toEqual({ created: false, changed: false, reference: first.reference });
     expect(repo.list(threadId).map((r) => [r.title, r.createdBy])).toEqual([
       ['A', { kind: 'operator', id: null }],
       ['', { kind: 'session', id: 3 }],
     ]);
   });
 
-  it('renames and removes a reference of this thread only', () => {
+  it('changes and removes a reference of this thread only', () => {
     const other = threads.create({ title: 'o', projectId: null }).id;
     const { reference } = repo.add(threadId, page('https://example.com/a'), BY);
 
-    expect(() => repo.rename(other, reference.id, 'x')).toThrow(refusal('reference_not_found'));
+    expect(() => repo.update(other, reference.id, { title: 'x' })).toThrow(refusal('reference_not_found'));
     expect(() => repo.remove(other, reference.id)).toThrow(refusal('reference_not_found'));
-    expect(repo.rename(threadId, reference.id, 'x')).toMatchObject({ changed: true, reference: { title: 'x' } });
-    expect(repo.rename(threadId, reference.id, 'x')).toMatchObject({ changed: false });
+    expect(repo.update(threadId, reference.id, { title: 'x' })).toMatchObject({ changed: true, reference: { title: 'x', artifact: false } });
+    expect(repo.update(threadId, reference.id, { artifact: true })).toMatchObject({ changed: true, reference: { title: 'x', artifact: true } });
+    expect(repo.update(threadId, reference.id, { title: 'x' })).toMatchObject({ changed: false, reference: { artifact: true } });
     repo.remove(threadId, reference.id);
     expect(() => repo.remove(threadId, reference.id)).toThrow(refusal('reference_not_found'));
   });
@@ -56,7 +57,7 @@ describe('SqliteThreadReferenceRepository', () => {
     const [issue, ...rest] = repo.list(threadId);
 
     expect(rest).toEqual([]);
-    expect(repo.rename(threadId, issue.id, 'the issue').reference.title).toBe('the issue');
+    expect(repo.update(threadId, issue.id, { title: 'the issue' }).reference.title).toBe('the issue');
     expect(() => repo.remove(threadId, issue.id)).toThrow(refusal('automatic_reference'));
     expect(repo.add(threadId, page('https://github.com/O/R/issues/1'), BY)).toMatchObject({ created: false, reference: { id: issue.id } });
   });
@@ -66,7 +67,7 @@ describe('SqliteThreadReferenceRepository', () => {
     threads.markArchived(threadId, false);
 
     expect(() => repo.add(threadId, page('https://example.com/b'), BY)).toThrow(refusal('thread_archived'));
-    expect(() => repo.rename(threadId, reference.id, 'x')).toThrow(refusal('thread_archived'));
+    expect(() => repo.update(threadId, reference.id, { title: 'x' })).toThrow(refusal('thread_archived'));
     expect(() => repo.remove(threadId, reference.id)).toThrow(refusal('thread_archived'));
     expect(repo.list(threadId)).toEqual([reference]);
   });
