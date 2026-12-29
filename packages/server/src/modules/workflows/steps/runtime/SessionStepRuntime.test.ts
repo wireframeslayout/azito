@@ -128,14 +128,17 @@ const rowOf = (stepId: string, lane = 0): Row | undefined => rows().filter((r) =
 const runStatus = (run: RunRef): string => (harness.db.prepare('SELECT status FROM runs WHERE id = ?').get(run.runId) as { status: string }).status;
 const texts = (commandId: string): string => String(fakeLog(fixture).find((entry) => entry.user === commandId)?.text);
 
+/** Starting and ending processes takes several times as long on the Windows CI, whatever the step is. */
+const HANDED_OVER_MS = process.platform === 'win32' ? 75_000 : 30_000;
+
 /** The row once claude has begun on its message. */
-async function handedOver(stepId: string, lane = 0, attempt = 1, timeoutMs?: number): Promise<Row> {
+async function handedOver(stepId: string, lane = 0, attempt = 1): Promise<Row> {
   await until(() => {
     const row = rowOf(stepId, lane);
     if (row?.attempt !== attempt || row.commandId === null || deliveries(fixture, row.commandId) !== 1) return false;
     const state = harness.sessions.service.progress(row.sessionId!, row.commandId).turn?.state;
     return state === 'running' || state === 'completed';
-  }, `${stepId} to be handed over`, timeoutMs);
+  }, `${stepId} to be handed over`, HANDED_OVER_MS);
   return rowOf(stepId, lane)!;
 }
 
@@ -387,8 +390,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     const a = await handedOver('a');
     report(a);
     release('a');
-    // Ending a claude that does not listen takes about 30 s on the Windows CI.
-    const b = await handedOver('b', 0, 1, 60_000);
+    const b = await handedOver('b');
     expect(rowOf('a')!.state).toBe('done');
     expect(b.sessionId).toBe(a.sessionId);
     const [first, second] = fakeLog(fixture).filter((entry) => entry.start) as Array<{ pid: number }>;
