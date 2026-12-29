@@ -46,7 +46,10 @@ function recover(mode: Mode): Promise<void> {
     { find: () => null, findByProject: () => [{ projectId: 1, serverName: 'local', tmuxSession: 'azito' }] } as never,
     logRepo,
     { resolve: () => ({ ...tmux, kind: 'tmux' }), availabilityFor: () => ({ available: true }), supportedKinds: () => ['tmux'] } as never,
-    { getRunning: () => ({}), resumeStateMachine, isPushCompleted: vi.fn().mockResolvedValue(false) } as never,
+    {
+      getRunning: () => ({}), resumeStateMachine, isPushCompleted: vi.fn().mockResolvedValue(false),
+      peekPhaseOutput: async (_server: unknown, file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf-8').trim() || null : null),
+    } as never,
     turnRepo,
     { info: vi.fn(), warn: vi.fn() },
     { getOrThrow: () => ({ name: 'devops', phases: PHASES }) } as never,
@@ -55,8 +58,19 @@ function recover(mode: Mode): Promise<void> {
   ).run();
 }
 
-/** Records what a prompt leaves behind; `output` is what the agent wrote, when it finished. */
-function sendPrompt(mode: Mode, kind: 'phase' | 'follow_up', output?: string): void {
+interface Answer {
+  /** The agent said it was done (marker, or a completed turn). */
+  done?: boolean;
+  /** What it wrote into the output file. */
+  file?: string;
+  /** What it reported with the completion (http-signal only). */
+  reported?: string;
+}
+
+const finished = (mode: Mode, plan: string): Answer => (mode === 'http-signal' ? { done: true, reported: plan } : { done: true, file: plan });
+
+/** Records what a prompt and the agent's answer to it leave behind. */
+function sendPrompt(mode: Mode, kind: 'phase' | 'follow_up', { done = false, file, reported }: Answer = {}): { outputFilePath: string } {
   const nonce = `n${run.runId}x${++rounds}`;
   const doneMarker = `AZITO_DONE_${taskId}_${nonce}`;
   const temp = new TaskTempFiles(tmpDir, 'linux');
@@ -69,14 +83,20 @@ function sendPrompt(mode: Mode, kind: 'phase' | 'follow_up', output?: string): v
     type: `${kind}_prompt`, ...(kind === 'phase' ? { phase: 'planning' } : {}), doneMarker, outputFilePath,
     ...(mode === 'tmux-pipe' ? { signalFilePath } : {}),
   });
-  if (output === undefined) return;
-  if (turn) {
-    turnRepo.markEnded(turn.id, { status: 'completed', completionSource: 'azitoctl', confidence: 'explicit' });
-    turnRepo.appendEvent(turn.id, { type: 'complete', payload: JSON.stringify({ output }), source: 'http' });
-  } else {
-    fs.writeFileSync(outputFilePath, output);
+  if (file !== undefined) fs.writeFileSync(outputFilePath, file);
+  if (!done) return { outputFilePath };
+  if (!turn) {
     fs.writeFileSync(signalFilePath, `${doneMarker}\n`);
+    return { outputFilePath };
   }
+  turnRepo.markEnded(turn.id, { status: 'completed', completionSource: 'azitoctl', confidence: 'explicit' });
+  turnRepo.appendEvent(turn.id, { type: 'complete', payload: JSON.stringify(reported === undefined ? {} : { output: reported }), source: 'http' });
+  return { outputFilePath };
+}
+
+function startFollowUp(instruction: string): void {
+  taskRepo.updateStatus(run, 'in_progress');
+  logRepo.append(run, 1, 'status_change', { status: 'follow_up_started', comment: instruction });
 }
 
 function requestChanges(feedback = FEEDBACK): void {
@@ -85,11 +105,24 @@ function requestChanges(feedback = FEEDBACK): void {
   taskRepo.updateCurrentPhase(run, 'planning');
 }
 
-/** The first plan was written and saved, and a person was asked about it. */
-function reviewedFirstPlan(mode: Mode): void {
-  sendPrompt(mode, 'phase', 'first plan');
-  taskRepo.updateRun(run, { planMarkdown: 'first plan' });
+/** A plan is saved and a person is asked about it. */
+function present(plan: string): void {
+  taskRepo.updateRun(run, { planMarkdown: plan });
+  logRepo.append(run, 1, 'status_change', { status: 'phase_review' });
   taskRepo.updateStatus(run, 'phase_review');
+}
+
+function reviewedFirstPlan(mode: Mode): void {
+  sendPrompt(mode, 'phase', finished(mode, 'first plan'));
+  present('first plan');
+}
+
+/** A plain follow-up rewrote the reviewed plan. */
+function secondPlan(mode: Mode): void {
+  reviewedFirstPlan(mode);
+  startFollowUp('Add a test');
+  sendPrompt(mode, 'follow_up', finished(mode, 'second plan'));
+  present('second plan');
 }
 
 function messages(): string[] {
@@ -129,12 +162,27 @@ afterEach(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
+describe('startup recovery around a plan review (http-signal, completion without output)', () => {
+  it('reads the revised plan from the recorded output file', async () => {
+    createTask(true);
+    reviewedFirstPlan('http-signal');
+    requestChanges();
+    startFollowUp(FEEDBACK);
+    sendPrompt('http-signal', 'follow_up', { done: true, file: 'revised plan' });
+
+    await recover('http-signal');
+
+    expectAwaitingApproval('revised plan');
+    expect(messages().at(-1)).toContain('already written');
+  });
+});
+
 describe.each<Mode>(['tmux-pipe', 'http-signal'])('startup recovery around a plan review (%s)', (mode) => {
   describe('when approval is required', () => {
     beforeEach(() => createTask(true));
 
     it('waits for approval when the first plan was just finished', async () => {
-      sendPrompt(mode, 'phase', 'first plan');
+      sendPrompt(mode, 'phase', finished(mode, 'first plan'));
 
       await recover(mode);
 
@@ -155,18 +203,21 @@ describe.each<Mode>(['tmux-pipe', 'http-signal'])('startup recovery around a pla
     it('goes back to review when the revision had only started', async () => {
       reviewedFirstPlan(mode);
       requestChanges();
+      startFollowUp(FEEDBACK);
       sendPrompt(mode, 'follow_up');
 
       await recover(mode);
 
       expectAwaitingApproval('first plan');
       expect(messages().at(-1)).toContain('may not have reached the agent');
+      expect(messages().at(-1)).toContain('after plan changes were requested');
     });
 
     it('shows the revised plan when it had just been written', async () => {
       reviewedFirstPlan(mode);
       requestChanges();
-      sendPrompt(mode, 'follow_up', 'revised plan');
+      startFollowUp(FEEDBACK);
+      sendPrompt(mode, 'follow_up', finished(mode, 'revised plan'));
 
       await recover(mode);
 
@@ -175,10 +226,24 @@ describe.each<Mode>(['tmux-pipe', 'http-signal'])('startup recovery around a pla
       expect(messages().at(-1)).not.toContain('send it again');
     });
 
+    it('does not ask to resend when the revision may be written but was not reported done', async () => {
+      reviewedFirstPlan(mode);
+      requestChanges();
+      startFollowUp(FEEDBACK);
+      sendPrompt(mode, 'follow_up', { file: 'half a plan' });
+
+      await recover(mode);
+
+      expectAwaitingApproval('first plan');
+      expect(messages().at(-1)).toContain('partly or fully written');
+      expect(messages().at(-1)).not.toContain('may not have reached');
+    });
+
     it('keeps the current plan when the revision wrote nothing', async () => {
       reviewedFirstPlan(mode);
       requestChanges();
-      sendPrompt(mode, 'follow_up', '  \n');
+      startFollowUp(FEEDBACK);
+      sendPrompt(mode, 'follow_up', { done: true, file: '  \n' });
 
       await recover(mode);
 
@@ -188,8 +253,9 @@ describe.each<Mode>(['tmux-pipe', 'http-signal'])('startup recovery around a pla
     it("does not take an earlier request's revision for the latest one's", async () => {
       reviewedFirstPlan(mode);
       requestChanges('first request');
-      sendPrompt(mode, 'follow_up', 'first revision');
-      taskRepo.updateRun(run, { planMarkdown: 'first revision, with a note' });
+      startFollowUp('first request');
+      sendPrompt(mode, 'follow_up', finished(mode, 'first revision'));
+      present('first revision, with a note');
       requestChanges('second request');
 
       await recover(mode);
@@ -199,24 +265,56 @@ describe.each<Mode>(['tmux-pipe', 'http-signal'])('startup recovery around a pla
       expect(messages().at(-1)).toContain('second request');
     });
 
-    it('does not ask to resend a request that already led back to review', async () => {
+    it("keeps a follow-up's plan when the next follow-up was cut off, and says what was asked", async () => {
+      secondPlan(mode);
+      startFollowUp('Split step two');
+      sendPrompt(mode, 'follow_up');
+
+      await recover(mode);
+
+      expectAwaitingApproval('second plan');
+      expect(messages().at(-1)).toContain('while a follow-up instruction was being handled');
+      expect(messages().at(-1)).toContain('Instruction: "Split step two"');
+    });
+
+    it("keeps a follow-up's plan when the hub died right after saving it", async () => {
       reviewedFirstPlan(mode);
-      requestChanges();
-      sendPrompt(mode, 'follow_up', 'revised plan');
-      taskRepo.updateRun(run, { planMarkdown: 'revised plan' });
-      logRepo.append(run, 1, 'status_change', { status: 'phase_review' });
+      startFollowUp('Add a test');
+      const { outputFilePath } = sendPrompt(mode, 'follow_up', finished(mode, 'second plan'));
+      taskRepo.updateRun(run, { planMarkdown: 'second plan' });
+      fs.rmSync(outputFilePath, { force: true });
+
+      await recover(mode);
+
+      expectAwaitingApproval('second plan');
+    });
+
+    it("takes a finished follow-up's plan that was not saved yet", async () => {
+      reviewedFirstPlan(mode);
+      startFollowUp('Add a test');
+      sendPrompt(mode, 'follow_up', finished(mode, 'second plan'));
+
+      await recover(mode);
+
+      expectAwaitingApproval('second plan');
+    });
+
+    it('says so when the hub died before a follow-up instruction was recorded', async () => {
+      secondPlan(mode);
       taskRepo.updateStatus(run, 'in_progress');
 
       await recover(mode);
 
-      expectAwaitingApproval('revised plan');
-      expect(messages().join('')).not.toContain('plan changes were requested');
+      expectAwaitingApproval('second plan');
+      expect(messages().at(-1)).toContain('If you sent a follow-up instruction');
     });
 
     it('goes on implementing when the hub died after approval, before the implementing prompt', async () => {
       reviewedFirstPlan(mode);
       requestChanges();
-      sendPrompt(mode, 'follow_up', 'revised plan');
+      startFollowUp(FEEDBACK);
+      sendPrompt(mode, 'follow_up', finished(mode, 'revised plan'));
+      present('revised plan');
       logRepo.append(run, 1, 'status_change', { status: 'plan_approved' });
       taskRepo.updateStatus(run, 'running');
       taskRepo.updateCurrentPhase(run, 'implementing');
@@ -228,9 +326,20 @@ describe.each<Mode>(['tmux-pipe', 'http-signal'])('startup recovery around a pla
     });
   });
 
+  it('reviews requested changes even when approval was switched off afterwards', async () => {
+    createTask(true);
+    reviewedFirstPlan(mode);
+    requestChanges();
+    taskRepo.update(taskId, { requirePlanApproval: false });
+
+    await recover(mode);
+
+    expectAwaitingApproval('first plan');
+  });
+
   it('goes on to the next phase when approval is not required', async () => {
     createTask(false);
-    sendPrompt(mode, 'phase', 'first plan');
+    sendPrompt(mode, 'phase', finished(mode, 'first plan'));
 
     await recover(mode);
 

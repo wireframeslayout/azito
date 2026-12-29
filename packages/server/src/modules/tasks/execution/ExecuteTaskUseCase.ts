@@ -1807,6 +1807,11 @@ export class ExecuteTaskUseCase {
   }
 
   /** `answersQuestion`: the comment answers what the agent asked, so the same run goes on (its count of self-reviews is kept). */
+  /** A phase's recorded output, for recovery to look at without taking it from the host. */
+  peekPhaseOutput(server: ServerConfig, outputFilePath: string): Promise<string | null> {
+    return this.workerWaiter.peekPhaseOutputFile(server, outputFilePath);
+  }
+
   async followUp(unitId: number, taskId: number, comment: string, opts?: FollowUpOptions): Promise<void> {
     const answersMark = opts?.answersQuestion ? this.countAnswersSubmitted(taskId) : 0;
     return this.threadGate.withActive(taskId, () => this.followUpLocked(unitId, taskId, comment, opts, answersMark));
