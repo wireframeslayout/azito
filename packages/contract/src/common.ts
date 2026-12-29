@@ -12,7 +12,7 @@ export const archiveThreadBodySchema = z.object({
 export const activeConversationSchema = z.object({
   number: z.number().int(),
   title: z.string().nullable(),
-  running: z.array(z.enum(['responding', 'background', 'scheduled'])),
+  running: z.array(z.enum(['responding', 'background', 'scheduled', 'in_terminal'])),
 });
 
 /** A run of the other execution system was handed to an entry point. */

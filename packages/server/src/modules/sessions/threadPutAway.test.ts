@@ -21,7 +21,7 @@ import {
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
 
-const NO_RUNS: ThreadRunCloser = { assertCloseable: () => {}, close: async () => {}, assertReopenable: () => {}, reopen: () => {} };
+const NO_RUNS: ThreadRunCloser = { assertCloseable: () => {}, close: async () => {}, reopen: () => {} };
 
 let fixture: Fixture;
 let terminal: FakeTerminal;
@@ -157,6 +157,31 @@ describe('archiving a thread', () => {
     await expect(send(id, 'more')).rejects.toMatchObject({ code: 'needs_resolution' });
   });
 
+  it('does not take a sent message without a receipt for one that never arrived', async () => {
+    const id = await talked();
+    const commandId = randomUUID();
+    const turnsRepo = new SqliteTurnRepository(hub.db);
+    turnsRepo.record({ id: commandId, sessionId: id, generation: repo().find(id)!.generation, kind: 'user', body: 'later', turnKind: 'typed' });
+    turnsRepo.markSent(commandId);
+
+    await archive(true);
+
+    expect(turnsOf(id).at(-1)).toMatchObject({ state: 'broken', reason: 'delivery_unknown' });
+    expect(deliveries(fixture, commandId)).toBe(0);
+  });
+
+  it('stops as delivered a message the runner\'s ledger has, although no receipt came back', async () => {
+    const id = await add();
+    const commandId = await send(id, `hold:${file('never')}`);
+    await until(() => turnsOf(id)[0].state === 'running', 'the work');
+    hub.db.prepare("UPDATE session_commands SET state = 'sent' WHERE id = ?").run(commandId);
+
+    await archive(true);
+
+    expect(turnsOf(id)[0].state).not.toBe('broken');
+    expect(deliveries(fixture, commandId)).toBe(1);
+  });
+
   it('keeps what was stopped when one cannot be, goes on from there the next time, and restores what it took', async () => {
     const first = await talked();
     const second = await talked();
@@ -247,6 +272,18 @@ describe('a restored thread', () => {
     expect(turnsOf(id).at(-1)!.state).toBe('completed');
   });
 
+  it('does not take a restored conversation that does nothing to be responding', async () => {
+    const id = await talked();
+    const before = service().summary(id);
+    await archive();
+    await archiving.unarchive(thread);
+
+    expect(service().summary(id)).toMatchObject({ activity: 'idle', lastTurn: before.lastTurn });
+    await archive();
+
+    expect(isArchived(id)).toBe(true);
+  });
+
   it('brings back its subthreads\' conversations', async () => {
     const child = threads.create({ title: 'sub', projectId: 1, parentId: thread }).id;
     const id = await talked(child);
@@ -303,7 +340,7 @@ describe('a conversation in a CLI window', () => {
   it('is taken back: the CLI ends and its window is closed', async () => {
     const id = await inCli();
 
-    await archive();
+    await archive(true);
 
     expect(isArchived(id)).toBe(true);
     expect(repo().find(id)!.owner).toBe('chat');
@@ -317,7 +354,7 @@ describe('a conversation in a CLI window', () => {
     const moved = randomUUID();
     windows.updateClaudeSessionByPane('local', windows.findById(repo().find(id)!.windowId!)!.tmuxTarget, null, moved, path.join(fixture.root, '.claude'), false);
 
-    await archive();
+    await archive(true);
 
     expect(isArchived(id)).toBe(true);
     expect(repo().find(id)!.harnessSessionId).toBe(moved);
@@ -329,7 +366,7 @@ describe('a conversation in a CLI window', () => {
     await hub.sessions.handoff.toTerminal(id, false);
     await until(() => terminal.live().length > 0, 'the CLI');
 
-    await archive();
+    await archive(true);
 
     expect(isArchived(id)).toBe(true);
     expect(repo().find(id)!.harnessSessionId).toBe(own);
@@ -342,7 +379,7 @@ describe('a conversation in a CLI window', () => {
     const name = await replaceCli(`sh -c 'sleep 3; touch ${mark}'`);
     await new Promise((resolve) => setTimeout(resolve, 300));
 
-    await archive();
+    await archive(true);
 
     expect(isArchived(id)).toBe(true);
     expect(terminal.windowNames()).toEqual([name]);
@@ -354,7 +391,7 @@ describe('a conversation in a CLI window', () => {
     await replaceCli(terminal.command(''));
     await until(() => terminal.live().length === 1, 'the other claude');
 
-    await expect(archive()).rejects.toMatchObject({ code: 'terminal_occupied' });
+    await expect(archive(true)).rejects.toMatchObject({ code: 'terminal_occupied' });
 
     expect(isArchived(id)).toBe(false);
     expect(threadArchived()).toBe(false);
@@ -367,10 +404,47 @@ describe('a conversation in a CLI window', () => {
     for (const pid of terminal.live()) process.kill(pid, 'SIGKILL');
     await until(() => terminal.live().length === 0, 'the CLI to end');
     terminal.hidden = true;
+    await hub.sessions.handoff.recover(id);
+    expect(repo().find(id)!.windowState).toBe('cli_window_gone');
 
     await archive();
 
     expect(isArchived(id)).toBe(true);
+  });
+
+  it('is not ended without the person\'s agreement: the refusal names it', async () => {
+    const id = await inCli();
+    const listed = { code: 'conversations_active', details: { conversations: [{ number: repo().find(id)!.number, title: repo().find(id)!.title, running: ['in_terminal'] }] } };
+
+    await expect(archive()).rejects.toMatchObject(listed);
+
+    expect(terminal.live()).toHaveLength(1);
+    expect(repo().find(id)!.owner).toBe('cli');
+    expect(threadArchived()).toBe(false);
+  });
+
+  it('is not ended either when its window had been taken to be gone', async () => {
+    const id = await inCli();
+    repo().setWindowState(id, 'cli_window_gone');
+
+    await expect(archive()).rejects.toMatchObject({ code: 'conversations_active' });
+
+    expect(terminal.live()).toHaveLength(1);
+    expect(isArchived(id)).toBe(false);
+  });
+
+  it('goes on with its own conversation when the CLI moved to another chat\'s', async () => {
+    const other = await talked(threads.create({ title: 'other', projectId: 1 }).id);
+    const id = await inCli();
+    const own = repo().find(id)!.harnessSessionId;
+    const windows = new SqliteWindowRepository(hub.db);
+    windows.updateClaudeSessionByPane('local', windows.findById(repo().find(id)!.windowId!)!.tmuxTarget, null, repo().find(other)!.harnessSessionId, path.join(fixture.root, '.claude'), false);
+
+    await archive(true);
+
+    expect(isArchived(id)).toBe(true);
+    expect(repo().find(id)!.harnessSessionId).toBe(own);
+    expect(isArchived(other)).toBe(false);
   });
 });
 

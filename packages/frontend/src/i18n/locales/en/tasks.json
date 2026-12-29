@@ -24,7 +24,8 @@
     "running": {
       "responding": "responding",
       "background": "background work",
-      "scheduled": "something scheduled"
+      "scheduled": "something scheduled",
+      "in_terminal": "open in a terminal (archiving ends Claude Code there)"
     }
   },
   "planReview": {

@@ -284,6 +284,11 @@ export class SessionRunners {
     return true;
   }
 
+  /** For a caller that saw the process gone and is putting the conversation away: nothing is said of what it was doing. */
+  forgetLost(sessionId: number): void {
+    this.lostRunners.delete(sessionId);
+  }
+
   /** Closes the connection to a runner that does not answer: what waits on it is told so. */
   drop(sessionId: number): void {
     this.live.get(sessionId)?.link.close();

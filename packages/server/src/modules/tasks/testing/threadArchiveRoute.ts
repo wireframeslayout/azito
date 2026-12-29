@@ -57,13 +57,14 @@ class TaskBackedThreadRepo {
       });
   }
 
-  markArchived(id: number, withParent: boolean): void {
+  markArchived(id: number, withParent: boolean): boolean {
     const thread = this.require(id);
     this.states.set(id, {
       archivedAt: thread.archivedAt ?? ARCHIVED_AT,
       archivedWithParent: withParent,
       parentId: thread.parentId,
     });
+    return true;
   }
 
   markUnarchived(id: number): void {

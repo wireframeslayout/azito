@@ -1,9 +1,10 @@
 import { hasSchedules } from '../../shared/sessionRunner/protocol';
 import type { IServerRepository } from '../servers/Server';
-import type { ThreadConversationCloser } from '../threads/ThreadArchiveService';
+import type { ArchiveOptions, ThreadConversationCloser } from '../threads/ThreadArchiveService';
 import { removeStopped, type RemoveStoppedDeps } from './removeStopped';
+import { HubStoppingError } from './stopGate';
 import type { SessionRequests } from './requests/SessionRequests';
-import { SessionError, type Session } from './Session';
+import { SessionError, type Session, type SessionCommand } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import type { BackToChat, SessionHandoff } from './SessionHandoff';
 import type { SessionRunners } from './SessionRunners';
@@ -24,14 +25,24 @@ export interface SessionPutAwayDeps extends RemoveStoppedDeps {
   serverRepo: Pick<IServerRepository, 'findByName'>;
 }
 
-type Running = 'responding' | 'background' | 'scheduled';
+type Running = 'responding' | 'background' | 'scheduled' | 'in_terminal';
+
+/** Why a command that has not ended is cut off: `archived` only where it is certain that `claude` never had it. */
+type Cut = 'archived' | 'delivery_unknown';
+
+const atWork = (session: Session, running: Running[]) => ({ number: session.number, title: session.title, running });
+
+const refusal = (conversations: ReturnType<typeof atWork>[]): SessionError =>
+  new SessionError(409, 'conversations_active', 'Conversations are still at work: confirm with `endConversations`', { conversations });
 
 /** The same choice a person would make to get the conversation back from its CLI, or null when there is none to make. */
-function answerTo(refusal: SessionError, back: BackToChat): BackToChat | null {
-  const details = refusal.details as { running?: string; seen?: string | null };
-  if (refusal.code === 'terminal_running') return { ...back, end: true, endSeen: details.running! };
-  if (refusal.code === 'conversation_changed') return { ...back, conversation: 'terminal', seen: details.seen! };
-  if (refusal.code === 'conversation_unknown') return { ...back, conversation: 'chat', seen: details.seen ?? null };
+function answerTo(refused: SessionError, back: BackToChat): BackToChat | null {
+  const details = refused.details as { running?: string; seen?: string | null };
+  if (refused.code === 'terminal_running') return { ...back, end: true, endSeen: details.running! };
+  if (refused.code === 'conversation_changed') return { ...back, conversation: 'terminal', seen: details.seen! };
+  if (refused.code === 'conversation_unknown') return { ...back, conversation: 'chat', seen: details.seen ?? null };
+  // The CLI moved to another chat's conversation, which cannot be taken over: this one goes on with its own.
+  if (refused.code === 'conversation_taken') return { ...back, conversation: 'chat' };
   return null;
 }
 
@@ -42,20 +53,18 @@ export class SessionPutAway implements ThreadConversationCloser {
   assertIdle(threadIds: number[]): void {
     const conversations = threadIds
       .flatMap((threadId) => this.deps.sessions.openOfThread(threadId))
-      .filter((session) => session.owner === 'chat')
       .flatMap((session) => {
-        const running = this.runningOf(session);
-        return running.length > 0 ? [{ number: session.number, title: session.title, running }] : [];
+        const running = session.owner === 'cli' ? this.inTerminal(session) : this.runningOf(session);
+        return running.length > 0 ? [atWork(session, running)] : [];
       });
-    if (conversations.length === 0) return;
-    throw new SessionError(409, 'conversations_active', 'Conversations are still at work: confirm with `endConversations`', { conversations });
+    if (conversations.length > 0) throw refusal(conversations);
   }
 
-  async close(threadId: number): Promise<void> {
+  async close(threadId: number, options: ArchiveOptions): Promise<void> {
     for (;;) {
       const open = this.deps.sessions.openOfThread(threadId);
       if (open.length === 0) return;
-      const results = await Promise.allSettled(open.map((session) => this.putAway(session.id)));
+      const results = await Promise.allSettled(open.map((session) => this.putAway(session.id, options)));
       const failed = results.find((result) => result.status === 'rejected');
       if (failed) throw failed.reason;
     }
@@ -63,6 +72,12 @@ export class SessionPutAway implements ThreadConversationCloser {
 
   reopened(threadId: number): void {
     for (const session of this.deps.sessions.openOfThread(threadId)) this.deps.changed(session.id);
+  }
+
+  /** A CLI is not seen into: whatever it is doing, ending it is the person's to agree to. Not where there is none to end. */
+  private inTerminal(session: Session): Running[] {
+    const gone = session.windowState === 'cli_window_gone' || !this.deps.serverRepo.findByName(session.serverName);
+    return gone ? [] : ['in_terminal'];
   }
 
   private runningOf(session: Session): Running[] {
@@ -75,24 +90,25 @@ export class SessionPutAway implements ThreadConversationCloser {
     return running;
   }
 
-  private async putAway(sessionId: number): Promise<void> {
+  private async putAway(sessionId: number, options: ArchiveOptions): Promise<void> {
     const session = this.deps.sessions.find(sessionId);
     if (!session || session.archivedAt) return;
     // There is no one to stop on a server that is not registered any more.
     if (!this.deps.serverRepo.findByName(session.serverName)) return this.archiveRow(sessionId);
-    if (session.owner === 'cli') await this.takeBack(sessionId);
+    if (session.owner === 'cli') await this.takeBack(sessionId, options);
     await this.stopAndRemove(sessionId);
   }
 
   private archiveRow(sessionId: number): Promise<void> {
-    const { sessions, turns, requests, runners, tools, delivery } = this.deps;
+    const { sessions, requests, runners, tools, delivery } = this.deps;
     return delivery.exclusive(sessionId, async () => {
       const session = sessions.find(sessionId);
       if (!session || session.archivedAt) return;
       runners.drop(sessionId);
       if (session.owner === 'cli') sessions.setOwner(sessionId, 'chat', null);
+      // Its ledger is on the server that is gone.
+      this.breakPending(sessionId, (command) => (command.state === 'sent' ? 'delivery_unknown' : 'archived'));
       this.cutOff(sessionId);
-      turns.breakUndelivered(sessionId, 'archived');
       requests.expireAll(sessionId, 'archived');
       sessions.archiveWithThread(sessionId);
       tools.archived(sessionId);
@@ -101,7 +117,7 @@ export class SessionPutAway implements ThreadConversationCloser {
   }
 
   /** Ends the CLI that has the conversation. What is not the conversation's stays running, and refuses where it has to. */
-  private async takeBack(sessionId: number): Promise<void> {
+  private async takeBack(sessionId: number, { endConversations }: ArchiveOptions): Promise<void> {
     let back: BackToChat = { end: false, endSeen: null, conversation: null, seen: null };
     let last: string | null = null;
     for (;;) {
@@ -111,6 +127,11 @@ export class SessionPutAway implements ThreadConversationCloser {
         if (!(err instanceof SessionError)) throw err;
         // Archived by someone else meanwhile.
         if (err.code === 'archived') return;
+        // A `claude` that began there since the person was asked, or in a window taken to be gone. Its `running` names
+        // each one; with none named, agreeing ends nothing.
+        if (!endConversations && err.code === 'terminal_running' && (err.details.running as string).includes('.')) {
+          throw refusal([atWork(this.deps.sessions.find(sessionId)!, ['in_terminal'])]);
+        }
         const next = err.code === last ? null : answerTo(err, back);
         if (!next) throw err;
         last = err.code;
@@ -123,12 +144,12 @@ export class SessionPutAway implements ThreadConversationCloser {
   private async stopAndRemove(sessionId: number): Promise<void> {
     const { sessions, turns, requests, runners, delivery, service } = this.deps;
     // Before the stop, which would send what is still waiting.
-    await delivery.exclusive(sessionId, async () => turns.breakUndelivered(sessionId, 'archived'));
+    await delivery.exclusive(sessionId, () => this.breakUndelivered(sessionId));
     await service.halt(sessionId, HALT_GRACE_MS);
     await delivery.exclusive(sessionId, async () => {
       const session = sessions.find(sessionId);
       if (!session || session.archivedAt || session.owner !== 'chat') return;
-      turns.breakUndelivered(sessionId, 'archived');
+      await this.breakUndelivered(sessionId);
       await delivery.catchUp(session);
       const { selfTurn, background } = runners.work(sessionId);
       if (runners.get(sessionId) && (selfTurn !== null || background.length > 0 || turns.unfinished(sessionId).length > 0)) return;
@@ -138,6 +159,44 @@ export class SessionPutAway implements ThreadConversationCloser {
         sessions.archiveWithThread(sessionId);
       });
     });
+  }
+
+  /**
+   * Cuts off what `claude` does not have yet: none of it is sent by itself. For what was sent without a receipt the
+   * runner's ledger is asked; what it shows as delivered is received, and stopped with the rest.
+   */
+  private async breakUndelivered(sessionId: number): Promise<void> {
+    const { sessions, turns, host } = this.deps;
+    const sent = turns.undelivered(sessionId).some((command) => command.kind === 'user' && command.state === 'sent');
+    const unreadable = (err: unknown): null => {
+      if (err instanceof HubStoppingError) throw err;
+      return null;
+    };
+    const ledger = sent
+      ? await host.readLedger({ sessionId, sessionGeneration: sessions.find(sessionId)!.generation }).catch(unreadable)
+      : null;
+    // While its runner may be alive, what the ledger does not have yet may still arrive.
+    const running = sent && (await host.isRunning(sessionId).catch(unreadable)) !== false;
+    this.breakPending(sessionId, (command) => {
+      if (command.state !== 'sent') return 'archived';
+      const phase = ledger?.get(command.id);
+      if (phase === 'delivered') return null;
+      return ledger && phase === undefined && !running ? 'archived' : 'delivery_unknown';
+    });
+  }
+
+  /** `cut`: why this command is cut off, or null for one that `claude` turns out to have. */
+  private breakPending(sessionId: number, cut: (command: SessionCommand) => Cut | null): void {
+    const { turns } = this.deps;
+    for (const command of turns.undelivered(sessionId)) {
+      if (command.kind === 'interrupt') {
+        turns.expire(command.id);
+        continue;
+      }
+      const reason = cut(command);
+      if (reason) turns.finish(command.id, 'broken', reason);
+      else turns.markReceived(command.id);
+    }
   }
 
   private cutOff(sessionId: number): void {

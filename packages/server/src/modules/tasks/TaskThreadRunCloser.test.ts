@@ -260,15 +260,15 @@ describe('TaskThreadRunCloser', () => {
     closer.assertCloseable(9999);
   });
 
-  it('refuses beforehand to reopen a run of the other execution system, and changes nothing', () => {
+  it('leaves a run of the other execution system as it is when the thread is reopened', () => {
     const id = addRow(1);
     taskRepo.updateStatus(taskRepo.currentRun(id), 'archived');
     db.prepare("UPDATE runs SET engine = 'steps' WHERE task_id = ?").run(id);
     const { closer } = makeCloser();
 
-    expect(() => closer.assertReopenable(id)).toThrow(expect.objectContaining({ name: 'RunEngineUnsupportedError' }));
-    expect(archiveColumns(id).archived_at).not.toBeNull();
-    expect(() => closer.assertReopenable(addRow(1))).not.toThrow();
+    closer.reopen(id);
+
+    expect(taskRepo.findById(id)?.status).toBe('archived');
   });
 
   it('findThreadTask reads a project-less task without changing findById', () => {

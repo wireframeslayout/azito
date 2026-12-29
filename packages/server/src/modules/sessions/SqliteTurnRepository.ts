@@ -187,16 +187,6 @@ export class SqliteTurnRepository {
       .run(reason, sessionId);
   }
 
-  /** Cuts off what `claude` does not have yet of one conversation: none of it is sent by itself. */
-  breakUndelivered(sessionId: number, reason: string): void {
-    this.transaction(() => {
-      for (const command of this.undelivered(sessionId)) {
-        if (command.kind === 'interrupt') this.expire(command.id);
-        else this.finish(command.id, 'broken', reason);
-      }
-    });
-  }
-
   /**
    * Every turn that has not ended is cut off, and interrupts not yet taken are dropped: nothing of them is sent again by
    * itself.

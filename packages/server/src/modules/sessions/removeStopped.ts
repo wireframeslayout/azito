@@ -25,6 +25,8 @@ export async function removeStopped(deps: RemoveStoppedDeps, sessionId: number, 
   }
   await deps.runners.retire(sessionId);
   await deps.runners.assertNoOtherProcess(sessionId);
+  // Seen to be gone: a restored conversation is not to be taken to be at work.
+  deps.runners.forgetLost(sessionId);
   await deps.host.remove(sessionId);
   archive();
   deps.tools.archived(sessionId);

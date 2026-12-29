@@ -24,7 +24,7 @@ beforeEach(() => {
   assertCloseable = vi.fn((_threadId: number): void => {});
   close = vi.fn(async (_threadId: number, _principal: Principal): Promise<void> => {});
   reopen = vi.fn((_threadId: number): void => {});
-  closer = { assertCloseable, close, assertReopenable: () => {}, reopen };
+  closer = { assertCloseable, close, reopen };
   gate = new ThreadGate(repo, new KeyedMutex());
   service = new ThreadArchiveService(repo, closer, NO_CONVERSATIONS, gate);
 });
@@ -395,8 +395,8 @@ describe('ThreadArchiveService and conversations', () => {
   const withConversations = (conversations: Partial<ThreadConversationCloser>) =>
     new ThreadArchiveService(repo, closer, { ...NO_CONVERSATIONS, ...conversations }, gate);
   const conversation = (threadId: number) => db
-    .prepare("INSERT INTO sessions (task_id, project_id, server_name, harness, harness_session_id, cwd, permission_mode, number) VALUES (?, 1, 'local', 'claude', 'h', '/w', 'default', 1)")
-    .run(threadId);
+    .prepare("INSERT INTO sessions (task_id, project_id, server_name, harness, harness_session_id, cwd, permission_mode, number) VALUES (?, 1, 'local', 'claude', 'h' || ?, '/w', 'default', ?)")
+    .run(threadId, threadId, threadId);
 
   it('asks before anything is changed, and not when told to end them', async () => {
     const root = parent();
@@ -467,15 +467,24 @@ describe('ThreadArchiveService and conversations', () => {
     expect(repo.find(root.id)!.archivedAt).not.toBeNull();
   });
 
-  it('restores none of the threads when one of them cannot be', async () => {
+  it('stops a conversation added after the last look, before it marks the thread', async () => {
     const root = parent();
-    child(root.id);
-    await service.archive(root.id, OPERATOR_PRINCIPAL, { endConversations: false });
-    closer.assertReopenable = (id) => { if (id === root.id) throw new Error('other engine'); };
+    const sub = child(root.id);
+    const open = () => db.prepare('SELECT COUNT(*) FROM sessions WHERE archived_at IS NULL').pluck().get();
+    const looks = new Map<number, number>();
+    const service = withConversations({
+      close: async (id) => {
+        looks.set(id, (looks.get(id) ?? 0) + 1);
+        // Right after the last look found nothing.
+        if (looks.get(id) === 2) conversation(id);
+        else db.prepare("UPDATE sessions SET archived_at = datetime('now') WHERE task_id = ?").run(id);
+      },
+    });
 
-    await expect(service.unarchive(root.id)).rejects.toThrow('other engine');
-
-    expect(reopen).not.toHaveBeenCalled();
-    expect(repo.list({ archived: true })).toHaveLength(2);
+    for (const id of [sub.id, root.id]) {
+      await service.archive(id, OPERATOR_PRINCIPAL, { endConversations: false });
+      expect(repo.find(id)!.archivedAt).not.toBeNull();
+      expect(open()).toBe(0);
+    }
   });
 });

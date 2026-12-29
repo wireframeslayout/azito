@@ -785,6 +785,12 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         return { ok: true };
       };
       try {
+        // An archived task whose run is the new execution system's: its state is not written, only the thread is restored.
+        if (existingAtStart.runEngine === 'steps' && existingAtStart.status === 'archived' && status !== undefined && status !== 'archived'
+          && Object.keys(request.body as object).length === 1) {
+          await threadArchiveService.unarchive(id);
+          return { ok: true as const };
+        }
         // A status is written in the thread lock: a start or an archive in progress must not find it changed. Any other edit does
         // not wait for one: it reads and writes the row without a gap in between.
         const result = status === undefined

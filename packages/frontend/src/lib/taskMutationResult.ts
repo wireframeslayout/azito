@@ -5,7 +5,7 @@ import { errorMessageOf } from './apiResult';
 export interface ActiveConversation {
   number: number;
   title: string | null;
-  running: ('responding' | 'background' | 'scheduled')[];
+  running: ('responding' | 'background' | 'scheduled' | 'in_terminal')[];
 }
 
 export type TaskMutationFailure =

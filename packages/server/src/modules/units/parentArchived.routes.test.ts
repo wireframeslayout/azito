@@ -50,7 +50,6 @@ beforeEach(() => {
   const closer: ThreadRunCloser = {
     assertCloseable: vi.fn(),
     close: vi.fn(async () => undefined),
-    assertReopenable: vi.fn(),
     reopen: vi.fn(),
   };
   gate = new ThreadGate(threadRepo, new KeyedMutex());

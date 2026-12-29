@@ -85710,7 +85710,8 @@
                               "enum": [
                                 "responding",
                                 "background",
-                                "scheduled"
+                                "scheduled",
+                                "in_terminal"
                               ]
                             }
                           }
@@ -88066,7 +88067,8 @@
                               "enum": [
                                 "responding",
                                 "background",
-                                "scheduled"
+                                "scheduled",
+                                "in_terminal"
                               ]
                             }
                           }

@@ -24,7 +24,8 @@
     "running": {
       "responding": "応答中",
       "background": "裏の処理あり",
-      "scheduled": "予約あり"
+      "scheduled": "予約あり",
+      "in_terminal": "端末で開いています（しまうと、端末の Claude Code を終わらせます）"
     }
   },
   "planReview": {

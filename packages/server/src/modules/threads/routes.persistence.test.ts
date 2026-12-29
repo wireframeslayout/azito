@@ -48,8 +48,12 @@ beforeEach(async () => {
   notificationBus.on((event) => emitted.push(event));
   const gate = new ThreadGate(threadRepo, new KeyedMutex());
   archive = new ThreadArchiveService(threadRepo, {
-    assertCloseable: vi.fn(), close: vi.fn(async () => undefined), assertReopenable: vi.fn(), reopen: vi.fn(),
-  }, NO_CONVERSATIONS, gate);
+    assertCloseable: vi.fn(), close: vi.fn(async () => undefined), reopen: vi.fn(),
+  }, {
+    ...NO_CONVERSATIONS,
+    // As the real one: none of the thread's conversations is open when it returns.
+    close: async (threadId) => { db.prepare("UPDATE sessions SET archived_at = datetime('now') WHERE task_id = ? AND archived_at IS NULL").run(threadId); },
+  }, gate);
   app = Fastify();
   app.addHook('onRequest', async (request) => { request.principal = principal; });
   await app.register(threadRoutes, {

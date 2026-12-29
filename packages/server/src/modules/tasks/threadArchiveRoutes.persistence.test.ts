@@ -553,12 +553,14 @@ describe('denying a restore approval tidies active children under the archived p
   it('tidies the conversations that came back while the restore waited', async () => {
     const { root } = seedPendingRestoreRoot(false);
     db.prepare("INSERT INTO sessions (task_id, project_id, server_name, harness, harness_session_id, cwd, permission_mode, number) VALUES (?, 1, 'srv', 'claude', 'h', '/w', 'default', 1)").run(root);
-    const close = vi.spyOn(NO_CONVERSATIONS, 'close');
+    const close = vi.spyOn(NO_CONVERSATIONS, 'close').mockImplementation(async (threadId) => {
+      db.prepare("UPDATE sessions SET archived_at = datetime('now') WHERE task_id = ?").run(threadId);
+    });
 
     const outcome = await decideExecutionApproval(approvalDeps(), { taskId: root, unitId: 7, approved: false }, { error: vi.fn(), warn: vi.fn() });
 
     expect(outcome.status).toBe(200);
-    expect(close).toHaveBeenCalledWith(root);
+    expect(close).toHaveBeenCalledWith(root, { endConversations: false });
   });
 
   it('keeps the denial as failed and says cleanup is pending when cleanup fails, and archiving again finishes it', async () => {
@@ -649,6 +651,52 @@ describe('the task routes and the conversations of a thread (real DB)', () => {
 
     expect(res.statusCode).toBe(403);
     expect(archivedAt(id)).toBeNull();
+    await app.close();
+  });
+});
+
+describe('restoring a thread whose run is the new execution system\'s (real DB)', () => {
+  /** Archived with its conversation; the run is of the other engine. */
+  async function stepsThread(parentId: number | null = null): Promise<number> {
+    const id = createTask('steps', parentId);
+    const run = taskRepo.startRun(id, { unitId: null, serverName: 'srv' });
+    taskRepo.updateRun(run, { status: 'in_progress' });
+    db.prepare("UPDATE runs SET engine = 'steps' WHERE id = ?").run(run.runId);
+    taskRepo.updateRun(taskRepo.currentRun(id), { status: 'archived' });
+    db.prepare("INSERT INTO sessions (task_id, project_id, server_name, harness, harness_session_id, cwd, permission_mode, number, archived_at, archived_with_thread) VALUES (?, 1, 'srv', 'claude', 'h' || ?, '/w', 'default', ?, datetime('now'), 1)").run(id, id, id);
+    return id;
+  }
+
+  const conversationArchived = (taskId: number): boolean => db.prepare('SELECT archived_at FROM sessions WHERE task_id = ?').pluck().get(taskId) !== null;
+  const runStatus = (taskId: number): unknown => db.prepare('SELECT status FROM runs WHERE task_id = ?').pluck().get(taskId);
+
+  it('takes the mark off the thread and its subthread, brings the conversations back and leaves the runs', async () => {
+    const root = await stepsThread();
+    db.prepare('UPDATE tasks SET archived_at = NULL WHERE id = ?').run(root);
+    db.prepare("UPDATE sessions SET archived_at = datetime('now'), archived_with_thread = 1 WHERE task_id = ?").run(root);
+    const child = await stepsThread(root);
+    db.prepare('UPDATE tasks SET archived_with_parent = 1 WHERE id = ?').run(child);
+    db.prepare("UPDATE tasks SET archived_at = datetime('now') WHERE id = ?").run(root);
+
+    await archiveService.unarchive(root);
+
+    expect([root, child].map(archivedAt)).toEqual([null, null]);
+    expect([root, child].map(conversationArchived)).toEqual([false, false]);
+    expect([root, child].map(runStatus)).toEqual(['archived', 'archived']);
+  });
+
+  it('does the same when the status is written', async () => {
+    const id = await stepsThread();
+    const app = Fastify();
+    app.addHook('onRequest', async (request) => { request.principal = OPERATOR_PRINCIPAL; });
+    await app.register(tasksRoutes, makeRouteOpts());
+
+    const res = await app.inject({ method: 'PUT', url: `/api/tasks/${id}`, payload: { status: 'open' } });
+
+    expect(res.statusCode).toBe(200);
+    expect(archivedAt(id)).toBeNull();
+    expect(conversationArchived(id)).toBe(false);
+    expect(runStatus(id)).toBe('archived');
     await app.close();
   });
 });

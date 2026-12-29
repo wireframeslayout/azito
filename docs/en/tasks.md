@@ -275,8 +275,8 @@ Select **Archive** from the task detail menu. Running execution is stopped, the 
 
 The conversations of the task (thread) are stopped and archived too, those of subthreads and workflow steps included (their keys stop working).
 
-- While a conversation is responding, has background work or something scheduled, the request is refused with 409 `conversations_active` (number, title and what is running). The screen asks, then sends again with `endConversations: true`
-- A conversation open in the CLI has its CLI ended first. What else runs in that window is left, and then so is the window. It is refused while another `claude` runs there
+- While a conversation is responding, has background work or something scheduled, or is open in a terminal (CLI), the request is refused with 409 `conversations_active` (number, title and what is running; `in_terminal` for one in a terminal). The screen asks, then sends again with `endConversations: true`
+- What a conversation in a terminal is doing is not seen, so it is always asked about: archiving ends Claude Code there (not asked where its window is known to be gone). What else runs in that window is left, and then so is the window. It is refused while another `claude` runs there
 - If one cannot be stopped (an unreachable server, say), the thread is not archived. Those already stopped stay archived, and archiving again goes on from there (`POST /api/threads/:id/unarchive` gives up and brings them back)
 - A task with a run is `archived` as soon as the run is stopped. If a conversation cannot be stopped after that, 409 `conversations_left` is answered: restore the task and archive it again to finish
 - A task key cannot archive a task that has conversations (403)
@@ -287,6 +287,8 @@ The conversations of the task (thread) are stopped and archived too, those of su
 Select **Restore** on an archived task to recreate the worktree and tmux window and return the status to `open` (an existing work branch is checked out as-is; the operation rolls back on failure).
 
 The conversations archived with the task come back (not those archived before). None starts until a message is sent.
+
+A thread whose run belongs to the workflow execution system is restored by taking the archived mark off only: the run keeps its state and is not resumed (`POST /api/threads/:id/unarchive`, or a `PUT /api/tasks/:id` that writes the status alone).
 
 - The global task list has a filter for archived tasks.
 - The status dropdown is disabled for archived tasks.

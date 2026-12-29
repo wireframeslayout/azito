@@ -97,13 +97,16 @@ export class SqliteThreadRepository {
     return rows.map(toThread);
   }
 
-  markArchived(id: number, withParent: boolean): void {
+  /** False, and nothing written, while a conversation of the thread is open: the check and the mark are one statement. */
+  markArchived(id: number, withParent: boolean): boolean {
     const result = this.db
       .prepare(
-        "UPDATE tasks SET archived_at = COALESCE(archived_at, datetime('now')), archived_with_parent = ?, updated_at = datetime('now') WHERE id = ?",
+        "UPDATE tasks SET archived_at = COALESCE(archived_at, datetime('now')), archived_with_parent = ?, updated_at = datetime('now') WHERE id = ? AND NOT EXISTS (SELECT 1 FROM sessions WHERE task_id = tasks.id AND archived_at IS NULL)",
       )
       .run(withParent ? 1 : 0, id);
-    if (result.changes === 0) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
+    if (result.changes > 0) return true;
+    if (!this.find(id)) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
+    return false;
   }
 
   markUnarchived(id: number): void {

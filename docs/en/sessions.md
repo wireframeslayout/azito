@@ -69,7 +69,7 @@ Every conversation is in one thread (`taskId`; a thread is the same row as a tas
 - Creating one without `taskId` makes its thread too. A fork goes into its source's thread. On each start the hub gives every conversation without a thread (made by an earlier version, or left by a deleted task) a thread of its own; an archived conversation gets an archived thread. A workflow step's conversation is left out of this
 - A thread with a project takes conversations of that project only (`task_of_another_project`); a thread with no project takes any. An archived thread takes none (409 `thread_archived`)
 - The first conversation of a thread is the one opened first; a step's conversation never is
-- Archiving a thread stops and archives its conversations (`sessions.archived_with_thread`). When the thread's mark comes off, those come back (a database trigger, migration 117). A message not delivered yet is not sent: its turn is `broken` (`archived`)
+- Archiving a thread stops and archives its conversations (`sessions.archived_with_thread`). When the thread's mark comes off, those come back (a database trigger, migration 117). A message not delivered yet is not sent: its turn is `broken` (`archived`; `delivery_unknown` for one sent with no receipt that cannot be told)
 - A thread made for a chat is archived with its last conversation by `POST /api/sessions/:id/archive` (not while it has a run or an active subthread). Archiving the conversation opened first makes the one that moved last take its place
 - The title of a thread made for a conversation follows the title of the one opened first, until the user renames the thread
 
