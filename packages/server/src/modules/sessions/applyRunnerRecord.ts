@@ -51,8 +51,10 @@ function claudeGone(turns: SqliteTurnRepository, sessionId: number, data: Record
 }
 
 function noteMaybeLeft(turns: SqliteTurnRepository, sessionId: number, data: Record<string, unknown>): boolean {
+  // A runner of an earlier version could shorten the record to one without the IDs: there is nothing to name then.
+  if (!Array.isArray(data.pids)) return false;
   const latest = turns.latest(sessionId);
-  if (latest) turns.addNotice(latest.id, { kind: 'processes_maybe_left', pids: (data.pids as unknown[]).map(Number) });
+  if (latest) turns.addNotice(latest.id, { kind: 'processes_maybe_left', pids: data.pids.map(Number) });
   return latest !== null;
 }
 

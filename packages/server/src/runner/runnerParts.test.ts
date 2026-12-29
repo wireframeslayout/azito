@@ -281,3 +281,28 @@ describe('what is kept of a record too large to keep whole', () => {
     expect(shortened(claudeReader, 'runner', ended)).toEqual({ truncated: true, ...ended, stderrTail: ended.stderrTail.slice(-2000) });
   });
 });
+
+// The one-shot Windows task is named per start: a runner that starts nothing removes its own.
+describe.skipIf(process.platform === 'win32')('a runner that starts nothing', () => {
+  async function taskDeletionOf(harness: string, latest: number): Promise<string> {
+    const runnerDir = path.join(dir, '1');
+    fs.mkdirSync(runnerDir);
+    const deleted = path.join(dir, 'deleted');
+    const schtasks = path.join(dir, 'schtasks');
+    fs.writeFileSync(schtasks, `#!/bin/sh\necho "$@" > '${deleted}.tmp' && mv '${deleted}.tmp' '${deleted}'\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(runnerDir, 'key'), 'k');
+    fs.writeFileSync(path.join(runnerDir, 'instance'), String(latest));
+    const spec = path.join(runnerDir, 'spec-1.json');
+    fs.writeFileSync(spec, JSON.stringify({ protocol: RUNNER_PROTOCOL, instance: 1, harness, windowsTask: { schtasks, name: 'the-task' } }));
+    await runSession(spec, HARNESS_DRIVERS).catch(() => undefined);
+    await vi.waitFor(() => expect(fs.existsSync(deleted)).toBe(true));
+    return fs.readFileSync(deleted, 'utf8').trim();
+  }
+
+  it.each([['a harness it does not have', 'nope', 1], ['a later start having replaced it', 'claude', 2]])(
+    'removes the task that started it: %s',
+    async (_name, harness, latest) => {
+      await expect(taskDeletionOf(harness, latest)).resolves.toBe('/Delete /TN the-task /F');
+    },
+  );
+});

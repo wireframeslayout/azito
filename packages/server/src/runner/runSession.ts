@@ -4,6 +4,7 @@ import net from 'net';
 import path from 'path';
 import { RUNNER_FILES, ensurePrivateSocketDir } from '../shared/sessionRunner/sessionFiles';
 import { readBootClock } from '../shared/os/bootClock';
+import type { ProcessId } from '../shared/sessionRunner/processTree';
 import {
   HEADLESS_SESSION_ENV, RUNNER_FEATURE_PERMISSION_MODE, RUNNER_FEATURE_SCHEDULES_UNKNOWN, RUNNER_FEATURE_TITLE, RUNNER_PROTOCOL,
   type RunnerProcessRecord, type RunnerSpec,
@@ -70,22 +71,27 @@ export async function runSession(specFile: string, drivers: readonly HarnessDefi
   // until then it is what tells the hub that a runner is starting.
   // Every way out writes what this start did; a launch without that is one the hub cannot account for.
   const startedNothing = (): void => { writeProcessRecord(dir, spec.instance, null); };
+  /** A way out before there is anything to end: the task that started this runner is not left either. */
+  const giveUp = (): void => {
+    startedNothing();
+    deleteWindowsTask(spec);
+  };
   // A hub from before it named none: Claude Code was the only one.
   const harness = spec.harness ?? 'claude';
   const definition = drivers.find((each) => each.name === harness);
   if (!definition) {
-    startedNothing();
+    giveUp();
     fs.rmSync(specFile, { force: true });
     throw new Error(`This runner cannot run the harness "${harness}"`);
   }
   const lock = await holdConversationLock(path.join(dir, '..', RUNNER_FILES.lock), LOCK_WAIT_MS)
     .catch((err: unknown) => {
-      startedNothing();
+      giveUp();
       throw err;
     })
     .finally(() => fs.rmSync(specFile, { force: true }));
   const isCurrent = (): boolean => fs.readFileSync(path.join(dir, RUNNER_FILES.instance), 'utf8').trim() === String(spec.instance);
-  if (!isCurrent()) return startedNothing(); // a later start replaced this one before it began
+  if (!isCurrent()) return giveUp(); // a later start replaced this one before it began
   const output = new OutputLog(path.join(dir, RUNNER_FILES.output), spec.maxOutputBytes, definition.reader, spec.outputFrom);
   const schedules: HarnessSchedules | null = definition.openSchedules?.(spec, dir, (reason) => {
     process.stderr.write(`The list of schedules could not be written (${schedules!.file}): ${reason}\n`);
@@ -120,12 +126,19 @@ export async function runSession(specFile: string, drivers: readonly HarnessDefi
   await listen(server, spec.endpoint);
   // Set once the record is written; a process started before that is written with it.
   let update: ((more: Partial<RunnerProcessRecord>) => void) | null = null;
-  let first: HarnessProcess | null = null;
+  let current: HarnessProcess | null = null;
+  // What the record keeps beside the current process: the ones it took over from, and (Windows) what was seen below them.
+  const replaced: ProcessId[] = [];
+  let seen: ProcessId[] = [];
+  const recorded = (): ProcessId[] => [...replaced, ...seen];
   const follow = (pid: number | null): void => {
     if (process.platform !== 'win32' || pid === null) return;
     if (descendants) return descendants.moveTo(pid);
     descendants = new DescendantTracker(pid, windowsDescendantDeps(spec.env.SystemRoot, {
-      record: (seen) => update!({ descendants: seen }),
+      record: (list) => {
+        seen = list;
+        update!({ descendants: recorded() });
+      },
       maybeLeft: (pids) => conversation.note({ type: 'processes_maybe_left', pids }),
       unverified: () => update!({ unverified: true }),
     }));
@@ -139,18 +152,17 @@ export async function runSession(specFile: string, drivers: readonly HarnessDefi
       void (descendants?.finish() ?? Promise.resolve()).then(finished);
     },
     onProcess: (next) => {
-      if (!update) {
-        first = next;
-        return;
-      }
-      update({ claudePid: next.pid, claudeStartMs: next.startedAt });
+      if (current && current.pid !== null) replaced.push({ pid: current.pid, startMs: current.startedAt });
+      current = next;
+      if (!update) return;
+      update({ claudePid: next.pid, claudeStartMs: next.startedAt, ...(replaced.length > 0 ? { descendants: recorded() } : {}) });
       follow(next.pid);
     },
   });
   // A runner that ends here leaves no record: the hub then finds the process by its conversation ID in the process list.
   steps.spawned?.();
   conversation.attach(driver);
-  const started = first as HarnessProcess | null;
+  const started = current as HarnessProcess | null;
   update = writeProcessRecord(dir, spec.instance, started);
   follow(started?.pid ?? null);
   const timer = setInterval(() => {

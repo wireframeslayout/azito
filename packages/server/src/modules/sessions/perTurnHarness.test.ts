@@ -72,9 +72,9 @@ const agentLog = (): { pid: number; id: string; text: string }[] => {
   const file = path.join(root, 'agent.log');
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as never) : [];
 };
-function runnerRecord(): { pid: number | null; claudePid: number | null } | null {
+function runnerRecord(): { pid: number | null; claudePid: number | null; descendants?: { pid: number }[] } | null {
   const file = path.join(runnerDirectory(), 'runner-1.json');
-  return fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf8')) as { pid: number | null; claudePid: number | null }) : null;
+  return fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf8')) as ReturnType<typeof runnerRecord>) : null;
 }
 
 /** `name` undefined: a spec as a hub from before the harness was named wrote it. */
@@ -205,6 +205,51 @@ describe('a harness that is a process per message', () => {
     await until(() => stateOf(died) === 'failed', 'the turn whose process said nothing');
     expect(ends(connected.records, late)).toHaveLength(1);
     expect(ends(connected.records, died)).toHaveLength(1);
+  });
+});
+
+describe('messages sent one after another to a process per message', () => {
+  const agent = () => host(PER_TURN_HARNESS, [process.execPath, path.join(RUNNER, 'testing/perTurnAgent.js')], 'testing/perTurnRunner.ts');
+
+  it('take their turns in order, and an interrupt ends the one it names', async () => {
+    const runners = agent();
+    await launch(runners, [], { PER_TURN_LOG: path.join(root, 'agent.log') });
+    const connected = await connect(runners);
+    const first = await say('hold');
+    const second = await say('hold');
+    const third = await say('third');
+    const fourth = await say('fourth');
+    await until(() => agentLog().length === 1, 'the first process');
+
+    // One that waits: it never gets a process.
+    expect(await send({ id: randomUUID(), kind: 'interrupt', target: third })).toMatchObject({ outcome: 'delivered' });
+    await until(() => stateOf(third) === 'interrupted', 'the waiting message to be taken back');
+    expect(stateOf(first)).toBe('running');
+
+    expect(await send({ id: randomUUID(), kind: 'interrupt', target: first })).toMatchObject({ outcome: 'delivered' });
+    await until(() => stateOf(first) === 'interrupted' && agentLog().length === 2, 'the next one to start');
+    await until(() => !isAlive(agentLog()[0].pid), 'the process of the first to end');
+    expect(isAlive(agentLog()[1].pid)).toBe(true);
+
+    expect(await send({ id: randomUUID(), kind: 'interrupt', target: second })).toMatchObject({ outcome: 'delivered' });
+    await until(() => stateOf(fourth) === 'completed', 'the last one');
+    expect(stateOf(second)).toBe('interrupted');
+    expect(agentLog().map((entry) => entry.id)).toEqual([first, second, fourth]);
+    for (const id of [first, second, third, fourth]) expect(ends(connected.records, id)).toHaveLength(1);
+  });
+
+  it('keep the processes before on record, where one of them is still there', async () => {
+    const runners = agent();
+    await launch(runners, [], { PER_TURN_LOG: path.join(root, 'agent.log') });
+    await connect(runners);
+    const first = await say('linger');
+    await until(() => stateOf(first) === 'completed', 'the first turn');
+    const second = await say('hello');
+    await until(() => stateOf(second) === 'completed', 'the second turn');
+    const [{ pid: left }, { pid: current }] = agentLog();
+    expect(isAlive(left)).toBe(true);
+    expect(runnerRecord()!.claudePid).toBe(current);
+    expect(runnerRecord()!.descendants?.map((each) => each.pid)).toEqual([left]);
   });
 });
 

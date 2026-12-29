@@ -37,6 +37,8 @@ interface Turn {
 
 class PerTurnDriver implements HarnessDriver {
   private turn: Turn | null = null;
+  /** Messages that came while a turn was going: one process at a time. */
+  private readonly waiting: { id: string; text: string }[] = [];
   private ending = false;
   private reported = false;
   readonly closed: Promise<void>;
@@ -56,14 +58,27 @@ class PerTurnDriver implements HarnessDriver {
   }
 
   deliver(command: RunnerCommand): Promise<void> {
-    if (command.kind === 'user') return this.start(command.id, command.text);
+    if (command.kind === 'user') {
+      if (!this.turn || this.turn.ended) return this.start(command.id, command.text);
+      this.waiting.push({ id: command.id, text: command.text });
+      return Promise.resolve();
+    }
     if (command.kind !== 'interrupt') return Promise.reject(new Error(`This harness has no ${command.kind}`));
-    const turn = this.turn;
-    if (turn) {
-      this.endTurn(turn, { t: 'done', id: turn.id, ok: false, interrupted: true });
+    this.interrupt(command.target);
+    return Promise.resolve();
+  }
+
+  private interrupt(target: string): void {
+    const line = { t: 'done', id: target, ok: false, interrupted: true };
+    const at = this.waiting.findIndex((message) => message.id === target);
+    if (at >= 0) {
+      this.waiting.splice(at, 1);
+      this.handlers.onLine(line);
+    } else if (this.turn?.id === target) {
+      const { turn } = this;
+      this.endTurn(turn, line);
       turn.child.kill('SIGKILL');
     }
-    return Promise.resolve();
   }
 
   refuseInput(): void {
@@ -106,6 +121,9 @@ class PerTurnDriver implements HarnessDriver {
     if (turn.ended) return;
     turn.ended = true;
     this.handlers.onLine(line);
+    const next = this.ending ? undefined : this.waiting.shift();
+    // Already taken: one that cannot be written is ended by its process closing.
+    if (next) void this.start(next.id, next.text).catch(() => undefined);
   }
 
   private report(): void {

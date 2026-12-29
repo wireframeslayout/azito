@@ -56,7 +56,10 @@ export interface RunnerProcessRecord {
   claudeStartMs: number | null;
   /** The clock the start times were read by (Linux). */
   clock?: BootClock | null;
-  /** Windows only: what was seen to descend from claude and may outlive it. */
+  /**
+   * Others that may still run: the harness processes `claudePid` took over from, and (Windows only) what was seen to descend
+   * from the harness and may outlive it.
+   */
   descendants?: { pid: number; startMs: number }[];
   /** Written by the hub at the launch and not yet replaced by the runner: what this start did is not known. */
   pending?: boolean;
