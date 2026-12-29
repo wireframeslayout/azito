@@ -13,10 +13,11 @@ import {
 } from '../../../sessions/testing/sessionHarness';
 import { SqliteTaskRepository } from '../../../tasks/SqliteTaskRepository';
 import { hashRunSnapshot } from '../../snapshot/fingerprint';
+import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { SnapshotStep, WorkflowRunSnapshot } from '../../snapshot/RunSnapshotContent';
 import { StepRunner } from '../StepRunner';
 import { FakeStepRuntime } from '../testing/fakeStepRuntime';
-import { step } from '../testing/snapshotSteps';
+import { evaluate, step } from '../testing/snapshotSteps';
 import { SqliteStepSessionRepository } from './SqliteStepSessionRepository';
 import { StepReports, type StepReportInput } from './StepReports';
 
@@ -56,9 +57,10 @@ function attachExecution(timing: { quietMs?: number; haltMs?: number } = {}): vo
     contentExtractor: { generateSlug: async () => 'slug' } as unknown as IContentExtractor,
     dataDir: fixture.dataDir,
     warn: (message) => warnings.push(message),
-    timing: { quietMs: 300, scheduleMs: 60_000, retryMs: 200, haltMs: 2000, stopMs: 40_000, ...timing },
+    // Letting go of a conversation takes more than 2 s on the Windows CI: waited for there as long as the hub waits.
+    timing: { quietMs: 300, scheduleMs: 60_000, retryMs: 200, haltMs: process.platform === 'win32' ? 10_000 : 2000, stopMs: 40_000, ...timing },
   });
-  reports = new StepReports(new SqliteStepSessionRepository(harness.db));
+  reports = new StepReports(new SqliteStepSessionRepository(harness.db), new SqliteStepsRunStore(harness.db));
 }
 
 async function start(options: HarnessOptions = {}, timing: { quietMs?: number; haltMs?: number } = {}): Promise<void> {
@@ -81,9 +83,9 @@ function makeRun(
   const snapshot: WorkflowRunSnapshot = {
     format: 'steps/1',
     workflow: { name: 'w', layer: 'builtin', version: createHash('sha256').update('w').digest('hex'), label: 'w' },
-    steps: steps.map((s) => ({ ...s, skill: s.id })),
+    steps: steps.map((s) => (s.kind === 'evaluate' ? { ...s, question: bodies[s.id] } : { ...s, skill: s.id })),
     profiles: Object.fromEntries(steps.flatMap((s) => s.profiles ?? []).map((name) => [name, profileOf(name)])),
-    skills: Object.fromEntries(steps.map((s) => [s.id, { layer: 'builtin', body: bodies[s.id], files: [] }])),
+    skills: Object.fromEntries(steps.filter((s) => s.kind !== 'evaluate').map((s) => [s.id, { layer: 'builtin', body: bodies[s.id], files: [] }])),
     modules: {},
     target: {
       server: {
@@ -124,6 +126,7 @@ interface Row {
 const rows = (): Row[] => harness.db.prepare(`SELECT id, step_id AS stepId, lane, attempt, state, reason, summary, note,
   asked_again AS askedAgain, session_id AS sessionId, command_id AS commandId, report_code AS code FROM run_steps ORDER BY id`).all() as Row[];
 const rowOf = (stepId: string, lane = 0): Row | undefined => rows().filter((r) => r.stepId === stepId && r.lane === lane).at(-1);
+const sessionTotal = (): number => (harness.db.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n;
 const runStatus = (run: RunRef): string => (harness.db.prepare('SELECT status FROM runs WHERE id = ?').get(run.runId) as { status: string }).status;
 const texts = (commandId: string): string => String(fakeLog(fixture).find((entry) => entry.user === commandId)?.text);
 
@@ -248,6 +251,27 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     release('a');
     await until(() => rowOf('a', 0)!.state === 'confirm' && rowOf('a', 1)!.state === 'done', 'both partners to end');
     expect(rowOf('a', 0)!.reason).toBe('no_report: done');
+  });
+
+  const routes = () => [
+    evaluate('size', ['small', 'large']),
+    step('small', ['size'], { when: { size: 'small' } }),
+    step('large', ['size'], { when: { size: 'large' } }),
+  ];
+
+  it('leaves an evaluation that reports nothing to a person, who approves it with an answer', async () => {
+    await start();
+    const run = makeRun(routes(), { size: `hold:${flag('size')}`, small: `hold:${flag('small')}`, large: `hold:${flag('large')}` });
+    await execution.runner.begin(run);
+    await handedOver('size');
+    release('size');
+    await stateIs('size', 'confirm');
+    const target = { stepId: 'size', attempt: 1, rowIds: [rowOf('size')!.id] };
+    await expect(execution.runner.confirm(run, target, { type: 'approve' })).rejects.toMatchObject({ code: 'choice_required' });
+    await execution.runner.confirm(run, target, { type: 'approve', choice: 'small' });
+    await handedOver('small');
+    expect(rowOf('large')).toBeUndefined();
+    expect(sessionTotal()).toBe(2);
   });
 
   it('asks once more when a turn ends without a report, then leaves it to a person', async () => {
@@ -738,7 +762,6 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     };
     const commandText = (id: number): string | null =>
       (harness.db.prepare('SELECT command_text AS text FROM run_steps WHERE id = ?').get(id) as { text: string | null }).text;
-    const sessionCount = (): number => (harness.db.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n;
 
     it('recovers both running branches without handing either message over twice', async () => {
       await start();
@@ -802,7 +825,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       expect(deliveries(fixture, b.commandId!)).toBe(1);
       const c = await handedOver('c');
       expect(deliveries(fixture, c.commandId!)).toBe(1);
-      expect(sessionCount()).toBe(3);
+      expect(sessionTotal()).toBe(3);
       report(rowOf('b')!);
       release('b');
       report(c);
@@ -849,6 +872,24 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       expect(deliveries(fixture, a.commandId!)).toBe(1);
       expect(rowOf('a')).toMatchObject({ commandId: a.commandId, askedAgain: 0 });
       expect(runStatus(run)).toBe('review');
+    });
+
+    it('goes on with the route of an answer reported before the hub stopped, without asking again', async () => {
+      await start();
+      const run = makeRun(routes(), { size: `hold:${flag('size')}`, small: `hold:${flag('small')}`, large: `hold:${flag('large')}` });
+      await execution.runner.begin(run);
+      const size = await handedOver('size');
+      report(size, { choice: 'large' });
+      execution.close();
+      release('size');
+      await until(() => harness.sessions.service.progress(size.sessionId!, size.commandId!).turn?.state === 'completed', 'the turn to end');
+      await restartHub();
+      await recover();
+      const large = await handedOver('large');
+      expect(rowOf('size')!.state).toBe('done');
+      expect(deliveries(fixture, large.commandId!)).toBe(1);
+      expect(rows()).toHaveLength(2);
+      expect(sessionTotal()).toBe(2);
     });
 
     it('uses a report made before the hub stopped', async () => {
@@ -983,7 +1024,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       await until(() => commandText(waiting.id) === null, 'the message to be dropped');
       expect(second.commandId).toBe(waiting.commandId);
       expect(deliveries(fixture, second.commandId!)).toBe(1);
-      expect(sessionCount()).toBe(2);
+      expect(sessionTotal()).toBe(2);
     });
 
     it('stops the turn of a run that was stopped just before', async () => {
@@ -1012,7 +1053,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       await restartHub();
       await recover();
       const a = await handedOver('a');
-      expect(sessionCount()).toBe(1);
+      expect(sessionTotal()).toBe(1);
       expect(deliveries(fixture, a.commandId!)).toBe(1);
     });
 

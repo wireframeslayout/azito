@@ -14,6 +14,7 @@ const stepReportInput = z.object({
   summary: z.string().min(1).describe('What was done or found, at most 4,000 characters. The next steps are given it.'),
   reason: z.string().optional().describe('Why the step failed.'),
   question: z.string().optional().describe('What the user has to answer. The answer arrives as your next message.'),
+  choice: z.string().optional().describe('Only for an evaluation step, whose message lists the answers: the one you choose, with "done". Leave it out for any other step.'),
 });
 
 export const STEP_REPORT_TOOL = {

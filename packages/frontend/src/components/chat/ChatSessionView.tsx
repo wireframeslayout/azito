@@ -254,10 +254,10 @@ function Conversation({ detail, refresh, onOpen, isVisible, threadTitle, inPlace
               onOpenCli={inCli || session.problem ? undefined : () => void handoff.openCli()}
               capabilities={capabilities}
               subagents={subagentView.menu}
-              threadTitle={threadTitle}
               messagesButton={messaging.button}
               messagingItem={messaging.menuItem}
               menuRef={menuRef}
+              threadTitle={threadTitle}
             />
           )}
           notice={(

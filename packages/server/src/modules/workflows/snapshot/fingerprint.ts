@@ -24,21 +24,9 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(value) ?? 'null';
 }
 
-function stepContent(step: SnapshotStep): Record<string, unknown> {
-  const content: Record<string, unknown> = {
-    id: step.id,
-    label: step.label,
-    after: [...step.after],
-    confirm: step.confirm,
-  };
-  const rule = stepKindRule(step.kind);
-  const fields = Object.keys((rule ?? stepKindRule(undefined)!).snapshotFields);
-  for (const field of fields) {
-    const value = (step as unknown as Record<string, unknown>)[field];
-    if (value !== undefined) content[field] = Array.isArray(value) ? [...value] : value;
-  }
-  if (step.kind !== undefined && !(rule?.omitKindWhenDefault && step.kind === 'agent')) content.kind = step.kind;
-  return content;
+/** A parsed step holds only its kind's fields. The default kind is left out, whether it was written or not. */
+function stepContent({ kind, ...content }: SnapshotStep): Record<string, unknown> {
+  return kind === undefined || kind === 'agent' ? content : { ...content, kind };
 }
 
 export function hashRunSnapshot(snapshot: WorkflowRunSnapshot): string {
@@ -166,6 +154,7 @@ const STEP_COMMON_SHAPE = {
   label: z.string(),
   after: z.array(z.string()),
   confirm: z.boolean(),
+  when: z.record(z.string(), z.string()).optional(),
 } satisfies z.ZodRawShape;
 
 function parseSnapshotSteps(rawSteps: readonly unknown[]): SnapshotStep[] {
@@ -217,59 +206,52 @@ function validateSkillFilePath(skillName: string, filePath: string, seen: Set<st
   seen.add(filePath);
 }
 
+const ruleOf = (step: SnapshotStep) => stepKindRule(step.kind) ?? stepKindRule(undefined)!;
+
+/** The texts of a snapshot that may name a module: the skill bodies and the steps' own. */
+function expandedTexts(snapshot: ParsedRunSnapshot): { where: string; text: string }[] {
+  return [
+    ...Object.entries(snapshot.skills).map(([name, skill]) => ({ where: `skill "${name}"`, text: skill.body })),
+    ...snapshot.steps.flatMap((step) => {
+      const text = ruleOf(step).ownText(step);
+      return text === null ? [] : [{ where: `step "${step.id}"`, text }];
+    }),
+  ];
+}
+
 function validateUnusedEntries(snapshot: ParsedRunSnapshot): void {
-  const usedProfiles = new Set(snapshot.steps.flatMap((step) => {
-    const field = (stepKindRule(step.kind) ?? stepKindRule(undefined)!).profileField;
-    const value = field ? (step as unknown as Record<string, unknown>)[field] : undefined;
-    return Array.isArray(value) ? value.filter((name): name is string => typeof name === 'string') : [];
-  }));
+  const usedProfiles = new Set(snapshot.steps.flatMap((step) => ruleOf(step).snapshotProfiles(step) ?? []));
   for (const name of Object.keys(snapshot.profiles)) {
     if (!usedProfiles.has(name)) throw new Error(`Invalid run snapshot: profile "${name}" is not used by any step`);
   }
-  const usedSkills = new Set(snapshot.steps.flatMap((step) => {
-    const field = (stepKindRule(step.kind) ?? stepKindRule(undefined)!).skillField;
-    const value = field ? (step as unknown as Record<string, unknown>)[field] : undefined;
-    return typeof value === 'string' ? [value] : [];
-  }));
+  const usedSkills = new Set(snapshot.steps.map((step) => ruleOf(step).skillName(step)));
   for (const name of Object.keys(snapshot.skills)) {
     if (!usedSkills.has(name)) throw new Error(`Invalid run snapshot: skill "${name}" is not used by any step`);
   }
-  const usedModules = new Set<string>();
-  for (const name of usedSkills) {
-    const skill = snapshot.skills[name];
-    if (!skill) continue;
-    for (const moduleName of moduleNamesIn(skill.body)) usedModules.add(moduleName);
-  }
+  const usedModules = new Set(expandedTexts(snapshot).flatMap(({ text }) => moduleNamesIn(text)));
   for (const name of Object.keys(snapshot.modules)) {
-    if (!usedModules.has(name)) throw new Error(`Invalid run snapshot: module "${name}" is not used by any skill`);
+    if (!usedModules.has(name)) throw new Error(`Invalid run snapshot: module "${name}" is not used by any skill or step`);
   }
 }
 
 function validateReferences(snapshot: ParsedRunSnapshot): void {
-  const ruleIssues = checkStepRules(snapshot.steps.map((step) => (stepKindRule(step.kind) ?? stepKindRule(undefined)!).ruleInput(step, 'snapshot')), 'snapshot');
+  const ruleIssues = checkStepRules(snapshot.steps.map((step) => ruleOf(step).ruleInput(step, 'snapshot')), 'snapshot');
   if (ruleIssues.length > 0) throw new Error(`Invalid run snapshot: ${formatIssues(ruleIssues)}`);
 
   for (const step of snapshot.steps) {
-    const rule = stepKindRule(step.kind) ?? stepKindRule(undefined)!;
-    const raw = step as unknown as Record<string, unknown>;
-    const profiles = rule.profileField ? raw[rule.profileField] : undefined;
-    for (const profile of Array.isArray(profiles) ? profiles.filter((name): name is string => typeof name === 'string') : []) {
+    const rule = ruleOf(step);
+    for (const profile of rule.snapshotProfiles(step) ?? []) {
       if (!hasOwn(snapshot.profiles, profile)) {
         throw new Error(`Invalid run snapshot: step "${step.id}" uses profile "${profile}" which is not in the snapshot`);
       }
     }
-    const skillName = rule.skillField ? raw[rule.skillField] : undefined;
+    const skillName = rule.skillName(step);
     if (typeof skillName === 'string' && !hasOwn(snapshot.skills, skillName)) {
       throw new Error(`Invalid run snapshot: step "${step.id}" uses skill "${skillName}" which is not in the snapshot`);
     }
   }
   // Steps that continue the run's one conversation cannot change harness (`checkStepRules` limits each to one partner).
-  const runProfiles = snapshot.steps.flatMap((step) => {
-    const rule = stepKindRule(step.kind) ?? stepKindRule(undefined)!;
-    if (rule.conversation(step) !== 'run' || rule.profileField === null) return [];
-    const profiles = (step as unknown as Record<string, unknown>)[rule.profileField];
-    return Array.isArray(profiles) ? profiles.filter((name): name is string => typeof name === 'string') : [];
-  });
+  const runProfiles = snapshot.steps.flatMap((step) => (ruleOf(step).conversation(step) === 'run' ? ruleOf(step).snapshotProfiles(step) ?? [] : []));
   const runHarnesses = new Set(runProfiles.map((name) => snapshot.profiles[name].harness));
   if (runHarnesses.size > 1) {
     throw new Error(`Invalid run snapshot: the steps of the run conversation use different harnesses (${[...runHarnesses].sort().join(', ')})`);
@@ -283,9 +265,11 @@ function validateReferences(snapshot: ParsedRunSnapshot): void {
         throw new Error(`Invalid run snapshot: skill "${name}" file "${file.path}" sha256 does not match its content`);
       }
     }
-    for (const moduleName of moduleNamesIn(skill.body)) {
+  }
+  for (const { where, text } of expandedTexts(snapshot)) {
+    for (const moduleName of moduleNamesIn(text)) {
       if (!hasOwn(snapshot.modules, moduleName)) {
-        throw new Error(`Invalid run snapshot: skill "${name}" uses module "${moduleName}" which is not in the snapshot`);
+        throw new Error(`Invalid run snapshot: ${where} uses module "${moduleName}" which is not in the snapshot`);
       }
     }
   }

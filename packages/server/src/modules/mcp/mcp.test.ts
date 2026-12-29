@@ -24,6 +24,7 @@ import type { WikiAccess } from '../wiki/wikiTypes';
 import { createMcpModule, type McpModule } from './createMcpModule';
 import mcpRoutes from './routes';
 import { READ_CHUNK_CHARS } from './wikiTools';
+import { SqliteStepsRunStore } from '../workflows/steps/SqliteStepsRunStore';
 import { StepReports } from '../workflows/steps/runtime/StepReports';
 import { SqliteStepSessionRepository } from '../workflows/steps/runtime/SqliteStepSessionRepository';
 
@@ -76,7 +77,7 @@ beforeEach(async () => {
     listSessions: () => sessions.service.list({ archived: false }),
   });
   mcp = createMcpModule({
-    db, wiki, messages, steps: new StepReports(new SqliteStepSessionRepository(db)), serverRepo: new SqliteServerRepository(db, null), hubAddress: () => ({ url: 'http://127.0.0.1:1', host: '127.0.0.1' }),
+    db, wiki, messages, steps: new StepReports(new SqliteStepSessionRepository(db), new SqliteStepsRunStore(db)), serverRepo: new SqliteServerRepository(db, null), hubAddress: () => ({ url: 'http://127.0.0.1:1', host: '127.0.0.1' }),
     holdsRunner: (id) => sessions.holdsRunner(id), warn,
     isOpening: () => false,
   });

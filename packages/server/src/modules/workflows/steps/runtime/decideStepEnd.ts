@@ -6,6 +6,8 @@ export interface StepReport {
   outcome: 'done' | 'failed' | 'question';
   summary: string;
   reason: string | null;
+  /** The answer of an evaluation that is done. */
+  choice: string | null;
   question: string | null;
   questionId: string;
 }
@@ -34,7 +36,8 @@ export type StepEndDecision =
 
 function endOfReport(report: StepReport): StepEnd {
   if (report.outcome === 'question') return { outcome: 'question', questionId: report.questionId, question: report.question! };
-  return { outcome: report.outcome, summary: report.summary, reason: report.reason };
+  const { outcome, summary, reason, choice } = report;
+  return outcome === 'done' ? { outcome, summary, reason, choice } : { outcome, summary, reason };
 }
 
 /** The turn that did not end well: the message's own, or a later one of the agent's. */

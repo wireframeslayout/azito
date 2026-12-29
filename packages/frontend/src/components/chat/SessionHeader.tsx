@@ -2,8 +2,8 @@ import type { ReactNode, RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, FormSelect, MenuButton } from '../ui';
 import { Icon } from '../ui/Icon';
-import { WindowIdChip } from '../ui/WindowIdChip';
 import type { ContextMenuItem } from '../ContextMenu';
+import { WindowIdChip } from '../ui/WindowIdChip';
 import type { ChatCapabilities } from '../transcript/chatCapabilities';
 import type { SessionDetail } from './sessionTypes';
 import { ChatTitle } from './ChatTitle';
@@ -20,15 +20,15 @@ interface SessionHeaderProps {
   capabilities: ChatCapabilities;
   /** The button of the conversation's subagents. */
   subagents: ReactNode;
-  /** Set under a thread's heading: this one ranks below it and does not repeat its name. */
-  threadTitle?: string;
   /** The count of the conversation's messages, and the menu's item that turns them on and off. */
   messagesButton: ReactNode;
   messagingItem: ContextMenuItem | null;
   menuRef: RefObject<HTMLDivElement | null>;
+  /** Set under a thread's heading: this one ranks below it and does not repeat its name. */
+  threadTitle?: string;
 }
 
-export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli, capabilities, subagents, threadTitle, messagesButton, messagingItem, menuRef }: SessionHeaderProps) {
+export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli, capabilities, subagents, messagesButton, messagingItem, menuRef, threadTitle }: SessionHeaderProps) {
   const { t } = useTranslation('chat');
   const { session, conversations } = detail;
   const Heading = threadTitle === undefined ? 'h2' : 'h3';

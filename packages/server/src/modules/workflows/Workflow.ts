@@ -58,23 +58,32 @@ export interface WorkflowStepBase {
   /** The steps this one waits for. Always an array: empty is the start of the workflow. */
   after: string[];
   confirm: boolean;
+  /** The step runs only when each named `evaluate` step of `after` gave this answer. */
+  when?: Record<string, string>;
+  profiles?: string[];
+  onFail?: string;
+  /** Present only with `onFail`. */
+  maxRetries?: number;
 }
 
 export interface AgentWorkflowStep extends WorkflowStepBase {
-  kind: string;
+  kind: 'agent';
   skill: string;
   writes: boolean;
   conversation: WorkflowConversation;
   /** How many times the step's one profile is asked at once; absent means once per profile. */
   count?: number;
-  profiles?: string[];
-  onFail?: string;
-  /** Present only with `onFail`. */
-  maxRetries?: number;
   verify?: WorkflowVerifyKind;
 }
 
-export type WorkflowStep = AgentWorkflowStep;
+/** An AI picks one of `choices`; the answer decides which steps run. It writes nothing. */
+export interface EvaluateWorkflowStep extends WorkflowStepBase {
+  kind: 'evaluate';
+  question: string;
+  choices: string[];
+}
+
+export type WorkflowStep = AgentWorkflowStep | EvaluateWorkflowStep;
 
 export interface Workflow {
   name: string;

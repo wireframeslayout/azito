@@ -11,6 +11,8 @@ export interface PreviousResult {
   summary: string | null;
   /** Set when a person let the run go on although this partner did not succeed. */
   approvedDespite: string | null;
+  /** The answer of an evaluation; null for any other step. */
+  choice: string | null;
 }
 
 /** A failure that sent the run back to this step. */
@@ -41,6 +43,8 @@ export interface StepStart {
   conversation: WorkflowConversation;
   writes: boolean;
   verify: WorkflowVerifyKind | null;
+  /** The answers an evaluation chooses from; null for any other step. */
+  choices: string[] | null;
   /** What a person wrote when sending the step back. */
   comment: string | null;
   previous: PreviousResult[];
@@ -102,7 +106,9 @@ export interface StepRuntime {
 export const REQUEST_QUESTION_PREFIX = 'request:';
 
 export type StepEnd =
-  | { outcome: 'done' | 'failed'; summary: string | null; reason: string | null }
+  /** `choice` is the answer of an evaluation; null for any other step. */
+  | { outcome: 'done'; summary: string | null; reason: string | null; choice: string | null }
+  | { outcome: 'failed'; summary: string | null; reason: string | null }
   /** `questionId` tells one question of a row from the next; hearing of the same one again keeps it. */
   | { outcome: 'question'; questionId: string; question: string }
   | { outcome: 'no_report' | 'error'; reason: string };

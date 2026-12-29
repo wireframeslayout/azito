@@ -30,6 +30,7 @@ vi.mock('../messages/panel/useMessagingView', () => ({ useMessagingView: () => (
 vi.mock('../chat/useHandoff', () => ({ useHandoff: () => ({ openCli: vi.fn(), refusal: null, choosing: null }) }));
 vi.mock('../chat/HandoffRefusal', () => ({ default: () => null }));
 vi.mock('../chat/ConversationChoice', () => ({ ConversationChoice: () => null }));
+vi.mock('../messages/panel/useMessagingView', () => ({ useMessagingView: () => ({ button: null, menuItem: null, dialog: null }) }));
 vi.mock('../chat/SessionStatusLine', () => ({ default: () => null }));
 vi.mock('../transcript/TranscriptLog', () => ({ NO_OLDER_ENTRIES: {}, default: () => null }));
 vi.mock('../transcript/ChatComposer', () => ({ default: (props: (typeof composers)[number]) => { composers.push(props); return null; } }));

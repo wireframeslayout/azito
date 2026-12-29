@@ -1,7 +1,7 @@
 import type { RunRef } from '../../runs/Run';
 import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import type { NewStepRow, SqliteRunStepRepository } from './SqliteRunStepRepository';
-import { stepKindOf } from './stepKinds';
+import { lanesOf, stepKindOf } from './stepKinds';
 import { stepProgress } from './stepStatus';
 import type { StepAction, StepRow } from './StepRow';
 import type { PreviousResult, StepStart } from './StepRuntime';
@@ -54,10 +54,11 @@ function previousOf(step: SnapshotStep, rows: StepRow[], steps: readonly Snapsho
     return partners.map((row) => ({
       stepId: row.stepId,
       lane: row.lane,
-      lanes: earlier.profiles?.length ?? 1,
+      lanes: lanesOf(earlier),
       profile: row.profile,
       summary: row.summary,
       approvedDespite: row.reason,
+      choice: row.choice,
     }));
   });
 }
@@ -73,7 +74,7 @@ export function startOfRow(
   const step = snapshot.steps.find((s) => s.id === row.stepId)!;
   const retry = causes.map((id) => {
     const cause = rows.find((other) => other.id === id)!;
-    const lanes = snapshot.steps.find((s) => s.id === cause.stepId)!.profiles?.length ?? 1;
+    const lanes = lanesOf(snapshot.steps.find((s) => s.id === cause.stepId)!);
     return { stepId: cause.stepId, lane: cause.lane, lanes, profile: cause.profile, reason: cause.reason };
   });
   return stepKindOf(step)!.buildStart({

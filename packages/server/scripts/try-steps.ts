@@ -52,6 +52,7 @@ import { ThreadConversations } from '../src/modules/threads/ThreadConversations'
 import { buildRunSnapshot } from '../src/modules/workflows/snapshot/buildRunSnapshot';
 import { hashRunSnapshot } from '../src/modules/workflows/snapshot/fingerprint';
 import type { RunTarget } from '../src/modules/workflows/snapshot/RunSnapshotContent';
+import { SqliteStepsRunStore } from '../src/modules/workflows/steps/SqliteStepsRunStore';
 import { StepReports } from '../src/modules/workflows/steps/runtime/StepReports';
 import { SqliteStepSessionRepository } from '../src/modules/workflows/steps/runtime/SqliteStepSessionRepository';
 import { WorkflowLoader } from '../src/modules/workflows/WorkflowLoader';
@@ -115,7 +116,7 @@ async function startHub(db: SqliteDatabase, dataDir: string, claudeEnv: Record<s
   });
   const mcp = createMcpModule({
     db, wiki, messages, serverRepo, warn,
-    steps: new StepReports(new SqliteStepSessionRepository(db)),
+    steps: new StepReports(new SqliteStepSessionRepository(db), new SqliteStepsRunStore(db)),
     hubAddress: () => ({ url, host: '127.0.0.1' }),
     holdsRunner: (id) => sessions.holdsRunner(id),
     isOpening: () => false,

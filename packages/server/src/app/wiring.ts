@@ -24,6 +24,7 @@ import { SqliteActionRepository } from '../modules/actions/SqliteActionRepositor
 import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
 import { StepReports } from '../modules/workflows/steps/runtime/StepReports';
+import { SqliteStepsRunStore } from '../modules/workflows/steps/SqliteStepsRunStore';
 import { createStepExecution, DEFAULT_STEP_TIMING, stepToolServices, type StepExecution } from './createStepExecution';
 import { SqliteStepSessionRepository } from '../modules/workflows/steps/runtime/SqliteStepSessionRepository';
 import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
@@ -1119,7 +1120,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     wiki,
     messages: messageService,
     // The conversations are made below; asked only when an agent reports.
-    steps: stepToolServices(new StepReports(new SqliteStepSessionRepository(db)), (sessionId) => sessions.service.catchUp(sessionId)),
+    steps: stepToolServices(new StepReports(new SqliteStepSessionRepository(db), new SqliteStepsRunStore(db)), (sessionId) => sessions.service.catchUp(sessionId)),
     serverRepo: repos.serverRepo,
     // Not `localUrl` (the hooks' 127.0.0.1): a hub bound to a Tailscale address is not listening there.
     hubAddress: () => ownHubUrl(listeningAddress(), Object.values(os.networkInterfaces()).flatMap((list) => list ?? []).map((i) => i.address)),

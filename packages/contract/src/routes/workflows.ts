@@ -12,21 +12,34 @@ const verifySchema = z.enum(['push']);
 const layerSchema = z.enum(['builtin', 'global', 'project']);
 const overrideLayerSchema = z.enum(['builtin', 'global']);
 
-const stepSchema = z.object({
-  kind: z.string().min(1),
+const commonStepFields = {
   id: z.string(),
   label: z.string(),
-  skill: z.string(),
   after: z.array(z.string()),
   confirm: z.boolean(),
-  writes: z.boolean(),
-  conversation: z.enum(['run', 'new']),
-  count: z.number().optional(),
+  when: z.record(z.string(), z.string()).optional(),
   profiles: z.array(z.string()).optional(),
   onFail: z.string().optional(),
   maxRetries: z.number().optional(),
-  verify: verifySchema.optional(),
-});
+};
+
+const stepSchema = z.discriminatedUnion('kind', [
+  z.object({
+    ...commonStepFields,
+    kind: z.literal('agent'),
+    skill: z.string(),
+    writes: z.boolean(),
+    conversation: z.enum(['run', 'new']),
+    count: z.number().optional(),
+    verify: verifySchema.optional(),
+  }),
+  z.object({
+    ...commonStepFields,
+    kind: z.literal('evaluate'),
+    question: z.string(),
+    choices: z.array(z.string()),
+  }),
+]);
 
 const workflowSchema = z.object({
   name: z.string(),
