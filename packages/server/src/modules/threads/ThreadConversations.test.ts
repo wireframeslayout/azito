@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
+import { SqliteTaskRepository } from '../tasks/SqliteTaskRepository';
+import { SqliteTaskTokenRepository } from '../tasks/tokens/SqliteTaskTokenRepository';
 import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
 import { SqliteThreadRepository } from './SqliteThreadRepository';
 import { ThreadConversations, type ConversationPlace } from './ThreadConversations';
@@ -163,5 +165,56 @@ describe('ThreadConversations.adoptLoose', () => {
 
     expect(rows('tasks')).toEqual([]);
     expect(sessions.list({ archived: false }).map((s) => s.taskId)).toEqual([null, null]);
+  });
+});
+
+describe('ThreadConversations.archiveOne', () => {
+  const archive = (id: number) => conversations.archiveOne(id, () => sessions.archive(id));
+  const addTo = (threadId: number) => add({ threadId });
+  const sessionRow = (id: number) => db.prepare('SELECT archived_at, archived_with_thread FROM sessions WHERE id = ?').get(id);
+  const run = (threadId: number) => db.prepare("INSERT INTO runs (task_id, number, status) VALUES (?, 1, 'open')").run(threadId);
+
+  it('archives a chat\'s thread with its last conversation', () => {
+    const only = add();
+    expect(archive(only.id)).toBe(only.taskId);
+    expect(threads.find(only.taskId!)!.archivedAt).not.toBeNull();
+    expect(sessionRow(only.id)).toMatchObject({ archived_at: expect.any(String), archived_with_thread: 1 });
+  });
+
+  it('opens the conversation that moved last first when the main one is archived', () => {
+    const first = add();
+    const older = addTo(first.taskId!);
+    const newer = addTo(first.taskId!);
+    db.prepare("UPDATE sessions SET updated_at = datetime('now', '-1 day') WHERE id = ?").run(older.id);
+    expect(archive(first.id)).toBe(first.taskId);
+    expect(threads.find(first.taskId!)).toMatchObject({ archivedAt: null, mainSessionId: newer.id });
+    expect(sessionRow(first.id)).toMatchObject({ archived_with_thread: 0 });
+    expect(archive(older.id)).toBeNull();
+  });
+
+  it.each([
+    ['has a run', (threadId: number) => { run(threadId); }],
+    ['has an active subthread', (threadId: number) => { threads.create({ title: 'sub', projectId: 1, parentId: threadId }); }],
+    ['was made as a thread', (threadId: number) => { db.prepare("UPDATE tasks SET thread_origin = 'thread' WHERE id = ?").run(threadId); }],
+    ['is a task made as before', (threadId: number) => { db.prepare('UPDATE tasks SET thread_origin = NULL WHERE id = ?').run(threadId); }],
+  ])('leaves a thread that %s', (_name, prepare) => {
+    const only = add();
+    prepare(only.taskId!);
+    archive(only.id);
+    expect(threads.find(only.taskId!)!.archivedAt).toBeNull();
+  });
+
+  // It takes no thread lock: a run may be made for a thread that has just been archived with its last conversation.
+  it('loses neither the conversation nor the run when a run is made right after', () => {
+    const only = add();
+    archive(only.id);
+    const tasks = new SqliteTaskRepository(db, new SqliteTaskTokenRepository(db));
+
+    const made = tasks.prepareRun(only.taskId!);
+    tasks.updateStatus(made, 'open');
+
+    expect(threads.find(only.taskId!)!.archivedAt).toBeNull();
+    expect(sessionRow(only.id)).toMatchObject({ archived_at: null, archived_with_thread: 0 });
+    expect(db.prepare('SELECT COUNT(*) FROM runs WHERE task_id = ?').pluck().get(only.taskId!)).toBe(1);
   });
 });

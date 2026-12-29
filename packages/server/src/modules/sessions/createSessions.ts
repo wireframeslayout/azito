@@ -37,6 +37,7 @@ import { SessionForks } from './SessionForks';
 import type { ThreadConversations } from '../threads/ThreadConversations';
 import { SessionHandoff } from './SessionHandoff';
 import type { ISessionTerminal } from './terminal/ISessionTerminal';
+import { SessionPutAway } from './SessionPutAway';
 import type { Session } from './Session';
 import { SessionEvents, type SessionWaiting } from './SessionEvents';
 import { SessionRunners } from './SessionRunners';
@@ -95,7 +96,9 @@ export interface SessionsDeps {
   windows: Pick<IWindowRepository, 'findAll' | 'findById'>;
   /** The CLI's session starts still being placed (`CliConversationHooks`); `settle` is false when one stays unplaced. */
   cliStarts: { settle(serverName: string): Promise<boolean> };
-  threads: Pick<ThreadConversations, 'add'>;
+  threads: Pick<ThreadConversations, 'add' | 'archiveOne'>;
+  /** A thread's row changed with one of its conversations. */
+  threadChanged(threadId: number): void;
   composeReferences: SessionServiceDeps['composeReferences'];
   notify(sessionId: number): void;
   tools: ConversationTools;
@@ -111,6 +114,8 @@ export interface Sessions {
   transcript: SessionTranscript;
   /** The attachment folders a conversation or a window's chat may read. */
   attachmentFolders: AttachmentFolders;
+  /** What archiving a thread does to its conversations. */
+  putAway: SessionPutAway;
   /** Between the chat and a terminal. */
   handoff: SessionHandoff;
   events: SessionEvents;
@@ -225,7 +230,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     if (agentServerOf(agentHosts, id)) reconnections.add(id);
   };
   const service = new SessionService({
-    sessions, turns, requests, runners, delivery, host, locations, searchLocations, tools: deps.tools, configDir: deps.configDir, threads: deps.threads, composeReferences: deps.composeReferences, changed, warn: deps.warn,
+    sessions, turns, requests, runners, delivery, host, locations, searchLocations, tools: deps.tools, configDir: deps.configDir, threads: deps.threads, threadChanged: deps.threadChanged, composeReferences: deps.composeReferences, changed, warn: deps.warn,
     isUnreachable: (id) => reconnections.isUnreachable(id),
   });
   // What is being picked up now: waited for before the hub closes its database.
@@ -247,6 +252,9 @@ export function createSessions(deps: SessionsDeps): Sessions {
     sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn, tools: deps.tools,
     claudeFolder: gate.call(claudeFolder), records: gate.object(handoffRecords(deps.transcriptSourceProvider, deps.warn)),
     terminal: gate.object(deps.terminal(gate)), server: (name) => deps.serverRepo.findByName(name) ?? null,
+  });
+  const putAway = new SessionPutAway({
+    sessions, turns, requests, runners, delivery, host, service, handoff, tools: deps.tools, serverRepo: deps.serverRepo, changed,
   });
   const reconcile = (id: number): Promise<void> => pickUp(id).catch((err: unknown) => {
     deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);
@@ -295,6 +303,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     transcript: new SessionTranscript({
       sessions, turns, attachmentFolders, transcriptSourceProvider: deps.transcriptSourceProvider, server: (name) => deps.serverRepo.findByName(name) ?? null,
     }),
+    putAway,
     handoff,
     cliCertain,
     events,

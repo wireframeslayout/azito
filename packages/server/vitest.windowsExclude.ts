@@ -124,4 +124,8 @@ export const WINDOWS_EXCLUDED_UNIT_TESTS: readonly WindowsExcludeEntry[] = [
     file: 'src/modules/sessions/sessionHandoff.test.ts',
     reason: 'sessions.test.ts と同じ。ランナーと端末の見本を POSIX の経路で起こす試験',
   },
+  {
+    file: 'src/modules/sessions/threadPutAway.test.ts',
+    reason: 'sessions.test.ts と同じ。ランナーと端末の見本を POSIX の経路で起こす試験',
+  },
 ];

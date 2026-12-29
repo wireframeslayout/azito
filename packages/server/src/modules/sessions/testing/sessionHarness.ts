@@ -82,6 +82,8 @@ export interface HarnessOptions {
   maxChatsOf?: (serverName: string) => number | null;
   /** False: the hub has started and has not picked anything up yet. */
   recover?: boolean;
+  /** Told of each thread a conversation's archiving changed. */
+  threadChanged?: (threadId: number) => void;
   /** Told of each request that starts waiting for the user. */
   waiting?: (event: SessionWaiting) => void;
   /** The hub as a systemd service; not set: not in one (the tests never depend on where they run). */
@@ -186,6 +188,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     windows: new SqliteWindowRepository(db),
     cliStarts: options.cliStarts?.(db) ?? { settle: async () => true },
     threads: new ThreadConversations(db),
+    threadChanged: options.threadChanged ?? (() => {}),
     composeReferences: options.composeReferences ?? ((text) => ({ text })),
     notify: () => {},
     tools: options.tools?.(db) ?? NO_TOOLS,

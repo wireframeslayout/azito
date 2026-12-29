@@ -13,6 +13,7 @@ import { ThreadGate } from './ThreadGate';
 import { SqliteThreadViewRepository } from './SqliteThreadViewRepository';
 import { ThreadViews } from './ThreadViews';
 import threadRoutes from './routes';
+import { NO_CONVERSATIONS } from '../tasks/testing/noConversations';
 
 let db: SqliteDatabase;
 let app: FastifyInstance;
@@ -48,6 +49,10 @@ beforeEach(async () => {
   const gate = new ThreadGate(threadRepo, new KeyedMutex());
   archive = new ThreadArchiveService(threadRepo, {
     assertCloseable: vi.fn(), close: vi.fn(async () => undefined), reopen: vi.fn(),
+  }, {
+    ...NO_CONVERSATIONS,
+    // As the real one: none of the thread's conversations is open when it returns.
+    close: async (threadId) => { db.prepare("UPDATE sessions SET archived_at = datetime('now') WHERE task_id = ? AND archived_at IS NULL").run(threadId); },
   }, gate);
   app = Fastify();
   app.addHook('onRequest', async (request) => { request.principal = principal; });

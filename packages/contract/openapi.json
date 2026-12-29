@@ -7547,7 +7547,8 @@
                           "enum": [
                             "parent_archived",
                             "thread_archived",
-                            "has_active_subthreads"
+                            "has_active_subthreads",
+                            "has_open_conversations"
                           ]
                         },
                         {
@@ -88244,7 +88245,8 @@
                           "enum": [
                             "parent_archived",
                             "thread_archived",
-                            "has_active_subthreads"
+                            "has_active_subthreads",
+                            "has_open_conversations"
                           ]
                         },
                         {
@@ -88550,7 +88552,7 @@
     },
     "/api/tasks/{id}/archive": {
       "post": {
-        "summary": "Put the task away: its window and worktree go.",
+        "summary": "Put the task away: its window and worktree go, and its conversations are stopped and archived.",
         "parameters": [
           {
             "name": "id",
@@ -88561,6 +88563,21 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "endConversations": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -88576,6 +88593,79 @@
                   },
                   "required": [
                     "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "const": "Invalid request"
+                    },
+                    "code": {
+                      "type": "string",
+                      "const": "invalid_request"
+                    },
+                    "issues": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "code"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code",
+                    "issues"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
                   ]
                 }
               }
@@ -88632,6 +88722,42 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "conversations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "running": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "responding",
+                                "background",
+                                "scheduled",
+                                "in_terminal"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "number",
+                          "title",
+                          "running"
+                        ]
+                      }
                     }
                   },
                   "required": [
@@ -89230,7 +89356,8 @@
                           "enum": [
                             "parent_archived",
                             "thread_archived",
-                            "has_active_subthreads"
+                            "has_active_subthreads",
+                            "has_open_conversations"
                           ]
                         },
                         {
@@ -90370,7 +90497,7 @@
     },
     "/api/threads/{id}/archive": {
       "post": {
-        "summary": "Archive a thread and its subthreads.",
+        "summary": "Archive a thread and its subthreads; their conversations are stopped and archived.",
         "parameters": [
           {
             "name": "id",
@@ -90382,6 +90509,21 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "endConversations": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -90937,6 +91079,42 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "conversations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "number": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "running": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "responding",
+                                "background",
+                                "scheduled",
+                                "in_terminal"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "number",
+                          "title",
+                          "running"
+                        ]
+                      }
                     }
                   },
                   "required": [
@@ -94919,7 +95097,8 @@
                           "enum": [
                             "parent_archived",
                             "thread_archived",
-                            "has_active_subthreads"
+                            "has_active_subthreads",
+                            "has_open_conversations"
                           ]
                         },
                         {
@@ -95133,7 +95312,8 @@
                           "enum": [
                             "parent_archived",
                             "thread_archived",
-                            "has_active_subthreads"
+                            "has_active_subthreads",
+                            "has_open_conversations"
                           ]
                         },
                         {
@@ -95414,7 +95594,8 @@
                           "enum": [
                             "parent_archived",
                             "thread_archived",
-                            "has_active_subthreads"
+                            "has_active_subthreads",
+                            "has_open_conversations"
                           ]
                         },
                         {

@@ -1,4 +1,4 @@
-import type { Principal } from '../../shared/auth/Principal';
+import { isOperatorEquivalent, type Principal } from '../../shared/auth/Principal';
 import { ThreadError, type NewThread, type Thread } from './Thread';
 import type { SqliteThreadRepository } from './SqliteThreadRepository';
 import type { ThreadGate } from './ThreadGate';
@@ -9,8 +9,29 @@ export interface ThreadRunCloser {
   assertCloseable(threadId: number): void;
   /** Stops the run and cleans up its window, worktree and temporary files, then marks the thread archived. */
   close(threadId: number, principal: Principal): Promise<void>;
-  /** Marks the latest run open again, without creating a run, window or worktree. */
+  /**
+   * Marks the latest run open again, without creating a run, window or worktree. A run of the other execution system keeps
+   * its state: it is not gone on with, and only the thread's mark comes off.
+   */
   reopen(threadId: number): void;
+}
+
+/** What archiving a thread needs from its conversations. */
+export interface ThreadConversationCloser {
+  /** Throws `conversations_active` when a conversation of the threads is at work; changes nothing. */
+  assertIdle(threadIds: number[]): void;
+  /**
+   * Stops and archives every open conversation of the thread, until none is left. Rejects with the first that could not be
+   * stopped; without `endConversations`, a CLI that still runs is not ended and refuses with `conversations_active`.
+   */
+  close(threadId: number, options: ArchiveOptions): Promise<void>;
+  /** The thread is active again: tells the screens about its conversations. */
+  reopened(threadId: number): void;
+}
+
+export interface ArchiveOptions {
+  /** The person was told what conversations are at work and agreed that they are stopped. */
+  endConversations: boolean;
 }
 
 function isThreadNotFound(err: unknown): boolean {
@@ -22,6 +43,7 @@ export class ThreadArchiveService {
   constructor(
     private readonly threads: SqliteThreadRepository,
     private readonly runs: ThreadRunCloser,
+    private readonly conversations: ThreadConversationCloser,
     private readonly gate: ThreadGate,
   ) {}
 
@@ -46,17 +68,31 @@ export class ThreadArchiveService {
     return this.gate.hasActiveChildren(threadId);
   }
 
-  async archive(id: number, principal: Principal): Promise<void> {
+  hasOpenConversations(threadId: number): boolean {
+    return this.threads.hasOpenConversations(threadId);
+  }
+
+  /** For a write that may have taken the archived mark off: the conversations that came back with it are told of. */
+  conversationsReopened(threadId: number): void {
+    this.conversations.reopened(threadId);
+  }
+
+  async archive(id: number, principal: Principal, options: ArchiveOptions): Promise<void> {
     await this.gate.withThreadLock(id, async () => {
       const thread = this.threads.find(id);
       if (!thread) return;
+      this.assertMayStop(thread, principal, options);
       if (thread.archivedAt !== null) {
-        // A child left active under an archived parent is tidied up when the parent is archived again.
-        if (thread.parentId === null) await this.archiveRemainingChildren(thread.id, principal);
+        // What was left active under an archived thread is tidied up when it is archived again.
+        if (thread.parentId === null) {
+          await this.archiveRemainingChildren(thread.id, principal, options);
+          await this.closeArchivedChildren(thread.id, options);
+        }
+        await this.closeLeftovers(thread.id, thread.id, options);
         return;
       }
-      if (thread.parentId === null) await this.archiveRoot(thread, principal);
-      else await this.archiveChild(thread, principal);
+      if (thread.parentId === null) await this.archiveRoot(thread, principal, options);
+      else await this.archiveChild(thread, principal, options);
     });
   }
 
@@ -81,23 +117,69 @@ export class ThreadArchiveService {
     return thread;
   }
 
-  private async archiveRoot(root: Thread, principal: Principal): Promise<void> {
+  /** Asked before anything is changed. */
+  private assertMayStop(thread: Thread, principal: Principal, options: ArchiveOptions): void {
+    const children = thread.parentId === null ? this.threads.list({ parentId: thread.id }) : [];
+    const ids = [thread.id, ...children.map((child) => child.id)];
+    // Stopping a conversation is the operator's alone, also where archiving a task is not.
+    if (!isOperatorEquivalent(principal) && ids.some((id) => this.threads.hasOpenConversations(id))) {
+      throw new ThreadError('conversations_require_operator', `Thread ${thread.id} has open conversations: only the operator can archive it`);
+    }
+    if (!options.endConversations) this.conversations.assertIdle(ids);
+  }
+
+  private async closeArchivedChildren(rootId: number, options: ArchiveOptions): Promise<void> {
+    for (const child of this.threads.list({ parentId: rootId, archived: true })) await this.closeLeftovers(child.id, rootId, options);
+  }
+
+  /**
+   * `askedId`: the thread the person is archiving. One whose run marked it archived before the conversations (its own or a
+   * subthread's) could all be stopped says so, not that it is active.
+   */
+  private async closeLeftovers(threadId: number, askedId: number, options: ArchiveOptions): Promise<void> {
+    try {
+      await this.conversations.close(threadId, options);
+    } catch (err) {
+      const asked = this.threads.find(askedId);
+      if (!asked || asked.archivedAt === null) throw err;
+      const message = err instanceof Error ? err.message : String(err);
+      throw new ThreadError('conversations_left', `Thread ${askedId} is archived, but a conversation could not be stopped (${message}). Archive it again to finish.`);
+    }
+  }
+
+  /** A conversation may be added while the last ones are being stopped: it is stopped too, before the thread is marked. */
+  private async markWhenClosed(threadId: number, withParent: boolean, askedId: number, options: ArchiveOptions): Promise<void> {
+    for (;;) {
+      await this.closeLeftovers(threadId, askedId, options);
+      // A thread deleted while it was being archived is skipped.
+      if (!this.threads.find(threadId)) return;
+      try {
+        if (this.threads.markArchived(threadId, withParent)) return;
+      } catch (err) {
+        if (!isThreadNotFound(err)) throw err;
+      }
+    }
+  }
+
+  private async archiveRoot(root: Thread, principal: Principal, options: ArchiveOptions): Promise<void> {
     const initial = this.threads.list({ parentId: root.id, archived: false });
     this.runs.assertCloseable(root.id);
     for (const child of initial) this.runs.assertCloseable(child.id);
-    for (const child of initial) await this.archiveWithParent(child, principal);
-    await this.archiveRemainingChildren(root.id, principal);
+    for (const child of initial) await this.archiveWithParent(child, principal, options);
+    await this.archiveRemainingChildren(root.id, principal, options);
+    await this.closeArchivedChildren(root.id, options);
+    await this.conversations.close(root.id, options);
 
     const current = this.threads.find(root.id);
     if (!current || current.archivedAt !== null) return;
     this.threads.setArchivedWithParent(root.id, false);
     await this.runs.close(root.id, principal);
     if (!this.threads.find(root.id)) return;
-    this.threads.markArchived(root.id, false);
-    await this.archiveRemainingChildren(root.id, principal);
+    await this.markWhenClosed(root.id, false, root.id, options);
+    await this.archiveRemainingChildren(root.id, principal, options);
   }
 
-  private async archiveRemainingChildren(rootId: number, principal: Principal): Promise<void> {
+  private async archiveRemainingChildren(rootId: number, principal: Principal, options: ArchiveOptions): Promise<void> {
     for (;;) {
       if (!this.threads.find(rootId)) return;
       const active = this.threads.list({ parentId: rootId, archived: false });
@@ -106,11 +188,11 @@ export class ThreadArchiveService {
         if (!this.threads.find(child.id)) continue;
         this.runs.assertCloseable(child.id);
       }
-      for (const child of active) await this.archiveWithParent(child, principal);
+      for (const child of active) await this.archiveWithParent(child, principal, options);
     }
   }
 
-  private async archiveWithParent(child: Thread, principal: Principal): Promise<void> {
+  private async archiveWithParent(child: Thread, principal: Principal, options: ArchiveOptions): Promise<void> {
     if (!this.threads.find(child.id)) return;
     try {
       this.threads.setArchivedWithParent(child.id, true);
@@ -118,21 +200,16 @@ export class ThreadArchiveService {
       if (isThreadNotFound(err)) return;
       throw err;
     }
+    await this.conversations.close(child.id, options);
     try {
       await this.runs.close(child.id, principal);
     } catch (err) {
       if (!isThreadNotFound(err)) throw err;
     }
-    // A child deleted while it was being archived is skipped.
-    if (!this.threads.find(child.id)) return;
-    try {
-      this.threads.markArchived(child.id, true);
-    } catch (err) {
-      if (!isThreadNotFound(err)) throw err;
-    }
+    await this.markWhenClosed(child.id, true, child.parentId!, options);
   }
 
-  private async archiveChild(child: Thread, principal: Principal): Promise<void> {
+  private async archiveChild(child: Thread, principal: Principal, options: ArchiveOptions): Promise<void> {
     if (!this.threads.find(child.id)) return;
     try {
       this.runs.assertCloseable(child.id);
@@ -146,17 +223,13 @@ export class ThreadArchiveService {
       if (isThreadNotFound(err)) return;
       throw err;
     }
+    await this.conversations.close(child.id, options);
     try {
       await this.runs.close(child.id, principal);
     } catch (err) {
       if (!isThreadNotFound(err)) throw err;
     }
-    if (!this.threads.find(child.id)) return;
-    try {
-      this.threads.markArchived(child.id, false);
-    } catch (err) {
-      if (!isThreadNotFound(err)) throw err;
-    }
+    await this.markWhenClosed(child.id, false, child.id, options);
   }
 
   private unarchiveRoot(root: Thread): void {
@@ -168,5 +241,7 @@ export class ThreadArchiveService {
   private unarchiveThread(thread: Thread): void {
     if (thread.archivedAt !== null) this.runs.reopen(thread.id);
     if (thread.archivedAt !== null || thread.archivedWithParent) this.threads.markUnarchived(thread.id);
+    this.threads.restoreConversations(thread.id);
+    this.conversations.reopened(thread.id);
   }
 }
