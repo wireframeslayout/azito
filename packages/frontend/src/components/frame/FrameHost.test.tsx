@@ -74,10 +74,10 @@ it('draws only the chosen frame and leaves the settings page as it was', async (
   expect(seen.globalMounts).toBe(1);
 });
 
-it('goes back to the project the current screen had, without showing it the other URL first', async () => {
+it.each(['/workspace/3', '/projects/3'])('goes back from %s to the project the current screen had, without showing it that URL first', async (url) => {
   localStorage.setItem(FRAME_STORAGE_KEY, 'next');
   localStorage.setItem('workspace-active-project', '7');
-  const router = mount('/workspace/3');
+  const router = mount(url);
 
   await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'return' })); });
 

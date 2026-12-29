@@ -30,14 +30,14 @@ export function useKeepCurrentProject(isCurrent: boolean, pathname: string): voi
 }
 
 /**
- * Back to the current screen. A workspace URL seen in the new screen names the new screen's project, so the current
- * one is taken back to its own; a global page stays open.
+ * Back to the current screen. A URL of the workspace seen in the new screen may name the new screen's project, so the
+ * current one is taken back to its own; a global page stays open.
  */
 export function useReturnToCurrentFrame(): () => void {
   const { switchFrame } = useFrame();
   const { pathname } = useLocation();
   return useCallback(() => {
-    const onWorkspace = pathname === '/' || matchWorkspacePath(pathname) !== null;
+    const onWorkspace = !isGlobalPagePath(pathname);
     const stored = readCurrentProjectId();
     void switchFrame('current', onWorkspace ? { to: stored ? paths.workspace(stored) : paths.root() } : undefined);
   }, [switchFrame, pathname]);

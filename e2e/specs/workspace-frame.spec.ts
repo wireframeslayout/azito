@@ -1,5 +1,7 @@
 // The outer frame of the workspace, switched from the settings: what is kept across a round trip, what the new screen
 // does with a request to open something, and that both buttons are there on a narrow screen.
+import fs from 'node:fs';
+import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { startChatHub, type ChatHub } from '../fixtures/chatHub';
 
@@ -10,12 +12,12 @@ let hub: ChatHub;
 test.beforeAll(async () => { hub = await startChatHub(); });
 test.afterAll(async () => { await hub.stop(); });
 
-async function open(page: Page, path: string): Promise<void> {
+async function open(page: Page, url: string): Promise<void> {
   await page.addInitScript(([token]) => {
     sessionStorage.setItem('azito_ui_token', token);
     localStorage.setItem('azito-language', 'ja');
   }, [hub.harness.uiToken]);
-  await page.goto(`${hub.harness.baseUrl}${path}`);
+  await page.goto(`${hub.harness.baseUrl}${url}`);
 }
 
 const saved = (page: Page) => page.evaluate(() => ['workspace-tabs', 'workspace-tabs-active', 'workspace-layout', 'workspace-sidebar-width', 'workspace-active-project']
@@ -100,4 +102,28 @@ test('shows both buttons of the new screen at 320px, and switches with the keybo
   await expect(returnButton(page)).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(newScreen(page)).toHaveCount(0);
+});
+
+test('names an unsaved file before switching, and keeps the edit when cancelled', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  fs.writeFileSync(path.join(hub.projectDir, 'notes.txt'), '最初の行\n');
+  await open(page, `/workspace/${hub.projectId}`);
+  await page.getByRole('navigation', { name: 'ローカルメニュー' }).getByRole('button', { name: 'ファイル', exact: true }).click();
+  await page.getByText('notes.txt', { exact: true }).click();
+  const editor = page.locator('.cm-content').filter({ visible: true });
+  await editor.click();
+  await page.keyboard.type('書きかけ');
+
+  // Within the app: a reload would drop the edit before the switch is asked about.
+  await page.evaluate(() => {
+    history.pushState({}, '', '/settings/appearance');
+    dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await screenButton(page, '新しい画面（作成中）').click();
+  const dialog = page.getByRole('alertdialog', { name: '画面を切り替えますか？' });
+  await expect(dialog).toContainText('notes.txt');
+  await dialog.getByRole('button', { name: 'キャンセル' }).click();
+  await expect(screenButton(page, 'いまの画面')).toHaveAttribute('aria-pressed', 'true');
+  await page.goBack();
+  await expect(editor).toContainText('書きかけ');
 });
