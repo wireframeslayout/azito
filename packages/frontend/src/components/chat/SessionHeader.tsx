@@ -59,7 +59,7 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
               items={[
                 { label: t('settings'), onClick: onSettings },
                 ...(messagingItem ? [messagingItem] : []),
-                { label: t(threadTitle === undefined ? 'archive' : 'archiveThisConversation'), onClick: onArchive, disabled: session.activity !== 'idle' || capabilities.handoff !== 'to_cli' },
+                { label: t(threadTitle === undefined ? 'archive' : 'archiveThisConversation'), onClick: onArchive, disabled: session.activity !== 'idle' || capabilities.handoff === 'to_chat' },
               ]}
             >
               <Icon name="more" size={16} />

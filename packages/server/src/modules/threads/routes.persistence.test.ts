@@ -28,7 +28,7 @@ let nextSession = 1;
 
 const session = {
   messagingEnabled: false,
-  id: 101, number: 101, taskId: 1, projectId: 1, serverName: 'local', harness: 'claude', harnessSessionId: 'harness-secret',
+  id: 101, number: 101, taskId: 1, projectId: 1, serverName: 'local', harness: 'claude', hasTerminal: true, harnessSessionId: 'harness-secret',
   cwd: '/repo', configDir: null, model: null, effort: null, permissionMode: 'bypassPermissions', owner: 'chat', generation: 0,
   windowId: null, cliSessionId: null, runnerInstance: 0, title: 'Conversation', problem: null,
   forkedFrom: null, createdAt: '2025-01-01 00:00:00', updatedAt: '2025-01-01 00:00:00', archivedAt: null,

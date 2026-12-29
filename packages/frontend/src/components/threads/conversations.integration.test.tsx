@@ -36,7 +36,7 @@ vi.mock('../transcript/TranscriptLog', () => ({ NO_OLDER_ENTRIES: {}, default: (
 vi.mock('../transcript/ChatComposer', () => ({ default: (props: (typeof composers)[number]) => { composers.push(props); return null; } }));
 
 const session = (id: number) => ({
-  id, number: id + 30, projectId: 1, serverName: 'local', activity: 'idle', title: `Talk ${id}`, harnessSessionId: `h${id}`, owner: 'chat',
+  id, number: id + 30, projectId: 1, serverName: 'local', activity: 'idle', title: `Talk ${id}`, harnessSessionId: `h${id}`, hasTerminal: true, owner: 'chat',
   forkedFrom: null, schedules: [], schedulesUnknown: false, archivedAt: null, problem: null, model: null, effort: null, permissionMode: 'default', cwd: '/w',
 });
 /** How often each conversation's text and subagents have been asked for. */

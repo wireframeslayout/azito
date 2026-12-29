@@ -100,11 +100,11 @@ export class RunnerDirectory {
    */
   async whatRuns(sessionId: number): Promise<Running | null> {
     const running = (reason: string): Running => ({ reason, confirmable: false });
-    if (this.holdsRunner(sessionId)) return running('its runner is running');
+    if (this.holdsRunner(sessionId)) return running(`its runner is running${this.namedPids(sessionId)}`);
     if (this.isStarting(sessionId)) return running('a runner is starting');
     const processes = await this.directory.listProcesses();
-    const [ours] = this.recorded(sessionId, processes);
-    if (ours !== undefined) return running(`a process AZITO started for it is still running (pid ${ours})`);
+    const ours = this.recorded(sessionId, processes);
+    if (ours.length > 0) return running(`a process AZITO started for it is still running (pid ${ours.join(', ')})`);
     const open = this.unconfirmed(sessionId);
     // What no confirmation covers is answered first.
     const unknown = await this.cannotBeTold(open, processes);
@@ -349,6 +349,13 @@ export class RunnerDirectory {
       confirmable: true,
       launches: unaccounted,
     };
+  }
+
+  /** The runner of the latest start and its program, as it recorded them; '' while it has not yet. */
+  private namedPids(sessionId: number): string {
+    const latest = this.records(sessionId).sort((a, b) => a.id.generation - b.id.generation || a.id.instance - b.id.instance).at(-1);
+    const pids = [latest?.record.pid, latest?.record.claudePid].filter((pid) => typeof pid === 'number');
+    return pids.length > 0 ? ` (pid ${pids.join(', ')})` : '';
   }
 
   private files(sessionId: number, name: RegExp): string[] {

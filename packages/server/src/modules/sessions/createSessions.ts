@@ -52,6 +52,7 @@ import { RunnerHosts } from './host/RunnerHosts';
 import { onHubMoved, readHubId } from './host/hubId';
 import { Reconnections } from './Reconnections';
 import { ServerConversations } from './ServerConversations';
+import { UnseenHandback, idsToLookFor } from './unseenHandback';
 import { assertServerReady } from './serverReady';
 import type { ConversationHarness } from './harness/ConversationHarness';
 import { NEW_CONVERSATION_HARNESS, conversationHarness, processesOf } from './harness/conversationHarnesses';
@@ -259,8 +260,9 @@ export function createSessions(deps: SessionsDeps): Sessions {
   };
   const cliCertain = cliCertainty(certainty);
   const terminal = gate.object(deps.terminal(gate));
+  const unseen = new UnseenHandback({ sessions, runners, terminal, tools: deps.tools, changed, warn: deps.warn });
   const handoff = new SessionHandoff({
-    cliCertain: gate.call(cliCertain),
+    unseen, cliCertain: gate.call(cliCertain),
     sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn, tools: deps.tools,
     claudeFolder: gate.call(claudeFolder), records: gate.object(handoffRecords(deps.transcriptSourceProvider, deps.warn)),
     terminal, server: (name) => deps.serverRepo.findByName(name) ?? null, appControlBlocksMisao: deps.appControlBlocksMisao,
@@ -312,7 +314,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     isFree: (id) => delivery.isFree(id),
   });
   const servers = new ServerConversations({
-    sessions, turns, requests, ifFree: (id, work) => delivery.ifFree(id, work), hostOf: (server) => agentHostOf(agentHosts, server),
+    sessions, turns, requests, unseen, ifFree: (id, work) => delivery.ifFree(id, work), hostOf: (server) => agentHostOf(agentHosts, server),
     storedOn: listed, released: (name) => records.forget(name), log: deps.warn,
   });
   let timer: ReturnType<typeof setInterval> | null = null;
@@ -455,7 +457,7 @@ function hostOptions(deps: SessionsDeps, sessions: SqliteSessionRepository): Loc
   return {
     root: path.join(deps.dataDir, 'sessions'),
     dbGeneration: CURRENT_GENERATION,
-    conversationIds: (id) => sessions.conversationIds(id),
+    conversationIds: (id) => idsToLookFor(sessions, id),
     harnessesOf: (id) => processesOf(sessions.find(id)?.harness),
     // Asked for a start only, which there is a row for.
     hostHarnessOf: (id) => conversationHarness(sessions.find(id)!.harness).host(deps.claudeCommand),

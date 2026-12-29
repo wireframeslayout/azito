@@ -107,6 +107,10 @@ export class RunnerBusyError extends SessionError {
   }
 }
 
+const processesLeft = (harness: string, reason: string): SessionError => new SessionError(
+  409, 'harness_processes_left', `The runner of this conversation was not started as "${harness}" and could not be ended: ${reason}`, { reason },
+);
+
 const launchOf = (session: Session, instance: number): string => `${session.generation}/${instance}`;
 
 /** The running `claude` asks less than the conversation is now set to. Only a change to no prompts is known to loosen. */
@@ -172,6 +176,8 @@ export class SessionRunners {
   /** Being started now: `claude` may call the hub before the hub is connected to its runner. */
   private readonly starting = new Set<number>();
   private closing = false;
+  /** Starts (`<session>/<instance>`) whose runner was refused and did not end: not connected to again. */
+  private readonly refused = new Set<string>();
   /** Ended for a new start while something was scheduled: if that start fails, nothing runs it. */
   private readonly replacedScheduled = new Set<number>();
   /** Counted for each change of a server: a connection asked for before it is not used after it. */
@@ -527,9 +533,7 @@ export class SessionRunners {
     if (!runner.features.includes(RUNNER_FEATURE_SCHEDULES_UNKNOWN)) this.deps.sessions.setSchedulesUnknown(sessionId, true);
     runner.endAsked = true;
     runner.link.shutdown(ifIdle, keepSchedules);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([runner.closed, new Promise<void>((resolve) => { timer = setTimeout(resolve, RETIRE_TIMEOUT_MS); })]);
-    clearTimeout(timer);
+    await this.closedInTime(runner.closed);
     // A runner that stayed connected did not take it (or is stuck): it still holds the conversation.
     if (this.live.get(sessionId) === runner) runner.endAsked = false;
     return this.live.get(sessionId) !== runner && this.waitUntilGone(sessionId, RETIRE_TIMEOUT_MS);
@@ -707,6 +711,13 @@ export class SessionRunners {
   }
 
   private async connect(session: Session, instance: number): Promise<LiveRunner> {
+    const start = `${session.id}/${instance}`;
+    if (this.refused.has(start)) {
+      const running = await this.deps.host.whatRuns(session.id);
+      if (running) throw processesLeft(session.harness, running.reason);
+      this.refused.delete(start);
+      throw new RunnerUnreachableError('The refused session runner has ended');
+    }
     let onClosed = (): void => {};
     const closed = new Promise<void>((resolve) => { onClosed = resolve; });
     let ended = false;
@@ -758,6 +769,9 @@ export class SessionRunners {
     }
     // It may end together with the runner's answer, before it is anyone's: there is no one to be told then.
     if (ended) throw new RunnerUnreachableError('The connection to the session runner ended as it was made');
+    // An agent put back to an earlier version may have started another program, also where the answer of that start was lost.
+    const harness = conversationHarness(session.harness);
+    if (!harness.everyAgentRunsIt && welcome.harness !== harness.name) return this.refuseRunner(session, instance, link, closed, welcome.harness);
     const lastUsedAt = Date.parse(`${session.updatedAt.replace(' ', 'T')}Z`);
     const features = featuresOf(welcome.features);
     runner = {
@@ -774,6 +788,29 @@ export class SessionRunners {
     for (const record of early) this.receive(session, runner, record);
     this.takeOpenRequests(session, link, instance, welcome);
     return runner;
+  }
+
+  /**
+   * Ends the runner of this start, which is not of the harness asked for, and fails. Nothing was given to it. One that stays
+   * is refused again at the next connection, and what is left of it is named.
+   */
+  private async refuseRunner(session: Session, instance: number, link: RunnerLink, closed: Promise<void>, actual: string | undefined): Promise<never> {
+    link.shutdown();
+    // One that does not let go of the connection is not spoken to again. What a runner that did left behind is ended
+    // the usual way (the user's stop).
+    if (!await this.closedInTime(closed)) this.refused.add(`${session.id}/${instance}`);
+    link.close();
+    const running = (await this.waitUntilGone(session.id, RETIRE_TIMEOUT_MS)) ? null : await this.deps.host.whatRuns(session.id);
+    if (running) throw processesLeft(session.harness, running.reason);
+    throw new SessionError(409, actual === undefined ? 'agent_outdated' : 'harness_unsupported', `The runner of this conversation was not started as "${session.harness}": it was ended`);
+  }
+
+  /** False when the connection is still there after the wait. */
+  private async closedInTime(closed: Promise<void>): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ended = await Promise.race([closed.then(() => true), new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), RETIRE_TIMEOUT_MS); })]);
+    clearTimeout(timer);
+    return ended;
   }
 
   /**

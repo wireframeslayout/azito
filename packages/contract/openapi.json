@@ -32188,6 +32188,9 @@
                       "harness": {
                         "type": "string"
                       },
+                      "hasTerminal": {
+                        "type": "boolean"
+                      },
                       "harnessSessionId": {
                         "type": "string"
                       },
@@ -32525,6 +32528,7 @@
                       "projectId",
                       "serverName",
                       "harness",
+                      "hasTerminal",
                       "harnessSessionId",
                       "cwd",
                       "configDir",
@@ -33342,6 +33346,9 @@
                     "harness": {
                       "type": "string"
                     },
+                    "hasTerminal": {
+                      "type": "boolean"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -33679,6 +33686,7 @@
                     "projectId",
                     "serverName",
                     "harness",
+                    "hasTerminal",
                     "harnessSessionId",
                     "cwd",
                     "configDir",
@@ -34449,6 +34457,9 @@
                         "harness": {
                           "type": "string"
                         },
+                        "hasTerminal": {
+                          "type": "boolean"
+                        },
                         "harnessSessionId": {
                           "type": "string"
                         },
@@ -34786,6 +34797,7 @@
                         "projectId",
                         "serverName",
                         "harness",
+                        "hasTerminal",
                         "harnessSessionId",
                         "cwd",
                         "configDir",
@@ -36100,6 +36112,9 @@
                     "harness": {
                       "type": "string"
                     },
+                    "hasTerminal": {
+                      "type": "boolean"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -36437,6 +36452,7 @@
                     "projectId",
                     "serverName",
                     "harness",
+                    "hasTerminal",
                     "harnessSessionId",
                     "cwd",
                     "configDir",
@@ -67582,6 +67598,9 @@
                     "harness": {
                       "type": "string"
                     },
+                    "hasTerminal": {
+                      "type": "boolean"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -67919,6 +67938,7 @@
                     "projectId",
                     "serverName",
                     "harness",
+                    "hasTerminal",
                     "harnessSessionId",
                     "cwd",
                     "configDir",
@@ -84762,6 +84782,9 @@
                     "harness": {
                       "type": "string"
                     },
+                    "hasTerminal": {
+                      "type": "boolean"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -85099,6 +85122,7 @@
                     "projectId",
                     "serverName",
                     "harness",
+                    "hasTerminal",
                     "harnessSessionId",
                     "cwd",
                     "configDir",
@@ -86663,6 +86687,9 @@
                     "harness": {
                       "type": "string"
                     },
+                    "hasTerminal": {
+                      "type": "boolean"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -87000,6 +87027,7 @@
                     "projectId",
                     "serverName",
                     "harness",
+                    "hasTerminal",
                     "harnessSessionId",
                     "cwd",
                     "configDir",
@@ -97313,6 +97341,9 @@
                     "harness": {
                       "type": "string"
                     },
+                    "hasTerminal": {
+                      "type": "boolean"
+                    },
                     "harnessSessionId": {
                       "type": "string"
                     },
@@ -97650,6 +97681,7 @@
                     "projectId",
                     "serverName",
                     "harness",
+                    "hasTerminal",
                     "harnessSessionId",
                     "cwd",
                     "configDir",

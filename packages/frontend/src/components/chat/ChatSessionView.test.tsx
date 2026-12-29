@@ -6,6 +6,7 @@ import { forgetDrafts, getDraft, writeDraft } from '../transcript/composerDraftS
 import ChatSessionView from './ChatSessionView';
 
 const seen = vi.hoisted(() => ({
+  handoff: undefined as unknown,
   type: 'local',
   owner: 'chat',
   onOpenCli: undefined as unknown,
@@ -15,7 +16,7 @@ const seen = vi.hoisted(() => ({
   log: {} as Record<string, unknown>,
   composer: {} as Record<string, unknown>,
   dialog: null as null | { name: string; onClose: () => void },
-  session: { id: 1, number: 7, projectId: 2, serverName: 's', activity: 'idle', title: null as string | null, harnessSessionId: 's1', forkedFrom: null, schedules: [] as unknown[], schedulesUnknown: false },
+  session: { id: 1, number: 7, projectId: 2, serverName: 's', activity: 'idle', title: null as string | null, harnessSessionId: 's1', forkedFrom: null, schedules: [] as unknown[], schedulesUnknown: false, hasTerminal: true },
 }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-i18next')>(),
@@ -43,7 +44,9 @@ vi.mock('./ForkDialog', () => ({ default: (props: { name: string; onClose: () =>
 vi.mock('./SessionStatusLine', () => ({ default: () => null }));
 vi.mock('./SessionSettingsDialog', () => ({ default: () => null }));
 vi.mock('./SessionHeader', () => ({
-  default: ({ onOpenCli, onArchive }: { onOpenCli?: () => void; onArchive: () => void }) => { seen.onOpenCli = onOpenCli; seen.onArchive = onArchive; return null; },
+  default: ({ onOpenCli, onArchive, capabilities }: { onOpenCli?: () => void; onArchive: () => void; capabilities: { handoff: unknown } }) => {
+    seen.onOpenCli = onOpenCli; seen.onArchive = onArchive; seen.handoff = capabilities.handoff; return null;
+  },
 }));
 
 afterEach(() => {
@@ -97,6 +100,14 @@ it.each(['local', 'agent'])('offers the CLI for a conversation on a %s server', 
   seen.owner = 'chat';
   render(<ChatSessionView onOpenSession={() => {}} sessionId={1} onTitle={() => {}} />);
   expect(seen.onOpenCli).toBeDefined();
+});
+
+it('does not offer the CLI for a harness that has none', () => {
+  seen.owner = 'chat';
+  seen.session = { ...seen.session, hasTerminal: false };
+  render(<ChatSessionView onOpenSession={() => {}} sessionId={1} onTitle={() => {}} />);
+  expect(seen.handoff).toBeNull();
+  seen.session = { ...seen.session, hasTerminal: true };
 });
 
 it('does not offer the CLI when the conversation is already shown in the terminal', () => {
