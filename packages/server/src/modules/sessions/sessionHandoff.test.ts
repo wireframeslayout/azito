@@ -190,7 +190,11 @@ describe('handing a conversation to a terminal', () => {
     await run('one');
     blocksMisao = probe;
     terminal.openError = new MuxDriverUnavailableError('misao', 'daemon_unreachable');
-    await expect(handoff().toTerminal(session, false)).rejects.toMatchObject({ code, message: expect.stringContaining(words) });
+    // What the hub's own Windows refuses says nothing of an agent's machine.
+    const ofHub = hub.serverRepo.findByName('local')!.type === 'local';
+    await expect(handoff().toTerminal(session, false)).rejects.toMatchObject(
+      ofHub ? { code, message: expect.stringContaining(words) } : { code: 'mux_unavailable' },
+    );
     expect(view()).toMatchObject({ owner: 'chat', windowId: null });
   });
 
