@@ -133,6 +133,24 @@ describe('a confirmation in the list', () => {
     expect(rows()).toEqual(['a#1.0:confirm']);
   });
 
+  it.each(['confirmation', 'question'])('is not taken as shown when a step before it returned something after that: a %s', async (kind) => {
+    // `a` could not be handed over; a person let the run go on, and what it returned arrives later.
+    runtime.failStart = (start) => (start.stepId === 'a' ? new Error('no place') : null);
+    await begin([step('a'), step('b', ['a'], { confirm: true })]);
+    const earlier = runtime.starts[0].stepRowId;
+    const first = randomUUID();
+    service.hold({ id: first, source: 'run_step', itemId: only().itemId, rev: only().rev, answer: approve, openedDetail: true });
+    await send();
+    await runner.onEnd(rowId('b'), kind === 'question' ? question('q1') : done);
+    const item = only();
+    const id = held(item, kind === 'question' ? say : approve);
+    await runner.onEnd(earlier, { ...done, summary: 'something else' });
+    expect(only().rev).not.toBe(item.rev);
+    await send();
+    expect(stateOf(id)).toEqual({ state: 'returned', code: 'changed' });
+    expect(runtime.answers).toEqual([]);
+  });
+
   it.each<[string, (run: RunRef) => Promise<void> | void]>([
     ['the run was stopped', (run) => runner.stop(run)],
     ['a new run has begun', (run) => {
@@ -337,6 +355,19 @@ describe('a run that cannot be moved on, or is put away', () => {
     waiting.list();
     expect(warnings).toHaveLength(1);
     expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it('leaves out only the run whose questions cannot be read, also when one item is read', async () => {
+    const broken = await begin([step('a')]);
+    await runner.onEnd(rowId('a'), question('q1'));
+    const lost = only();
+    await begin([step('b', [], { confirm: true })]);
+    await runner.onEnd(rowId('b'), done);
+    db.prepare('UPDATE runs SET pending_questions = ? WHERE id = ?').run('{broken', broken.runId);
+    const kept = listed();
+    expect(kept.map((item) => item.titleKey)).toEqual(['step']);
+    expect(source.read(kept[0].itemId)).toMatchObject({ open: true });
+    expect(source.read(lost.itemId)).toMatchObject({ open: false });
   });
 
   it('leaves the list with its thread archived, and is closed to an answer', async () => {

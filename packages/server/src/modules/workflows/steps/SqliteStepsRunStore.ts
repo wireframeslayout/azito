@@ -16,7 +16,6 @@ export interface StepQuestion {
   type: 'text';
 }
 
-/** A run in one of these goes on; any other has finished or was stopped. */
 /** A run something of which may wait for a person. */
 export interface WaitingRun {
   runId: number;
@@ -25,6 +24,7 @@ export interface WaitingRun {
   questions: StepQuestion[];
 }
 
+/** A run in one of these goes on; any other has finished or was stopped. */
 const ACTIVE_STATUSES: readonly TaskStatus[] = ['open', 'running', 'waiting_input', 'phase_review'];
 
 /** What a `steps` run holds on its own row and in its snapshot. */
@@ -61,9 +61,9 @@ export class SqliteStepsRunStore {
 
   /**
    * The runs going on, outside archived threads, that may have something for a person: a row to confirm, a question, or a
-   * snapshot that stopped them. One query however many there are.
+   * snapshot that stopped them. One query however many there are. A run whose questions cannot be read is left out.
    */
-  waiting(): WaitingRun[] {
+  waiting(unreadable: Unreadable): WaitingRun[] {
     const marks = ACTIVE_STATUSES.map(() => '?').join(', ');
     const rows = this.db.prepare(`
       SELECT r.id AS runId, r.task_id AS taskId, t.project_id AS projectId, r.pending_questions AS questions
@@ -73,7 +73,14 @@ export class SqliteStepsRunStore {
           OR EXISTS (SELECT 1 FROM run_steps s WHERE s.run_id = r.id AND s.state = 'confirm'))
       ORDER BY r.id
     `).all(...ACTIVE_STATUSES) as Array<Omit<WaitingRun, 'questions'> & { questions: string | null }>;
-    return rows.map((row) => ({ ...row, questions: row.questions === null ? [] : JSON.parse(row.questions) as StepQuestion[] }));
+    return rows.flatMap((row) => {
+      try {
+        return [{ ...row, questions: parseQuestions(row.questions) }];
+      } catch (err) {
+        unreadable(row.runId, err);
+        return [];
+      }
+    });
   }
 
   /** The run of a row, and the thread and project it is in. Null for a row that is gone. */
@@ -99,7 +106,7 @@ export class SqliteStepsRunStore {
   questions(run: RunRef): StepQuestion[] {
     const row = this.db.prepare('SELECT pending_questions AS questions FROM runs WHERE id = ?')
       .get(run.runId) as { questions: string | null };
-    return row.questions === null ? [] : JSON.parse(row.questions) as StepQuestion[];
+    return parseQuestions(row.questions);
   }
 
   setQuestions(run: RunRef, questions: StepQuestion[]): void {
@@ -130,4 +137,11 @@ export class SqliteStepsRunStore {
       }
     }));
   }
+}
+
+function parseQuestions(stored: string | null): StepQuestion[] {
+  if (stored === null) return [];
+  const questions = JSON.parse(stored) as unknown;
+  if (!Array.isArray(questions)) throw new TypeError('The questions of the run are not a list');
+  return questions as StepQuestion[];
 }

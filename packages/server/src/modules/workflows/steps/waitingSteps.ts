@@ -7,7 +7,7 @@ import { SqliteStepsRunStore, type StepQuestion, type WaitingRun } from './Sqlit
 import { lanesOf } from './stepKinds';
 import { REQUEST_QUESTION_PREFIX } from './StepRuntime';
 import { stepProgress } from './stepStatus';
-import { confirmRev, heldRev, questionRev } from './waitingRev';
+import { confirmRev, heldRev, previousSummaries, questionRev, type PreviousSummary } from './waitingRev';
 
 /** A step, or a question of one, as it stands: waiting for a person, or closed. */
 export interface WaitingStep {
@@ -55,7 +55,7 @@ export interface WaitingStepDetail {
   choices: string[] | null;
   partners: WaitingStepPartner[];
   /** What the steps before returned. */
-  previous: Array<{ name: string; summary: string | null }>;
+  previous: PreviousSummary[];
 }
 
 /** A run with its rows and its snapshot, read once. */
@@ -86,6 +86,10 @@ function entryOf(
   };
 }
 
+const previousOfStep = (snapshot: WorkflowRunSnapshot, stepId: string, rows: readonly WaitingStepRow[]): PreviousSummary[] => (
+  previousSummaries(snapshot, snapshot.steps.find((step) => step.id === stepId)!, rows)
+);
+
 /** A run that cannot be moved on shows one item: its newest row, which also stands for what it was asked. */
 function heldEntry(state: RunState): WaitingStep[] {
   const newest = state.rows.at(-1);
@@ -100,7 +104,7 @@ function confirmEntries(state: RunState, snapshot: WorkflowRunSnapshot): Waiting
     // By row ID, the first of which names the item.
     const rows = state.rows.filter((row) => ids.has(row.id));
     return [entryOf(state, snapshot, 'confirm', rows, {
-      rev: confirmRev(rows),
+      rev: confirmRev(rows, previousOfStep(snapshot, progress.step.id, state.rows)),
       createdAt: latest(rows.map((row) => row.endedAt)) ?? rows[0].startedAt,
     })];
   });
@@ -112,7 +116,7 @@ function questionEntries(state: RunState, snapshot: WorkflowRunSnapshot): Waitin
     const row = state.rows.find((r) => r.id === question.stepRowId);
     if (row?.state !== 'running' || question.questionId.startsWith(REQUEST_QUESTION_PREFIX)) return [];
     return [entryOf(state, snapshot, 'question', [row], {
-      rev: questionRev(question.questionId, question.text), createdAt: row.startedAt, question,
+      rev: questionRev(question.questionId, question.text, previousOfStep(snapshot, row.stepId, state.rows)), createdAt: row.startedAt, question,
     })];
   });
 }
@@ -133,17 +137,6 @@ function partnerOf(step: SnapshotStep | undefined, row: WaitingStepRow): Waiting
   };
 }
 
-function previousOf(snapshot: WorkflowRunSnapshot, step: SnapshotStep, rows: WaitingStepRow[]): WaitingStepDetail['previous'] {
-  const progress = stepProgress(snapshot.steps, rows);
-  return step.after.flatMap((id) => {
-    const earlier = progress.get(id)!;
-    return earlier.rows.map((row) => ({
-      name: laneName({ stepId: id, lane: row.lane, lanes: lanesOf(earlier.step), profile: row.profile }) ?? earlier.step.label,
-      summary: row.summary,
-    }));
-  });
-}
-
 /** What of the `steps` runs waits for a person. */
 export class WaitingSteps {
   private rows: SqliteRunStepRepository;
@@ -158,23 +151,16 @@ export class WaitingSteps {
 
   /** All that waits. The number of queries does not grow with the number of runs; a run that cannot be read hides no other. */
   list(): WaitingStep[] {
-    return this.read(this.store.waiting()).flatMap((state) => {
-      try {
-        return entriesOf(state);
-      } catch (err) {
-        this.unreadable(state.run.runId, err);
-        return [];
-      }
-    });
+    return this.read(this.store.waiting(this.unreadable)).flatMap((state) => this.entries(state));
   }
 
   /** What `rowId` names now, also when nothing waits for it any more; null when there is no such row. */
   find(rowId: number): WaitingStep | null {
     const place = this.store.placeOfRow(rowId);
     if (!place) return null;
-    const waiting = this.store.waiting().find((run) => run.runId === place.runId);
+    const waiting = this.store.waiting(this.unreadable).find((run) => run.runId === place.runId);
     const [state] = this.read([waiting ?? { ...place, questions: [] }]);
-    const open = waiting && entriesOf(state).find((entry) => entry.rowId === rowId);
+    const open = waiting && this.entries(state).find((entry) => entry.rowId === rowId);
     if (open) return open;
     const row = state.rows.find((r) => r.id === rowId)!;
     const createdAt = row.endedAt ?? row.startedAt;
@@ -183,7 +169,7 @@ export class WaitingSteps {
     if (waiting && !state.snapshot && (row.state === 'running' || row.state === 'confirm')) {
       return entryOf(state, null, 'held', [row], { rev: heldRev(row.id), createdAt });
     }
-    return entryOf(state, state.snapshot, 'closed', [row], { rev: confirmRev([row]), createdAt });
+    return entryOf(state, state.snapshot, 'closed', [row], { rev: confirmRev([row], []), createdAt });
   }
 
   detail(entry: WaitingStep): WaitingStepDetail {
@@ -201,8 +187,18 @@ export class WaitingSteps {
       question: entry.question?.text ?? null,
       choices: step?.kind === 'evaluate' ? step.choices : null,
       partners: partners.sort((a, b) => a.lane - b.lane).map((row) => partnerOf(step, row)),
-      previous: snapshot && step ? previousOf(snapshot, step, rows) : [],
+      previous: snapshot && step ? previousSummaries(snapshot, step, rows) : [],
     };
+  }
+
+  /** Nothing of a run that cannot be read: it hides no other. */
+  private entries(state: RunState): WaitingStep[] {
+    try {
+      return entriesOf(state);
+    } catch (err) {
+      this.unreadable(state.run.runId, err);
+      return [];
+    }
   }
 
   private read(runs: WaitingRun[]): RunState[] {

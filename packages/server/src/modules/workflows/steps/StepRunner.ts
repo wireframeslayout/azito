@@ -12,7 +12,7 @@ import { runStatus } from './runStatus';
 import { SqliteRunStepRepository, type StepRowChange } from './SqliteRunStepRepository';
 import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 import type { StepRow } from './StepRow';
-import { confirmRev } from './waitingRev';
+import { confirmRev, previousSummaries } from './waitingRev';
 import { REQUEST_QUESTION_PREFIX, type StepEnd, type StepRuntime, type StepStart } from './StepRuntime';
 
 /** The confirmation a person was shown: the decision is for exactly these rows, and for this `rev` of them. */
@@ -145,7 +145,8 @@ export class StepRunner {
   }
 
   private writeDecision(run: RunRef, target: ConfirmTarget, decision: ConfirmDecision, answerId: string | null): StepStart[] {
-    const own = this.rows.list(run.runId).filter((row) => row.stepId === target.stepId);
+    const all = this.rows.list(run.runId);
+    const own = all.filter((row) => row.stepId === target.stepId);
     const attempt = own.filter((row) => row.attempt === target.attempt);
     // Written before: also for a run that has finished meanwhile.
     if (answerId !== null && attempt.some((row) => row.decisionAnswerId === answerId && row.state !== 'confirm')) return [];
@@ -157,12 +158,13 @@ export class StepRunner {
     }
     const waiting = attempt.filter((row) => row.state === 'confirm');
     const superseded = own.some((row) => row.attempt > target.attempt);
+    const step = snapshot.steps.find((s) => s.id === target.stepId)!;
     const asShown = waiting.length === target.rowIds.length && waiting.every((row) => target.rowIds.includes(row.id))
-      && (target.rev === undefined || target.rev === confirmRev(waiting));
+      && (target.rev === undefined || target.rev === confirmRev(waiting, previousSummaries(snapshot, step, all)));
     if (superseded || waiting.length === 0 || !asShown || attempt.some((row) => row.state === 'running')) throw outdated;
     // An approved row keeps its reason: it says the run went on although the step did not succeed.
     const changes: Array<[number, StepRowChange]> = decision.type === 'approve'
-      ? approval(snapshot.steps.find((step) => step.id === target.stepId)!, waiting, decision.choice)
+      ? approval(step, waiting, decision.choice)
       : waiting.map((row) => [row.id, { state: 'cancelled' }]);
     for (const [id, change] of changes) this.rows.update(id, { ...change, decisionAnswerId: answerId ?? undefined });
     return this.advance(run, decision.type === 'reject' ? { stepId: target.stepId, comment: decision.comment } : undefined);

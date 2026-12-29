@@ -104,6 +104,6 @@ describe('a permission mode', () => {
     // The mock link has no `setPermissionMode`: asking would throw.
     const { runners } = await running([]);
     await runners.syncPermissionMode(session);
-    expect(runners.isPermissionPending(session)).toBe(true);
+    expect(runners.mustBeReplaced(session)).toBe(true);
   });
 });

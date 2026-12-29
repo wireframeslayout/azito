@@ -165,7 +165,9 @@ A **confirmation** is the end of a step the definition marks `confirm = true`, o
 The `claude` of a step's conversation is not given the hub's operator key (`AZITO_UI_TOKEN` is empty). Inside a step the operator API cannot be used, and a skill procedure that calls the API with `AZITO_UI_TOKEN` (such as the task registration of `issue-default`) gets 401. The skills of the builtin workflows (planning, implementing, reviewing, testing, pushing) use no key; results and questions go back with `step_report`, under the conversation's own key.
 
 - A person who opens the step's conversation by its W-number and talks in the chat is in the same conversation, so the key stays empty.
-- "Open in CLI" moves it to a terminal window, which is given the key like any window. Back in the chat it is empty again.
+- "Open in CLI" gives no key either: it is empty in the window's environment and for the `claude` started there, also when the window is made again or `claude` is started again in it. The hub's tools (MCP), which use the conversation's own key, work as before.
+- A step's conversation that an earlier version of the hub started with the key has its `claude` ended once it is doing nothing, and started again without it. A turn under way is not cut off. Ordinary chats are not restarted.
+- A CLI window opened before the update and still running keeps its earlier environment (with the key) until it is closed or made again.
 - A fork of a step's conversation is an ordinary conversation, and is given the key.
 - This is not a complete boundary: a process of the same OS user can read the files that hold the hub's keys (`data/ui-token`, `~/.azito/operator.env`, the MCP token in the Claude Code settings). Guarding against that needs isolated execution.
 
