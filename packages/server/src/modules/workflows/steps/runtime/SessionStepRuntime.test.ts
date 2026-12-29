@@ -356,7 +356,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     report(a);
     const { pid, claudePid } = runnerRecord(fixture, a.sessionId!);
     process.kill(pid, 'SIGKILL');
-    process.kill(claudePid, 'SIGKILL');
+    // On Windows claude may be gone with its runner already.
+    if (isAlive(claudePid)) process.kill(claudePid, 'SIGKILL');
     await stateIs('a', 'confirm');
     expect(rowOf('a')!.reason).toBe('error: broken: runner_lost');
   });
@@ -369,7 +370,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     await until(() => harness.sessions.service.progress(a.sessionId!, a.commandId!).turn?.state === 'completed', 'the turn to end');
     const { pid, claudePid } = runnerRecord(fixture, a.sessionId!);
     process.kill(pid, 'SIGKILL');
-    process.kill(claudePid, 'SIGKILL');
+    // On Windows claude may be gone with its runner already.
+    if (isAlive(claudePid)) process.kill(claudePid, 'SIGKILL');
     await stateIs('a', 'confirm');
     expect(rowOf('a')).toMatchObject({ reason: 'error: broken: runner_lost', askedAgain: 0 });
   });
