@@ -114,7 +114,7 @@ export default function MessageThread({ number, peer, about, onBack, onClose }: 
                 <span className="messages-bubble-meta">
                   {message.direction === 'out' ? t('messaging.sent') : t('messaging.received')}
                   {' ・ '}
-                  <time>{formatRelativeTime(message.createdAt, i18n.language)}</time>
+                  <time dateTime={`${message.createdAt.replace(' ', 'T')}Z`}>{formatRelativeTime(message.createdAt, i18n.language)}</time>
                 </span>
                 <p className="messages-bubble-text">{message.text}</p>
                 <span className="messages-state">

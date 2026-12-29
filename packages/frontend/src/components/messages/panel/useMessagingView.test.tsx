@@ -89,7 +89,7 @@ describe('what is offered', () => {
   });
 
   it.each([
-    ['a hub without the overview', { status: 404, body: null }],
+    ['a hub without the overview', { status: 404, body: { error: 'Not Found' } }],
     ['a conversation messaging is not available in', { status: 200, body: overview({ available: false }) }],
   ])('offers nothing for %s', async (_, answer) => {
     mocks.overview.mockResolvedValue(answer);
@@ -150,7 +150,7 @@ describe('turning on and off', () => {
   });
 
   it('cannot be turned on from the menu before the conversation was read', async () => {
-    mocks.overview.mockResolvedValue({ status: 500, body: null });
+    mocks.overview.mockResolvedValue({ status: 500, body: { error: 'boom' } });
     await show();
     expect(menu()).toBeDisabled();
   });

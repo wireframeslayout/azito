@@ -16,7 +16,7 @@ interface Read {
 }
 
 /** What one read answered, for who asked for it. */
-export type OverviewAnswer = { data: MessagesOverview } | { error: string; unsupported: boolean };
+type OverviewAnswer = { data: MessagesOverview } | { error: string; unsupported: boolean };
 
 const unread = (number: string | null): Read => ({ number, data: null, status: 'loading', stale: false });
 
@@ -31,9 +31,7 @@ async function ask(number: string): Promise<OverviewAnswer> {
     const query = { number, since: startOfToday() };
     const answer = await withTimeout((signal) => callApiWithStatus('GET /api/messages/overview', { query }, { signal }));
     if (answer.status === 200) return { data: answer.body as MessagesOverview };
-    // An answer that is not the hub's JSON has no sentence of its own.
-    const sentence = (answer.body as { error?: string } | null)?.error;
-    return { error: sentence ?? `HTTP ${answer.status}`, unsupported: answer.status === 404 };
+    return { error: (answer.body as { error: string }).error, unsupported: answer.status === 404 };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err), unsupported: false };
   }
