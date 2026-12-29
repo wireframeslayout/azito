@@ -55,7 +55,7 @@ export interface ConversationCaller {
 
 export type ConversationActionInput = Omit<NewAction, 'requestId'> & { id?: string };
 
-export interface ActAnswer {
+interface ActAnswer {
   id: string;
   state: Action['state'];
   answer: Action['answer'];

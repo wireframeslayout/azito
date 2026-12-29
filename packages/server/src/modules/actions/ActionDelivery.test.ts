@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
+import { SessionError } from '../sessions/Session';
 import { SqliteTurnRepository } from '../sessions/SqliteTurnRepository';
 import { FakeTerminal } from '../sessions/testing/fakeTerminal';
 import {
@@ -181,6 +183,42 @@ describe('handing an answer to the conversation that asked', () => {
     await done(action);
     expect(now(action)).toMatchObject(delivered);
     expect(deliveries(fixture, answerId)).toBe(1);
+  });
+
+  it('waits while a cut-off message waits for the user, and arrives once they have chosen', async () => {
+    await talk();
+    const turnRepo = new SqliteTurnRepository(hub.db);
+    const cutId = randomUUID();
+    const { generation } = hub.sessions.service.detail(session).session;
+    turnRepo.record({ id: cutId, sessionId: session, generation, kind: 'user', body: 'x', written: 'x', turnKind: 'typed' });
+    turnRepo.markReceived(cutId);
+    turnRepo.finish(cutId, 'broken', 'runner_lost');
+    delivery.start();
+    const action = ask();
+    const answerId = give(action);
+    await reasonIs(action, 'needs_resolution');
+    expect(deliveries(fixture, answerId)).toBe(0);
+    await hub.sessions.service.resolve(session, turns().at(-1)!.id, { action: 'end' });
+    await done(action);
+    expect(now(action)).toMatchObject(delivered);
+    expect(deliveries(fixture, answerId)).toBe(1);
+  });
+
+  it.each([
+    ['an agent that does not answer', new AgentUnreachableError('gone', 'unreachable'), waits('server_unreachable')],
+    ['a server that cannot be reached', new SessionError(409, 'server_unreachable', 'x'), waits('server_unreachable')],
+    ['a CLI that took the conversation meanwhile', new SessionError(409, 'owned_by_terminal', 'x'), waits('in_terminal')],
+    ['a conversation removed meanwhile', new SessionError(404, 'session_not_found', 'x'), lost('conversation_gone')],
+    ['a harness this version does not have', new SessionError(409, 'harness_unsupported', 'x'), lost('harness_unsupported')],
+    ['a conversation stopped for good', new SessionError(409, 'conversation_conflict', 'x'), lost('conversation_conflict')],
+  ])('keeps what %s comes to', async (_name, refusal, expected) => {
+    stopHub();
+    await startHub({}, { sessions: { send: async () => { throw refusal; }, turnOfCommand: () => null, commandState: () => null } });
+    const action = ask();
+    give(action);
+    delivery.start();
+    await until(() => now(action).deliveryReason !== null, 'a reason');
+    expect(now(action)).toMatchObject(expected);
   });
 
   it('is done with the reason when the conversation is gone', async () => {
