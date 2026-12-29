@@ -1,0 +1,101 @@
+import type { AgentActivityInfo } from '../../hooks/useAgentActivity';
+import { isWorking } from '../../lib/chatActivity';
+import type { FinishedEntry } from '../../lib/finishedWindows';
+import { markOf } from '../chat/SessionMark';
+import type { ChatSession } from '../chat/sessionTypes';
+import type { ThreadNode } from './threadList';
+
+/** Everything that concerns the person about a row; one of them is shown (`pickMark`). */
+export interface ThreadSignals {
+  stopped: boolean;
+  /** How many things wait for the person. */
+  mine: number;
+  working: boolean;
+  fresh: boolean;
+}
+
+export type ThreadMarkKind = 'stopped' | 'mine' | 'working' | 'fresh';
+
+/** The activity of windows and the endings not seen yet, looked up by what a thread has. */
+export interface MarkSources {
+  windowsByTask: Map<number, AgentActivityInfo[]>;
+  windowById: Map<number, AgentActivityInfo>;
+  freshSessions: Set<number>;
+  freshTasks: Set<number>;
+  freshWindows: Set<number>;
+}
+
+export function markSources(entries: ReadonlyMap<string, AgentActivityInfo>, finished: readonly FinishedEntry[]): MarkSources {
+  const sources: MarkSources = {
+    windowsByTask: new Map(), windowById: new Map(), freshSessions: new Set(), freshTasks: new Set(), freshWindows: new Set(),
+  };
+  for (const entry of entries.values()) {
+    if (!entry.running) continue;
+    if (entry.windowId !== undefined) sources.windowById.set(entry.windowId, entry);
+    if (entry.taskId === undefined) continue;
+    const list = sources.windowsByTask.get(entry.taskId);
+    if (list) list.push(entry);
+    else sources.windowsByTask.set(entry.taskId, [entry]);
+  }
+  for (const entry of finished) {
+    if (entry.seenAt != null) continue;
+    if (entry.sessionId != null) {
+      sources.freshSessions.add(entry.sessionId);
+      continue;
+    }
+    if (entry.taskId != null) sources.freshTasks.add(entry.taskId);
+    if (entry.windowId != null) sources.freshWindows.add(entry.windowId);
+  }
+  return sources;
+}
+
+/** The window a conversation is open in, while the CLI has it. */
+const cliWindowOf = (chat: ChatSession): number | null => (chat.owner === 'cli' ? chat.windowId : null);
+
+export function chatSignals(chat: ChatSession, sources: MarkSources): ThreadSignals {
+  const mark = markOf(chat);
+  const windowId = cliWindowOf(chat);
+  // In the CLI the conversation moves in its window, which is what says so.
+  const window = windowId === null ? undefined : sources.windowById.get(windowId);
+  const waiting = mark === 'waiting' || mark === 'needs_resolution' || window?.status === 'blocked';
+  return {
+    stopped: mark === 'error' || mark === 'unreachable',
+    mine: waiting ? 1 : 0,
+    working: isWorking(mark) || window?.status === 'working',
+    fresh: sources.freshSessions.has(chat.id) || (windowId !== null && sources.freshWindows.has(windowId)),
+  };
+}
+
+export function addSignals(a: ThreadSignals, b: ThreadSignals): ThreadSignals {
+  return { stopped: a.stopped || b.stopped, mine: a.mine + b.mine, working: a.working || b.working, fresh: a.fresh || b.fresh };
+}
+
+/** A thread with its conversations, without its subthreads. */
+export function ownSignals({ thread, chats }: ThreadNode, sources: MarkSources): ThreadSignals {
+  const run = thread.run?.status;
+  const inChats = new Set(chats.map(cliWindowOf));
+  const windows = (sources.windowsByTask.get(thread.id) ?? []).filter((w) => w.windowId === undefined || !inChats.has(w.windowId));
+  // A run that waits and its window that waits are the same question: counted once.
+  const runWaits = run === 'waiting_input' || run === 'phase_review' || run === 'pending_approval'
+    || windows.some((w) => w.status === 'blocked');
+  return chats.map((chat) => chatSignals(chat, sources)).reduce(addSignals, {
+    stopped: run === 'failed',
+    mine: thread.openActions.confirm + thread.openActions.todo + (runWaits ? 1 : 0),
+    working: run === 'running' || run === 'in_progress' || windows.some((w) => w.status === 'working'),
+    fresh: sources.freshTasks.has(thread.id),
+  });
+}
+
+export function totalSignals(node: ThreadNode, sources: MarkSources): ThreadSignals {
+  return node.children.map((child) => totalSignals(child, sources)).reduce(addSignals, ownSignals(node, sources));
+}
+
+export function pickMark({ stopped, mine, working, fresh }: ThreadSignals): ThreadMarkKind | null {
+  if (stopped) return 'stopped';
+  if (mine > 0) return 'mine';
+  if (working) return 'working';
+  return fresh ? 'fresh' : null;
+}
+
+/** A row that is shown however far down it is. One that only stopped is not: old failures would fill the list. */
+export const mustShow = ({ mine, working, fresh }: ThreadSignals): boolean => mine > 0 || working || fresh;

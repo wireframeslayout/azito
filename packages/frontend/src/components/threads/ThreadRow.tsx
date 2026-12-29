@@ -1,0 +1,55 @@
+import type { HTMLAttributes, ReactNode, Ref } from 'react';
+import { Icon } from '../ui/Icon';
+
+interface ThreadRowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
+  ref: Ref<HTMLDivElement>;
+  level: number;
+  title: string;
+  /** The line under the title; `''` keeps its place, undefined draws one line. */
+  detail?: string;
+  /** What follows the title on its line (a conversation's number). */
+  meta?: ReactNode;
+  /** Undefined: nothing to open, and no control for it. */
+  expanded?: boolean;
+  onToggle?: () => void;
+  selected: boolean;
+  working?: boolean;
+  mark: ReactNode;
+  /** The row's menu (#1028). */
+  menu?: ReactNode;
+}
+
+/** One `treeitem` of the thread list: a thread (two lines) or a conversation (one). */
+export default function ThreadRow({ ref, level, title, detail, meta, expanded, onToggle, selected, working, mark, menu, ...rest }: ThreadRowProps) {
+  const classes = ['thread-row', 'row-hover', selected && 'row-selected', working && 'aw-row-working'].filter(Boolean).join(' ');
+  return (
+    <div
+      {...rest}
+      ref={ref}
+      role="treeitem"
+      aria-level={level}
+      aria-expanded={expanded}
+      aria-selected={selected}
+      className={classes}
+      data-level={level}
+    >
+      {/* For the pointer: the keyboard opens and closes with the arrows. */}
+      <span
+        className="thread-row-toggle"
+        aria-hidden="true"
+        onClick={onToggle && ((event) => { event.stopPropagation(); onToggle(); })}
+      >
+        {expanded !== undefined && <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={14} />}
+      </span>
+      <span className="thread-row-text">
+        <span className="thread-row-line">
+          <span className="thread-row-title" title={title}>{title}</span>
+          {meta}
+        </span>
+        {detail !== undefined && <span className="thread-row-detail">{detail}</span>}
+      </span>
+      {mark}
+      {menu}
+    </div>
+  );
+}

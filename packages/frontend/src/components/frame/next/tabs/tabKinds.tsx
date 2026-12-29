@@ -114,6 +114,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['chat']>({ projectId: count, sessionId: optional(count) }),
     idOf: chatId,
     watchedId: chatId,
+    threadOf: () => null,
     renameServer: (data) => data,
     isTitlePrivate: true,
     title: (data, savedTitle, { t, chats }) => {
@@ -129,10 +130,14 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['thread']>({ threadId: count, sessionId: optional(count) }),
     idOf: threadTabId,
     watchedId: (data) => (data.sessionId === undefined ? threadTabId(data) : `chat:${data.sessionId}`),
+    threadOf: (data) => data.threadId,
     renameServer: (data) => data,
     isTitlePrivate: true,
     // A thread of a conversation that has no name yet has an empty title.
-    title: (data, savedTitle) => savedTitle || `#${data.threadId}`,
+    title: (data, savedTitle, { threads }) => {
+      const thread = threads.find((t) => t.id === data.threadId);
+      return (thread ? thread.title : savedTitle) || `#${data.threadId}`;
+    },
     icon: () => ({ name: 'transcript' }),
     Body: ThreadBody,
     closeConfirm: confirmDirtyClose,
@@ -141,6 +146,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['file']>({ serverName: text, path: text, projectId: optional(count), line: optional(count) }),
     idOf: fileId,
     watchedId: fileId,
+    threadOf: () => null,
     renameServer: renameServerField,
     isTitlePrivate: false,
     title: (data, savedTitle) => savedTitle ?? data.path,
@@ -155,6 +161,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['storage-file']>({ projectId: count, filename: text, originalName: text }),
     idOf: storageFileId,
     watchedId: storageFileId,
+    threadOf: () => null,
     renameServer: (data) => data,
     isTitlePrivate: false,
     title: (data) => data.originalName,
@@ -169,6 +176,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['diff']>({ serverName: text, path: text, baseBranch: optional(text), projectId: optional(count) }),
     idOf: diffId,
     watchedId: diffId,
+    threadOf: () => null,
     renameServer: renameServerField,
     isTitlePrivate: false,
     title: (data, _savedTitle, { t }) => t('workspace:tab.labels.diff', { base: data.baseBranch || 'HEAD' }),

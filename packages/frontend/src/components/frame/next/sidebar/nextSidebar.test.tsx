@@ -29,10 +29,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../../../../api/client', () => ({ api: vi.fn(async () => []) }));
 vi.mock('../../../../hooks/useNotificationChannel', () => ({ useNotificationChannel: (h: { onAgentActivity?: typeof mocks.send }) => { if (h.onAgentActivity) mocks.send = h.onAgentActivity; } }));
-vi.mock('../../../../hooks/useChatSessions', () => ({ useChatSessions: () => [] }));
+vi.mock('../../../../hooks/useChatSessions', () => ({ useChatSessions: () => [], RETRY_DELAYS_MS: [60_000] }));
 vi.mock('../../../../hooks/useWorkspaceCatalog', () => ({ useWorkspaceCatalog: () => ({ allProjects: [], allTasks: [], projectsLoaded: true, error: null }) }));
 vi.mock('../../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
-vi.mock('../../../../hooks/useAuthSelf', () => ({ useIsReadOnly: () => mocks.readOnly }));
+vi.mock('../../../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => mocks.readOnly }));
 vi.mock('../../../../hooks/useIsMobile', async () => {
   const { useEffect, useState } = await import('react');
   return {

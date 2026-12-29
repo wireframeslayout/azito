@@ -11,6 +11,7 @@ import NextFrameHost from './NextFrameHost';
 import NextSidebarHost from './NextSidebarHost';
 import WorkspaceLoadFailure from './WorkspaceLoadFailure';
 import { useKeepCurrentProject } from './useReturnToCurrentFrame';
+import { ThreadsProvider } from '../../hooks/useThreads';
 
 // Only a failed load is taken here (after an update of the hub the file of the old name is gone); an error in drawing
 // the screen goes where it always did.
@@ -34,7 +35,8 @@ export default function FrameHost() {
   useKeepCurrentProject(current && !destination, location.pathname);
 
   return (
-    <>
+    // Around both the sidebar and the content, on either screen: the tree must not change with the choice.
+    <ThreadsProvider enabled={!current}>
       <div style={{ flex: 1, overflow: 'hidden', display: 'flex', background: 'var(--bg-card)' }}>
         {current && (
           <div className="project-sidebar-desktop" style={{ height: '100%' }}>
@@ -87,6 +89,6 @@ export default function FrameHost() {
           .project-sidebar-desktop { display: none !important; }
         }
       `}</style>
-    </>
+    </ThreadsProvider>
   );
 }

@@ -434,6 +434,20 @@
         "projects": "プロジェクト",
         "environments": "環境"
       },
+      "threads": {
+        "label": "スレッド",
+        "crossProject": "横断",
+        "more": "ほか {{count}} 件",
+        "empty": "まだスレッドはありません",
+        "failed": "スレッドを読み込めません",
+        "stale": "更新できていません",
+        "mark": {
+          "stopped": "止まっています",
+          "mine": "自分の番が {{count}} 件",
+          "working": "動いています",
+          "fresh": "新しい返事があります"
+        }
+      },
       "addEnvironment": "環境を追加",
       "search": "検索",
       "collapse": "サイドバーを折りたたむ",

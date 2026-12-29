@@ -97,7 +97,7 @@ interface AgentActivityContextValue {
   isChatTabWatched: (sessionId: number) => boolean;
 }
 
-interface ChatRow { id: number; number: number; serverName: string; projectId: number; title: string | null; lastTurnId: number | null }
+interface ChatRow { id: number; number: number; taskId: number | null; serverName: string; projectId: number; title: string | null; lastTurnId: number | null }
 
 const AgentActivityContext = createContext<AgentActivityContextValue>({
   entries: new Map(),
@@ -220,7 +220,7 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
   // AgentActivityMonitor が行う。完了表示には最後の表示メタデータを保持する。
   const [entries, setEntries] = useState<Map<string, AgentActivityInfo>>(new Map());
   const entriesRef = useRef(entries);
-  const { activeTabId, focusedTarget } = useWorkspaceTargets();
+  const { activeTabId, focusedTarget, watchedThreadId } = useWorkspaceTargets();
   const browserFocused = useBrowserFocused();
   const [retention, setRetentionState] = useState(loadFinishedRetention);
   const [finished, setFinished] = useState<FinishedEntry[]>(() => loadFinishedEntries(retention));
@@ -359,9 +359,12 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
   }, [browserFocused, activeTabId, focusedTarget]);
   isWatchedRef.current = isWatched;
   const isChatTabWatched = useCallback((sessionId: number) => browserFocused && activeTabId === `chat:${sessionId}`, [browserFocused, activeTabId]);
-  const isEntryWatched = useCallback((e: FinishedEntry) => (e.sessionId != null
-    ? isChatTabWatched(e.sessionId)
-    : isWatched(e.serverName, e.target, e.windowId)), [isChatTabWatched, isWatched]);
+  const isEntryWatched = useCallback((e: FinishedEntry) => {
+    // A thread's tab stands for everything of the thread: its conversations and its task's windows.
+    const threadId = e.sessionId != null ? e.threadId : e.taskId;
+    if (browserFocused && watchedThreadId != null && threadId === watchedThreadId) return true;
+    return e.sessionId != null ? isChatTabWatched(e.sessionId) : isWatched(e.serverName, e.target, e.windowId);
+  }, [browserFocused, watchedThreadId, isChatTabWatched, isWatched]);
 
   useEffect(() => {
     if (!finished.some((e) => entries.has(activityKeyForEntry(e)))) return;
@@ -400,7 +403,7 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
   }, []);
   const recordChatFinished = useCallback((session: ChatRow, failed: boolean, finishedAt: number) => {
     setFinished((cur) => upsertFinished(cur, {
-      sessionId: session.id, sessionNumber: session.number, turnId: session.lastTurnId, serverName: session.serverName, target: '', projectId: session.projectId,
+      sessionId: session.id, sessionNumber: session.number, threadId: session.taskId ?? undefined, turnId: session.lastTurnId, serverName: session.serverName, target: '', projectId: session.projectId,
       label: session.title ?? undefined, failed, finishedAt,
     }));
   }, []);

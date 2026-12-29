@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
-import { projectIdOfPath } from '../../../paths';
+import { isGlobalPagePath, projectIdOfPath } from '../../../paths';
 import { useTerminalTheme } from '../../../hooks/useTerminalTheme';
 import { EmptyState } from '../../ui';
 import { readNextProjectId, saveNextProjectId } from './nextFrameStorage';
@@ -42,7 +42,7 @@ export default function NextFrame() {
   const { t } = useTranslation('workspace');
   const { pathname } = useLocation();
   useNextProject(projectIdOfPath(pathname));
-  const tabs = useNextTabs();
+  const tabs = useNextTabs(isGlobalPagePath(pathname));
   useTabRequests(tabs.open);
   const emptyRef = useFocusWhenEmptied(tabs.items.length);
 

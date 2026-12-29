@@ -36,9 +36,28 @@ Settings → Appearance → "Screen" chooses the outermost frame of the workspac
 - With unsaved file edits or an open input form, you are asked first, with their names. Half-typed input inside panels may be lost too.
 - Back on the current screen, tabs, splits and the sidebar are as they were. A half-written chat message and a message being sent are kept on either screen. Terminals reconnect.
 - Each screen remembers its own selected project.
-- The left side of the new screen is a one-column sidebar: search and settings, the destinations (Projects and Environments; the "+" of Environments adds a server), Active Windows, and "Back to the current screen". It stays while a global page such as Settings or Environments is open. There is no list of threads yet.
+- The left side of the new screen is a one-column sidebar: search and settings, the destinations (Projects and Environments; the "+" of Environments adds a server), the [thread list](#the-thread-list-the-new-screen), Active Windows, and "Back to the current screen". It stays while a global page such as Settings or Environments is open.
 - The sidebar can be folded away. Its width is 200–600px (320px at first): drag its right edge or use the left and right arrow keys, and double-click to reset. Both are saved in the browser. At 768px and below it opens in a sheet from "Menu" at the top.
 - When search, a notification or Active Windows asks to open a task or terminal there, you can choose "Open in the current screen". A chat opens in the tab of the thread it belongs to.
+
+### The thread list (the new screen)
+
+The sidebar lists the threads of every project, the one that moved last first (a parent rises when a subthread or a conversation of it moves).
+
+- A thread's row has two lines: the title (the number if it has none) and the project's name ("Cross-project" if it has none). Subthreads are nested one level under their parent and name their project only when it differs from the parent's.
+- A thread with two or more active conversations opens into a row for each (title and `W-<number>`, with "CLI" for one open in a terminal).
+- Pressing a row opens the thread's tab; a conversation's row opens that conversation in it.
+- At first the newest 7 are shown, plus every thread that waits for you, is working or has a new reply, and the one you are looking at. "N more" adds 50 at a time.
+- One mark stands at the right end, in this order of priority. A closed row adds up its subthreads.
+  - A warning: a conversation that failed or cannot be reached, or a failed run (a row with only this is not kept beyond the 7)
+  - A number: unanswered confirmations and to-dos, and the conversations, runs and terminals that wait for an answer
+  - A spinner: a conversation or a window of the thread is working
+  - A green check: a reply you have not seen in this browser. While a thread's tab is in front, the endings of its conversations and windows count as seen
+- Rows do not change places while the pointer is over the list or while you move with the arrow keys.
+- With the keyboard: Tab enters the list, Up / Down move, Right opens, Left closes (or goes to the parent), Enter opens.
+- Which rows are open is saved in the browser.
+- The list is read again when something changes and every 60 seconds (not while the page is hidden; once when it is seen again). If it cannot be read, the old list stays with "Not up to date".
+- A read-only device is not shown the list.
 
 ### Thread tabs (the new screen)
 

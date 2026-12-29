@@ -4,6 +4,7 @@ import { useIsReadOnly } from '../../../../hooks/useAuthSelf';
 import { useChatSessions } from '../../../../hooks/useChatSessions';
 import { useConfirm } from '../../../../hooks/useConfirm';
 import { useServerStatuses } from '../../../../hooks/useServerStatuses';
+import { useThreads } from '../../../../hooks/useThreads';
 import { useToast } from '../../../../hooks/useToast';
 import { useWorkspaceTargets } from '../../../../hooks/useWorkspaceTargets';
 import type { IconName } from '../../../ui/Icon';
@@ -87,12 +88,14 @@ function useKeySet(): [ReadonlySet<string>, (key: string, included: boolean) => 
   return [keys, set];
 }
 
-export function useNextTabs(): NextTabs {
+/** `covered`: a global page stands over the tabs, so none of them is being looked at. */
+export function useNextTabs(covered: boolean): NextTabs {
   const { t } = useTranslation('workspace');
   const confirm = useConfirm();
   const chats = useChatSessions();
+  const { threads } = useThreads();
   const readOnly = useIsReadOnly();
-  const { setActiveTabId } = useWorkspaceTargets();
+  const { setActiveTabId, setWatchedThreadId } = useWorkspaceTargets();
   const [state, setState] = usePersistedTabs();
   useRenamedServers(state.tabs, setState);
   useForgottenTitles(readOnly, state.tabs, setState);
@@ -106,7 +109,7 @@ export function useNextTabs(): NextTabs {
     }
     const kind = kindFor(tab);
     // Not even before it is taken out.
-    const title = kind.title(tab.data, readOnly && kind.isTitlePrivate ? null : tab.title, { t, chats });
+    const title = kind.title(tab.data, readOnly && kind.isTitlePrivate ? null : tab.title, { t, chats, threads });
     return { ...common, title, icon: kind.icon(tab.data, title) };
   });
 
@@ -155,11 +158,15 @@ export function useNextTabs(): NextTabs {
     return () => window.removeEventListener('beforeunload', warn);
   }, [hasDirty]);
 
-  // The selected tab counts as watched (its conversation is not announced); one that cannot be shown does not.
+  // The selected tab counts as watched (its conversation is not announced); one that cannot be shown or seen does not.
   const shown = state.tabs.find((tab) => tab.key === state.activeId);
-  const shownId = shown?.status === 'ok' && !failed.has(shown.key) ? kindFor(shown).watchedId(shown.data) : null;
+  const seen = shown?.status === 'ok' && !failed.has(shown.key) && !covered ? shown : null;
+  const shownId = seen ? kindFor(seen).watchedId(seen.data) : null;
+  const shownThreadId = seen ? kindFor(seen).threadOf(seen.data) : null;
   useEffect(() => { setActiveTabId(shownId); }, [shownId, setActiveTabId]);
+  useEffect(() => { setWatchedThreadId(shownThreadId); }, [shownThreadId, setWatchedThreadId]);
   useEffect(() => () => setActiveTabId(null), [setActiveTabId]);
+  useEffect(() => () => setWatchedThreadId(null), [setWatchedThreadId]);
 
   return { items, activeId: state.activeId, open: open as OpenTab, select, close, move, setTitle, setData, setDirty, setFailed };
 }

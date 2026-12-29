@@ -8,7 +8,7 @@ import { useActiveWindowRows } from './useActiveWindowRows';
 vi.mock('../api/client', () => ({ api: vi.fn() }));
 const events = vi.hoisted(() => ({ handlers: {} as { onAgentActivity: (payload: AgentActivityPayload) => void; onConnected: () => void; onWindowRenamed: (payload: { serverName: string; target: string; newName: string; windowId?: number }) => void } }));
 vi.mock('./useNotificationChannel', () => ({ useNotificationChannel: (handlers: typeof events.handlers) => { events.handlers = handlers; } }));
-const targets = vi.hoisted(() => ({ activeTabId: null as string | null, focusedTarget: null as string | null }));
+const targets = vi.hoisted(() => ({ activeTabId: null as string | null, focusedTarget: null as string | null, watchedThreadId: null as number | null }));
 vi.mock('./useWorkspaceTargets', () => ({ useWorkspaceTargets: () => targets }));
 
 const running: AgentActivityPayload = { serverName: 'local', target: 's:1', running: true, source: 'manual', operation: false };
@@ -28,6 +28,7 @@ beforeEach(() => {
   localStorage.clear();
   targets.activeTabId = null;
   targets.focusedTarget = null;
+  targets.watchedThreadId = null;
   pending = [];
   vi.mocked(api).mockReset().mockImplementation(() => new Promise((resolve, reject) => pending.push({ resolve, reject })));
 });
@@ -225,4 +226,35 @@ it('does not give a renamed and deleted window\'s name to a new window at the sa
   expect(state().entries).toMatchObject([{ label: 'Replacement' }]);
   send({ ...running, label: 'Replacement', status: 'blocked' });
   expect(state().entries).toMatchObject([{ label: 'Replacement', status: 'blocked' }]);
+});
+
+it.each([
+  ['the thread of the tab in front', 7, true, true],
+  ['another thread', 8, true, false],
+  ['the thread of the tab in a window that is not in front', 7, false, false],
+])('counts a completion of a window of a task as seen for %s', async (_name, watched, inFront, seen) => {
+  targets.watchedThreadId = watched;
+  vi.spyOn(document, 'hasFocus').mockReturnValue(inFront);
+  mount();
+  await resolve(0, []);
+  send({ ...running, windowId: 42, taskId: 7, running: false, reason: 'completed' });
+  expect(state().finished[0].seenAt != null).toBe(seen);
+  vi.restoreAllMocks();
+});
+
+it('counts the ending of every conversation of the watched thread as seen', async () => {
+  targets.watchedThreadId = 7;
+  targets.activeTabId = 'chat:1';
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  let activity!: ReturnType<typeof useAgentActivity>;
+  function Probe() { activity = useAgentActivity(); return null; }
+  render(<AgentActivityProvider><Probe /></AgentActivityProvider>);
+  await resolve(0, []);
+  const chat = { id: 2, number: 2, serverName: 'local', projectId: 1, title: null, lastTurnId: 1 };
+  act(() => {
+    activity.recordChatFinished({ ...chat, taskId: 7 }, false, Date.now());
+    activity.recordChatFinished({ ...chat, id: 3, taskId: 8 }, false, Date.now());
+  });
+  expect(activity.finishedEntries.map((entry) => entry.seenAt != null)).toEqual([true, false]);
+  vi.restoreAllMocks();
 });

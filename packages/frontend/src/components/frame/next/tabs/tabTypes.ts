@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import type { TFunction } from 'i18next';
+import type { ThreadSummary } from '../../../../hooks/useThreads';
 import type { ChatSession } from '../../../chat/sessionTypes';
 import type { IconName } from '../../../ui/Icon';
 
@@ -39,6 +40,8 @@ export interface TabTitleContext {
   t: TFunction;
   /** The open conversations: a tab not drawn yet follows a rename too. */
   chats: readonly ChatSession[];
+  /** The listed threads, likewise. */
+  threads: readonly ThreadSummary[];
 }
 
 export interface TabKind<D> {
@@ -48,6 +51,8 @@ export interface TabKind<D> {
   idOf(data: D): string;
   /** The id that counts as watched while the tab is selected (`chat:<n>` hushes that conversation). */
   watchedId(data: D): string;
+  /** The thread all of which counts as watched; null for a tab of something else. */
+  threadOf(data: D): number | null;
   /** The data with a merged server's old name replaced by the current one. */
   renameServer(data: D, currentName: (name: string) => string): D;
   /** The saved name is made from what was said: a `read` device is not shown it, and it is taken out of the storage there. */
