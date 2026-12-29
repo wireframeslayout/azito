@@ -97,7 +97,7 @@ export function runDecisionSource(deps: RunDecisionSourceDeps): AnswerSource<Run
         r.id = ${current} AS latest, r.decision_answer_id AS decisionAnswerId
       FROM runs r JOIN tasks t ON t.id = r.task_id
       WHERE r.engine = 'legacy' AND r.started_at IS NOT NULL AND r.end_reason IS NOT 'withdrawn'
-        AND (r.status = 'phase_review' OR (r.status = 'waiting_input' AND r.pending_questions IS NOT NULL))
+        AND (r.status = 'phase_review' OR (r.status IN ('waiting_input', 'review') AND r.pending_questions IS NOT NULL))
         AND t.archived_at IS NULL ${whereId}
       ORDER BY r.created_at, r.id
     `).all(...(id === undefined ? [] : [id])) as Row[];
@@ -125,7 +125,7 @@ export function runDecisionSource(deps: RunDecisionSourceDeps): AnswerSource<Run
       source: 'run_decision', itemId: String(row.runId), threadId: row.taskId, projectId: row.projectId,
       title: isPlan ? '計画の承認' : (first ?? '質問への回答').slice(0, 100),
       ...(isPlan ? { titleKey: 'plan' } : {}), open: row.latest === 1 && row.archivedAt === null
-        && (isPlan || (row.status === 'waiting_input' && row.pendingQuestions !== null)),
+        && (isPlan || (['waiting_input', 'review'].includes(row.status) && row.pendingQuestions !== null)),
       rev: hash(row.status, isPlan ? row.planMarkdown : row.pendingQuestions), irreversible: false,
       createdAt: row.createdAt, kind: isPlan ? 'confirm' : 'todo', openFirst: isPlan,
       choices: isPlan ? [] : questionChoices(parsed.value), sessionId: null,
@@ -161,7 +161,7 @@ export function runDecisionSource(deps: RunDecisionSourceDeps): AnswerSource<Run
         if (answer.action === 'revise' && !answer.comment.trim()) throw new SourceRefusal('comment_required', 'A revision request needs instructions');
         return;
       }
-      if (row.status !== 'waiting_input' || row.pendingQuestions === null || answer.action !== 'answer') {
+      if (!['waiting_input', 'review'].includes(row.status) || row.pendingQuestions === null || answer.action !== 'answer') {
         throw new SourceRefusal('already_answered', 'The run is not waiting for this answer');
       }
       const parsed = parseQuestions(row.pendingQuestions);
@@ -184,9 +184,9 @@ export function runDecisionSource(deps: RunDecisionSourceDeps): AnswerSource<Run
       if (row.engine !== 'legacy') throw new SourceRefusal('not_found', 'No such run decision');
       if (row.archivedAt !== null) throw new SourceRefusal('thread_archived', 'The thread was archived');
       if (row.latest !== 1) throw new SourceRefusal('already_answered', 'A newer run replaced this decision');
-      if (row.decisionAnswerId === answerId && row.status === 'waiting_input' && row.pendingQuestions === null) return;
+      if (row.decisionAnswerId === answerId && ['waiting_input', 'review'].includes(row.status) && row.pendingQuestions === null) return;
       const wasPlan = answer.action !== 'answer';
-      if (row.status !== (wasPlan ? 'phase_review' : 'waiting_input') || (!wasPlan && row.pendingQuestions === null)) {
+      if ((wasPlan ? row.status !== 'phase_review' : !['waiting_input', 'review'].includes(row.status)) || (!wasPlan && row.pendingQuestions === null)) {
         if (row.decisionAnswerId === answerId) return;
         throw new SourceRefusal('already_answered', 'The run is no longer waiting for this decision');
       }
@@ -217,7 +217,7 @@ export function runDecisionSource(deps: RunDecisionSourceDeps): AnswerSource<Run
           : { status: 400, body: { error: 'Task is not waiting for a plan decision' } };
       if (result.status >= 400) throw new SourceRefusal(refusalCode(result.body, result.status), typeof result.body.error === 'string' ? result.body.error : 'The decision could not be delivered');
       row = requireRow(itemId);
-      if (row.decisionAnswerId === answerId && row.status === (wasPlan ? 'phase_review' : 'waiting_input')) return;
+      if (row.decisionAnswerId === answerId && (wasPlan ? row.status === 'phase_review' : ['waiting_input', 'review'].includes(row.status))) return;
     },
   };
 }

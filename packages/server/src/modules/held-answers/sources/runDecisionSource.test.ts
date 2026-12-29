@@ -40,6 +40,12 @@ describe('runDecisionSource', () => {
     await expect(fx.waiting.detail('8')).resolves.toMatchObject({ questions: null, questionsReadable: false });
   });
 
+  it('includes legacy review runs that still have pending questions', () => {
+    const fx = source([row({ status: 'review' })]);
+    expect(fx.waiting.list()).toMatchObject([{ itemId: '8', open: true, kind: 'todo' }]);
+    expect(() => fx.waiting.check('8', { action: 'answer', answers: [{ index: 0, value: 'red' }] })).not.toThrow();
+  });
+
   it('does not expose a steps run even when its run id is read directly', async () => {
     const fx = source([], row({ engine: 'steps' }));
     expect(fx.waiting.read('8')).toBeNull();
