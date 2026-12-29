@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AgentRunnerHost, type RunnerAgent } from './AgentRunnerHost';
 import { logoutEndsRunners } from '../../../agent/linger';
 
@@ -53,7 +53,7 @@ describe('lingering', () => {
 });
 
 describe('the harness AgentRunnerHost asks an agent for', () => {
-  const asked = (everyAgentRunsIt: boolean, started: { harness?: string }) => {
+  const asked = (everyAgentRunsIt: boolean, started: { harness?: string }, running: object | null = null) => {
     const ops: string[] = [];
     const box = new AgentRunnerHost({
       serverName: 'box', hubId: '00000000-0000-4000-8000-000000000000', dbGeneration: 2,
@@ -61,7 +61,7 @@ describe('the harness AgentRunnerHost asks an agent for', () => {
       agent: {
         runnerCall: async (op) => {
           ops.push(op);
-          return { status: 200, body: op === 'launch' ? started : { running: null } };
+          return { status: 200, body: op === 'launch' ? started : { running } };
         },
         connectRunnerRelay: async () => { throw new Error('not reached'); },
       },
@@ -77,6 +77,18 @@ describe('the harness AgentRunnerHost asks an agent for', () => {
     const { ops, launch } = asked(false, answer);
     await expect(launch()).rejects.toMatchObject({ status: 409, code });
     expect(ops).toEqual(['launch', 'stop', 'what-runs']);
+  });
+
+  it('says so when what was started does not end in time', async () => {
+    vi.useFakeTimers();
+    try {
+      const { launch } = asked(false, {}, { reason: 'its runner is running', confirmable: false });
+      const refused = expect(launch()).rejects.toMatchObject({ code: 'agent_outdated', message: expect.stringContaining('still running') });
+      await vi.advanceTimersByTimeAsync(31_000);
+      await refused;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([[false, { harness: 'other' }], [true, {}]])('goes on (every agent runs it: %s, answered %j)', async (everyAgent, answer) => {
