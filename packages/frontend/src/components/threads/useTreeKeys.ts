@@ -12,17 +12,17 @@ interface TreeKeysOptions {
   selectedKey: string | null;
   onToggle: (key: string) => void;
   onActivate: (key: string) => void;
+  /** True from the first arrow until the focus leaves the tree. */
+  onUsingKeys: (usingKeys: boolean) => void;
 }
 
 /**
  * The keys of a flat `tree`, and its one tab stop: the row the focus is on while the tree has it, else the selected one,
  * else the first. A row that goes away hands its place to the one that comes into it.
  */
-export function useTreeKeys({ rows, selectedKey, onToggle, onActivate }: TreeKeysOptions) {
+export function useTreeKeys({ rows, selectedKey, onToggle, onActivate, onUsingKeys }: TreeKeysOptions) {
   const elements = useRef(new Map<string, HTMLDivElement>());
   const [cursor, setCursor] = useState<string | null>(null);
-  /** Set from the first arrow until the focus leaves: the order is held meanwhile. */
-  const [usingKeys, setUsingKeys] = useState(false);
   const hasFocus = useRef(false);
   const lastIndex = useRef(0);
   const rowsRef = useRef(rows);
@@ -71,11 +71,10 @@ export function useTreeKeys({ rows, selectedKey, onToggle, onActivate }: TreeKey
         return;
     }
     event.preventDefault();
-    if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') setUsingKeys(true);
+    if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') onUsingKeys(true);
   };
 
   return {
-    usingKeys,
     treeProps: {
       onKeyDown,
       onBlur: (event: FocusEvent<HTMLDivElement>) => {
@@ -85,7 +84,7 @@ export function useTreeKeys({ rows, selectedKey, onToggle, onActivate }: TreeKey
         if (!left) return;
         hasFocus.current = false;
         setCursor(null);
-        setUsingKeys(false);
+        onUsingKeys(false);
       },
     },
     itemProps: (key: string) => ({

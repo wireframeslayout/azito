@@ -122,6 +122,17 @@ it('is worked with the arrows and Enter, with one tab stop', async () => {
   expect(items().filter((element) => element.tabIndex === 0)).toHaveLength(1);
 });
 
+it('holds the order while the arrows are in use, until the focus leaves', async () => {
+  const view = await mount();
+  act(() => item('thread 1').focus());
+  await key('ArrowDown');
+  mocks.list = listed([aThread(1, { lastActivityAt: at(1) }), aThread(2, { lastActivityAt: at(200) })]);
+  await view.redraw();
+  expect(names()).toEqual(['thread 1', 'thread 2']);
+  await act(async () => { (document.activeElement as HTMLElement).blur(); });
+  expect(names()).toEqual(['thread 2', 'thread 1']);
+});
+
 it('puts the keyboard on a near row when its own goes away', async () => {
   mocks.list = listed([aThread(1), aThread(2), aThread(3)]);
   const view = await mount();

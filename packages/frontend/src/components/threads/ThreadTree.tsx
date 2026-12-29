@@ -72,15 +72,14 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
   const viewed = useViewed(chats);
   /** The place of each row as it was last drawn. */
   const drawnOrder = useRef(new Map<string, number>());
-  const usingKeysRef = useRef(false);
+  const [usingKeys, setUsingKeys] = useState(false);
 
   const tree = useMemo(() => buildThreadTree(threads, chats), [threads, chats]);
   const sources = useMemo(() => markSources(entries, finishedEntries), [entries, finishedEntries]);
   const totals = useMemo(() => new Map(tree.map((node) => [node.thread.id, totalSignals(node, sources)])), [tree, sources]);
   const projectNames = useMemo(() => new Map(allProjects.map((project) => [project.id, project.name])), [allProjects]);
 
-  const holding = pointed || usingKeysRef.current;
-  const held = holding ? drawnOrder.current : null;
+  const held = pointed || usingKeys ? drawnOrder.current : null;
   const isViewed = (node: ThreadNode): boolean => node.thread.id === viewed.threadId
     || node.chats.some((chat) => chat.id === viewed.sessionId)
     || node.children.some(isViewed);
@@ -120,8 +119,8 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
     selectedKey,
     onToggle: toggle,
     onActivate: activate,
+    onUsingKeys: setUsingKeys,
   });
-  usingKeysRef.current = keys.usingKeys;
   useLayoutEffect(() => { drawnOrder.current = new Map(rows.map((row, index) => [row.key, index])); });
 
   if (!loaded) {

@@ -23,7 +23,7 @@ interface Listing {
 
 interface Failure {
   error: string;
-  /** This device may not read the list: asking again would not help. */
+  /** This device may not read the list: it is not tried again on its own. */
   refused: boolean;
 }
 
@@ -74,7 +74,6 @@ function startReading(take: (result: Listing | Failure) => void): { request: () 
   let alive = true;
   let reading = false;
   let asked = false;
-  let refused = false;
   let failures = 0;
   let readAt = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -84,7 +83,6 @@ function startReading(take: (result: Listing | Failure) => void): { request: () 
     timer = setTimeout(() => void run(), delay);
   };
   const request = () => {
-    if (refused) return;
     if (reading) asked = true;
     else if (document.visibilityState !== 'hidden') schedule(Math.max(0, readAt + MIN_READ_INTERVAL_MS - Date.now()));
   };
@@ -98,10 +96,9 @@ function startReading(take: (result: Listing | Failure) => void): { request: () 
     if (!alive) return;
     take(result);
     const failed = 'error' in result;
-    refused = failed && result.refused;
     if (!failed) failures = 0;
     if (asked) request();
-    else if (failed && !refused) schedule(RETRY_DELAYS_MS[Math.min(failures++, RETRY_DELAYS_MS.length - 1)]);
+    else if (failed && !result.refused) schedule(RETRY_DELAYS_MS[Math.min(failures++, RETRY_DELAYS_MS.length - 1)]);
   };
 
   const shown = () => { if (document.visibilityState !== 'hidden') request(); };
