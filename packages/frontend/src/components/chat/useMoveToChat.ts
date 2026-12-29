@@ -87,8 +87,9 @@ export function useMoveToChat({ windowId, projectId, serverName }: MoveTarget, o
       return onMoved(session);
     }
     const refusal = refusalOf(body) ?? { error: `HTTP ${status}` };
-    // Refused with nothing changed: what is written stays the window's. A row that stays is one to go back from.
-    if (status < 500 && refusal.sessionId === undefined) clearHandOver(windowDraftKey(windowId));
+    // Refused with nothing changed: what is written stays the window's. A row this move made and that stays is one to go
+    // back from; `conversation_taken` names a chat that was there before.
+    if (status < 500 && (refusal.sessionId === undefined || refusal.code === 'conversation_taken')) clearHandOver(windowDraftKey(windowId));
     // What is typed there changed since it was shown: it is shown again, whatever was said about asking.
     if (refusal.code === 'draft_changed') return preview(true);
     // A chat has the conversation now: there is nothing more to try here.
