@@ -12,6 +12,8 @@ AZITO disables prompt suggestions when it starts a new Claude Code process. A wi
 
 Threads created for chats and conversations are the same task rows, but stay out of task lists until a run exists. They remain visible in `GET /api/threads` throughout.
 
+`GET /api/threads/:id/activity?limit=50&before=<cursor>` returns retained conversation, turn, run, step, action, reference, note, and wiki activity for one thread, newest first. `limit` is 1–200. Pass the response's `next` as `before` to read another page. Conversation text, permission request contents, and free text in action answers are omitted. Activity inside subthreads is not included; their creation is.
+
 For a `read` device such a row without a run is 404 on `GET /api/tasks/:id` too. A title that follows a chat's (made from what was said) is given to it as `#<number>` (lists, detail and the titles in summaries, agent activity, the events WebSocket). A title the user gave is shown as it is. The notice of a waiting question or permission carries no chat name to it, and the window of a chat opened in the CLI is named `W-<number>`.
 
 A run started on a thread whose title follows its chat does not summarise the title into the branch name: the branch is named by number alone (`task/g2-<number>-task`).

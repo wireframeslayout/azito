@@ -34,6 +34,8 @@ import tasksRoutes from '../modules/tasks/routes';
 import { visibleEvent } from '../modules/tasks/visibleTo';
 import threadNoteRoutes from '../modules/threads/notes/routes';
 import { ThreadNoteService } from '../modules/threads/notes/ThreadNoteService';
+import threadActivityRoutes from '../modules/threads/activity/routes';
+import { ThreadActivity } from '../modules/threads/activity/ThreadActivity';
 import providersRoutes from '../modules/agents/routes';
 import phasePromptsRoutes from '../modules/prompt/routes';
 import storageRoutes, { fileBrowseRoutes } from '../modules/files/routes';
@@ -636,6 +638,9 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(threadReferenceRoutes, {
     referenceRepo: wiring.threadReferenceRepo,
     changed: (threadId) => notificationBus.emit({ type: 'thread-references:updated', payload: { threadId } }),
+  });
+  await app.register(threadActivityRoutes, {
+    activity: new ThreadActivity(wiring.threadActivityRepo, (sessionIds, before, limit) => wiring.wiki.queries.sessionActivityProposals({ role: 'operator' }, sessionIds, before, limit)),
   });
   await app.register(threadArtifactRoutes, { artifacts: wiring.threadArtifacts });
   await app.register(tasksRoutes, {

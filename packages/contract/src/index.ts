@@ -6,6 +6,7 @@ import { operationRouteContract } from './routes/operations';
 import { runRouteContract } from './routes/runs';
 import { threadReferenceRouteContract } from './routes/threadReferences';
 import { threadChangeRouteContract } from './routes/threadChanges';
+import { threadActivityRouteContract } from './routes/threadActivity';
 import { threadArtifactRouteContract } from './routes/threadArtifacts';
 import { sidekickRouteContract } from './routes/sidekicks';
 import { supervisorRouteContract } from './routes/supervisors';
@@ -70,6 +71,7 @@ export { routeAccess, type AccessKey, type RouteAccess, type TaskAccess } from '
 export type * from './types';
 export type { ContractTranscriptBlock } from './routes/transcripts';
 export type { AddReferenceBody, ThreadReference, UpdateReferenceBody } from './routes/threadReferences';
+export type { ThreadActivityEvent } from './routes/threadActivity';
 export type { ThreadArtifact } from './routes/threadArtifacts';
 export type { ChangePlace } from './routes/threadChanges';
 
@@ -93,6 +95,7 @@ export const contract = {
   ...operationRouteContract,
   ...runRouteContract,
   ...threadReferenceRouteContract,
+  ...threadActivityRouteContract,
   ...threadArtifactRouteContract,
   ...sidekickRouteContract,
   ...supervisorRouteContract,

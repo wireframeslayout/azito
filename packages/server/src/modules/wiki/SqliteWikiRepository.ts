@@ -104,6 +104,25 @@ export class SqliteWikiRepository {
     ).all(JSON.stringify(sessionIds)) as ProposalRow[];
   }
 
+  activityRowsOfSessions(sessionIds: string[], before: { at: string; kind: string; sourceId: number } | null, limit: number): Array<Pick<ProposalRow, 'id' | 'session_id' | 'folder' | 'page_id' | 'content' | 'status' | 'created_at' | 'decided_at'> & { activity_kind: string; activity_at: string | null; at: string | null }> {
+    const cursor = before ? 'WHERE (at, activity_kind, id) < (?, ?, ?)' : '';
+    const params: unknown[] = [JSON.stringify(sessionIds)];
+    if (before) params.push(before.at, before.kind, before.sourceId);
+    params.push(limit + 1);
+    return this.db.prepare(`
+      WITH activity AS (
+        SELECT id, session_id, folder, page_id, content, status, created_at, decided_at, 'wiki_proposed' AS activity_kind,
+          strftime('%Y-%m-%dT%H:%M:%fZ', julianday(created_at)) AS at, created_at AS activity_at
+        FROM wiki_proposals WHERE external = 1 AND session_id IN (SELECT value FROM json_each(?))
+        UNION ALL
+        SELECT id, session_id, folder, page_id, content, status, created_at, decided_at, 'wiki_applied' AS activity_kind,
+          strftime('%Y-%m-%dT%H:%M:%fZ', julianday(decided_at)) AS at, decided_at AS activity_at
+        FROM wiki_proposals WHERE external = 1 AND status = 'applied' AND decided_at IS NOT NULL AND session_id IN (SELECT value FROM json_each(?))
+      )
+      SELECT * FROM activity ${cursor} ORDER BY at DESC, activity_kind COLLATE BINARY DESC, id DESC LIMIT ?
+    `).all(...[params[0], params[0], ...params.slice(1)]) as Array<Pick<ProposalRow, 'id' | 'session_id' | 'folder' | 'page_id' | 'content' | 'status' | 'created_at' | 'decided_at'> & { activity_kind: string; activity_at: string | null; at: string | null }>;
+  }
+
   countPendingOfSession(sessionId: string): number {
     return this.db.prepare("SELECT COUNT(*) FROM wiki_proposals WHERE session_id = ? AND status = 'pending'")
       .pluck().get(sessionId) as number;

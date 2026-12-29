@@ -33,6 +33,7 @@ export interface OpenOverrides {
   files?: WikiFiles;
   projects?: WikiProjectRef[];
   changed?: () => void;
+  warn?: (message: string) => void;
 }
 
 export function openWiki(dir: string, overrides: OpenOverrides = {}, onDatabase: (db: SqliteDatabase) => void = () => undefined): WikiModule {
@@ -47,8 +48,8 @@ export function openWiki(dir: string, overrides: OpenOverrides = {}, onDatabase:
     platform: hostEnv.platform,
     env: process.env,
     projects: { findAll: () => projects, findById: (id) => projects.find((p) => p.id === id) ?? null },
-    log: { warn: () => undefined },
     changed: overrides.changed ?? (() => undefined),
+    log: { warn: overrides.warn ?? (() => undefined) },
   });
 }
 
