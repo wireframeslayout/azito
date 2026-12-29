@@ -1056,10 +1056,6 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     log: { warn: (m) => console.warn(m) },
   });
 
-  const actionService = new ActionService(new SqliteActionRepository(db), repos.threadRepo, (action) => {
-    infra.notificationBus.emit({ type: 'action:updated', payload: { actionId: action.id, threadId: action.threadId } });
-  });
-
   const messageRepo = new SqliteMessageRepository(db);
   const messageConversations = new Conversations(db, hostEnv.platform, repos.windowRepo);
   // Made after the conversations are built; the closures are called only once they are.
@@ -1077,6 +1073,10 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     isWindowSleeping: (windowId) => repos.windowRepo.findById(windowId)?.sleeping === true,
     isWindowWorking: (windowId) => agentActivityMonitor.snapshot().some((entry) => entry.windowId === windowId),
     chatActivity: (sessionId) => sessions.service.summary(sessionId).activity,
+  });
+
+  const actionService = new ActionService(new SqliteActionRepository(db), repos.threadRepo, (action) => {
+    infra.notificationBus.emit({ type: 'action:updated', payload: { actionId: action.id, threadId: action.threadId } });
   });
 
   const mcp = createMcpModule({
