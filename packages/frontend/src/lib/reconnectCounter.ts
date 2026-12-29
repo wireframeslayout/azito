@@ -1,5 +1,6 @@
 export interface ReconnectCounterOptions {
-  maxAttempts: number;
+  /** null: keep trying (the delay stops growing at maxDelayMs). */
+  maxAttempts: number | null;
   baseDelayMs: number;
   maxDelayMs: number;
   stableMs: number;
@@ -27,7 +28,7 @@ export function createReconnectCounter(opts: ReconnectCounterOptions): Reconnect
       // openedAt === null: onOpen was never called (connection failed before open); skip the reset.
       if (openedAt !== null && now - openedAt >= opts.stableMs) attempts = 0;
       openedAt = null;
-      if (attempts >= opts.maxAttempts) return { action: 'give_up' };
+      if (opts.maxAttempts !== null && attempts >= opts.maxAttempts) return { action: 'give_up' };
       const delayMs = Math.min(opts.baseDelayMs * Math.pow(2, attempts), opts.maxDelayMs);
       attempts++;
       return { action: 'reconnect', attempt: attempts, delayMs };
