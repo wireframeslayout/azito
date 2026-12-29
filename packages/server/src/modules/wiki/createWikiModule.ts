@@ -21,6 +21,8 @@ export interface WikiModuleDeps {
   env: Record<string, string | undefined>;
   projects: WikiProjectDirectory;
   log: { warn(message: string): void };
+  /** Told after anything that may have added, decided or moved a proposal; must not throw. */
+  changed(): void;
 }
 
 export interface WikiModule {
@@ -39,7 +41,7 @@ export function createWikiModule(deps: WikiModuleDeps): WikiModule {
   const scopes = new WikiScopes(deps.projects);
   const git = new WikiGit({ root: deps.files.root, run: deps.run, platform: deps.platform, env: deps.env, log: deps.log });
   const journal = new WikiJournal(store, index, deps.files, git, deps.log);
-  const state = new WikiRepositoryState({ git, files: deps.files, journal, store, index, scopes, log: deps.log });
+  const state = new WikiRepositoryState({ git, files: deps.files, journal, store, index, scopes, log: deps.log, changed: deps.changed });
   return {
     init: () => state.status(),
     close: () => state.close(),

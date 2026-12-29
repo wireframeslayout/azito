@@ -65,6 +65,7 @@ import profilesRoutes from '../modules/profiles/routes';
 import { ExecutionProfileService } from '../modules/profiles/ExecutionProfileService';
 import actionRoutes from '../modules/actions/routes';
 import heldAnswerRoutes from '../modules/held-answers/routes';
+import waitingItemRoutes from '../modules/waiting-items/routes';
 import sidekicksRoutes from '../modules/sidekicks/routes';
 import inputCandidateRoutes from '../modules/input-candidates/routes';
 import supervisorsRoutes from '../modules/supervisors/routes';
@@ -674,6 +675,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   // Settles what the last run left unfinished; not awaited, so that the wiki never delays the start. It does not throw.
   void wiring.wiki.init();
   await app.register(heldAnswerRoutes, { heldAnswerService: wiring.heldAnswers });
+  await app.register(waitingItemRoutes, { waitingItems: wiring.waitingItems });
   await app.register(providersRoutes, { providerRepo: wiring.providerRepo });
   const renderSkillPromptUseCase = new RenderSkillPromptUseCase(
     taskRepo,
@@ -776,6 +778,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     wiring.stepExecution.close();
     // Before them too: a held answer that fails because of the stop is not returned, but sent at the next start.
     wiring.heldAnswers.stop();
+    wiring.waitingItemsWatcher.stop();
     await wiring.sessions.stop();
   });
   await app.register(inputCandidateRoutes, {

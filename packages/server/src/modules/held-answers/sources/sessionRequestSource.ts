@@ -6,7 +6,7 @@ import type { SessionRequests } from '../../sessions/requests/SessionRequests';
 import { SessionError } from '../../sessions/Session';
 import type { SessionService } from '../../sessions/SessionService';
 import type { SqliteSessionRepository } from '../../sessions/SqliteSessionRepository';
-import { itemNumber, SourceRefusal, type AnswerSource, type SourceItem } from '../AnswerSource';
+import { itemNumber, SourceRefusal, type AnswerChoice, type AnswerSource, type SourceItem } from '../AnswerSource';
 
 export interface SessionRequestSourceDeps {
   requests: SessionRequests;
@@ -18,6 +18,17 @@ export interface SessionRequestSourceDeps {
 function titleOf({ kind, tool, input }: PendingRequest): string {
   const first = kind === 'question' ? (input?.questions as Question[] | undefined)?.[0] : undefined;
   return first ? first.header || first.question : tool;
+}
+
+/** Only one question with one choice to make, and nothing to look at beforehand, can be answered from a list. */
+function choicesOf({ kind, input }: PendingRequest): AnswerChoice[] {
+  const questions = kind === 'question' ? (input?.questions as Question[] | undefined) : undefined;
+  if (questions?.length !== 1) return [];
+  const [{ multiSelect, options }] = questions;
+  if (multiSelect || options.some((option) => option.preview !== undefined)) return [];
+  return options.map(({ label }, index) => ({
+    id: String(index), label, recommended: false, answer: { action: 'answer', answers: [{ selected: [label] }] },
+  }));
 }
 
 /** A failure as the refusal it is; anything that is none is thrown on. */
@@ -57,6 +68,10 @@ export function sessionRequestSource({ requests, service, sessions }: SessionReq
       // The hub cannot tell what a tool will do.
       irreversible: request.kind === 'permission',
       createdAt: request.createdAt,
+      kind: 'confirm',
+      openFirst: request.kind === 'permission',
+      choices: choicesOf(request),
+      sessionId: request.sessionId,
     };
   };
 
@@ -65,6 +80,12 @@ export function sessionRequestSource({ requests, service, sessions }: SessionReq
     read: (itemId) => {
       const request = find(itemId);
       return request && itemOf(request);
+    },
+    detail: async (itemId) => {
+      const request = find(itemId);
+      if (!request) return null;
+      const { id, number, title } = sessions.find(request.sessionId)!;
+      return { request: requests.one(request.sessionId, request.id), session: { id, number, title } };
     },
     check: (itemId, answer) => {
       const request = require(itemId);

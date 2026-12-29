@@ -73,6 +73,10 @@ export const routeAccess = {
   'GET /api/held-answers': operatorAlways,
   'POST /api/held-answers/:id/cancel': operatorAlways,
   'POST /api/held-answers/:id/dismiss': operatorAlways,
+
+  // what waits for the user
+  'GET /api/waiting-items': operatorAlways,
+  'GET /api/waiting-items/:source/:itemId': operatorAlways,
   // agent-sessions (headless conversations)
   'GET /api/sessions': operatorAlways,
   'GET /api/threads': operatorAlways,

@@ -5,7 +5,7 @@ export interface ProposalRow {
   id: number; folder: string; page_id: string; base_content: string | null; content: string;
   provenance_by: string; provenance_source: string; provenance_source_version: string | null; session_id: string | null; external: number;
   manual_reasons: string; conflict: Conflict; secret_findings: string; revision: number;
-  status: ProposalStatus; created_at: string; decided_at: string | null;
+  status: ProposalStatus; created_at: string; decided_at: string | null; answer_id: string | null;
 }
 
 export interface OperationRow {
@@ -26,7 +26,7 @@ export function toProposal(row: ProposalRow): ProposalRecord {
     manualReasons: JSON.parse(row.manual_reasons) as string[],
     conflict: row.conflict,
     secretFindings: JSON.parse(row.secret_findings) as SecretFinding[],
-    revision: row.revision, status: row.status, createdAt: row.created_at, decidedAt: row.decided_at,
+    revision: row.revision, status: row.status, createdAt: row.created_at, decidedAt: row.decided_at, answerId: row.answer_id,
   };
 }
 

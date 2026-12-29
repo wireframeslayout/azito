@@ -1,7 +1,7 @@
 import { ActionError, type Action, type ActionAnswer } from '../../actions/Action';
 import type { ActionService } from '../../actions/ActionService';
 import type { SqliteThreadRepository } from '../../threads/SqliteThreadRepository';
-import { itemNumber, SourceRefusal, type AnswerSource, type SourceItem } from '../AnswerSource';
+import { itemNumber, SourceRefusal, type AnswerChoice, type AnswerSource, type SourceItem } from '../AnswerSource';
 
 export interface ActionSourceDeps {
   actions: Pick<ActionService, 'openItems' | 'find' | 'checkAnswer' | 'answer'>;
@@ -19,6 +19,14 @@ function codeOf({ code, details }: ActionError): string {
 function refusalOf(err: unknown): SourceRefusal {
   if (!(err instanceof ActionError)) throw err;
   return new SourceRefusal(codeOf(err), err.message);
+}
+
+/** A to-do is only ever done; a confirmation offers its options, the recommended one first. */
+function choicesOf({ kind, options, recommended }: Action): AnswerChoice[] {
+  if (kind === 'todo') return [{ id: 'done', label: '済み', recommended: false, answer: { action: 'done' } }];
+  return [...options]
+    .sort((a, b) => Number(b.id === recommended) - Number(a.id === recommended))
+    .map(({ id, label }) => ({ id, label, recommended: id === recommended, answer: { action: 'choose', optionId: id } }));
 }
 
 /** The ledger of confirmations and to-dos. */
@@ -43,6 +51,10 @@ export function actionSource({ actions, threads }: ActionSourceDeps): AnswerSour
     rev: String(action.rev),
     irreversible: action.irreversible,
     createdAt: action.createdAt,
+    kind: action.kind,
+    openFirst: action.irreversible,
+    choices: choicesOf(action),
+    sessionId: action.sessionId,
   });
 
   return {
@@ -51,6 +63,7 @@ export function actionSource({ actions, threads }: ActionSourceDeps): AnswerSour
       const action = find(itemId);
       return action && itemOf(action);
     },
+    detail: async (itemId) => find(itemId),
     check: (itemId, answer) => {
       const action = require(itemId);
       try {

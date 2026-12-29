@@ -14306,7 +14306,8 @@
                         "type": "string",
                         "enum": [
                           "action",
-                          "session_request"
+                          "session_request",
+                          "wiki_proposal"
                         ]
                       },
                       "itemId": {
@@ -14668,6 +14669,75 @@
                       "source",
                       "answer"
                     ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "itemId": {
+                        "type": "string",
+                        "pattern": "^[1-9][0-9]*$"
+                      },
+                      "rev": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "openedDetail": {
+                        "type": "boolean"
+                      },
+                      "source": {
+                        "type": "string",
+                        "const": "wiki_proposal"
+                      },
+                      "answer": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "action": {
+                                "type": "string",
+                                "const": "apply"
+                              },
+                              "acknowledgeSecrets": {
+                                "type": "boolean"
+                              },
+                              "confirmUnseen": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "action"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "action": {
+                                "type": "string",
+                                "const": "reject"
+                              }
+                            },
+                            "required": [
+                              "action"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "itemId",
+                      "rev",
+                      "source",
+                      "answer"
+                    ]
                   }
                 ]
               }
@@ -14689,7 +14759,8 @@
                       "type": "string",
                       "enum": [
                         "action",
-                        "session_request"
+                        "session_request",
+                        "wiki_proposal"
                       ]
                     },
                     "itemId": {
@@ -14775,7 +14846,8 @@
                       "type": "string",
                       "enum": [
                         "action",
-                        "session_request"
+                        "session_request",
+                        "wiki_proposal"
                       ]
                     },
                     "itemId": {
@@ -14976,7 +15048,8 @@
                           "type": "string",
                           "enum": [
                             "action",
-                            "session_request"
+                            "session_request",
+                            "wiki_proposal"
                           ]
                         },
                         "itemId": {
@@ -15008,6 +15081,52 @@
                         },
                         "createdAt": {
                           "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "confirm",
+                            "todo"
+                          ]
+                        },
+                        "openFirst": {
+                          "type": "boolean"
+                        },
+                        "choices": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "recommended": {
+                                "type": "boolean"
+                              },
+                              "answer": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label",
+                              "recommended",
+                              "answer"
+                            ]
+                          }
+                        },
+                        "sessionId": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -15019,7 +15138,11 @@
                         "open",
                         "rev",
                         "irreversible",
-                        "createdAt"
+                        "createdAt",
+                        "kind",
+                        "openFirst",
+                        "choices",
+                        "sessionId"
                       ]
                     }
                   },
@@ -56094,6 +56217,1740 @@
         }
       }
     },
+    "/api/waiting-items": {
+      "get": {
+        "summary": "What waits for the user, oldest first (500 at most; `total` counts all), with the held answers. A source that failed is in `unavailable`.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "enum": [
+                              "action",
+                              "session_request",
+                              "wiki_proposal"
+                            ]
+                          },
+                          "itemId": {
+                            "type": "string"
+                          },
+                          "threadId": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "projectId": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "open": {
+                            "type": "boolean"
+                          },
+                          "rev": {
+                            "type": "string"
+                          },
+                          "irreversible": {
+                            "type": "boolean"
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "confirm",
+                              "todo"
+                            ]
+                          },
+                          "openFirst": {
+                            "type": "boolean"
+                          },
+                          "choices": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "recommended": {
+                                  "type": "boolean"
+                                },
+                                "answer": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label",
+                                "recommended",
+                                "answer"
+                              ]
+                            }
+                          },
+                          "sessionId": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "thread": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "parent": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "number"
+                                          },
+                                          "title": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "title"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "title",
+                                  "parent"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "project": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "number"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "itemId",
+                          "threadId",
+                          "projectId",
+                          "title",
+                          "open",
+                          "rev",
+                          "irreversible",
+                          "createdAt",
+                          "kind",
+                          "openFirst",
+                          "choices",
+                          "sessionId",
+                          "thread",
+                          "project"
+                        ]
+                      }
+                    },
+                    "held": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "string",
+                            "enum": [
+                              "action",
+                              "session_request",
+                              "wiki_proposal"
+                            ]
+                          },
+                          "itemId": {
+                            "type": "string"
+                          },
+                          "rev": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "held",
+                              "sending",
+                              "sent",
+                              "cancelled",
+                              "returned",
+                              "closed"
+                            ]
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "remainingMs": {
+                            "type": "number"
+                          },
+                          "reasonCode": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "answer": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "source",
+                          "itemId",
+                          "rev",
+                          "state",
+                          "title",
+                          "remainingMs",
+                          "reasonCode",
+                          "reason",
+                          "answer"
+                        ]
+                      }
+                    },
+                    "unavailable": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "action",
+                          "session_request",
+                          "wiki_proposal"
+                        ]
+                      }
+                    },
+                    "total": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "held",
+                    "unavailable",
+                    "total"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "const": "Invalid request"
+                    },
+                    "code": {
+                      "type": "string",
+                      "const": "invalid_request"
+                    },
+                    "issues": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "code"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code",
+                    "issues"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/waiting-items/{source}/{itemId}": {
+      "get": {
+        "summary": "One of them with all that is needed to answer it; a closed one has `open: false`. For a proposal to the wiki the detail holds where something looks like a secret (`secretFindings`) and the difference of the automatic updates nobody has looked at (`unseenChanges`): show them before `apply` can be chosen, since the answer of that choice carries the confirmations.",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "action",
+                "session_request",
+                "wiki_proposal"
+              ]
+            }
+          },
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "item": {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "string",
+                              "const": "action"
+                            },
+                            "itemId": {
+                              "type": "string"
+                            },
+                            "threadId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "projectId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "open": {
+                              "type": "boolean"
+                            },
+                            "rev": {
+                              "type": "string"
+                            },
+                            "irreversible": {
+                              "type": "boolean"
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "confirm",
+                                "todo"
+                              ]
+                            },
+                            "openFirst": {
+                              "type": "boolean"
+                            },
+                            "choices": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "recommended": {
+                                    "type": "boolean"
+                                  },
+                                  "answer": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "recommended",
+                                  "answer"
+                                ]
+                              }
+                            },
+                            "sessionId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "thread": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "number"
+                                    },
+                                    "title": {
+                                      "type": "string"
+                                    },
+                                    "parent": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "number"
+                                            },
+                                            "title": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "title"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "title",
+                                    "parent"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "project": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "number"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "name"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "itemId",
+                            "threadId",
+                            "projectId",
+                            "title",
+                            "open",
+                            "rev",
+                            "irreversible",
+                            "createdAt",
+                            "kind",
+                            "openFirst",
+                            "choices",
+                            "sessionId",
+                            "thread",
+                            "project"
+                          ]
+                        },
+                        "detail": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "number"
+                            },
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "threadId": {
+                              "type": "number"
+                            },
+                            "runId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "sessionId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "confirm",
+                                "todo"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "detail": {
+                              "type": "string"
+                            },
+                            "options": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 40
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "maxLength": 60
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "maxLength": 500
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
+                            },
+                            "recommended": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "evidence": {
+                              "type": "array",
+                              "items": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "const": "quote"
+                                      },
+                                      "text": {
+                                        "type": "string",
+                                        "maxLength": 10000
+                                      },
+                                      "source": {
+                                        "type": "string",
+                                        "maxLength": 200
+                                      },
+                                      "url": {
+                                        "type": "string",
+                                        "maxLength": 2000,
+                                        "format": "uri"
+                                      },
+                                      "capturedAt": {
+                                        "type": "string",
+                                        "format": "date-time",
+                                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "text",
+                                      "source"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "const": "reason"
+                                      },
+                                      "text": {
+                                        "type": "string",
+                                        "maxLength": 10000
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "text"
+                                    ]
+                                  }
+                                ]
+                              }
+                            },
+                            "irreversible": {
+                              "type": "boolean"
+                            },
+                            "blocks": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "rev": {
+                              "type": "number"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "open",
+                                "answered",
+                                "done",
+                                "withdrawn"
+                              ]
+                            },
+                            "answer": {
+                              "anyOf": [
+                                {
+                                  "oneOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "action": {
+                                          "type": "string",
+                                          "const": "choose"
+                                        },
+                                        "optionId": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 40
+                                        },
+                                        "comment": {
+                                          "type": "string",
+                                          "maxLength": 10000
+                                        }
+                                      },
+                                      "required": [
+                                        "action",
+                                        "optionId"
+                                      ]
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "action": {
+                                          "type": "string",
+                                          "const": "comment"
+                                        },
+                                        "comment": {
+                                          "type": "string",
+                                          "maxLength": 10000
+                                        }
+                                      },
+                                      "required": [
+                                        "action",
+                                        "comment"
+                                      ]
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "action": {
+                                          "type": "string",
+                                          "const": "done"
+                                        },
+                                        "comment": {
+                                          "type": "string",
+                                          "maxLength": 10000
+                                        }
+                                      },
+                                      "required": [
+                                        "action"
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "withdrawnReason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            },
+                            "answeredAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "deliveredAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "requestId",
+                            "threadId",
+                            "runId",
+                            "sessionId",
+                            "kind",
+                            "title",
+                            "detail",
+                            "options",
+                            "recommended",
+                            "evidence",
+                            "irreversible",
+                            "blocks",
+                            "rev",
+                            "state",
+                            "answer",
+                            "withdrawnReason",
+                            "createdAt",
+                            "updatedAt",
+                            "answeredAt",
+                            "deliveredAt"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "item",
+                        "detail"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "item": {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "string",
+                              "const": "session_request"
+                            },
+                            "itemId": {
+                              "type": "string"
+                            },
+                            "threadId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "projectId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "open": {
+                              "type": "boolean"
+                            },
+                            "rev": {
+                              "type": "string"
+                            },
+                            "irreversible": {
+                              "type": "boolean"
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "confirm",
+                                "todo"
+                              ]
+                            },
+                            "openFirst": {
+                              "type": "boolean"
+                            },
+                            "choices": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "recommended": {
+                                    "type": "boolean"
+                                  },
+                                  "answer": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "recommended",
+                                  "answer"
+                                ]
+                              }
+                            },
+                            "sessionId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "thread": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "number"
+                                    },
+                                    "title": {
+                                      "type": "string"
+                                    },
+                                    "parent": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "number"
+                                            },
+                                            "title": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "title"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "title",
+                                    "parent"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "project": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "number"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "name"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "itemId",
+                            "threadId",
+                            "projectId",
+                            "title",
+                            "open",
+                            "rev",
+                            "irreversible",
+                            "createdAt",
+                            "kind",
+                            "openFirst",
+                            "choices",
+                            "sessionId",
+                            "thread",
+                            "project"
+                          ]
+                        },
+                        "detail": {
+                          "type": "object",
+                          "properties": {
+                            "request": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "number"
+                                },
+                                "turnId": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "question",
+                                    "permission"
+                                  ]
+                                },
+                                "tool": {
+                                  "type": "string"
+                                },
+                                "input": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {}
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "state": {
+                                  "type": "string",
+                                  "enum": [
+                                    "open",
+                                    "answered",
+                                    "delivered",
+                                    "expired"
+                                  ]
+                                },
+                                "reason": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "canAllowForSession": {
+                                  "type": "boolean"
+                                },
+                                "sessionAllowance": {
+                                  "anyOf": [
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "anyOf": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "type": {
+                                                "type": "string",
+                                                "const": "rule"
+                                              },
+                                              "tool": {
+                                                "type": "string"
+                                              },
+                                              "content": {
+                                                "type": [
+                                                  "string",
+                                                  "null"
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "type",
+                                              "tool",
+                                              "content"
+                                            ]
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "type": {
+                                                "type": "string",
+                                                "const": "directory"
+                                              },
+                                              "path": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "type",
+                                              "path"
+                                            ]
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "type": {
+                                                "type": "string",
+                                                "const": "accept_edits"
+                                              }
+                                            },
+                                            "required": [
+                                              "type"
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "createdAt": {
+                                  "type": "string"
+                                },
+                                "answeredAt": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "turnId",
+                                "kind",
+                                "tool",
+                                "input",
+                                "state",
+                                "reason",
+                                "canAllowForSession",
+                                "sessionAllowance",
+                                "createdAt",
+                                "answeredAt"
+                              ]
+                            },
+                            "session": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "number"
+                                },
+                                "number": {
+                                  "type": "number"
+                                },
+                                "title": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "number",
+                                "title"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "request",
+                            "session"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "item",
+                        "detail"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "item": {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "string",
+                              "const": "wiki_proposal"
+                            },
+                            "itemId": {
+                              "type": "string"
+                            },
+                            "threadId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "projectId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "open": {
+                              "type": "boolean"
+                            },
+                            "rev": {
+                              "type": "string"
+                            },
+                            "irreversible": {
+                              "type": "boolean"
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "confirm",
+                                "todo"
+                              ]
+                            },
+                            "openFirst": {
+                              "type": "boolean"
+                            },
+                            "choices": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "recommended": {
+                                    "type": "boolean"
+                                  },
+                                  "answer": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "recommended",
+                                  "answer"
+                                ]
+                              }
+                            },
+                            "sessionId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "thread": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "number"
+                                    },
+                                    "title": {
+                                      "type": "string"
+                                    },
+                                    "parent": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "number"
+                                            },
+                                            "title": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "title"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "title",
+                                    "parent"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "project": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "number"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "name"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "itemId",
+                            "threadId",
+                            "projectId",
+                            "title",
+                            "open",
+                            "rev",
+                            "irreversible",
+                            "createdAt",
+                            "kind",
+                            "openFirst",
+                            "choices",
+                            "sessionId",
+                            "thread",
+                            "project"
+                          ]
+                        },
+                        "detail": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "number"
+                            },
+                            "scope": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "const": "global"
+                                    }
+                                  },
+                                  "required": [
+                                    "type"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "const": "project"
+                                    },
+                                    "projectId": {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "projectId"
+                                  ]
+                                }
+                              ]
+                            },
+                            "pageId": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "pending",
+                                "applied",
+                                "rejected",
+                                "stale",
+                                "failed"
+                              ]
+                            },
+                            "isNewPage": {
+                              "type": "boolean"
+                            },
+                            "provenance": {
+                              "type": "object",
+                              "properties": {
+                                "by": {
+                                  "type": "string"
+                                },
+                                "source": {
+                                  "type": "string"
+                                },
+                                "sourceVersion": {
+                                  "type": "string"
+                                },
+                                "sessionId": {
+                                  "type": "string"
+                                },
+                                "external": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "by",
+                                "source"
+                              ]
+                            },
+                            "external": {
+                              "type": "boolean"
+                            },
+                            "manualReasons": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "conflict": {
+                              "type": "string",
+                              "enum": [
+                                "none",
+                                "yes",
+                                "unknown"
+                              ]
+                            },
+                            "secretFindings": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "field": {
+                                    "type": "string"
+                                  },
+                                  "line": {
+                                    "type": "number"
+                                  },
+                                  "type": {
+                                    "type": "string"
+                                  },
+                                  "certainty": {
+                                    "type": "string",
+                                    "enum": [
+                                      "certain",
+                                      "possible"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "field",
+                                  "line",
+                                  "type",
+                                  "certainty"
+                                ]
+                              }
+                            },
+                            "revision": {
+                              "type": "number"
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "decidedAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "diff": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "same",
+                                      "add",
+                                      "remove"
+                                    ]
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "flags": {
+                                    "type": "object",
+                                    "properties": {
+                                      "whitespaceOnly": {
+                                        "type": "boolean",
+                                        "const": true
+                                      },
+                                      "unusualCharacters": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "trailingWhitespace": {
+                                        "type": "boolean",
+                                        "const": true
+                                      }
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "text"
+                                ]
+                              }
+                            },
+                            "requiresUnseenConfirmation": {
+                              "type": "boolean"
+                            },
+                            "unseenChanges": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "same",
+                                      "add",
+                                      "remove"
+                                    ]
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "flags": {
+                                    "type": "object",
+                                    "properties": {
+                                      "whitespaceOnly": {
+                                        "type": "boolean",
+                                        "const": true
+                                      },
+                                      "unusualCharacters": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "trailingWhitespace": {
+                                        "type": "boolean",
+                                        "const": true
+                                      }
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "text"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "scope",
+                            "pageId",
+                            "title",
+                            "status",
+                            "isNewPage",
+                            "provenance",
+                            "external",
+                            "manualReasons",
+                            "conflict",
+                            "secretFindings",
+                            "revision",
+                            "createdAt",
+                            "decidedAt",
+                            "diff",
+                            "requiresUnseenConfirmation",
+                            "unseenChanges"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "item",
+                        "detail"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "const": "Invalid request"
+                    },
+                    "code": {
+                      "type": "string",
+                      "const": "invalid_request"
+                    },
+                    "issues": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "code"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code",
+                    "issues"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/wiki/history": {
       "get": {
         "summary": "What changed the pages, newest first.",
@@ -63409,7 +65266,8 @@
                       "type": "string",
                       "enum": [
                         "action",
-                        "session_request"
+                        "session_request",
+                        "wiki_proposal"
                       ]
                     },
                     "itemId": {
@@ -63645,7 +65503,8 @@
                       "type": "string",
                       "enum": [
                         "action",
-                        "session_request"
+                        "session_request",
+                        "wiki_proposal"
                       ]
                     },
                     "itemId": {
@@ -100641,7 +102500,8 @@
                     "type": "string",
                     "enum": [
                       "action",
-                      "session_request"
+                      "session_request",
+                      "wiki_proposal"
                     ]
                   },
                   "itemId": {
@@ -100665,6 +102525,23 @@
                   "itemId",
                   "state"
                 ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "waiting-items:updated"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {}
               }
             },
             "required": [

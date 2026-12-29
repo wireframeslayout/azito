@@ -64,6 +64,21 @@ export class SqliteWikiRepository {
     return rows.map(toProposal);
   }
 
+  /** The waiting proposals of these folders, oldest first. */
+  pendingIn(folders: string[]): ProposalRecord[] {
+    return this.listProposals(folders, 'pending').reverse();
+  }
+
+  setAnswerId(id: number, answerId: string | null): void {
+    this.db.prepare('UPDATE wiki_proposals SET answer_id = ? WHERE id = ?').run(answerId, id);
+  }
+
+  /** The change that put this proposal into its page. */
+  appliedOperationOf(proposalId: number): number {
+    return this.db.prepare("SELECT id FROM wiki_operations WHERE proposal_id = ? AND status = 'done' ORDER BY id DESC")
+      .pluck().get(proposalId) as number;
+  }
+
   pendingOfPage(folder: string, pageId: string): ProposalRecord[] {
     const rows = this.db.prepare("SELECT * FROM wiki_proposals WHERE folder = ? AND page_id = ? AND status = 'pending'")
       .all(folder, pageId) as ProposalRow[];

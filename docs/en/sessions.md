@@ -110,7 +110,7 @@ What was asked and answered is text of the conversation, so it is removed from t
 
 ### Held answers (sent 5 seconds later)
 
-An answer can be left with the hub for 5 seconds, during which it can be taken back. It covers the questions and permission requests of conversations (`session_request`) and the confirmations and to-dos of threads (`action`). `POST /api/sessions/:id/requests/:requestId/answer` is a separate route and still sends at once. Operator only (no task key, conversation key or read-only device).
+An answer can be left with the hub for 5 seconds, during which it can be taken back. It covers the questions and permission requests of conversations (`session_request`) the confirmations and to-dos of threads (`action`), and proposals to the wiki (`wiki_proposal`). `POST /api/sessions/:id/requests/:requestId/answer` is a separate route and still sends at once. Operator only (no task key, conversation key or read-only device).
 
 | API | What it does |
 |---|---|
@@ -119,15 +119,29 @@ An answer can be left with the hub for 5 seconds, during which it can be taken b
 | `POST /api/held-answers/:id/cancel` | Take back. 409 `already_sending` once it is being sent |
 | `POST /api/held-answers/:id/dismiss` | Put a `returned` one away |
 
-- `id` is a UUID the sender makes. `itemId` is `requests[].id` of `GET /api/sessions/:id` for `session_request`, and the `id` of the confirmation or to-do for `action`.
-- `rev` stands for the content as it was read, and is compared both when holding and when sending. For `action` it is the `rev` of `GET /api/actions` as text. No API returns the `rev` of a `session_request` yet (it comes with the screen).
-- What cannot be undone (a permission request, or a confirmation marked `irreversible`) needs `openedDetail: true`, else 409 `open_detail_first`.
+- `id` is a UUID the sender makes. `itemId` is `requests[].id` of `GET /api/sessions/:id` for `session_request`, the `id` of the confirmation or to-do for `action`, and the `id` of the proposal for `wiki_proposal`.
+- The answer to a `wiki_proposal` is `{ action: 'apply', acknowledgeSecrets?, confirmUnseen? }` or `{ action: 'reject' }`; its `rev` is the proposal's `revision`.
+- `rev` stands for the content as it was read, and is compared both when holding and when sending. For `action` it is the `rev` of `GET /api/actions` as text. The `rev` of a `session_request` is returned by `GET /api/waiting-items`.
+- What is answered only after it was opened (`openFirst` in the list: a permission request, a confirmation or to-do marked `irreversible`, a wiki proposal with something that looks like a secret, a conflict other than `none`, or automatic updates nobody has looked at) needs `openedDetail: true`, else 409 `open_detail_first`.
 - One answer is held per item (409 `already_held`). An answer that does not fit is refused with 400 when it is held.
 - An answer that could not be given becomes `returned`, and keeps why (`reasonCode`) and what was answered. It is not sent again by itself. `dismiss` it, or answer the same item again, to remove it.
 - If the item is answered directly meanwhile, the direct answer goes and the held one is `returned` (`already_answered`). A confirmation or to-do gives `already_answered` when it was answered first and `withdrawn` when it was withdrawn.
 - A held answer outlives the hub and is sent after the restart (after conversations are recovered). An answer of one `id` is taken once. Nothing is sent while an upgrade waits for confirmation or during a rollback.
 - Once sent, cancelled or put away, the answer and the title are removed from the database.
 - The notification is `held-answer:updated` (`id`, `source`, `itemId`, `state`).
+
+### The list of what waits for you
+
+Everything that waits for an answer in one list, wherever it is kept (the ledger, conversations, wiki proposals). Nothing is copied: each read asks every source. Operator only. Answers go through `POST /api/held-answers` above.
+
+| API | What it does |
+|---|---|
+| `GET /api/waiting-items` | `{ items, held, unavailable, total }`. `items`: oldest first, 500 at most (`total` counts all). `held`: the held, being sent and returned answers. A source that could not be read is named in `unavailable` and the others are returned. What is in an archived thread or conversation is left out |
+| `GET /api/waiting-items/:source/:itemId` | `{ item, detail }`: all that is needed to answer it. A closed one has `open: false`; 404 when there is none |
+
+- An item carries the names of its thread (and parent) and project, `kind` (`confirm` / `todo`), `openFirst` and `choices`. `choices[].answer` can be sent as it is (the recommended one first); with none, open the item to answer it.
+- The `apply` choice of a wiki proposal carries the confirmations it needs now (`acknowledgeSecrets` / `confirmUnseen`). A screen shows `secretFindings` and `unseenChanges` of the detail before letting `apply` be chosen.
+- `waiting-items:updated` (no content) is sent only when the list (source, ID, `rev`) changes.
 
 ## Background work
 

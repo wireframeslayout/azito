@@ -76,6 +76,10 @@ const proposalSchema = z.object({
   decidedAt: z.string().nullable(),
 });
 
+export const proposalDetailSchema = proposalSchema.extend({
+  diff: z.array(diffLineSchema), requiresUnseenConfirmation: z.boolean(), unseenChanges: z.array(diffLineSchema),
+});
+
 const historyEntrySchema = z.object({
   operationId: z.number(),
   scope: scopeSchema,
@@ -187,7 +191,7 @@ export const wikiRouteContract = {
   'GET /api/wiki/proposals/:id': {
     summary: 'One proposal with its difference.',
     params: idParams,
-    response: proposalSchema.extend({ diff: z.array(diffLineSchema), requiresUnseenConfirmation: z.boolean(), unseenChanges: z.array(diffLineSchema) }),
+    response: proposalDetailSchema,
     errors,
     validateInput: true,
   },

@@ -20,7 +20,7 @@ describe('a person\'s own edit', () => {
 describe('history', () => {
   it('names the page, also after the page is gone', async () => {
     const made = await fx.wiki.changes.propose(OPERATOR, proposal({ pageId: 'p', title: 'Ports', kind: 'fact', source: 's', body: 'a\n' }));
-    const { operationId } = await fx.wiki.changes.apply(OPERATOR, made.proposalId, { revision: 1 });
+    const { operationId } = await fx.wiki.changes.apply(OPERATOR, made.proposalId, { revision: 1 }, null);
     await fx.wiki.pages.revert(OPERATOR, operationId);
     expect((await fx.wiki.queries.history(OPERATOR, {})).map((h) => h.title)).toEqual(['Ports', 'Ports']);
   });
@@ -31,9 +31,9 @@ describe('a proposal that can no longer be applied', () => {
     const { version } = await createPage(fx.wiki, { pageId: 'p', body: 'a\n' });
     const lost = await fx.wiki.changes.propose(OPERATOR, proposal({ pageId: 'p', baseVersion: version, body: 'x\n', autoApply: false }));
     const won = await fx.wiki.changes.propose(OPERATOR, proposal({ pageId: 'p', baseVersion: version, body: 'y\n', autoApply: false }));
-    await fx.wiki.changes.apply(OPERATOR, won.proposalId, { revision: 1 });
+    await fx.wiki.changes.apply(OPERATOR, won.proposalId, { revision: 1 }, null);
     expect((await fx.wiki.queries.getProposal(OPERATOR, lost.proposalId)).status).toBe('stale');
-    await fx.wiki.changes.reject(OPERATOR, lost.proposalId);
+    await fx.wiki.changes.reject(OPERATOR, lost.proposalId, null, null);
     expect((await fx.wiki.queries.getProposal(OPERATOR, lost.proposalId)).status).toBe('rejected');
     expect((await read()).autoApplyBlocked).toBe(false);
   });

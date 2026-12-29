@@ -40,6 +40,8 @@ import { sessionRouteContract } from './routes/sessions';
 import { wikiRouteContract } from './routes/wiki';
 import { actionRouteContract } from './routes/actions';
 import { heldAnswerRouteContract } from './routes/heldAnswers';
+import { waitingItemRouteContract } from './routes/waitingItems';
+export { wikiProposalAnswerSchema } from './routes/heldAnswers';
 export { actionAnswerSchema, actionContentSchema, actionWithdrawReasonSchema } from './routes/actions';
 import { mcpRouteContract } from './routes/mcp';
 import { messageRouteContract } from './routes/messages';
@@ -110,6 +112,7 @@ export const contract = {
   ...wikiRouteContract,
   ...actionRouteContract,
   ...heldAnswerRouteContract,
+  ...waitingItemRouteContract,
   ...mcpRouteContract,
   ...messageRouteContract,
   ...windowAttachmentRouteContract,

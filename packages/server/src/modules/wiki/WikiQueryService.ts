@@ -112,21 +112,41 @@ export class WikiQueryService {
     return { ...this.proposalView(proposal), ...this.proposalDiff(proposal) };
   }
 
+  /** The proposals that wait for a person, oldest first. Only the database is read, so that it can be asked at any time. */
+  pendingProposals(): Array<ProposalView & Pick<ProposalDetail, 'requiresUnseenConfirmation'>> {
+    return this.store.pendingIn(this.scopes.allFolders())
+      .map((p) => ({ ...this.proposalView(p), requiresUnseenConfirmation: this.requiresUnseenConfirmation(p) }));
+  }
+
+  /** `getProposal` from the database alone; null when there is none, or its project is gone. */
+  proposalById(id: number): ProposalDetail | null {
+    const proposal = this.store.findProposal(id);
+    if (!proposal || !this.scopes.scopeOf(proposal.folder)) return null;
+    return { ...this.proposalView(proposal), ...this.proposalDiff(proposal) };
+  }
+
+  /** Whether the change cannot be told apart from automatic updates nobody has looked at. */
+  private requiresUnseenConfirmation({ folder, pageId, status, baseContent, content }: ProposalRecord): boolean {
+    if (status !== 'pending' || baseContent === null || this.store.unreviewedAuto(folder, pageId).length === 0) return false;
+    const { seenContent } = this.store.pageState(folder, pageId);
+    return seenContent !== null && seenAfterPersonChange(seenContent, baseContent, content, true) === null;
+  }
+
   /**
    * The difference a person is asked to judge. When the change cannot be told apart from automatic updates nobody has
    * looked at, it starts from what was last seen, and those updates are listed by themselves too.
    */
   private proposalDiff(p: ProposalRecord): Pick<ProposalDetail, 'diff' | 'requiresUnseenConfirmation' | 'unseenChanges'> {
     const { folder, pageId, baseContent, content } = p;
-    const { seenContent } = this.store.pageState(folder, pageId);
-    const unseen = p.status === 'pending' && this.store.unreviewedAuto(folder, pageId).length > 0;
-    if (unseen && seenContent !== null && baseContent !== null && seenAfterPersonChange(seenContent, baseContent, content, true) === null) {
+    if (this.requiresUnseenConfirmation(p)) {
+      // What the check above asks for is there.
+      const seenContent = this.store.pageState(folder, pageId).seenContent!;
       // The mark of an unseen update is the hub's, not a change of the page.
       const unmarked = (text: string): string => serializePage({ ...parsePage(text), autoUpdated: false });
       return {
         diff: annotatedDiff(unmarked(seenContent), unmarked(content)),
         requiresUnseenConfirmation: true,
-        unseenChanges: annotatedDiff(unmarked(seenContent), unmarked(baseContent)),
+        unseenChanges: annotatedDiff(unmarked(seenContent), unmarked(baseContent!)),
       };
     }
     return { diff: annotatedDiff(baseContent ?? '', content), requiresUnseenConfirmation: false, unseenChanges: [] };

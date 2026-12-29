@@ -32,10 +32,10 @@ describe('a person\'s apply next to an update nobody saw', () => {
     expect(view.requiresUnseenConfirmation).toBe(true);
     expect(view.diff.filter((l) => l.type === 'add').map((l) => l.text)).toEqual(expect.arrayContaining(['b', 'bad']));
     expect(view.unseenChanges.filter((l) => l.type === 'add').map((l) => l.text)).toEqual(['bad']);
-    await expect(fx.wiki.changes.apply(OPERATOR, id, { revision: 1 })).rejects.toMatchObject({ code: 'unseen_updates_not_confirmed' });
+    await expect(fx.wiki.changes.apply(OPERATOR, id, { revision: 1 }, null)).rejects.toMatchObject({ code: 'unseen_updates_not_confirmed' });
     expect((await read()).body).toBe('a\nbad\n');
 
-    await fx.wiki.changes.apply(OPERATOR, id, { revision: 1, confirmUnseen: true });
+    await fx.wiki.changes.apply(OPERATOR, id, { revision: 1, confirmUnseen: true }, null);
     expect(await read()).toMatchObject({ body: 'b\nbad\n', unreviewedAutoUpdate: false, unreviewedChanges: [] });
   });
 
@@ -51,7 +51,7 @@ describe('a person\'s apply next to an update nobody saw', () => {
     await propose(`${lines}\nbad\n`);
     const id = (await propose(`${lines.replace('l1', 'mine')}\nbad\n`, { conflict: 'unknown' })).proposalId;
     expect(await fx.wiki.queries.getProposal(OPERATOR, id)).toMatchObject({ requiresUnseenConfirmation: false, unseenChanges: [] });
-    await fx.wiki.changes.apply(OPERATOR, id, { revision: 1 });
+    await fx.wiki.changes.apply(OPERATOR, id, { revision: 1 }, null);
     expect((await read()).unreviewedAutoUpdate).toBe(true);
     await fx.wiki.pages.revertToSeen(OPERATOR, PROJECT, 'p', { version: (await read()).version });
     expect((await read()).body).toContain('mine');

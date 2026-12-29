@@ -110,7 +110,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 
 ### 預けた答え（5 秒後に送る）
 
-答えをハブに 5 秒預け、その間は取り消せる。対象は、会話の質問と許可の求め（`session_request`）と、スレッドの確認と ToDo（`action`）。`POST /api/sessions/:id/requests/:requestId/answer` は別の口で、いままでどおりすぐ届く。operator だけが使える（タスクの鍵・会話の鍵・読むだけの端末は使えない）。
+答えをハブに 5 秒預け、その間は取り消せる。対象は、会話の質問と許可の求め（`session_request`）、スレッドの確認と ToDo（`action`）、Wiki の提案（`wiki_proposal`）。`POST /api/sessions/:id/requests/:requestId/answer` は別の口で、いままでどおりすぐ届く。operator だけが使える（タスクの鍵・会話の鍵・読むだけの端末は使えない）。
 
 | API | 内容 |
 |---|---|
@@ -119,15 +119,29 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 | `POST /api/held-answers/:id/cancel` | 取り消す。渡し始めたあとは 409 `already_sending` |
 | `POST /api/held-answers/:id/dismiss` | 戻ってきたもの（`returned`）を片付ける |
 
-- `id` は送る側が作る UUID。`itemId` は、`session_request` なら `GET /api/sessions/:id` の `requests[].id`、`action` なら確認・ToDo の `id`。
-- `rev` は読んだときの中身を表す文字で、預けるときと渡すときの両方で比べる。`action` は `GET /api/actions` の `rev` を文字にしたもの。`session_request` の `rev` を返す API はまだ無い（画面の件で足す）。
-- 取り返しのつかないもの（許可の求めと、`irreversible` の確認）は、`openedDetail: true` が無ければ 409 `open_detail_first`。
+- `id` は送る側が作る UUID。`itemId` は、`session_request` なら `GET /api/sessions/:id` の `requests[].id`、`action` なら確認・ToDo の `id`、`wiki_proposal` なら提案の `id`。
+- `wiki_proposal` の答えは `{ action: 'apply', acknowledgeSecrets?, confirmUnseen? }` か `{ action: 'reject' }`。`rev` は提案の `revision`。
+- `rev` は読んだときの中身を表す文字で、預けるときと渡すときの両方で比べる。`action` は `GET /api/actions` の `rev` を文字にしたもの。`session_request` の `rev` は `GET /api/waiting-items` が返す。
+- 開いてから答えるもの（一覧の `openFirst`: 許可の求め、`irreversible` の確認と ToDo、秘密らしい文字がある・食い違いが「なし」でない・誰も見ていない自動の更新に重なる Wiki の提案）は、`openedDetail: true` が無ければ 409 `open_detail_first`。
 - 1 つのものに預けられる答えは 1 つ（409 `already_held`）。形や選択肢が合わない答えは、預けるときに 400。
 - 渡せなかった答えは `returned` になり、理由（`reasonCode`）と答えを持ったまま残る。自動では送り直さない。`dismiss` するか、同じものに答え直すと消える。
 - 預けている間に直接答えると、直接の答えが届き、預けた方は `returned`（`already_answered`）。確認と ToDo は、先に答えられていれば `already_answered`、取り下げられていれば `withdrawn`。
 - ハブが止まっても預けた答えは残り、起動し直すと（会話の復旧のあとに）渡る。同じ `id` の答えは 1 回しか入らない。更新の確認待ちと、前の版に戻す処理の間は渡さない。
 - 渡した・取り消した・片付けたあとは、答えと題を DB から消す。
 - 知らせは `held-answer:updated`（`id`・`source`・`itemId`・`state`）。
+
+### 決めてもらうことの一覧
+
+置いてある所（台帳・会話・Wiki の提案）に関係なく、答えを待っているものを 1 つの一覧で読む。写しは持たず、読むたびに元から集める。operator だけが使える。答えは上の `POST /api/held-answers` で送る。
+
+| API | 内容 |
+|---|---|
+| `GET /api/waiting-items` | `{ items, held, unavailable, total }`。`items` は古い順に 500 件まで（`total` は全部の数）。`held` は預かり中・送信中・戻ってきた答え。読めなかった元は `unavailable` に名前が入り、ほかは返る。しまってあるスレッド・会話のものは出ない |
+| `GET /api/waiting-items/:source/:itemId` | `{ item, detail }`。答えるのに要る中身が全部付く。閉じたものは `open: false`、無ければ 404 |
+
+- 項目には、スレッド（親も）とプロジェクトの名前、`kind`（`confirm` / `todo`）、`openFirst`、`choices` が付く。`choices[].answer` はそのまま送れる（おすすめが先頭）。空なら、開いて答える。
+- Wiki の提案の「反映」の答えには、いま必要な確かめ（`acknowledgeSecrets` / `confirmUnseen`）が入る。画面は、詳細の `secretFindings` と `unseenChanges` を見せてから反映を選ばせる。
+- 一覧（元・番号・`rev` の並び）が変わったときだけ、`waiting-items:updated` を出す。中身は空。
 
 ## 裏の作業
 

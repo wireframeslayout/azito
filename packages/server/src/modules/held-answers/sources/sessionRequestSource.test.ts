@@ -31,7 +31,7 @@ beforeEach(async () => {
   clock = new FakeClock();
   source = sessionRequestSource({ requests: hub.sessions.requests, service: hub.sessions.service, sessions: new SqliteSessionRepository(hub.db) });
   service = new HeldAnswerService({
-    repo: new SqliteHeldAnswerRepository(hub.db), sources: { action: source, session_request: source }, blocked: () => null,
+    repo: new SqliteHeldAnswerRepository(hub.db), sources: { action: source, session_request: source, wiki_proposal: source }, blocked: () => null,
     clock, delayMs: 5000, changed: () => {}, warn: () => {},
   });
 });

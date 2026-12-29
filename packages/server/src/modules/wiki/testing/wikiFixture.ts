@@ -32,6 +32,7 @@ export interface OpenOverrides {
   run?: typeof runGitSpec;
   files?: WikiFiles;
   projects?: WikiProjectRef[];
+  changed?: () => void;
 }
 
 export function openWiki(dir: string, overrides: OpenOverrides = {}, onDatabase: (db: SqliteDatabase) => void = () => undefined): WikiModule {
@@ -47,6 +48,7 @@ export function openWiki(dir: string, overrides: OpenOverrides = {}, onDatabase:
     env: process.env,
     projects: { findAll: () => projects, findById: (id) => projects.find((p) => p.id === id) ?? null },
     log: { warn: () => undefined },
+    changed: overrides.changed ?? (() => undefined),
   });
 }
 
@@ -80,7 +82,7 @@ export function proposal(input: Partial<ProposalInput> & Pick<ProposalInput, 'bo
 export async function createPage(wiki: WikiModule, input: Partial<ProposalInput> & Pick<ProposalInput, 'body'>): Promise<{ pageId: string; version: string }> {
   const scope = input.scope ?? { type: 'project' as const, projectId: 1 };
   const made = await wiki.changes.propose(OPERATOR, proposal({ title: 'Page', kind: 'fact', source: 'docs', ...input, scope }));
-  await wiki.changes.apply(OPERATOR, made.proposalId, { revision: 1 });
+  await wiki.changes.apply(OPERATOR, made.proposalId, { revision: 1 }, null);
   const page = await wiki.queries.readPage(OPERATOR, scope, made.pageId);
   return { pageId: made.pageId, version: page.version };
 }

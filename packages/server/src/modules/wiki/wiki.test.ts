@@ -92,8 +92,8 @@ describe('scope of a session', () => {
   it('cannot apply, reject, revert, review or change the settings', async () => {
     const made = await fx.wiki.changes.propose(SESSION, proposal({ title: 't', kind: 'rule', source: 's', body: 'y\n' }));
     for (const call of [
-      () => fx.wiki.changes.apply(SESSION, made.proposalId, { revision: 1 }),
-      () => fx.wiki.changes.reject(SESSION, made.proposalId),
+      () => fx.wiki.changes.apply(SESSION, made.proposalId, { revision: 1 }, null),
+      () => fx.wiki.changes.reject(SESSION, made.proposalId, null, null),
       () => fx.wiki.pages.revert(SESSION, 1),
       () => fx.wiki.pages.revertToSeen(SESSION, PROJECT, made.pageId, { version: 'x' }),
       () => fx.wiki.pages.review(SESSION, PROJECT, made.pageId, { version: 'x' }),
@@ -124,7 +124,7 @@ describe('proposals', () => {
     const { pageId, version } = await createPage(fx.wiki, { body: 'a\n' });
     fx.wiki.queries.updateSettings(OPERATOR, { autoApplyEnabled: false, autoApplyMaxLines: 10 });
     const first = await fx.wiki.changes.propose(SESSION, proposal({ pageId, baseVersion: version, body: 'b\n' }));
-    await fx.wiki.changes.reject(OPERATOR, first.proposalId);
+    await fx.wiki.changes.reject(OPERATOR, first.proposalId, null, null);
     fx.wiki.queries.updateSettings(OPERATOR, { autoApplyEnabled: true, autoApplyMaxLines: 10 });
     const second = await fx.wiki.changes.propose(SESSION, proposal({ pageId, baseVersion: version, body: 'b\n' }));
     expect(second.autoApplied).toBe(false);
@@ -141,7 +141,7 @@ describe('proposals', () => {
 
   it('does not revert over a later change, and reverting a new page removes it', async () => {
     const created = await fx.wiki.changes.propose(OPERATOR, proposal({ title: 't', kind: 'fact', source: 's', body: 'a\n' }));
-    const first = await fx.wiki.changes.apply(OPERATOR, created.proposalId, { revision: 1 });
+    const first = await fx.wiki.changes.apply(OPERATOR, created.proposalId, { revision: 1 }, null);
     const page = await fx.wiki.queries.readPage(OPERATOR, PROJECT, created.pageId);
     const later = await fx.wiki.changes.propose(SESSION, proposal({ pageId: created.pageId, baseVersion: page.version, body: 'b\n' }));
     await expect(fx.wiki.pages.revert(OPERATOR, first.operationId)).rejects.toMatchObject({ code: 'page_changed', status: 409 });
@@ -154,8 +154,8 @@ describe('proposals', () => {
     const { pageId, version } = await createPage(fx.wiki, { kind: 'rule', body: 'a\n' });
     const first = await fx.wiki.changes.propose(SESSION, proposal({ pageId, baseVersion: version, body: 'b\n' }));
     const second = await fx.wiki.changes.propose(SESSION, proposal({ pageId, baseVersion: version, body: 'c\n' }));
-    await fx.wiki.changes.apply(OPERATOR, first.proposalId, { revision: 1 });
-    await expect(fx.wiki.changes.apply(OPERATOR, second.proposalId, { revision: 1 })).rejects.toMatchObject({ code: 'page_changed' });
+    await fx.wiki.changes.apply(OPERATOR, first.proposalId, { revision: 1 }, null);
+    await expect(fx.wiki.changes.apply(OPERATOR, second.proposalId, { revision: 1 }, null)).rejects.toMatchObject({ code: 'page_changed' });
     expect((await fx.wiki.queries.getProposal(OPERATOR, second.proposalId)).status).toBe('stale');
     await expect(fx.wiki.changes.propose(SESSION, proposal({ pageId, baseVersion: version, body: 'd\n' }))).rejects.toMatchObject({ code: 'page_changed' });
   });
@@ -191,7 +191,7 @@ describe('proposals', () => {
     fx.wiki.queries.updateSettings(OPERATOR, { autoApplyEnabled: false, autoApplyMaxLines: 10 });
     await fx.wiki.changes.propose(SESSION, proposal({ pageId, baseVersion: version, body: 'b\n' }));
     const winner = await fx.wiki.changes.propose(SESSION, proposal({ pageId, baseVersion: version, body: 'c\n' }));
-    await fx.wiki.changes.apply(OPERATOR, winner.proposalId, { revision: 1 });
+    await fx.wiki.changes.apply(OPERATOR, winner.proposalId, { revision: 1 }, null);
     fx.wiki.queries.updateSettings(OPERATOR, { autoApplyEnabled: true, autoApplyMaxLines: 10 });
     const page = await fx.wiki.queries.readPage(OPERATOR, PROJECT, pageId);
     expect(await fx.wiki.changes.propose(SESSION, proposal({ pageId, baseVersion: page.version, body: 'd\n' }))).toMatchObject({ autoApplied: true });

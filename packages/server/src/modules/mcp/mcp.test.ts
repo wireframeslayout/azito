@@ -64,6 +64,7 @@ beforeEach(async () => {
     env: process.env,
     projects: { findAll: () => PROJECTS, findById: (id) => PROJECTS.find((p) => p.id === id) ?? null },
     log: { warn },
+    changed: () => {},
   });
   await wiki.init();
   const messageRepo = new SqliteMessageRepository(db);
@@ -137,7 +138,7 @@ async function seed(projectId: number | null, pageId: string, title: string, bod
   const { proposalId } = await wiki.changes.propose(OPERATOR, {
     scope, pageId, title, kind: 'procedure', source: 'a test', body, conflict: 'none', autoApply: false, provenance: { by: 'me', source: 'test' },
   });
-  await wiki.changes.apply(OPERATOR, proposalId, { revision: 1 });
+  await wiki.changes.apply(OPERATOR, proposalId, { revision: 1 }, null);
 }
 
 describe('what a conversation\'s claude is given', () => {
@@ -230,7 +231,7 @@ describe('the tools', () => {
     expect(answers.filter((a) => !a.isError)).toHaveLength(SESSION_PENDING_LIMIT);
     expect(answers.filter((a) => a.text.startsWith('too_many_pending'))).toHaveLength(3);
     const [first] = await wiki.queries.listProposals(OPERATOR, { status: 'pending' });
-    await wiki.changes.reject(OPERATOR, first!.id);
+    await wiki.changes.reject(OPERATOR, first!.id, null, null);
     expect((await tool(key, 'wiki_propose', newPage('One more', 'Body'))).isError).toBeUndefined();
   });
 });
