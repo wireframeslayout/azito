@@ -35,7 +35,7 @@ vi.mock('../../../api/contractClient', () => ({
     ? { status: 200, body: { conversationList: mocks.listed.map((id) => ({ id })) } }
     : mocks.readSession(args.params.id)),
 }));
-vi.mock('../../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats }));
+vi.mock('../../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats, RETRY_DELAYS_MS: [60_000] }));
 vi.mock('../../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => false }));
 vi.mock('../../threads/ThreadView', () => ({ default: () => null }));
 // The tabs' own content needs the hub; here only which tabs are open is looked at.

@@ -436,6 +436,21 @@
         "environments": "Environments",
         "actions": "Actions"
       },
+      "threads": {
+        "label": "Threads",
+        "crossProject": "Cross-project",
+        "more": "{{count}} more",
+        "empty": "No threads yet",
+        "failed": "The threads cannot be loaded",
+        "pressedGone": "That row is no longer there.",
+        "stale": "Not up to date",
+        "mark": {
+          "stopped": "Stopped",
+          "mine": "Waiting for you: {{count}}",
+          "working": "Working",
+          "fresh": "New reply"
+        }
+      },
       "addEnvironment": "Add environment",
       "search": "Search",
       "collapse": "Collapse the sidebar",

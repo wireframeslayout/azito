@@ -45,7 +45,7 @@ export default function SidebarSheet({ onAddEnvironment, openRef }: {
         </div>,
         slot,
       )}
-      <BottomSheet open={open} onClose={close} label={t('frame.next.menu')}>
+      <BottomSheet open={open} onClose={close} label={t('frame.next.menu')} holdsHeightWhilePressed>
         <NextSidebar onSearch={() => { close(); openSearch(trigger.current); }} onAddEnvironment={onAddEnvironment} onOpen={closeForOpen} />
       </BottomSheet>
     </>

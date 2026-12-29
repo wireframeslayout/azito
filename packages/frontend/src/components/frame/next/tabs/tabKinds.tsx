@@ -12,7 +12,7 @@ import NewThread from '../../../threads/NewThread';
 import ThreadView from '../../../threads/ThreadView';
 import { panelDomId } from './domIds';
 import { focusWhenUsable } from './focusWhenUsable';
-import type { CloseConfirm, KnownTab, TabBodyProps, TabData, TabKind, TabKindName } from './tabTypes';
+import type { CloseConfirm, KnownTab, TabBodyProps, TabData, TabKind, TabKindName, TabTitleContext } from './tabTypes';
 
 type Guard = (value: unknown) => boolean;
 const text: Guard = (value) => typeof value === 'string' && value !== '';
@@ -67,6 +67,9 @@ function ThreadBody({ data, isVisible, close, setData, setTitle }: TabBodyProps<
     />
   );
 }
+
+const threadName = (data: TabData['thread'], { threads }: TabTitleContext): string | null =>
+  threads.find((thread) => thread.id === data.threadId)?.title ?? null;
 
 const chatId = (data: TabData['chat']): string => (data.sessionId === undefined ? `chat:list:${data.projectId}` : `chat:${data.sessionId}`);
 const threadTabId = (data: TabData['thread']): string => `thread:${data.threadId}`;
@@ -148,6 +151,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['chat']>({ projectId: count, sessionId: optional(count) }),
     idOf: chatId,
     watchedId: chatId,
+    threadOf: () => null,
     renameServer: (data) => data,
     title: (data, savedTitle, { t, chats }) => {
       const chat = chats.find((c) => c.id === data.sessionId);
@@ -162,9 +166,11 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['thread']>({ threadId: count, sessionId: optional(count) }),
     idOf: threadTabId,
     watchedId: (data) => (data.sessionId === undefined ? threadTabId(data) : `chat:${data.sessionId}`),
+    threadOf: (data) => data.threadId,
     renameServer: (data) => data,
     // A thread of a conversation that has no name yet has an empty title.
-    title: (data, savedTitle) => savedTitle || `#${data.threadId}`,
+    listedName: threadName,
+    title: (data, savedTitle, context) => (threadName(data, context) ?? savedTitle) || `#${data.threadId}`,
     icon: () => ({ name: 'transcript' }),
     Body: ThreadBody,
     closeConfirm: confirmDirtyClose,
@@ -173,6 +179,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['file']>({ serverName: text, path: text, projectId: optional(count), line: optional(count) }),
     idOf: fileId,
     watchedId: fileId,
+    threadOf: () => null,
     renameServer: renameServerField,
     title: (data, savedTitle) => savedTitle ?? data.path,
     icon: (_data, title) => {
@@ -186,6 +193,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['storage-file']>({ projectId: count, filename: text, originalName: text }),
     idOf: storageFileId,
     watchedId: storageFileId,
+    threadOf: () => null,
     renameServer: (data) => data,
     title: (data) => data.originalName,
     icon: (data) => {
@@ -199,6 +207,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['diff']>({ serverName: text, path: text, baseBranch: optional(text), projectId: optional(count) }),
     idOf: diffId,
     watchedId: diffId,
+    threadOf: () => null,
     renameServer: renameServerField,
     title: (data, _savedTitle, { t }) => t('workspace:tab.labels.diff', { base: data.baseBranch || 'HEAD' }),
     icon: () => ({ name: 'kanban' }),
@@ -209,6 +218,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['actions']>({ threadId: optional(count) }),
     idOf: actionsId,
     watchedId: actionsId,
+    threadOf: () => null,
     renameServer: (data) => data,
     title: (data, _savedTitle, { t }) => (data.threadId === undefined
       ? t('workspace:actions.title')
@@ -222,6 +232,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     parse: shape<TabData['new-thread']>({ projectId: optional(count) }),
     idOf: () => NEW_THREAD_TAB,
     watchedId: () => NEW_THREAD_TAB,
+    threadOf: () => null,
     renameServer: (data) => data,
     title: (_data, _savedTitle, { t }) => t('workspace:newThread.title'),
     icon: () => ({ name: 'plus' }),

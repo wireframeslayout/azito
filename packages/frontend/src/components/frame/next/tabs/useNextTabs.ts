@@ -4,6 +4,7 @@ import { useIsReadOnly } from '../../../../hooks/useAuthSelf';
 import { useChatSessions } from '../../../../hooks/useChatSessions';
 import { useConfirm } from '../../../../hooks/useConfirm';
 import { useServerStatuses } from '../../../../hooks/useServerStatuses';
+import { useThreads } from '../../../../hooks/useThreads';
 import { useToast } from '../../../../hooks/useToast';
 import { useWorkspaceTargets } from '../../../../hooks/useWorkspaceTargets';
 import type { IconName } from '../../../ui/Icon';
@@ -100,17 +101,31 @@ function useKeySet(): [ReadonlySet<string>, (key: string, included: boolean) => 
   return [keys, set];
 }
 
-export function useNextTabs(): NextTabs {
+/** `covered`: a global page stands over the tabs, so none of them is being looked at. */
+export function useNextTabs(covered: boolean): NextTabs {
   const { t } = useTranslation('workspace');
   const confirm = useConfirm();
   const chats = useChatSessions();
+  const { threads } = useThreads();
   const readOnly = useIsReadOnly();
-  const { setActiveTabId } = useWorkspaceTargets();
+  const { setActiveTabId, setWatchedThreadId } = useWorkspaceTargets();
   const [state, setState] = usePersistedTabs();
   useRenamedServers(state.tabs, setState);
   useForgottenTitles(readOnly, state.tabs, setState);
   const [dirty, setDirty] = useKeySet();
   const [failed, setFailed] = useKeySet();
+
+  // A tab not drawn yet hears of a new name only from the list, which an archived thread leaves.
+  useEffect(() => {
+    if (readOnly) return;
+    setState((current) => current.tabs.reduce((next, tab) => {
+      if (tab.status !== 'ok') return next;
+      const name = kindFor(tab).listedName?.(tab.data, { t, chats, threads }) ?? null;
+      return name === null ? next : setTabTitle(next, tab.key, name);
+    }, current));
+    // Only when the list is read anew: what a tab has drawn since may be newer than the list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threads, readOnly]);
 
   const items: TabItem[] = state.tabs.map((tab) => {
     const common = { tab, key: tab.key, dirty: dirty.has(tab.key) };
@@ -119,7 +134,7 @@ export function useNextTabs(): NextTabs {
     }
     const kind = kindFor(tab);
     // Not even before it is taken out.
-    const title = kind.title(tab.data, readOnly && TAB_TITLE_IS_PRIVATE[tab.kind] ? null : tab.title, { t, chats });
+    const title = kind.title(tab.data, readOnly && TAB_TITLE_IS_PRIVATE[tab.kind] ? null : tab.title, { t, chats, threads });
     return { ...common, title, icon: kind.icon(tab.data, title), Body: kind.Body };
   });
 
@@ -177,12 +192,16 @@ export function useNextTabs(): NextTabs {
   }, [hasDirty]);
 
   // The selected tab of the pane last touched counts as watched (its conversation is not announced); one that cannot be
-  // shown does not.
+  // shown or seen does not.
   const activeId = activeKey(state);
   const shown = state.tabs.find((tab) => tab.key === activeId);
-  const shownId = shown?.status === 'ok' && !failed.has(shown.key) ? kindFor(shown).watchedId(shown.data) : null;
+  const seen = shown?.status === 'ok' && !failed.has(shown.key) && !covered ? shown : null;
+  const shownId = seen ? kindFor(seen).watchedId(seen.data) : null;
+  const shownThreadId = seen ? kindFor(seen).threadOf(seen.data) : null;
   useEffect(() => { setActiveTabId(shownId); }, [shownId, setActiveTabId]);
+  useEffect(() => { setWatchedThreadId(shownThreadId); }, [shownThreadId, setWatchedThreadId]);
   useEffect(() => () => setActiveTabId(null), [setActiveTabId]);
+  useEffect(() => () => setWatchedThreadId(null), [setWatchedThreadId]);
 
   return { items, layout: state.layout, activeId, open: open as OpenTab, replace, select, close, move, moveTo, merge, focusPane, resize, setTitle, setData, setDirty, setFailed };
 }

@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useIsReadOnly } from '../../../../hooks/useAuthSelf';
 import { matchSettingsPath, paths } from '../../../../paths';
+import ReadScopeGate from '../../../ReadScopeGate';
+import ThreadTree from '../../../threads/ThreadTree';
 import { Button } from '../../../ui/Button';
 import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
@@ -60,8 +62,11 @@ export default function NextSidebar({ onSearch, onAddEnvironment, collapse, onOp
         )}
       </div>
       <SidebarNav onAddEnvironment={readOnly ? null : onAddEnvironment} onOpen={onOpen} />
-      {/* The list of threads goes here (#1027). */}
-      <div className="next-sidebar-threads" />
+      <div className="next-sidebar-threads">
+        <ReadScopeGate compact>
+          <ThreadTree onOpen={onOpen} />
+        </ReadScopeGate>
+      </div>
       <NextActiveWindows onOpen={onOpen} />
       <div className="next-sidebar-foot">
         <Button onClick={returnToCurrent}>
