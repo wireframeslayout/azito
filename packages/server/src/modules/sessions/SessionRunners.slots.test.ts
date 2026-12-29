@@ -16,11 +16,11 @@ function setup(max: number | null = 1) {
           close: vi.fn(), ack: vi.fn(), respond: vi.fn(),
           shutdown: vi.fn(() => { running.delete(ref.sessionId); closers.get(ref.sessionId)?.(); }),
         };
-        return Promise.resolve({ link, welcome: { work: { selfTurn: null, background: [] }, launchSignature: '', openRequests: [] } });
+        return Promise.resolve({ link, welcome: { work: { selfTurn: null, background: [], schedules: [], schedulesUnknown: false }, features: ['schedules_unknown'], launchSignature: '', openRequests: [] } });
       },
       isRunning: async (id: number) => running.has(id),
     },
-    sessions: { find: (id: number) => sessions.get(id) ?? null },
+    sessions: { find: (id: number) => sessions.get(id) ?? null, setSchedulesUnknown: () => {} },
     turns: { cursor: () => 0, unfinished: () => [], undelivered: () => [] },
     requests: { hasWaiting: () => false, unsent: () => [] },
     tools: { runnerAlive: vi.fn() },

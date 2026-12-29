@@ -100,6 +100,7 @@ export interface HarnessOptions {
   cliStarts?: (db: ReturnType<typeof openDatabase>) => { settle(serverName: string): Promise<boolean> };
   secretFileGuard?: SecretFileGuard;
   terminal?: (db: ReturnType<typeof openDatabase>, gate: StopGate) => ISessionTerminal;
+  appControlBlocksMisao?: SessionsDeps['appControlBlocksMisao'];
   /** Where an agent server reaches the hub. */
   publicHubEndpoint?: { url: string; host: string } | null;
   warn?: (message: string) => void;
@@ -192,6 +193,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     } as unknown as TranscriptSourceProvider,
     windows: new SqliteWindowRepository(db),
     hasPendingQuestion: () => false,
+    appControlBlocksMisao: options.appControlBlocksMisao ?? (async () => false),
     cliStarts: options.cliStarts?.(db) ?? { settle: async () => true },
     threads: new ThreadConversations(db),
     threadChanged: options.threadChanged ?? (() => {}),

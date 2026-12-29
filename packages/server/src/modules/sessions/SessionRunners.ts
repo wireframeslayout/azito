@@ -141,9 +141,13 @@ function featuresOf(value: unknown): string[] {
   return Array.isArray(value) && value.every((item): item is string => typeof item === 'string') ? value : [];
 }
 
-/** A runner from before schedules says nothing of them: it has none the hub can know of. */
-function workOf(work: RunnerWork): RunnerWork {
-  return { ...work, schedules: work.schedules ?? [], schedulesUnknown: work.schedulesUnknown ?? false };
+/**
+ * A runner from before `schedules_unknown` cannot be taken at its word: it may say nothing of schedules, or not of the ones
+ * it was not told of. There may be some, whatever it lists.
+ */
+function workOf(work: RunnerWork, features: readonly string[]): RunnerWork {
+  const schedulesUnknown = !features.includes(RUNNER_FEATURE_SCHEDULES_UNKNOWN) || work.schedulesUnknown;
+  return { ...work, schedules: work.schedules ?? [], schedulesUnknown };
 }
 
 /**
@@ -713,7 +717,7 @@ export class SessionRunners {
           earlyWork = work;
           return;
         }
-        runner.work = workOf(work);
+        runner.work = workOf(work, runner.features);
         runner.lastUsedAt = Date.now();
         this.events.changed(session.id);
         this.resumeDeferred(session.id);
@@ -746,8 +750,9 @@ export class SessionRunners {
     // It may end together with the runner's answer, before it is anyone's: there is no one to be told then.
     if (ended) throw new RunnerUnreachableError('The connection to the session runner ended as it was made');
     const lastUsedAt = Date.parse(`${session.updatedAt.replace(' ', 'T')}Z`);
+    const features = featuresOf(welcome.features);
     runner = {
-      link, closed, instance, lastUsedAt, features: featuresOf(welcome.features), work: workOf(earlyWork ?? welcome.work), launchSignature: earlySignature ?? welcome.launchSignature,
+      link, closed, instance, lastUsedAt, features, work: workOf(earlyWork ?? welcome.work, features), launchSignature: earlySignature ?? welcome.launchSignature,
       refusedMode: null, unansweredModes: 0, replayUntil: welcome.lastSeq, claudeExit: null, endAsked: false,
     };
     this.live.set(session.id, runner);

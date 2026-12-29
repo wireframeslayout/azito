@@ -71,6 +71,16 @@ describe('forking a conversation with something scheduled', () => {
     expect(view(id).taskId).toBe(view(source).taskId);
   });
 
+  it('does not know of the fork what it does not know of the source\'s runner', async () => {
+    const source = await spoken('one');
+    type Live = { work: { schedulesUnknown: boolean } };
+    // As for a runner from before `schedules_unknown`: nothing of this is written down.
+    const runner = (service() as unknown as { deps: { runners: { get(id: number): Live | null } } }).deps.runners.get(source)!;
+    runner.work = { ...runner.work, schedulesUnknown: true };
+    const { id } = await fork(source, replies(source)[0]);
+    expect(view(id).schedulesUnknown).toBe(true);
+  });
+
   it('says nothing when the source is known to have none', async () => {
     const source = await spoken('one');
     const { id } = await fork(source, replies(source)[0]);
