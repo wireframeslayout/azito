@@ -1,14 +1,13 @@
 // The three tools a conversation has: search, read and propose. Deciding a proposal is not among them, and the wiki
 // services refuse a conversation that asks for it anyway.
 import { z } from 'zod';
+import { chunkEnd } from '../../shared/textParts';
 import type { WikiChangeService } from '../wiki/WikiChangeService';
 import type { WikiQueryService } from '../wiki/WikiQueryService';
 import { BODY_MAX_CHARS } from '../wiki/wikiSchemas';
 import { WIKI_CONFLICTS, WIKI_PAGE_KINDS, type WikiAccess, type WikiScope } from '../wiki/wikiTypes';
 
 export const MCP_SERVER_NAME = 'azito';
-/** How much of a page one call returns: well below what Claude Code accepts from a tool, also for Japanese text. */
-export const READ_CHUNK_CHARS = 12_000;
 
 export type SessionAccess = Extract<WikiAccess, { role: 'session' }>;
 
@@ -32,13 +31,6 @@ const scopeOf = (access: SessionAccess, name: 'project' | 'global'): WikiScope =
   (name === 'global' ? { type: 'global' } : { type: 'project', projectId: access.projectId });
 /** The scope as the tools name it: the other projects' pages never reach a conversation. */
 const named = <T extends { scope: WikiScope }>(item: T): Omit<T, 'scope'> & { scope: WikiScope['type'] } => ({ ...item, scope: item.scope.type });
-
-/** Where the part starting at `start` ends, never in the middle of a character. */
-function chunkEnd(text: string, start: number): number {
-  const end = Math.min(text.length, start + READ_CHUNK_CHARS);
-  const last = text.charCodeAt(end - 1);
-  return end < text.length && last >= 0xd800 && last <= 0xdbff ? end - 1 : end;
-}
 
 export const WIKI_TOOLS: ReadonlyArray<Tool<z.ZodType>> = [
   tool({
