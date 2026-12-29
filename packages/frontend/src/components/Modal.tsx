@@ -20,7 +20,7 @@ export function ModalContent({ title, children, actions, onClose, hideCancel = f
   return <>
     <h2 id={titleId} style={{ fontSize: 'var(--font-lg)', marginBottom: 'var(--space-4)' }}>{title}</h2>
     <div>{children}</div>
-    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: 'var(--space-4)' }}>
+    <div className="modal-actions">
       {!hideCancel && <Button onClick={onClose} disabled={closeDisabled}>{t('actions.cancel')}</Button>}
       {actions}
     </div>
