@@ -11,6 +11,7 @@ import { ToolbarButton } from '../../ui/ToolbarButton';
 import { MessageState } from '../MessageState';
 import { latestOnly } from './latestOnly';
 import type { ConversationMessage, MessagePeerSummary } from './types';
+import { withTimeout } from './withTimeout';
 
 const INTERVAL_MS = 10_000;
 /** What `GET /api/messages` answers at most. */
@@ -19,14 +20,20 @@ const THREAD_LIMIT = 100;
 /** The exchange with one conversation, oldest first; read again every 10 seconds and when a new message is counted. */
 function useThread(number: string, peer: string, lastId: string) {
   const [thread, setThread] = useState<{ messages: ConversationMessage[] | null; failed: boolean }>({ messages: null, failed: false });
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   // One request at a time, so that an answer slower than the interval is not dropped for the next.
   const load = useMemo(() => latestOnly(async () => {
-    const answer = await callApiWithStatus('GET /api/messages', { query: { number, with: peer } }).catch(() => null);
+    const answer = await withTimeout((signal) => callApiWithStatus('GET /api/messages', { query: { number, with: peer } }, { signal }))
+      .catch(() => null);
     const body = answer?.status === 200 ? answer.body as ConversationMessage[] : null;
     // The hub answers newest first; reversed, messages of the same second keep the order they were written in.
     setThread((before) => (body ? { messages: [...body].reverse(), failed: false } : { ...before, failed: true }));
   }), [number, peer]);
-  const loadShown = useCallback(() => { if (document.visibilityState !== 'hidden') void load(); }, [load]);
+  const loadShown = useCallback(() => { void load(() => mounted.current && document.visibilityState !== 'hidden'); }, [load]);
   useEffect(loadShown, [loadShown, lastId]);
   useEffect(() => {
     const timer = setInterval(loadShown, INTERVAL_MS);
@@ -38,7 +45,7 @@ function useThread(number: string, peer: string, lastId: string) {
   }, [loadShown]);
   const retry = () => {
     setThread((before) => ({ ...before, failed: false }));
-    void load();
+    void load(() => mounted.current);
   };
   return { ...thread, retry };
 }

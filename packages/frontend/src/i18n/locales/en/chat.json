@@ -324,6 +324,7 @@
       "cli": "Messages do not arrive on their own until it is started again. Start the CLI again (go back to the chat, then open it in the CLI).",
       "run": "Start again",
       "later": "Later"
-    }
+    },
+    "timeout": "No answer from the hub."
   }
 }

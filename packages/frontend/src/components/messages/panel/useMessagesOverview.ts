@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { callApiWithStatus } from '../../../api/contractClient';
 import { latestOnly } from './latestOnly';
 import type { MessagesOverview } from './types';
+import { withTimeout } from './withTimeout';
 
 const INTERVAL_MS = 10_000;
 
@@ -27,7 +28,8 @@ function startOfToday(): string {
 
 async function ask(number: string): Promise<OverviewAnswer> {
   try {
-    const answer = await callApiWithStatus('GET /api/messages/overview', { query: { number, since: startOfToday() } });
+    const query = { number, since: startOfToday() };
+    const answer = await withTimeout((signal) => callApiWithStatus('GET /api/messages/overview', { query }, { signal }));
     if (answer.status === 200) return { data: answer.body as MessagesOverview };
     // An answer that is not the hub's JSON has no sentence of its own.
     const sentence = (answer.body as { error?: string } | null)?.error;
@@ -53,7 +55,15 @@ export function useMessagesOverview(number: string | null, changeSignal: string 
   const lastAsked = useRef(0);
   const later = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const refresh = useMemo(() => latestOnly(async (): Promise<OverviewAnswer | null> => {
+  const openRef = useRef(open);
+  openRef.current = open;
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const latest = useMemo(() => latestOnly(async (): Promise<OverviewAnswer | null> => {
     if (number === null) return null;
     const before = written.current;
     lastAsked.current = Date.now();
@@ -69,22 +79,30 @@ export function useMessagesOverview(number: string | null, changeSignal: string 
     return answer;
   }), [number]);
 
+  // What a read waited for behind another one is asked about again when its turn comes.
+  const inUse = useCallback(() => mounted.current && current.current === number, [number]);
+  /** A read someone asked for. */
+  const refresh = useCallback(() => latest(inUse), [latest, inUse]);
+  /** A read of its own accord: not while the page is hidden. */
+  const poll = useCallback(() => { void latest(() => inUse() && !isHidden()); }, [latest, inUse]);
+
   /** What the hub answered to turning messaging on or off, shown without waiting for the next read. */
   const applyEnabled = useCallback((target: string, enabled: boolean) => {
+    // A write for a conversation that was left says nothing about the reads of this one.
+    if (current.current !== target) return;
     written.current += 1;
     setRead((shown) => (shown.number === target && shown.data ? { ...shown, data: { ...shown.data, enabled } } : shown));
   }, []);
 
   useEffect(() => {
-    const show = () => { if (!isHidden()) void refresh(); };
-    show();
-    document.addEventListener('visibilitychange', show);
+    poll();
+    document.addEventListener('visibilitychange', poll);
     return () => {
-      document.removeEventListener('visibilitychange', show);
+      document.removeEventListener('visibilitychange', poll);
       clearTimeout(later.current);
       later.current = undefined;
     };
-  }, [refresh]);
+  }, [poll]);
 
   const seen = useRef({ number, changeSignal });
   useEffect(() => {
@@ -93,19 +111,25 @@ export function useMessagesOverview(number: string | null, changeSignal: string 
     if (before.number !== number || before.changeSignal === changeSignal || later.current !== undefined) return;
     later.current = setTimeout(() => {
       later.current = undefined;
-      if (!isHidden()) void refresh();
+      poll();
     }, Math.max(0, lastAsked.current + INTERVAL_MS - Date.now()));
-  }, [number, changeSignal, refresh]);
+  }, [number, changeSignal, poll]);
 
   const shown = read.number === number ? read : unread(number);
   const neverRead = shown.status === 'failed';
 
-  useEffect(() => { if (open && !isHidden()) void refresh(); }, [open, refresh]);
+  const pollList = useCallback(() => { void latest(() => inUse() && openRef.current && !isHidden()); }, [latest, inUse]);
+  useEffect(() => { if (open) pollList(); }, [open, pollList]);
   useEffect(() => {
-    if (!open && !neverRead) return;
-    const timer = setInterval(() => { if (!isHidden()) void refresh(); }, INTERVAL_MS);
+    if (!open) return;
+    const timer = setInterval(pollList, INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [open, neverRead, refresh]);
+  }, [open, pollList]);
+  useEffect(() => {
+    if (!neverRead) return;
+    const timer = setInterval(poll, INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [neverRead, poll]);
 
   return { ...shown, refresh, applyEnabled };
 }

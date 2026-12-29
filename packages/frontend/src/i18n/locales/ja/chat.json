@@ -324,6 +324,7 @@
       "later": "あとで"
     },
     "button_one": "連絡 {{count}} 件",
-    "button_other": "連絡 {{count}} 件"
+    "button_other": "連絡 {{count}} 件",
+    "timeout": "応答がありません。"
   }
 }

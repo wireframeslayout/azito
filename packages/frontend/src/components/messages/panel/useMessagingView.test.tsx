@@ -12,9 +12,9 @@ const mocks = vi.hoisted(() => ({
   mobile: false, readOnly: false, overview: vi.fn(), thread: vi.fn(), put: vi.fn(), toast: vi.fn(),
 }));
 vi.mock('../../../api/contractClient', () => ({
-  callApiWithStatus: (key: string, input: { query?: { number: string; since?: string; with?: string }; body?: unknown }) => {
-    if (key === 'GET /api/messages/overview') return mocks.overview(input.query!.number, input.query!.since);
-    return key === 'GET /api/messages' ? mocks.thread(input.query!.number, input.query!.with) : mocks.put(key, input);
+  callApiWithStatus: (key: string, input: { query?: { number: string; since?: string; with?: string }; body?: unknown }, init?: { signal?: AbortSignal }) => {
+    if (key === 'GET /api/messages/overview') return mocks.overview(input.query!.number, input.query!.since, init?.signal);
+    return key === 'GET /api/messages' ? mocks.thread(input.query!.number, input.query!.with, init?.signal) : mocks.put(key, input);
   },
 }));
 vi.mock('../../../hooks/useAuthSelf', () => ({ useIsReadOnly: () => mocks.readOnly }));
@@ -278,6 +278,97 @@ describe('answers slower than the interval', () => {
     expect(mocks.overview).toHaveBeenCalledTimes(1);
     await pass(6_000);
     expect(countButton()).not.toBeNull();
+  });
+});
+
+describe('a request that is never answered', () => {
+  /** As `fetch` does: rejects when the request is given up, and not otherwise. */
+  const never = (_number: string, _other: string, signal?: AbortSignal) => new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+  const retryButton = () => screen.getByRole('button', { name: i18n.t('chat:retry') as string });
+
+  it('fails the confirmation after 30 seconds, with a way to read again', async () => {
+    await show();
+    mocks.overview.mockImplementation(never);
+    await click(menu()!);
+    await pass(29_000);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await pass(1_000);
+    expect(screen.getByRole('alert')).toHaveTextContent(t('timeout'));
+    answers(overview());
+    await click(retryButton());
+    expect(turnOnButton()).toBeEnabled();
+  });
+
+  it('fails the exchange after 30 seconds, with a way to read again', async () => {
+    answers(overview({ peers: [peer()] }));
+    mocks.thread.mockImplementation(never);
+    await show();
+    await click(countButton()!);
+    await click(document.querySelector<HTMLButtonElement>('[data-peer="W-52"]')!);
+    await pass(30_000);
+    expect(screen.getByText(t('loadFailed'))).toBeInTheDocument();
+    expect(retryButton()).toBeInTheDocument();
+  });
+});
+
+describe('a write for the conversation that was left', () => {
+  it('does not drop the read of the one shown now', async () => {
+    answers(overview({ enabled: true }));
+    let written!: (value: unknown) => void;
+    mocks.put.mockReturnValue(new Promise((resolve) => { written = resolve; }));
+    const view = await show();
+    await click(menu()!);
+    let answered!: (value: unknown) => void;
+    mocks.overview.mockReturnValue(new Promise((resolve) => { answered = resolve; }));
+    await view.update({ number: 'W-42' });
+    await act(async () => written({ status: 200, body: { number: 'W-41', enabled: false, restartNeeded: false } }));
+    await act(async () => answered({ status: 200, body: overview({ number: 'W-42', peers: [peer()] }) }));
+    await pass();
+    expect(countButton()).not.toBeNull();
+  });
+});
+
+describe('a read waiting behind another one', () => {
+  /** The first request answers after 25 seconds, so that the ticks in between are waiting behind it. */
+  const slowly = (body: unknown) => () => new Promise((resolve) => { setTimeout(() => resolve({ status: 200, body }), 25_000); });
+  const hide = () => vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  afterEach(() => vi.restoreAllMocks());
+
+  async function openList() {
+    answers(overview({ peers: [peer()] }));
+    await show();
+    mocks.overview.mockClear().mockImplementation(slowly(overview({ peers: [peer()] })));
+    await click(countButton()!);
+    await pass(12_000);
+  }
+
+  it('does not start once the list is closed', async () => {
+    await openList();
+    await click(countButton()!);
+    await pass(30_000);
+    expect(mocks.overview).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start once the page is hidden', async () => {
+    await openList();
+    hide();
+    await pass(30_000);
+    expect(mocks.overview).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the exchange is left', async () => { await click(screen.getByRole('button', { name: t('back') })); }],
+    ['the page is hidden', async () => { hide(); }],
+  ])('of an exchange does not start once %s', async (_, leave) => {
+    answers(overview({ peers: [peer()] }));
+    mocks.thread.mockImplementation(slowly([]));
+    await show();
+    await click(countButton()!);
+    await click(document.querySelector<HTMLButtonElement>('[data-peer="W-52"]')!);
+    await pass(12_000);
+    await leave();
+    await pass(30_000);
+    expect(mocks.thread).toHaveBeenCalledTimes(1);
   });
 });
 
