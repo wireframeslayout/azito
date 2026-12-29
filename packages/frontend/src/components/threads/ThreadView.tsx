@@ -88,7 +88,9 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
   const hasConversations = data.conversationList.length > 0;
   // While the form is in front, no conversation is.
   const selected = compose.front ? null : shown;
-  const archivedBar = archived ? <ThreadArchivedBar busy={archive.busy !== null} onRestore={() => void archive.unarchive(threadId)} /> : undefined;
+  const archivedBar = archived
+    ? (onScreen: boolean) => <ThreadArchivedBar shown={onScreen} busy={archive.busy !== null} onRestore={() => void archive.unarchive(threadId)} />
+    : undefined;
   const select = (id: number) => {
     compose.hide();
     onSelectSession(id);
@@ -146,7 +148,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
           </div>
         )}
       </div>
-      {selected === null && !compose.front && archivedBar}
+      {selected === null && !compose.front && archivedBar?.(isVisible)}
     </div>
   );
 }

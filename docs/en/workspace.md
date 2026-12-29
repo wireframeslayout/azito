@@ -42,11 +42,21 @@ Settings → Appearance → "Screen" chooses the outermost frame of the workspac
 
 ### Thread tabs (the new screen)
 
-A thread opens in one tab. Its heading is the number and the title (with "Archived" for an archived thread), and the "⋯" at the right offers "Copy link" and, for a subthread, "Open parent thread".
+A thread opens in one tab. Its heading is the number and the title (with "Archived" for an archived thread), and the "⋯" at the right offers the following. A read-only device is offered nothing that changes the thread.
+
+- Rename (1–200 characters; a renamed thread no longer follows a conversation's title)
+- New subthread (not inside a subthread)
+- Open this conversation first (when there are two or more active conversations)
+- Copy link and, for a subthread, "Open parent thread"
+- Archive / Restore (see [Tasks](tasks.md))
 
 - The row under the heading switches between conversations (Left / Right / Home / End move, Enter opens). Coming back keeps what you had written, the attachments, a half-answered question card and the scroll position. Archived conversations are read from the menu at the end of the row.
+- The "+" at the end of the row adds a conversation; what you write is sent as its first message. Until it is made or cancelled, what you wrote stays while you look at another conversation. A thread without a project asks for the project first.
+- A thread with no conversation shows the form for starting one from the beginning.
+- Before archiving, you are shown the unanswered confirmations and to-dos (subthreads included), the number of subthreads archived with it and the conversations at work. Conversations that have to be stopped are listed and confirmed once more; stopping one that is open in a terminal (CLI) ends Claude Code there.
+- An archived thread offers no new conversation, subthread or rename; "Restore" stands where you would write. Restore the parent first for a subthread of an archived parent.
 - The tab opens with the conversation you last chose in it; otherwise the thread's first conversation, then the most recently updated one.
-- `/?thread=<number>` (add `&chat=<conversation id>` for one conversation) opens it. A conversation opened from search or a notification opens in its thread's tab.
+- `/?thread=<number>` (add `&chat=<conversation id>` for one conversation) opens it. A conversation opened from search or a notification opens in its thread's tab. If the hub does not answer within 10 seconds, the conversation opens in a tab of its own (a link that names no project says it cannot be opened).
 - A read-only device is not shown the content, and the tab is named by the number alone.
 
 ## Sidebar Modes

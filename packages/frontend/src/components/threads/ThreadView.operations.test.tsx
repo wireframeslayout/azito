@@ -21,7 +21,7 @@ vi.mock('../../hooks/useNotificationChannel', () => ({ useNotificationChannel: (
 vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => [] }));
 vi.mock('../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => mocks.readOnly }));
 vi.mock('../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ onOpenTask: vi.fn() }) }));
-vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }), useToastClearance: () => {} }));
 vi.mock('../../hooks/useConfirm', () => ({
   useConfirm: () => async (options: { title: string; message?: string }) => { mocks.confirms.push(options); return mocks.confirm; },
 }));
@@ -178,7 +178,7 @@ it('offers a read-only device nothing that changes the thread', async () => {
   const { default: Bar } = await import('./ThreadArchivedBar');
   const { default: Tabs } = await import('./ConversationTabs');
   const archive = { busy: null } as never;
-  render(<><ThreadMenu thread={thread()} shown={2} archive={archive} onChanged={() => {}} /><Bar busy={false} onRestore={() => {}} />
+  render(<><ThreadMenu thread={thread()} shown={2} archive={archive} onChanged={() => {}} /><Bar shown busy={false} onRestore={() => {}} />
     <Tabs conversations={[chat(1)]} selected={1} onSelect={() => {}} idPrefix="t" /></>);
   expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
   await click(screen.getByRole('button', { name: 'Thread menu' }));
