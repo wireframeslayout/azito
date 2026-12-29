@@ -80,6 +80,19 @@ describe('a press on the sidebar whose click lands on something else', () => {
     expect(mocks.dismiss).toHaveBeenCalledWith('local', 's:2', 2, undefined);
   });
 
+  it('does what was pressed when that moved and the click lands between the rows', async () => {
+    const pressed = removeButtons()[1];
+    const place = vi.spyOn(pressed, 'getBoundingClientRect').mockReturnValueOnce(new DOMRect(0, 10, 20, 20));
+    place.mockReturnValue(new DOMRect(0, 50, 20, 20));
+    await gesture(() => pressed, () => pressed.parentElement!);
+    expect(calls()).toEqual([0, 0, 1, 0, 0, 0]);
+  });
+
+  it('does nothing when the finger left what it pressed, which is where it was', async () => {
+    await gesture(() => removeButtons()[1], () => removeButtons()[1].parentElement!);
+    expect(calls()).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
   it('does nothing when the finger moved far', async () => {
     await gesture(() => removeButtons()[0], clearButton, 40);
     expect(calls()).toEqual([0, 0, 0, 0, 0, 0]);
