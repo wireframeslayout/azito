@@ -8,16 +8,21 @@ import type { IServerTransport } from '../servers/transport/ServerTransport';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { ServerConfig } from '../servers/Server';
 import type { CommandResult, CommandSpec } from '../../shared/exec/commandSpec';
-import { argvOfShellLine, argvOfSpec, failed, ok, specText } from '../../shared/exec/testing/commandTesting';
+import { failed, ok, specText } from '../../shared/exec/testing/commandTesting';
 
 type GitResponder = (spec: CommandSpec, index: number) => CommandResult;
 
 /** git goes through `run`; an untracked file is read through the host's file operations (here the real ones, on this machine). */
 function makeService(onGit: GitResponder = () => ok()) {
   const gitCalls: CommandSpec[] = [];
+  let responseIndex = 0;
   const files = new LocalFileOps(localFileOpsHost({ platform: process.platform, homeDir: tmpdir() }));
   const transport = {
-    run: async (spec: CommandSpec) => onGit(spec, gitCalls.push(spec)),
+    run: async (spec: CommandSpec) => {
+      gitCalls.push(spec);
+      if (spec.args.includes('--get-regexp')) return ok('');
+      return onGit(spec, ++responseIndex);
+    },
     files: () => files,
   } as unknown as IServerTransport;
   const factory = { getTransport: () => transport } as unknown as TransportFactory;
@@ -109,8 +114,8 @@ describe('GitDiffService.getDiff with commit', () => {
   it('uses git show for single commit diff', async () => {
     const { service, gitCalls } = makeService();
     await service.getDiff(srv, '/repo', '', 'abc1234');
-    expect(gitCalls).toHaveLength(1);
-    expect(gitCalls[0].args).toEqual(['-c', 'core.quotepath=false', '-C', '/repo', 'show', '--format=', '--unified=3', 'abc1234']);
+    const show = gitCalls.find((call) => call.args.includes('show'))!;
+    expect(show.args.slice(show.args.indexOf('-C'))).toEqual(['-C', '/repo', 'show', '--format=', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', 'abc1234']);
   });
 
   it('returns commit short hash as headBranch', async () => {
@@ -271,10 +276,10 @@ describe('GitDiffService.getDiff with scope=base', () => {
     });
 
     await service.getDiff(srv, '/repo', 'main', undefined, { scope: 'base', includeUncommitted: true });
-    expect(gitCalls.map((c) => c.args)).toEqual([
+    expect(gitCalls.filter((c) => !c.args.includes('--get-regexp')).map((c) => c.args.slice(c.args.indexOf('-C')))).toEqual([
       ['-C', '/repo', 'rev-parse', '--abbrev-ref', 'HEAD'],
       ['-C', '/repo', 'merge-base', 'main', 'HEAD'],
-      ['-c', 'core.quotepath=false', '-C', '/repo', 'diff', '--unified=3', 'abc1234567890'],
+      ['-C', '/repo', 'diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', 'abc1234567890'],
     ]);
   });
 
@@ -318,39 +323,22 @@ describe('GitDiffService.getDiff backward compatibility', () => {
   });
 });
 
-// Each migrated call is pinned to what the old shell string became: the argv a real sh makes of the old `git ...` part equals the new args.
-describe.skipIf(process.platform === 'win32')('GitDiffService: argv is the same as the old shell strings', () => {
-  const dir = "/path/it's here";
-  const quoted = "'/path/it'\\''s here'";
-
-  it('matches the commands of every scope', async () => {
+describe('GitDiffService.getDiff read protection', () => {
+  it('puts the shared read-only settings on every Git call in each diff scope', async () => {
     const { service, gitCalls } = makeService((spec) => (spec.args.includes('merge-base') ? ok('abc1234\n') : ok('x')));
-    await service.getCommits(srv, dir, 'main');
-    await service.getCommits(srv, dir);
-    await service.getDiff(srv, dir, '', 'abc1234');
-    await service.getDiff(srv, dir, 'main');
-    await service.getDiff(srv, dir, '', undefined, { scope: 'uncommitted' });
-    await service.getDiff(srv, dir, 'main', undefined, { scope: 'base', includeUncommitted: true });
-    await service.getDiff(srv, dir, 'main', undefined, { scope: 'base', includeUncommitted: false });
+    await service.getDiff(srv, '/repo', '', 'abc1234');
+    await service.getDiff(srv, '/repo', 'main');
+    await service.getDiff(srv, '/repo', '', undefined, { scope: 'uncommitted' });
+    await service.getDiff(srv, '/repo', 'main', undefined, { scope: 'base', includeUncommitted: true });
+    await service.getDiff(srv, '/repo', 'main', undefined, { scope: 'base', includeUncommitted: false });
 
-    const fmt = '%H<<>>%h<<>>%an<<>>%aI<<>>%s<<||>>';
-    const expected = [
-      `git -c core.quotepath=false -C ${quoted} log --pretty=format:'${fmt}' main..HEAD`,
-      `git -c core.quotepath=false -C ${quoted} log --pretty=format:'${fmt}' -50 HEAD`,
-      `git -c core.quotepath=false -C ${quoted} show --format= --unified=3 abc1234`,
-      `git -C ${quoted} rev-parse --abbrev-ref HEAD`,
-      `git -c core.quotepath=false -C ${quoted} diff --unified=3 main...HEAD`,
-      `git -c core.quotepath=false -C ${quoted} diff --cached --name-only`,
-      `git -c core.quotepath=false -C ${quoted} diff --name-only`,
-      `git -c core.quotepath=false -C ${quoted} diff --unified=3 HEAD`,
-      `git -c core.quotepath=false -C ${quoted} status --porcelain -uall`,
-      `git -C ${quoted} rev-parse --abbrev-ref HEAD`,
-      `git -C ${quoted} rev-parse --abbrev-ref HEAD`,
-      `git -C ${quoted} merge-base 'main' HEAD`,
-      `git -c core.quotepath=false -C ${quoted} diff --unified=3 abc1234`,
-      `git -C ${quoted} rev-parse --abbrev-ref HEAD`,
-      `git -c core.quotepath=false -C ${quoted} diff --unified=3 main...HEAD`,
-    ];
-    expect(gitCalls.map(argvOfSpec)).toEqual(expected.map(argvOfShellLine));
+    for (const call of gitCalls) {
+      expect(call.args[0]).toBe('--no-optional-locks');
+      expect(call.args).toContain('diff.autoRefreshIndex=false');
+      expect(call.args).toContain('core.fsmonitor=false');
+      expect(call.env).toMatchObject({ GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', LC_ALL: 'C' });
+      expect(call.dropEnv).toContain('GIT_CONFIG');
+    }
+    expect(gitCalls.every((call) => call.args.includes('-C'))).toBe(true);
   });
 });

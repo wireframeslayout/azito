@@ -4,18 +4,20 @@ const LFS_COMMANDS = new Set([
   'git-lfs clean %f',
   'git-lfs filter-process',
   'git-lfs filter-process --skip',
+  'git-lfs smudge -- %f',
+  'git-lfs smudge %f',
 ]);
 
 /** The configuration keys `filterOverrideArgs` reads, as the pattern of `git config --get-regexp`. */
-export const FILTER_CONFIG_PATTERN = String.raw`^(filter\..*\.(clean|process)|lfs\.extension\..*\.clean)$`;
+export const FILTER_CONFIG_PATTERN = String.raw`^(filter\..*\.(clean|smudge|process)|lfs\.extension\..*\.clean)$`;
 
-const FILTER_KEY = /^filter\.(.*)\.(clean|process)$/;
-/** A program Git LFS starts from its own `clean` and `process`. A repository's `.lfsconfig` cannot register one: Git LFS ignores it there. */
+const FILTER_KEY = /^filter\.(.*)\.(clean|smudge|process)$/;
+/** Programs Git LFS registers for `clean`, `smudge` and `process`. A repository's `.lfsconfig` cannot register one: Git LFS ignores it there. */
 const LFS_EXTENSION_KEY = /^lfs\.extension\..*\.clean$/;
 
 /**
  * The `-c` arguments that keep git from starting the filter programs of a configuration: `diff` and `status` run a
- * filter's `clean` / `process` command on a file that was edited or only touched. `output` is that of
+ * filter's `clean` / `smudge` / `process` command on a file that was edited or only touched. `output` is that of
  * `git config --null --get-regexp` over {@link FILTER_CONFIG_PATTERN} (`<key>\n<value>\0`, or `<key>\0` for a key with no
  * value). A filter is left as it is only when every command registered under its name is one of Git LFS's own, and no
  * Git LFS extension is registered.
@@ -43,6 +45,6 @@ export function filterOverrideArgs(output: string): string[] {
     if (name.includes('\uFFFD')) throw new Error('Cannot stop a git filter whose name is not valid UTF-8');
     if (!extended && !foreign.has(name)) return [];
     if (name.includes('=')) throw new Error(`Cannot stop the git filter "${name}": its name holds a "="`);
-    return ['-c', `filter.${name}.clean=`, '-c', `filter.${name}.process=`, '-c', `filter.${name}.required=false`];
+    return ['-c', `filter.${name}.clean=`, '-c', `filter.${name}.smudge=`, '-c', `filter.${name}.process=`, '-c', `filter.${name}.required=false`];
   });
 }

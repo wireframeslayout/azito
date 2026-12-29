@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { FILTER_CONFIG_PATTERN, filterOverrideArgs } from './filterOverrides';
 
 const listed = (...entries: Array<[string, string]>): string => entries.map(([key, value]) => `${key}\n${value}\0`).join('');
-const stop = (name: string): string[] => ['-c', `filter.${name}.clean=`, '-c', `filter.${name}.process=`, '-c', `filter.${name}.required=false`];
+const stop = (name: string): string[] => ['-c', `filter.${name}.clean=`, '-c', `filter.${name}.smudge=`, '-c', `filter.${name}.process=`, '-c', `filter.${name}.required=false`];
 
 describe('filterOverrideArgs', () => {
   it('leaves Git LFS as `git lfs install` registers it', () => {
     expect(filterOverrideArgs(listed(
       ['filter.lfs.clean', 'git-lfs clean -- %f'],
+      ['filter.lfs.smudge', 'git-lfs smudge -- %f'],
       ['filter.lfs.process', 'git-lfs filter-process'],
       ['filter.old.clean', 'git-lfs clean %f'],
       ['filter.old.process', 'git-lfs filter-process --skip'],

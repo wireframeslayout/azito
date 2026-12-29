@@ -21,12 +21,10 @@ const MAX_UNTRACKED_FILE_SIZE = 100_000;
 
 const STAT_TIMEOUT_MS = 10_000;
 /**
- * `getStat` reads a folder an agent may be working in, and is run by merely looking at a screen: it takes no optional lock,
- * `diff` does not refresh (and so rewrite) the index, the repository's fsmonitor program is not started, and nothing is
- * fetched (a partial clone would otherwise download the objects it lacks into the repository). The repository's filter
- * programs are stopped on top of this (`filterOverrideArgs`).
+ * Screen reads take no optional lock, do not refresh the index, start repository programs, or fetch missing objects. The
+ * repository's filters are handled separately (`filterOverrideArgs`) so a standard Git LFS filter keeps working.
  */
-const STAT_GIT_CONFIG = [
+const READ_GIT_CONFIG = [
   '--no-optional-locks',
   ...['core.quotepath=false', 'diff.relative=false', 'diff.autoRefreshIndex=false', 'core.fsmonitor=false', 'protocol.allow=never',
     ...['file', 'ssh', 'http', 'https', 'git', 'ext'].map((protocol) => `protocol.${protocol}.allow=never`),
@@ -36,9 +34,11 @@ const STAT_GIT_CONFIG = [
  * An inherited `GIT_ALLOW_PROTOCOL` would override the `protocol.*` settings: the empty list allows none. In the C locale
  * the pattern read from the configuration matches a name of any bytes; in a UTF-8 one it passes over a name that is not.
  */
-const STAT_GIT_ENV = { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', LC_ALL: 'C' };
-/** With `GIT_CONFIG` inherited, `git config` would list that file instead of what `diff` and `status` obey. */
-const STAT_GIT_DROPPED_ENV = ['GIT_CONFIG'];
+const READ_GIT_ENV = { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', LC_ALL: 'C' };
+/** With `GIT_CONFIG` inherited, `git config` would list that file instead of what the read commands obey. */
+const READ_GIT_DROPPED_ENV = ['GIT_CONFIG'];
+
+type ReadGit = (...args: string[]) => Promise<CommandResult>;
 
 export type GitStat =
   | { problem: 'gone' | 'not_git' | 'base_missing' }
@@ -102,6 +102,22 @@ function headBranchOf(result: CommandResult): string {
 export class GitDiffService {
   constructor(private readonly transportFactory: TransportFactory) {}
 
+  private async readGit(transport: GitTransport, dirPath: string, timeoutMs?: number): Promise<ReadGit> {
+    let filterArgs: string[] = [];
+    const invoke = (...args: string[]): Promise<CommandResult> =>
+      runGit(transport, undefined, [...READ_GIT_CONFIG, ...filterArgs, '-C', dirPath, ...args], {
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+        env: READ_GIT_ENV,
+        dropEnv: READ_GIT_DROPPED_ENV,
+      });
+    const filters = await invoke('config', '--null', '--get-regexp', FILTER_CONFIG_PATTERN);
+    if (filters.exitCode !== 1) {
+      assertGitSucceeded(filters, 'git config');
+      filterArgs = filterOverrideArgs(filters.stdout);
+    }
+    return invoke;
+  }
+
   async getCommits(srv: ServerConfig, requestedDirPath: string, base?: string): Promise<GitCommit[]> {
     if (base && !SAFE_BRANCH_PATTERN.test(base)) throw new Error(`Invalid base branch: ${base}`);
     if (base) assertNotOptionLike(base, 'base branch');
@@ -142,9 +158,7 @@ export class GitDiffService {
     const transport = this.transportFactory.getTransport(srv);
     const dirPath = await existingDirectory(transport, requestedDirPath);
     if (dirPath === null) return { problem: 'gone' };
-    let filterArgs: string[] = [];
-    const git = (...args: string[]): Promise<CommandResult> =>
-      runGit(transport, undefined, [...STAT_GIT_CONFIG, ...filterArgs, '-C', dirPath, ...args], { timeoutMs: STAT_TIMEOUT_MS, env: STAT_GIT_ENV, dropEnv: STAT_GIT_DROPPED_ENV });
+    const git = await this.readGit(transport, dirPath, STAT_TIMEOUT_MS);
 
     const inside = await git('rev-parse', '--is-inside-work-tree');
     if (inside.exitCode !== 0 || inside.stdout.trim() !== 'true') return { problem: 'not_git' };
@@ -152,13 +166,6 @@ export class GitDiffService {
       const prefix = await git('rev-parse', '--show-prefix');
       assertGitSucceeded(prefix, 'git rev-parse');
       if (prefix.stdout.trim() !== '') return { problem: 'gone' };
-    }
-
-    // Read before the first command that compares file contents. Exit 1: no filter is registered.
-    const filters = await git('config', '--null', '--get-regexp', FILTER_CONFIG_PATTERN);
-    if (filters.exitCode !== 1) {
-      assertGitSucceeded(filters, 'git config');
-      filterArgs = filterOverrideArgs(filters.stdout);
     }
 
     // Exit 1 is the answer "HEAD is not on a branch".
@@ -201,36 +208,41 @@ export class GitDiffService {
    * same resolved value.
    */
   async getDiff(srv: ServerConfig, requestedDirPath: string, base: string, commit?: string, options?: GetDiffOptions): Promise<GitDiffResult> {
-    const dirPath = await resolveGitPath(this.transportFactory.getTransport(srv), requestedDirPath);
+    const transport = this.transportFactory.getTransport(srv);
+    const dirPath = await resolveGitPath(transport, requestedDirPath);
     const scope = options?.scope;
+    if (scope === 'commit' && !commit) throw new Error('commit hash is required for commit scope');
+    if (scope === 'base' && !base) throw new Error('base branch is required for base scope');
+    if ((scope === 'base' || scope === undefined) && base && !SAFE_BRANCH_PATTERN.test(base)) throw new Error(`Invalid base branch: ${base}`);
+    if ((scope === 'base' || scope === undefined) && base) assertNotOptionLike(base, 'base branch');
+    if ((scope === 'commit' || scope === undefined) && commit && !SAFE_HASH.test(commit)) throw new Error(`Invalid commit hash: ${commit}`);
+    const git = await this.readGit(transport, dirPath);
 
     if (scope === 'uncommitted') {
-      return this.getUncommittedDiff(srv, dirPath);
+      return this.getUncommittedDiff(transport, dirPath, git);
     }
 
     if (scope === 'base') {
       const includeUncommitted = options?.includeUncommitted !== false;
-      return this.getBaseDiff(srv, dirPath, base, includeUncommitted);
+      return this.getBaseDiff(dirPath, base, includeUncommitted, git);
     }
 
     if (scope === 'commit') {
-      if (!commit) throw new Error('commit hash is required for commit scope');
-      return this.getCommitDiff(srv, dirPath, commit);
+      return this.getCommitDiff(dirPath, commit!, git);
     }
 
     // Backward-compatible: no scope specified
     if (commit) {
-      return this.getCommitDiff(srv, dirPath, commit);
+      return this.getCommitDiff(dirPath, commit, git);
     }
 
-    return this.getLegacyDiff(srv, dirPath, base);
+    return this.getLegacyDiff(dirPath, base, git);
   }
 
-  private async getCommitDiff(srv: ServerConfig, dirPath: string, commit: string): Promise<GitDiffResult> {
+  private async getCommitDiff(dirPath: string, commit: string, git: ReadGit): Promise<GitDiffResult> {
     if (!SAFE_HASH.test(commit)) throw new Error(`Invalid commit hash: ${commit}`);
-    const transport = this.transportFactory.getTransport(srv);
 
-    const diffResult = await runGit(transport, undefined, ['-c', 'core.quotepath=false', '-C', dirPath, 'show', '--format=', '--unified=3', commit]);
+    const diffResult = await git('show', '--format=', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', commit);
     assertGitSucceeded(diffResult, 'git diff');
 
     const rawDiff = stripTerminalArtifacts(diffResult.stdout);
@@ -238,16 +250,14 @@ export class GitDiffService {
     return { baseBranch: `${commit}^`, headBranch: commit.slice(0, 7), files, truncated };
   }
 
-  private async getLegacyDiff(srv: ServerConfig, dirPath: string, base: string): Promise<GitDiffResult> {
+  private async getLegacyDiff(dirPath: string, base: string, git: ReadGit): Promise<GitDiffResult> {
     if (base && !SAFE_BRANCH_PATTERN.test(base)) throw new Error(`Invalid base branch: ${base}`);
     if (base) assertNotOptionLike(base, 'base branch');
-    const transport = this.transportFactory.getTransport(srv);
-
-    const headResult = await runGit(transport, undefined, ['-C', dirPath, 'rev-parse', '--abbrev-ref', 'HEAD']);
+    const headResult = await git('rev-parse', '--abbrev-ref', 'HEAD');
     const headBranch = headBranchOf(headResult);
 
     const diffRef = base ? `${base}...HEAD` : 'HEAD';
-    const diffResult = await runGit(transport, undefined, ['-c', 'core.quotepath=false', '-C', dirPath, 'diff', '--unified=3', diffRef]);
+    const diffResult = await git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', diffRef);
     assertGitSucceeded(diffResult, 'git diff');
 
     const rawDiff = stripTerminalArtifacts(diffResult.stdout);
@@ -255,18 +265,14 @@ export class GitDiffService {
     return { baseBranch: base || 'HEAD', headBranch, files, truncated };
   }
 
-  private async getUncommittedDiff(srv: ServerConfig, dirPath: string): Promise<GitDiffResult> {
-    const transport = this.transportFactory.getTransport(srv);
-    const gitInDir = (...args: string[]): ReturnType<typeof runGit> =>
-      runGit(transport, undefined, ['-c', 'core.quotepath=false', '-C', dirPath, ...args]);
-
+  private async getUncommittedDiff(transport: ReturnType<TransportFactory['getTransport']>, dirPath: string, git: ReadGit): Promise<GitDiffResult> {
     // Run all commands in parallel
     const [stagedNamesResult, unstagedNamesResult, diffResult, statusResult, headResult] = await Promise.all([
-      gitInDir('diff', '--cached', '--name-only'),
-      gitInDir('diff', '--name-only'),
-      gitInDir('diff', '--unified=3', 'HEAD'),
-      gitInDir('status', '--porcelain', '-uall'),
-      runGit(transport, undefined, ['-C', dirPath, 'rev-parse', '--abbrev-ref', 'HEAD']),
+      git('diff', '--cached', '--name-only', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty'),
+      git('diff', '--name-only', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty'),
+      git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', 'HEAD'),
+      git('status', '--porcelain', '-uall', '--ignore-submodules=dirty'),
+      git('rev-parse', '--abbrev-ref', 'HEAD'),
     ]);
 
     const headBranch = headBranchOf(headResult);
@@ -392,26 +398,24 @@ export class GitDiffService {
     };
   }
 
-  private async getBaseDiff(srv: ServerConfig, dirPath: string, base: string, includeUncommitted: boolean): Promise<GitDiffResult> {
+  private async getBaseDiff(dirPath: string, base: string, includeUncommitted: boolean, git: ReadGit): Promise<GitDiffResult> {
     if (!base) throw new Error('base branch is required for base scope');
     if (!SAFE_BRANCH_PATTERN.test(base)) throw new Error(`Invalid base branch: ${base}`);
     assertNotOptionLike(base, 'base branch');
-    const transport = this.transportFactory.getTransport(srv);
-
-    const headResult = await runGit(transport, undefined, ['-C', dirPath, 'rev-parse', '--abbrev-ref', 'HEAD']);
+    const headResult = await git('rev-parse', '--abbrev-ref', 'HEAD');
     const headBranch = headBranchOf(headResult);
 
     let diffRef: string;
     if (includeUncommitted) {
       // Resolve merge-base and diff against working tree
-      const mergeBaseResult = await runGit(transport, undefined, ['-C', dirPath, 'merge-base', base, 'HEAD']);
+      const mergeBaseResult = await git('merge-base', base, 'HEAD');
       assertGitSucceeded(mergeBaseResult, 'git merge-base');
       diffRef = stripTerminalArtifacts(mergeBaseResult.stdout).trim();
     } else {
       diffRef = `${base}...HEAD`;
     }
 
-    const diffResult = await runGit(transport, undefined, ['-c', 'core.quotepath=false', '-C', dirPath, 'diff', '--unified=3', diffRef]);
+    const diffResult = await git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', diffRef);
     assertGitSucceeded(diffResult, 'git diff');
 
     const rawDiff = stripTerminalArtifacts(diffResult.stdout);
