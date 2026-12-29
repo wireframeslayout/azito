@@ -18,7 +18,8 @@ describe('message reasons', () => {
       .toEqual(['stalled', 'stalled', 'agentNotRunning', 'notNow']);
   });
 
+  // Thrown while a recorded notice is being delivered: its turn is failed, and the message is never sent again.
   it('promises no retry for a start that failed, which is not sent again', () => {
-    expect(messageReasonGroup('start_failed')).toBeNull();
+    expect(['start_failed', 'server_changed'].map(messageReasonGroup)).toEqual([null, null]);
   });
 });
