@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatSession } from '../components/chat/sessionTypes';
 import type { ProjectListItem, Window } from '../pages/workspace/types';
-import { buildDirectory, findByNumber, suggestConversations } from './conversationDirectory';
+import { buildDirectory, findByNumber, findSender, suggestConversations } from './conversationDirectory';
 
 const window = (id: number, extra: Partial<Window> = {}): Window => ({
   id, ownerType: 'project', serverName: 'server-01', tmuxTarget: `main:${id}`, label: `window ${id}`, labelSource: 'user', isPrimary: false, windowType: 'agent', ...extra,
@@ -30,6 +30,8 @@ describe('the directory of chats and windows', () => {
     const entries = directory([chat(3, 32, { formerNumbers: [12, 99] })]);
     expect([12, 99].map((n) => findByNumber(entries, n)!.number)).toEqual([32, 32]);
     expect(offered(entries, '')).not.toContain(12);
+    // What is written in the window that stayed is not written by that chat.
+    expect(findSender(entries, { windowId: 12 })).toMatchObject({ kind: 'terminal', number: 12 });
   });
 
   it('gives the chat for the number of its CLI window, and does not offer that window', () => {

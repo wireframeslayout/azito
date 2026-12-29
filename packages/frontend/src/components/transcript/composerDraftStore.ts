@@ -355,12 +355,16 @@ export function handOverDraft(from: string, to: string): void {
   whenNotComposing(target, () => {
     const { text, attachments } = source.draft;
     const held = new Set(storedOf(target.draft.attachments).map((item) => item.path));
-    const moved = attachments.filter((item) => item.status !== 'stored' || !held.has(item.path));
-    for (const item of attachments) if (item.previewUrl !== null && !moved.includes(item)) URL.revokeObjectURL(item.previewUrl);
+    // An upload ends under the key it was started with: moved, it would never end.
+    const staying: ComposerAttachment[] = attachments.filter((item) => item.status === 'uploading');
+    const moved = attachments.filter((item) => item.status !== 'uploading' && (item.status !== 'stored' || !held.has(item.path)));
+    for (const item of attachments) {
+      if (item.previewUrl !== null && !moved.includes(item) && !staying.includes(item)) URL.revokeObjectURL(item.previewUrl);
+    }
     moveSentPaths(from, to);
     // Not through `setAttachments`: the pictures are the target's now.
     source.unwritten = true;
-    update(source, { text: '', attachments: [], revision: nextRevision(), restored: false });
+    update(source, { text: '', attachments: staying, revision: nextRevision(), restored: false });
     saveNow(from);
     if (text.trim() !== '') setText(to, target, [target.draft.text, text].filter((part) => part.trim() !== '').join(TEXT_SEPARATOR));
     if (moved.length > 0) setAttachments(to, target, [...target.draft.attachments, ...moved]);

@@ -84,7 +84,13 @@ export function findByNumber(entries: readonly DirectoryEntry[], number: number)
 }
 
 export function findSender(entries: readonly DirectoryEntry[], sender: ReferenceSender): DirectoryEntry | null {
-  if ('windowId' in sender) return findByNumber(entries, sender.windowId);
+  if ('windowId' in sender) {
+    const named = findByNumber(entries, sender.windowId);
+    // A window left open after its conversation was moved is not that chat.
+    return named?.formerNumbers?.includes(sender.windowId) && named.windowId !== sender.windowId
+      ? entries.find((e) => e.kind === 'terminal' && e.number === sender.windowId) ?? null
+      : named;
+  }
   return entries.find((e) => e.sessionId === sender.sessionId) ?? null;
 }
 

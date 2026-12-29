@@ -131,6 +131,11 @@ const WINDOW_SELECT = `
   LEFT JOIN servers srv ON srv.name = w.server_name
 `;
 
+/** Whether a window's number names this chat only because its conversation was taken from there. */
+export function isOnlyForwarded(target: ConversationTarget, windowId: number): boolean {
+  return target.kind === 'session' && target.number !== windowId && target.windowId !== windowId;
+}
+
 /** Turns W-numbers into the conversations they name. The numbers come from one sequence shared by chats and windows. */
 export class Conversations {
   /** `platform`: the hub's OS, for deciding whether a terminal window can be delivered to. */

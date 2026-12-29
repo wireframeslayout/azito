@@ -7,7 +7,7 @@ import {
   type MessageSent, type MessageSentDetails, type MessagesOverview,
 } from './ConversationMessage';
 import { harnessOf, type AgentHarness } from '../../shared/terminalMessaging';
-import { Conversations, type ConversationTarget } from './Conversations';
+import { Conversations, isOnlyForwarded, type ConversationTarget } from './Conversations';
 import type { SqliteMessageRepository } from './SqliteMessageRepository';
 
 export interface MessageServiceDeps {
@@ -165,7 +165,7 @@ export class MessageService {
   whoami(windowId: number): ConversationIdentity {
     const target = this.deps.conversations.resolveNumber(windowId);
     // Reached only as the number of a window that is gone: what runs there now is not that conversation.
-    if (target?.kind === 'session' && target.number !== windowId && target.windowId !== windowId) {
+    if (target && isOnlyForwarded(target, windowId)) {
       throw new MessageError(404, 'conversation_moved', `This window's conversation moved to the chat ${formatNumber(target.number)}`);
     }
     if (!target || this.isArchived(target)) throw new MessageError(404, 'conversation_not_found', 'No conversation at this pane');

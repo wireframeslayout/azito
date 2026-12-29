@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getDraft } from '../transcript/composerDraftStore';
+import { addUploads, getDraft } from '../transcript/composerDraftStore';
 import { useHandoff } from './useHandoff';
 import type { ChatSession } from './sessionTypes';
 
@@ -153,4 +153,19 @@ it('takes what is written in the CLI window\'s chat back with it, and leaves it 
   await act(async () => { await view.result.current.backToChat(); });
   expect(getDraft('session-7').text).toBe('half a sentence');
   expect(getDraft('window-12').text).toBe('');
+});
+
+it('leaves an upload begun while going back under the key it ends under', async () => {
+  const controller = new AbortController();
+  vi.mocked(fetch).mockImplementationOnce(async () => {
+    addUploads('window-13', [{ id: 'u', status: 'uploading', name: 'a', size: 1, mediaType: 'text/plain', previewUrl: null, progress: 0, controller }]);
+    return json(200, {});
+  });
+  const view = renderHook(() => useHandoff({ ...session, windowId: 13 } as ChatSession, () => {}));
+
+  await act(async () => { await view.result.current.backToChat(); });
+
+  expect(getDraft('session-7').attachments).toEqual([]);
+  expect(getDraft('window-13').attachments).toMatchObject([{ id: 'u', status: 'uploading' }]);
+  expect(controller.signal.aborted).toBe(false);
 });

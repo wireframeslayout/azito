@@ -183,6 +183,10 @@ describe('messages of a conversation moved from a window into a chat', () => {
     expect(windows().findById(window.windowId)).toBeDefined();
     expect(() => messages.whoami(window.windowId)).toThrow(`moved to the chat ${chatNumber(id)}`);
     expect(messages.peers(peer.id).map((each) => each.number)).not.toContain(window.number);
+    const written = createReferenceComposer({
+      conversations, isWindowSleeping: () => false, isWindowWorking: () => false, chatActivity: () => 'idle',
+    })(`ask @${chatNumber(id)}`, { windowId: window.windowId });
+    expect(JSON.stringify(written)).not.toContain('self');
     const sent = messages.send(peer.id, { to: window.number, text: 'still there?' });
     expect(repo.findById(sent.id)!.toNumber).toBe(conversations.resolveSession(id)!.number);
   });
