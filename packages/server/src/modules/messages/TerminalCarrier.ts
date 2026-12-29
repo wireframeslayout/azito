@@ -100,7 +100,8 @@ export class TerminalCarrier implements NoticeCarrier {
     }
     if (!this.deps.conversations.isEnabled(target)) return { outcome: 'failed', reason: 'messaging_off' };
     if (this.senderOff(message)) return { outcome: 'failed', reason: 'messaging_off' };
-    if (target.wakePath === null) return { outcome: 'later', reason: 'terminal_not_supported' };
+    if (!target.canMessage) return { outcome: 'later', reason: 'terminal_not_supported' };
+    if (target.wakePath === null) return { outcome: 'later', reason: 'no_wake_path' };
     if (target.wakePath === 'claude_socket') {
       if (!target.agentSessionId) return { outcome: 'later', reason: 'claude_not_running' };
       if (this.deps.conversations.hasOtherWindowWithAgentSession(target.agentSessionId, target.id)) {
@@ -121,7 +122,10 @@ export class TerminalCarrier implements NoticeCarrier {
     if (!target) return { kind: 'refused', outcome: { outcome: 'failed', reason: 'conversation_not_found' } };
     if (!this.deps.conversations.isEnabled(target)) return { kind: 'refused', outcome: { outcome: 'failed', reason: 'messaging_off' } };
     if (this.senderOff(message)) return { kind: 'refused', outcome: { outcome: 'failed', reason: 'messaging_off' } };
-    if (target.wakePath !== 'codex_queue') return { kind: 'refused', outcome: { outcome: 'later', reason: 'terminal_not_supported' } };
+    if (!target.canMessage) return { kind: 'refused', outcome: { outcome: 'later', reason: 'terminal_not_supported' } };
+    if (target.wakePath !== 'codex_queue') {
+      return { kind: 'refused', outcome: { outcome: 'later', reason: target.wakePath === null ? 'no_wake_path' : 'terminal_not_supported' } };
+    }
     const conversationId = foundConversationId ?? target.agentSessionId;
     if (!conversationId) {
       this.warnNotSent(message, 'agent_not_running');

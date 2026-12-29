@@ -118,7 +118,7 @@ describe('messages routes', () => {
     makeWindow(60);
     const res = await app.inject({ method: 'GET', url: '/api/messages/peers?as=W-60' });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual([{ number: formatNumber(a.number), kind: 'chat', name: 'Alpha', project: 'p', activity: 'idle' }]);
+    expect(res.json()).toEqual([{ number: formatNumber(a.number), kind: 'chat', name: 'Alpha', project: 'p', activity: 'idle', harness: 'claude', wakes: true }]);
   });
 
   it('send, read and reply work from and to a terminal window, auditing only numbers and text length', async () => {
@@ -129,8 +129,8 @@ describe('messages routes', () => {
 
     const sent = await app.inject({ method: 'POST', url: '/api/messages', payload: { from: 'W-61', to: `W-${b.number}`, text: 'secret body' } });
     expect(sent.statusCode).toBe(200);
-    const sentBody = sent.json() as { id: string; state: string };
-    expect(sentBody.state).toBe('pending');
+    const sentBody = sent.json() as { id: string; state: string; wakes: boolean };
+    expect(sentBody).toMatchObject({ state: 'pending', wakes: true });
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({ actorClass: 'operator', event: 'message.sent', detail: { from: 'W-61', to: `W-${b.number}`, textLength: 11 } });
     expect(JSON.stringify(entries[0])).not.toContain('secret body');
@@ -140,7 +140,7 @@ describe('messages routes', () => {
       method: 'POST', url: '/api/messages', payload: { from: 'W-61', to: `W-${b.number}`, text: 'secret body', id: sentBody.id },
     });
     expect(retry.statusCode).toBe(200);
-    expect(retry.json()).toMatchObject({ id: sentBody.id, state: 'pending' });
+    expect(retry.json()).toMatchObject({ id: sentBody.id, state: 'pending', wakes: true });
     expect(entries).toHaveLength(1);
 
     const read = await app.inject({ method: 'POST', url: `/api/messages/${sentBody.id}/read`, payload: { as: `W-${b.number}` } });
@@ -149,9 +149,41 @@ describe('messages routes', () => {
 
     const reply = await app.inject({ method: 'POST', url: `/api/messages/${sentBody.id}/reply`, payload: { from: `W-${b.number}`, text: 'answer' } });
     expect(reply.statusCode).toBe(200);
-    expect(reply.json()).toMatchObject({ state: 'pending' });
+    expect(reply.json()).toMatchObject({ state: 'pending', wakes: true });
     expect(entries).toHaveLength(2);
     expect(entries[1]).toMatchObject({ event: 'message.sent', detail: { from: `W-${b.number}`, to: 'W-61', textLength: 6 } });
+  });
+
+  it('inbox lists only unread messages without the body, validates its input and refuses a non-operator', async () => {
+    makeWindow(63, 'generic');
+    const b = makeSession(2, 'Beta');
+    enableSessions(b.id);
+    const first = await app.inject({ method: 'POST', url: '/api/messages', payload: { from: `W-${b.number}`, to: 'W-63', text: 'first secret' } });
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toMatchObject({ state: 'pending', wakes: false });
+    const second = await app.inject({ method: 'POST', url: '/api/messages', payload: { from: `W-${b.number}`, to: 'W-63', text: 'second secret' } });
+    const firstId = (first.json() as { id: string }).id;
+    const secondId = (second.json() as { id: string }).id;
+
+    const inbox = await app.inject({ method: 'GET', url: '/api/messages/inbox?as=W-63' });
+    expect(inbox.statusCode).toBe(200);
+    expect(inbox.json()).toEqual([
+      { id: secondId, from: { number: formatNumber(b.number), name: 'Beta' }, sentAt: expect.any(String) },
+      { id: firstId, from: { number: formatNumber(b.number), name: 'Beta' }, sentAt: expect.any(String) },
+    ]);
+    expect(inbox.body).not.toContain('secret');
+
+    const read = await app.inject({ method: 'POST', url: `/api/messages/${firstId}/read`, payload: { as: 'W-63' } });
+    expect(read.statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/api/messages/inbox?as=W-63' })).json()).toHaveLength(1);
+
+    const bad = await app.inject({ method: 'GET', url: '/api/messages/inbox?as=bad' });
+    expect(bad.statusCode).toBe(400);
+    const missing = await app.inject({ method: 'GET', url: '/api/messages/inbox?as=W-999' });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toMatchObject({ code: 'conversation_not_found' });
+    const denied = await app.inject({ method: 'GET', url: '/api/messages/inbox?as=W-63', headers: { 'x-test-task': '1' } });
+    expect(denied.statusCode).toBe(403);
   });
 
   it('puts restartNeeded on the enabled switch: true on enabling, false on disabling', async () => {

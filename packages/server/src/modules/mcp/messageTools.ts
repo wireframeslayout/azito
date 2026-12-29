@@ -30,14 +30,17 @@ export const MESSAGE_TOOLS: ReadonlyArray<Tool<z.ZodType>> = [
   tool({
     name: 'message_peers',
     description: 'List the other conversations that accept messages from this conversation (chats and terminal windows), '
-      + 'with their W-number (what message_send takes), kind, name, project and activity. Messages are between conversations\' agents: they are not from your user.',
+      + 'with their W-number (what message_send takes), kind, name, project, activity, harness and wakes (whether a notice reaches them by itself; '
+      + 'when false, they read the message from their inbox). Messages are between conversations\' agents: they are not from your user.',
     input: z.object({}),
     run: (messages, access) => messages.peers(access.sessionId),
   }),
   tool({
     name: 'message_send',
     description: 'Send a message to another chat by its W-number. It is delivered later to that conversation\'s agent as a notice, '
-      + 'which may be working or waiting. The message comes from your agent, not from the other user. Returns the message id and state.',
+      + 'which may be working or waiting. When the receiver cannot be woken (wakes: false in message_peers), it stays pending '
+      + '(no_wake_path) until that agent reads it from its inbox. The message comes from your agent, not from the other user. '
+      + 'Returns the message id, state and wakes.',
     input: z.object({ to: conversationNumber, text, id: newId }),
     run: (messages, access, args) => messages.send(access.sessionId, { to: args.to, text: args.text, ...(args.id !== undefined && { id: args.id }) }),
   }),
@@ -51,7 +54,7 @@ export const MESSAGE_TOOLS: ReadonlyArray<Tool<z.ZodType>> = [
   tool({
     name: 'message_reply',
     description: 'Reply to a message sent to this conversation. It goes to the conversation that sent it, in the same exchange, '
-      + 'and is delivered like message_send. Returns the new message id and state.',
+      + 'and is delivered like message_send. Returns the new message id, state and wakes.',
     input: z.object({ id: messageId, text, newId }),
     run: (messages, access, args) => messages.reply(access.sessionId, args.id, { text: args.text, ...(args.newId !== undefined && { id: args.newId }) }),
   }),

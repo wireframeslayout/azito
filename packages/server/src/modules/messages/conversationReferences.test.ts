@@ -9,7 +9,7 @@ const chat = (id: number, number: number, extra: Partial<SessionTarget> = {}): S
 });
 const terminal = (id: number, label: string | null = `window ${id}`): WindowTarget => ({
   kind: 'window', id, number: id, label, project: 'shop', serverName: 'server-01', windowType: 'agent', workerType: 'claude',
-  configDir: null, agentSessionId: null, enabled: false, wakePath: null,
+  configDir: null, agentSessionId: null, enabled: false, wakePath: null, canMessage: true,
 });
 
 function composer(numbers: Record<number, ConversationTarget>, deps: Partial<ReferenceComposerDeps> = {}) {
