@@ -73,8 +73,8 @@ export function AuthSelfProvider({ children, blockedScreen: BlockedScreen }: { c
     };
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; settle(null); }, ANSWER_TIMEOUT_MS);
-    // A failure that comes after the time is up has been counted already.
-    const fail = (unanswerable: boolean) => { if (!timedOut) settle(null, unanswerable); };
+    // A failure that comes after the time is up has been counted already; that there is no such route is still news.
+    const fail = (unanswerable: boolean) => { if (!timedOut || unanswerable) settle(null, unanswerable); };
     callApiWithStatus('GET /api/auth/me').then(
       ({ status, body }) => {
         clearTimeout(timer);

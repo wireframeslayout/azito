@@ -180,6 +180,14 @@ describe('a hub that does not answer', () => {
     expect(screen.getByText('app: none')).toBeInTheDocument();
   });
 
+  it('opens on a hub from before the question whose 404 is late', async () => {
+    changedKey();
+    fetched.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(answer(404, { error: 'Not Found' })), 10_500)));
+    app();
+    await pass(10_500);
+    expect(screen.getByText('app: MARK')).toBeInTheDocument();
+  });
+
   it('drops the answer of an earlier question', async () => {
     changedKey();
     const answers: Array<(response: Response) => void> = [];
