@@ -13,7 +13,7 @@ export const WIKI_PROPOSAL_STATUSES = ['pending', 'applied', 'rejected', 'stale'
 const kindSchema = z.enum(WIKI_PAGE_KINDS);
 const conflictSchema = z.enum(WIKI_CONFLICTS);
 const proposalStatusSchema = z.enum(WIKI_PROPOSAL_STATUSES);
-const scopeSchema = z.discriminatedUnion('type', [
+export const scopeSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('global') }),
   z.object({ type: z.literal('project'), projectId: z.number().int().positive() }),
 ]);

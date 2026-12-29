@@ -104,6 +104,18 @@ describe('scope of a session', () => {
 });
 
 describe('proposals', () => {
+  it('includes rejected conversation proposals only when requested', async () => {
+    const made = await fx.wiki.changes.propose(SESSION, proposal({
+      pageId: 'discarded', title: 'Discarded', kind: 'fact', source: 'test', body: 'draft\n', autoApply: false,
+    }));
+    expect(fx.wiki.queries.sessionProposals(OPERATOR, [1]).map(({ status }) => status)).toEqual(['pending']);
+    await fx.wiki.changes.reject(OPERATOR, made.proposalId);
+    expect(fx.wiki.queries.sessionProposals(OPERATOR, [1])).toEqual([]);
+    expect(fx.wiki.queries.sessionProposals(OPERATOR, [1], true)).toMatchObject([
+      { id: made.proposalId, sessionId: 1, status: 'rejected' },
+    ]);
+  });
+
   it('applies a small fact update by itself, marks it, and reverts it in one step', async () => {
     const { pageId, version } = await createPage(fx.wiki, { body: 'port 3001\n' });
     const made = await fx.wiki.changes.propose(SESSION, proposal({ pageId, baseVersion: version, body: 'port 3002\n' }));

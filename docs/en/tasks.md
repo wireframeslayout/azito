@@ -286,13 +286,13 @@ Select **Restore** on an archived task to recreate the worktree and tmux window 
 
 A thread (a task row, including a thread without a project) can have references. For now there is only the API, no screen.
 
-There are 8 kinds: issue, pull request, file, storage, wiki, another thread, window (the number in `W-12`, chats included) and URL. A reference has a target, a title, who added it and when.
+There are 8 kinds: issue, pull request, file, storage, wiki, another thread, window (the number in `W-12`, chats included) and URL. A reference has a target, a title, who added it and when, and an artifact mark (`artifact`).
 
 | Operation | Route |
 |---|---|
 | List (in the order added) | `GET /api/threads/:id/references` |
-| Add `{ kind, target, title? }` | `POST /api/threads/:id/references` (201 when added, 200 with `created: false` when already there) |
-| Change the title | `PATCH /api/threads/:id/references/:referenceId` |
+| Add `{ kind, target, title?, artifact? }` | `POST /api/threads/:id/references` (201 when added, 200 with `created: false` when already there) |
+| Change the title or the mark `{ title?, artifact? }` (one is required) | `PATCH /api/threads/:id/references/:referenceId` |
 | Remove | `DELETE /api/threads/:id/references/:referenceId` |
 
 - One reference per target. Issues and pull requests are the same when host, repository and number are (case ignored). The URL of an issue or a pull request added as `url` becomes that kind
@@ -300,12 +300,29 @@ There are 8 kinds: issue, pull request, file, storage, wiki, another thread, win
 - URLs must be `http` or `https`, without a user name or password
 - Another thread and a window must exist when added. A file, a storage object and a wiki page are not checked. A reference stays after its target is gone
 - Titles hold up to 200 characters, a thread up to 500 references (automatic ones are added regardless)
+- Adding with `artifact: true` marks the reference, one already there too. Adding again without it, or with `false`, keeps the mark; only `PATCH` takes it away
 - An archived thread is read-only
 - Only the UI token and `operator` devices can use this
 
 ### Added automatically
 
-A task's issue and the pull requests of all its runs become references. When the source value changes, the reference changes in the same write. An automatic reference can be renamed but not removed (409 `automatic_reference`). If a target you added first also becomes an automatic one, it stays one reference; when the source changes, only the automatic mark is taken away.
+A task's issue and the pull requests of all its runs become references. When the source value changes, the reference changes in the same write. An automatic reference can be renamed but not removed (409 `automatic_reference`). If a target you added first also becomes an automatic one, it stays one reference; when the source changes, only the automatic mark is taken away. An automatic reference that goes away takes its artifact mark with it.
+
+## Artifacts (API)
+
+`GET /api/threads/:id/artifacts` returns what a thread made, newest first (references are what it used). The list is not stored: each call gathers it from the hub's records, without asking GitHub, storage or an agent server. It answers `{ artifacts, total }`: `artifacts` holds the latest 200, `total` counts all. Every entry has `kind`, `threadId` and `at` (ISO 8601, UTC).
+
+| `kind` | What is gathered |
+|---|---|
+| `pull_request` | Pull request references (no mark needed). The same one in the parent and a sub-thread is one entry, the sub-thread's |
+| `note` | Notes that are not only blanks |
+| `wiki` | Wiki proposals made by the thread's conversations that wait or were applied. One per page, the last one submitted. They leave the list when the conversation is gone (the proposal stays in the wiki) |
+| `reference` | Marked references other than pull requests |
+
+- Calling it on a parent thread includes its sub-threads; calling it on a sub-thread covers that one only
+- The state of a pull request is not returned
+- An archived thread can be read
+- Only the UI token and `operator` devices can use this
 
 ## Task Detail Tabs
 

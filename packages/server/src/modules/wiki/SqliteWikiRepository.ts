@@ -70,6 +70,14 @@ export class SqliteWikiRepository {
     return rows.map(toProposal);
   }
 
+  /** What these conversations proposed that still stands. Raw rows: the reader decides what one broken row costs. */
+  standingRowsOfSessions(sessionIds: string[], includeRejected = false): ProposalRow[] {
+    return this.db.prepare(
+      `SELECT * FROM wiki_proposals WHERE external = 1 AND status IN (${includeRejected ? "'pending', 'applied', 'rejected'" : "'pending', 'applied'"})
+       AND session_id IN (SELECT value FROM json_each(?))`,
+    ).all(JSON.stringify(sessionIds)) as ProposalRow[];
+  }
+
   countPendingOfSession(sessionId: string): number {
     return this.db.prepare("SELECT COUNT(*) FROM wiki_proposals WHERE session_id = ? AND status = 'pending'")
       .pluck().get(sessionId) as number;

@@ -43,7 +43,7 @@ export function createWikiModule(deps: WikiModuleDeps): WikiModule {
   return {
     init: () => state.status(),
     close: () => state.close(),
-    queries: new WikiQueryService(state, store, index, scopes),
+    queries: new WikiQueryService(state, store, index, scopes, deps.log),
     changes: new WikiChangeService(state, store, index, journal, scopes),
     pages: new WikiPageService(state, store, journal, scopes),
   };

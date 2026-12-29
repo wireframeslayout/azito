@@ -7880,7 +7880,7 @@
         }
       },
       "patch": {
-        "summary": "Change a reference's title.",
+        "summary": "Change a reference's title or artifact mark.",
         "parameters": [
           {
             "name": "id",
@@ -7909,11 +7909,11 @@
                   "title": {
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "artifact": {
+                    "type": "boolean"
                   }
-                },
-                "required": [
-                  "title"
-                ]
+                }
               }
             }
           }
@@ -7938,6 +7938,9 @@
                           "type": "string"
                         },
                         "automatic": {
+                          "type": "boolean"
+                        },
+                        "artifact": {
                           "type": "boolean"
                         },
                         "createdBy": {
@@ -8009,6 +8012,7 @@
                         "threadId",
                         "title",
                         "automatic",
+                        "artifact",
                         "createdBy",
                         "createdAt",
                         "kind",
@@ -8028,6 +8032,9 @@
                           "type": "string"
                         },
                         "automatic": {
+                          "type": "boolean"
+                        },
+                        "artifact": {
                           "type": "boolean"
                         },
                         "createdBy": {
@@ -8084,6 +8091,7 @@
                         "threadId",
                         "title",
                         "automatic",
+                        "artifact",
                         "createdBy",
                         "createdAt",
                         "kind",
@@ -8103,6 +8111,9 @@
                           "type": "string"
                         },
                         "automatic": {
+                          "type": "boolean"
+                        },
+                        "artifact": {
                           "type": "boolean"
                         },
                         "createdBy": {
@@ -8166,6 +8177,7 @@
                         "threadId",
                         "title",
                         "automatic",
+                        "artifact",
                         "createdBy",
                         "createdAt",
                         "kind",
@@ -8185,6 +8197,9 @@
                           "type": "string"
                         },
                         "automatic": {
+                          "type": "boolean"
+                        },
+                        "artifact": {
                           "type": "boolean"
                         },
                         "createdBy": {
@@ -8242,6 +8257,7 @@
                         "threadId",
                         "title",
                         "automatic",
+                        "artifact",
                         "createdBy",
                         "createdAt",
                         "kind",
@@ -8261,6 +8277,9 @@
                           "type": "string"
                         },
                         "automatic": {
+                          "type": "boolean"
+                        },
+                        "artifact": {
                           "type": "boolean"
                         },
                         "createdBy": {
@@ -8325,6 +8344,7 @@
                         "threadId",
                         "title",
                         "automatic",
+                        "artifact",
                         "createdBy",
                         "createdAt",
                         "kind",
@@ -8344,6 +8364,9 @@
                           "type": "string"
                         },
                         "automatic": {
+                          "type": "boolean"
+                        },
+                        "artifact": {
                           "type": "boolean"
                         },
                         "createdBy": {
@@ -8395,6 +8418,7 @@
                         "threadId",
                         "title",
                         "automatic",
+                        "artifact",
                         "createdBy",
                         "createdAt",
                         "kind",
@@ -8414,6 +8438,9 @@
                           "type": "string"
                         },
                         "automatic": {
+                          "type": "boolean"
+                        },
+                        "artifact": {
                           "type": "boolean"
                         },
                         "createdBy": {
@@ -8465,6 +8492,7 @@
                         "threadId",
                         "title",
                         "automatic",
+                        "artifact",
                         "createdBy",
                         "createdAt",
                         "kind",
@@ -8484,6 +8512,9 @@
                           "type": "string"
                         },
                         "automatic": {
+                          "type": "boolean"
+                        },
+                        "artifact": {
                           "type": "boolean"
                         },
                         "createdBy": {
@@ -8535,6 +8566,7 @@
                         "threadId",
                         "title",
                         "automatic",
+                        "artifact",
                         "createdBy",
                         "createdAt",
                         "kind",
@@ -48337,6 +48369,9 @@
                                       "automatic": {
                                         "type": "boolean"
                                       },
+                                      "artifact": {
+                                        "type": "boolean"
+                                      },
                                       "createdBy": {
                                         "type": "object",
                                         "properties": {
@@ -48406,6 +48441,7 @@
                                       "threadId",
                                       "title",
                                       "automatic",
+                                      "artifact",
                                       "createdBy",
                                       "createdAt",
                                       "kind",
@@ -48425,6 +48461,9 @@
                                         "type": "string"
                                       },
                                       "automatic": {
+                                        "type": "boolean"
+                                      },
+                                      "artifact": {
                                         "type": "boolean"
                                       },
                                       "createdBy": {
@@ -48481,6 +48520,7 @@
                                       "threadId",
                                       "title",
                                       "automatic",
+                                      "artifact",
                                       "createdBy",
                                       "createdAt",
                                       "kind",
@@ -48500,6 +48540,9 @@
                                         "type": "string"
                                       },
                                       "automatic": {
+                                        "type": "boolean"
+                                      },
+                                      "artifact": {
                                         "type": "boolean"
                                       },
                                       "createdBy": {
@@ -48563,6 +48606,7 @@
                                       "threadId",
                                       "title",
                                       "automatic",
+                                      "artifact",
                                       "createdBy",
                                       "createdAt",
                                       "kind",
@@ -48582,6 +48626,9 @@
                                         "type": "string"
                                       },
                                       "automatic": {
+                                        "type": "boolean"
+                                      },
+                                      "artifact": {
                                         "type": "boolean"
                                       },
                                       "createdBy": {
@@ -48639,6 +48686,7 @@
                                       "threadId",
                                       "title",
                                       "automatic",
+                                      "artifact",
                                       "createdBy",
                                       "createdAt",
                                       "kind",
@@ -48658,6 +48706,9 @@
                                         "type": "string"
                                       },
                                       "automatic": {
+                                        "type": "boolean"
+                                      },
+                                      "artifact": {
                                         "type": "boolean"
                                       },
                                       "createdBy": {
@@ -48722,6 +48773,7 @@
                                       "threadId",
                                       "title",
                                       "automatic",
+                                      "artifact",
                                       "createdBy",
                                       "createdAt",
                                       "kind",
@@ -48741,6 +48793,9 @@
                                         "type": "string"
                                       },
                                       "automatic": {
+                                        "type": "boolean"
+                                      },
+                                      "artifact": {
                                         "type": "boolean"
                                       },
                                       "createdBy": {
@@ -48792,6 +48847,7 @@
                                       "threadId",
                                       "title",
                                       "automatic",
+                                      "artifact",
                                       "createdBy",
                                       "createdAt",
                                       "kind",
@@ -48811,6 +48867,9 @@
                                         "type": "string"
                                       },
                                       "automatic": {
+                                        "type": "boolean"
+                                      },
+                                      "artifact": {
                                         "type": "boolean"
                                       },
                                       "createdBy": {
@@ -48862,6 +48921,7 @@
                                       "threadId",
                                       "title",
                                       "automatic",
+                                      "artifact",
                                       "createdBy",
                                       "createdAt",
                                       "kind",
@@ -48881,6 +48941,9 @@
                                         "type": "string"
                                       },
                                       "automatic": {
+                                        "type": "boolean"
+                                      },
+                                      "artifact": {
                                         "type": "boolean"
                                       },
                                       "createdBy": {
@@ -48932,6 +48995,7 @@
                                       "threadId",
                                       "title",
                                       "automatic",
+                                      "artifact",
                                       "createdBy",
                                       "createdAt",
                                       "kind",
@@ -49230,6 +49294,1031 @@
                   "required": [
                     "events",
                     "next"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string",
+                              "const": "Invalid request"
+                            },
+                            "code": {
+                              "type": "string",
+                              "const": "invalid_request"
+                            },
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "error",
+                            "code",
+                            "issues"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "operation": {
+                              "type": "string"
+                            },
+                            "statusCode": {
+                              "type": "number"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "error"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "Invalid request"
+                        },
+                        "code": {
+                          "type": "string",
+                          "const": "invalid_request"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "issues"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/threads/{id}/artifacts": {
+      "get": {
+        "summary": "What a thread and its sub-threads made, newest first: the latest 200, and how many there are.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,9}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "artifacts": {
+                      "type": "array",
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "threadId": {
+                                "type": "number"
+                              },
+                              "at": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "const": "pull_request"
+                              },
+                              "referenceId": {
+                                "type": "number"
+                              },
+                              "url": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "ref": {
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "threadId",
+                              "at",
+                              "kind",
+                              "referenceId",
+                              "url",
+                              "ref",
+                              "title"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "threadId": {
+                                "type": "number"
+                              },
+                              "at": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "const": "note"
+                              },
+                              "version": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "threadId",
+                              "at",
+                              "kind",
+                              "version"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "threadId": {
+                                "type": "number"
+                              },
+                              "at": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "const": "wiki"
+                              },
+                              "proposalId": {
+                                "type": "number"
+                              },
+                              "scope": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "const": "global"
+                                      }
+                                    },
+                                    "required": [
+                                      "type"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "const": "project"
+                                      },
+                                      "projectId": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "projectId"
+                                    ]
+                                  }
+                                ]
+                              },
+                              "pageId": {
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "pending",
+                                  "applied"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "threadId",
+                              "at",
+                              "kind",
+                              "proposalId",
+                              "scope",
+                              "pageId",
+                              "title",
+                              "status"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "threadId": {
+                                "type": "number"
+                              },
+                              "at": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "const": "reference"
+                              },
+                              "reference": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "number"
+                                      },
+                                      "threadId": {
+                                        "type": "number"
+                                      },
+                                      "title": {
+                                        "type": "string"
+                                      },
+                                      "automatic": {
+                                        "type": "boolean"
+                                      },
+                                      "artifact": {
+                                        "type": "boolean"
+                                      },
+                                      "createdBy": {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "operator",
+                                              "session",
+                                              "system"
+                                            ]
+                                          },
+                                          "id": {
+                                            "type": [
+                                              "number",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "id"
+                                        ]
+                                      },
+                                      "createdAt": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "issue"
+                                      },
+                                      "target": {
+                                        "type": "object",
+                                        "properties": {
+                                          "url": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "provider": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string",
+                                                "enum": [
+                                                  "github",
+                                                  "gitlab"
+                                                ]
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "ref": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "url",
+                                          "provider",
+                                          "ref"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "threadId",
+                                      "title",
+                                      "automatic",
+                                      "artifact",
+                                      "createdBy",
+                                      "createdAt",
+                                      "kind",
+                                      "target"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "number"
+                                      },
+                                      "threadId": {
+                                        "type": "number"
+                                      },
+                                      "title": {
+                                        "type": "string"
+                                      },
+                                      "automatic": {
+                                        "type": "boolean"
+                                      },
+                                      "artifact": {
+                                        "type": "boolean"
+                                      },
+                                      "createdBy": {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "operator",
+                                              "session",
+                                              "system"
+                                            ]
+                                          },
+                                          "id": {
+                                            "type": [
+                                              "number",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "id"
+                                        ]
+                                      },
+                                      "createdAt": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "pull_request"
+                                      },
+                                      "target": {
+                                        "type": "object",
+                                        "properties": {
+                                          "url": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "ref": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "url",
+                                          "ref"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "threadId",
+                                      "title",
+                                      "automatic",
+                                      "artifact",
+                                      "createdBy",
+                                      "createdAt",
+                                      "kind",
+                                      "target"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "number"
+                                      },
+                                      "threadId": {
+                                        "type": "number"
+                                      },
+                                      "title": {
+                                        "type": "string"
+                                      },
+                                      "automatic": {
+                                        "type": "boolean"
+                                      },
+                                      "artifact": {
+                                        "type": "boolean"
+                                      },
+                                      "createdBy": {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "operator",
+                                              "session",
+                                              "system"
+                                            ]
+                                          },
+                                          "id": {
+                                            "type": [
+                                              "number",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "id"
+                                        ]
+                                      },
+                                      "createdAt": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "file"
+                                      },
+                                      "target": {
+                                        "type": "object",
+                                        "properties": {
+                                          "projectId": {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "serverName": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 2000
+                                          },
+                                          "path": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 2000
+                                          }
+                                        },
+                                        "required": [
+                                          "projectId",
+                                          "serverName",
+                                          "path"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "threadId",
+                                      "title",
+                                      "automatic",
+                                      "artifact",
+                                      "createdBy",
+                                      "createdAt",
+                                      "kind",
+                                      "target"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "number"
+                                      },
+                                      "threadId": {
+                                        "type": "number"
+                                      },
+                                      "title": {
+                                        "type": "string"
+                                      },
+                                      "automatic": {
+                                        "type": "boolean"
+                                      },
+                                      "artifact": {
+                                        "type": "boolean"
+                                      },
+                                      "createdBy": {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "operator",
+                                              "session",
+                                              "system"
+                                            ]
+                                          },
+                                          "id": {
+                                            "type": [
+                                              "number",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "id"
+                                        ]
+                                      },
+                                      "createdAt": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "storage"
+                                      },
+                                      "target": {
+                                        "type": "object",
+                                        "properties": {
+                                          "projectId": {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "key": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 2000
+                                          }
+                                        },
+                                        "required": [
+                                          "projectId",
+                                          "key"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "threadId",
+                                      "title",
+                                      "automatic",
+                                      "artifact",
+                                      "createdBy",
+                                      "createdAt",
+                                      "kind",
+                                      "target"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "number"
+                                      },
+                                      "threadId": {
+                                        "type": "number"
+                                      },
+                                      "title": {
+                                        "type": "string"
+                                      },
+                                      "automatic": {
+                                        "type": "boolean"
+                                      },
+                                      "artifact": {
+                                        "type": "boolean"
+                                      },
+                                      "createdBy": {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "operator",
+                                              "session",
+                                              "system"
+                                            ]
+                                          },
+                                          "id": {
+                                            "type": [
+                                              "number",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "id"
+                                        ]
+                                      },
+                                      "createdAt": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "wiki"
+                                      },
+                                      "target": {
+                                        "type": "object",
+                                        "properties": {
+                                          "projectId": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "exclusiveMinimum": 0,
+                                                "maximum": 9007199254740991
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "pageId": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 2000
+                                          }
+                                        },
+                                        "required": [
+                                          "projectId",
+                                          "pageId"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "threadId",
+                                      "title",
+                                      "automatic",
+                                      "artifact",
+                                      "createdBy",
+                                      "createdAt",
+                                      "kind",
+                                      "target"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "number"
+                                      },
+                                      "threadId": {
+                                        "type": "number"
+                                      },
+                                      "title": {
+                                        "type": "string"
+                                      },
+                                      "automatic": {
+                                        "type": "boolean"
+                                      },
+                                      "artifact": {
+                                        "type": "boolean"
+                                      },
+                                      "createdBy": {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "operator",
+                                              "session",
+                                              "system"
+                                            ]
+                                          },
+                                          "id": {
+                                            "type": [
+                                              "number",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "id"
+                                        ]
+                                      },
+                                      "createdAt": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "thread"
+                                      },
+                                      "target": {
+                                        "type": "object",
+                                        "properties": {
+                                          "threadId": {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "threadId"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "threadId",
+                                      "title",
+                                      "automatic",
+                                      "artifact",
+                                      "createdBy",
+                                      "createdAt",
+                                      "kind",
+                                      "target"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "number"
+                                      },
+                                      "threadId": {
+                                        "type": "number"
+                                      },
+                                      "title": {
+                                        "type": "string"
+                                      },
+                                      "automatic": {
+                                        "type": "boolean"
+                                      },
+                                      "artifact": {
+                                        "type": "boolean"
+                                      },
+                                      "createdBy": {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "operator",
+                                              "session",
+                                              "system"
+                                            ]
+                                          },
+                                          "id": {
+                                            "type": [
+                                              "number",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "id"
+                                        ]
+                                      },
+                                      "createdAt": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "window"
+                                      },
+                                      "target": {
+                                        "type": "object",
+                                        "properties": {
+                                          "number": {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "number"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "threadId",
+                                      "title",
+                                      "automatic",
+                                      "artifact",
+                                      "createdBy",
+                                      "createdAt",
+                                      "kind",
+                                      "target"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "number"
+                                      },
+                                      "threadId": {
+                                        "type": "number"
+                                      },
+                                      "title": {
+                                        "type": "string"
+                                      },
+                                      "automatic": {
+                                        "type": "boolean"
+                                      },
+                                      "artifact": {
+                                        "type": "boolean"
+                                      },
+                                      "createdBy": {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "operator",
+                                              "session",
+                                              "system"
+                                            ]
+                                          },
+                                          "id": {
+                                            "type": [
+                                              "number",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "id"
+                                        ]
+                                      },
+                                      "createdAt": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "url"
+                                      },
+                                      "target": {
+                                        "type": "object",
+                                        "properties": {
+                                          "url": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 2000
+                                          }
+                                        },
+                                        "required": [
+                                          "url"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "threadId",
+                                      "title",
+                                      "automatic",
+                                      "artifact",
+                                      "createdBy",
+                                      "createdAt",
+                                      "kind",
+                                      "target"
+                                    ]
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "threadId",
+                              "at",
+                              "kind",
+                              "reference"
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    "total": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "artifacts",
+                    "total"
                   ]
                 }
               }
@@ -50721,6 +51810,9 @@
                           "automatic": {
                             "type": "boolean"
                           },
+                          "artifact": {
+                            "type": "boolean"
+                          },
                           "createdBy": {
                             "type": "object",
                             "properties": {
@@ -50790,6 +51882,7 @@
                           "threadId",
                           "title",
                           "automatic",
+                          "artifact",
                           "createdBy",
                           "createdAt",
                           "kind",
@@ -50809,6 +51902,9 @@
                             "type": "string"
                           },
                           "automatic": {
+                            "type": "boolean"
+                          },
+                          "artifact": {
                             "type": "boolean"
                           },
                           "createdBy": {
@@ -50865,6 +51961,7 @@
                           "threadId",
                           "title",
                           "automatic",
+                          "artifact",
                           "createdBy",
                           "createdAt",
                           "kind",
@@ -50884,6 +51981,9 @@
                             "type": "string"
                           },
                           "automatic": {
+                            "type": "boolean"
+                          },
+                          "artifact": {
                             "type": "boolean"
                           },
                           "createdBy": {
@@ -50947,6 +52047,7 @@
                           "threadId",
                           "title",
                           "automatic",
+                          "artifact",
                           "createdBy",
                           "createdAt",
                           "kind",
@@ -50966,6 +52067,9 @@
                             "type": "string"
                           },
                           "automatic": {
+                            "type": "boolean"
+                          },
+                          "artifact": {
                             "type": "boolean"
                           },
                           "createdBy": {
@@ -51023,6 +52127,7 @@
                           "threadId",
                           "title",
                           "automatic",
+                          "artifact",
                           "createdBy",
                           "createdAt",
                           "kind",
@@ -51042,6 +52147,9 @@
                             "type": "string"
                           },
                           "automatic": {
+                            "type": "boolean"
+                          },
+                          "artifact": {
                             "type": "boolean"
                           },
                           "createdBy": {
@@ -51106,6 +52214,7 @@
                           "threadId",
                           "title",
                           "automatic",
+                          "artifact",
                           "createdBy",
                           "createdAt",
                           "kind",
@@ -51125,6 +52234,9 @@
                             "type": "string"
                           },
                           "automatic": {
+                            "type": "boolean"
+                          },
+                          "artifact": {
                             "type": "boolean"
                           },
                           "createdBy": {
@@ -51176,6 +52288,7 @@
                           "threadId",
                           "title",
                           "automatic",
+                          "artifact",
                           "createdBy",
                           "createdAt",
                           "kind",
@@ -51195,6 +52308,9 @@
                             "type": "string"
                           },
                           "automatic": {
+                            "type": "boolean"
+                          },
+                          "artifact": {
                             "type": "boolean"
                           },
                           "createdBy": {
@@ -51246,6 +52362,7 @@
                           "threadId",
                           "title",
                           "automatic",
+                          "artifact",
                           "createdBy",
                           "createdAt",
                           "kind",
@@ -51265,6 +52382,9 @@
                             "type": "string"
                           },
                           "automatic": {
+                            "type": "boolean"
+                          },
+                          "artifact": {
                             "type": "boolean"
                           },
                           "createdBy": {
@@ -51316,6 +52436,7 @@
                           "threadId",
                           "title",
                           "automatic",
+                          "artifact",
                           "createdBy",
                           "createdAt",
                           "kind",
@@ -51501,6 +52622,9 @@
                       "title": {
                         "type": "string",
                         "maxLength": 200
+                      },
+                      "artifact": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -51532,6 +52656,9 @@
                       "title": {
                         "type": "string",
                         "maxLength": 200
+                      },
+                      "artifact": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -51575,6 +52702,9 @@
                       "title": {
                         "type": "string",
                         "maxLength": 200
+                      },
+                      "artifact": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -51612,6 +52742,9 @@
                       "title": {
                         "type": "string",
                         "maxLength": 200
+                      },
+                      "artifact": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -51656,6 +52789,9 @@
                       "title": {
                         "type": "string",
                         "maxLength": 200
+                      },
+                      "artifact": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -51687,6 +52823,9 @@
                       "title": {
                         "type": "string",
                         "maxLength": 200
+                      },
+                      "artifact": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -51718,6 +52857,9 @@
                       "title": {
                         "type": "string",
                         "maxLength": 200
+                      },
+                      "artifact": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -51749,6 +52891,9 @@
                       "title": {
                         "type": "string",
                         "maxLength": 200
+                      },
+                      "artifact": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -51784,6 +52929,9 @@
                               "type": "string"
                             },
                             "automatic": {
+                              "type": "boolean"
+                            },
+                            "artifact": {
                               "type": "boolean"
                             },
                             "createdBy": {
@@ -51855,6 +53003,7 @@
                             "threadId",
                             "title",
                             "automatic",
+                            "artifact",
                             "createdBy",
                             "createdAt",
                             "kind",
@@ -51874,6 +53023,9 @@
                               "type": "string"
                             },
                             "automatic": {
+                              "type": "boolean"
+                            },
+                            "artifact": {
                               "type": "boolean"
                             },
                             "createdBy": {
@@ -51930,6 +53082,7 @@
                             "threadId",
                             "title",
                             "automatic",
+                            "artifact",
                             "createdBy",
                             "createdAt",
                             "kind",
@@ -51949,6 +53102,9 @@
                               "type": "string"
                             },
                             "automatic": {
+                              "type": "boolean"
+                            },
+                            "artifact": {
                               "type": "boolean"
                             },
                             "createdBy": {
@@ -52012,6 +53168,7 @@
                             "threadId",
                             "title",
                             "automatic",
+                            "artifact",
                             "createdBy",
                             "createdAt",
                             "kind",
@@ -52031,6 +53188,9 @@
                               "type": "string"
                             },
                             "automatic": {
+                              "type": "boolean"
+                            },
+                            "artifact": {
                               "type": "boolean"
                             },
                             "createdBy": {
@@ -52088,6 +53248,7 @@
                             "threadId",
                             "title",
                             "automatic",
+                            "artifact",
                             "createdBy",
                             "createdAt",
                             "kind",
@@ -52107,6 +53268,9 @@
                               "type": "string"
                             },
                             "automatic": {
+                              "type": "boolean"
+                            },
+                            "artifact": {
                               "type": "boolean"
                             },
                             "createdBy": {
@@ -52171,6 +53335,7 @@
                             "threadId",
                             "title",
                             "automatic",
+                            "artifact",
                             "createdBy",
                             "createdAt",
                             "kind",
@@ -52190,6 +53355,9 @@
                               "type": "string"
                             },
                             "automatic": {
+                              "type": "boolean"
+                            },
+                            "artifact": {
                               "type": "boolean"
                             },
                             "createdBy": {
@@ -52241,6 +53409,7 @@
                             "threadId",
                             "title",
                             "automatic",
+                            "artifact",
                             "createdBy",
                             "createdAt",
                             "kind",
@@ -52260,6 +53429,9 @@
                               "type": "string"
                             },
                             "automatic": {
+                              "type": "boolean"
+                            },
+                            "artifact": {
                               "type": "boolean"
                             },
                             "createdBy": {
@@ -52311,6 +53483,7 @@
                             "threadId",
                             "title",
                             "automatic",
+                            "artifact",
                             "createdBy",
                             "createdAt",
                             "kind",
@@ -52330,6 +53503,9 @@
                               "type": "string"
                             },
                             "automatic": {
+                              "type": "boolean"
+                            },
+                            "artifact": {
                               "type": "boolean"
                             },
                             "createdBy": {
@@ -52381,6 +53557,7 @@
                             "threadId",
                             "title",
                             "automatic",
+                            "artifact",
                             "createdBy",
                             "createdAt",
                             "kind",
@@ -52425,6 +53602,9 @@
                             "automatic": {
                               "type": "boolean"
                             },
+                            "artifact": {
+                              "type": "boolean"
+                            },
                             "createdBy": {
                               "type": "object",
                               "properties": {
@@ -52494,6 +53674,7 @@
                             "threadId",
                             "title",
                             "automatic",
+                            "artifact",
                             "createdBy",
                             "createdAt",
                             "kind",
@@ -52513,6 +53694,9 @@
                               "type": "string"
                             },
                             "automatic": {
+                              "type": "boolean"
+                            },
+                            "artifact": {
                               "type": "boolean"
                             },
                             "createdBy": {
@@ -52569,6 +53753,7 @@
                             "threadId",
                             "title",
                             "automatic",
+                            "artifact",
                             "createdBy",
                             "createdAt",
                             "kind",
@@ -52588,6 +53773,9 @@
                               "type": "string"
                             },
                             "automatic": {
+                              "type": "boolean"
+                            },
+                            "artifact": {
                               "type": "boolean"
                             },
                             "createdBy": {
@@ -52651,6 +53839,7 @@
                             "threadId",
                             "title",
                             "automatic",
+                            "artifact",
                             "createdBy",
                             "createdAt",
                             "kind",
@@ -52670,6 +53859,9 @@
                               "type": "string"
                             },
                             "automatic": {
+                              "type": "boolean"
+                            },
+                            "artifact": {
                               "type": "boolean"
                             },
                             "createdBy": {
@@ -52727,6 +53919,7 @@
                             "threadId",
                             "title",
                             "automatic",
+                            "artifact",
                             "createdBy",
                             "createdAt",
                             "kind",
@@ -52746,6 +53939,9 @@
                               "type": "string"
                             },
                             "automatic": {
+                              "type": "boolean"
+                            },
+                            "artifact": {
                               "type": "boolean"
                             },
                             "createdBy": {
@@ -52810,6 +54006,7 @@
                             "threadId",
                             "title",
                             "automatic",
+                            "artifact",
                             "createdBy",
                             "createdAt",
                             "kind",
@@ -52829,6 +54026,9 @@
                               "type": "string"
                             },
                             "automatic": {
+                              "type": "boolean"
+                            },
+                            "artifact": {
                               "type": "boolean"
                             },
                             "createdBy": {
@@ -52880,6 +54080,7 @@
                             "threadId",
                             "title",
                             "automatic",
+                            "artifact",
                             "createdBy",
                             "createdAt",
                             "kind",
@@ -52899,6 +54100,9 @@
                               "type": "string"
                             },
                             "automatic": {
+                              "type": "boolean"
+                            },
+                            "artifact": {
                               "type": "boolean"
                             },
                             "createdBy": {
@@ -52950,6 +54154,7 @@
                             "threadId",
                             "title",
                             "automatic",
+                            "artifact",
                             "createdBy",
                             "createdAt",
                             "kind",
@@ -52969,6 +54174,9 @@
                               "type": "string"
                             },
                             "automatic": {
+                              "type": "boolean"
+                            },
+                            "artifact": {
                               "type": "boolean"
                             },
                             "createdBy": {
@@ -53020,6 +54228,7 @@
                             "threadId",
                             "title",
                             "automatic",
+                            "artifact",
                             "createdBy",
                             "createdAt",
                             "kind",

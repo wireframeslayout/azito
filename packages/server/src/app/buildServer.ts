@@ -36,7 +36,6 @@ import threadNoteRoutes from '../modules/threads/notes/routes';
 import { ThreadNoteService } from '../modules/threads/notes/ThreadNoteService';
 import threadActivityRoutes from '../modules/threads/activity/routes';
 import { ThreadActivity } from '../modules/threads/activity/ThreadActivity';
-import type { SessionProposalActivity } from '../modules/threads/activity/SqliteThreadActivityRepository';
 import providersRoutes from '../modules/agents/routes';
 import phasePromptsRoutes from '../modules/prompt/routes';
 import storageRoutes, { fileBrowseRoutes } from '../modules/files/routes';
@@ -103,6 +102,7 @@ import { handleNotificationStream } from '../modules/notifications/ws/notificati
 import sessionRoutes from '../modules/sessions/routes';
 import threadRoutes from '../modules/threads/routes';
 import threadReferenceRoutes from '../modules/threads/references/routes';
+import threadArtifactRoutes from '../modules/threads/artifacts/routes';
 import sessionBrowseRoutes from '../modules/sessions/browseRoutes';
 import subagentRoutes from '../modules/sessions/subagentRoutes';
 import { StartFolders } from '../modules/sessions/StartFolders';
@@ -637,12 +637,10 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     referenceRepo: wiring.threadReferenceRepo,
     changed: (threadId) => notificationBus.emit({ type: 'thread-references:updated', payload: { threadId } }),
   });
-  const wikiProposalQueries = wiring.wiki.queries as unknown as {
-    sessionProposals(access: { role: 'operator' }, sessionIds: number[]): SessionProposalActivity[];
-  };
   await app.register(threadActivityRoutes, {
-    activity: new ThreadActivity(wiring.threadActivityRepo, (sessionIds) => wikiProposalQueries.sessionProposals({ role: 'operator' }, sessionIds)),
+    activity: new ThreadActivity(wiring.threadActivityRepo, (sessionIds) => wiring.wiki.queries.sessionProposals({ role: 'operator' }, sessionIds, true)),
   });
+  await app.register(threadArtifactRoutes, { artifacts: wiring.threadArtifacts });
   await app.register(tasksRoutes, {
     muxDriverRegistry,
     taskRepo, threadArchiveService, threadGate, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles, threadConversations: wiring.threadConversations,

@@ -8,10 +8,11 @@ import type { SqliteWikiRepository } from './SqliteWikiRepository';
 import { normalizeText } from './textNormalize';
 import type { ProposalRecord } from './wikiRecords';
 import type { WikiRepositoryState } from './WikiRepositoryState';
+import { toProposal } from './wikiRows';
 import { assertOperator, GLOBAL_FOLDER, type WikiScopes } from './wikiScope';
 import { buildToc } from './wikiToc';
 import { WikiError, type PageContent, type ProposalStatus, type WikiAccess, type WikiScope, type WikiSettings, type WikiStatus } from './wikiTypes';
-import type { HistoryEntry, PageSummary, PageView, ProposalDetail, ProposalView, RevertPreview, SearchHit } from './wikiViews';
+import type { HistoryEntry, PageSummary, PageView, ProposalDetail, ProposalView, RejectedSessionProposal, RevertPreview, SearchHit, SessionProposal } from './wikiViews';
 
 export const SEARCH_DEFAULT_LIMIT = 20;
 const MAX_TERMS = 10;
@@ -30,6 +31,7 @@ export class WikiQueryService {
     private readonly store: SqliteWikiRepository,
     private readonly index: SqliteWikiIndexRepository,
     private readonly scopes: WikiScopes,
+    private readonly log: { warn(message: string): void },
   ) {}
 
   status(): Promise<WikiStatus> {
@@ -101,6 +103,39 @@ export class WikiQueryService {
     const folders = this.scopes.visibleFolders(access, query.projectId);
     await this.state.assertAvailable();
     return this.store.listProposals(folders, query.status).map((p) => this.proposalView(p));
+  }
+
+  private readonly unreadableProposals = new Set<number>();
+
+  /**
+   * From the database alone, whatever state the page files are in, with the times in ISO 8601. A proposal that cannot be
+   * read is left out, so that one of them never hides the rest; it is told of once, without any of what is stored.
+   */
+  sessionProposals(access: WikiAccess, sessionIds: number[]): SessionProposal[];
+  sessionProposals(access: WikiAccess, sessionIds: number[], includeRejected: true): Array<SessionProposal | RejectedSessionProposal>;
+  sessionProposals(access: WikiAccess, sessionIds: number[], includeRejected = false): Array<SessionProposal | RejectedSessionProposal> {
+    assertOperator(access);
+    const rows = this.store.standingRowsOfSessions(sessionIds.map(String), includeRejected);
+    const scopes = this.scopes.scopesByFolder();
+    // `datetime('now')` writes UTC without saying so.
+    const toIso = (time: string): string => new Date(time.includes('T') ? time : `${time.replace(' ', 'T')}Z`).toISOString();
+    return rows.flatMap((row) => {
+      // The folder of a project that was deleted: nothing is broken.
+      const scope = scopes.get(row.folder);
+      if (!scope) return [];
+      try {
+        const { id, pageId, title, createdAt, decidedAt } = this.proposalView(toProposal(row), scope);
+        const status = row.status as SessionProposal['status'] | RejectedSessionProposal['status'];
+        const times = { createdAt: toIso(createdAt), decidedAt: decidedAt === null ? null : toIso(decidedAt) };
+        return [{ id, sessionId: Number(row.session_id), scope, pageId, title, status, ...times }];
+      } catch (err) {
+        if (!this.unreadableProposals.has(row.id)) {
+          this.unreadableProposals.add(row.id);
+          this.log.warn(`Wiki proposal ${row.id} cannot be read: ${(err as Error).name}`);
+        }
+        return [];
+      }
+    });
   }
 
   async getProposal(access: WikiAccess, id: number): Promise<ProposalDetail> {
@@ -196,10 +231,10 @@ export class WikiQueryService {
     };
   }
 
-  private proposalView(p: ProposalRecord): ProposalView {
+  private proposalView(p: ProposalRecord, scope: WikiScope = this.scopes.scopeOf(p.folder)!): ProposalView {
     return {
       id: p.id,
-      scope: this.scopes.scopeOf(p.folder)!,
+      scope,
       pageId: p.pageId,
       title: parsePage(p.content).title,
       status: p.status,

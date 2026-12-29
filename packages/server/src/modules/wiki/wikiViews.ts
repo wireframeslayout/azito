@@ -79,3 +79,19 @@ export interface RevertPreview {
   /** The page file now against what taking the change back makes it. */
   diff: AnnotatedDiffLine[];
 }
+
+/** A proposal of a conversation that waits or was applied. */
+export interface SessionProposal {
+  id: number;
+  sessionId: number;
+  scope: WikiScope;
+  pageId: string;
+  title: string;
+  status: 'pending' | 'applied';
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+export interface RejectedSessionProposal extends Omit<SessionProposal, 'status'> {
+  status: 'rejected';
+}

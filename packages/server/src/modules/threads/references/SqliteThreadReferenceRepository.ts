@@ -1,4 +1,4 @@
-import type { AddReferenceBody, ThreadReference } from '@azito/contract';
+import type { AddReferenceBody, ThreadReference, UpdateReferenceBody } from '@azito/contract';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import { SqliteThreadRepository } from '../SqliteThreadRepository';
 import { ThreadError } from '../Thread';
@@ -15,6 +15,7 @@ export interface ReferenceRow {
   target_key: string;
   title: string;
   automatic: number;
+  artifact: number;
   created_by_kind: string;
   created_by_id: number | null;
   created_at: string;
@@ -29,6 +30,7 @@ export function toReference(row: ReferenceRow): ThreadReference {
     target: JSON.parse(row.target) as unknown,
     title: row.title,
     automatic: row.automatic === 1,
+    artifact: row.artifact === 1,
     createdBy: { kind: row.created_by_kind, id: row.created_by_id },
     createdAt: row.created_at,
   } as ThreadReference;
@@ -49,7 +51,8 @@ export class SqliteThreadReferenceRepository {
     return rows.map(toReference);
   }
 
-  add(threadId: number, input: AddReferenceBody, by: ReferenceAuthor): { reference: ThreadReference; created: boolean } {
+  /** A target already there stays one reference; `artifact: true` marks it, and nothing here takes a mark away. */
+  add(threadId: number, input: AddReferenceBody, by: ReferenceAuthor): { reference: ThreadReference; created: boolean; changed: boolean } {
     return this.db.transaction(() => {
       this.requireWritableThread(threadId);
       const normalized = normalizeTarget(input);
@@ -57,7 +60,12 @@ export class SqliteThreadReferenceRepository {
       const existing = this.db
         .prepare('SELECT * FROM thread_references WHERE thread_id = ? AND kind = ? AND target_key = ?')
         .get(threadId, normalized.kind, normalized.key) as ReferenceRow | undefined;
-      if (existing) return { reference: toReference(existing), created: false };
+      if (existing) {
+        const reference = toReference(existing);
+        if (!input.artifact || reference.artifact) return { reference, created: false, changed: false };
+        this.db.prepare('UPDATE thread_references SET artifact = 1 WHERE id = ?').run(existing.id);
+        return { reference: { ...reference, artifact: true }, created: false, changed: true };
+      }
       const { n } = this.db.prepare('SELECT COUNT(*) AS n FROM thread_references WHERE thread_id = ?').get(threadId) as { n: number };
       if (n >= MAX_REFERENCES) {
         throw new ThreadReferenceError('reference_limit', `A thread holds at most ${MAX_REFERENCES} references`);
@@ -65,20 +73,22 @@ export class SqliteThreadReferenceRepository {
       const id = this.insert(threadId, normalized, {
         title: input.title ?? '',
         automatic: false,
+        artifact: input.artifact === true,
         createdByKind: by.kind,
         createdById: by.kind === 'session' ? by.sessionId : null,
       });
-      return { reference: this.require(threadId, id), created: true };
+      return { reference: this.require(threadId, id), created: true, changed: true };
     })();
   }
 
-  rename(threadId: number, referenceId: number, title: string): { reference: ThreadReference; changed: boolean } {
+  update(threadId: number, referenceId: number, input: UpdateReferenceBody): { reference: ThreadReference; changed: boolean } {
     return this.db.transaction(() => {
       this.requireWritableThread(threadId);
       const before = this.require(threadId, referenceId);
-      if (before.title === title) return { reference: before, changed: false };
-      this.db.prepare('UPDATE thread_references SET title = ? WHERE id = ?').run(title, referenceId);
-      return { reference: { ...before, title }, changed: true };
+      const { title = before.title, artifact = before.artifact } = input;
+      if (before.title === title && before.artifact === artifact) return { reference: before, changed: false };
+      this.db.prepare('UPDATE thread_references SET title = ?, artifact = ? WHERE id = ?').run(title, artifact ? 1 : 0, referenceId);
+      return { reference: { ...before, title, artifact }, changed: true };
     })();
   }
 
@@ -103,7 +113,7 @@ export class SqliteThreadReferenceRepository {
       const present = new Map(rows.map((row) => [identity(row.kind, row.target_key), row]));
       for (const [id, target] of wanted) {
         const row = present.get(id);
-        if (!row) this.insert(threadId, target, { title: '', automatic: true, createdByKind: 'system', createdById: null });
+        if (!row) this.insert(threadId, target, { title: '', automatic: true, artifact: false, createdByKind: 'system', createdById: null });
         else if (row.automatic === 0) this.db.prepare('UPDATE thread_references SET automatic = 1 WHERE id = ?').run(row.id);
       }
       for (const [id, row] of present) {
@@ -137,13 +147,13 @@ export class SqliteThreadReferenceRepository {
   private insert(
     threadId: number,
     { kind, target, key }: NormalizedTarget,
-    values: { title: string; automatic: boolean; createdByKind: ReferenceAuthor['kind'] | 'system'; createdById: number | null },
+    values: { title: string; automatic: boolean; artifact: boolean; createdByKind: ReferenceAuthor['kind'] | 'system'; createdById: number | null },
   ): number {
     const made = this.db
       .prepare(
-        'INSERT INTO thread_references (thread_id, kind, target, target_key, title, automatic, created_by_kind, created_by_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO thread_references (thread_id, kind, target, target_key, title, automatic, artifact, created_by_kind, created_by_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
-      .run(threadId, kind, JSON.stringify(target), key, values.title, values.automatic ? 1 : 0, values.createdByKind, values.createdById);
+      .run(threadId, kind, JSON.stringify(target), key, values.title, values.automatic ? 1 : 0, values.artifact ? 1 : 0, values.createdByKind, values.createdById);
     return Number(made.lastInsertRowid);
   }
 
