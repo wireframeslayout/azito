@@ -75,9 +75,10 @@ describe('a hub rolled back under an open screen', () => {
       .rejects.toBeInstanceOf(HubRolledBackError);
     expect(fetchMock).not.toHaveBeenCalled();
 
-    // A socket's ticket is not something the person pressed.
+    // What the screen posts by itself neither fails nor opens the closed notice again.
     closeHubVersionDialog();
     expect(await settled(apiWithStatus('/ws-ticket', { method: 'POST' }))).toBe(false);
+    expect(await settled(api('/browser/keepalive', { method: 'POST' }))).toBe(false);
     expect(getHubVersionState().dialogOpen).toBe(false);
   });
 
@@ -94,6 +95,14 @@ describe('a hub rolled back under an open screen', () => {
     other = () => answer(['bare'], null);
     await expect(api('/sessions')).resolves.toEqual(['bare']);
     expect(getHubVersionState().change).toBe('none');
+  });
+
+  it('counts it when the hub itself answers yet another older version', async () => {
+    const { api, getHubVersionState } = await loadedAt('v0.15.0-rc.1');
+    health = { header: null, version: 'v0.14.0-rc.6' };
+    other = () => answer([], 'v0.15.0-rc.0');
+    expect(await settled(api('/sessions'))).toBe(false);
+    expect(getHubVersionState().change).toBe('rolled_back');
   });
 
   it('does not judge a failed answer, the health check or the update progress', async () => {

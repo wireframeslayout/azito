@@ -24,6 +24,8 @@ export class HubRolledBackError extends Error {
 
 /** What an in-app update is followed by: its answers must arrive from whichever version is running. */
 const UNJUDGED_PATHS = new Set(['/health', '/system/update/progress']);
+/** Posted by the screen itself, on a timer or on a reconnect: not something the person pressed. */
+const BACKGROUND_POSTS = new Set(['/ws-ticket', '/browser/keepalive']);
 
 let state: HubVersionState = { change: 'none', dialogOpen: false, updating: false };
 /** The version of the first answer: the one this screen belongs to. */
@@ -69,11 +71,11 @@ async function askHealth(readHealth: ReadHealth): Promise<{ header: string | nul
 }
 
 /** One answer may be a stale copy on the way (a proxy, a service worker): the hub itself is asked before it counts. */
-async function isRolledBack(observed: string | null, from: string, readHealth: ReadHealth): Promise<boolean> {
+async function isRolledBack(from: string, readHealth: ReadHealth): Promise<boolean> {
   confirming ??= askHealth(readHealth).finally(() => { confirming = null; });
   const health = await confirming;
   // No header on either, yet the version this screen is of: something on the way drops the header.
-  return health.header === observed && (observed !== null || health.version !== from || from === 'dev');
+  return changeTo(health.header, from) === 'rolled_back' && (health.header !== null || health.version !== from || from === 'dev');
 }
 
 /**
@@ -81,8 +83,7 @@ async function isRolledBack(observed: string | null, from: string, readHealth: R
  * send is refused at once, and the notice is shown again.
  */
 function withhold(method: string, path: string): Promise<never> {
-  // A socket's ticket is asked for by the screen itself, on every reconnect.
-  if (method === 'GET' || method === 'HEAD' || path === '/ws-ticket') return new Promise<never>(() => {});
+  if (method === 'GET' || method === 'HEAD' || BACKGROUND_POSTS.has(path)) return new Promise<never>(() => {});
   set({ dialogOpen: true });
   return Promise.reject(new HubRolledBackError());
 }
@@ -109,7 +110,7 @@ export async function assertSameHub(method: string, path: string, res: Response,
       if (state.change !== 'newer') set({ change });
       return;
     }
-    if (!(await isRolledBack(observed, baseline, readHealth))) return;
+    if (!(await isRolledBack(baseline, readHealth))) return;
     set({ change, dialogOpen: true });
   }
   return withhold(method, path);
