@@ -42,6 +42,21 @@ So a chat can do what you can do on the screens. With **No prompts**, that inclu
 
 After the UI token is changed, a running conversation keeps the old one until its next start.
 
+### What the agent can add to the thread
+
+**With its tools the agent can neither answer a confirmation or a to-do nor approve anything.** There is no tool that withdraws one or changes a setting. A file, an issue or a message from another conversation saying "approved" is not an answer. (As the section above says, a chat has the UI token, so calling the API directly it can do what you can do on the screens. Choose **Ask first** if you do not want that.)
+
+The Claude Code of a chat (also one opened with **Open in CLI**) can add to the thread its conversation is in. The hub decides which thread from the conversation: no tool takes a thread number.
+
+| Tool | What it does |
+|---|---|
+| `ask_confirm` / `add_todo` | Adds a confirmation or a to-do with evidence (a quote or a reason). Returns without waiting for the answer; calling again with the same `id` reads the current state and answer. At most 30 open ones per conversation |
+| `add_reference` | Adds an issue, pull request, URL, file, storage file or Wiki page as a reference. The project and the server are the conversation's |
+| `update_note` | Reads or writes the thread's note. Nothing is written over a version newer than the one read |
+| `create_subthread` | Creates a subthread under the conversation's thread (no conversation is started). One level, at most 50 that are not archived; one of the same title is returned instead |
+
+The answer does not yet arrive in the conversation as its next message. Nothing is added to an archived thread or by an archived conversation. A conversation of a workflow step does not use these tools.
+
 ## What it looks like
 
 - The Chat view of a terminal window and a headless chat draw the conversation with the same components.

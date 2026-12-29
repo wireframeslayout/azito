@@ -34,7 +34,6 @@ import auditLogRoutes from '../modules/audit/routes';
 import tasksRoutes from '../modules/tasks/routes';
 import { visibleEvent } from '../modules/tasks/visibleTo';
 import threadNoteRoutes from '../modules/threads/notes/routes';
-import { ThreadNoteService } from '../modules/threads/notes/ThreadNoteService';
 import threadActivityRoutes from '../modules/threads/activity/routes';
 import { ThreadActivity } from '../modules/threads/activity/ThreadActivity';
 import providersRoutes from '../modules/agents/routes';
@@ -146,7 +145,7 @@ export interface ServerHandles {
 
 export async function buildServer(app: FastifyInstance, wiring: Wiring, port: number): Promise<ServerHandles> {
   const {
-    serverRepo, serverAliasRepo, windowRepo, projectRepo, projectServerRepo, unitRepo, taskRepo, threadRepo, threadNoteRepo, taskTokenRepo, logRepo,
+    serverRepo, serverAliasRepo, windowRepo, projectRepo, projectServerRepo, unitRepo, taskRepo, threadRepo, taskTokenRepo, logRepo,
     projectSecretRepo, storageSettingsRepo, storageStatusService, pushSubRepo, agentWatchRepo, resourceGuardSettingsRepo, resourceGuard,
     tmuxClient, transportFactory, worktreeServiceFactory, gitProvider, storageClient,
     agentInstaller, agentBundler, harnessInstaller, tmuxInstaller, muxDriverRegistry,
@@ -659,7 +658,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     },
   });
   await app.register(threadChangeRoutes, { threadRepo, threadChanges: wiring.threadChanges });
-  await app.register(threadNoteRoutes, { notes: new ThreadNoteService(threadNoteRepo, notificationBus) });
+  await app.register(threadNoteRoutes, { notes: wiring.threadNoteService });
   await app.register(windowsRoutes, {
     windowRepo, projectRepo, taskRepo, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory,
     respawnService: windowRespawnService, sleepService: windowSleepService,
