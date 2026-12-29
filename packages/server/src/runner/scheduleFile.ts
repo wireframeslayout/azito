@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { z } from 'zod';
 import { ScheduleTracker, scheduleSchema, type ScheduleState } from '../shared/sessionRunner/scheduleTracker';
+import { replaceFile } from '../shared/fs/replaceFile';
 
 const fileSchema = z.object({
   conversationId: z.string(),
@@ -89,7 +90,7 @@ export class ScheduleFile {
     const { conversationId, unknown, unconfirmed, schedules } = this.pending;
     try {
       fs.writeFileSync(`${this.file}.tmp`, JSON.stringify({ conversationId, generation: this.generation, unknown, unconfirmed, schedules }), { mode: 0o600 });
-      fs.renameSync(`${this.file}.tmp`, this.file);
+      replaceFile(`${this.file}.tmp`, this.file);
       this.pending = null;
     } catch (err) {
       this.report(err);
