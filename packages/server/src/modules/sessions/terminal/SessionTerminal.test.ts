@@ -148,6 +148,23 @@ describe('opening a conversation in a terminal', () => {
   });
 });
 
+// Everything a CLI is started with, to the character: the harness's part of the terminal changes none of it.
+describe('what a terminal is given', () => {
+  const full = { ...session, permissionMode: 'bypassPermissions', messagingEnabled: true } as Session;
+
+  it.each([true, false])('is the same whole line on a POSIX host (resume %s)', async (resume) => {
+    const { terminal, driver } = build('linux');
+    await terminal.open(full, server, resume, 'g2-chat-7-2', () => {});
+    expect(driver.sendKeysToHandle.mock.calls[0][2]).toMatchSnapshot();
+  });
+
+  it.each(['/cfg', null])('is the same whole program on a Windows host (CLAUDE_CONFIG_DIR %s)', async (configDir) => {
+    const { terminal, driver } = build('win32');
+    await terminal.open({ ...full, configDir, cwd: 'C:\\work' }, server, true, 'g2-chat-7-2', () => {});
+    expect(driver.openWorkspace.mock.calls[0][2]).toMatchSnapshot();
+  });
+});
+
 // The program runs from the moment the mux is asked: an answer that does not come does not say it was not started.
 describe('a Windows host whose mux does not answer the making of the window', () => {
   const start = () => {
