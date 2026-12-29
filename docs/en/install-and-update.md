@@ -80,6 +80,8 @@ The release bundle ships Node.js, but only to run **the hub process itself** (ju
 | Tailscale | Optional | Access from other devices, push notifications over HTTPS. On macOS the Homebrew locations (`/opt/homebrew/bin`, `/usr/local/bin`) are checked even when the SSH session's `PATH` lacks them |
 | claude / codex CLI | Optional | Only for the corresponding workers |
 
+If installation is interrupted, run the same install command again to finish the incomplete setup; an existing `.env` and its token are kept.
+
 misao (the headless pane server) ships inside the release. It needs no host install; `install.sh` sets it up as [a service separate from the hub](#misao-service).
 
 The Node.js row under Servers → your server → Setup inspects the *host*, not the bundled runtime. Leaving it uninstalled is fine unless you need the features above.

@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 // install.sh is a script run once on a user's machine, so its parts are exercised by cutting them out of the file
 // (a function, or the CLI wrapper it writes) and running them under bash with stand-ins for uname / node / systemctl.
-const INSTALL_SH = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', '..', 'install.sh'), 'utf-8');
+const INSTALL_PATH = path.resolve(__dirname, '..', '..', '..', '..', 'install.sh');
+const INSTALL_SH = fs.readFileSync(INSTALL_PATH, 'utf-8');
 
 function extractFunction(name: string): string {
   const match = new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?\\n\\}\\n`, 'm').exec(INSTALL_SH);
@@ -45,6 +46,63 @@ describe('install.sh', () => {
     return { status: result.status, stdout: result.stdout, stderr: result.stderr };
   }
 
+  function scriptStub(file: string, contents: string): void {
+    fs.writeFileSync(file, `#!/bin/bash\n${contents}\n`, { mode: 0o755 });
+  }
+
+  function prepareInstaller(tailscale: 'hang' | 'empty' | 'dns' | 'fail'): { home: string; prefix: string; callsFile: string; tailPidFile: string } {
+    const home = path.join(dir, `home-${tailscale}`);
+    const prefix = path.join(dir, `prefix-${tailscale}`);
+    const callsFile = path.join(dir, 'installer-calls.log');
+    const tailPidFile = path.join(dir, 'tailscale.pid');
+    fs.mkdirSync(home, { recursive: true });
+    scriptStub(path.join(bin, 'id'), 'echo 1000');
+    scriptStub(path.join(bin, 'uname'), 'if [ "$1" = -s ]; then echo Linux; else echo x86_64; fi');
+    scriptStub(path.join(bin, 'git'), 'exit 0');
+    scriptStub(path.join(bin, 'node'), 'exit 0');
+    scriptStub(path.join(bin, 'openssl'), 'echo token-from-openssl');
+    scriptStub(path.join(bin, 'sha256sum'), 'echo "deadbeef  $1"');
+    scriptStub(path.join(bin, 'systemctl'), `echo "systemctl $*" >> "${callsFile}"; exit 0`);
+    scriptStub(path.join(bin, 'launchctl'), `echo "launchctl $*" >> "${callsFile}"; exit 0`);
+    scriptStub(path.join(bin, 'loginctl'), 'exit 0');
+    scriptStub(path.join(bin, 'curl'), `
+if [ "$1" = -fsSL ] && [ "$2" = -o ]; then
+  destination="$3"
+  case "$destination" in
+    */SHA256SUMS) printf 'deadbeef  azito-hub-v9.9.9-linux-x64.tar.gz\\n' > "$destination" ;;
+    *) : > "$destination" ;;
+  esac
+  exit 0
+fi
+exit 1`);
+    scriptStub(path.join(bin, 'tar'), `
+echo "tar $*" >> "${callsFile}"
+destination="$4"
+mkdir -p "$destination/deploy"
+printf 'v9.9.9\\n' > "$destination/version.txt"
+printf '#!/bin/bash\\nexit 0\\n' > "$destination/node"
+chmod +x "$destination/node"
+: > "$destination/azito-hub.cjs"
+: > "$destination/run.sh"
+: > "$destination/deploy/azito-release.service"
+: > "$destination/deploy/com.azito.hub.plist"`);
+    const tailscaleScript = tailscale === 'hang'
+      ? `echo $$ > "${tailPidFile}"; exec sleep 30`
+      : tailscale === 'dns'
+        ? `printf '{"Self":{"DNSName":"azito-test.ts.net."}}\\n'`
+        : tailscale === 'fail' ? 'exit 1' : 'exit 0';
+    scriptStub(path.join(bin, 'tailscale'), tailscaleScript);
+    return { home, prefix, callsFile, tailPidFile };
+  }
+
+  function runFullInstaller(home: string, prefix: string): ReturnType<typeof spawnSync> {
+    return spawnSync('bash', [INSTALL_PATH, '--version', 'v9.9.9', '--prefix', prefix, '--yes', '--no-service'], {
+      env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: dir },
+      encoding: 'utf-8',
+      timeout: 15000,
+    });
+  }
+
   describe('find_tailscale', () => {
     // `command -v` is shadowed so the test does not depend on what the machine running it has under /opt/homebrew.
     const withOnly = (...present: string[]): string => `command() { if [ "$1" = -v ]; then case " ${present.join(' ')} " in *" $2 "*) echo "$2"; return 0 ;; esac; return 1; fi; builtin command "$@"; }\n`;
@@ -71,6 +129,103 @@ describe('install.sh', () => {
     });
   });
 
+  describe('full installer recovery and optional Tailscale lookup', () => {
+    it('inherits the error trap through functions and command substitutions without printing commands', () => {
+      const result = bash(`set -eEuo pipefail\nINSTALL_STAGE=probe\n${extractFunction('installer_error')}trap 'installer_error "$?" "$LINENO"' ERR\nprobe() { false; }\nvalue=$(probe)`);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/ERROR: probe failed at line \d+\./);
+      expect(result.stderr).not.toContain('false');
+    });
+
+    it('continues after a Tailscale CLI that does not respond and leaves no Tailscale process behind', () => {
+      const { home, prefix, tailPidFile } = prepareInstaller('hang');
+      const started = Date.now();
+      const result = runFullInstaller(home, prefix);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(Date.now() - started).toBeGreaterThanOrEqual(4500);
+      expect(result.stderr).toContain('WARNING: Tailscale DNS name unavailable; continuing without Tailscale settings.');
+      expect(fs.existsSync(path.join(prefix, 'hub', '.env'))).toBe(true);
+      const tailPid = Number(fs.readFileSync(tailPidFile, 'utf-8').trim());
+      expect(spawnSync('kill', ['-0', String(tailPid)]).status).not.toBe(0);
+    }, 12000);
+
+    it('continues on empty or failed Tailscale output and applies a DNS name when present', () => {
+      for (const mode of ['empty', 'fail'] as const) {
+        const { home, prefix } = prepareInstaller(mode);
+        const result = runFullInstaller(home, prefix);
+        expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+        expect(`${result.stderr}\n${result.stdout}`).toContain('WARNING: Tailscale DNS name unavailable; continuing without Tailscale settings.');
+        expect(fs.readFileSync(path.join(prefix, 'hub', '.env'), 'utf-8')).not.toContain('azito-test.ts.net');
+      }
+
+      const { home, prefix } = prepareInstaller('dns');
+      const result = runFullInstaller(home, prefix);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      const env = fs.readFileSync(path.join(prefix, 'hub', '.env'), 'utf-8');
+      expect(env).toContain('AZITO_PUBLIC_URL=https://azito-test.ts.net');
+      expect(env).toContain('AZITO_ALLOWED_ORIGINS=http://localhost:3001,https://azito-test.ts.net,http://azito-test.ts.net:3001');
+      expect(env).toContain('AZITO_UI_TOKEN=token-from-openssl');
+      expect(fs.statSync(path.join(prefix, 'hub', '.env')).mode & 0o777).toBe(0o600);
+    });
+
+    it('repairs missing CLI state without replacing an existing .env or touching data', () => {
+      const { home, prefix, callsFile } = prepareInstaller('empty');
+      const versionDir = path.join(prefix, 'hub', 'v9.9.9');
+      const dataDir = path.join(prefix, 'data');
+      const cli = path.join(home, '.local', 'bin', 'azito');
+      fs.mkdirSync(path.join(versionDir, 'deploy'), { recursive: true });
+      fs.mkdirSync(dataDir, { recursive: true });
+      fs.writeFileSync(path.join(versionDir, 'version.txt'), 'v9.9.9\n');
+      fs.writeFileSync(path.join(versionDir, 'azito-hub.cjs'), 'bundle');
+      fs.writeFileSync(path.join(versionDir, 'run.sh'), 'run');
+      fs.writeFileSync(path.join(versionDir, 'node'), 'node');
+      fs.chmodSync(path.join(versionDir, 'node'), 0o755);
+      fs.writeFileSync(path.join(versionDir, 'deploy', 'azito-release.service'), 'service');
+      fs.writeFileSync(path.join(versionDir, 'deploy', 'com.azito.hub.plist'), 'plist');
+      fs.symlinkSync(versionDir, path.join(prefix, 'hub', 'current'));
+      fs.mkdirSync(path.join(prefix, 'hub'), { recursive: true });
+      fs.writeFileSync(path.join(prefix, 'hub', '.env'), 'AZITO_UI_TOKEN=keep-this-token\n');
+      fs.writeFileSync(path.join(dataDir, 'keep.db'), 'keep-this-data');
+
+      const result = runFullInstaller(home, prefix);
+      expect(result.status).toBe(0);
+      expect(fs.readFileSync(path.join(prefix, 'hub', '.env'), 'utf-8')).toBe('AZITO_UI_TOKEN=keep-this-token\n');
+      expect(fs.readFileSync(path.join(dataDir, 'keep.db'), 'utf-8')).toBe('keep-this-data');
+      expect(fs.existsSync(cli)).toBe(true);
+      expect(fs.existsSync(callsFile) ? fs.readFileSync(callsFile, 'utf-8') : '').not.toContain('tar ');
+      expect(result.stdout).toContain('skipping extraction');
+      expect(fs.readdirSync(path.join(prefix, 'hub')).some((name) => name.startsWith('.env.tmp.'))).toBe(false);
+    });
+
+    it('reports the failing stage and line without printing the command', () => {
+      const { home, prefix } = prepareInstaller('empty');
+      scriptStub(path.join(bin, 'curl'), 'exit 7');
+      const result = runFullInstaller(home, prefix);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toMatch(/ERROR: download failed at line \d+\./);
+      expect(result.stderr).not.toContain('curl');
+    });
+
+    it('recreates a missing .env and leaves a complete installation untouched on the next run', () => {
+      const { home, prefix, callsFile } = prepareInstaller('empty');
+      const first = runFullInstaller(home, prefix);
+      expect(first.status).toBe(0);
+      const installedEnv = path.join(prefix, 'hub', '.env');
+      fs.rmSync(installedEnv);
+
+      const repaired = runFullInstaller(home, prefix);
+      expect(repaired.status).toBe(0);
+      expect(fs.readFileSync(installedEnv, 'utf-8')).toContain('AZITO_UI_TOKEN=token-from-openssl');
+      expect(repaired.stdout).toContain('skipping extraction');
+
+      const beforeCompleteRerun = fs.readFileSync(callsFile, 'utf-8');
+      const completeRerun = runFullInstaller(home, prefix);
+      expect(completeRerun.status).toBe(0);
+      expect(completeRerun.stdout).toContain('already installed');
+      expect(fs.readFileSync(callsFile, 'utf-8')).toBe(beforeCompleteRerun);
+    });
+  });
+
   describe('register_hub_service_launchd', () => {
     const run = (): ReturnType<typeof bash> => bash(`INSTALL_DIR="${dir}/hub/v1"\n${extractFunction('register_hub_service_launchd')}register_hub_service_launchd`);
 
@@ -92,7 +247,7 @@ describe('install.sh', () => {
     });
 
     it('is called so that a failure ends the install with a non-zero status', () => {
-      expect(INSTALL_SH).toContain('register_hub_service_launchd || exit 1');
+      expect(INSTALL_SH).toContain('register_hub_service_launchd || fail');
       expect(INSTALL_SH).not.toMatch(/launchctl (load|unload|list)/);
     });
   });

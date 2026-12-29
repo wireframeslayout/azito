@@ -1,5 +1,13 @@
 #!/bin/bash
-set -euo pipefail
+set -eEuo pipefail
+
+INSTALL_STAGE="initialization"
+installer_error() {
+  local status="$1" line="$2"
+  printf 'ERROR: %s failed at line %s.\n' "$INSTALL_STAGE" "$line" >&2
+  exit "$status"
+}
+trap 'installer_error "$?" "$LINENO"' ERR
 
 # AZITO Hub Installer
 # Usage: ./install.sh [--version <tag>] [--prefix <dir>] [--no-service] [--yes]
@@ -9,6 +17,21 @@ PREFIX="$HOME/.azito"
 NO_SERVICE=false
 YES=false
 REPO="wireframeslayout/azito"
+TMPDIR_INSTALL=""
+ENV_TMP=""
+
+cleanup_install() {
+  if [ -n "$ENV_TMP" ]; then rm -f "$ENV_TMP"; fi
+  if [ -n "$TMPDIR_INSTALL" ]; then rm -rf "$TMPDIR_INSTALL"; fi
+}
+trap cleanup_install EXIT
+
+fail() {
+  local message="$1" status="${2:-1}" line="${3:-${BASH_LINENO[0]:-$LINENO}}"
+  printf 'ERROR: %s\n' "$message" >&2
+  printf 'ERROR: %s failed at line %s.\n' "$INSTALL_STAGE" "$line" >&2
+  exit "$status"
+}
 
 usage() {
   cat <<EOF
@@ -33,7 +56,7 @@ while [ $# -gt 0 ]; do
     --no-service) NO_SERVICE=true; shift ;;
     --yes)      YES=true; shift ;;
     -h|--help)  usage ;;
-    *)          echo "Unknown option: $1" >&2; exit 1 ;;
+    *)          echo "Unknown option: $1" >&2; fail "invalid installer option" ;;
   esac
 done
 
@@ -70,7 +93,7 @@ install_template() {
   if [ ! -f "$src" ]; then
     echo "ERROR: service template not found: $src" >&2
     echo "The release bundle looks incomplete. Re-download and try again." >&2
-    exit 1
+    fail "service template missing"
   fi
   sed "s|__AZITO_PREFIX__|${PREFIX}|g" "$src" > "$dest"
   echo "Installed $(basename "$dest") from bundled template."
@@ -89,15 +112,52 @@ find_tailscale() {
   return 1
 }
 
+# tailscale_status <output file> — run the CLI directly so its PID can be
+# stopped after five seconds on both Linux and macOS (which has no timeout).
+tailscale_status() {
+  local output_file="$1" tailscale_pid watchdog_pid status
+  "$TAILSCALE_BIN" status --self --json > "$output_file" 2>/dev/null &
+  tailscale_pid=$!
+  (
+    local timer_pid
+    sleep 5 &
+    timer_pid=$!
+    trap 'kill "$timer_pid" 2>/dev/null || true; wait "$timer_pid" 2>/dev/null || true' EXIT
+    wait "$timer_pid"
+    kill "$tailscale_pid" 2>/dev/null || true
+  ) &
+  watchdog_pid=$!
+  if wait "$tailscale_pid"; then
+    status=0
+  else
+    status=$?
+  fi
+  kill "$watchdog_pid" 2>/dev/null || true
+  wait "$watchdog_pid" 2>/dev/null || true
+  return "$status"
+}
+
 # Refuse root
 if [ "$(id -u)" -eq 0 ]; then
   echo "ERROR: Do not run this installer as root." >&2
   echo "Install as a regular user; the service runs under your account." >&2
-  exit 1
+  fail "installer cannot run as root"
 fi
 
-# Check for existing installation
-if [ -L "${PREFIX}/hub/current" ] || [ -d "${PREFIX}/hub/current" ]; then
+# A complete install remains a no-op. A partial current directory follows the
+# regular install flow below, preserving any existing .env.
+CURRENT="${PREFIX}/hub/current"
+ENV_FILE="${PREFIX}/hub/.env"
+BIN_DIR="$HOME/.local/bin"
+if { [ -L "$CURRENT" ] || [ -d "$CURRENT" ]; } \
+  && [ -x "${CURRENT}/node" ] \
+  && [ -f "${CURRENT}/azito-hub.cjs" ] \
+  && [ -f "${CURRENT}/version.txt" ] \
+  && [ -f "${CURRENT}/run.sh" ] \
+  && [ -f "${CURRENT}/deploy/azito-release.service" ] \
+  && [ -f "${CURRENT}/deploy/com.azito.hub.plist" ] \
+  && [ -f "$ENV_FILE" ] \
+  && [ -x "${BIN_DIR}/azito" ]; then
   echo "AZITO is already installed at ${PREFIX}/hub/current"
   echo "  Version: $(head -1 "${PREFIX}/hub/current/version.txt" 2>/dev/null || echo unknown)"
   echo ""
@@ -113,28 +173,31 @@ if [ -L "${PREFIX}/hub/current" ] || [ -d "${PREFIX}/hub/current" ]; then
 fi
 
 # Detect platform
+INSTALL_STAGE="platform detection"
 OS="$(uname -s)"
 ARCH="$(uname -m)"
 
 case "$OS" in
   Linux)  PLATFORM="linux" ;;
   Darwin) PLATFORM="darwin" ;;
-  *)      echo "ERROR: Unsupported OS: $OS" >&2; exit 1 ;;
+  *)      echo "ERROR: Unsupported OS: $OS" >&2; fail "unsupported operating system" ;;
 esac
 
 case "$ARCH" in
   x86_64|amd64)  ARCH="x64" ;;
   aarch64|arm64) ARCH="arm64" ;;
-  *)             echo "ERROR: Unsupported architecture: $ARCH" >&2; exit 1 ;;
+  *)             echo "ERROR: Unsupported architecture: $ARCH" >&2; fail "unsupported architecture" ;;
 esac
 
 # Resolve version
 if [ -z "$VERSION" ]; then
+  INSTALL_STAGE="version lookup"
   echo "Fetching latest release..."
-  VERSION=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" | grep '"tag_name"' | head -1 | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/')
+  RELEASE_JSON=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest")
+  VERSION=$(printf '%s\n' "$RELEASE_JSON" | grep -F '"tag_name"' | sed -n '1{s/.*"tag_name": *"\([^"]*\)".*/\1/p;}' || true)
   if [ -z "$VERSION" ]; then
     echo "ERROR: Could not determine latest version" >&2
-    exit 1
+    fail "version lookup returned no tag"
   fi
 fi
 
@@ -178,14 +241,14 @@ if [ -n "$MISSING_REQUIRED" ]; then
     # shellcheck disable=SC2086
     eval "$PKG_INSTALL $MISSING_REQUIRED"
     for dep in $MISSING_REQUIRED; do
-      command -v "$dep" >/dev/null 2>&1 || { echo "ERROR: ${dep} is still missing after install." >&2; exit 1; }
+      command -v "$dep" >/dev/null 2>&1 || { echo "ERROR: ${dep} is still missing after install." >&2; fail "required dependency remains missing"; }
     done
     echo "Dependencies installed."
   else
     echo ""
     echo "Install them and re-run this installer. For example:"
     echo "  ${PKG_INSTALL:-<your package manager>} ${MISSING_REQUIRED}"
-    exit 1
+    fail "required dependency missing"
   fi
 fi
 
@@ -196,6 +259,7 @@ if ! command -v tmux >/dev/null 2>&1; then
   echo "  Install tmux later if you want to use tmux windows."
 fi
 
+INSTALL_STAGE="host preflight"
 TAILSCALE_BIN="$(find_tailscale || true)"
 if [ -z "$TAILSCALE_BIN" ]; then
   echo ""
@@ -238,19 +302,19 @@ if ! confirm "Proceed with installation?" y; then
 fi
 
 # Download
+INSTALL_STAGE="download"
 TMPDIR_INSTALL=$(mktemp -d)
-trap 'rm -rf "$TMPDIR_INSTALL"' EXIT
 
 echo "Downloading ${TARBALL}..."
 curl -fsSL -o "${TMPDIR_INSTALL}/${TARBALL}" "${DOWNLOAD_URL}/${TARBALL}"
 curl -fsSL -o "${TMPDIR_INSTALL}/SHA256SUMS" "${DOWNLOAD_URL}/SHA256SUMS"
 
 # Verify
+INSTALL_STAGE="checksum verification"
 echo "Verifying SHA256..."
-EXPECTED=$(grep "${TARBALL}" "${TMPDIR_INSTALL}/SHA256SUMS" | awk '{print $1}')
+EXPECTED=$(grep -F "${TARBALL}" "${TMPDIR_INSTALL}/SHA256SUMS" | awk -v name="$TARBALL" '$2 == name { print $1; exit }' || true)
 if [ -z "$EXPECTED" ]; then
-  echo "ERROR: ${TARBALL} not found in SHA256SUMS" >&2
-  exit 1
+  fail "${TARBALL} not found in SHA256SUMS"
 fi
 
 if command -v sha256sum >/dev/null 2>&1; then
@@ -259,38 +323,64 @@ elif command -v shasum >/dev/null 2>&1; then
   ACTUAL=$(shasum -a 256 "${TMPDIR_INSTALL}/${TARBALL}" | awk '{print $1}')
 else
   echo "ERROR: No sha256sum or shasum found" >&2
-  exit 1
+  fail "SHA-256 utility missing"
 fi
 
 if [ "$EXPECTED" != "$ACTUAL" ]; then
   echo "ERROR: SHA256 mismatch" >&2
   echo "  Expected: ${EXPECTED}" >&2
   echo "  Got:      ${ACTUAL}" >&2
-  exit 1
+  fail "SHA-256 mismatch"
 fi
 echo "SHA256 verified."
 
 # Extract
+INSTALL_STAGE="extract"
 INSTALL_DIR="${PREFIX}/hub/${VERSION}"
-mkdir -p "$INSTALL_DIR"
-echo "Extracting to ${INSTALL_DIR}..."
-tar xzf "${TMPDIR_INSTALL}/${TARBALL}" -C "$INSTALL_DIR"
+SKIP_EXTRACT=false
+CURRENT_ALREADY_TARGET=false
+if [ -d "$CURRENT" ] && [ -d "$INSTALL_DIR" ] \
+  && [ -x "${INSTALL_DIR}/node" ] \
+  && [ -f "${INSTALL_DIR}/azito-hub.cjs" ] \
+  && [ -f "${INSTALL_DIR}/version.txt" ] \
+  && [ -f "${INSTALL_DIR}/run.sh" ] \
+  && [ -f "${INSTALL_DIR}/deploy/azito-release.service" ] \
+  && [ -f "${INSTALL_DIR}/deploy/com.azito.hub.plist" ]; then
+  CURRENT_REAL=$(cd "$CURRENT" 2>/dev/null && pwd -P || true)
+  INSTALL_REAL=$(cd "$INSTALL_DIR" 2>/dev/null && pwd -P || true)
+  if [ -n "$CURRENT_REAL" ] && [ "$CURRENT_REAL" = "$INSTALL_REAL" ]; then
+    SKIP_EXTRACT=true
+    CURRENT_ALREADY_TARGET=true
+    echo "The current version bundle is complete; skipping extraction."
+  fi
+fi
+if [ "$SKIP_EXTRACT" != true ]; then
+  mkdir -p "$INSTALL_DIR"
+  echo "Extracting to ${INSTALL_DIR}..."
+  tar xzf "${TMPDIR_INSTALL}/${TARBALL}" -C "$INSTALL_DIR"
+fi
 
 # macOS quarantine removal
-if [ "$PLATFORM" = "darwin" ]; then
+if [ "$PLATFORM" = "darwin" ] && [ "$SKIP_EXTRACT" != true ]; then
   xattr -dr com.apple.quarantine "$INSTALL_DIR" 2>/dev/null || true
 fi
 
 # Symlink current
-ln -sfn "$INSTALL_DIR" "${PREFIX}/hub/current"
-echo "Symlinked ${PREFIX}/hub/current → ${INSTALL_DIR}"
+if [ "$CURRENT_ALREADY_TARGET" != true ]; then
+  ln -sfn "$INSTALL_DIR" "${PREFIX}/hub/current"
+  echo "Symlinked ${PREFIX}/hub/current → ${INSTALL_DIR}"
+fi
 
 # Create data directory
+INSTALL_STAGE="data directory setup"
 DATA_DIR="${PREFIX}/data"
-mkdir -p "$DATA_DIR"
-chmod 700 "$DATA_DIR"
+if [ ! -d "$DATA_DIR" ]; then
+  mkdir -p "$DATA_DIR"
+  chmod 700 "$DATA_DIR"
+fi
 
 # Generate .env in a stable location (not inside versioned directory)
+INSTALL_STAGE="configuration creation"
 ENV_FILE="${PREFIX}/hub/.env"
 if [ ! -f "$ENV_FILE" ]; then
   UI_TOKEN=$(openssl rand -hex 32)
@@ -305,9 +395,16 @@ if [ ! -f "$ENV_FILE" ]; then
   BIND_LINE="#AZITO_BIND=127.0.0.1"
   PUBLIC_URL_LINE="# AZITO_PUBLIC_URL=https://your-host.ts.net"
   if [ -n "$TAILSCALE_BIN" ]; then
-    TS_DNS=$("$TAILSCALE_BIN" status --self --json 2>/dev/null \
-      | grep -o '"DNSName"[[:space:]]*:[[:space:]]*"[^"]*"' \
-      | head -1 | sed 's/.*"\([^"]*\)"$/\1/' | sed 's/\.$//')
+    TS_STATUS_FILE="${TMPDIR_INSTALL}/tailscale-status.json"
+    if tailscale_status "$TS_STATUS_FILE"; then
+      TS_DNS=$(grep -o '"DNSName"[[:space:]]*:[[:space:]]*"[^"]*"' "$TS_STATUS_FILE" \
+        | sed -n '1{s/.*"\([^"]*\)"$/\1/;s/\.$//;p;}' || true)
+    else
+      TS_DNS=""
+    fi
+    if [ -z "$TS_DNS" ]; then
+      echo "WARNING: Tailscale DNS name unavailable; continuing without Tailscale settings." >&2
+    fi
   fi
 
   # AZITO always listens on 127.0.0.1: local tmux panes reach the hub through
@@ -330,7 +427,8 @@ if [ ! -f "$ENV_FILE" ]; then
     ALLOWED_ORIGINS="${ALLOWED_ORIGINS},https://${TS_DNS},http://${TS_DNS}:3001"
   fi
 
-  cat > "$ENV_FILE" <<ENVEOF
+  ENV_TMP=$(mktemp "${PREFIX}/hub/.env.tmp.XXXXXX")
+  cat > "$ENV_TMP" <<ENVEOF
 AZITO_DATA_DIR=${DATA_DIR}
 AZITO_UI_TOKEN=${UI_TOKEN}
 PORT=3001
@@ -345,7 +443,9 @@ ${BIND_LINE}
 # set this to your MagicDNS HTTPS URL (e.g. https://myhost.ts.net).
 ${PUBLIC_URL_LINE}
 ENVEOF
-  chmod 600 "$ENV_FILE"
+  chmod 600 "$ENV_TMP"
+  mv "$ENV_TMP" "$ENV_FILE"
+  ENV_TMP=""
   if [ -n "$TS_DNS" ]; then
     echo "Detected Tailscale host ${TS_DNS} — added to AZITO_ALLOWED_ORIGINS."
   fi
@@ -364,7 +464,7 @@ else
 fi
 
 # Install CLI wrapper
-BIN_DIR="$HOME/.local/bin"
+INSTALL_STAGE="CLI wrapper installation"
 mkdir -p "$BIN_DIR"
 cat > "${BIN_DIR}/azito" <<'WRAPPER'
 #!/bin/bash
@@ -452,6 +552,7 @@ esac
 # CLI unpacks it into ${PREFIX}/misao/<version>/, installs the unit, starts it and writes
 # MISAO_SOCKET to the hub .env (which the hub service reads when it starts below).
 MISAO_INSTALLED=true
+INSTALL_STAGE="misao service installation"
 if [ "$NO_SERVICE" = true ]; then
   MISAO_INSTALLED=false
   echo "Skipping the misao service (--no-service). Install it later with: azito misao install"
@@ -480,6 +581,7 @@ register_hub_service_launchd() {
 }
 
 # Service setup
+INSTALL_STAGE="hub service setup"
 if [ "$NO_SERVICE" = true ]; then
   echo "Skipping service setup (--no-service)."
 elif [ "$PLATFORM" = "linux" ]; then
@@ -505,7 +607,7 @@ elif [ "$PLATFORM" = "darwin" ]; then
   mkdir -p "$PLIST_DIR"
   install_template "${INSTALL_DIR}/deploy/com.azito.hub.plist" "${PLIST_DIR}/com.azito.hub.plist"
 
-  register_hub_service_launchd || exit 1
+  register_hub_service_launchd || fail "launchd service setup failed"
   echo "AZITO launchd service loaded."
   echo "Logs: ${PREFIX}/hub/azito.log"
 fi

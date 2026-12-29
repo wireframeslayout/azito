@@ -80,6 +80,8 @@ bash "$TMP/install.sh"; rm -rf "$TMP"
 | Tailscale | 任意 | 他端末からのアクセス、HTTPS 経由のプッシュ通知。macOS では、SSH セッションの `PATH` に無くても Homebrew の場所（`/opt/homebrew/bin`、`/usr/local/bin`）を探します |
 | claude / codex CLI | 任意 | 対応するワーカーを使う場合のみ |
 
+導入が途中で止まった場合は、同じインストールコマンドをもう一度実行すると続きが完了します。既存の `.env` とトークンは保持されます。
+
 misao（ヘッドレスのペインサーバー）はリリースに同梱されています。ホストへのインストールは不要で、`install.sh` が[ハブとは別のサービス](#misao-サービス)として設置します。
 
 Servers → 対象サーバー → Setup の Node.js 欄は、同梱 Node ではなくホスト側の Node.js を見ています。上の表の機能を使わないなら未導入のままで構いません。
