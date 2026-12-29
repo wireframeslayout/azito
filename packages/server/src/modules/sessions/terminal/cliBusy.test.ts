@@ -58,6 +58,19 @@ describe('whether a claude in a terminal may be ended', () => {
     expect(refusal(facts(`✻ Baked for 9s · 1 shell still running\n\n${IDLE_SCREEN}`))).toBeNull();
   });
 
+  const input = (line: string) => IDLE_SCREEN.replace('> ', `> ${line}`);
+
+  it.each(['Try "fix the lint errors"', 'Message @reviewer…', 'Press Enter to edit the selected message'])(
+    'shows what may be typed or only suggested: %s',
+    (line) => {
+      expect(refusal(facts(input(line)))).toMatchObject({ text: line, fingerprint: expect.any(String) });
+    },
+  );
+
+  it('is busy while a queued message waits', () => {
+    expect(refusal(facts(input('Press up to edit queued messages')))).toMatchObject({ code: 'busy' });
+  });
+
   it('takes whether a turn is under way from the record alone, not from the last line shown', () => {
     expect(refusal(facts(IDLE_SCREEN, { tail: { state: 'in_progress', lastEntryTimestampMs: STARTED + 1 } }))).toBeNull();
   });
