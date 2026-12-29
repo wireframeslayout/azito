@@ -11,6 +11,8 @@ import { isLaunchdHub } from '../modules/servers/launchdHub';
 import { execFileSync } from 'child_process';
 import { hkdfSync } from 'node:crypto';
 import { getDistributionInfo } from '../shared/distributionInfo';
+import { ActionService } from '../modules/actions/ActionService';
+import { SqliteActionRepository } from '../modules/actions/SqliteActionRepository';
 import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
 import { StepReports } from '../modules/workflows/steps/runtime/StepReports';
@@ -386,6 +388,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   harnessPrefix: string;
   /** The wiki's services; the routes and (later) MCP share them. */
   wiki: WikiModule;
+  actionService: ActionService;
   mcp: McpModule;
   /** Messages between conversations: the routes, MCP tools and the dispatcher share them. */
   messages: MessagesModule;
@@ -1071,6 +1074,10 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     chatActivity: (sessionId) => sessions.service.summary(sessionId).activity,
   });
 
+  const actionService = new ActionService(new SqliteActionRepository(db), repos.threadRepo, (action) => {
+    infra.notificationBus.emit({ type: 'action:updated', payload: { actionId: action.id, threadId: action.threadId } });
+  });
+
   const mcp = createMcpModule({
     db,
     wiki,
@@ -1254,6 +1261,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
 
   return {
     wiki,
+    actionService,
     mcp,
     composeReferences,
     messages: { service: messageService, dispatcher: messageDispatcherInstance, repo: messageRepo, conversations: messageConversations },
