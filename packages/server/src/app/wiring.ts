@@ -11,6 +11,7 @@ import { isLaunchdHub } from '../modules/servers/launchdHub';
 import { execFileSync } from 'child_process';
 import { hkdfSync } from 'node:crypto';
 import { getDistributionInfo } from '../shared/distributionInfo';
+import { ActionDelivery } from '../modules/actions/ActionDelivery';
 import { ActionService } from '../modules/actions/ActionService';
 import { ConversationThreadTools } from '../modules/threads/ConversationThreadTools';
 import { ThreadNoteService } from '../modules/threads/notes/ThreadNoteService';
@@ -420,6 +421,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   /** The wiki's services; the routes and (later) MCP share them. */
   wiki: WikiModule;
   actionService: ActionService;
+  actionDelivery: ActionDelivery;
   threadNoteService: ThreadNoteService;
   heldAnswers: HeldAnswerService;
   waitingItems: WaitingItems;
@@ -1130,6 +1132,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     // The archive service is made below; asked only when an agent creates a subthread.
     archive: { underParent: (parentId, work) => threadArchiveService.underParent(parentId, work) },
     actions: actionService,
+    // The delivery is made below; asked only when an agent reads an answer.
+    answers: { handOver: (actionId) => actionDelivery.handOver(actionId) },
     references: repos.threadReferenceRepo,
     notes: threadNoteService,
     notificationBus: infra.notificationBus,
@@ -1297,6 +1301,18 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   messageDispatcher = messageDispatcherInstance;
   sessions.events.subscribe((sessionId) => messageDispatcherInstance.conversationChanged(sessionId));
 
+  const actionDelivery = new ActionDelivery({
+    actions: actionService,
+    sessions: sessions.service,
+    isWaitingForUser: (sessionId) => sessions.requests.isWaitingForUser(sessionId),
+    isBlocked: () => confirmationGate.blockedReason() !== null,
+    warn: (message) => console.warn(message),
+  });
+  sessions.events.subscribe((sessionId) => actionDelivery.conversationChanged(sessionId));
+  infra.notificationBus.on(({ type }) => {
+    if (type === 'action:updated') void actionDelivery.kick();
+  });
+
   const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);
   const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
   const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor, cliStarts);
@@ -1387,6 +1403,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   return {
     wiki,
     actionService,
+    actionDelivery,
     threadNoteService,
     heldAnswers,
     waitingItems,

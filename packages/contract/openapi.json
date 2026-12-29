@@ -10342,6 +10342,12 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "deliveryReason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       }
                     },
                     "required": [
@@ -10365,7 +10371,8 @@
                       "createdAt",
                       "updatedAt",
                       "answeredAt",
-                      "deliveredAt"
+                      "deliveredAt",
+                      "deliveryReason"
                     ]
                   }
                 }
@@ -10700,6 +10707,12 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "deliveryReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -10723,7 +10736,8 @@
                     "createdAt",
                     "updatedAt",
                     "answeredAt",
-                    "deliveredAt"
+                    "deliveredAt",
+                    "deliveryReason"
                   ]
                 }
               }
@@ -11227,6 +11241,12 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "deliveryReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -11250,7 +11270,8 @@
                     "createdAt",
                     "updatedAt",
                     "answeredAt",
-                    "deliveredAt"
+                    "deliveredAt",
+                    "deliveryReason"
                   ]
                 }
               }
@@ -11612,6 +11633,12 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "deliveryReason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -11635,7 +11662,8 @@
                         "createdAt",
                         "updatedAt",
                         "answeredAt",
-                        "deliveredAt"
+                        "deliveredAt",
+                        "deliveryReason"
                       ]
                     },
                     "state": {
@@ -34908,7 +34936,8 @@
                             "enum": [
                               "typed",
                               "notice",
-                              "step"
+                              "step",
+                              "answer"
                             ]
                           },
                           "state": {
@@ -61854,6 +61883,12 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "deliveryReason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -61877,7 +61912,8 @@
                             "createdAt",
                             "updatedAt",
                             "answeredAt",
-                            "deliveredAt"
+                            "deliveredAt",
+                            "deliveryReason"
                           ]
                         }
                       },
@@ -71761,6 +71797,12 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "deliveryReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -71784,7 +71826,8 @@
                     "createdAt",
                     "updatedAt",
                     "answeredAt",
-                    "deliveredAt"
+                    "deliveredAt",
+                    "deliveryReason"
                   ]
                 }
               }
@@ -72119,6 +72162,12 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "deliveryReason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -72142,7 +72191,8 @@
                         "createdAt",
                         "updatedAt",
                         "answeredAt",
-                        "deliveredAt"
+                        "deliveredAt",
+                        "deliveryReason"
                       ]
                     },
                     "state": {
@@ -91354,7 +91404,8 @@
                           "enum": [
                             "typed",
                             "notice",
-                            "step"
+                            "step",
+                            "answer"
                           ]
                         },
                         "state": {
@@ -92429,7 +92480,8 @@
                               "enum": [
                                 "typed",
                                 "notice",
-                                "step"
+                                "step",
+                                "answer"
                               ]
                             },
                             "state": {
@@ -97172,6 +97224,12 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "deliveryReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -97195,7 +97253,8 @@
                     "createdAt",
                     "updatedAt",
                     "answeredAt",
-                    "deliveredAt"
+                    "deliveredAt",
+                    "deliveryReason"
                   ]
                 }
               }
@@ -97439,6 +97498,12 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "deliveryReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -97462,7 +97527,8 @@
                     "createdAt",
                     "updatedAt",
                     "answeredAt",
-                    "deliveredAt"
+                    "deliveredAt",
+                    "deliveryReason"
                   ]
                 }
               }

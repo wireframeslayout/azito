@@ -3,7 +3,7 @@
 import type { Outgoing } from '../../lib/chatOutbox';
 import type { TranscriptEntry } from '../transcript/transcriptTypes';
 import type { SessionDetail } from './sessionTypes';
-import { waitingTurns } from './waitingTurns';
+import { isSentByPerson, waitingTurns } from './waitingTurns';
 
 type Turn = SessionDetail['turns'][number];
 
@@ -49,8 +49,8 @@ export const heldOf = (turn: Turn & { text: string }): Held => ({ commandId: tur
 
 /** The turn being answered, when it has a text to show. */
 export function headTurn(turns: readonly Turn[]): (Turn & { text: string }) | null {
-  // A notice from another conversation is not a message the person sent: it is shown from the record as a system row.
-  const head = turns.find((turn) => turn.kind !== 'notice' && (turn.state === 'accepted' || turn.state === 'running'));
+  // What the person did not send is shown from the record only.
+  const head = turns.find((turn) => isSentByPerson(turn) && (turn.state === 'accepted' || turn.state === 'running'));
   return head?.text ? { ...head, text: head.text } : null;
 }
 

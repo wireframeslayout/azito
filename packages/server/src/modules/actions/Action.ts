@@ -25,10 +25,18 @@ export interface Action extends ActionContent {
   updatedAt: string;
   answeredAt: string | null;
   deliveredAt: string | null;
+  /** A fixed word: why an answer still waits, or (`done` without `deliveredAt`) why it never reached the conversation. */
+  deliveryReason: string | null;
 }
 
 /** An open action with the project of its thread. */
 export type OpenAction = Action & { projectId: number | null };
+
+/** An answer to hand to the conversation that asked, under its ID as the message's. */
+export interface UndeliveredAnswer {
+  action: Action;
+  answerId: string;
+}
 
 /** The conversation and execution that asked; both null for one made through the API. */
 export interface ActionOrigin {

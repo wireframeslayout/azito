@@ -1,6 +1,6 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { readEach, type Unreadable } from '../../shared/readEach';
-import type { Action, ActionAnswer, ActionContent, ActionKind, ActionOrigin, ActionState, OpenAction } from './Action';
+import type { Action, ActionAnswer, ActionContent, ActionKind, ActionOrigin, ActionState, OpenAction, UndeliveredAnswer } from './Action';
 
 export interface ActionRow {
   id: number;
@@ -24,6 +24,7 @@ export interface ActionRow {
   updated_at: string;
   answered_at: string | null;
   delivered_at: string | null;
+  delivery_reason: string | null;
 }
 
 const CLOSED_LIMIT = 100;
@@ -51,6 +52,7 @@ export function toAction(row: ActionRow): Action {
     updatedAt: row.updated_at,
     answeredAt: row.answered_at,
     deliveredAt: row.delivered_at,
+    deliveryReason: row.delivery_reason,
   };
 }
 
@@ -110,10 +112,43 @@ export class SqliteActionRepository {
       .prepare(
         `UPDATE actions
          SET state = CASE WHEN session_id IS NULL THEN 'done' ELSE 'answered' END,
-             answer = ?, answer_id = ?, answered_at = datetime('now'), updated_at = datetime('now')
+             answer = ?, answer_id = ?, answer_seq = (SELECT COALESCE(MAX(answer_seq), 0) + 1 FROM actions),
+             answered_at = datetime('now'), updated_at = datetime('now')
          WHERE id = ? AND state = 'open' AND rev = ?`,
       )
       .run(JSON.stringify(answer), answerId, id, rev);
+    return result.changes === 1;
+  }
+
+  /** Answers their conversations do not have yet, in the order they were given. */
+  undelivered(unreadable: Unreadable): UndeliveredAnswer[] {
+    const rows = this.db
+      .prepare("SELECT * FROM actions WHERE state = 'answered' ORDER BY answered_at, answer_seq, id")
+      .all() as Array<ActionRow & { answer_id: string }>;
+    return readEach(rows, (row) => ({ action: toAction(row), answerId: row.answer_id }), unreadable);
+  }
+
+  // The three below leave `updated_at`: the thread's activity reads a later one of a `done` action as done by someone.
+  // False: the action was not waiting to be delivered (or, for the last, has that reason), and nothing is written.
+
+  markDelivered(id: number): boolean {
+    const result = this.db
+      .prepare("UPDATE actions SET state = 'done', delivered_at = datetime('now'), delivery_reason = NULL WHERE id = ? AND state = 'answered'")
+      .run(id);
+    return result.changes === 1;
+  }
+
+  markUndeliverable(id: number, reason: string): boolean {
+    const result = this.db
+      .prepare("UPDATE actions SET state = 'done', delivery_reason = ? WHERE id = ? AND state = 'answered'")
+      .run(reason, id);
+    return result.changes === 1;
+  }
+
+  setDeliveryReason(id: number, reason: string): boolean {
+    const result = this.db
+      .prepare("UPDATE actions SET delivery_reason = ? WHERE id = ? AND state = 'answered' AND delivery_reason IS NOT ?")
+      .run(reason, id, reason);
     return result.changes === 1;
   }
 

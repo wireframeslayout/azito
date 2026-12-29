@@ -136,6 +136,22 @@ An answer can be left with the hub for 5 seconds, during which it can be taken b
 - Once sent, cancelled or put away, the answer and the title are removed from the database.
 - The notification is `held-answer:updated` (`id`, `source`, `itemId`, `state`).
 
+### Handing the answer of a confirmation or to-do to its conversation
+
+A confirmation or to-do made by a conversation (`actions.session_id` set) becomes `answered`; the hub then hands the answer to that conversation and makes it `done` (`delivered_at`) (`modules/actions/ActionDelivery.ts`). The text is made by `answerText.ts`, the message is of `kind: 'answer'`, and its ID is the ID of the held answer (`actions.answer_id`). What the screen does with it is in [chat.md](chat.md).
+
+- **Once**: where a message of that ID is already written down, nothing is sent and that turn's outcome is read. A message that may or may not have arrived (`delivery_unknown`) is not sent again. A failed reply to a received message (a usage limit, say) counts as delivered
+- **Order**: one at a time for each conversation, in the order answered (`answered_at`, then `answer_seq` within a second). A conversation that has to wait holds back no other
+- **When**: right after the answer, when the conversation changes, and every 30 seconds. A conversation that has to wait is tried again after at least 5 seconds. Nothing is done until an upgrade is confirmed, or during a rollback
+- **Read with the tool**: when `ask_confirm` / `add_todo` returns an `answered` one whose message is not written down, it becomes `done` and is not sent
+
+`deliveryReason` of `GET /api/actions` is a fixed word only (never a title, an answer or an error's text).
+
+| State | Usual `deliveryReason` |
+|---|---|
+| `answered` (waiting) | `waiting_input` (a permission request or question waits), `needs_resolution`, `server_unreachable`, `in_terminal`, `archived`, `not_delivered_yet`, `earlier_pending`, `settings_pending` |
+| `done` without `deliveredAt` (never handed over) | `conversation_gone`, `delivery_unknown`, `archived` or `not_sent_after_break` (cut off after it was written down and before `claude` had it; not sent again by itself, `ask_confirm` reads it), `harness_unsupported` |
+
 ### The list of what waits for you
 
 Everything that waits for an answer in one list, wherever it is kept (the ledger, conversations, wiki proposals, task executions). Nothing is copied: each read asks every source. Operator only. Answers go through `POST /api/held-answers` above.

@@ -1,0 +1,398 @@
+// The answers of confirmations reaching their conversations, with real runner processes and a fake claude.
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import Fastify from 'fastify';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SqliteTurnRepository } from '../sessions/SqliteTurnRepository';
+import { FakeTerminal } from '../sessions/testing/fakeTerminal';
+import {
+  createFixture, deliveries, destroyFixture, fakeLog, newConversation, startHarness, until,
+  type Fixture, type Harness, type HarnessOptions,
+} from '../sessions/testing/sessionHarness';
+import { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
+import type { Action, ActionAnswer } from './Action';
+import { ActionDelivery, type ActionDeliveryDeps } from './ActionDelivery';
+import { ActionService } from './ActionService';
+import { answerText } from './answerText';
+import actionRoutes from './routes';
+import { SqliteActionRepository } from './SqliteActionRepository';
+
+// Real runner processes: slow on a loaded machine.
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
+
+let fixture: Fixture;
+let terminal: FakeTerminal;
+let hub: Harness;
+let actions: ActionService;
+let delivery: ActionDelivery;
+let session: number;
+let logged: string[];
+let blocked: boolean;
+
+const warn = (message: string) => { logged.push(message); };
+
+/** The hub's parts over the fixture's database, wired as the app wires them. The delivery is not started. */
+async function startHub(options: HarnessOptions = {}, override: Partial<ActionDeliveryDeps> = {}): Promise<void> {
+  hub = await startHarness(fixture, { terminal: (db, gate) => terminal.build(db, gate), warn, ...options });
+  actions = new ActionService(new SqliteActionRepository(hub.db), new SqliteThreadRepository(hub.db), () => { void delivery.kick(); });
+  delivery = new ActionDelivery({
+    actions,
+    sessions: hub.sessions.service,
+    isWaitingForUser: (id) => hub.sessions.requests.isWaitingForUser(id),
+    isBlocked: () => blocked,
+    warn,
+    retryMs: 50,
+    intervalMs: 100,
+    ...override,
+  });
+  hub.sessions.events.subscribe((id) => delivery.conversationChanged(id));
+}
+
+function stopHub(): void {
+  delivery.stop();
+  hub.close();
+}
+
+async function restartHub(options: HarnessOptions = {}): Promise<void> {
+  stopHub();
+  await startHub(options);
+}
+
+beforeEach(async () => {
+  fixture = createFixture();
+  terminal = new FakeTerminal(fixture);
+  logged = [];
+  blocked = false;
+  await startHub();
+  session = await newConversation(hub.sessions, fixture);
+});
+
+afterEach(async () => {
+  stopHub();
+  terminal.destroy();
+  await destroyFixture(fixture);
+});
+
+const threadOf = (id: number) => hub.db.prepare('SELECT task_id FROM sessions WHERE id = ?').pluck().get(id) as number;
+const turns = (id = session) => hub.sessions.service.detail(id).turns;
+const settled = (id = session) => until(() => turns(id).every((turn) => !['accepted', 'running'].includes(turn.state)), 'the turns');
+const say = (text: string, id = session) => hub.sessions.service.send(id, { id: randomUUID(), text, kind: 'typed' });
+async function talk(id = session): Promise<void> {
+  await say('hello', id);
+  await settled(id);
+}
+
+function ask(title = 'Which way', id = session): Action {
+  return actions.create(threadOf(id), {
+    requestId: randomUUID(), kind: 'confirm', title, irreversible: false, evidence: [{ type: 'reason', text: 'why' }],
+    options: [{ id: 'a', label: 'Left' }, { id: 'b', label: 'Right' }],
+  }, { sessionId: id, runId: null }).action;
+}
+
+/** Answers it and returns the ID its message is to have. */
+function give(action: Action, answer: ActionAnswer = { action: 'choose', optionId: 'a' }): string {
+  const answerId = randomUUID();
+  actions.answer(action.id, { rev: action.rev, answer, answerId });
+  return answerId;
+}
+
+const now = (action: Action) => actions.require(action.id);
+const done = (action: Action) => until(() => now(action).state === 'done', `action ${action.id} to be done`);
+const reasonIs = (action: Action, reason: string) => until(() => now(action).deliveryReason === reason, `the reason ${reason}`);
+const delivered = { state: 'done', deliveredAt: expect.any(String), deliveryReason: null };
+const waits = (reason: string) => ({ state: 'answered', deliveredAt: null, deliveryReason: reason });
+const lost = (reason: string) => ({ state: 'done', deliveredAt: null, deliveryReason: reason });
+
+describe('handing an answer to the conversation that asked', () => {
+  it('sends it once, in the words of the hub, and takes a stopped conversation up again', async () => {
+    await talk();
+    await restartHub();
+    const action = ask();
+    const answerId = give(action, { action: 'choose', optionId: 'b', comment: 'go' });
+    delivery.start();
+    await done(action);
+    await settled();
+    expect(now(action)).toMatchObject(delivered);
+    expect(deliveries(fixture, answerId)).toBe(1);
+    expect(fakeLog(fixture).find((entry) => entry.user === answerId)?.text).toBe(answerText(now(action)));
+    expect(turns().at(-1)).toMatchObject({ commandId: answerId, kind: 'answer', state: 'completed' });
+  });
+
+  it('is given to a conversation at work, which takes it in its turn', async () => {
+    delivery.start();
+    const release = path.join(fixture.root, 'release');
+    await say(`hold:${release}`);
+    const action = ask();
+    const answerId = give(action);
+    await done(action);
+    expect(turns().at(-1)).toMatchObject({ commandId: answerId });
+    expect(['accepted', 'running']).toContain(turns().at(-1)!.state);
+    fs.writeFileSync(release, '');
+    await settled();
+    expect(deliveries(fixture, answerId)).toBe(1);
+  });
+
+  it('waits while a permission request waits for the user', async () => {
+    delivery.start();
+    await say('permit:ls');
+    await until(() => hub.sessions.requests.isWaitingForUser(session), 'the request');
+    const action = ask();
+    const answerId = give(action);
+    await reasonIs(action, 'waiting_input');
+    expect(now(action)).toMatchObject(waits('waiting_input'));
+    expect(deliveries(fixture, answerId)).toBe(0);
+    await hub.sessions.service.answer(session, hub.sessions.requests.list(session).at(-1)!.id, { action: 'allow', scope: 'once' }, null);
+    await done(action);
+    expect(now(action)).toMatchObject(delivered);
+    expect(deliveries(fixture, answerId)).toBe(1);
+  });
+
+  it('types nothing while the CLI has the conversation, and sends it when the chat has it again', async () => {
+    await talk();
+    delivery.start();
+    await hub.sessions.handoff.toTerminal(session, false);
+    await until(() => terminal.live().length > 0, 'the CLI');
+    const action = ask();
+    const answerId = give(action);
+    await reasonIs(action, 'in_terminal');
+    expect(now(action)).toMatchObject(waits('in_terminal'));
+    expect(deliveries(fixture, answerId)).toBe(0);
+    const back = { end: true, endSeen: null, conversation: 'chat' as const, seen: null };
+    await hub.sessions.handoff.toChat(session, back).catch((err: { code: string; details: { running: string } }) => {
+      if (err.code !== 'terminal_running') throw err;
+      return hub.sessions.handoff.toChat(session, { ...back, endSeen: err.details.running });
+    });
+    await done(action);
+    await settled();
+    expect(now(action)).toMatchObject(delivered);
+    expect(deliveries(fixture, answerId)).toBe(1);
+  });
+
+  it('waits while the conversation is archived, and arrives when it is back', async () => {
+    await talk();
+    delivery.start();
+    // Asked before: archiving the thread's only conversation archives the thread too.
+    const action = ask();
+    await hub.sessions.service.archive(session, true);
+    const answerId = give(action);
+    await reasonIs(action, 'archived');
+    hub.db.prepare('UPDATE sessions SET archived_at = NULL WHERE id = ?').run(session);
+    await done(action);
+    expect(now(action)).toMatchObject(delivered);
+    expect(deliveries(fixture, answerId)).toBe(1);
+  });
+
+  it('is done with the reason when the conversation is gone', async () => {
+    const action = ask();
+    give(action);
+    hub.db.prepare('DELETE FROM sessions WHERE id = ?').run(session);
+    delivery.start();
+    await done(action);
+    expect(now(action)).toMatchObject(lost('conversation_gone'));
+  });
+
+  it('is delivered when the reply to it fails', async () => {
+    delivery.start();
+    const action = ask('fail');
+    const answerId = give(action);
+    await done(action);
+    await settled();
+    expect(turns().at(-1)).toMatchObject({ commandId: answerId, state: 'failed' });
+    expect(now(action)).toMatchObject(delivered);
+  });
+
+  it('waits while nothing may be sent', async () => {
+    blocked = true;
+    delivery.start();
+    const action = ask();
+    const answerId = give(action);
+    await delivery.kick();
+    expect(now(action).state).toBe('answered');
+    expect(deliveries(fixture, answerId)).toBe(0);
+    blocked = false;
+    await done(action);
+    expect(deliveries(fixture, answerId)).toBe(1);
+  });
+
+  it('gives five answers of one second in the order they were given', async () => {
+    const asked = [1, 2, 3, 4, 5].map((n) => ask(`question ${n}`));
+    const inOrder = [asked[3]!, asked[1]!, asked[4]!, asked[0]!, asked[2]!];
+    const answerIds = inOrder.map((action) => give(action));
+    hub.db.prepare("UPDATE actions SET answered_at = '2026-01-01 00:00:00' WHERE state = 'answered'").run();
+    delivery.start();
+    for (const action of inOrder) await done(action);
+    await settled();
+    const handed = fakeLog(fixture).flatMap((entry) => (answerIds.includes(entry.user as string) ? [entry.user] : []));
+    expect(handed).toEqual(answerIds);
+  });
+
+  it('holds back no other conversation while one cannot take its answer', async () => {
+    delivery.start();
+    await say('permit:ls');
+    await until(() => hub.sessions.requests.isWaitingForUser(session), 'the request');
+    const other = await newConversation(hub.sessions, fixture);
+    const stuck = ask();
+    const free = ask('Which way', other);
+    give(stuck);
+    give(free);
+    await done(free);
+    expect(now(free)).toMatchObject(delivered);
+    expect(now(stuck).state).toBe('answered');
+  });
+
+  it('neither names the chat nor counts as a message of the user', async () => {
+    delivery.start();
+    const action = ask('Name of the chat');
+    give(action);
+    await done(action);
+    await settled();
+    expect(hub.sessions.service.detail(session).session.title).toBeNull();
+    await talk();
+    expect(hub.sessions.service.detail(session).session.title).toBe('hello');
+  });
+});
+
+describe('a hub that ends on the way', () => {
+  beforeEach(() => talk());
+
+  const messageOf = (action: Action, answerId: string) => ({ id: answerId, text: answerText(now(action)), kind: 'answer' as const });
+
+  it('before sending: the next one sends it', async () => {
+    const action = ask();
+    const answerId = give(action);
+    await restartHub();
+    delivery.start();
+    await done(action);
+    expect(deliveries(fixture, answerId)).toBe(1);
+  });
+
+  it('right after writing the message down: it is sent once, under the same ID', async () => {
+    const action = ask();
+    const answerId = give(action);
+    const { id, text } = messageOf(action, answerId);
+    const { generation } = hub.sessions.service.detail(session).session;
+    new SqliteTurnRepository(hub.db).record({ id, sessionId: session, generation, kind: 'user', body: text, written: text, turnKind: 'answer' });
+    await restartHub();
+    delivery.start();
+    await done(action);
+    await settled();
+    expect(now(action)).toMatchObject(delivered);
+    expect(deliveries(fixture, answerId)).toBe(1);
+  });
+
+  it.each([
+    ['as this version words it', (text: string) => text],
+    ['in other words, by another version', () => 'the answer in another form'],
+  ])('after the message arrived, %s: done without sending', async (_name, worded) => {
+    const action = ask();
+    const answerId = give(action);
+    const message = messageOf(action, answerId);
+    await hub.sessions.service.send(session, { ...message, text: worded(message.text) });
+    await settled();
+    await restartHub();
+    delivery.start();
+    await done(action);
+    expect(now(action)).toMatchObject(delivered);
+    expect(deliveries(fixture, answerId)).toBe(1);
+  });
+
+  it('does not send again what may or may not have arrived', async () => {
+    await restartHub({ crashableRunner: true });
+    // A conversation with no runner yet: the one started for the answer dies at the step named.
+    const fresh = await newConversation(hub.sessions, fixture);
+    const action = ask('Which way', fresh);
+    fs.writeFileSync(path.join(fixture.root, 'crash-runner'), 'accepted');
+    const answerId = give(action);
+    delivery.start();
+    await done(action);
+    expect(now(action)).toMatchObject(lost('delivery_unknown'));
+    expect(turns(fresh).at(-1)).toMatchObject({ commandId: answerId, state: 'broken', resolution: null });
+    expect(deliveries(fixture, answerId)).toBe(0);
+  });
+});
+
+describe('an answer read with the tool', () => {
+  beforeEach(() => talk());
+
+  it('counts as delivered and is not sent', async () => {
+    const action = ask();
+    const answerId = give(action);
+    await delivery.handOver(action.id);
+    delivery.start();
+    await delivery.kick();
+    expect(now(action)).toMatchObject(delivered);
+    expect(deliveries(fixture, answerId)).toBe(0);
+  });
+
+  it('arrives once when it is read while being sent', async () => {
+    delivery.start();
+    const action = ask();
+    blocked = true;
+    const answerId = give(action);
+    blocked = false;
+    await Promise.all([delivery.kick(), delivery.handOver(action.id)]);
+    await done(action);
+    await settled();
+    expect(deliveries(fixture, answerId)).toBe(1);
+  });
+});
+
+describe('what is kept and told of an answer', () => {
+  const secrets = ['SECRET_TITLE', 'SECRET_COMMENT'];
+
+  it('logs codes only, and keeps a fixed word as the reason', async () => {
+    stopHub();
+    await startHub({}, { sessions: {
+      send: async () => { throw new Error('SECRET_COMMENT in a failure'); },
+      turnOfCommand: () => null,
+      commandState: () => null,
+    } });
+    const action = ask('SECRET_TITLE');
+    give(action, { action: 'comment', comment: 'SECRET_COMMENT' });
+    delivery.start();
+    await reasonIs(action, 'error');
+    expect(logged.length).toBeGreaterThan(0);
+    for (const secret of secrets) expect(logged.join('\n')).not.toContain(secret);
+  });
+
+  it('puts nothing of it into what the user is told of the conversation', async () => {
+    const told: object[] = [];
+    await restartHub({ waiting: (event) => { told.push(event); } });
+    delivery.start();
+    // The comment makes the fake claude ask for a permission: the notice that names the conversation.
+    const action = ask('SECRET_TITLE');
+    give(action, { action: 'comment', comment: 'SECRET_COMMENT permit:ls' });
+    await done(action);
+    await until(() => told.length > 0, 'the notice');
+    for (const secret of secrets) expect(JSON.stringify(told) + logged.join('\n')).not.toContain(secret);
+  });
+
+  it('tells through the API an answer cut off before it arrived from a delivered one', async () => {
+    await talk();
+    const arrived = ask();
+    give(arrived);
+    delivery.start();
+    await done(arrived);
+    await settled();
+    delivery.stop();
+    const cut = ask();
+    const answerId = give(cut);
+    const turnRepo = new SqliteTurnRepository(hub.db);
+    const { generation } = hub.sessions.service.detail(session).session;
+    turnRepo.record({ id: answerId, sessionId: session, generation, kind: 'user', body: 'x', written: 'x', turnKind: 'answer' });
+    // As archiving ends a message that claude certainly never had.
+    turnRepo.finish(answerId, 'failed', 'archived');
+    delivery.start();
+    await done(cut);
+
+    const app = Fastify();
+    app.addHook('onRequest', async (request) => { request.principal = { class: 'operator' }; });
+    await app.register(actionRoutes, { actionService: actions });
+    const response = await app.inject('/api/actions?state=closed');
+    const listed = response.json() as Action[];
+    await app.close();
+    expect(listed.find((item) => item.id === arrived.id)).toMatchObject(delivered);
+    expect(listed.find((item) => item.id === cut.id)).toMatchObject(lost('archived'));
+  });
+});

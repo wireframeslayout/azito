@@ -72,6 +72,8 @@ export const actionSchema = z.object({
   updatedAt: z.string(),
   answeredAt: z.string().nullable(),
   deliveredAt: z.string().nullable(),
+  /** A fixed word: why an answer still waits, or (`done` without `deliveredAt`) why it never reached the conversation. */
+  deliveryReason: z.string().nullable(),
 });
 
 const content = actionContentSchema.shape;

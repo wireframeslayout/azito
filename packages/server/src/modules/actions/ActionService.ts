@@ -5,7 +5,7 @@ import type { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
 import { ThreadError } from '../threads/Thread';
 import type { Unreadable } from '../../shared/readEach';
 import {
-  ActionError, type Action, type ActionAnswer, type ActionContent, type ActionEdit, type ActionOrigin, type NewAction, type OpenAction,
+  ActionError, type Action, type ActionAnswer, type ActionContent, type ActionEdit, type ActionOrigin, type NewAction, type OpenAction, type UndeliveredAnswer,
 } from './Action';
 import { assertAnswerFits, assertContent } from './actionRules';
 import type { SqliteActionRepository } from './SqliteActionRepository';
@@ -104,6 +104,27 @@ export class ActionService {
 
   countOpenOfSession(sessionId: number): number {
     return this.actions.countOpenOfSession(sessionId);
+  }
+
+  undelivered(unreadable: Unreadable): UndeliveredAnswer[] {
+    return this.actions.undelivered(unreadable);
+  }
+
+  /** The ID of the answer it was given; null while it has none. */
+  answerIdOf(id: number): string | null {
+    return this.actions.answerIdOf(id);
+  }
+
+  markDelivered(id: number): void {
+    if (this.actions.markDelivered(id)) this.announce(id);
+  }
+
+  markUndeliverable(id: number, reason: string): void {
+    if (this.actions.markUndeliverable(id, reason)) this.announce(id);
+  }
+
+  setDeliveryReason(id: number, reason: string): void {
+    if (this.actions.setDeliveryReason(id, reason)) this.announce(id);
   }
 
   /** Only looks at the kind and the options; writes nothing. */

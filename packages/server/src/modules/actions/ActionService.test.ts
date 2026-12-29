@@ -276,3 +276,46 @@ describe('ActionService.create of a conversation', () => {
     expect(service.create(thread, input({ requestId }), nobody, refuse).created).toBe(false);
   });
 });
+
+describe('delivery of answers', () => {
+  const answered = (answerId: string): Action => {
+    const action = make({}, thread, { sessionId: session(), runId: null });
+    return answerWith(action.id, answerId);
+  };
+  const stamp = (id: number) => db.prepare('SELECT updated_at FROM actions WHERE id = ?').pluck().get(id);
+  const unreadable = () => { throw new Error('a row cannot be read'); };
+
+  it('lists what waits in the order it was answered, with the ID of each answer', () => {
+    const first = make({}, thread, { sessionId: session(), runId: null });
+    const second = make({}, thread, { sessionId: session(), runId: null });
+    answerWith(second.id, 'y');
+    answerWith(first.id, 'x');
+    db.prepare("UPDATE actions SET answered_at = '2026-01-01 00:00:00' WHERE state = 'answered'").run();
+    expect(service.undelivered(unreadable).map(({ action, answerId }) => [action.id, answerId])).toEqual([[second.id, 'y'], [first.id, 'x']]);
+  });
+
+  it.each([
+    ['markDelivered', (id: number) => service.markDelivered(id), { state: 'done', deliveredAt: expect.any(String), deliveryReason: null }],
+    ['markUndeliverable', (id: number) => service.markUndeliverable(id, 'archived'), { state: 'done', deliveredAt: null, deliveryReason: 'archived' }],
+    ['setDeliveryReason', (id: number) => service.setDeliveryReason(id, 'in_terminal'), { state: 'answered', deliveredAt: null, deliveryReason: 'in_terminal' }],
+  ])('%s writes once, tells once and leaves updatedAt', (_name, write, expected) => {
+    const action = answered('z');
+    db.prepare("UPDATE actions SET updated_at = '2026-01-01 00:00:00' WHERE id = ?").run(action.id);
+    changes = [];
+    write(action.id);
+    write(action.id);
+    expect(service.require(action.id)).toMatchObject(expected);
+    expect(changes).toHaveLength(1);
+    expect(stamp(action.id)).toBe('2026-01-01 00:00:00');
+  });
+
+  it('writes nothing on an action that waits for no delivery', () => {
+    const open = make();
+    changes = [];
+    service.markDelivered(open.id);
+    service.markUndeliverable(open.id, 'archived');
+    service.setDeliveryReason(open.id, 'archived');
+    expect(changes).toEqual([]);
+    expect(service.require(open.id)).toMatchObject({ state: 'open', deliveryReason: null });
+  });
+});

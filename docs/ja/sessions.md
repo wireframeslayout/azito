@@ -136,6 +136,22 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 - 渡した・取り消した・片付けたあとは、答えと題を DB から消す。
 - 知らせは `held-answer:updated`（`id`・`source`・`itemId`・`state`）。
 
+### 確認と ToDo の答えを会話に渡す
+
+会話が出した確認・ToDo（`actions.session_id` があるもの）は、答えると `answered` になり、ハブが会話に渡して `done`（`delivered_at`）にする（`modules/actions/ActionDelivery.ts`）。文は `answerText.ts`、発言の種類は `kind: 'answer'`、発言の ID は預けた答えの ID（`actions.answer_id`）。画面と会話の名前の扱いは [chat.md](chat.md)。
+
+- **1 回だけ**: その ID の発言がもう記録されていれば送らず、その回の結果を読む。届いたか分からない発言（`delivery_unknown`）は送り直さない。受け取り済みの発言への返事が失敗した（使用量の上限など）ときは、渡ったとする
+- **順番**: 会話ごとに、答えた順（`answered_at`、同じ秒は `answer_seq`）に 1 件ずつ。ある会話が待っていても、ほかの会話は進む
+- **いつ**: 答えた直後、会話に変化があったとき、30 秒ごと。待ちになった会話は 5 秒以上あけて再び試す。更新のあとの確認が済むまでと巻き戻しの途中は何もしない
+- **道具で読んだとき**: `ask_confirm` / `add_todo` が `answered` のものを返すとき、発言がまだ記録されていなければ `done` にして送らない
+
+`GET /api/actions` の `deliveryReason` は、決まった言葉だけ（題・答え・エラーの本文は入らない）。
+
+| 状態 | 主な `deliveryReason` |
+|---|---|
+| `answered`（待っている） | `waiting_input`（許可・質問の返事待ち）、`needs_resolution`、`server_unreachable`、`in_terminal`、`archived`、`not_delivered_yet`、`earlier_pending`、`settings_pending` |
+| `done` で `deliveredAt` が無い（渡せなかった） | `conversation_gone`、`delivery_unknown`、`archived` や `not_sent_after_break`（記録のあと、`claude` に届く前に切られた。自動では送り直さない。`ask_confirm` で読める）、`harness_unsupported` |
+
 ### 決めてもらうことの一覧
 
 置いてある所（台帳・会話・Wiki の提案・タスクの実行）に関係なく、答えを待っているものを 1 つの一覧で読む。写しは持たず、読むたびに元から集める。operator だけが使える。答えは上の `POST /api/held-answers` で送る。
