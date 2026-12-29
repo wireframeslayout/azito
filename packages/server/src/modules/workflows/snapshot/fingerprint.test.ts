@@ -36,7 +36,9 @@ function legacyManifest(): ResolvedExecutionManifest {
   };
 }
 import { canonicalJson, hashRunSnapshot, parseRunSnapshot } from './fingerprint';
-import type { RunTarget, SnapshotProfile, SnapshotStep, WorkflowRunSnapshot } from './RunSnapshotContent';
+import type { RunTarget, SnapshotAgentStep, SnapshotProfile, SnapshotStep, WorkflowRunSnapshot } from './RunSnapshotContent';
+
+type AgentSnapshot = WorkflowRunSnapshot & { steps: SnapshotAgentStep[] };
 
 function makeProfile(overrides: Partial<SnapshotProfile> = {}): SnapshotProfile {
   return {
@@ -86,7 +88,7 @@ function makeTarget(): RunTarget {
   };
 }
 
-function makeSnapshot(): WorkflowRunSnapshot {
+function makeSnapshot(): AgentSnapshot {
   const script = '#!/bin/sh\necho hi\n';
   return {
     format: 'steps/1',
@@ -147,7 +149,7 @@ function makeSnapshot(): WorkflowRunSnapshot {
   };
 }
 
-function mutated(edit: (snapshot: WorkflowRunSnapshot) => void): string {
+function mutated(edit: (snapshot: AgentSnapshot) => void): string {
   const snapshot = makeSnapshot();
   edit(snapshot);
   return hashRunSnapshot(snapshot);
@@ -248,11 +250,11 @@ describe('parseRunSnapshot', () => {
 
   it('accepts an unknown kind only when its fields have the understood shape', () => {
     const snapshot = makeSnapshot();
-    snapshot.steps[0].kind = 'future';
-    delete snapshot.steps[0].skill;
+    snapshot.steps[0].kind = 'future' as 'agent';
+    delete (snapshot.steps[0] as Partial<SnapshotAgentStep>).skill;
     expect(parseRunSnapshot(JSON.stringify(snapshot)).steps[0].kind).toBe('future');
     const malformed = makeSnapshot();
-    malformed.steps[0].kind = 'future';
+    malformed.steps[0].kind = 'future' as 'agent';
     (malformed.steps[0] as SnapshotStep & { opaque?: boolean }).opaque = true;
     expect(() => parseRunSnapshot(JSON.stringify(malformed))).toThrow(/opaque/);
   });

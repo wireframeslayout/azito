@@ -3,7 +3,7 @@ import type { SnapshotStep } from '../snapshot/RunSnapshotContent';
 import { decideNext } from './decideNext';
 import { stepProgress } from './stepStatus';
 import type { StepAction, StepRow, StepState } from './StepRow';
-import { step } from './testing/snapshotSteps';
+import { step, unknownKind } from './testing/snapshotSteps';
 
 /** How one partner ends, and what a person does with an attempt that waits. Both depend on the place only, not on time. */
 interface Script {
@@ -20,7 +20,7 @@ function scripted(outcomes: Record<string, 'fail' | 'no_report'> = {}, rejected:
 
 function row(rows: readonly StepRow[], data: Pick<StepRow, 'stepId' | 'attempt' | 'lane' | 'state' | 'reason' | 'causedBy'>): StepRow {
   const id = rows.length + 1;
-  return { id, runId: 1, profile: 'p1', summary: null, comment: null, endedAt: null, answeredQuestionId: null, ...data };
+  return { id, runId: 1, profile: 'p1', summary: null, choice: null, comment: null, endedAt: null, answeredQuestionId: null, ...data };
 }
 
 function apply(rows: StepRow[], actions: StepAction[]): StepRow[] {
@@ -254,7 +254,7 @@ describe('decideNext', () => {
   });
 
   it('holds a kind it does not know for a person', () => {
-    const steps = [step('a', [], { kind: 'evaluate' })];
+    const steps = [unknownKind('a')];
     expect(decideNext(steps, [])).toEqual([{ type: 'hold', stepId: 'a', attempt: 1, reason: 'unknown_step_kind', causes: [] }]);
   });
 
@@ -277,7 +277,7 @@ describe('decideNext', () => {
         steps.push(step(String(i), after, {
           confirm: random(4) === 0,
           profiles: random(4) === 0 ? ['p1', 'p2'] : ['p1'],
-          ...(random(8) === 0 && { kind: 'evaluate' }),
+          ...(random(8) === 0 && { kind: 'mystery' as 'agent' }),
           // No maxRetries with onFail is a limit of 0.
           ...(goesBack && { onFail: reached[random(reached.length)], maxRetries: [undefined, 1, 2][random(3)] }),
         }));

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { stepToolServices } from '../../../../app/createStepExecution';
 import { applyMigrations } from '../../../../shared/db/Database';
 import { SqliteStepSessionRepository } from './SqliteStepSessionRepository';
+import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import { StepReports } from './StepReports';
 
 let db: Database.Database;
@@ -27,7 +28,7 @@ beforeEach(() => {
   db.prepare("INSERT INTO session_commands (id, session_id, generation, kind, state) VALUES ('c1', ?, 0, 'user', 'received')").run(own);
   db.prepare("INSERT INTO session_turns (session_id, command_id, turn_kind, state) VALUES (?, 'c1', 'step', 'running')").run(own);
   rows = new SqliteStepSessionRepository(db);
-  reports = new StepReports(rows);
+  reports = new StepReports(rows, new SqliteStepsRunStore(db));
 });
 
 afterEach(() => db.close());

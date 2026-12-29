@@ -13,6 +13,7 @@ import {
 } from '../../../sessions/testing/sessionHarness';
 import { SqliteTaskRepository } from '../../../tasks/SqliteTaskRepository';
 import { hashRunSnapshot } from '../../snapshot/fingerprint';
+import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { SnapshotStep, WorkflowRunSnapshot } from '../../snapshot/RunSnapshotContent';
 import { StepRunner } from '../StepRunner';
 import { FakeStepRuntime } from '../testing/fakeStepRuntime';
@@ -58,7 +59,7 @@ function attachExecution(timing: { quietMs?: number } = {}): void {
     warn: (message) => warnings.push(message),
     timing: { quietMs: 300, scheduleMs: 60_000, retryMs: 200, haltMs: 2000, stopMs: 40_000, ...timing },
   });
-  reports = new StepReports(new SqliteStepSessionRepository(harness.db));
+  reports = new StepReports(new SqliteStepSessionRepository(harness.db), new SqliteStepsRunStore(harness.db));
 }
 
 async function start(options: HarnessOptions = {}, timing: { quietMs?: number } = {}): Promise<void> {

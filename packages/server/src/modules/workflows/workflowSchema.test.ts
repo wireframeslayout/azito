@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { describe, expect, it } from 'vitest';
 import { resolveRoot } from '../../shared/releaseInfo';
+import type { AgentWorkflowStep, Workflow } from './Workflow';
 import { parseWorkflowToml } from './workflowSchema';
 
 function doc(body: string): string {
@@ -28,6 +29,8 @@ function errorOf(raw: string): string {
   }
   throw new Error('expected parseWorkflowToml to throw');
 }
+
+const agentStep = (workflow: Workflow, index: number): AgentWorkflowStep => workflow.steps[index] as AgentWorkflowStep;
 
 describe('parseWorkflowToml: defaults', () => {
   it('fills omitted values and always gives after as an array', () => {
@@ -102,7 +105,7 @@ ${TWO_STEPS}`));
   it('names an unknown kind and the available kinds', () => {
     const message = errorOf(doc('[[steps]]\nid = "review"\nkind = "choice"\nprofiles = "x"'));
     expect(message).toContain('steps[0] (review).kind');
-    expect(message).toContain('unknown kind "choice" (available: agent)');
+    expect(message).toContain('unknown kind "choice" (available: agent, evaluate)');
     expect(message).not.toContain('profiles');
   });
 
@@ -588,7 +591,7 @@ writes = true
 
   it('accepts a confirm ancestor reached through after', () => {
     const w = parseWorkflowToml(doc(TWO_STEPS));
-    expect(w.steps[1].writes).toBe(true);
+    expect(agentStep(w, 1).writes).toBe(true);
   });
 });
 
@@ -614,7 +617,7 @@ ${extra}
   it('accepts two profiles with conversation = "new" and no writes', () => {
     const w = parseWorkflowToml(withProfiles('profiles = ["review-a", "review-b"]', 'conversation = "new"'));
     expect(w.steps[2].profiles).toEqual(['review-a', 'review-b']);
-    expect(w.steps[2].conversation).toBe('new');
+    expect(agentStep(w, 2).conversation).toBe('new');
   });
 
   it('rejects two profiles without conversation = "new"', () => {
@@ -631,7 +634,7 @@ ${extra}
   it('allows a single profile with conversation = "run" and writes', () => {
     const w = parseWorkflowToml(withProfiles('profiles = ["review-a"]', 'writes = true'));
     expect(w.steps[2].profiles).toEqual(['review-a']);
-    expect(w.steps[2].conversation).toBe('run');
+    expect(agentStep(w, 2).conversation).toBe('run');
   });
 
   it('rejects an empty profiles list instead of treating it as omitted', () => {
@@ -653,7 +656,7 @@ ${extra}
   it('keeps a count from 1 to 5, and none that is not written', () => {
     for (const count of [1, 5]) {
       const w = parseWorkflowToml(withProfiles(`count = ${count}`, 'conversation = "new"'));
-      expect(w.steps[2].count).toBe(count);
+      expect(agentStep(w, 2).count).toBe(count);
     }
     expect('count' in parseWorkflowToml(withProfiles('')).steps[2]).toBe(false);
     for (const count of [0, 6, 1.5]) {
@@ -671,7 +674,7 @@ ${extra}
   it('asks of a count of 2 or more what it asks of two profiles', () => {
     expect(errorOf(withProfiles('count = 2'))).toContain('steps[2] (review).conversation: count of 2 or more needs');
     expect(errorOf(withProfiles('count = 2', 'conversation = "new"\nwrites = true'))).toContain('steps[2] (review).writes');
-    expect(parseWorkflowToml(withProfiles('count = 1', 'writes = true')).steps[2].count).toBe(1);
+    expect(agentStep(parseWorkflowToml(withProfiles('count = 1', 'writes = true')), 2).count).toBe(1);
   });
 
   it('refuses more than 5 profiles', () => {
@@ -688,7 +691,7 @@ id = "push"
 skill = "s"
 verify = "push"
 `));
-    expect(w.steps[0].verify).toBe('push');
+    expect(agentStep(w, 0).verify).toBe('push');
   });
 
   it('rejects any other value', () => {
@@ -916,7 +919,7 @@ describe('builtin dev-standard workflow', () => {
   it('passes every rule and has the five DevOps phases as steps', () => {
     const w = parseWorkflowToml(fs.readFileSync(file, 'utf-8'));
     expect(w.name).toBe('dev-standard');
-    expect(w.steps.map((s) => [s.id, s.skill])).toEqual([
+    expect((w.steps as AgentWorkflowStep[]).map((s) => [s.id, s.skill])).toEqual([
       ['plan', 'planning-default'],
       ['implement', 'implementing-default'],
       ['review', 'reviewing-default'],
@@ -925,11 +928,116 @@ describe('builtin dev-standard workflow', () => {
     ]);
     expect(w.steps.map((s) => s.after)).toEqual([[], ['plan'], ['implement'], ['review'], ['test']]);
     expect(w.steps[0].confirm).toBe(true);
-    expect(w.steps[1].writes).toBe(true);
-    expect(w.steps[2].conversation).toBe('new');
+    expect(agentStep(w, 1).writes).toBe(true);
+    expect(agentStep(w, 2).conversation).toBe('new');
     expect(w.steps[2].onFail).toBe('implement');
     expect(w.steps[3].onFail).toBe('implement');
-    expect(w.steps[4].verify).toBe('push');
+    expect(agentStep(w, 4).verify).toBe('push');
     for (const step of w.steps) expect(step.profiles).toBeUndefined();
+  });
+});
+
+describe('parseWorkflowToml: evaluate and when', () => {
+  const toml = (value: string): string => JSON.stringify(value);
+  const plan = '[[steps]]\nid = "plan"\nskill = "s"\nconfirm = true\n';
+  const size = (more = 'question = "How large?"\nchoices = ["small", "large"]'): string => (
+    `[[steps]]\nid = "size"\nkind = "evaluate"\n${more}\n`
+  );
+  const agent = (id: string, more: string): string => `[[steps]]\nid = "${id}"\nskill = "s"\nconversation = "new"\n${more}\n`;
+  const writer = (id: string, more: string): string => agent(id, `writes = true\n${more}`);
+  const lines = (message: string): string[] => message.split('; steps');
+
+  it('reads an evaluation and the steps of its routes', () => {
+    const workflow = parseWorkflowToml(doc(
+      plan + size('label = "Size"\nquestion = "{{task.title}}?"\nchoices = ["small", "large"]\nprofiles = ["p"]\non_fail = "plan"')
+      + agent('review', 'after = ["size"]\nwhen = { size = "large" }') + writer('implement', 'after = ["size", "review"]'),
+    ));
+    expect(workflow.steps[1]).toEqual({
+      id: 'size', label: 'Size', kind: 'evaluate', question: '{{task.title}}?', choices: ['small', 'large'], after: ['plan'],
+      confirm: false, profiles: ['p'], onFail: 'plan', maxRetries: 2,
+    });
+    expect(workflow.steps[2].when).toEqual({ size: 'large' });
+  });
+
+  it.each([
+    ['choices = ["a", "b"]', 'steps[0] (size).question: required for kind "evaluate"'],
+    ['question = "q"', 'steps[0] (size).choices: required for kind "evaluate"'],
+    [`question = ${toml('q'.repeat(1001))}\nchoices = ["a", "b"]`, 'steps[0] (size).question'],
+    ['question = "q"\nchoices = ["a"]', 'steps[0] (size).choices'],
+    ['question = "q"\nchoices = ["a", "b", "c", "d", "e", "f"]', 'steps[0] (size).choices'],
+    ['question = "q"\nchoices = ["a", "No"]', 'steps[0] (size).choices.1'],
+    ['question = "q"\nchoices = ["a", "a"]', 'steps[0] (size).choices.1: duplicate choice "a"'],
+    ['question = "q"\nchoices = ["a", "b"]\nprofiles = ["p", "r"]', 'steps[0] (size).profiles'],
+    ['question = "{{sidekick.dir}}"\nchoices = ["a", "b"]', 'steps[0] (size).question: an evaluate step has no skill folder'],
+    ...['count = 2', 'writes = false', 'skill = "s"', 'conversation = "new"', 'verify = "push"'].map((field) => [
+      `question = "q"\nchoices = ["a", "b"]\n${field}`, `steps[0] (size).${field.split(' ')[0]}: field is not allowed for kind "evaluate"`,
+    ]),
+  ])('refuses an evaluation with %s', (more, message) => {
+    expect(errorOf(doc(size(more)))).toContain(message);
+  });
+
+  it('refuses a when that names no evaluation of after, or no answer of it', () => {
+    const base = plan + size();
+    expect(errorOf(doc(base + agent('x', 'after = ["plan"]\nwhen = { size = "large" }'))))
+      .toContain('steps[2] (x).when.size: "size" is not a step in this step\'s after');
+    expect(errorOf(doc(base + agent('x', 'after = ["plan"]\nwhen = { plan = "large" }'))))
+      .toContain('steps[2] (x).when.plan: "plan" is not an evaluate step');
+    expect(errorOf(doc(base + agent('x', 'when = { size = "huge" }'))))
+      .toContain('steps[2] (x).when.size: "huge" is not one of the choices of "size" (small, large)');
+    expect(errorOf(doc(base + agent('x', 'when = {}')))).toContain('steps[2] (x).when: must name at least one step');
+  });
+
+  it('gives a wrong when alone, without what would follow from it', () => {
+    const message = errorOf(doc(plan + size() + writer('small', 'after = ["size"]\nwhen = { size = "smal" }')
+      + writer('large', 'after = ["size"]\nwhen = { size = "large" }')));
+    expect(lines(message)).toHaveLength(1);
+  });
+
+  it('refuses writing on a route without the confirmation, once for each step', () => {
+    const message = errorOf(doc(
+      size('question = "q"\nchoices = ["a", "b", "c", "d", "e"]')
+      + agent('gate', 'after = ["size"]\nwhen = { size = "a" }\nconfirm = true')
+      + writer('implement', 'after = ["size", "gate"]'),
+    ));
+    expect(message).toBe('steps[2] (implement).writes: writes = true needs a confirm = true step that runs before it (when size = b)');
+  });
+
+  it('refuses a way back to a step that is skipped while the failing one runs', () => {
+    expect(errorOf(doc(
+      plan + size() + agent('fix', 'after = ["size"]\nwhen = { size = "large" }')
+      + agent('test', 'after = ["size", "fix"]\non_fail = "fix"'),
+    ))).toBe('steps[3] (test).on_fail: "fix" is skipped while this step runs (when size = small)');
+  });
+
+  it('refuses a step no route runs, and says nothing of what only follows it', () => {
+    const inner = size('after = ["size"]\nwhen = { size = "large" }\nquestion = "q"\nchoices = ["a", "b"]').replace('id = "size"', 'id = "inner"');
+    const message = errorOf(doc(
+      size() + inner
+      + agent('never', 'after = ["size", "inner"]\nwhen = { size = "small", inner = "a" }')
+      + agent('follows', 'after = ["never"]'),
+    ));
+    expect(message).toBe('steps[2] (never).when: no combination of answers runs this step');
+  });
+
+  it('lets two writers be on different routes, and refuses them where one route runs both', () => {
+    const base = plan + size();
+    const small = writer('small', 'after = ["size"]\nwhen = { size = "small" }');
+    expect(() => parseWorkflowToml(doc(base + small + writer('large', 'after = ["size"]\nwhen = { size = "large" }')))).not.toThrow();
+    expect(errorOf(doc(base + small + writer('also', 'after = ["size"]\nwhen = { size = "small" }'))))
+      .toContain('parallel with "also": writes = true cannot run in parallel');
+  });
+
+  it('refuses more than 256 combinations of answers, naming the step that goes over', () => {
+    const many = Array.from({ length: 9 }, (_, i) => size('after = []\nquestion = "q"\nchoices = ["a", "b"]').replace('"size"', `"q${i}"`));
+    expect(errorOf(doc(many.join('')))).toBe('steps[8] (q8).choices: the answers of the evaluate steps make 512 combinations; 256 at most');
+    expect(() => parseWorkflowToml(doc(many.slice(0, 8).join('')))).not.toThrow();
+  });
+
+  it('gives what is wrong with fields, between steps and in the trigger at once', () => {
+    const message = errorOf(`name = "BAD"\nlabel = "l"\n[trigger]\ndefault = "event"\n[[steps]]\nid = "a"\nskill = "s"\nwrites = true\n`
+      + '[[steps]]\nid = "b"\nafter = ["z"]\n');
+    for (const part of ['name:', 'steps[1] (b).skill: required', 'steps[0] (a).writes:', 'steps[1] (b).after.0:', 'trigger.default:']) {
+      expect(message).toContain(part);
+    }
   });
 });

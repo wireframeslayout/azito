@@ -14,10 +14,10 @@ import { recoverRuns } from './recovery/recoverRuns';
 import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 import { StepRunner } from './StepRunner';
 import { FakeStepRuntime } from './testing/fakeStepRuntime';
-import { step } from './testing/snapshotSteps';
+import { step, unknownKind } from './testing/snapshotSteps';
 
 const profile = { harness: 'claude' as const, model: null, effort: null, permissionMode: 'bypassPermissions' as const, extraArgs: [], id: 1, rev: 1 };
-const done = { outcome: 'done' as const, summary: 'ok', reason: null };
+const done = { outcome: 'done' as const, summary: 'ok', reason: null, choice: null };
 const failed = { outcome: 'failed' as const, summary: null, reason: 'broke' };
 const question = (questionId: string, text = 'Which?') => ({ outcome: 'question' as const, questionId, question: text });
 
@@ -117,7 +117,7 @@ describe('StepRunner', () => {
     expect(runtime.starts[0]).toMatchObject({ taskId: run.taskId, skill: { name: 'sk', body: 'Do it' }, profile: { name: 'p1' }, previous: [] });
 
     await runner.onEnd(idOf('a'), done);
-    expect(runtime.starts[1].previous).toEqual([{ stepId: 'a', lane: 0, lanes: 1, profile: 'p1', summary: 'ok', approvedDespite: null }]);
+    expect(runtime.starts[1].previous).toEqual([{ stepId: 'a', lane: 0, lanes: 1, profile: 'p1', summary: 'ok', approvedDespite: null, choice: null }]);
     await runner.onEnd(idOf('b'), done);
     expect(runRow(run).status).toBe('review');
     expect(states()).toEqual(['a#1.0:done', 'b#1.0:done']);
@@ -182,7 +182,7 @@ describe('StepRunner', () => {
   });
 
   it('holds a kind it does not know for a person', async () => {
-    const run = makeRun([step('a', [], { kind: 'evaluate' })]);
+    const run = makeRun([unknownKind('a')]);
     await runner.begin(run);
     expect(runtime.starts).toEqual([]);
     expect(rows()[0]).toMatchObject({ state: 'confirm', reason: 'unknown_step_kind' });
@@ -205,7 +205,7 @@ describe('StepRunner', () => {
 
   it('holds an unknown kind with fields this build cannot read as a snapshot mismatch', async () => {
     const run = makeRun([step('a')], 'steps', (snapshot) => {
-      const first = snapshot.steps[0] as SnapshotStep & Record<string, unknown>;
+      const first = snapshot.steps[0] as unknown as Record<string, unknown>;
       first.kind = 'future';
       first.opaque = true;
     });

@@ -153,7 +153,7 @@ export class SessionStepRuntime implements StepRuntime {
   }
 
   private previousSession(step: StepStart, run: RunRef): number | null {
-    const sameConversation = this.store.snapshot(run)!.steps.filter((s) => s.conversation === 'run').map((s) => s.id);
+    const sameConversation = this.store.snapshot(run)!.steps.filter((s) => s.kind !== 'evaluate' && s.conversation === 'run').map((s) => s.id);
     return this.deps.rows.previousSession(run, sameConversation, step.stepRowId);
   }
 }
