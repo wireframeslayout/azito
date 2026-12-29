@@ -509,7 +509,7 @@ launchctl print user/$UID/com.azito.misao  # macOS
 
 アップデートは UI から行います（Settings → System → Check for updates）。CLI の `azito update` は未実装です。
 
-`install.sh` は初回セットアップ専用です。既にインストール済みの場合は実行しても何もしません。
+`install.sh` は安全に再実行できます。完全なインストールは現在の版を保ち、不足している設定ファイルや CLI だけを補います。不完全な版は一時ディレクトリに展開して検証してから、元のディレクトリを退避します。既存のサービス設定ファイルは上書きしません。版を切り替えるには Settings → System を使ってください。`--no-service` で導入したあとサービス登録が必要な場合は `azito service install` を実行します。
 
 UI からの更新には制約があります。
 

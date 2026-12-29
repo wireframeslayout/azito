@@ -4,6 +4,7 @@ set -eEuo pipefail
 INSTALL_STAGE="initialization"
 installer_error() {
   local status="$1" line="$2"
+  [ "${BASH_SUBSHELL:-0}" -eq 0 ] || return "$status"
   printf 'ERROR: %s failed at line %s.\n' "$INSTALL_STAGE" "$line" >&2
   exit "$status"
 }
@@ -19,9 +20,11 @@ YES=false
 REPO="wireframeslayout/azito"
 TMPDIR_INSTALL=""
 ENV_TMP=""
+STAGED_DIR=""
 
 cleanup_install() {
   if [ -n "$ENV_TMP" ]; then rm -f "$ENV_TMP"; fi
+  if [ -n "$STAGED_DIR" ]; then rm -rf "$STAGED_DIR"; fi
   if [ -n "$TMPDIR_INSTALL" ]; then rm -rf "$TMPDIR_INSTALL"; fi
 }
 trap cleanup_install EXIT
@@ -59,6 +62,7 @@ while [ $# -gt 0 ]; do
     *)          echo "Unknown option: $1" >&2; fail "invalid installer option" ;;
   esac
 done
+REQUESTED_VERSION="$VERSION"
 
 # ── Prompting ──
 # Read from /dev/tty rather than stdin: under `curl … | bash` stdin is the
@@ -77,7 +81,11 @@ confirm() {
     [ "$default" = "y" ]
     return
   fi
-  [ "$default" = "y" ] && hint="[Y/n]" || hint="[y/N]"
+  if [ "$default" = "y" ]; then
+    hint="[Y/n]"
+  else
+    hint="[y/N]"
+  fi
   printf '%s %s ' "$question" "$hint" > /dev/tty
   read -r ans < /dev/tty || ans=""
   [ -z "$ans" ] && ans="$default"
@@ -115,26 +123,23 @@ find_tailscale() {
 # tailscale_status <output file> — run the CLI directly so its PID can be
 # stopped after five seconds on both Linux and macOS (which has no timeout).
 tailscale_status() {
-  local output_file="$1" tailscale_pid watchdog_pid status
+  local output_file="$1" tailscale_pid status attempt
   "$TAILSCALE_BIN" status --self --json > "$output_file" 2>/dev/null &
   tailscale_pid=$!
-  (
-    local timer_pid
-    sleep 5 &
-    timer_pid=$!
-    trap 'kill "$timer_pid" 2>/dev/null || true; wait "$timer_pid" 2>/dev/null || true' EXIT
-    wait "$timer_pid"
-    kill "$tailscale_pid" 2>/dev/null || true
-  ) &
-  watchdog_pid=$!
-  if wait "$tailscale_pid"; then
-    status=0
-  else
-    status=$?
-  fi
-  kill "$watchdog_pid" 2>/dev/null || true
-  wait "$watchdog_pid" 2>/dev/null || true
-  return "$status"
+  for attempt in 1 2 3 4 5; do
+    if ! kill -0 "$tailscale_pid" 2>/dev/null; then
+      if wait "$tailscale_pid" 2>/dev/null; then return 0; else return $?; fi
+    fi
+    sleep 1
+  done
+  kill -TERM "$tailscale_pid" 2>/dev/null || true
+  for attempt in 1 2 3 4 5; do
+    if ! kill -0 "$tailscale_pid" 2>/dev/null; then break; fi
+    sleep 1
+  done
+  kill -KILL "$tailscale_pid" 2>/dev/null || true
+  wait "$tailscale_pid" 2>/dev/null || status=$?
+  return "${status:-124}"
 }
 
 # Refuse root
@@ -144,31 +149,61 @@ if [ "$(id -u)" -eq 0 ]; then
   fail "installer cannot run as root"
 fi
 
-# A complete install remains a no-op. A partial current directory follows the
-# regular install flow below, preserving any existing .env.
+# Record the current pointer before resolving a release. A complete version is
+# repaired in place; an incomplete version is replaced only after staging.
 CURRENT="${PREFIX}/hub/current"
 ENV_FILE="${PREFIX}/hub/.env"
 BIN_DIR="$HOME/.local/bin"
-if { [ -L "$CURRENT" ] || [ -d "$CURRENT" ]; } \
+CURRENT_VERSION=""
+REPAIR_ONLY=false
+if [ -L "$CURRENT" ]; then
+  CURRENT_VERSION=$(basename "$(readlink "$CURRENT")")
+fi
+CURRENT_COMPLETE=false
+if [ -L "$CURRENT" ] && [ -d "$CURRENT" ] \
   && [ -x "${CURRENT}/node" ] \
   && [ -f "${CURRENT}/azito-hub.cjs" ] \
   && [ -f "${CURRENT}/version.txt" ] \
   && [ -f "${CURRENT}/run.sh" ] \
   && [ -f "${CURRENT}/deploy/azito-release.service" ] \
-  && [ -f "${CURRENT}/deploy/com.azito.hub.plist" ] \
-  && [ -f "$ENV_FILE" ] \
-  && [ -x "${BIN_DIR}/azito" ]; then
-  echo "AZITO is already installed at ${PREFIX}/hub/current"
-  echo "  Version: $(head -1 "${PREFIX}/hub/current/version.txt" 2>/dev/null || echo unknown)"
-  echo ""
-  echo "This installer only handles first-time setup. To update:"
-  echo "  From the UI:  Settings → System → Check for updates"
-  echo "  By hand:      extract the tarball into ${PREFIX}/hub/<version> and"
-  echo "                repoint ${PREFIX}/hub/current at it, then restart the service."
-  echo "                See docs/install-and-update.md ('Manual install')."
-  echo ""
-  echo "Note: the in-app updater tracks stable releases only, so pre-releases"
-  echo "      (v*-rc*) have to be switched by hand."
+  && [ -f "${CURRENT}/deploy/com.azito.hub.plist" ]; then
+  CURRENT_COMPLETE=true
+fi
+
+CURRENT_IS_REAL_DIR=false
+if [ -e "$CURRENT" ] && [ ! -L "$CURRENT" ]; then
+  if [ -d "$CURRENT" ]; then CURRENT_IS_REAL_DIR=true; fi
+fi
+if [ "$CURRENT_IS_REAL_DIR" = true ]; then
+  fail "${CURRENT} is a real directory, not a symlink; move it aside before installing"
+fi
+
+EXISTING_HUB_SERVICE=false
+if [ -f "$HOME/.config/systemd/user/azito.service" ] || [ -f "$HOME/Library/LaunchAgents/com.azito.hub.plist" ]; then
+  EXISTING_HUB_SERVICE=true
+fi
+
+if [ "$CURRENT_COMPLETE" = true ] && [ -f "$ENV_FILE" ] && [ -x "${BIN_DIR}/azito" ] \
+  && { [ -f "$HOME/.config/systemd/user/azito.service" ] || [ -f "$HOME/Library/LaunchAgents/com.azito.hub.plist" ]; }; then
+  if [ "$(uname -s)" = "Linux" ]; then
+    SERVICE_FILE="$HOME/.config/systemd/user/azito.service"
+    SERVICE_TEMPLATE="${CURRENT}/deploy/azito-release.service"
+  else
+    SERVICE_FILE="$HOME/Library/LaunchAgents/com.azito.hub.plist"
+    SERVICE_TEMPLATE="${CURRENT}/deploy/com.azito.hub.plist"
+  fi
+  EXPECTED_SERVICE="${TMPDIR:-/tmp}/azito-service-$$"
+  if sed "s|__AZITO_PREFIX__|${PREFIX}|g" "$SERVICE_TEMPLATE" > "$EXPECTED_SERVICE" && ! cmp -s "$SERVICE_FILE" "$EXPECTED_SERVICE"; then
+    echo "Existing service configuration differs from the bundled template; leaving it unchanged."
+  fi
+  rm -f "$EXPECTED_SERVICE"
+  if [ -n "$REQUESTED_VERSION" ] && [ "$REQUESTED_VERSION" != "$CURRENT_VERSION" ]; then
+    echo "AZITO ${CURRENT_VERSION} is already installed. This installer will not switch versions."
+    echo "Update from Settings → System."
+  else
+    echo "AZITO is already installed at ${PREFIX}/hub/current"
+    echo "  Version: $(head -1 "${CURRENT}/version.txt" 2>/dev/null || echo unknown)"
+  fi
   exit 0
 fi
 
@@ -190,7 +225,12 @@ case "$ARCH" in
 esac
 
 # Resolve version
-if [ -z "$VERSION" ]; then
+if [ "$CURRENT_COMPLETE" = true ]; then
+  VERSION="$CURRENT_VERSION"
+  REPAIR_ONLY=true
+elif [ -z "$VERSION" ] && [ -n "$CURRENT_VERSION" ]; then
+  VERSION="$CURRENT_VERSION"
+elif [ -z "$VERSION" ]; then
   INSTALL_STAGE="version lookup"
   echo "Fetching latest release..."
   RELEASE_JSON=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest")
@@ -198,6 +238,14 @@ if [ -z "$VERSION" ]; then
   if [ -z "$VERSION" ]; then
     echo "ERROR: Could not determine latest version" >&2
     fail "version lookup returned no tag"
+  fi
+fi
+
+if [ "$CURRENT_COMPLETE" = true ]; then
+  if [ -n "$REQUESTED_VERSION" ] && [ "$REQUESTED_VERSION" != "$CURRENT_VERSION" ]; then
+    echo "AZITO ${CURRENT_VERSION} is already installed. This installer will not switch versions."
+    echo "Update from Settings → System."
+    exit 0
   fi
 fi
 
@@ -210,7 +258,9 @@ echo "  ─────────────────────"
 echo "  Version:      ${VERSION}"
 echo "  Platform:     ${PLATFORM}-${ARCH}"
 echo "  Prefix:       ${PREFIX}"
-echo "  Service:      $([ "$NO_SERVICE" = true ] && echo "skip" || echo "auto")"
+SERVICE_MODE="auto"
+if [ "$NO_SERVICE" = true ]; then SERVICE_MODE="skip"; fi
+echo "  Service:      ${SERVICE_MODE}"
 echo ""
 
 # ── Preflight: host dependencies ──
@@ -267,10 +317,13 @@ if [ -z "$TAILSCALE_BIN" ]; then
   echo "  It is what lets you reach AZITO from other devices and enables push"
   echo "  notifications over HTTPS. Without it AZITO only serves 127.0.0.1."
   if [ "$PLATFORM" = "linux" ] && confirm "Install Tailscale now (runs the official installer with sudo)?" n; then
-    curl -fsSL https://tailscale.com/install.sh | sh
-    TAILSCALE_BIN="$(find_tailscale || true)"
-    if [ -n "$TAILSCALE_BIN" ]; then
-      echo "Tailscale installed. Run 'sudo tailscale up --ssh' afterwards to join your tailnet."
+    if curl -fsSL https://tailscale.com/install.sh | sh; then
+      TAILSCALE_BIN="$(find_tailscale || true)"
+      if [ -n "$TAILSCALE_BIN" ]; then
+        echo "Tailscale installed. Run 'sudo tailscale up --ssh' afterwards to join your tailnet."
+      else
+        echo "WARNING: Tailscale install did not complete; continuing without it." >&2
+      fi
     else
       echo "WARNING: Tailscale install did not complete; continuing without it." >&2
     fi
@@ -301,6 +354,10 @@ if ! confirm "Proceed with installation?" y; then
   exit 0
 fi
 
+# Download and replace only an incomplete or absent bundle. Complete installs
+# take the repair path below without consulting or switching to a newer release.
+INSTALL_DIR="${CURRENT}"
+if [ "$REPAIR_ONLY" != true ]; then
 # Download
 INSTALL_STAGE="download"
 TMPDIR_INSTALL=$(mktemp -d)
@@ -337,44 +394,41 @@ echo "SHA256 verified."
 # Extract
 INSTALL_STAGE="extract"
 INSTALL_DIR="${PREFIX}/hub/${VERSION}"
-SKIP_EXTRACT=false
-CURRENT_ALREADY_TARGET=false
-if [ -d "$CURRENT" ] && [ -d "$INSTALL_DIR" ] \
-  && [ -x "${INSTALL_DIR}/node" ] \
-  && [ -f "${INSTALL_DIR}/azito-hub.cjs" ] \
-  && [ -f "${INSTALL_DIR}/version.txt" ] \
-  && [ -f "${INSTALL_DIR}/run.sh" ] \
-  && [ -f "${INSTALL_DIR}/deploy/azito-release.service" ] \
-  && [ -f "${INSTALL_DIR}/deploy/com.azito.hub.plist" ]; then
-  CURRENT_REAL=$(cd "$CURRENT" 2>/dev/null && pwd -P || true)
-  INSTALL_REAL=$(cd "$INSTALL_DIR" 2>/dev/null && pwd -P || true)
-  if [ -n "$CURRENT_REAL" ] && [ "$CURRENT_REAL" = "$INSTALL_REAL" ]; then
-    SKIP_EXTRACT=true
-    CURRENT_ALREADY_TARGET=true
-    echo "The current version bundle is complete; skipping extraction."
-  fi
-fi
-if [ "$SKIP_EXTRACT" != true ]; then
-  mkdir -p "$INSTALL_DIR"
-  echo "Extracting to ${INSTALL_DIR}..."
-  tar xzf "${TMPDIR_INSTALL}/${TARBALL}" -C "$INSTALL_DIR"
+STAGED_DIR="${PREFIX}/hub/.staging-${VERSION}-$$"
+mkdir -p "$STAGED_DIR"
+echo "Extracting to temporary directory..."
+tar xzf "${TMPDIR_INSTALL}/${TARBALL}" -C "$STAGED_DIR"
+if [ ! -x "${STAGED_DIR}/node" ] || [ ! -f "${STAGED_DIR}/azito-hub.cjs" ] \
+  || [ ! -f "${STAGED_DIR}/version.txt" ] || [ ! -f "${STAGED_DIR}/run.sh" ] \
+  || [ ! -f "${STAGED_DIR}/deploy/azito-release.service" ] \
+  || [ ! -f "${STAGED_DIR}/deploy/com.azito.hub.plist" ]; then
+  fail "downloaded bundle is incomplete"
 fi
 
+if [ -e "$INSTALL_DIR" ]; then
+  BROKEN_DIR="${INSTALL_DIR}.broken-$(date +%Y%m%d%H%M%S)-$$"
+  mv "$INSTALL_DIR" "$BROKEN_DIR"
+  echo "Moved incomplete version to ${BROKEN_DIR}."
+fi
+mv "$STAGED_DIR" "$INSTALL_DIR"
+STAGED_DIR=""
+
 # macOS quarantine removal
-if [ "$PLATFORM" = "darwin" ] && [ "$SKIP_EXTRACT" != true ]; then
+if [ "$PLATFORM" = "darwin" ]; then
   xattr -dr com.apple.quarantine "$INSTALL_DIR" 2>/dev/null || true
 fi
 
 # Symlink current
-if [ "$CURRENT_ALREADY_TARGET" != true ]; then
-  ln -sfn "$INSTALL_DIR" "${PREFIX}/hub/current"
-  echo "Symlinked ${PREFIX}/hub/current → ${INSTALL_DIR}"
+CURRENT_LINK_TMP="${PREFIX}/hub/.current-$$"
+ln -s "$INSTALL_DIR" "$CURRENT_LINK_TMP"
+mv -f "$CURRENT_LINK_TMP" "$CURRENT"
+echo "Symlinked ${PREFIX}/hub/current → ${INSTALL_DIR}"
 fi
 
 # Create data directory
 INSTALL_STAGE="data directory setup"
 DATA_DIR="${PREFIX}/data"
-if [ ! -d "$DATA_DIR" ]; then
+if [ "$CURRENT_COMPLETE" != true ] && [ ! -d "$DATA_DIR" ]; then
   mkdir -p "$DATA_DIR"
   chmod 700 "$DATA_DIR"
 fi
@@ -382,7 +436,8 @@ fi
 # Generate .env in a stable location (not inside versioned directory)
 INSTALL_STAGE="configuration creation"
 ENV_FILE="${PREFIX}/hub/.env"
-if [ ! -f "$ENV_FILE" ]; then
+if [ -z "$TMPDIR_INSTALL" ]; then TMPDIR_INSTALL=$(mktemp -d); fi
+if [ ! -f "$ENV_FILE" ] && [ ! -f "${INSTALL_DIR}/.env" ]; then
   UI_TOKEN=$(openssl rand -hex 32)
 
   # AZITO binds to 127.0.0.1 and CORS/WebSocket only accept listed origins.
@@ -403,7 +458,9 @@ if [ ! -f "$ENV_FILE" ]; then
       TS_DNS=""
     fi
     if [ -z "$TS_DNS" ]; then
-      echo "WARNING: Tailscale DNS name unavailable; continuing without Tailscale settings." >&2
+      echo "WARNING: Tailscale is installed but its DNS name is unavailable; continuing without Tailscale settings." >&2
+      echo "  Enable MagicDNS and HTTPS in the Tailscale admin console, then run: tailscale serve --bg 3001" >&2
+      echo "  Set AZITO_PUBLIC_URL=https://<your-host>.ts.net in ${ENV_FILE} and restart the hub service." >&2
     fi
   fi
 
@@ -440,6 +497,9 @@ ENVEOF
   chmod 600 "$ENV_TMP"
   mv "$ENV_TMP" "$ENV_FILE"
   ENV_TMP=""
+  if [ "$CURRENT_COMPLETE" = true ] && [ "$EXISTING_HUB_SERVICE" = true ]; then
+    echo "A new .env was created. If the service is running, restart it to use this token."
+  fi
   if [ -n "$TS_DNS" ]; then
     echo "Detected Tailscale host ${TS_DNS} — added to AZITO_ALLOWED_ORIGINS."
   fi
@@ -454,11 +514,16 @@ ENVEOF
   echo "  └─────────────────────────────────────────────────┘"
   echo ""
 else
-  echo ".env already exists, skipping token generation."
+  if [ -f "$ENV_FILE" ]; then
+    echo ".env already exists, skipping token generation."
+  else
+    echo "${INSTALL_DIR}/.env already exists, leaving it in place."
+  fi
 fi
 
 # Install CLI wrapper
 INSTALL_STAGE="CLI wrapper installation"
+if [ ! -x "${BIN_DIR}/azito" ]; then
 mkdir -p "$BIN_DIR"
 cat > "${BIN_DIR}/azito" <<'WRAPPER'
 #!/bin/bash
@@ -527,6 +592,9 @@ esac
 WRAPPER
 chmod +x "${BIN_DIR}/azito"
 echo "CLI installed at ${BIN_DIR}/azito"
+else
+  echo "CLI already exists at ${BIN_DIR}/azito, leaving it in place."
+fi
 
 # Check PATH
 case ":$PATH:" in
@@ -547,7 +615,9 @@ esac
 # MISAO_SOCKET to the hub .env (which the hub service reads when it starts below).
 MISAO_INSTALLED=true
 INSTALL_STAGE="misao service installation"
-if [ "$NO_SERVICE" = true ]; then
+if [ "$CURRENT_COMPLETE" = true ]; then
+  echo "Existing install detected; leaving the misao service unchanged."
+elif [ "$NO_SERVICE" = true ]; then
   MISAO_INSTALLED=false
   echo "Skipping the misao service (--no-service). Install it later with: azito misao install"
 else
@@ -577,7 +647,25 @@ register_hub_service_launchd() {
 # Service setup
 INSTALL_STAGE="hub service setup"
 if [ "$NO_SERVICE" = true ]; then
-  echo "Skipping service setup (--no-service)."
+  echo "Skipping service setup (--no-service). To register later, run: azito service install"
+elif [ "$EXISTING_HUB_SERVICE" = true ]; then
+  if [ "$PLATFORM" = "linux" ]; then
+    SERVICE_FILE="$HOME/.config/systemd/user/azito.service"
+    SERVICE_TEMPLATE="${INSTALL_DIR}/deploy/azito-release.service"
+  else
+    SERVICE_FILE="$HOME/Library/LaunchAgents/com.azito.hub.plist"
+    SERVICE_TEMPLATE="${INSTALL_DIR}/deploy/com.azito.hub.plist"
+  fi
+  EXPECTED_SERVICE="${TMPDIR:-/tmp}/azito-service-$$"
+  if [ -f "$SERVICE_FILE" ] && sed "s|__AZITO_PREFIX__|${PREFIX}|g" "$SERVICE_TEMPLATE" > "$EXPECTED_SERVICE" \
+    && ! cmp -s "$SERVICE_FILE" "$EXPECTED_SERVICE"; then
+    echo "Existing service configuration differs from the bundled template; leaving it unchanged."
+  else
+    echo "Existing service configuration preserved; no registration changes made."
+  fi
+  rm -f "$EXPECTED_SERVICE"
+elif [ "$CURRENT_COMPLETE" = true ]; then
+  echo "Service registration is missing. To register it, run: azito service install"
 elif [ "$PLATFORM" = "linux" ]; then
   UNIT_DIR="$HOME/.config/systemd/user"
   mkdir -p "$UNIT_DIR"

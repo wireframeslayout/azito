@@ -143,7 +143,7 @@ chmod +x "$destination/node"
       const result = runFullInstaller(home, prefix);
       expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
       expect(Date.now() - started).toBeGreaterThanOrEqual(4500);
-      expect(result.stderr).toContain('WARNING: Tailscale DNS name unavailable; continuing without Tailscale settings.');
+      expect(result.stderr).toContain('WARNING: Tailscale is installed but its DNS name is unavailable; continuing without Tailscale settings.');
       expect(fs.existsSync(path.join(prefix, 'hub', '.env'))).toBe(true);
       const tailPid = Number(fs.readFileSync(tailPidFile, 'utf-8').trim());
       expect(spawnSync('kill', ['-0', String(tailPid)]).status).not.toBe(0);
@@ -154,7 +154,7 @@ chmod +x "$destination/node"
         const { home, prefix } = prepareInstaller(mode);
         const result = runFullInstaller(home, prefix);
         expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
-        expect(`${result.stderr}\n${result.stdout}`).toContain('WARNING: Tailscale DNS name unavailable; continuing without Tailscale settings.');
+        expect(`${result.stderr}\n${result.stdout}`).toContain('WARNING: Tailscale is installed but its DNS name is unavailable; continuing without Tailscale settings.');
         expect(`${result.stderr}\n${result.stdout}`).not.toContain('Tailscale detected, but no MagicDNS name was found.');
         expect(fs.readFileSync(path.join(prefix, 'hub', '.env'), 'utf-8')).not.toContain('azito-test.ts.net');
       }
@@ -194,7 +194,7 @@ chmod +x "$destination/node"
       expect(fs.readFileSync(path.join(dataDir, 'keep.db'), 'utf-8')).toBe('keep-this-data');
       expect(fs.existsSync(cli)).toBe(true);
       expect(fs.existsSync(callsFile) ? fs.readFileSync(callsFile, 'utf-8') : '').not.toContain('tar ');
-      expect(result.stdout).toContain('skipping extraction');
+      expect(result.stdout).toContain('CLI installed');
       expect(fs.readdirSync(path.join(prefix, 'hub')).some((name) => name.startsWith('.env.tmp.'))).toBe(false);
     });
 
@@ -217,13 +217,90 @@ chmod +x "$destination/node"
       const repaired = runFullInstaller(home, prefix);
       expect(repaired.status).toBe(0);
       expect(fs.readFileSync(installedEnv, 'utf-8')).toContain('AZITO_UI_TOKEN=token-from-openssl');
-      expect(repaired.stdout).toContain('skipping extraction');
+      expect(repaired.stdout).toContain('CLI already exists');
 
       const beforeCompleteRerun = fs.readFileSync(callsFile, 'utf-8');
       const completeRerun = runFullInstaller(home, prefix);
       expect(completeRerun.status).toBe(0);
-      expect(completeRerun.stdout).toContain('already installed');
+      expect(completeRerun.stdout).toContain('Skipping service setup');
       expect(fs.readFileSync(callsFile, 'utf-8')).toBe(beforeCompleteRerun);
+    });
+
+    it('keeps a complete version in place, including when a different version is requested', () => {
+      const { home, prefix, callsFile } = prepareInstaller('empty');
+      const versionDir = path.join(prefix, 'hub', 'v9.9.9');
+      const service = path.join(home, '.config', 'systemd', 'user', 'azito.service');
+      fs.mkdirSync(path.join(versionDir, 'deploy'), { recursive: true });
+      fs.mkdirSync(path.dirname(service), { recursive: true });
+      fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
+      for (const file of ['azito-hub.cjs', 'version.txt', 'run.sh', 'deploy/azito-release.service', 'deploy/com.azito.hub.plist']) {
+        fs.writeFileSync(path.join(versionDir, file), 'kept');
+      }
+      fs.writeFileSync(path.join(versionDir, 'node'), 'node');
+      fs.chmodSync(path.join(versionDir, 'node'), 0o755);
+      fs.symlinkSync(versionDir, path.join(prefix, 'hub', 'current'));
+      fs.writeFileSync(path.join(prefix, 'hub', '.env'), 'AZITO_UI_TOKEN=keep\n');
+      fs.writeFileSync(path.join(home, '.local', 'bin', 'azito'), 'keep-cli');
+      fs.chmodSync(path.join(home, '.local', 'bin', 'azito'), 0o755);
+      fs.writeFileSync(service, 'custom unit line\n');
+
+      const result = spawnSync('bash', [INSTALL_PATH, '--version', 'v9.9.10-rc.1', '--prefix', prefix, '--yes'], {
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: dir }, encoding: 'utf-8', timeout: 15000,
+      });
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(result.stdout).toContain('will not switch versions');
+      expect(result.stdout).toContain('Existing service configuration differs');
+      expect(fs.readlinkSync(path.join(prefix, 'hub', 'current'))).toBe(versionDir);
+      expect(fs.readFileSync(service, 'utf-8')).toBe('custom unit line\n');
+      expect(fs.readFileSync(path.join(home, '.local', 'bin', 'azito'), 'utf-8')).toBe('keep-cli');
+      expect(fs.readFileSync(path.join(prefix, 'hub', '.env'), 'utf-8')).toBe('AZITO_UI_TOKEN=keep\n');
+      expect(fs.existsSync(callsFile)).toBe(false);
+    });
+
+    it('refuses a real current directory without changing it', () => {
+      const { home, prefix } = prepareInstaller('empty');
+      fs.mkdirSync(path.join(prefix, 'hub', 'current'), { recursive: true });
+      fs.writeFileSync(path.join(prefix, 'hub', 'current', 'user-file'), 'keep');
+      const result = runFullInstaller(home, prefix);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('is a real directory, not a symlink');
+      expect(fs.readFileSync(path.join(prefix, 'hub', 'current', 'user-file'), 'utf-8')).toBe('keep');
+    });
+
+    it('stages a replacement before moving an incomplete current version aside', () => {
+      const { home, prefix } = prepareInstaller('empty');
+      const versionDir = path.join(prefix, 'hub', 'v9.9.9');
+      fs.mkdirSync(versionDir, { recursive: true });
+      fs.writeFileSync(path.join(versionDir, 'user-file'), 'old broken contents');
+      fs.symlinkSync(versionDir, path.join(prefix, 'hub', 'current'));
+
+      const result = runFullInstaller(home, prefix);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      const entries = fs.readdirSync(path.join(prefix, 'hub'));
+      const broken = entries.find((name) => name.startsWith('v9.9.9.broken-'));
+      expect(broken).toBeDefined();
+      expect(fs.readFileSync(path.join(prefix, 'hub', broken!, 'user-file'), 'utf-8')).toBe('old broken contents');
+      expect(fs.readFileSync(path.join(versionDir, 'version.txt'), 'utf-8')).toBe('v9.9.9\n');
+      expect(fs.realpathSync(path.join(prefix, 'hub', 'current'))).toBe(versionDir);
+      expect(entries.some((name) => name.startsWith('.staging-'))).toBe(false);
+    });
+
+    it('does not replace an existing .env in the version directory when the stable one is missing', () => {
+      const { home, prefix } = prepareInstaller('empty');
+      const versionDir = path.join(prefix, 'hub', 'v9.9.9');
+      fs.mkdirSync(path.join(versionDir, 'deploy'), { recursive: true });
+      for (const file of ['azito-hub.cjs', 'version.txt', 'run.sh', 'deploy/azito-release.service', 'deploy/com.azito.hub.plist', '.env']) {
+        fs.writeFileSync(path.join(versionDir, file), 'keep');
+      }
+      fs.writeFileSync(path.join(versionDir, 'node'), 'node');
+      fs.chmodSync(path.join(versionDir, 'node'), 0o755);
+      fs.mkdirSync(path.join(prefix, 'hub'), { recursive: true });
+      fs.symlinkSync(versionDir, path.join(prefix, 'hub', 'current'));
+
+      const result = runFullInstaller(home, prefix);
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+      expect(fs.existsSync(path.join(prefix, 'hub', '.env'))).toBe(false);
+      expect(fs.readFileSync(path.join(versionDir, '.env'), 'utf-8')).toBe('keep');
     });
   });
 

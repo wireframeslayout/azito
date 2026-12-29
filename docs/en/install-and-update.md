@@ -512,7 +512,7 @@ launchctl print user/$UID/com.azito.misao  # macOS
 
 Updates are performed from the UI (Settings → System → Check for updates). There is no `azito update` CLI command.
 
-`install.sh` is for initial setup only. It exits without action if AZITO is already installed.
+`install.sh` can be rerun safely. A complete install stays on its current version; missing configuration or CLI files are repaired in place. An incomplete version is unpacked and checked in a temporary directory before the old directory is moved aside. Existing service files are preserved. To change versions, use Settings → System. If service registration is missing after a `--no-service` install, run `azito service install`.
 
 The in-app updater has limits:
 
