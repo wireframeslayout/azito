@@ -24,6 +24,7 @@ export function stepConversations(service: SessionService, events: SessionEvents
     look: (sessionId, commandId) => service.progress(sessionId, commandId),
     hasBackground: (sessionId) => service.hasBackground(sessionId),
     stop: (sessionId) => service.halt(sessionId, haltMs),
+    stopMessage: async (sessionId, commandId) => { await service.interrupt(sessionId, commandId); },
     onChanged: (listener) => events.subscribe(listener),
   };
 }

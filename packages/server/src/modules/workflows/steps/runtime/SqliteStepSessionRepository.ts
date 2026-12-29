@@ -77,13 +77,6 @@ export class SqliteStepSessionRepository {
     return row ? toRow(row) : null;
   }
 
-  /** What the latest message of the conversation is. */
-  lastTurnKind(sessionId: number): string | null {
-    const row = this.db.prepare('SELECT turn_kind AS kind FROM session_turns WHERE session_id = ? ORDER BY id DESC LIMIT 1')
-      .get(sessionId) as { kind: string } | undefined;
-    return row?.kind ?? null;
-  }
-
   /** The conversation the latest earlier one of these steps had in this run. */
   previousSession(run: RunRef, stepIds: readonly string[], beforeId: number): number | null {
     const rows = this.db.prepare('SELECT step_id AS stepId, session_id AS sessionId FROM run_steps WHERE run_id = ? AND id < ? AND session_id IS NOT NULL ORDER BY id DESC')

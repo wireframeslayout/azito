@@ -189,11 +189,10 @@ export class StepEndWatcher {
     }
     // Called off or ended while it was being sent: a stop that came then found nothing of it to stop.
     if (this.watched.get(row.id) === watched) return;
-    const other = this.deps.rows.running(watched.sessionId);
-    // A conversation another row has gone on with is that row's now, and what a person wrote to it since is theirs.
-    if ((!other || other.id === row.id) && this.deps.rows.lastTurnKind(watched.sessionId) === 'step') {
-      await this.stopLeftovers(watched.sessionId);
-    }
+    // Only that message: what another row or a person has written to the conversation since is theirs.
+    await this.deps.conversations.stopMessage(watched.sessionId, commandId).catch((err: unknown) => {
+      this.deps.warn(`[steps] asking conversation ${watched.sessionId} again could not be stopped: ${messageOf(err)}`);
+    });
   }
 
   private async end(row: StepSessionRow, watched: Watched, look: StepTurn, end: StepEnd): Promise<void> {

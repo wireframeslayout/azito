@@ -198,6 +198,9 @@ export class TaskCleanupService {
       const platform = platformOfProfile(transportFactory.hostProfileFor(server));
       if (taskIdOfWorktreePath(platform, task.worktreePath) !== task.id) {
         log.warn(`[task-cleanup] Skipping worktree removal: not the worktree path of task ${task.id} (<repo>/.worktrees/${taskResourceName(task.id)}): ${task.worktreePath}`);
+      } else if (task.worktreeBranch === null) {
+        // Written down before it was made: what is there may be someone else's.
+        log.warn(`[task-cleanup] Skipping worktree removal: ${task.worktreePath} was never confirmed as made`);
       } else {
         const project = projectRepo.findById(task.projectId);
         const projectServer = project

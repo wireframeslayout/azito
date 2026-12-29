@@ -33,9 +33,30 @@ async function isUsable(transport: IServerTransport, { dir, path, branch }: Plan
   return own !== null && own === await commonDir(transport, dir);
 }
 
+/** The worktree of the branch that was being made, before a file was written into it. */
+async function isEmptyWorktree(transport: IServerTransport, planned: PlannedWorktree, entry: WorktreeEntry): Promise<boolean> {
+  if (entry.branch !== planned.branch) return false;
+  const items = await transport.files().list(planned.path);
+  if (items.length === 0) return true;
+  if (items.length > 1 || items[0].name !== '.git') return false;
+  return pointsHere(transport, planned, hostPathFor(transport.files().platform).join(planned.path, '.git'));
+}
+
 async function prune(transport: IServerTransport, dir: string): Promise<void> {
   const result = await runGit(transport, dir, ['worktree', 'prune']);
   if (result.exitCode !== 0) throw new Error(`git worktree prune failed: ${combinedOutput(result).trim()}`);
+}
+
+/** Whether the `.git` in the folder is the pointer git writes for a worktree of this repository, and not a repository of its own. */
+async function pointsHere(transport: IServerTransport, { dir }: PlannedWorktree, pointer: string): Promise<boolean> {
+  const files = transport.files();
+  const api = hostPathFor(files.platform);
+  if ((await files.stat(pointer, { followLinks: false }))?.kind !== 'file') return false;
+  const target = /^gitdir: (.+?)\r?\n?$/.exec((await files.read(pointer, { maxBytes: 65_536 })).data.toString('utf8'))?.[1];
+  const own = await commonDir(transport, dir);
+  if (!target || own === null || !api.isAbsolute(target)) return false;
+  const kept = await files.realpath(api.dirname(target)).catch(() => null);
+  return kept !== null && api.samePath(kept, api.join(own, 'worktrees'));
 }
 
 /** Only for a registered folder that holds nothing but git's own pointer. */
@@ -67,9 +88,9 @@ export async function takeUpPlannedPlace(transport: IServerTransport, planned: P
   }
   if (found.kind !== 'directory') throw new Error(`${path} is not a folder`);
   if (entry && await isUsable(transport, planned, entry)) return 'usable';
-  if (entry && (await files.list(path)).every((item) => item.name === '.git')) {
+  if (entry && await isEmptyWorktree(transport, planned, entry)) {
     await discardEmpty(transport, planned, entry.locked);
     return 'absent';
   }
-  throw new Error(`${path} holds something other than the finished worktree of branch ${branch}`);
+  throw new Error(`${path} holds something other than the finished worktree of branch ${branch}: look into it, move or remove it, and try again`);
 }

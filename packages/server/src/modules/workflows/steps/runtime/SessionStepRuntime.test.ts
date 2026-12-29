@@ -786,6 +786,18 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       expect(madeBranch(run)).toBe('task/steps');
     });
 
+    it('does not remove a repository put where the worktree was being made, though it holds nothing but its .git', async () => {
+      const run = await claimedRun();
+      const place = plannedWorktree(run);
+      git('worktree', 'add', '--no-checkout', '--lock', '-b', 'task/steps', place, 'main');
+      fs.rmSync(place, { recursive: true });
+      execFileSync('git', ['init', '-q', '-b', 'task/steps', place]);
+      writeClaim(run);
+      await execution.runner.begin(run);
+      expect(rowOf('a')!.state).toBe('confirm');
+      expect(fs.existsSync(path.join(place, '.git', 'HEAD'))).toBe(true);
+    });
+
     it.each([
       ['a worktree on another branch, made there meanwhile', (dir: string) => git('worktree', 'add', '-b', 'someone-else', dir, 'main')],
       ['a repository of its own', (dir: string) => execFileSync('git', ['init', '-q', '-b', 'task/steps', dir])],

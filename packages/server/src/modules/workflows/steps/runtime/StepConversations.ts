@@ -49,5 +49,7 @@ export interface StepConversations {
   hasBackground(sessionId: number): boolean;
   /** Stops the turn, the background work and what is scheduled. Resolves when none of it is left; rejects when some is. */
   stop(sessionId: number): Promise<void>;
+  /** Stops one message's turn and nothing else: does nothing when that turn is over, whatever runs or waits after it. */
+  stopMessage(sessionId: number, commandId: string): Promise<void>;
   onChanged(listener: (sessionId: number) => void): () => void;
 }

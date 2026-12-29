@@ -416,20 +416,24 @@ export class SessionService {
     return this.deps.turns.isNoticeTurn(commandId);
   }
 
-  /** Stops the turn the agent is in (a message's or its own); the conversation and its process stay. */
-  interrupt(sessionId: number): Promise<{ interrupted: boolean }> {
-    return this.deps.delivery.exclusive(sessionId, () => this.interruptHeld(sessionId));
+  /**
+   * Stops the turn the agent is in (a message's or its own); the conversation and its process stay. With `only`, nothing but
+   * that message's turn is stopped.
+   */
+  interrupt(sessionId: number, only?: string): Promise<{ interrupted: boolean }> {
+    return this.deps.delivery.exclusive(sessionId, () => this.interruptHeld(sessionId, only));
   }
 
-  private async interruptHeld(sessionId: number): Promise<{ interrupted: boolean }> {
+  private async interruptHeld(sessionId: number, only?: string): Promise<{ interrupted: boolean }> {
     await this.deps.delivery.catchUp(this.requireChat(sessionId));
     const session = this.require(sessionId);
     const runner = await this.deps.runners.attach(session);
     if (!runner) return { interrupted: await this.endOrphan(session) };
     const unfinished = this.deps.turns.unfinished(sessionId);
+    if (only !== undefined && !unfinished.some((turn) => turn.commandId === only)) return { interrupted: false };
     // What claude is at: a message held back (never given to it) is not it.
     const given = unfinished.find((turn) => this.deps.turns.command(turn.commandId)!.state === 'received');
-    const target = (unfinished.find((turn) => turn.state === 'running') ?? given)?.commandId ?? runner.work.selfTurn ?? unfinished[0]?.commandId ?? null;
+    const target = only ?? (unfinished.find((turn) => turn.state === 'running') ?? given)?.commandId ?? runner.work.selfTurn ?? unfinished[0]?.commandId ?? null;
     if (target === null) return { interrupted: false };
     const id = randomUUID();
     this.deps.turns.record({ id, sessionId, generation: session.generation, kind: 'interrupt', body: null, targetCommandId: target, runnerInstance: runner.instance });
