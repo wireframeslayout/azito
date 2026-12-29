@@ -46,6 +46,7 @@ vi.mock('../chat/useHandoff', () => ({
   useHandoff: () => ({ serverName: 's', busy: false, choosing: null, refusal: null, dismiss: vi.fn(), openCli: vi.fn(), backToChat: vi.fn(), choose: vi.fn(), cancelChoice: vi.fn() }),
 }));
 vi.mock('../chat/SessionHeader', () => ({ default: () => null }));
+vi.mock('../messages/panel/useMessagingView', () => ({ useMessagingView: () => ({ button: null, menuItem: null, dialog: null }) }));
 vi.mock('../chat/SessionStatusLine', () => ({ default: () => null }));
 
 const entry = (uuid: string, type: 'user' | 'assistant' | 'tool', timestamp: string, blocks: unknown[], model?: string) =>
