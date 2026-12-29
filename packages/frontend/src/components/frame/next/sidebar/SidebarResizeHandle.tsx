@@ -18,6 +18,9 @@ interface Drag {
   startX: number;
   startWidth: number;
   limit: number;
+  /** The saved width, which a narrow window may draw narrower than. */
+  savedWidth: number;
+  /** Null while the drawn width has not been changed. */
   width: number | null;
 }
 
@@ -39,7 +42,7 @@ export default function SidebarResizeHandle({ label, width, minWidth, maxWidth, 
     event.currentTarget.focus();
     event.currentTarget.setPointerCapture(event.pointerId);
     const drawn = measure();
-    drag.current = { startX: event.clientX, startWidth: drawn.width, limit: drawn.limit, width: null };
+    drag.current = { startX: event.clientX, startWidth: Math.round(drawn.width), limit: drawn.limit, savedWidth: width, width: null };
   };
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -47,15 +50,18 @@ export default function SidebarResizeHandle({ label, width, minWidth, maxWidth, 
     if (!current) return;
     // The button was released where no event told of it.
     if (event.buttons === 0) return end();
-    current.width = clamp(current.startWidth + event.clientX - current.startX, current.limit);
-    onResize(current.width);
+    const next = clamp(current.startWidth + event.clientX - current.startX, current.limit);
+    // A drag that shows no change keeps the saved width.
+    current.width = next === current.startWidth ? null : next;
+    onResize(current.width ?? current.savedWidth);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
     const drawn = measure();
-    onCommit(clamp(drawn.width + (event.key === 'ArrowLeft' ? -KEY_STEP : KEY_STEP), drawn.limit));
+    const next = clamp(drawn.width + (event.key === 'ArrowLeft' ? -KEY_STEP : KEY_STEP), drawn.limit);
+    if (next !== Math.round(drawn.width)) onCommit(next);
   };
 
   return (

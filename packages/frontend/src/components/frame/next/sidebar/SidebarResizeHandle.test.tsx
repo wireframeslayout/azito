@@ -64,3 +64,13 @@ it('stops at the narrowest and widest', () => {
   pointer(handle, 'pointerMove', { clientX: 2000 });
   expect(onResize.mock.calls).toEqual([[200], [600]]);
 });
+
+it('keeps the saved width when nothing wider can be drawn', () => {
+  const handle = mount({ width: 250, limit: 250 });
+  fireEvent.keyDown(handle, { key: 'ArrowRight' });
+  pointer(handle, 'pointerDown');
+  pointer(handle, 'pointerMove', { clientX: 500 });
+  pointer(handle, 'pointerUp');
+  expect(onCommit).not.toHaveBeenCalled();
+  expect(onResize.mock.calls).toEqual([[320]]);
+});

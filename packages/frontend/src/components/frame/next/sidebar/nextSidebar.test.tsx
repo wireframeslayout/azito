@@ -126,6 +126,15 @@ describe('the sidebar of the new screen', () => {
     expect(screen.getAllByRole('alertdialog', { name: 'The new screen cannot open this yet' })).toHaveLength(1);
   });
 
+  it('asks once for a terminal of a project, opened from a global page', async () => {
+    const router = await mount('/settings/appearance');
+    await screen.findByRole('button', { name: 'Environments' });
+    act(() => mocks.send(window({ projectId: 3 })));
+    await act(async () => { fireEvent.click(screen.getByTitle('win1 · W-1')); });
+    expect(router.state.location.pathname).toBe('/workspace/3');
+    expect(screen.getAllByRole('alertdialog', { name: 'The new screen cannot open this yet' })).toHaveLength(1);
+  });
+
   it('keeps the state of the active windows apart from the current screen', async () => {
     await mount('/workspace/3');
     await screen.findByRole('button', { name: 'Environments' });

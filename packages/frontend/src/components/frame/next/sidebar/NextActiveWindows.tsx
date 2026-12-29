@@ -21,7 +21,7 @@ export default function NextActiveWindows({ onOpen }: { onOpen?: () => void }) {
 
   const connectPane: ConnectPaneFn = (refOrServerName, targetOrProjectId, projectId) => {
     if (typeof refOrServerName === 'string') {
-      openTerminal({ serverName: refOrServerName, target: String(targetOrProjectId) }, projectId);
+      openTerminal({ serverName: refOrServerName, target: targetOrProjectId as string }, projectId);
     } else {
       openTerminal(openTargetOfRef(refOrServerName), targetOrProjectId as number | undefined);
     }
