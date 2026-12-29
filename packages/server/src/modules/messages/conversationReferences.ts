@@ -2,7 +2,7 @@ import {
   appendReferenceBlock, formatWindowId, MAX_REFERENCES, referencedNumbers,
   type ComposedMessage, type ConversationReference,
 } from '@azito/shared';
-import type { ConversationTarget, Conversations, SessionTarget } from './Conversations';
+import { isOnlyForwarded, type ConversationTarget, type Conversations, type SessionTarget } from './Conversations';
 
 /** The conversation a message is written in. */
 export type ReferenceSender = { sessionId: number } | { windowId: number };
@@ -10,7 +10,7 @@ export type ReferenceSender = { sessionId: number } | { windowId: number };
 export type ComposeReferences = (text: string, sender: ReferenceSender) => ComposedMessage;
 
 export interface ReferenceComposerDeps {
-  conversations: Pick<Conversations, 'resolveNumber' | 'resolveSession'>;
+  conversations: Pick<Conversations, 'resolveNumber' | 'resolveSession' | 'atWindow'>;
   isWindowSleeping(windowId: number): boolean;
   /** Whether the agent of a window is at work now. */
   isWindowWorking(windowId: number): boolean;
@@ -48,6 +48,12 @@ function describe(deps: ReferenceComposerDeps, target: ConversationTarget): Conv
   };
 }
 
+/** The conversation a window itself is in: not the chat that was taken from it. */
+function ownConversation(deps: ReferenceComposerDeps, windowId: number): ConversationTarget | null {
+  const target = deps.conversations.atWindow(windowId);
+  return target && isOnlyForwarded(target, windowId) ? null : target;
+}
+
 /**
  * Adds to a message what the W-numbers in it name, read by the hub (never taken from the screen), or says why it cannot be
  * sent. A message without references comes back as it is.
@@ -65,7 +71,7 @@ export function createReferenceComposer(deps: ReferenceComposerDeps): ComposeRef
     if (missing.length > 0) {
       return { refusal: { status: 409, code: 'reference_not_found', error: `No conversation ${missing.join(', ')}`, numbers: missing } };
     }
-    const self = 'sessionId' in sender ? deps.conversations.resolveSession(sender.sessionId) : deps.conversations.resolveNumber(sender.windowId);
+    const self = 'sessionId' in sender ? deps.conversations.resolveSession(sender.sessionId) : ownConversation(deps, sender.windowId);
     // One entry for a conversation, however many of its numbers the message writes.
     const named = new Map<number, { target: ConversationTarget; writtenAs: string[] }>();
     for (const { number, target } of found as { number: number; target: ConversationTarget }[]) {

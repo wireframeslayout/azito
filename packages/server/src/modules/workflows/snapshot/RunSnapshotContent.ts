@@ -12,18 +12,23 @@ export const MAX_RUN_SNAPSHOT_BYTES = 4 * 1024 * 1024;
 
 export interface SnapshotStep {
   id: string;
-  /** What carries the step out; absent means `agent`. */
+  /** What carries the step out; absent means `agent`. The agent default stays omitted in new snapshots. */
   kind?: string;
   label: string;
-  skill: string;
+  skill?: string;
   after: string[];
   confirm: boolean;
-  writes: boolean;
-  conversation: WorkflowConversation;
-  profiles: string[];
+  writes?: boolean;
+  conversation?: WorkflowConversation;
+  profiles?: string[];
   onFail?: string;
   maxRetries?: number;
   verify?: WorkflowVerifyKind;
+}
+
+export interface SnapshotAgentStep extends SnapshotStep {
+  kind?: 'agent';
+  skill: string;
 }
 
 export interface SnapshotProfile {

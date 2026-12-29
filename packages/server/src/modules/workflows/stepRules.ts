@@ -5,24 +5,29 @@ export interface StepRuleInput {
   id: string;
   after?: string[];
   confirm: boolean;
-  writes: boolean;
-  conversation: WorkflowConversation;
+  writes?: boolean;
+  conversation?: WorkflowConversation;
+  count?: number;
   profiles?: string[];
   onFail?: string;
   maxRetries?: number;
 }
 
-export interface StepRuleFieldNames {
-  onFail: string;
-  maxRetries: string;
-}
+/**
+ * Where the steps come from. A definition writes `on_fail` / `max_retries` and names each profile once; a run snapshot
+ * writes `onFail` / `maxRetries` and holds a `count` as that many times the same name.
+ */
+export type StepRuleForm = 'definition' | 'snapshot';
 
 export interface StepRuleIssue {
   message: string;
   path: (string | number)[];
 }
 
-const DEFAULT_FIELD_NAMES: StepRuleFieldNames = { onFail: 'onFail', maxRetries: 'maxRetries' };
+const FIELD_NAMES: Record<StepRuleForm, { onFail: string; maxRetries: string }> = {
+  definition: { onFail: 'on_fail', maxRetries: 'max_retries' },
+  snapshot: { onFail: 'onFail', maxRetries: 'maxRetries' },
+};
 
 interface StepDependencies {
   /** The step each id names (its first use); checked against the steps written above when the id is used. */
@@ -47,6 +52,23 @@ export function collectAncestors(steps: readonly { id: string; after: readonly s
     ancestors.set(step.id, reached);
   }
   return ancestors;
+}
+
+/** Step ids with at least one incomparable peer in the workflow graph. */
+export function parallelStepIds(steps: readonly { id: string; after: readonly string[] }[]): Set<string> {
+  const ancestors = collectAncestors(steps);
+  const parallel = new Set<string>();
+  for (let i = 0; i < steps.length; i++) {
+    for (let j = i + 1; j < steps.length; j++) {
+      const a = steps[i].id;
+      const b = steps[j].id;
+      if (!ancestors.get(a)!.has(b) && !ancestors.get(b)!.has(a)) {
+        parallel.add(a);
+        parallel.add(b);
+      }
+    }
+  }
+  return parallel;
 }
 
 function checkDuplicateIds(steps: readonly StepRuleInput[], addIssue: AddIssue): { idIndex: Map<string, number>; hasDuplicate: boolean } {
@@ -100,18 +122,31 @@ function hasConfirmAncestor(i: number, steps: readonly StepRuleInput[], deps: St
   return false;
 }
 
-function checkProfiles(step: StepRuleInput, i: number, addIssue: AddIssue): void {
-  if (step.profiles === undefined) return;
-  if (step.profiles.length >= 2) {
-    if (step.conversation !== 'new') {
-      addIssue({ message: 'two or more profiles need conversation = "new"', path: ['steps', i, 'conversation'] });
+/** How many partners a step asks. */
+function checkPartners(step: StepRuleInput, i: number, form: StepRuleForm, addIssue: AddIssue): void {
+  const count = step.count ?? 1;
+  const named = step.profiles?.length ?? 1;
+  if (count >= 2 && named >= 2) {
+    addIssue({ message: 'count of 2 or more cannot be used with two or more profiles', path: ['steps', i, 'count'] });
+  }
+  if (Math.max(count, named) >= 2) {
+    const byCount = count >= 2;
+    if (step.conversation !== undefined && step.conversation !== 'new') {
+      const subject = byCount ? 'count of 2 or more needs' : 'two or more profiles need';
+      addIssue({ message: `${subject} conversation = "new"`, path: ['steps', i, 'conversation'] });
     }
     if (step.writes) {
-      addIssue({ message: 'two or more profiles cannot have writes = true', path: ['steps', i, 'writes'] });
+      const subject = byCount ? 'count of 2 or more' : 'two or more profiles';
+      addIssue({ message: `${subject} cannot have writes = true`, path: ['steps', i, 'writes'] });
     }
   }
+  if (step.profiles !== undefined) checkRepeatedProfiles(step.profiles, i, form, addIssue);
+}
+
+function checkRepeatedProfiles(profiles: readonly string[], i: number, form: StepRuleForm, addIssue: AddIssue): void {
+  if (form === 'snapshot' && new Set(profiles).size === 1) return;
   const seen = new Set<string>();
-  step.profiles.forEach((profile, j) => {
+  profiles.forEach((profile, j) => {
     if (seen.has(profile)) {
       addIssue({ message: `duplicate profile "${profile}"`, path: ['steps', i, 'profiles', j] });
     }
@@ -132,8 +167,10 @@ function checkParallelSteps(steps: readonly StepRuleInput[], deps: StepDependenc
       if (!areParallel(steps, deps, i, j)) continue;
       const a = steps[i];
       const b = steps[j];
-      if (a.writes && b.writes) {
-        addIssue({ message: `parallel with "${a.id}": both have writes = true`, path: ['steps', j, 'writes'] });
+      if (a.writes === true || b.writes === true) {
+        const writerIndex = a.writes ? i : j;
+        const otherId = a.writes ? b.id : a.id;
+        addIssue({ message: `parallel with "${otherId}": writes = true cannot run in parallel`, path: ['steps', writerIndex, 'writes'] });
       }
       if (a.conversation === 'run' && b.conversation === 'run') {
         addIssue({
@@ -149,10 +186,8 @@ function checkParallelSteps(steps: readonly StepRuleInput[], deps: StepDependenc
  * The step rules shared by workflow definitions (TOML) and stored run snapshots.
  * Returns every issue in the order the definition parser reports them.
  */
-export function checkStepRules(
-  steps: readonly StepRuleInput[],
-  fields: StepRuleFieldNames = DEFAULT_FIELD_NAMES,
-): StepRuleIssue[] {
+export function checkStepRules(steps: readonly StepRuleInput[], form: StepRuleForm): StepRuleIssue[] {
+  const fields = FIELD_NAMES[form];
   const issues: StepRuleIssue[] = [];
   const addIssue: AddIssue = (issue) => issues.push(issue);
 
@@ -178,7 +213,7 @@ export function checkStepRules(
         });
       }
     }
-    checkProfiles(step, i, addIssue);
+    checkPartners(step, i, form, addIssue);
   });
 
   if (deps !== undefined) checkParallelSteps(steps, deps, addIssue);

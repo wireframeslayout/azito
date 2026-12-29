@@ -48,10 +48,15 @@ let db: Database.Database;
 let runtime: FakeStepRuntime;
 let runner: StepRunner;
 
-function makeRun(steps: SnapshotStep[], engine: 'steps' | 'legacy' = 'steps'): RunRef {
+function makeRun(
+  steps: SnapshotStep[],
+  engine: 'steps' | 'legacy' = 'steps',
+  editSnapshot?: (snapshot: WorkflowRunSnapshot) => void,
+): RunRef {
   const taskId = Number(db.prepare("INSERT INTO tasks (project_id, title) VALUES (1, 't')").run().lastInsertRowid);
   const run = new SqliteRunRepository(db).current(taskId);
   const snapshot = snapshotOf(steps);
+  editSnapshot?.(snapshot);
   db.prepare("INSERT INTO run_snapshots (run_id, kind, content, fingerprint) VALUES (?, 'execution', ?, ?)")
     .run(run.runId, JSON.stringify(snapshot), hashRunSnapshot(snapshot));
   db.prepare('UPDATE runs SET engine = ? WHERE id = ?').run(engine, run.runId);
@@ -112,10 +117,18 @@ describe('StepRunner', () => {
     expect(runtime.starts[0]).toMatchObject({ taskId: run.taskId, skill: { name: 'sk', body: 'Do it' }, profile: { name: 'p1' }, previous: [] });
 
     await runner.onEnd(idOf('a'), done);
-    expect(runtime.starts[1].previous).toEqual([{ stepId: 'a', lane: 0, profile: 'p1', summary: 'ok', approvedDespite: null }]);
+    expect(runtime.starts[1].previous).toEqual([{ stepId: 'a', lane: 0, lanes: 1, profile: 'p1', summary: 'ok', approvedDespite: null }]);
     await runner.onEnd(idOf('b'), done);
     expect(runRow(run).status).toBe('review');
     expect(states()).toEqual(['a#1.0:done', 'b#1.0:done']);
+  });
+
+  it('hands what every partner of a step returned to the next one', async () => {
+    const run = makeRun([step('a', [], { profiles: ['p1', 'p1'] }), step('b', ['a'])]);
+    await runner.begin(run);
+    await runner.onEnd(idOf('a', 0), done);
+    await runner.onEnd(idOf('a', 1), done);
+    expect(runtime.starts.at(-1)!.previous).toMatchObject([{ lane: 0, lanes: 2, profile: 'p1' }, { lane: 1, lanes: 2, profile: 'p1' }]);
   });
 
   it('does nothing for the same end twice', async () => {
@@ -177,6 +190,31 @@ describe('StepRunner', () => {
     expect(runRow(run).status).toBe('review');
   });
 
+  it('holds a previous snapshot whose parallel branches include a writer as a snapshot mismatch', async () => {
+    const run = makeRun([
+      step('a', [], { confirm: true }),
+      step('write', ['a'], { writes: true }),
+      step('read', ['a']),
+    ]);
+    await runner.begin(run);
+    expect(states()).toEqual([]);
+    expect(runRow(run).status).toBe('phase_review');
+    expect(runtime.asked()).toEqual([]);
+    expect((db.prepare('SELECT current_phase AS phase FROM runs WHERE id = ?').get(run.runId) as { phase: string }).phase).toBe('snapshot_mismatch');
+  });
+
+  it('holds an unknown kind with fields this build cannot read as a snapshot mismatch', async () => {
+    const run = makeRun([step('a')], 'steps', (snapshot) => {
+      const first = snapshot.steps[0] as SnapshotStep & Record<string, unknown>;
+      first.kind = 'future';
+      first.opaque = true;
+    });
+    await runner.begin(run);
+    expect(states()).toEqual([]);
+    expect(runRow(run).status).toBe('phase_review');
+    expect((db.prepare('SELECT current_phase AS phase FROM runs WHERE id = ?').get(run.runId) as { phase: string }).phase).toBe('snapshot_mismatch');
+  });
+
   it('takes one confirmation only', async () => {
     const run = makeRun([step('a', [], { confirm: true }), step('b', ['a'])]);
     await runner.begin(run);
@@ -228,7 +266,7 @@ describe('StepRunner', () => {
 
     await runner.confirm(run, shown('b', 1), { type: 'approve' });
     expect(runtime.asked().at(-1)).toBe('a#2.0');
-    expect(runtime.starts.at(-1)!.retry).toEqual([{ stepId: 'c', lane: 0, reason: 'broke' }]);
+    expect(runtime.starts.at(-1)!.retry).toEqual([{ stepId: 'c', lane: 0, lanes: 1, profile: 'p1', reason: 'broke' }]);
     expect(rows().at(-1)).toMatchObject({ at: 'a#2.0', causedBy: idOf('c'), comment: null });
   });
 

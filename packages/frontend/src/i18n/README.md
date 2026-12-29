@@ -17,6 +17,7 @@
 | git | Git / branch / PR related |
 | notifications | Notification center, push notification |
 | browser | CDP browser feature |
+| messages | Messages between conversations |
 
 ## Key Naming
 

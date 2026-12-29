@@ -106,7 +106,7 @@ async function startHub(db: SqliteDatabase, dataDir: string, claudeEnv: Record<s
   let url = '';
   const wiki = createWikiModule({
     db, files: new WikiFiles(path.join(dataDir, 'wiki')), run: wikiGitRunner(hostEnv), platform: hostEnv.platform, env: process.env,
-    projects: { findAll: () => [], findById: () => null }, log: { warn },
+    projects: { findAll: () => [], findById: () => null }, log: { warn }, changed: () => {},
   });
   await wiki.init();
   const messages = new MessageService({
@@ -121,7 +121,7 @@ async function startHub(db: SqliteDatabase, dataDir: string, claudeEnv: Record<s
     isOpening: () => false,
   });
   const noTerminal = async (): Promise<never> => { throw new Error('A trial has no terminal'); };
-  const terminal: ISessionTerminal = { open: noTerminal, locate: noTerminal, exists: noTerminal, find: noTerminal, end: noTerminal, close: noTerminal };
+  const terminal: ISessionTerminal = { open: noTerminal, locate: noTerminal, exists: noTerminal, find: noTerminal, inspect: noTerminal, end: noTerminal, close: noTerminal };
   sessions = createSessions({
     db, dataDir, hostEnv, env: process.env, secretFileGuard: guard,
     runnerCommand: runnerCommand(null), claudeCommand: [options.claude],
@@ -132,7 +132,7 @@ async function startHub(db: SqliteDatabase, dataDir: string, claudeEnv: Record<s
     resourceGuard: { check: async () => ({ ok: true, skipped: null }) } as unknown as ResourceGuard,
     transcriptSourceProvider: new HostTranscriptSourceProvider(TRANSCRIPT_SOURCES, transportFactory),
     windows: new SqliteWindowRepository(db), cliStarts: { settle: async () => true },
-    threads: new ThreadConversations(db), composeReferences: (text) => ({ text }), notify: () => {}, tools: mcp.tools, claudeEnv: () => claudeEnv, waiting: () => {}, warn,
+    threads: new ThreadConversations(db), threadChanged: () => {}, hasPendingQuestion: () => false, composeReferences: (text) => ({ text }), notify: () => {}, tools: mcp.tools, claudeEnv: () => claudeEnv, waiting: () => {}, warn,
   });
   const app = Fastify();
   registerAuthHook(app, {

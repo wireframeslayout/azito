@@ -73,11 +73,16 @@ export const routeAccess = {
   'GET /api/held-answers': operatorAlways,
   'POST /api/held-answers/:id/cancel': operatorAlways,
   'POST /api/held-answers/:id/dismiss': operatorAlways,
+
+  // what waits for the user
+  'GET /api/waiting-items': operatorAlways,
+  'GET /api/waiting-items/:source/:itemId': operatorAlways,
   // agent-sessions (headless conversations)
   'GET /api/sessions': operatorAlways,
   'GET /api/threads': operatorAlways,
   'GET /api/threads/:id': operatorAlways,
   'GET /api/threads/:id/changes': operatorAlways,
+  'GET /api/threads/:id/activity': operatorAlways,
   'POST /api/sessions': operatorAlways,
   'POST /api/threads': operatorAlways,
   'POST /api/threads/:id/archive': operatorAlways,
@@ -105,6 +110,7 @@ export const routeAccess = {
   'POST /api/sessions/:id/turns/:turnId/resolve': operatorAlways,
   // messages
   'GET /api/messages': operatorAlways,
+  'GET /api/messages/overview': operatorAlways,
   'PUT /api/messages/enabled': operatorAlways,
   'GET /api/messages/whoami': operatorAlways,
   'GET /api/messages/peers': operatorAlways,
@@ -392,6 +398,8 @@ export const routeAccess = {
   'POST /api/windows/:id/attachments': operatorAlways,
   'GET /api/windows/:id/media-url': operator,
   'GET /api/windows/:id/files': operatorAlways,
+  'GET /api/windows/:id/session': operatorAlways,
+  'POST /api/windows/:id/session': operatorAlways,
   'POST /api/windows/:id/capture-panes': operator,
   'POST /api/windows/:id/capture-session': operator,
   'POST /api/windows/:id/focus': operator,

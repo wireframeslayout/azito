@@ -34,6 +34,7 @@ import { normalizeRemoteUrl } from '../git/parseRemoteUrl';
 import { urlHasEmbeddedCredentials } from '../git/urlHasEmbeddedCredentials';
 import { sanitizeDiscoveredRemoteUrl } from '../../shared/sanitizeDiscoveredRemoteUrl';
 import { visibleTo } from './visibleTo';
+import type { Window } from '../windows/Window';
 import { resolveCanonicalRepositoryIdentity } from '../git/resolveCanonicalRepositoryIdentity';
 import { LocalCloneTargetNotEmptyError, type LocalRepoCloneService } from '../git/LocalRepoCloneService';
 // Issue #87 配信状態の可視化: the SAME prerequisite check an actual run
@@ -75,6 +76,8 @@ export interface ProjectsRouteOptions {
   repoDiscovery: RepoDiscoveryService;
   /** Issue #87 "クローンが壊れた設定を作る" fix: clones a registered repository directly into a `local`-type server's working directory (hub own filesystem) — the only server type distribution doesn't cover. */
   localRepoCloneService: LocalRepoCloneService;
+  /** Whether "chat" on a window of the project moves its conversation into a chat. */
+  movableToChat(window: Window): boolean;
   /** Read-only here (Issue #87 配信状態の可視化): the last-distribution record rendered by GET /api/projects/:id/servers. */
   distributionStateRepo: IDistributionStateRepository;
   /** Presence-checked only (Issue #87 配信状態の可視化) — the `service_not_wired` prerequisite stage. Never invoked from this module: distribution itself stays in the tasks module. */
@@ -129,7 +132,7 @@ function projectFieldsRefusal({ default_branch, icon, color }: { default_branch?
 }
 
 const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, opts, done) => {
-  const { projectRepo, projectServerRepo, taskRepo, gitProvider, tmux, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService } = opts;
+  const { movableToChat, projectRepo, projectServerRepo, taskRepo, gitProvider, tmux, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService } = opts;
   const serverIsolationLock: ServerIsolationLock = { serverIsolationMutex, serverRepo };
   const SECRET_NAME_PATTERN = /^[A-Z0-9_]{1,64}$/;
 
@@ -168,7 +171,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
     async (request, reply) => {
       const p = projectRepo.findById(parseInt(request.params.id, 10));
       if (!p) return reply.status(404).send({ error: 'Project not found' });
-      return visibleTo(request.principal, p);
+      return visibleTo(request.principal, { ...p, windows: p.windows.map((w) => ({ ...w, movableToChat: movableToChat(w) })) });
     },
   );
 

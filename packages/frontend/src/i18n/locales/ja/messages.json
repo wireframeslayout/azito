@@ -1,0 +1,37 @@
+{
+  "state": {
+    "pending": "待っています",
+    "notified": "届きました",
+    "read": "読みました",
+    "failed": "送れませんでした"
+  },
+  "reason": {
+    "stalled": "相手の会話が途中で止まっています",
+    "busy": "同時に動かせる数がいっぱいです",
+    "serverUnreachable": "相手のサーバーにつながりません",
+    "agentNotRunning": "相手のエージェントが動いていません",
+    "notNow": "いまは届けられませんでした",
+    "openTwice": "同じ会話が 2 か所で開かれています",
+    "outdated": "相手の側の版が古いため、届けられません",
+    "noWake": "相手は、自動では受け取れません",
+    "unread": "まだ読まれていません",
+    "messagingOff": "相手か、この会話の連絡がオフです",
+    "gone": "相手の会話がありません",
+    "deliveryUnknown": "届いたか分かりません",
+    "notDelivered": "まだ届けられていません",
+    "failed": "届けられませんでした"
+  },
+  "next": {
+    "stalled": "相手の会話を開いて確かめてください",
+    "busy": "空くと届きます",
+    "serverUnreachable": "つながると届きます",
+    "agentNotRunning": "起動すると届きます",
+    "notNow": "しばらくすると、もう一度届けます",
+    "openTwice": "片方を閉じると届きます",
+    "outdated": "更新すると届きます",
+    "noWake": "相手の会話で「連絡を読んで」と頼んでください",
+    "unread": "相手の端末で、承認を待っていることがあります",
+    "messagingOff": "オンにして、もう一度送るよう頼んでください",
+    "deliveryUnknown": "相手の会話を開いて確かめてください"
+  }
+}

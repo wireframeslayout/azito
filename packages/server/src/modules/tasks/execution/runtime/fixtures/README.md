@@ -11,3 +11,5 @@ AZITO は新たに起動する Claude Code の環境変数を `false` にして�
 `codex-0.164-linux-model.ansi`・`codex-0.164-linux-permissions.ansi`・`codex-0.164-linux-approve.ansi`: Linux の Codex 0.164.0 の `/model`・`/permissions` の選択画面と、コマンド実行の許可の画面。選択中の行は入力欄と同じ `›` で始まる。
 
 `claude-2.1.358-linux-api-error.ansi`・`claude-2.1.358-linux-api-error-typed.ansi`: Linux の Claude Code 2.1.358 の、API に繋がらず失敗した直後の色つきの画面。前者は入力欄に薄い色の案内 `Send a message to try again` が出ている画面、後者は同じ文を利用者が打った画面（通常の色）。利用者名・ホスト名・作業ディレクトリは `user@host`・`project` の表記。
+
+`claude-2.1.358-linux-suggestion.ansi`: Linux の Claude Code 2.1.358 が、応答のあとに次の発言の候補（`その提案で直して`）を入力欄に出している色つきの画面（tmux の `capture-pane -p -e`）。2.1.319 と違い、候補の全体が薄い色（SGR 2）で、カーソルは画面の文字に重ならない。1 文字でも打つと候補は消え、打った文は通常の色になる。利用者名・ホスト名・作業ディレクトリは `user@host`・`project` の表記。

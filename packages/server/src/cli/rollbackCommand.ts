@@ -33,6 +33,7 @@ import { readHubPointer, writeHubPointer } from '../modules/system/hubPointer';
 import { createServiceManager } from '../modules/system/createServiceManager';
 import { HUB_SERVICE, runCommand, type ServiceManager } from '../modules/system/serviceManager';
 import { resolveWindowsHub, runOnWindows, type ServiceCommandContext } from '../modules/system/windowsHubOperations';
+import { processesOf } from '../modules/sessions/harness/conversationHarnesses';
 import { runRollback, type RollbackHost } from '../modules/system/generation/rollback';
 import { clearRollbackState, readRollbackState, writeRollbackState } from '../modules/system/generation/rollbackState';
 
@@ -57,6 +58,7 @@ function runnersOf(paths: DataPaths, host: HostEnv, db: Database.Database, accep
     uid: process.getuid?.() ?? 0,
     listProcesses: () => listProcessesWith(host.platform, (spec) => runCommandSpec(spec, runHostOf(host))),
     conversationIds: (id) => sessions.conversationIds(id),
+    harnessesOf: (id) => processesOf(sessions.find(id)?.harness),
     inspect: processInspector(host.platform, process.getuid?.() ?? 0, (spec) => runCommandSpec(spec, runHostOf(host))),
   });
   const hubHost = resolveHubHostProfile(host);

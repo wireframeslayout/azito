@@ -2,6 +2,7 @@
 import { annotatedDiff, changedLines } from './lineDiff';
 import { isValidPageId, parsePage, serializePage, versionOf } from './pageFormat';
 import { seenAfterPersonChange } from './pageSeen';
+import { readEach, unreadableWarner, type Unreadable } from '../../shared/readEach';
 import { isSentence, piecesOf, rankPartial } from './partialSearch';
 import type { IndexedPage, SqliteWikiIndexRepository } from './SqliteWikiIndexRepository';
 import type { SqliteWikiRepository } from './SqliteWikiRepository';
@@ -13,6 +14,10 @@ import { assertOperator, GLOBAL_FOLDER, type WikiScopes } from './wikiScope';
 import { buildToc } from './wikiToc';
 import { WikiError, type PageContent, type ProposalStatus, type WikiAccess, type WikiScope, type WikiSettings, type WikiStatus } from './wikiTypes';
 import type { HistoryEntry, PageSummary, PageView, ProposalDetail, ProposalView, RevertPreview, SearchHit, SessionProposal } from './wikiViews';
+
+type ActivityProposal =
+    | { id: number; sessionId: number; scope: WikiScope; pageId: string; title: string; status: 'pending' | 'applied' | 'rejected' | 'stale' | 'failed'; createdAt: string; decidedAt: string | null; activityKind: 'wiki_proposed' | 'wiki_applied'; activityAt: string }
+    | { id: number; activityKind: 'wiki_proposed' | 'wiki_applied'; at: string; unreadable: true };
 
 export const SEARCH_DEFAULT_LIMIT = 20;
 const MAX_TERMS = 10;
@@ -105,7 +110,7 @@ export class WikiQueryService {
     return this.store.listProposals(folders, query.status).map((p) => this.proposalView(p));
   }
 
-  private readonly unreadableProposals = new Set<number>();
+  private readonly unreadableProposal = unreadableWarner('Wiki proposal', (message) => this.log.warn(message));
 
   /**
    * From the database alone, whatever state the page files are in, with the times in ISO 8601. A proposal that cannot be
@@ -117,21 +122,32 @@ export class WikiQueryService {
     const scopes = this.scopes.scopesByFolder();
     // `datetime('now')` writes UTC without saying so.
     const toIso = (time: string): string => new Date(time.includes('T') ? time : `${time.replace(' ', 'T')}Z`).toISOString();
-    return rows.flatMap((row) => {
-      // The folder of a project that was deleted: nothing is broken.
+    // The folder of a project that was deleted has no scope: nothing is broken.
+    return readEach(rows.filter((row) => scopes.has(row.folder)), (row) => {
+      const scope = scopes.get(row.folder)!;
+      const { id, pageId, title, createdAt, decidedAt } = this.proposalView(toProposal(row), scope);
+      const status = row.status as SessionProposal['status'];
+      const times = { createdAt: toIso(createdAt), decidedAt: decidedAt === null ? null : toIso(decidedAt) };
+      return { id, sessionId: Number(row.session_id), scope, pageId, title, status, ...times };
+    }, this.unreadableProposal);
+  }
+
+  /** A bounded projection for thread history; it never reads proposal metadata that the event cannot show. */
+  sessionActivityProposals(access: WikiAccess, sessionIds: number[], before: { at: string; kind: string; sourceId: number } | null, limit: number): ActivityProposal[] {
+    assertOperator(access);
+    const scopes = this.scopes.scopesByFolder();
+    const rows = this.store.activityRowsOfSessions(sessionIds.map(String), before, limit);
+    return rows.map((row): ActivityProposal => {
       const scope = scopes.get(row.folder);
-      if (!scope) return [];
+      if (!scope) return { id: row.id, activityKind: row.activity_kind as 'wiki_proposed' | 'wiki_applied', at: row.at ?? '', unreadable: true };
       try {
-        const { id, pageId, title, createdAt, decidedAt } = this.proposalView(toProposal(row), scope);
-        const status = row.status as SessionProposal['status'];
-        const times = { createdAt: toIso(createdAt), decidedAt: decidedAt === null ? null : toIso(decidedAt) };
-        return [{ id, sessionId: Number(row.session_id), scope, pageId, title, status, ...times }];
+        if (!row.at) throw new Error('Invalid proposal timestamp');
+        const at = new Date(row.at).toISOString();
+        return { id: row.id, sessionId: Number(row.session_id), scope, pageId: row.page_id, title: parsePage(row.content).title,
+          status: row.status, createdAt: at, decidedAt: at, activityKind: row.activity_kind as 'wiki_proposed' | 'wiki_applied', activityAt: at };
       } catch (err) {
-        if (!this.unreadableProposals.has(row.id)) {
-          this.unreadableProposals.add(row.id);
-          this.log.warn(`Wiki proposal ${row.id} cannot be read: ${(err as Error).name}`);
-        }
-        return [];
+        this.unreadableProposal(row.id, err);
+        return { id: row.id, activityKind: row.activity_kind as 'wiki_proposed' | 'wiki_applied', at: row.at ?? '', unreadable: true };
       }
     });
   }
@@ -145,21 +161,49 @@ export class WikiQueryService {
     return { ...this.proposalView(proposal), ...this.proposalDiff(proposal) };
   }
 
+  /** The proposals that wait for a person, oldest first. Only the database is read, so that it can be asked at any time. */
+  pendingProposals(unreadable: Unreadable): Array<ProposalView & Pick<ProposalDetail, 'requiresUnseenConfirmation'>> {
+    const scopes = this.scopes.scopesByFolder();
+    // A folder has no `/`, so the two cannot run into each other.
+    const seen = new Map(this.store.seenOfUnreviewedPages().map((p) => [`${p.folder}/${p.pageId}`, p.seenContent]));
+    return readEach(this.store.pendingRowsIn([...scopes.keys()]), (row) => {
+      const p = toProposal(row);
+      const requiresUnseenConfirmation = this.requiresUnseenConfirmation(p, seen.get(`${p.folder}/${p.pageId}`) ?? null);
+      return { ...this.proposalView(p, scopes.get(p.folder)!), requiresUnseenConfirmation };
+    }, unreadable);
+  }
+
+  /** `getProposal` from the database alone; null when there is none, or its project is gone. */
+  proposalById(id: number): ProposalDetail | null {
+    const proposal = this.store.findProposal(id);
+    const scope = proposal && this.scopes.scopeOf(proposal.folder);
+    if (!proposal || !scope) return null;
+    return { ...this.proposalView(proposal, scope), ...this.proposalDiff(proposal) };
+  }
+
+  /**
+   * Whether the change cannot be told apart from automatic updates nobody has looked at. `seenContent`: what a person last
+   * saw of the page, null when there are no such updates.
+   */
+  private requiresUnseenConfirmation({ status, baseContent, content }: ProposalRecord, seenContent: string | null): boolean {
+    if (status !== 'pending' || baseContent === null || seenContent === null) return false;
+    return seenAfterPersonChange(seenContent, baseContent, content, true) === null;
+  }
+
   /**
    * The difference a person is asked to judge. When the change cannot be told apart from automatic updates nobody has
    * looked at, it starts from what was last seen, and those updates are listed by themselves too.
    */
   private proposalDiff(p: ProposalRecord): Pick<ProposalDetail, 'diff' | 'requiresUnseenConfirmation' | 'unseenChanges'> {
     const { folder, pageId, baseContent, content } = p;
-    const { seenContent } = this.store.pageState(folder, pageId);
-    const unseen = p.status === 'pending' && this.store.unreviewedAuto(folder, pageId).length > 0;
-    if (unseen && seenContent !== null && baseContent !== null && seenAfterPersonChange(seenContent, baseContent, content, true) === null) {
+    const seenContent = this.store.unreviewedAuto(folder, pageId).length > 0 ? this.store.pageState(folder, pageId).seenContent : null;
+    if (this.requiresUnseenConfirmation(p, seenContent)) {
       // The mark of an unseen update is the hub's, not a change of the page.
       const unmarked = (text: string): string => serializePage({ ...parsePage(text), autoUpdated: false });
       return {
-        diff: annotatedDiff(unmarked(seenContent), unmarked(content)),
+        diff: annotatedDiff(unmarked(seenContent!), unmarked(content)),
         requiresUnseenConfirmation: true,
-        unseenChanges: annotatedDiff(unmarked(seenContent), unmarked(baseContent)),
+        unseenChanges: annotatedDiff(unmarked(seenContent!), unmarked(baseContent!)),
       };
     }
     return { diff: annotatedDiff(baseContent ?? '', content), requiresUnseenConfirmation: false, unseenChanges: [] };
