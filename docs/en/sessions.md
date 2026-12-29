@@ -45,7 +45,7 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 | `POST /api/sessions/:id/chat` | Back to the chat, closing the CLI window. `end` with `endSeen` (the `running` of the `terminal_running` refusal), `conversation` (`terminal` / `chat`), `seen` |
 | `POST /api/sessions/:id/confirm-stopped` | After a refusal with `unconfirmed_processes`, continue for the checked `launches` the refusal named (ends nothing) |
 | `POST /api/sessions/:id/background/stop` | Stop one background task (`taskId`) |
-| `PATCH /api/sessions/:id` | Name, model, effort, permission mode (from the next start) |
+| `PATCH /api/sessions/:id` | Name, model and effort (from the next start), permission mode (at once, or from the next start when it cannot) |
 | `POST /api/sessions/:id/archive` | Archive an idle conversation |
 | `POST /api/sessions/:id/turns/:turnId/resolve` | `continue` or `end` a broken turn |
 | `/ws?mode=session&sessionId=` | Text as it is being written (not stored) |
@@ -149,6 +149,7 @@ A terminal agent uses the harness command `azito-message.mjs` (skill `/azt-messa
 - A number is `W-<positive integer>` (`^W-[1-9][0-9]*$`). `sessions.number` is looked up first, then `windows.id` (numbers share the `windows` AUTOINCREMENT with `sessions`)
 - A window with `sessions.window_id = windows.id` (a conversation opened in the CLI) maps to that conversation's canonical number (`sessions.number`); any other window is a terminal target
 - An archived conversation is `conversation_not_found`
+- After a terminal conversation is moved into a chat (`session_windows`), the old window's number names that chat. The ledger's `fromNumber` / `toNumber` are rewritten to the new number as it moves (`requestedToNumber` stays as written) and put back when the move is refused, and the messaging setting goes along. A window moved from twice names the first chat. `whoami` in a window that stayed answers 404 `conversation_moved`. Notices wait with `conversation_moving` while a move is under way
 - The `number` returned by `message_peers`, `GET /api/messages/peers` and `azito-message.mjs peers` is `W-n` and can be passed directly as a destination. Sending and replying accept only the `^W-[1-9][0-9]*$` form
 
 ### Peers
