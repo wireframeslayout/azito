@@ -38,11 +38,12 @@ function confirmDirtyClose({ dirty, name, t }: { dirty: boolean; name: string; t
   };
 }
 
-function ChatBody({ data, open, setTitle }: TabBodyProps<TabData['chat']>) {
+function ChatBody({ data, isVisible, open, setTitle }: TabBodyProps<TabData['chat']>) {
   return (
     <ChatTab
       projectId={data.projectId}
       sessionId={data.sessionId}
+      isVisible={isVisible}
       onOpenSession={(sessionId, title) => open('chat', { projectId: data.projectId, sessionId }, title)}
       onTitle={setTitle}
     />

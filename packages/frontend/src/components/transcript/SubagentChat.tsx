@@ -22,6 +22,7 @@ interface Props {
   slashCommandsVisibleInLog?: boolean;
   viewMode?: WindowViewMode;
   onChangeViewMode?: (mode: WindowViewMode) => void;
+  isVisible?: boolean;
   onParentChanged: () => void;
   /** The place in the window's toolbar for the subagents' button; null until it is there. */
   headerSlot: HTMLElement | null;
@@ -35,7 +36,7 @@ export default function SubagentChat({ windowId, sessionId, onParentChanged, hea
     () => callApiWithStatus('GET /api/transcripts/windows/:windowId/subagents', { params: { windowId: String(windowId) }, query: { sessionId } }),
     [windowId, sessionId],
   );
-  const subagents = useSubagents({ fetchList, sessionId, enabled: true, onParentChanged });
+  const subagents = useSubagents({ fetchList, sessionId, enabled: true, isVisible: conversationProps.isVisible, onParentChanged });
   useNotificationChannel({
     onSubagentsUpdated: (payload) => { if (payload.windowId === windowId && payload.sessionId === sessionId) subagents.refresh(); },
     onConnected: subagents.refresh,
@@ -48,6 +49,7 @@ export default function SubagentChat({ windowId, sessionId, onParentChanged, hea
   const view = useSubagentView({
     subagents,
     sourceFor,
+    isVisible: conversationProps.isVisible,
     // Nothing is asked of the person while a subagent is read: a window's questions are not polled then.
     waiting: false,
     composer: (draftKey) => (

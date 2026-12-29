@@ -171,6 +171,15 @@ it('chooses another for a conversation of another thread, only once a read after
   expect(onSelect).toHaveBeenCalledWith(1);
 });
 
+it('reads again for a conversation asked for a second time', async () => {
+  await mount(2);
+  await click(screen.getByRole('button', { name: 'ask for 9' }));
+  expect(tab('Talk 1')).toHaveAttribute('aria-selected', 'true');
+  answer.body = thread({ conversationList: [chat(1), chat(2), chat(9)] });
+  await click(screen.getByRole('button', { name: 'ask for 9' }));
+  expect(tab('Talk 9')).toHaveAttribute('aria-selected', 'true');
+});
+
 it('reads once for notices that come in a row, and only for its own', async () => {
   answer.body = thread({ parent: { id: 5, title: 'Up' }, subthreads: [{ id: 700 } as ThreadDetail['subthreads'][number]] });
   await mount();

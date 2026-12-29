@@ -17,7 +17,8 @@ export function useShownConversation(
   const unlisted = read && wanted !== undefined && !data.conversationList.some((c) => c.id === wanted);
   const [asked, setAsked] = useState<{ sessionId: number; seq: number } | null>(null);
   useEffect(() => {
-    if (unlisted) setAsked({ sessionId: wanted, seq: refresh() });
+    // Forgotten once the tab wants another: asking for the same one again is answered by a new read.
+    setAsked(unlisted ? { sessionId: wanted, seq: refresh() } : null);
   }, [unlisted, wanted, refresh]);
 
   const settled = !unlisted || (asked?.sessionId === wanted && dataSeq >= asked.seq);

@@ -16,6 +16,7 @@ interface WindowChatPanelProps {
   subagentSlot: HTMLElement | null;
   windowId: number;
   serverName: string;
+  isVisible?: boolean;
   onOpenTerminal: () => void;
   /** SP 端末⇄チャットのミニトグル（PromptInputBar 左端、Issue #69 S8）へ渡す現在値。
    * SP・TaskPanel 配下からのみ渡される（TerminalContainer 参照）。省略時はトグル自体を出さない
@@ -58,7 +59,7 @@ const POST_SEND_POLL_MAX_ATTEMPTS = 10;
 const askWindow = (windowId: number) => callApiWithStatus('GET /api/transcripts/resolve-window', { query: { windowId: String(windowId) } })
   .then(({ status, body }) => ({ status, body: body as ResolveWindowResult | TranscriptErrorResponse }));
 
-export default function WindowChatPanel({ windowId, serverName, viewMode, onChangeViewMode, onOpenTerminal, subagentSlot }: WindowChatPanelProps) {
+export default function WindowChatPanel({ windowId, serverName, isVisible, viewMode, onChangeViewMode, onOpenTerminal, subagentSlot }: WindowChatPanelProps) {
   const { t } = useTranslation('transcript');
   const [state, setState] = useState<ResolveState>({ kind: 'loading' });
   const [retryTick, setRetryTick] = useState(0);
@@ -231,6 +232,7 @@ export default function WindowChatPanel({ windowId, serverName, viewMode, onChan
   const conversation = {
     windowId,
     serverName,
+    isVisible,
     sessionId: state.sessionId,
     agentType: state.agentType,
     paneId: state.paneId,
