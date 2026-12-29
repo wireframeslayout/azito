@@ -2,6 +2,7 @@ import { sanitizeDiscoveredRemoteUrl } from '../../../shared/sanitizeDiscoveredR
 import type { ExecutionProfile } from '../../profiles/ExecutionProfile';
 import type { WorkflowLookup } from '../WorkflowLoader';
 import type { WorkflowStep } from '../Workflow';
+import { stepKindRule } from '../stepKindRules';
 import { parseRunSnapshot } from './fingerprint';
 import { readSkillFiles } from './readSkillFiles';
 import {
@@ -12,8 +13,8 @@ import {
   moduleNamesIn,
   type RunTarget,
   type SnapshotProfile,
-  type SnapshotSkill,
   type SnapshotStep,
+  type SnapshotSkill,
   type WorkflowRunSnapshot,
 } from './RunSnapshotContent';
 
@@ -82,25 +83,6 @@ function sortedRecord<T>(entries: Map<string, T>): Record<string, T> {
   return Object.fromEntries([...entries.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) as Record<string, T>;
 }
 
-function normalizedSteps(steps: WorkflowStep[], defaultProfile: string): SnapshotStep[] {
-  return steps.map((step) => {
-    const out: SnapshotStep = {
-      id: step.id,
-      label: step.label,
-      skill: step.skill,
-      after: [...step.after],
-      confirm: step.confirm,
-      writes: step.writes,
-      conversation: step.conversation,
-      profiles: step.profiles === undefined ? [defaultProfile] : [...step.profiles],
-    };
-    if (step.onFail !== undefined) out.onFail = step.onFail;
-    if (step.maxRetries !== undefined) out.maxRetries = step.maxRetries;
-    if (step.verify !== undefined) out.verify = step.verify;
-    return out;
-  });
-}
-
 export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSources): RunSnapshotResult {
   const target = structuredClone(input.target);
   let targetProblem: RunSnapshotProblem | null = null;
@@ -147,12 +129,19 @@ export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSo
   const problems: RunSnapshotProblem[] = [];
   const seen = new Set<string>();
   if (targetProblem !== null) addProblem(problems, seen, targetProblem);
-  const steps = normalizedSteps(loaded.workflow.steps, input.defaultProfile);
+  const workflowSteps = loaded.workflow.steps;
+  const steps: SnapshotStep[] = workflowSteps.map((step) => {
+    const rule = stepKindRule(step.kind);
+    if (!rule) throw new Error(`Unknown workflow step kind "${step.kind}" after workflow validation`);
+    return rule.toSnapshot(step, input.defaultProfile);
+  });
+  const profilesByStep = workflowSteps.map((step) => stepKindRule(step.kind)!.profileNames(step, input.defaultProfile));
 
   const profiles = new Map<string, SnapshotProfile>();
   const profileCache = new Map<string, ExecutionProfile | null>();
-  for (const step of steps) {
-    for (const name of step.profiles) {
+  for (let index = 0; index < steps.length; index++) {
+    const step = steps[index];
+    for (const name of profilesByStep[index]) {
       if (!profileCache.has(name)) profileCache.set(name, sources.profile(name));
       const profile = profileCache.get(name) ?? null;
       if (profile === null) {
@@ -178,10 +167,11 @@ export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSo
     }
   }
 
-  const runSteps = steps.filter((step) => step.conversation === 'run');
+  const runSteps = workflowSteps.map((step, index) => ({ step, profileNames: profilesByStep[index] }))
+    .filter(({ step }) => stepKindRule(step.kind)!.conversation(step) === 'run');
   let firstRun: { stepId: string; harness: string; profileName: string } | null = null;
-  for (const step of runSteps) {
-    if (step.profiles.length !== 1) {
+  for (const { step, profileNames } of runSteps) {
+    if (profileNames.length !== 1) {
       addProblem(problems, seen, {
         stepId: step.id,
         code: 'conversation_profiles',
@@ -190,7 +180,7 @@ export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSo
       });
       continue;
     }
-    const profileName = step.profiles[0];
+    const profileName = profileNames[0];
     const profile = profiles.get(profileName);
     if (!profile) continue;
     if (firstRun === null) {
@@ -246,22 +236,27 @@ export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSo
     };
   };
 
-  for (const step of steps) {
-    let outcome = skillCache.get(step.skill);
+  for (let index = 0; index < workflowSteps.length; index++) {
+    const step = workflowSteps[index];
+    const name = stepKindRule(step.kind)!.skillName(step);
+    if (name === null) continue;
+    let outcome = skillCache.get(name);
     if (!outcome) {
-      outcome = loadSkill(step.skill);
-      skillCache.set(step.skill, outcome);
+      outcome = loadSkill(name);
+      skillCache.set(name, outcome);
     }
     for (const problem of outcome.problems) addProblem(problems, seen, { stepId: step.id, ...problem });
-    if (outcome.skill !== null) skills.set(step.skill, outcome.skill);
+    if (outcome.skill !== null) skills.set(name, outcome.skill);
   }
 
   const moduleCache = new Map<string, string | null>();
   const modules = new Map<string, string>();
-  for (const step of steps) {
-    const outcome = skillCache.get(step.skill);
-    if (!outcome || outcome.body === null) continue;
-    for (const moduleName of moduleNamesIn(outcome.body)) {
+  for (const step of workflowSteps) {
+    const rule = stepKindRule(step.kind)!;
+    const name = rule.skillName(step);
+    const text = name === null ? rule.ownText(step) : skillCache.get(name)?.body ?? null;
+    if (text === null) continue;
+    for (const moduleName of moduleNamesIn(text)) {
       if (!moduleCache.has(moduleName)) moduleCache.set(moduleName, sources.module(moduleName));
       const content = moduleCache.get(moduleName) ?? null;
       if (content === null) {
@@ -269,7 +264,7 @@ export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSo
           stepId: step.id,
           code: 'module_not_found',
           name: moduleName,
-          message: `Prompt module "${moduleName}" was not found (used by skill "${step.skill}")`,
+          message: `Prompt module "${moduleName}" was not found (used by ${name === null ? `step "${step.id}"` : `skill "${name}"`})`,
         });
         continue;
       }

@@ -1,7 +1,7 @@
 import { collectAncestors } from '../stepRules';
 import type { SnapshotStep } from '../snapshot/RunSnapshotContent';
 import { stepKindOf } from './stepKinds';
-import { stepProgress, type StepProgress, type StepStatus } from './stepStatus';
+import { isSettled, stepProgress, type StepProgress, type StepStatus } from './stepStatus';
 import type { StepAction, StepRow } from './StepRow';
 
 const UNSETTLED: readonly StepStatus[] = ['running', 'waiting', 'exhausted', 'ready', 'pending'];
@@ -25,8 +25,9 @@ function rewindRegions(steps: readonly SnapshotStep[], ancestors: Map<string, Se
 function startStep(progress: StepProgress, causes: number[]): StepAction {
   const { step } = progress;
   const attempt = progress.attempt + 1;
-  if (stepKindOf(step) === null) return { type: 'hold', stepId: step.id, attempt, reason: 'unknown_step_kind', causes };
-  return { type: 'start', stepId: step.id, attempt, profiles: step.profiles, causes };
+  const kind = stepKindOf(step);
+  if (kind === null) return { type: 'hold', stepId: step.id, attempt, reason: 'unknown_step_kind', causes };
+  return { type: 'start', stepId: step.id, attempt, profiles: kind.partners(step), causes };
 }
 
 /**
@@ -67,7 +68,7 @@ function settleFailures({ status, rows }: StepProgress): StepAction[] {
 export function decideNext(steps: readonly SnapshotStep[], rows: readonly StepRow[]): StepAction[] {
   const progress = stepProgress(steps, rows);
   const all = [...progress.values()];
-  if (all.every((p) => p.status === 'complete')) return [{ type: 'finish' }];
+  if (all.every(isSettled)) return [{ type: 'finish' }];
   const ancestors = collectAncestors(steps);
   return [
     ...all.flatMap(settleFailures),

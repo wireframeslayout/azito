@@ -4,7 +4,7 @@ import type { StepRecoveryFacts } from '../StepRuntime';
 import { decideStepRecovery, type StepRecoveryInput } from './decideStepRecovery';
 
 const row = (more: Partial<StepRow> = {}): StepRow => ({
-  id: 1, runId: 1, stepId: 'a', attempt: 1, lane: 0, state: 'running', profile: 'p', reason: null, summary: null, comment: null,
+  id: 1, runId: 1, stepId: 'a', attempt: 1, lane: 0, state: 'running', profile: 'p', reason: null, summary: null, choice: null, comment: null,
   causedBy: null, endedAt: null, answeredQuestionId: null, ...more,
 });
 

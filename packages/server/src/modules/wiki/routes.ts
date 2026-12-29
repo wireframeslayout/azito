@@ -51,9 +51,9 @@ export default async function wikiRoutes(fastify: FastifyInstance, options: Wiki
     queries.listProposals(OPERATOR, parseWikiInput(proposalsQuerySchema, request.query)), { preHandler });
   registerRoute(fastify, 'GET /api/wiki/proposals/:id', async (request) => queries.getProposal(OPERATOR, idOf(request)), { preHandler });
   registerRoute(fastify, 'POST /api/wiki/proposals/:id/apply', async (request) =>
-    changes.apply(OPERATOR, idOf(request), parseWikiInput(applySchema, request.body)), { preHandler });
+    changes.apply(OPERATOR, idOf(request), parseWikiInput(applySchema, request.body), null), { preHandler });
   registerRoute(fastify, 'POST /api/wiki/proposals/:id/reject', async (request) => {
-    await changes.reject(OPERATOR, idOf(request));
+    await changes.reject(OPERATOR, idOf(request), null, null);
     return ok;
   }, { preHandler });
 

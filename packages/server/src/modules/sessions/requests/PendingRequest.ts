@@ -1,6 +1,8 @@
+import type { RequestKind } from '../../../shared/sessionRunner/harness/HarnessEvents';
 import type { SessionAllowanceItem } from './sessionAllowance';
 
-export type RequestKind = 'question' | 'permission';
+export type { RequestKind };
+
 /** `answered`: written down and not yet known to be with claude. */
 export type RequestState = 'open' | 'answered' | 'delivered' | 'expired';
 
@@ -32,6 +34,9 @@ export interface PendingRequest {
   createdAt: string;
   answeredAt: string | null;
 }
+
+/** A request that waits for the user, with the thread and project of its conversation. */
+export type OpenRequest = PendingRequest & { taskId: number | null; projectId: number };
 
 export type Answer =
   | { action: 'answer'; answers: { selected: string[]; text?: string }[] }

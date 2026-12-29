@@ -6,25 +6,31 @@ import { answerSchema } from './agentSessions';
 
 // Answers kept for a few seconds, during which they can be taken back, before they are given. `access`: the operator only.
 
-export const heldAnswerSourceSchema = z.enum(['action', 'session_request']);
+export const heldAnswerSourceSchema = z.enum(['action', 'session_request', 'wiki_proposal']);
 export const heldAnswerStateSchema = z.enum(['held', 'sending', 'sent', 'cancelled', 'returned', 'closed']);
 
 const itemIdSchema = z.string().regex(/^[1-9][0-9]*$/);
+/** `apply` needs the confirmations of what a person has to judge about the proposal. */
+export const wikiProposalAnswerSchema = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('apply'), acknowledgeSecrets: z.boolean().optional(), confirmUnseen: z.boolean().optional() }),
+  z.strictObject({ action: z.literal('reject') }),
+]);
 const holdShape = {
   id: z.uuid(),
   itemId: itemIdSchema,
   /** The `rev` of the item as it was read. */
   rev: z.string().min(1).max(100),
-  /** Required to be true for what cannot be undone. */
+  /** Required to be true where the item says `openFirst`. */
   openedDetail: z.boolean().optional(),
 };
 
 const holdSchema = z.discriminatedUnion('source', [
   z.object({ ...holdShape, source: z.literal('action'), answer: actionAnswerSchema }),
   z.object({ ...holdShape, source: z.literal('session_request'), answer: answerSchema }),
+  z.object({ ...holdShape, source: z.literal('wiki_proposal'), answer: wikiProposalAnswerSchema }),
 ]);
 
-const heldAnswerSchema = z.object({
+export const heldAnswerSchema = z.object({
   id: z.string(),
   source: heldAnswerSourceSchema,
   itemId: z.string(),
@@ -37,7 +43,7 @@ const heldAnswerSchema = z.object({
   answer: z.record(z.string(), z.unknown()).nullable(),
 });
 
-const itemSchema = z.object({
+export const itemSchema = z.object({
   source: heldAnswerSourceSchema,
   itemId: z.string(),
   threadId: z.number().nullable(),
@@ -47,6 +53,11 @@ const itemSchema = z.object({
   rev: z.string(),
   irreversible: z.boolean(),
   createdAt: z.string(),
+  kind: z.enum(['confirm', 'todo']),
+  openFirst: z.boolean(),
+  /** Each `answer` can be sent as it is, the recommended one first; none: open the item to answer it. */
+  choices: z.array(z.object({ id: z.string(), label: z.string(), recommended: z.boolean(), answer: z.record(z.string(), z.unknown()) })),
+  sessionId: z.number().nullable(),
 });
 
 /** `changed`, `not_open`, `open_detail_first` and `already_held` carry the item as it is now. */

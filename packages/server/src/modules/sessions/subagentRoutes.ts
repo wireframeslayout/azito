@@ -5,6 +5,7 @@ import type { IServerRepository } from '../servers/Server';
 import { replyHostReadError, toReadBeforeResponse, toReadResponse } from '../transcripts/readResponse';
 import type { TranscriptSource } from '../transcripts/sources/TranscriptSource';
 import type { TranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
+import { conversationHarness } from './harness/conversationHarnesses';
 import { SessionError } from './Session';
 import type { SessionService } from './SessionService';
 
@@ -23,11 +24,12 @@ const subagentRoutes: FastifyPluginCallback<SubagentRouteOptions> = (fastify, { 
   /** Reads from where the record says the conversation is, and turns a refusal into its status. */
   async function reading<T>(id: string, reply: FastifyReply, read: (source: SubagentSource, sessionId: string) => Promise<T>): Promise<T | FastifyReply> {
     try {
-      const { harnessSessionId, serverName, configDir } = sessionService.transcriptOf(Number(id));
+      const { harness, harnessSessionId, serverName, configDir } = sessionService.transcriptOf(Number(id));
+      const { records } = conversationHarness(harness);
       const server = serverRepo.findByName(serverName);
       const sources = server ? sourceProvider.forServer(server, configDir) : null;
       if (!sources) return reply.status(501).send({ error: 'unsupported_server' });
-      const source = sources.find((s) => s.agentType === 'claude');
+      const source = sources.find((s) => s.agentType === records.agent);
       if (!source?.listSubagents || !source.readSubagent) return reply.status(501).send({ error: 'unsupported_agent' });
       return await read(source as SubagentSource, harnessSessionId);
     } catch (err) {

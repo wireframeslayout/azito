@@ -136,7 +136,7 @@ describe('what else of a chat a `read` client is not given', () => {
   function addChatWindow(): { windowId: number; number: number } {
     const sessions = new SqliteSessionRepository(db);
     const session = sessions.create({
-      taskId: null, projectId: 1, serverName: 'local', harnessSessionId: 'h', cwd: '/w', configDir: null, model: null, effort: null, permissionMode: 'default',
+      taskId: null, projectId: 1, serverName: 'local', harness: 'claude', harnessSessionId: 'h', cwd: '/w', configDir: null, model: null, effort: null, permissionMode: 'default',
     });
     const windowId = windows.add({
       ownerType: 'project', projectId: 1, taskId: null, serverName: 'local', tmuxTarget: 'w:1', label: SAID, isPrimary: false,

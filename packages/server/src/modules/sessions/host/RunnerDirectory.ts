@@ -9,9 +9,10 @@ import type { OutputRecord, RunnerProcessRecord, RunnerWork } from '../../../sha
 import { RUNNER_FILES, runnerDir, runnerEndpoint, sessionDir, type RunnerDirRef } from '../../../shared/sessionRunner/sessionFiles';
 import type { ProcessEntry } from '../../../shared/os/processList';
 import { hangingFromDead, livingTree, type ProcessId } from '../../../shared/sessionRunner/processTree';
-import { isClaudeCommand, opensConversation, splitCommandLine } from './commandLine';
+import { splitCommandLine } from './commandLine';
+import type { HarnessProcesses } from './harness/HostHarness';
 import { isLocked } from './isLocked';
-import type { InspectProcesses, ProcessInfo } from './processInspect';
+import type { InspectProcesses } from './processInspect';
 import { RunnerLink, RunnerUnreachableError, type RunnerLinkHandlers, type Welcome } from './RunnerLink';
 import { replaceFile } from '../../../shared/fs/replaceFile';
 
@@ -31,8 +32,10 @@ export interface RunnerDirectoryOptions {
   uid: number;
   listProcesses(): Promise<ProcessEntry[]>;
   inspect: InspectProcesses;
-  /** Every harness conversation ID the conversation has had; `claude` carries one of them on its command line. */
+  /** Every harness conversation ID the conversation has had; its program carries one of them on its command line. */
   conversationIds(sessionId: number): string[];
+  /** The programs that may have the conversation open: its harness's, or every known one where that cannot be told. */
+  harnessesOf(sessionId: number): readonly HarnessProcesses[];
 }
 
 /** One start of a runner. */
@@ -74,9 +77,6 @@ export interface RunnerState {
 }
 
 const IGNORE: RunnerLinkHandlers = { onRecord: () => {}, onPartial: () => {}, onSettings: () => {}, onWork: () => {}, onClose: () => {} };
-
-/** A process without a readable command line that may be claude (which is `node` when installed with npm). */
-const mayBeClaude = ({ name }: ProcessInfo): boolean => /^(claude|node)(\.exe)?$/i.test(name);
 
 /**
  * The runners of this machine as their files and processes show them: for the hub, and for commands run while the hub is
@@ -323,21 +323,26 @@ export class RunnerDirectory {
     this.writeChecked(sessionId, { ...checked, verified: [...checked.verified, ...due.map((launch) => launch.key)] });
   }
 
-  /** A claude of this user with one of the conversation's IDs, or a process that may be one and cannot be looked into. */
+  /** A process of this user with one of the conversation's IDs open, or one that may be it and cannot be looked into. */
   private async othersHaveItOpen(sessionId: number, processes: ProcessEntry[], launches: Launch[]): Promise<Running | null> {
     const ids = new Set(this.directory.conversationIds(sessionId));
+    const harnesses = this.directory.harnessesOf(sessionId);
     // A process with no readable command line matters only while some launch of this conversation is unaccounted for:
     // otherwise any elevated program would stop every chat.
     const unaccounted = launches.filter(({ record }) => record.pending).map((launch) => launch.id);
-    const candidates = processes.map((p) => ({ pid: p.pid, argv: splitCommandLine(this.directory.platform, p.commandLine) }))
-      .filter(({ argv }) => (argv.length === 0 ? unaccounted.length > 0 : isClaudeCommand(argv) && opensConversation(argv, ids)));
+    const candidates = processes.flatMap<{ pid: number; programName: string | null }>((p) => {
+      const argv = splitCommandLine(this.directory.platform, p.commandLine);
+      if (argv.length === 0) return unaccounted.length > 0 ? [{ pid: p.pid, programName: null }] : [];
+      const opener = harnesses.find((harness) => harness.isCommand(argv) && harness.opensConversation(argv, ids));
+      return opener ? [{ pid: p.pid, programName: opener.programName }] : [];
+    });
     if (candidates.length === 0) return null;
     const infos = await this.directory.inspect(candidates.map((c) => c.pid));
-    // What is certainly another claude comes first: no confirmation covers it.
+    // What certainly has it open comes first: no confirmation covers it.
     const mine = candidates.filter((c) => { const info = infos.get(c.pid); return info !== undefined && info.owner !== 'other'; });
-    const open = mine.find((c) => c.argv.length > 0);
-    if (open) return { reason: `another claude has this conversation open (pid ${open.pid}): close it first`, confirmable: false };
-    const unreadable = mine.find((c) => mayBeClaude(infos.get(c.pid)!));
+    const open = mine.find((c) => c.programName !== null);
+    if (open) return { reason: `another ${open.programName} has this conversation open (pid ${open.pid}): close it first`, confirmable: false };
+    const unreadable = mine.find((c) => harnesses.some((harness) => harness.mayBe(infos.get(c.pid)!)));
     if (!unreadable) return null;
     return {
       reason: `cannot read the command line of process ${unreadable.pid} (${infos.get(unreadable.pid)!.name}), and an earlier start is unaccounted for: check it, then confirm`,

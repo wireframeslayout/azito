@@ -21,10 +21,10 @@ export interface TranscriptSourceProvider {
   forServer(server: TranscriptServer, claudeConfigDir?: string | null): TranscriptSource[] | null;
 
   /**
-   * Where one headless Claude Code conversation is read: unlike `forServer`, a named folder is honoured on an agent server
-   * too. Null for a server whose conversations cannot be read.
+   * Where one headless conversation is read, by the reader `agent`: unlike `forServer`, a named folder is honoured on an
+   * agent server too. Null for a server whose conversations cannot be read.
    */
-  forConversation(server: TranscriptServer, configDir: string | null): ConversationSource | null;
+  forConversation(server: TranscriptServer, agent: string, configDir: string | null): ConversationSource | null;
 
   /**
    * The bytes of an attachment in one of `folders` on the server's machine; null when there is none that may be read, or
@@ -56,11 +56,11 @@ export class HostTranscriptSourceProvider implements TranscriptSourceProvider {
     private readonly transports: AgentTransportLookup,
   ) {}
 
-  forConversation(server: TranscriptServer, configDir: string | null): ConversationSource | null {
+  forConversation(server: TranscriptServer, agent: string, configDir: string | null): ConversationSource | null {
     if (server.type === 'agent' && configDir) {
-      return new AgentTranscriptSource('claude', server.name, this.transports.getAgentTransport(server)).inFolder(configDir);
+      return new AgentTranscriptSource(agent, server.name, this.transports.getAgentTransport(server)).inFolder(configDir);
     }
-    return this.forServer(server, configDir)?.find((source) => source.agentType === 'claude') ?? null;
+    return this.forServer(server, configDir)?.find((source) => source.agentType === agent) ?? null;
   }
 
   async readAttachment(server: TranscriptServer, mediaId: string, folders: readonly string[]): Promise<Buffer | null> {

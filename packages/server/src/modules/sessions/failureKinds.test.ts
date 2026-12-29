@@ -11,7 +11,7 @@ import { SessionHandoff, type SessionHandoffDeps } from './SessionHandoff';
 import { StartLocationPolicy } from './StartLocationPolicy';
 import { HubStoppingError } from './stopGate';
 
-const session = { id: 1, generation: 1, problem: null, model: null, effort: null, permissionMode: 'default', harnessSessionId: 'h', configDir: null, cwd: '/p', seenConversations: [] } as never;
+const session = { id: 1, harness: 'claude', generation: 1, problem: null, model: null, effort: null, permissionMode: 'default', harnessSessionId: 'h', configDir: null, cwd: '/p', seenConversations: [] } as never;
 const unreachable = () => new AgentUnreachableError('box', 'network_error' as never);
 
 function delivery(thrown: Error) {

@@ -45,6 +45,8 @@ beforeEach(() => {
   requests = [];
   setUiToken('a'.repeat(64));
   vi.stubGlobal('WebSocket', sockets);
+  // On screen: jsdom has no layout, and the browser view waits to reconnect while it is not shown.
+  Object.defineProperty(HTMLElement.prototype, 'offsetParent', { configurable: true, get: () => document.body });
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
@@ -60,6 +62,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
   sockets.mockClear();
+  Reflect.deleteProperty(HTMLElement.prototype, 'offsetParent');
 });
 
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
@@ -87,6 +90,7 @@ describe('a ticket request that never answers', () => {
     ['notifications', 'events', <Notifications />],
     ['the task log', 'task-logs', <TaskLogView taskId={1} />],
     ['the terminal', null, <XTermView serverName="local" target="main:1" />],
+    ['the browser view', 'browser', <BrowserView serverName="local" groupId="default" />],
   ])('is retried by %s, and ended when it is left', async (_name, mode, view) => {
     const { unmount } = render(view);
     await pass(500);
@@ -96,16 +100,6 @@ describe('a ticket request that never answers', () => {
     expect(signals(mode)[0].aborted).toBe(true);
     unmount();
     expect(requests.every((r) => r.signal.aborted)).toBe(true);
-    expect(sockets).not.toHaveBeenCalled();
-  });
-
-  it('ends in the error state of the browser view, which does not reconnect by itself', async () => {
-    const { unmount, container } = render(<BrowserView serverName="local" groupId="default" />);
-    await pass(0);
-    await pass(TICKET_TIMEOUT_MS);
-    expect(signals('browser')[0].aborted).toBe(true);
-    expect(container.innerHTML).toMatch(/エラー|Error/);
-    unmount();
     expect(sockets).not.toHaveBeenCalled();
   });
 });

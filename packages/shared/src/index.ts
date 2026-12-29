@@ -85,5 +85,7 @@ export {
   appendReferenceBlock,
   stripReferenceBlock,
 } from './conversationReferences';
+export { type ConversationNotice, noticeText, terminalNoticeText, parseConversationNotice } from './conversationNotice';
+export { type MessageReasonGroup, MESSAGE_REASON_GROUPS, messageReasonGroup } from './messageReasons';
 export { compareVersions, isNewer } from './semver';
 export { HUB_VERSION_HEADER } from './hubVersionHeader';

@@ -36,7 +36,9 @@ function legacyManifest(): ResolvedExecutionManifest {
   };
 }
 import { canonicalJson, hashRunSnapshot, parseRunSnapshot } from './fingerprint';
-import type { RunTarget, SnapshotProfile, WorkflowRunSnapshot } from './RunSnapshotContent';
+import type { RunTarget, SnapshotAgentStep, SnapshotProfile, SnapshotStep, WorkflowRunSnapshot } from './RunSnapshotContent';
+
+type AgentSnapshot = WorkflowRunSnapshot & { steps: SnapshotAgentStep[] };
 
 function makeProfile(overrides: Partial<SnapshotProfile> = {}): SnapshotProfile {
   return {
@@ -86,7 +88,7 @@ function makeTarget(): RunTarget {
   };
 }
 
-function makeSnapshot(): WorkflowRunSnapshot {
+function makeSnapshot(): AgentSnapshot {
   const script = '#!/bin/sh\necho hi\n';
   return {
     format: 'steps/1',
@@ -147,7 +149,7 @@ function makeSnapshot(): WorkflowRunSnapshot {
   };
 }
 
-function mutated(edit: (snapshot: WorkflowRunSnapshot) => void): string {
+function mutated(edit: (snapshot: AgentSnapshot) => void): string {
   const snapshot = makeSnapshot();
   edit(snapshot);
   return hashRunSnapshot(snapshot);
@@ -163,6 +165,9 @@ describe('canonicalJson', () => {
 });
 
 describe('hashRunSnapshot', () => {
+  it('preserves the previous-version steps/1 snapshot fingerprint', () => {
+    expect(hashRunSnapshot(makeSnapshot())).toBe('b0ec7934725c16bd722facee28537996cbaa86b974cb21c89655fd1c048028ed');
+  });
   it('is deterministic and changes when any content field changes', () => {
     const base = makeSnapshot();
     expect(hashRunSnapshot(base)).toBe(hashRunSnapshot(makeSnapshot()));
@@ -235,12 +240,23 @@ describe('parseRunSnapshot', () => {
     expect(parsed.steps[1]).toMatchObject({ onFail: 'plan', maxRetries: 2 });
   });
 
-  it('keeps the kind of a step, which is part of the fingerprint only when it is there', () => {
+  it('treats an explicit agent kind like the omitted default', () => {
     const snapshot = makeSnapshot();
     const without = hashRunSnapshot(snapshot);
     snapshot.steps[0].kind = 'agent';
-    expect(hashRunSnapshot(snapshot)).not.toBe(without);
+    expect(hashRunSnapshot(snapshot)).toBe(without);
     expect(parseRunSnapshot(JSON.stringify(snapshot)).steps[0].kind).toBe('agent');
+  });
+
+  it('accepts an unknown kind only when its fields have the understood shape', () => {
+    const snapshot = makeSnapshot();
+    snapshot.steps[0].kind = 'future' as 'agent';
+    delete (snapshot.steps[0] as Partial<SnapshotAgentStep>).skill;
+    expect(parseRunSnapshot(JSON.stringify(snapshot)).steps[0].kind).toBe('future');
+    const malformed = makeSnapshot();
+    malformed.steps[0].kind = 'future' as 'agent';
+    (malformed.steps[0] as SnapshotStep & { opaque?: boolean }).opaque = true;
+    expect(() => parseRunSnapshot(JSON.stringify(malformed))).toThrow(/opaque/);
   });
 
   it('rejects other formats, malformed JSON, wrong shapes and unknown keys', () => {
@@ -379,13 +395,18 @@ describe('parseRunSnapshot', () => {
     expect(() => parseRunSnapshot(JSON.stringify(multiProfileRun))).toThrow(/two or more profiles need conversation = "new"/);
 
     const duplicateProfile = makeSnapshot();
-    duplicateProfile.steps[0].profiles = ['default', 'default'];
+    duplicateProfile.steps[0].profiles = ['default', 'default', 'other'];
     expect(() => parseRunSnapshot(JSON.stringify(duplicateProfile))).toThrow(/duplicate profile "default"/);
 
     const parallelWrites = makeSnapshot();
     parallelWrites.steps[2].after = ['plan'];
     parallelWrites.steps[2].writes = true;
-    expect(() => parseRunSnapshot(JSON.stringify(parallelWrites))).toThrow(/parallel with "implement": both have writes = true/);
+    expect(() => parseRunSnapshot(JSON.stringify(parallelWrites))).toThrow(/parallel with "review": writes = true cannot run in parallel/);
+
+    const parallelRead = makeSnapshot();
+    parallelRead.steps[2].after = ['plan'];
+    parallelRead.steps[1].writes = false;
+    expect(() => parseRunSnapshot(JSON.stringify(parallelRead))).not.toThrow();
 
     const parallelRun = makeSnapshot();
     parallelRun.steps[2].after = ['plan'];
@@ -419,5 +440,42 @@ describe('parseRunSnapshot', () => {
     mixed.profiles.other = makeProfile({ id: 4, harness: 'codex' });
     mixed.steps[1].profiles = ['other'];
     expect(() => parseRunSnapshot(JSON.stringify(mixed))).toThrow(/run conversation use different harnesses \(claude, codex\)/);
+  });
+});
+
+type AnyEvaluation = { steps: Array<{ question?: string; choices?: string[]; when?: Record<string, string> }> };
+
+describe('run snapshots with an evaluation', () => {
+  const withEvaluation = (): WorkflowRunSnapshot => {
+    const snapshot: WorkflowRunSnapshot = makeSnapshot();
+    snapshot.steps.push(
+      { id: 'size', kind: 'evaluate', label: 'size', question: '{{module.common}}?', choices: ['small', 'large'], after: ['review'], confirm: false, profiles: ['default'] },
+      { id: 'extra', label: 'extra', skill: 'planning-default', after: ['size'], when: { size: 'large' }, confirm: false, writes: false, conversation: 'new', profiles: ['default'] },
+    );
+    snapshot.modules = { common: 'rules' };
+    return snapshot;
+  };
+
+  it('is read back as written', () => {
+    expect(parseRunSnapshot(JSON.stringify(withEvaluation()))).toEqual(withEvaluation());
+  });
+
+  it.each<[string, (s: AnyEvaluation) => void]>([
+    ['question', (s) => { s.steps[3].question = 'other {{module.common}}'; }],
+    ['choices', (s) => { s.steps[3].choices = ['small', 'large', 'huge']; }],
+    ['when', (s) => { s.steps[4].when = { size: 'small' }; }],
+  ])('has another fingerprint for another %s', (_name, edit) => {
+    const changed = withEvaluation();
+    edit(changed as unknown as AnyEvaluation);
+    expect(hashRunSnapshot(changed)).not.toBe(hashRunSnapshot(withEvaluation()));
+  });
+
+  it('refuses a module of a question that is not there, and a when that names no answer', () => {
+    const missing = withEvaluation();
+    missing.modules = {};
+    expect(() => parseRunSnapshot(JSON.stringify(missing))).toThrow('step "size" uses module "common"');
+    const wrong = withEvaluation();
+    wrong.steps[4].when = { size: 'huge' };
+    expect(() => parseRunSnapshot(JSON.stringify(wrong))).toThrow('not one of the choices');
   });
 });

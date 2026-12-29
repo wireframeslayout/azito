@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { StepReportError } from '../errors';
+import type { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { StepReport } from './decideStepEnd';
 import type { SqliteStepSessionRepository, StepSessionRow } from './SqliteStepSessionRepository';
 
@@ -12,6 +13,7 @@ export interface StepReportInput {
   summary: string;
   reason?: string;
   question?: string;
+  choice?: string;
 }
 
 function assertShort(name: string, text: string | null): void {
@@ -27,7 +29,7 @@ function required(name: string, outcome: string, text: string | undefined): stri
 
 /** Takes what the agent of a step says of it. Which step is decided by the conversation that says it, never by an argument. */
 export class StepReports {
-  constructor(private rows: SqliteStepSessionRepository) {}
+  constructor(private rows: SqliteStepSessionRepository, private runs: Pick<SqliteStepsRunStore, 'snapshot'>) {}
 
   hasRunningStep(sessionId: number): boolean {
     return this.rows.running(sessionId) !== null;
@@ -46,6 +48,7 @@ export class StepReports {
       outcome: input.outcome,
       summary: input.summary,
       reason: input.outcome === 'failed' ? required('reason', 'failed', input.reason) : null,
+      choice: this.choiceOf(row, input),
       question: input.outcome === 'question' ? required('question', 'question', input.question) : null,
       questionId: randomUUID(),
     };
@@ -54,6 +57,21 @@ export class StepReports {
     assertShort('question', report.question);
     this.rows.setReport(row.run, row.id, report, row.commandId!);
     return { received: true, next: 'The report was received. You may end your reply now.' };
+  }
+
+  /** The answer to keep. A run whose snapshot cannot be trusted keeps none: it goes to a person whatever is reported. */
+  private choiceOf(row: StepSessionRow, { outcome, choice }: StepReportInput): string | null {
+    const snapshot = this.runs.snapshot(row.run);
+    if (!snapshot) return null;
+    const step = snapshot.steps.find((s) => s.id === row.stepId)!;
+    if (step.kind !== 'evaluate' || outcome !== 'done') {
+      if (choice === undefined) return null;
+      throw new StepReportError('choice_not_allowed', 'Only the "done" report of an evaluation takes a choice: nothing was recorded. Call step_report again without it');
+    }
+    const retry = `nothing was recorded. Call step_report again with choice set to one of ${step.choices.map((answer) => `"${answer}"`).join(', ')}`;
+    if (choice === undefined) throw new StepReportError('choice_required', `This step is an evaluation: ${retry}`);
+    if (!step.choices.includes(choice)) throw new StepReportError('invalid_choice', `"${choice}" is not an answer of this step: ${retry}`);
+    return choice;
   }
 
   private runningRow(sessionId: number, code: string): StepSessionRow {

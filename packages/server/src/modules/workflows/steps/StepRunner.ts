@@ -2,7 +2,7 @@ import type { SqliteDatabase } from '../../../shared/db/Database';
 import { KeyedMutex } from '../../../shared/keyedMutex';
 import type { RunRef } from '../../runs/Run';
 import { writeStepsRun } from '../../runs/runWrite';
-import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
+import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { applyDecision, type SendBack } from './applyDecision';
 import { decideNext } from './decideNext';
 import { StepRequestOutdatedError } from './errors';
@@ -13,7 +13,8 @@ import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 import type { StepRow } from './StepRow';
 import { REQUEST_QUESTION_PREFIX, type StepEnd, type StepRuntime, type StepStart } from './StepRuntime';
 
-export type ConfirmDecision = { type: 'approve' } | { type: 'reject'; comment: string };
+/** `choice` is for an evaluation only: it gives the answer the row has none of, or takes the place of the one it has. */
+export type ConfirmDecision = { type: 'approve'; choice?: string } | { type: 'reject'; comment: string };
 
 type FinalEnd = Exclude<StepEnd, { outcome: 'question' }>;
 
@@ -23,7 +24,28 @@ function changeFor(end: FinalEnd, row: StepRow, snapshot: WorkflowRunSnapshot | 
   if (end.outcome === 'failed') return { state: 'failed', reason: end.reason, summary };
   if (end.outcome !== 'done') return { state: 'confirm', reason: `${end.outcome}: ${end.reason}` };
   const step = snapshot.steps.find((s) => s.id === row.stepId)!;
-  return { state: step.confirm ? 'confirm' : 'done', summary };
+  const state = step.confirm ? 'confirm' : 'done';
+  if (step.kind !== 'evaluate') return { state, summary };
+  // Without an answer every step that asks for one would be skipped: a person gives it.
+  if (end.choice === null || !step.choices.includes(end.choice)) return { state: 'confirm', reason: 'invalid_choice', summary };
+  return { state, summary, choice: end.choice };
+}
+
+/** What an approval writes into each waiting row, once it is seen that the step can be approved with it. */
+function approval(step: SnapshotStep, rows: readonly StepRow[], choice: string | undefined): Array<[number, StepRowChange]> {
+  if (step.kind !== 'evaluate') {
+    if (choice !== undefined) throw new StepRequestOutdatedError('invalid_choice', `Step "${step.id}" takes no choice`);
+    return rows.map((row) => [row.id, { state: 'done' }]);
+  }
+  const answers = step.choices.join(', ');
+  return rows.map((row) => {
+    const answer = choice ?? row.choice;
+    if (answer === null) throw new StepRequestOutdatedError('choice_required', `Step "${step.id}" is approved with one of: ${answers}`);
+    if (!step.choices.includes(answer)) {
+      throw new StepRequestOutdatedError('invalid_choice', `"${answer}" is not an answer of step "${step.id}" (${answers})`);
+    }
+    return [row.id, { state: 'done', choice: answer }];
+  });
 }
 
 /** An end that is the partner's own result, not a report that none came. */
@@ -114,7 +136,8 @@ export class StepRunner {
     await this.turn(run, () => {
       const outdated = new StepRequestOutdatedError('confirm_outdated', `Step "${target.stepId}" no longer waits for this confirmation`);
       if (!this.store.isActive(run)) throw outdated;
-      if (!this.store.snapshot(run)) {
+      const snapshot = this.store.snapshot(run);
+      if (!snapshot) {
         throw new StepRequestOutdatedError('snapshot_mismatch', `The snapshot of run ${run.runId} cannot be trusted`);
       }
       const own = this.rows.list(run.runId).filter((row) => row.stepId === target.stepId);
@@ -124,7 +147,10 @@ export class StepRunner {
       const asShown = waiting.length === target.rowIds.length && waiting.every((row) => target.rowIds.includes(row.id));
       if (superseded || waiting.length === 0 || !asShown || attempt.some((row) => row.state === 'running')) throw outdated;
       // An approved row keeps its reason: it says the run went on although the step did not succeed.
-      for (const row of waiting) this.rows.update(row.id, { state: decision.type === 'approve' ? 'done' : 'cancelled' });
+      const changes: Array<[number, StepRowChange]> = decision.type === 'approve'
+        ? approval(snapshot.steps.find((step) => step.id === target.stepId)!, waiting, decision.choice)
+        : waiting.map((row) => [row.id, { state: 'cancelled' }]);
+      for (const [id, change] of changes) this.rows.update(id, change);
       return this.advance(run, decision.type === 'reject' ? { stepId: target.stepId, comment: decision.comment } : undefined);
     });
   }
@@ -265,7 +291,9 @@ export class StepRunner {
     if (!isResult(end) && row.reason !== null && `; ${row.reason};`.includes(`; ${result};`)) return;
     const reason = row.reason === null ? result : `${row.reason}; ${result}`;
     const summary = 'summary' in end ? end.summary : undefined;
-    this.rows.update(row.id, { reason, summary, ...(isResult(end) && { ended: true }) });
+    // Kept off a row that can still be approved: an approval must not take an answer the person was not shown.
+    const choice = row.state === 'cancelled' && end.outcome === 'done' ? end.choice ?? undefined : undefined;
+    this.rows.update(row.id, { reason, summary, choice, ...(isResult(end) && { ended: true }) });
   }
 
   private recordQuestion(run: RunRef, stepRowId: number, questionId: string, text: string): void {

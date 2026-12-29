@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { actionAnswerSchema } from '@azito/contract';
 import { openDatabase, type SqliteDatabase } from '../../../shared/db/Database';
 import { ActionService } from '../../actions/ActionService';
 import type { ActionAnswer } from '../../actions/Action';
@@ -33,9 +34,9 @@ beforeEach(() => {
     evidence: [{ type: 'reason', text: 'because' }],
   }, { sessionId: null, runId: null });
   clock = new FakeClock();
-  source = actionSource({ actions, threads });
+  source = actionSource({ actions, threads, warn: () => {} });
   service = new HeldAnswerService({
-    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source }, blocked: () => null,
+    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source }, blocked: () => null,
     clock, delayMs: 5000, changed: () => {}, warn: () => {},
   });
 });
@@ -90,5 +91,34 @@ describe('the ledger as a source', () => {
     await clock.advance(5000);
     expect(actions.require(1).state).toBe('done');
     expect(service.list()).toEqual([]);
+  });
+});
+
+describe('a confirmation as an item', () => {
+  const make = (extra: object) => actions.create(threadId, {
+    requestId: '7c9e6679-7425-40de-944b-e07fc1f90ae7', kind: 'confirm', title: 'which', irreversible: false,
+    evidence: [{ type: 'reason', text: 'because' }], options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' }], ...extra,
+  }, { sessionId: null, runId: null }).action;
+
+  it('offers the recommended option first and keeps the order of the others', () => {
+    const { id } = make({ recommended: 'c' });
+    const item = source.read(String(id))!;
+    expect(item).toMatchObject({ kind: 'confirm', openFirst: false, sessionId: null });
+    expect(item.choices.map((choice) => [choice.id, choice.recommended])).toEqual([['c', true], ['a', false], ['b', false]]);
+    for (const choice of item.choices) {
+      expect(() => source.check(String(id), actionAnswerSchema.parse(choice.answer))).not.toThrow();
+    }
+  });
+
+  it('has what cannot be undone opened first', () => {
+    const { id } = make({ irreversible: true });
+    expect(source.read(String(id))).toMatchObject({ irreversible: true, openFirst: true });
+  });
+
+  it('offers a to-do as done', async () => {
+    const item = source.read('1')!;
+    expect(item).toMatchObject({ kind: 'todo', choices: [{ id: 'done', label: '済み', recommended: false, answer: { action: 'done' } }] });
+    expect(() => source.check('1', actionAnswerSchema.parse(item.choices[0].answer))).not.toThrow();
+    expect(await source.detail('1')).toMatchObject({ id: 1, evidence: [{ text: 'because' }] });
   });
 });

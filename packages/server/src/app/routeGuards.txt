@@ -11,6 +11,7 @@ GET /api/input-candidates preHandler=1
 GET /api/mcp classes=session operation=mcp
 GET /api/messages preHandler=1
 GET /api/messages/inbox preHandler=1
+GET /api/messages/overview preHandler=1
 GET /api/messages/peers preHandler=1
 GET /api/messages/whoami preHandler=1
 GET /api/pairing-codes/:id preHandler=1
@@ -30,12 +31,15 @@ GET /api/tasks/:id classes=task operation=tasks.detail condition
 GET /api/tasks/:id/runs classes=task operation=tasks.detail condition
 GET /api/threads preHandler=1
 GET /api/threads/:id preHandler=1
+GET /api/threads/:id/activity preHandler=1
 GET /api/threads/:id/artifacts preHandler=1
 GET /api/threads/:id/changes preHandler=1
 GET /api/threads/:id/note preHandler=1
 GET /api/threads/:id/note/versions preHandler=1
 GET /api/threads/:id/note/versions/:version preHandler=1
 GET /api/threads/:id/references preHandler=1
+GET /api/waiting-items preHandler=1
+GET /api/waiting-items/:source/:itemId preHandler=1
 GET /api/wiki/history preHandler=1
 GET /api/wiki/operations/:id/diff preHandler=1
 GET /api/wiki/pages preHandler=1
@@ -46,6 +50,7 @@ GET /api/wiki/search preHandler=1
 GET /api/wiki/settings preHandler=1
 GET /api/wiki/status preHandler=1
 GET /api/windows/:id/files preHandler=1
+GET /api/windows/:id/session preHandler=1
 GET /api/workflows preHandler=1
 GET /api/workflows/:name preHandler=1
 PATCH /api/actions/:id preHandler=1
@@ -107,6 +112,7 @@ POST /api/wiki/proposals preHandler=1
 POST /api/wiki/proposals/:id/apply preHandler=1
 POST /api/wiki/proposals/:id/reject preHandler=1
 POST /api/windows/:id/attachments preHandler=1
+POST /api/windows/:id/session preHandler=1
 POST /api/ws-ticket classes=client operation=ws.ticket
 PUT /api/execution-profiles/:name preHandler=1
 PUT /api/files/upload-settings preHandler=1

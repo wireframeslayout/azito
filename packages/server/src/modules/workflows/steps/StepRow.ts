@@ -14,6 +14,8 @@ export interface StepRow {
   /** Why the row failed or waits for a person; stays after a person approved it. */
   reason: string | null;
   summary: string | null;
+  /** The answer of an `evaluate` step's row. */
+  choice: string | null;
   comment: string | null;
   causedBy: number | null;
   /** When the partner's result (done or failed) arrived. Empty on a row that left `running` without one: it may still come. */

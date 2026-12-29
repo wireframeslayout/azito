@@ -202,6 +202,9 @@ export class SqliteRunRepository {
         "UPDATE runs SET ended_at = COALESCE(ended_at, datetime('now')) WHERE id = ? AND started_at IS NOT NULL",
       ).run(previous.id).changes);
     }
+    // A restored thread may keep an archived run (one of the other execution system is left as it is): handed on, it would
+    // mark the thread archived again.
+    if (inherited.status === 'archived' && this.db.prepare('SELECT 1 FROM tasks WHERE id = ? AND archived_at IS NULL').get(taskId)) inherited.status = 'open';
     const runId = this.insert(taskId);
     if (runId !== 0) {
       writeRun(this.db, { taskId, runId }, () => {

@@ -18,7 +18,7 @@ async function endOf(
   seen: StepTurn = look,
 ): Promise<StepEnd> {
   const row: StepSessionRow = {
-    id: 1, run: { taskId: 1, runId: 1 }, state: 'running', reason: null, sessionId: 1, commandId: 'c', turnState: 'completed',
+    id: 1, run: { taskId: 1, runId: 1 }, stepId: 'a', state: 'running', reason: null, sessionId: 1, commandId: 'c', turnState: 'completed',
     reportCode: 'k', report, reportTurn: 'c', toldQuestionId: null, askedAgain: false, commandText: null, deliveringAnswer: null, lastTurnKind: null,
   };
   const told = vi.fn(async (_rowId: number, _end: StepEnd) => undefined);
@@ -41,7 +41,7 @@ async function endOf(
 
 describe('StepEndWatcher', () => {
   it('does not go on as done, or wait for an answer, while something it could not stop may be at work', async () => {
-    const report: StepReport = { outcome: 'done', summary: 's', reason: null, question: null, questionId: 'q' };
+    const report: StepReport = { outcome: 'done', summary: 's', reason: null, choice: null, question: null, questionId: 'q' };
     expect(await endOf(report)).toEqual({ outcome: 'error', reason: 'leftovers_not_stopped: runner_still_running; done' });
     expect(await endOf({ ...report, outcome: 'failed', reason: 'broke' }))
       .toEqual({ outcome: 'error', reason: 'leftovers_not_stopped: runner_still_running; failed: broke' });
@@ -50,7 +50,7 @@ describe('StepEndWatcher', () => {
   });
 
   it('gives up on a stop that does not come back, and asks none of a row that never had background work', async () => {
-    const report: StepReport = { outcome: 'done', summary: 's', reason: null, question: null, questionId: 'q' };
+    const report: StepReport = { outcome: 'done', summary: 's', reason: null, choice: null, question: null, questionId: 'q' };
     expect(await endOf(report, () => new Promise<void>(() => {})))
       .toEqual({ outcome: 'error', reason: 'leftovers_not_stopped: stop_timeout: the conversation did not stop in time; done' });
     const stop = vi.fn(async () => undefined);
@@ -60,7 +60,7 @@ describe('StepEndWatcher', () => {
 
   it('stops only the message that asked again, for a row called off while it was sent', async () => {
     const row: StepSessionRow = {
-      id: 1, run: { taskId: 1, runId: 1 }, state: 'running', reason: null, sessionId: 1, commandId: 'c', turnState: 'completed',
+      id: 1, run: { taskId: 1, runId: 1 }, stepId: 'a', state: 'running', reason: null, sessionId: 1, commandId: 'c', turnState: 'completed',
       reportCode: 'k', report: null, reportTurn: null, toldQuestionId: null, askedAgain: false, commandText: null,
       deliveringAnswer: null, lastTurnKind: 'step',
     };

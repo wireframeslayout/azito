@@ -233,7 +233,8 @@
       "resuming": "再開中…",
       "openFirstPane": "ウィンドウの先頭のペインを開く",
       "closeTab": "このタブを閉じる"
-    }
+    },
+    "moveToChat": "端末なしのチャットに移す"
   },
   "resourceWarning": {
     "title": "サーバーのリソースがひっ迫しています",

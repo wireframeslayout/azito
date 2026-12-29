@@ -26,7 +26,7 @@ export class StepSender {
       for (;;) {
         controller.signal.throwIfAborted();
         try {
-          await this.conversations.send(sessionId, { id: commandId, text });
+          await this.conversations.send(sessionId, { id: commandId, text }, controller.signal);
           return;
         } catch (err) {
           if (!(err instanceof NoPlaceError)) throw err;

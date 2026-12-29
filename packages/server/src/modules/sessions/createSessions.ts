@@ -1,9 +1,11 @@
 import path from 'path';
+import { harnessReader } from '../../shared/sessionRunner/harness/harnessReaders';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { conversationFiles } from './conversationExists';
+import { AdoptWindow } from './AdoptWindow';
 import { SessionTranscript } from './SessionTranscript';
 import { AttachmentFolders } from './attachmentFolders';
-import { cliCertainty, type CliCertainty } from './unreportedConversation';
+import { cliCertainty, unwrittenCertainty, type CliCertainty } from './unreportedConversation';
 import type { IWindowRepository } from '../windows/Window';
 import { claudeFolders } from './claudeFolder';
 import type { HubEndpoint } from './ConversationTools';
@@ -37,6 +39,7 @@ import { SessionForks } from './SessionForks';
 import type { ThreadConversations } from '../threads/ThreadConversations';
 import { SessionHandoff } from './SessionHandoff';
 import type { ISessionTerminal } from './terminal/ISessionTerminal';
+import { SessionPutAway } from './SessionPutAway';
 import type { Session } from './Session';
 import { SessionEvents, type SessionWaiting } from './SessionEvents';
 import { SessionRunners } from './SessionRunners';
@@ -50,6 +53,8 @@ import { onHubMoved, readHubId } from './host/hubId';
 import { Reconnections } from './Reconnections';
 import { ServerConversations } from './ServerConversations';
 import { assertServerReady } from './serverReady';
+import type { ConversationHarness } from './harness/ConversationHarness';
+import { NEW_CONVERSATION_HARNESS, conversationHarness, processesOf } from './harness/conversationHarnesses';
 import { agentHostOf, agentServerOf, remoteSessionIds, storedOn, type AgentHostsDeps } from './runnersEverywhere';
 import { agentRecords } from './agentRecords';
 import { HubStoppingError, stopGate, type StopGate } from './stopGate';
@@ -92,10 +97,14 @@ export interface SessionsDeps {
   worktreeServiceFactory: WorktreeServiceFactory;
   resourceGuard: ResourceGuard;
   transcriptSourceProvider: TranscriptSourceProvider;
-  windows: Pick<IWindowRepository, 'findAll' | 'findById'>;
+  windows: Pick<IWindowRepository, 'findAll' | 'findById' | 'findByServer' | 'findClaudeReports'>;
+  /** A question the hub knows to be waiting in a terminal window. */
+  hasPendingQuestion(windowId: number): boolean;
   /** The CLI's session starts still being placed (`CliConversationHooks`); `settle` is false when one stays unplaced. */
   cliStarts: { settle(serverName: string): Promise<boolean> };
-  threads: Pick<ThreadConversations, 'add'>;
+  threads: Pick<ThreadConversations, 'add' | 'archiveOne' | 'takeBack'>;
+  /** A thread's row changed with one of its conversations. */
+  threadChanged(threadId: number): void;
   composeReferences: SessionServiceDeps['composeReferences'];
   notify(sessionId: number): void;
   tools: ConversationTools;
@@ -111,8 +120,12 @@ export interface Sessions {
   transcript: SessionTranscript;
   /** The attachment folders a conversation or a window's chat may read. */
   attachmentFolders: AttachmentFolders;
+  /** What archiving a thread does to its conversations. */
+  putAway: SessionPutAway;
   /** Between the chat and a terminal. */
   handoff: SessionHandoff;
+  /** The conversation of a terminal window, taken into a chat. */
+  adoption: AdoptWindow;
   events: SessionEvents;
   requests: SessionRequests;
   /** Picks up the conversations after a start of the hub, and keeps looking at the unfinished ones. */
@@ -140,7 +153,7 @@ export interface Sessions {
 export function createSessions(deps: SessionsDeps): Sessions {
   const sessions = new SqliteSessionRepository(deps.db);
   const turns = new SqliteTurnRepository(deps.db);
-  const local = new LocalRunnerHost(hostOptions(deps, (id) => sessions.conversationIds(id)));
+  const local = new LocalRunnerHost(hostOptions(deps, sessions));
   const hubId = readHubId(deps.dataDir);
   const records = agentRecords(deps.dataDir, hubId);
   const agentHosts = { sessions, serverRepo: deps.serverRepo, transportFactory: deps.transportFactory, hubId, records, timing: deps.timing };
@@ -168,7 +181,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const readiness = { ...agentHosts, transportFactory: deps.transportFactory, harnessPrefix: deps.harnessPrefix };
   const locations = gate.object(new StartLocationPolicy(deps));
   const searchLocations = gate.object(new RememberedLocations(new StartLocationPolicy(deps)));
-  const requests = new SessionRequests(new SqliteRequestRepository(deps.db));
+  const requests = new SessionRequests(new SqliteRequestRepository(deps.db), (sessionId) => sessions.find(sessionId)!.harness);
   const events = new SessionEvents(deps.notify);
   const changed = (id: number): void => {
     const session = sessions.find(id);
@@ -188,7 +201,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     claudeFolder,
   }));
   const runners = new SessionRunners({
-    host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, tools: deps.tools, claudeEnv: deps.claudeEnv, maxChatsOf: deps.maxChatsOf, warn: deps.warn, blocked: deps.blocked,
+    host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, readerOf: harnessReader, tools: deps.tools, claudeEnv: deps.claudeEnv, maxChatsOf: deps.maxChatsOf, warn: deps.warn, blocked: deps.blocked,
     machineOf,
     underServerLock: gate.call((server, work) => deps.serverLock.withLock(server.name, async () => {
       if (stopped) throw new HubStoppingError();
@@ -200,7 +213,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       return work();
     })),
     // This machine's hooks come with the hub; an agent server's are updated on their own.
-    assertServerReady: gate.call((server) => assertServerReady(readiness, server)),
+    assertServerReady: gate.call((server, harness) => assertServerReady(readiness, server, harness)),
     remoteHub: gate.call((server: ServerConfig) => reachHubFrom(deps.transportFactory, server, deps.publicHubEndpoint)),
     conversationExists,
   });
@@ -225,7 +238,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     if (agentServerOf(agentHosts, id)) reconnections.add(id);
   };
   const service = new SessionService({
-    sessions, turns, requests, runners, delivery, host, locations, searchLocations, tools: deps.tools, configDir: deps.configDir, threads: deps.threads, composeReferences: deps.composeReferences, changed, warn: deps.warn,
+    sessions, turns, requests, runners, delivery, host, locations, searchLocations, tools: deps.tools, configDir: deps.configDir, threads: deps.threads, threadChanged: deps.threadChanged, composeReferences: deps.composeReferences, changed, warn: deps.warn,
     isUnreachable: (id) => reconnections.isUnreachable(id),
   });
   // What is being picked up now: waited for before the hub closes its database.
@@ -238,15 +251,29 @@ export function createSessions(deps: SessionsDeps): Sessions {
     void settled.then(() => underWay.delete(settled));
     return run;
   };
-  const cliCertain = cliCertainty({
+  const certainty = {
     sessions, windows: deps.windows, transcriptSourceProvider: deps.transcriptSourceProvider, claudeFolder, warn: deps.warn,
-    settle: (serverName) => deps.cliStarts.settle(serverName),
-  });
+    settle: (serverName: string) => deps.cliStarts.settle(serverName),
+  };
+  const cliCertain = cliCertainty(certainty);
+  const terminal = gate.object(deps.terminal(gate));
   const handoff = new SessionHandoff({
     cliCertain: gate.call(cliCertain),
     sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn, tools: deps.tools,
     claudeFolder: gate.call(claudeFolder), records: gate.object(handoffRecords(deps.transcriptSourceProvider, deps.warn)),
-    terminal: gate.object(deps.terminal(gate)), server: (name) => deps.serverRepo.findByName(name) ?? null,
+    terminal, server: (name) => deps.serverRepo.findByName(name) ?? null,
+  });
+  const adoption = new AdoptWindow({
+    sessions, terminal, handoff, locations, cliCertain: gate.call(unwrittenCertainty(certainty)), conversationExists, changed, warn: deps.warn,
+    windows: deps.windows, threads: deps.threads, mutex: deps.mutex, transcriptSourceProvider: deps.transcriptSourceProvider,
+    claudeFolder: gate.call(claudeFolder), localConfigDir: deps.configDir,
+    server: (name) => deps.serverRepo.findByName(name) ?? null,
+    assertNotBlocked: () => runners.assertNotBlocked(),
+    assertServerReady: gate.call((server: ServerConfig, harness: ConversationHarness) => assertServerReady(readiness, server, harness)),
+    hasPendingQuestion: deps.hasPendingQuestion,
+  });
+  const putAway = new SessionPutAway({
+    sessions, turns, requests, runners, delivery, host, service, handoff, tools: deps.tools, serverRepo: deps.serverRepo, changed,
   });
   const reconcile = (id: number): Promise<void> => pickUp(id).catch((err: unknown) => {
     deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);
@@ -295,7 +322,9 @@ export function createSessions(deps: SessionsDeps): Sessions {
     transcript: new SessionTranscript({
       sessions, turns, attachmentFolders, transcriptSourceProvider: deps.transcriptSourceProvider, server: (name) => deps.serverRepo.findByName(name) ?? null,
     }),
+    putAway,
     handoff,
+    adoption,
     cliCertain,
     events,
     requests,
@@ -376,7 +405,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     assertServerReady: async (serverName) => {
       const server = deps.serverRepo.findByName(serverName);
       // An unknown name is the start's own refusal to give.
-      if (server) await assertServerReady(readiness, server);
+      if (server) await assertServerReady(readiness, server, NEW_CONVERSATION_HARNESS);
     },
     // On this machine the runner's lock says it; for an agent server, the hub's own connection to it.
     holdsRunner: (id) => (agentServerOf(agentHosts, id) ? runners.holdsRemote(id) : local.holdsRunner(id)),
@@ -418,20 +447,22 @@ function createRunnerHosts(
   });
 }
 
-function hostOptions(deps: SessionsDeps, conversationIds: (sessionId: number) => string[]): LocalRunnerHostOptions {
+function hostOptions(deps: SessionsDeps, sessions: SqliteSessionRepository): LocalRunnerHostOptions {
   const { hostEnv } = deps;
   const local = deps.serverRepo.findAll().find((s) => s.type === 'local');
   return {
     root: path.join(deps.dataDir, 'sessions'),
     dbGeneration: CURRENT_GENERATION,
-    conversationIds,
+    conversationIds: (id) => sessions.conversationIds(id),
+    harnessesOf: (id) => processesOf(sessions.find(id)?.harness),
+    // Asked for a start only, which there is a row for.
+    hostHarnessOf: (id) => conversationHarness(sessions.find(id)!.harness).host(deps.claudeCommand),
     inspect: processInspector(hostEnv.platform, process.getuid?.() ?? 0, (spec) => runCommandSpec(spec, runHostOf(hostEnv))),
     platform: hostEnv.platform,
     uid: process.getuid?.() ?? 0,
     env: deps.env,
     guard: deps.secretFileGuard,
     runnerCommand: deps.runnerCommand,
-    claudeCommand: deps.claudeCommand,
     listProcesses: async () => {
       if (!local) throw new Error('No local server is registered');
       return deps.transportFactory.getTransport(local).listProcesses();

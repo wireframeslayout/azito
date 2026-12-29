@@ -15,7 +15,7 @@ import { Conversations } from '../messages/Conversations';
 import { MessageService } from '../messages/MessageService';
 import { SqliteMessageRepository } from '../messages/SqliteMessageRepository';
 import { createSessions, type Sessions } from '../sessions/createSessions';
-import { createFixture, destroyFixture, fakeLog, newConversation, openDb, sessionsDeps, until, type Fixture } from '../sessions/testing/sessionHarness';
+import { createFixture, destroyFixture, fakeLog, killRunnerAndClaude, newConversation, openDb, sessionsDeps, until, type Fixture } from '../sessions/testing/sessionHarness';
 import { createWikiModule, type WikiModule } from '../wiki/createWikiModule';
 import { wikiGitRunner } from '../wiki/WikiGit';
 import { WikiFiles } from '../wiki/WikiFiles';
@@ -24,6 +24,7 @@ import type { WikiAccess } from '../wiki/wikiTypes';
 import { createMcpModule, type McpModule } from './createMcpModule';
 import mcpRoutes from './routes';
 import { READ_CHUNK_CHARS } from './wikiTools';
+import { SqliteStepsRunStore } from '../workflows/steps/SqliteStepsRunStore';
 import { StepReports } from '../workflows/steps/runtime/StepReports';
 import { SqliteStepSessionRepository } from '../workflows/steps/runtime/SqliteStepSessionRepository';
 
@@ -64,6 +65,7 @@ beforeEach(async () => {
     env: process.env,
     projects: { findAll: () => PROJECTS, findById: (id) => PROJECTS.find((p) => p.id === id) ?? null },
     log: { warn },
+    changed: () => {},
   });
   await wiki.init();
   const messageRepo = new SqliteMessageRepository(db);
@@ -75,7 +77,7 @@ beforeEach(async () => {
     listSessions: () => sessions.service.list({ archived: false }),
   });
   mcp = createMcpModule({
-    db, wiki, messages, steps: new StepReports(new SqliteStepSessionRepository(db)), serverRepo: new SqliteServerRepository(db, null), hubAddress: () => ({ url: 'http://127.0.0.1:1', host: '127.0.0.1' }),
+    db, wiki, messages, steps: new StepReports(new SqliteStepSessionRepository(db), new SqliteStepsRunStore(db)), serverRepo: new SqliteServerRepository(db, null), hubAddress: () => ({ url: 'http://127.0.0.1:1', host: '127.0.0.1' }),
     holdsRunner: (id) => sessions.holdsRunner(id), warn,
     isOpening: () => false,
   });
@@ -137,7 +139,7 @@ async function seed(projectId: number | null, pageId: string, title: string, bod
   const { proposalId } = await wiki.changes.propose(OPERATOR, {
     scope, pageId, title, kind: 'procedure', source: 'a test', body, conflict: 'none', autoApply: false, provenance: { by: 'me', source: 'test' },
   });
-  await wiki.changes.apply(OPERATOR, proposalId, { revision: 1 });
+  await wiki.changes.apply(OPERATOR, proposalId, { revision: 1 }, null);
 }
 
 describe('what a conversation\'s claude is given', () => {
@@ -230,7 +232,7 @@ describe('the tools', () => {
     expect(answers.filter((a) => !a.isError)).toHaveLength(SESSION_PENDING_LIMIT);
     expect(answers.filter((a) => a.text.startsWith('too_many_pending'))).toHaveLength(3);
     const [first] = await wiki.queries.listProposals(OPERATOR, { status: 'pending' });
-    await wiki.changes.reject(OPERATOR, first!.id);
+    await wiki.changes.reject(OPERATOR, first!.id, null, null);
     expect((await tool(key, 'wiki_propose', newPage('One more', 'Body'))).isError).toBeUndefined();
   });
 });
@@ -268,13 +270,7 @@ describe('when a key stops working', () => {
     const { key } = await running();
     const { pid } = starts()[0]!;
     const record = JSON.parse(fs.readFileSync(path.join(fixture.dataDir, 'sessions', 'g2-1', '1', 'runner-1.json'), 'utf8')) as { pid: number };
-    process.kill(record.pid, 'SIGKILL');
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch (err) {
-      // claude may have ended with its runner, whose pipe it reads.
-      if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
-    }
+    killRunnerAndClaude({ pid: record.pid, claudePid: pid });
     await until(() => !sessions.holdsRunner(1), 'the lock to be let go');
     expect(await statusOf(key)).toBe(401);
   });

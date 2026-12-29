@@ -9,7 +9,7 @@ import type { TranscriptSource } from '../transcripts/sources/TranscriptSource';
 import { conversationFiles } from './conversationExists';
 import type { Session } from './Session';
 
-const session = { harnessSessionId: '12345678-1234-1234-1234-123456789abc', configDir: '/other/claude' } as Session;
+const session = { harness: 'claude', harnessSessionId: '12345678-1234-1234-1234-123456789abc', configDir: '/other/claude' } as Session;
 const server = { name: 's', type: 'agent' } as ServerConfig;
 
 function look(getJson: (url: string) => Promise<{ status: number; body: unknown }>) {

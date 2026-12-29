@@ -44,7 +44,9 @@ export type ThreadErrorCode =
   | 'parent_archived'
   | 'thread_archived'
   | 'project_mismatch'
-  | 'approval_conflict';
+  | 'approval_conflict'
+  | 'conversations_require_operator'
+  | 'conversations_left';
 
 export class ThreadError extends Error {
   readonly code: ThreadErrorCode;

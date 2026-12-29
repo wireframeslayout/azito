@@ -5,6 +5,7 @@ import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { ThreadConversations } from '../threads/ThreadConversations';
 import { addToThread } from './addToThread';
 import type { ReadFork } from './forkPoint';
+import { conversationHarness } from './harness/conversationHarnesses';
 import { SessionError, type Session } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertChatHasIt, assertNoProblem } from './SessionRunners';
@@ -48,7 +49,7 @@ export class SessionForks {
       const place = { threadId: source.taskId, projectId: source.projectId, forStep: false };
       const fork = addToThread(this.deps.threads, place, (threadId) => this.deps.sessions.createFork({
         projectId: source.projectId, taskId: threadId, serverName: location.server.name, cwd: location.cwd,
-        harnessSessionId: randomUUID(), configDir: source.configDir, model: source.model, effort: source.effort,
+        harness: source.harness, harnessSessionId: randomUUID(), configDir: source.configDir, model: source.model, effort: source.effort,
         permissionMode: source.permissionMode,
       }, {
         forkedFromSessionId: source.id,
@@ -102,6 +103,7 @@ export class SessionForks {
     if (session.archivedAt) throw new SessionError(409, 'archived', 'The conversation is archived');
     assertChatHasIt(session);
     assertNoProblem(session);
+    conversationHarness(session.harness);
     return session;
   }
 

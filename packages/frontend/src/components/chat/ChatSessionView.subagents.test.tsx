@@ -11,6 +11,7 @@ const seen = vi.hoisted(() => ({
 }));
 vi.mock('../../lib/watchedChats', () => ({ watchChat: (_id: number, element: Element) => { seen.watched = element; return () => {}; } }));
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
+vi.mock('../messages/panel/useMessagingView', () => ({ useMessagingView: () => ({ button: null, menuItem: null, dialog: null }) }));
 vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => vi.fn() }));
 vi.mock('./useSessions', () => ({ useSessionDetail: () => ({ data: { session: seen.session, turns: [], conversations: [], forks: [] }, refresh: vi.fn() }) }));
 vi.mock('./useSessionStream', () => ({ useSessionStream: () => ({}) }));

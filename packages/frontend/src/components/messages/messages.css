@@ -1,0 +1,23 @@
+.message-state { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text); white-space: nowrap; }
+/* The shape says the state as well as the colour: a ring, a disc, a check, a square. */
+.message-state-dot { flex: none; box-sizing: border-box; width: var(--space-2); height: var(--space-2); }
+.message-state.is-pending .message-state-dot { border: 2px solid var(--warning); border-radius: var(--radius-full); }
+.message-state.is-notified .message-state-dot { background: var(--accent); border-radius: var(--radius-full); }
+.message-state.is-read .message-state-dot { width: var(--space-1); margin-inline: 2px; border: solid var(--success); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.message-state.is-failed .message-state-dot { background: var(--danger); }
+.message-state-detail { order: 1; flex-basis: 100%; display: flex; flex-wrap: wrap; column-gap: var(--space-3); color: var(--text-dim); font-size: var(--font-xs); overflow-wrap: anywhere; }
+
+/* Icon, title, state, chevron. The chevron stays on the title's line however narrow the row is. */
+.message-row { container-type: inline-size; }
+/* With `.tool-run`, to win over its flex summary whichever stylesheet the bundle puts last. */
+.tool-run.message-row > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; row-gap: var(--space-1); }
+.message-row > summary > .message-row-title { grid-area: 1 / 2; display: flex; min-width: 0; white-space: pre; overflow-wrap: normal; }
+.message-row > summary > .message-state { grid-area: 1 / 3; }
+.message-row > summary > .message-state-detail { grid-column: 2 / -1; }
+.message-row > summary > .tool-run-chevron { grid-area: 1 / 4; }
+.message-row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.message-row-more { margin-top: var(--space-2); }
+
+@container (max-width: 30em) {
+  .message-row > summary > .message-state { grid-area: 2 / 2 / auto / -1; justify-self: start; }
+}
