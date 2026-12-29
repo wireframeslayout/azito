@@ -26,12 +26,11 @@ export interface UpdateState {
 const LOG_TAIL_DEFAULT = 200;
 
 /**
- * The longest an `update-run` can be between switching the pointer and writing that it succeeded: the service restart (each
- * of its commands is cut at 60 s; on Windows also the hub's 20 s to end and the sweeps of its processes), the health wait
- * (30 s, 90 s on Windows), and on Windows the tidying of the old versions (60 s for each look, 5 min for each folder removed).
- * 15 min covers that with room. A run that somehow takes longer is answered "not known", never with a wrong version.
+ * An `update-run` gives up after this long, so it is also the longest there can be between switching the pointer and writing
+ * that it succeeded: on Windows the old versions are tidied in between, up to 5 min for each. Shorter than the one hour the
+ * Task Scheduler allows the task, so that a run that hangs writes its state and puts the old version back itself.
  */
-const MAX_SWITCH_TO_SUCCESS_MS = 15 * 60_000;
+export const UPDATE_RUN_DEADLINE_MS = 50 * 60_000;
 
 /**
  * Persists the in-progress/last-run update state and log across hub restarts
@@ -87,7 +86,7 @@ export class UpdateStateManager {
     if (!last) return null;
     const [, at, fromVersion, toVersion] = last;
     const took = Date.parse(at) - switchedAtMs;
-    return toVersion === current && took >= 0 && took <= MAX_SWITCH_TO_SUCCESS_MS ? fromVersion : null;
+    return toVersion === current && took >= 0 && took <= UPDATE_RUN_DEADLINE_MS ? fromVersion : null;
   }
 
   readLog(tailLines: number = LOG_TAIL_DEFAULT): string[] {
