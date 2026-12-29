@@ -1,0 +1,156 @@
+import type { SqliteDatabase } from '../../shared/db/Database';
+import type { Action, ActionAnswer, ActionContent, ActionKind, ActionOrigin, ActionState } from './Action';
+
+interface ActionRow {
+  id: number;
+  request_id: string;
+  thread_id: number;
+  run_id: number | null;
+  session_id: number | null;
+  kind: ActionKind;
+  title: string;
+  detail: string;
+  options: string;
+  recommended: string | null;
+  evidence: string;
+  irreversible: number;
+  blocks: string | null;
+  rev: number;
+  state: ActionState;
+  answer: string | null;
+  withdrawn_reason: string | null;
+  created_at: string;
+  updated_at: string;
+  answered_at: string | null;
+  delivered_at: string | null;
+}
+
+const CLOSED_LIMIT = 100;
+
+function toAction(row: ActionRow): Action {
+  return {
+    id: row.id,
+    requestId: row.request_id,
+    threadId: row.thread_id,
+    runId: row.run_id,
+    sessionId: row.session_id,
+    kind: row.kind,
+    title: row.title,
+    detail: row.detail,
+    options: JSON.parse(row.options) as Action['options'],
+    recommended: row.recommended,
+    evidence: JSON.parse(row.evidence) as Action['evidence'],
+    irreversible: row.irreversible === 1,
+    blocks: row.blocks,
+    rev: row.rev,
+    state: row.state,
+    answer: row.answer === null ? null : JSON.parse(row.answer) as ActionAnswer,
+    withdrawnReason: row.withdrawn_reason,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    answeredAt: row.answered_at,
+    deliveredAt: row.delivered_at,
+  };
+}
+
+/** The columns a content is written to, `kind` aside (it never changes). */
+function contentColumns(content: ActionContent) {
+  return {
+    title: content.title,
+    detail: content.detail,
+    options: JSON.stringify(content.options),
+    recommended: content.recommended,
+    evidence: JSON.stringify(content.evidence),
+    irreversible: content.irreversible ? 1 : 0,
+    blocks: content.blocks,
+  };
+}
+
+export class SqliteActionRepository {
+  constructor(private readonly db: SqliteDatabase) {}
+
+  transaction<T>(work: () => T): T {
+    return this.db.transaction(work)();
+  }
+
+  insert(threadId: number, requestId: string, content: ActionContent, origin: ActionOrigin): number {
+    const made = this.db
+      .prepare(
+        `INSERT INTO actions (request_id, thread_id, run_id, session_id, kind, title, detail, options, recommended, evidence, irreversible, blocks)
+         VALUES (@requestId, @threadId, @runId, @sessionId, @kind, @title, @detail, @options, @recommended, @evidence, @irreversible, @blocks)`,
+      )
+      .run({ requestId, threadId, runId: origin.runId, sessionId: origin.sessionId, kind: content.kind, ...contentColumns(content) });
+    return Number(made.lastInsertRowid);
+  }
+
+  find(id: number): Action | null {
+    const row = this.db.prepare('SELECT * FROM actions WHERE id = ?').get(id) as ActionRow | undefined;
+    return row ? toAction(row) : null;
+  }
+
+  findByRequestId(requestId: string): Action | null {
+    const row = this.db.prepare('SELECT * FROM actions WHERE request_id = ?').get(requestId) as ActionRow | undefined;
+    return row ? toAction(row) : null;
+  }
+
+  answerIdOf(id: number): string | null {
+    const row = this.db.prepare('SELECT answer_id FROM actions WHERE id = ?').get(id) as { answer_id: string | null } | undefined;
+    return row ? row.answer_id : null;
+  }
+
+  /** False when the action is not open at that `rev`: nothing is written. */
+  answer(id: number, rev: number, answer: ActionAnswer, answerId: string): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE actions
+         SET state = CASE WHEN session_id IS NULL THEN 'done' ELSE 'answered' END,
+             answer = ?, answer_id = ?, answered_at = datetime('now'), updated_at = datetime('now')
+         WHERE id = ? AND state = 'open' AND rev = ?`,
+      )
+      .run(JSON.stringify(answer), answerId, id, rev);
+    return result.changes === 1;
+  }
+
+  edit(id: number, rev: number, content: ActionContent): void {
+    this.db
+      .prepare(
+        `UPDATE actions
+         SET title = @title, detail = @detail, options = @options, recommended = @recommended, evidence = @evidence,
+             irreversible = @irreversible, blocks = @blocks, rev = rev + 1, updated_at = datetime('now')
+         WHERE id = @id AND state = 'open' AND rev = @rev`,
+      )
+      .run({ id, rev, ...contentColumns(content) });
+  }
+
+  withdraw(id: number, reason: string): void {
+    this.db
+      .prepare(
+        "UPDATE actions SET state = 'withdrawn', withdrawn_reason = ?, updated_at = datetime('now') WHERE id = ? AND state = 'open'",
+      )
+      .run(reason, id);
+  }
+
+  /** Open actions, oldest first, without those of archived threads. */
+  openItems(threadId?: number): Action[] {
+    const rows = this.db
+      .prepare(
+        `SELECT actions.* FROM actions JOIN tasks ON tasks.id = actions.thread_id
+         WHERE actions.state = 'open' AND tasks.archived_at IS NULL ${threadId === undefined ? '' : 'AND actions.thread_id = ?'}
+         ORDER BY actions.id`,
+      )
+      .all(...(threadId === undefined ? [] : [threadId])) as ActionRow[];
+    return rows.map(toAction);
+  }
+
+  /** The newest actions that are no longer open. */
+  closedItems(threadId?: number): Action[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM actions
+         WHERE state IN ('answered', 'done', 'withdrawn') ${threadId === undefined ? '' : 'AND thread_id = ?'}
+         ORDER BY id DESC LIMIT ${CLOSED_LIMIT}`,
+      )
+      .all(...(threadId === undefined ? [] : [threadId])) as ActionRow[];
+    return rows.map(toAction);
+  }
+}
