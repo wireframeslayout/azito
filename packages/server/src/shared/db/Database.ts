@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import type { SecretFileGuard } from '../os/secretFileGuard';
 
+import { completeOlderRows } from './completeOlderRows';
 import * as m001 from './migrations/001_initial_schema';
 import * as m002 from './migrations/002_legacy_migrations';
 import * as m003 from './migrations/003_seed_defaults';
@@ -207,5 +208,6 @@ export function openDatabase(dbPath: string, options: OpenDatabaseOptions = {}):
   }
 
   applyMigrations(db, options);
+  completeOlderRows(db);
   return db;
 }
