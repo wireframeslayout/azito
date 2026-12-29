@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
+import i18n from 'i18next';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '../../i18n';
 import { listPanes } from '../../hooks/paneLayoutTree';
+import { listNames } from '../frame/unsavedWork';
 import { fits, paneView } from '../frame/next/tabs/paneView';
 import { activeKey, mergePanes, moveToSide, neighborPane, openTab, openTabBeside, splitWith } from '../frame/next/tabs/tabsState';
 import { loadTabs, saveTabs } from '../frame/next/tabs/tabsStorage';
@@ -120,5 +123,13 @@ describe('the saved tabs of a thread', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
     expect(() => keepThreadTabs([1], new Set())).not.toThrow();
     vi.restoreAllMocks();
+  });
+});
+
+describe('the names a question about losing tabs says', () => {
+  it('are three at most, and how many more', async () => {
+    await i18n.changeLanguage('en');
+    expect(listNames(['a', 'b', 'c'], i18n.t)).toBe('a, b, c');
+    expect(listNames(['a', 'b', 'c', 'd', 'e'], i18n.t)).toBe('a, b, c and 2 more');
   });
 });
