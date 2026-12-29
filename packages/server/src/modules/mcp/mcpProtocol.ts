@@ -151,7 +151,6 @@ export class McpProtocol {
 
 /** For the log. A failure of a thread tool is named only: its message may carry what was written. */
 function failureOf(tool: string, err: unknown): string {
-  if (!(err instanceof Error)) return THREAD_TOOL_NAMES.includes(tool) ? typeof err : String(err);
-  if (!THREAD_TOOL_NAMES.includes(tool)) return err.message;
-  return `${err.name} ${(err as { code?: string }).code ?? ''}`.trimEnd();
+  if (!THREAD_TOOL_NAMES.includes(tool)) return err instanceof Error ? err.message : String(err);
+  return err instanceof Error ? `${err.name} ${(err as { code?: string }).code ?? ''}`.trimEnd() : typeof err;
 }

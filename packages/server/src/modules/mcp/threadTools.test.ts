@@ -220,6 +220,22 @@ describe('what the tools cannot be made to do', () => {
     expect(count('tasks')).toBe(before);
   });
 
+  it('create a subthread under the thread the conversation left while the call waited', async () => {
+    const first = await harness.running();
+    const second = await harness.running();
+    const left = threadOf(first.id);
+    let release = () => {};
+    const held = harness.threadGate.withKeyLock(String(left), () => new Promise<void>((resolve) => { release = resolve; }));
+    const waiting = answered(first.key, 'create_subthread', { title: 'moved' });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    moveTo(first.id, threadOf(second.id));
+    release();
+    await held;
+    const child = Number(String((await waiting).thread).slice(1));
+    expect(db.prepare('SELECT parent_id FROM tasks WHERE id = ?').pluck().get(child)).toBe(threadOf(second.id));
+    expect(db.prepare('SELECT COUNT(*) FROM tasks WHERE parent_id = ?').pluck().get(left)).toBe(0);
+  });
+
   it('be used by a workflow step, which is not shown them', async () => {
     const { id, key } = await harness.running();
     db.prepare('UPDATE sessions SET for_step = 1 WHERE id = ?').run(id);
