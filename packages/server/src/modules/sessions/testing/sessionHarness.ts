@@ -213,6 +213,7 @@ const agents = new Map<string, TestAgent>();
 
 /** The network between the hub and the fixture's agent (agent mode only). */
 export const networkOf = (fixture: Fixture) => agents.get(fixture.root)!.network;
+export const testAgentOf = (fixture: Fixture): TestAgent => agents.get(fixture.root)!;
 
 export async function startHarness(fixture: Fixture, options: HarnessOptions = {}): Promise<Harness> {
   if (ON_AGENT) {

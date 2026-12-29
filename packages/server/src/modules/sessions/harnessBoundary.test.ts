@@ -19,6 +19,17 @@ describe('the common side of the conversations', () => {
   });
 });
 
+/** What opens a conversation in a terminal and takes it back: its command line, trust and program are the harness's. */
+const TERMINAL = ['SessionHandoff.ts', 'terminal/SessionTerminal.ts'];
+
+const CLAUDE_CLI = /buildCliLaunch|ensureClaudeTrust|CLAUDE_|isClaude|['"`]claude['"`]/;
+
+describe('what opens a conversation in a terminal', () => {
+  it.each(TERMINAL)('%s knows no command line of Claude Code', (file) => {
+    expect(code(fs.readFileSync(path.join(__dirname, file), 'utf8')).match(CLAUDE_CLI)?.[0] ?? null).toBeNull();
+  });
+});
+
 /** What reads a runner's records, or drives the harness: only the common events, never the shape of a line of Claude Code. */
 const EVENTS_ONLY = ['../../runner/Conversation.ts', '../../runner/HubConnection.ts', '../../runner/runSession.ts', 'applyRunnerRecord.ts', 'requests/SessionRequests.ts'];
 

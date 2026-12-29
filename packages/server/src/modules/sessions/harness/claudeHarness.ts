@@ -1,3 +1,4 @@
+import { ensureClaudeTrust } from '../../agents/claude/ensureClaudeTrust';
 import { appliedSettings } from '../appliedSettings';
 import { buildClaudeArgs, launchSignature, withPermissionMode } from '../claudeArgs';
 import { claudeHomeOf } from '../claudeFolder';
@@ -6,6 +7,7 @@ import { claudeHostHarness, claudeProcesses } from '../host/harness/claudeHostHa
 import { replyTo } from '../requests/answers';
 import { isGranted, sessionUpdates } from '../requests/permissionGrants';
 import { sessionAllowance } from '../requests/sessionAllowance';
+import { buildCliLaunch } from '../terminal/cliLaunch';
 import type { ConversationHarness, HarnessRequests } from './ConversationHarness';
 
 const claudeRequests: HarnessRequests = {
@@ -21,6 +23,13 @@ export const claudeHarness: ConversationHarness = {
   name: 'claude',
   label: 'Claude Code',
   processes: claudeProcesses,
+  everyAgentRunsIt: true,
+  terminal: {
+    workerType: 'claude',
+    launch: buildCliLaunch,
+    folderOf: (deps, server) => deps.claudeFolder(server),
+    trustFolder: ensureClaudeTrust,
+  },
   host: claudeHostHarness,
   requests: claudeRequests,
   launchArgs: buildClaudeArgs,

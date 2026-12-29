@@ -1,14 +1,19 @@
 import type { IFileOps } from '../../../shared/fs/fileOps';
+import type { EnsureClaudeTrustResult } from '../../agents/claude/ensureClaudeTrust';
+import type { ProgramLaunch } from '../../agents/WorkerLaunch';
+import type { IServerTransport } from '../../servers/transport/ServerTransport';
 import type { ServerConfig } from '../../servers/Server';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
 import type { AppliedSettings } from '../appliedSettings';
-import type { ClaudeFolderOf } from '../claudeFolder';
+import type { ClaudeFolder, ClaudeFolderOf } from '../claudeFolder';
 import type { HarnessProcesses, HostHarness } from '../host/harness/HostHarness';
 import type { Answer, PendingRequest } from '../requests/PendingRequest';
 import type { Reply } from '../requests/answers';
 import type { SessionAllowanceItem } from '../requests/sessionAllowance';
 import type { PermissionMode, Session } from '../Session';
 import type { StartMode } from '../startMode';
+import type { CliLaunchTarget } from '../terminal/cliLaunch';
+import type { CliToolsFiles } from '../terminal/cliTools';
 
 export interface RecordFolderDeps {
   transportFactory: TransportFactory;
@@ -25,6 +30,20 @@ export interface HarnessRequests {
   allowance(suggestions: Record<string, unknown>[]): { canAllow: boolean; items: SessionAllowanceItem[] | null };
 }
 
+/** The interactive CLI of a harness, in a terminal window. */
+export interface HarnessTerminal {
+  /** What the window's row records as running in it. */
+  workerType: string;
+  /** The program that continues the conversation; `resume`: its file exists. */
+  launch(
+    session: Session, resume: boolean, command: string[], tools: CliToolsFiles | null, folder: ClaudeFolder, target: CliLaunchTarget,
+  ): ProgramLaunch;
+  /** Where the server keeps a conversation that names no folder of its own. */
+  folderOf(deps: Pick<RecordFolderDeps, 'claudeFolder'>, server: ServerConfig): Promise<ClaudeFolder>;
+  /** Has the folder accepted in the file the CLI reads. */
+  trustFolder(transport: IServerTransport, folder: string, configDir: string | null): Promise<EnsureClaudeTrustResult>;
+}
+
 /** What the hub asks of the harness a conversation runs on. Nothing here is the same for every harness. */
 export interface ConversationHarness {
   /** As `sessions.harness` names it. */
@@ -32,6 +51,10 @@ export interface ConversationHarness {
   /** As the user is told of it. */
   label: string;
   processes: HarnessProcesses;
+  /** An agent from before harness names runs it: no agent is asked whether it can. */
+  everyAgentRunsIt: boolean;
+  /** Absent: the harness has no CLI, and its conversations are not opened in a terminal. */
+  terminal?: HarnessTerminal;
   host(command: string[]): HostHarness;
   requests: HarnessRequests;
   launchArgs(session: Session, start: StartMode, allowedTools: string[]): string[];

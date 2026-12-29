@@ -2,7 +2,8 @@
 import type { ProcessEntry } from '../../../shared/os/processList';
 import { isBareShellCommand, programFileName } from '../../../shared/os/shellCommands';
 import type { ProcessId } from '../../../shared/sessionRunner/processTree';
-import { isClaudeCommand, isClaudeProcess, openedConversations, opensConversation, splitCommandLine } from '../host/commandLine';
+import { isClaudeCommand, isClaudeProcess, openedConversations, splitCommandLine } from '../host/commandLine';
+import type { HarnessProcesses } from '../host/harness/HostHarness';
 
 export interface WindowProcesses {
   claudes: ProcessId[];
@@ -76,6 +77,7 @@ export function claudesInWindow(platform: NodeJS.Platform, processes: ProcessEnt
 /** `panes`: the process each pane was started with; null when the mux does not tell it. */
 export function windowProcesses(
   platform: NodeJS.Platform, processes: ProcessEntry[], panes: (number | null)[], conversationIds: ReadonlySet<string>,
+  harness: HarnessProcesses,
 ): WindowProcesses {
   const byPid = new Map(processes.map((p) => [p.pid, p]));
   const argvOf = (p: ProcessEntry): string[] => splitCommandLine(platform, p.commandLine);
@@ -83,7 +85,7 @@ export function windowProcesses(
   const tree = below(processes, roots);
   const claudes = [...tree].map((pid) => byPid.get(pid)!).filter((p) => {
     const argv = argvOf(p);
-    return isClaudeProcess(argv) && opensConversation(argv, conversationIds);
+    return harness.isProcess(argv) && harness.opensConversation(argv, conversationIds);
   });
   // What belongs to them: what they started, and what started them (a shell, or a shim on Windows).
   const theirs = new Set(claudes.map((p) => p.pid));
@@ -104,7 +106,7 @@ export function windowProcesses(
   const hidden = panes.filter((pid) => pid === null || !byPid.has(pid)).map(() => 'a pane that cannot be looked into');
   return {
     claudes: claudes.filter((p) => p.startMs !== null).map((p) => ({ pid: p.pid, startMs: p.startMs! })),
-    others: [...names, ...hidden, ...claudes.filter((p) => p.startMs === null).map(() => 'a claude whose start time cannot be read')],
-    otherClaude: rest.some((p) => isClaudeCommand(argvOf(p))),
+    others: [...names, ...hidden, ...claudes.filter((p) => p.startMs === null).map(() => `a ${harness.programName} whose start time cannot be read`)],
+    otherClaude: rest.some((p) => harness.isCommand(argvOf(p))),
   };
 }

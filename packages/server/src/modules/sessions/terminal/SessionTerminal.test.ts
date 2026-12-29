@@ -9,7 +9,7 @@ import { SessionTerminal, type SessionTerminalDeps } from './SessionTerminal';
 const ID = '11111111-2222-4333-8444-555555555555';
 const session = {
   id: 7, projectId: 1, serverName: 'local', harnessSessionId: ID, cwd: '/work/it', configDir: '/cfg', model: 'opus[1m]',
-  effort: 'high', permissionMode: 'default', title: null,
+  effort: 'high', permissionMode: 'default', title: null, harness: 'claude',
 } as Session;
 const server = { name: 'local', type: 'local', defaultMux: 'tmux' } as never;
 
@@ -29,7 +29,7 @@ function build(platform: 'linux' | 'win32', serverInUse: unknown = server, stopp
   const trustFolder = vi.fn(async (_server: unknown, _folder: string, _configDir: string | null) => ({ action: 'registered' as const }));
   const warn = vi.fn();
   const terminal = new SessionTerminal({
-    trustFolder, windowRepo, muxDriverRegistry: { resolve: () => driver }, serverRepo: { findByName: (name: string) => (name === 'local' ? serverInUse : null) },
+    trustFolder: (_terminal: unknown, ...args: Parameters<typeof trustFolder>) => trustFolder(...args), windowRepo, muxDriverRegistry: { resolve: () => driver }, serverRepo: { findByName: (name: string) => (name === 'local' ? serverInUse : null) },
     serverIsolationMutex: new KeyedMutex(), transportFactory: { hostProfileFor: () => ({ platform, arch: 'x64' }) },
     uiTokenEnv: () => ({}), claudeCommand: ['claude'], claudeFolder: async () => ({ folder: '/home/u/.claude', named: null, inherited: null, asProgram: platform === 'win32' }), cliTools: () => ({ configFile: '/data/it/cli-mcp.json', allowedTools: ['a', 'b'], env: { NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' } }), windowsChanged: () => {}, warn,
   } as unknown as SessionTerminalDeps, stopGate(stopped));
