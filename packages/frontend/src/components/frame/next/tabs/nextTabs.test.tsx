@@ -18,8 +18,11 @@ const mocks = vi.hoisted(() => ({
   platform: null as 'win32' | null,
   servers: { servers: [] as { name: string; aliases?: string[] }[], serversLoaded: false },
   setActiveTabId: vi.fn(),
+  readOnly: false,
 }));
 
+vi.mock('../../../../hooks/useAuthSelf', () => ({ useIsReadOnly: () => mocks.readOnly }));
+vi.mock('../../../threads/ThreadView', () => ({ default: () => null }));
 vi.mock('../../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => mocks.servers }));
 vi.mock('../../../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ setActiveTabId: mocks.setActiveTabId }) }));
 vi.mock('../../../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
@@ -76,6 +79,7 @@ beforeEach(async () => {
   mocks.platform = null;
   mocks.servers = { servers: [], serversLoaded: false };
   mocks.setActiveTabId.mockClear();
+  mocks.readOnly = false;
   Element.prototype.scrollIntoView = () => {};
   vi.stubGlobal('CSS', { escape: (value: string) => value });
   await i18n.changeLanguage('en');
@@ -254,5 +258,52 @@ describe('the tabs on screen', () => {
     expect(tab('a.md')).toHaveAttribute('aria-selected', 'true');
     expect(mocks.toast).toHaveBeenCalledTimes(1);
     vi.restoreAllMocks();
+  });
+});
+
+describe('a tab of a thread', () => {
+  const thread = { id: 'thread:612', kind: 'thread', title: 'Secret plan', openerId: null, data: { threadId: 612, sessionId: 34 } };
+  const show = () => {
+    localStorage.setItem(TABS_KEY, JSON.stringify({ v: 1, tabs: [thread], activeId: thread.id }));
+    return render(<HotkeyProvider><ConfirmProvider><Screen /></ConfirmProvider></HotkeyProvider>);
+  };
+
+  it('counts its conversation as watched', () => {
+    show();
+    expect(mocks.setActiveTabId).toHaveBeenLastCalledWith('chat:34');
+    act(() => tabs.setData(thread.id, { threadId: 612, sessionId: 35 }));
+    expect(mocks.setActiveTabId).toHaveBeenLastCalledWith('chat:35');
+  });
+
+  const saved = () => JSON.parse(localStorage.getItem(TABS_KEY)!) as { tabs: { title: string | null; data: unknown }[] };
+
+  it('lets go of its conversation, and counts none as watched', () => {
+    show();
+    act(() => tabs.setData(thread.id, { threadId: 612, sessionId: undefined }));
+    expect(mocks.setActiveTabId).toHaveBeenLastCalledWith(thread.id);
+    expect(saved().tabs[0].data).toEqual({ threadId: 612 });
+  });
+
+  it('keeps no saved name of a thread or a conversation on a read-only device', () => {
+    mocks.readOnly = true;
+    const chat = { id: 'chat:5', kind: 'chat', title: 'Secret talk', openerId: null, data: { projectId: 1, sessionId: 5 } };
+    localStorage.setItem(TABS_KEY, JSON.stringify({ v: 1, tabs: [thread, chat, entry('a.md')], activeId: 'storage-file:1:a.md' }));
+    const view = render(<HotkeyProvider><ConfirmProvider><Screen /></ConfirmProvider></HotkeyProvider>);
+    expect(localStorage.getItem(TABS_KEY)).not.toContain('Secret');
+    expect(view.container.innerHTML).not.toContain('Secret');
+    expect(saved().tabs.map((t) => t.title)).toEqual([null, null, 'a.md']);
+  });
+
+  it('is named by its number while the thread has no name', () => {
+    show();
+    act(() => tabs.setTitle(thread.id, ''));
+    expect(screen.getByRole('tab', { name: '#612' })).toBeInTheDocument();
+  });
+
+  it('is named by its number alone on a read-only device', () => {
+    mocks.readOnly = true;
+    const { container } = show();
+    expect(screen.getByRole('tab', { name: '#612' })).toBeInTheDocument();
+    expect(container.innerHTML).not.toContain('Secret plan');
   });
 });
