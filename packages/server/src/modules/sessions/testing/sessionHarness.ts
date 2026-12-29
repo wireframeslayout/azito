@@ -10,6 +10,8 @@ import { openDatabase } from '../../../shared/db/Database';
 import { createSecretFileGuard } from '../../../shared/os/secretFileGuard';
 import { initSecretBox } from '../../../shared/crypto/SecretBox';
 import { resolveCurrentHostEnv } from '../../../shared/os/hostEnv';
+import { listProcessesWith } from '../../../shared/os/processList';
+import { runCommandSpec, runHostOf } from '../../../shared/exec/runCommandSpec';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import { TransportFactory } from '../../servers/transport/TransportFactory';
 import { SqliteServerRepository } from '../../servers/SqliteServerRepository';
@@ -275,6 +277,15 @@ export function isAlive(pid: number): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * The fake claudes of this fixture that run now, with their command lines. A pid alone does not tell on Windows, where the
+ * number of a process that has ended is soon given to another one.
+ */
+export async function runningClaudes(fixture: Fixture): Promise<Array<{ pid: number; commandLine: string }>> {
+  const processes = await listProcessesWith(process.platform, (spec) => runCommandSpec(spec, runHostOf(resolveCurrentHostEnv())));
+  return processes.filter(({ commandLine }) => commandLine.includes(path.basename(fixture.root)) && commandLine.includes(path.basename(fixture.fakeClaude)));
 }
 
 /** The process record a runner wrote. */

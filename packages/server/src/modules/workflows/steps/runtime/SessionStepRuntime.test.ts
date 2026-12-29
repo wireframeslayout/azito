@@ -9,7 +9,7 @@ import type { IContentExtractor } from '../../../llm/ContentExtractor';
 import type { RunRef } from '../../../runs/Run';
 import { SqliteRunRepository } from '../../../runs/SqliteRunRepository';
 import {
-  createFixture, deliveries, destroyFixture, fakeLog, runnerRecord, startHarness, isAlive, liveClaudes, until, type Fixture, type Harness, type HarnessOptions,
+  createFixture, deliveries, destroyFixture, fakeLog, runnerRecord, runningClaudes, startHarness, isAlive, liveClaudes, until, type Fixture, type Harness, type HarnessOptions,
 } from '../../../sessions/testing/sessionHarness';
 import { SqliteTaskRepository } from '../../../tasks/SqliteTaskRepository';
 import { hashRunSnapshot } from '../../snapshot/fingerprint';
@@ -526,6 +526,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
   const inOneConversation = [step('a', [], { conversation: 'run' }), step('b', ['a'], { conversation: 'run' })];
   const startedClaudes = () => fakeLog(fixture).filter((entry) => entry.start) as Array<{ pid: number; start: string[] }>;
 
+  const firstClaudeIsGone = () => expect.poll(async () => (await runningClaudes(fixture)).filter(({ pid }) => pid === startedClaudes()[0].pid), { timeout: 30_000, interval: 500 }).toEqual([]);
+
   it('stops what a step left scheduled before going on, and does not resume the conversation that would bring it back', async () => {
     await start();
     const run = makeRun(inOneConversation, { a: `cron:600000 hold:${flag('a')}`, b: `hold:${flag('b')}` });
@@ -536,8 +538,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     release('a');
     const b = await handedOver('b');
     expect(rowOf('a')!.state).toBe('done');
-    // On Windows a process that has ended may be seen for a moment more.
-    await until(() => !isAlive(startedClaudes()[0].pid), 'the first claude to be gone');
+    await firstClaudeIsGone();
     expect(b.sessionId).not.toBe(a.sessionId);
     expect(b.note).toBe(`new_conversation: conversation ${a.sessionId} can take no message`);
     expect(harness.sessions.service.summary(b.sessionId!).schedules).toEqual([]);
@@ -549,12 +550,12 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     await execution.runner.begin(run);
     const a = await handedOver('a');
     await until(() => harness.sessions.service.summary(a.sessionId!).schedules.length === 1, 'the schedule');
+    expect((await runningClaudes(fixture)).map(({ pid }) => pid)).toEqual([startedClaudes()[0].pid]);
     report(a);
     release('a');
     const b = await handedOver('b');
     expect(b.sessionId).toBe(a.sessionId);
-    // On Windows a process that has ended may be seen for a moment more.
-    await until(() => !isAlive(startedClaudes()[0].pid), 'the first claude to be gone');
+    await firstClaudeIsGone();
   });
 
   it('forks a step\'s conversation into an ordinary chat', async () => {
