@@ -3,6 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { formatWindowId } from '@azito/shared';
 import { useAgentActivity } from '../../hooks/useAgentActivity';
+import { useHeldStill } from '../../hooks/useHeldStill';
+import { useKeptPlaces } from '../../hooks/useKeptPlaces';
+import { pressValue, usePressGuard } from '../../hooks/usePressGuard';
 import { useChatSessions } from '../../hooks/useChatSessions';
 import { useThreads } from '../../hooks/useThreads';
 import { useWorkspaceCatalog } from '../../hooks/useWorkspaceCatalog';
@@ -14,7 +17,7 @@ import { Button } from '../ui/Button';
 import { CompactState } from '../ui/EmptyState';
 import ThreadMark from './ThreadMark';
 import ThreadRow from './ThreadRow';
-import { buildThreadTree, chatKey, FIRST_THREADS, MORE_THREADS, threadKey, threadRows, visibleThreads, type ThreadNode, type ThreadRowModel } from './threadList';
+import { buildThreadTree, chatKey, FIRST_THREADS, MORE_THREADS, rowGroups, threadKey, threadRows, visibleThreads, type ThreadNode, type ThreadRowModel } from './threadList';
 import { chatSignals, markSources, mustShow, ownSignals, pickMark, totalSignals } from './threadMark';
 import { useTreeKeys } from './useTreeKeys';
 import './threadTree.css';
@@ -68,35 +71,44 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
   const openThread = useOpenThread();
   const { open, setOpen } = useOpenThreads();
   const [limit, setLimit] = useState(FIRST_THREADS);
-  const [pointed, setPointed] = useState(false);
-  const viewed = useViewed(chats);
-  /** The place of each row as it was last drawn. */
-  const drawnOrder = useRef(new Map<string, number>());
+  const { still, handlers: stillHandlers } = useHeldStill();
   const [usingKeys, setUsingKeys] = useState(false);
-
+  /** Numbers the times a pressed row was found gone, so that each is said. */
+  const [goneNotice, setGoneNotice] = useState(0);
+  const viewed = useViewed(chats);
+  /** The rows on screen, and what stands around them, as last drawn. */
+  const drawn = useRef({ view: '', keys: new Set<string>(), more: 0, stale: false });
   const tree = useMemo(() => buildThreadTree(threads, chats), [threads, chats]);
   const sources = useMemo(() => markSources(entries, finishedEntries), [entries, finishedEntries]);
   const totals = useMemo(() => new Map(tree.map((node) => [node.thread.id, totalSignals(node, sources)])), [tree, sources]);
   const projectNames = useMemo(() => new Map(allProjects.map((project) => [project.id, project.name])), [allProjects]);
 
-  const held = pointed || usingKeys ? drawnOrder.current : null;
+  // Asking for more lays the list out anew; nothing else does while it is held.
+  const view = String(limit);
+  const placed = (still || usingKeys) && drawn.current.view === view && drawn.current.keys.size > 0 ? drawn.current.keys : null;
   const isViewed = (node: ThreadNode): boolean => node.thread.id === viewed.threadId
     || node.chats.some((chat) => chat.id === viewed.sessionId)
     || node.children.some(isViewed);
   const shown = visibleThreads(tree, limit, (node) => mustShow(totals.get(node.thread.id)!)
     || isViewed(node)
-    || held?.has(threadKey(node.thread.id)) === true);
-  const rows = threadRows(shown, open, held);
-  const hidden = tree.length - shown.length;
+    || placed?.has(threadKey(node.thread.id)) === true);
+  const groups = useKeptPlaces(rowGroups(shown, placed), placed !== null, view);
+  const rows = threadRows(groups, open);
+  const more = placed ? drawn.current.more : tree.length - shown.length;
+  const staleShown = placed ? drawn.current.stale : stale;
+  // The same for the same input, so it can be noted while drawing.
+  drawn.current = { view, keys: new Set(groups.flatMap((group) => group.rows.map((row) => row.key))), more, stale: staleShown };
   const selectedKey = selectedKeyOf(rows, viewed);
 
   const titleOf = ({ thread }: ThreadNode) => thread.title || `#${thread.id}`;
   const projectOf = (projectId: number | null) =>
     (projectId === null ? t('frame.next.threads.crossProject') : projectNames.get(projectId) ?? '');
 
+  const rowAt = (key: string) => rows.find((row) => row.key === key && !row.gone);
+  const sayGone = () => setGoneNotice((n) => n + 1);
   const toggle = (key: string) => {
-    const row = rows.find((r) => r.key === key);
-    if (row?.kind !== 'thread') return;
+    const row = rowAt(key);
+    if (row?.kind !== 'thread' || !row.expandable) return;
     setOpen(row.node.thread.id, !row.expanded, complete ? new Set(threads.map((thread) => thread.id)) : null);
   };
   const activate = (key: string) => {
@@ -104,24 +116,35 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
       setLimit((now) => now + MORE_THREADS);
       return;
     }
-    const row = rows.find((r) => r.key === key);
-    if (!row) return;
+    const row = rowAt(key);
+    if (!row) {
+      sayGone();
+      return;
+    }
     if (row.kind === 'chat') openThread({ threadId: row.node.thread.id, sessionId: row.chat.id });
     else openThread({ threadId: row.node.thread.id, title: row.node.thread.title || null });
     onOpen?.();
   };
+  // A click that landed on something else than what was pressed: what was pressed is done, if it is still there.
+  const guard = usePressGuard((_clicked, pressed) => {
+    if (pressed === undefined) return;
+    const [what, key] = pressed.split('/');
+    if (what === 'open') activate(key);
+    else if (what === 'more') activate(MORE_KEY);
+    else if (rowAt(key)) toggle(key);
+    else sayGone();
+  });
 
   const keys = useTreeKeys({
     rows: [
       ...rows.map((row) => ({ key: row.key, level: row.level, expanded: row.kind === 'thread' && row.expandable ? row.expanded : undefined })),
-      ...(hidden > 0 ? [{ key: MORE_KEY, level: 1 }] : []),
+      ...(more > 0 ? [{ key: MORE_KEY, level: 1 }] : []),
     ],
     selectedKey,
     onToggle: toggle,
     onActivate: activate,
     onUsingKeys: setUsingKeys,
   });
-  useLayoutEffect(() => { drawnOrder.current = new Map(rows.map((row, index) => [row.key, index])); });
 
   if (!loaded) {
     if (error === null) return <LoadingRows />;
@@ -137,19 +160,33 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
   }
 
   return (
-    <div className="thread-list">
-      {stale && <p className="thread-list-note" role="status" title={error ?? undefined}>{t('frame.next.threads.stale')}</p>}
-      {tree.length === 0 && <p className="thread-list-empty">{t('frame.next.threads.empty')}</p>}
-      {tree.length > 0 && (
-        <div
-          role="tree"
-          aria-label={t('frame.next.threads.label')}
-          {...keys.treeProps}
-          onPointerEnter={() => setPointed(true)}
-          onPointerLeave={() => setPointed(false)}
-        >
+    <div
+      className="thread-list"
+      {...guard.handlers}
+      onPointerDownCapture={(event) => {
+        guard.handlers.onPointerDownCapture(event);
+        stillHandlers.onPointerDownCapture();
+      }}
+      onPointerEnter={stillHandlers.onPointerEnter}
+      onPointerLeave={stillHandlers.onPointerLeave}
+      onWheel={stillHandlers.onWheel}
+    >
+      <span className="sr-only" aria-live="polite">
+        {goneNotice > 0 && <span key={goneNotice}>{t('frame.next.threads.pressedGone')}</span>}
+      </span>
+      {staleShown && <p className="thread-list-note" role="status" title={error ?? undefined}>{t('frame.next.threads.stale')}</p>}
+      {tree.length === 0 && rows.length === 0 && <p className="thread-list-empty">{t('frame.next.threads.empty')}</p>}
+      {rows.length > 0 && (
+        <div role="tree" aria-label={t('frame.next.threads.label')} {...keys.treeProps}>
           {rows.map((row) => {
-            const common = { ...keys.itemProps(row.key), level: row.level, selected: row.key === selectedKey, onClick: () => activate(row.key) };
+            const common = {
+              ...keys.itemProps(row.key),
+              level: row.level,
+              selected: row.key === selectedKey,
+              gone: row.gone,
+              onClick: () => activate(row.key),
+              'data-press': pressValue(row.gone ? 'gone' : 'row', `open/${row.key}`),
+            };
             if (row.kind === 'chat') {
               const signals = chatSignals(row.chat, sources);
               return (
@@ -163,14 +200,14 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
                       {row.chat.owner === 'cli' && <span className="thread-row-cli">CLI</span>}
                     </span>
                   )}
-                  working={pickMark(signals) === 'working'}
-                  mark={<ThreadMark signals={signals} />}
+                  working={!row.gone && pickMark(signals) === 'working'}
+                  mark={!row.gone && <ThreadMark signals={signals} />}
                 />
               );
             }
-            const { node, parent, expandable, expanded } = row;
+            const { node, parent, expandable, expanded, gone } = row;
             // A closed row speaks for its subthreads too; an open one leaves them to their own rows.
-            const signals = expanded || parent ? ownSignals(node, sources) : totals.get(node.thread.id)!;
+            const signals = expanded || parent ? ownSignals(node, sources) : totalSignals(node, sources);
             const showsProject = !parent || parent.thread.projectId !== node.thread.projectId;
             return (
               <ThreadRow
@@ -179,15 +216,23 @@ export default function ThreadTree({ onOpen }: { onOpen?: () => void }) {
                 title={titleOf(node)}
                 detail={showsProject ? projectOf(node.thread.projectId) : undefined}
                 expanded={expandable ? expanded : undefined}
-                onToggle={expandable ? () => toggle(row.key) : undefined}
-                working={pickMark(signals) === 'working'}
-                mark={<ThreadMark signals={signals} />}
+                onToggle={expandable && !gone ? () => toggle(row.key) : undefined}
+                togglePress={expandable && !gone ? pressValue('toggle', `toggle/${row.key}`) : undefined}
+                working={!gone && pickMark(signals) === 'working'}
+                mark={!gone && <ThreadMark signals={signals} />}
               />
             );
           })}
-          {hidden > 0 && (
-            <div {...keys.itemProps(MORE_KEY)} role="treeitem" aria-level={1} className="thread-more row-hover" onClick={() => activate(MORE_KEY)}>
-              {t('frame.next.threads.more', { count: hidden })}
+          {more > 0 && (
+            <div
+              {...keys.itemProps(MORE_KEY)}
+              role="treeitem"
+              aria-level={1}
+              className="thread-more row-hover"
+              data-press={pressValue('more', 'more/')}
+              onClick={() => activate(MORE_KEY)}
+            >
+              {t('frame.next.threads.more', { count: more })}
             </div>
           )}
         </div>

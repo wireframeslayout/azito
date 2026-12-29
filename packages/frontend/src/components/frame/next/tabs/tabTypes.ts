@@ -59,6 +59,8 @@ export interface TabKind<D> {
   /** The data with a merged server's old name replaced by the current one. */
   renameServer(data: D, currentName: (name: string) => string): D;
   title(data: D, savedTitle: string | null, context: TabTitleContext): string;
+  /** The name a list gives it now, to be saved too: the list may stop naming it. Null when none does. */
+  listedName?(data: D, context: TabTitleContext): string | null;
   icon(data: D, title: string): { name: IconName; color?: string };
   Body: ComponentType<TabBodyProps<D>>;
   /** What to ask before closing; null to close without asking. */

@@ -112,6 +112,25 @@ it('says why when it has never been read', async () => {
   expect(state()).toMatchObject({ loaded: false, stale: false, error: 'offline' });
 });
 
+it.each([
+  ['the screen is switched', (view: ReturnType<typeof render>) => view.rerender(<ThreadsProvider enabled={false}><Probe /></ThreadsProvider>), true],
+  ['the browser tab is hidden', () => hide('hidden'), false],
+])('asks for no further page once %s', async (_name, leave, aborted) => {
+  all = threads(1_200);
+  let release!: () => void;
+  let signal!: AbortSignal;
+  mocks.call.mockImplementationOnce((route: string, input: { query: { offset: string; limit: string } }, options: { signal: AbortSignal }) => {
+    signal = options.signal;
+    return new Promise((resolve) => { release = () => resolve(answer(route, input)); });
+  });
+  const view = await mount();
+  await act(async () => { leave(view); });
+  expect(signal.aborted).toBe(aborted);
+  await act(async () => release());
+  await wait();
+  expect(mocks.call).toHaveBeenCalledTimes(1);
+});
+
 it.each([['the current screen', false, false], ['a read-only device', true, true]])('asks nothing on %s', async (_name, enabled, readOnly) => {
   mocks.readOnly = readOnly;
   await mount(enabled);

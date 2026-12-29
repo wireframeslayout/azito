@@ -258,3 +258,16 @@ it('counts the ending of every conversation of the watched thread as seen', asyn
   expect(activity.finishedEntries.map((entry) => entry.seenAt != null)).toEqual([true, false]);
   vi.restoreAllMocks();
 });
+
+it('counts a completion of the CLI window of a conversation of the watched thread as seen', async () => {
+  targets.watchedThreadId = 7;
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  let activity!: ReturnType<typeof useAgentActivity>;
+  function Probe() { activity = useAgentActivity(); return null; }
+  render(<AgentActivityProvider><Probe /></AgentActivityProvider>);
+  await resolve(0, []);
+  act(() => activity.noteChatWindows([{ owner: 'cli', windowId: 42, taskId: 7 }]));
+  send({ ...running, windowId: 42, running: false, reason: 'completed' });
+  expect(activity.finishedEntries[0].seenAt).toEqual(expect.any(Number));
+  vi.restoreAllMocks();
+});

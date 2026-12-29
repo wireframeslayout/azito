@@ -40,14 +40,18 @@ interface ThreadList extends Listing {
 const EMPTY: ThreadList = { threads: [], complete: false, loaded: false, stale: false, error: null, refresh: () => {} };
 const ThreadsContext = createContext<ThreadList>(EMPTY);
 
-/** Every page once, without a thread twice (the order may change between two pages). */
-async function readPages(): Promise<Listing | Failure> {
+/**
+ * Every page once, without a thread twice (the order may change between two pages). Null when given up: the reader was
+ * stopped, or the browser tab was hidden before the next page.
+ */
+async function readPages(cancel: AbortSignal): Promise<Listing | Failure | null> {
   const byId = new Map<number, ThreadSummary>();
   let total = 0;
   for (let offset = 0; offset === 0 || offset < total; offset += PAGE_SIZE) {
+    if (cancel.aborted || document.visibilityState === 'hidden') return null;
     const { status, body } = await withRequestTimeout((signal) => callApiWithStatus(
       'GET /api/threads', { query: { limit: String(PAGE_SIZE), offset: String(offset) } }, { signal },
-    ));
+    ), cancel);
     if (status !== 200 || !('threads' in body)) {
       return { error: 'error' in body ? String(body.error) : `HTTP ${status}`, refused: status === 401 || status === 403 };
     }
@@ -57,10 +61,10 @@ async function readPages(): Promise<Listing | Failure> {
   return { threads: [...byId.values()], complete: byId.size >= total };
 }
 
-async function readThreads(): Promise<Listing | Failure> {
+async function readThreads(cancel: AbortSignal): Promise<Listing | Failure | null> {
   try {
-    const first = await readPages();
-    return 'error' in first || first.complete ? first : await readPages();
+    const first = await readPages(cancel);
+    return first === null || 'error' in first || first.complete ? first : await readPages(cancel);
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err), refused: err instanceof ClientRefusedError };
   }
@@ -71,7 +75,7 @@ async function readThreads(): Promise<Listing | Failure> {
  * last thing that asked for it. Nothing is read in a hidden browser tab; it is read when the tab is seen again.
  */
 function startReading(take: (result: Listing | Failure) => void): { request: () => void; stop: () => void } {
-  let alive = true;
+  const stopped = new AbortController();
   let reading = false;
   let asked = false;
   let failures = 0;
@@ -90,10 +94,15 @@ function startReading(take: (result: Listing | Failure) => void): { request: () 
     if (document.visibilityState === 'hidden') return;
     reading = true;
     asked = false;
-    const result = await readThreads();
+    const result = await readThreads(stopped.signal);
     reading = false;
     readAt = Date.now();
-    if (!alive) return;
+    if (stopped.signal.aborted) return;
+    // Given up in a hidden tab: asked for again when the tab is seen.
+    if (result === null) {
+      if (asked) request();
+      return;
+    }
     take(result);
     const failed = 'error' in result;
     if (!failed) failures = 0;
@@ -109,7 +118,7 @@ function startReading(take: (result: Listing | Failure) => void): { request: () 
   return {
     request,
     stop: () => {
-      alive = false;
+      stopped.abort();
       clearTimeout(timer);
       clearInterval(every);
       document.removeEventListener('visibilitychange', shown);

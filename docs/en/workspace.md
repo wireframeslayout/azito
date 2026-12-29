@@ -53,7 +53,8 @@ The sidebar lists the threads of every project, the one that moved last first (a
   - A number: unanswered confirmations and to-dos, and the conversations, runs and terminals that wait for an answer
   - A spinner: a conversation or a window of the thread is working
   - A green check: a reply you have not seen in this browser. While a thread's tab is in front, the endings of its conversations and windows count as seen
-- Rows do not change places while the pointer is over the list or while you move with the arrow keys.
+- While the mouse is over the list, while something is pressed and while you move with the arrow keys, no row moves (order, rows added or removed, open or closed; titles and marks stay current). A row that left keeps its place and cannot be pressed; the changes are applied once you leave. Opening or closing a row and "N more" take effect at once when you press them.
+- If something else shifts the list during a press, what opens is the row you pressed; nothing opens if it is gone.
 - With the keyboard: Tab enters the list, Up / Down move, Right opens, Left closes (or goes to the parent), Enter opens.
 - Which rows are open is saved in the browser.
 - The list is read again when something changes and every 60 seconds (not while the page is hidden; once when it is seen again). If it cannot be read, the old list stays with "Not up to date".

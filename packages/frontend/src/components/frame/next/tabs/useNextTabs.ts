@@ -113,6 +113,18 @@ export function useNextTabs(covered: boolean): NextTabs {
   const [dirty, setDirty] = useKeySet();
   const [failed, setFailed] = useKeySet();
 
+  // A tab not drawn yet hears of a new name only from the list, which an archived thread leaves.
+  useEffect(() => {
+    if (readOnly) return;
+    setState((current) => current.tabs.reduce((next, tab) => {
+      if (tab.status !== 'ok') return next;
+      const name = kindFor(tab).listedName?.(tab.data, { t, chats, threads }) ?? null;
+      return name === null ? next : setTabTitle(next, tab.key, name);
+    }, current));
+    // Only when the list is read anew: what a tab has drawn since may be newer than the list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threads, readOnly]);
+
   const items: TabItem[] = state.tabs.map((tab) => {
     const common = { tab, key: tab.key, dirty: dirty.has(tab.key) };
     if (tab.status === 'unknown') {

@@ -61,3 +61,31 @@ test('marks a new reply and a question, and keeps what was opened across a reloa
   await expect(row(page, '下の仕事')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });
+
+test('opens the row a finger is on although the list changes before it is lifted, at 390px', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, serviceWorkers: 'block', locale: 'ja-JP' });
+  const page = await context.newPage();
+  await page.addInitScript(([token]) => {
+    sessionStorage.setItem('azito_ui_token', token);
+    localStorage.setItem('azito-language', 'ja');
+    localStorage.setItem('azito.workspaceFrame', 'next');
+  }, [hub.harness.uiToken]);
+  await thread('指で押す仕事');
+  await page.goto(hub.harness.baseUrl);
+  await page.getByRole('button', { name: 'メニュー', exact: true }).tap();
+  // Waits for the sheet to stop sliding in: the finger is put where the row stays.
+  await row(page, '指で押す仕事').tap({ trial: true });
+  const box = (await row(page, '指で押す仕事').boundingBox())!;
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const touch = await context.newCDPSession(page);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  // A newer thread takes the first place, once the finger is lifted.
+  const listed = page.waitForResponse((res) => res.url().includes('/api/threads?') && res.ok());
+  await thread('あとから来た仕事');
+  await listed;
+  await expect(row(page, 'あとから来た仕事')).toHaveCount(0);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(page.getByRole('tab', { name: /指で押す仕事/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: /あとから来た仕事/ })).toHaveCount(0);
+  await context.close();
+});

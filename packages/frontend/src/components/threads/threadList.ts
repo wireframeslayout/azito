@@ -11,8 +11,23 @@ export interface ThreadNode {
 }
 
 export type ThreadRowModel =
-  | { kind: 'thread'; key: string; level: number; node: ThreadNode; parent: ThreadNode | null; expandable: boolean; expanded: boolean }
-  | { kind: 'chat'; key: string; level: number; node: ThreadNode; chat: ChatSession };
+  | { kind: 'thread'; key: string; level: number; gone: boolean; node: ThreadNode; parent: ThreadNode | null; expandable: boolean; expanded: boolean }
+  | { kind: 'chat'; key: string; level: number; gone: boolean; node: ThreadNode; chat: ChatSession };
+
+/** A row in the form `useKeptPlaces` keeps: a thread (`chat` null) or a conversation of it. */
+export interface PlacedRow {
+  key: string;
+  /** It left the list while the rows were held, and stands where it was. */
+  gone: boolean;
+  node: ThreadNode;
+  chat: ChatSession | null;
+}
+
+/** The rows that stand side by side: the threads, one thread's subthreads, or its conversations. */
+export interface RowGroup {
+  id: string;
+  rows: PlacedRow[];
+}
 
 /** One conversation is what its thread's row stands for; rows are drawn from this many on. */
 export const CHAT_ROWS_FROM = 2;
@@ -59,29 +74,39 @@ export function visibleThreads(nodes: ThreadNode[], limit: number, keep: (node: 
 }
 
 /**
- * The order shown before, for as long as it is held: what is new comes after it, what is gone is left out. So a row does
- * not move from under the pointer. `held` null: as given.
+ * Every row there could be, open or not. `placed`: the rows already on screen while they are held; no other comes in, so
+ * that none moves. A thread keeps the rows of its conversations once it has them.
  */
-export function holdOrder<T>(items: T[], held: ReadonlyMap<string, number> | null, keyOf: (item: T) => string): T[] {
-  if (!held) return items;
-  const at = (item: T) => held.get(keyOf(item)) ?? held.size;
-  return [...items].sort((a, b) => at(a) - at(b));
+export function rowGroups(nodes: ThreadNode[], placed: ReadonlySet<string> | null): RowGroup[] {
+  const groups: RowGroup[] = [];
+  const group = (id: string, rows: PlacedRow[]) => groups.push({ id, rows: placed ? rows.filter((row) => placed.has(row.key)) : rows });
+  const threadRow = (node: ThreadNode): PlacedRow => ({ key: threadKey(node.thread.id), gone: false, node, chat: null });
+  const add = (node: ThreadNode) => {
+    const { id } = node.thread;
+    const listed = node.chats.length >= CHAT_ROWS_FROM || node.chats.some((chat) => placed?.has(chatKey(chat.id)));
+    group(`chats:${id}`, (listed ? node.chats : []).map((chat) => ({ key: chatKey(chat.id), gone: false, node, chat })));
+    group(`subthreads:${id}`, node.children.map(threadRow));
+    node.children.forEach(add);
+  };
+  group('top', nodes.map(threadRow));
+  nodes.forEach(add);
+  return groups;
 }
 
 /** The rows of the tree from top to bottom, as they are drawn. */
-export function threadRows(nodes: ThreadNode[], open: ReadonlySet<number>, held: ReadonlyMap<string, number> | null): ThreadRowModel[] {
+export function threadRows(groups: RowGroup[], open: ReadonlySet<number>): ThreadRowModel[] {
+  const rowsOf = new Map(groups.map((group) => [group.id, group.rows]));
   const rows: ThreadRowModel[] = [];
-  const add = (node: ThreadNode, parent: ThreadNode | null, level: number) => {
-    const chats = node.chats.length >= CHAT_ROWS_FROM ? node.chats : [];
-    const expandable = chats.length > 0 || node.children.length > 0;
+  const add = ({ key, gone, node }: PlacedRow, parent: ThreadNode | null, level: number) => {
+    const chats = rowsOf.get(`chats:${node.thread.id}`) ?? [];
+    const subthreads = rowsOf.get(`subthreads:${node.thread.id}`) ?? [];
+    const expandable = chats.length + subthreads.length > 0;
     const expanded = expandable && open.has(node.thread.id);
-    rows.push({ kind: 'thread', key: threadKey(node.thread.id), level, node, parent, expandable, expanded });
+    rows.push({ kind: 'thread', key, level, gone, node, parent, expandable, expanded });
     if (!expanded) return;
-    for (const chat of holdOrder(chats, held, (c) => chatKey(c.id))) {
-      rows.push({ kind: 'chat', key: chatKey(chat.id), level: level + 1, node, chat });
-    }
-    for (const child of holdOrder(node.children, held, (c) => threadKey(c.thread.id))) add(child, node, level + 1);
+    for (const row of chats) rows.push({ kind: 'chat', key: row.key, level: level + 1, gone: row.gone, node, chat: row.chat! });
+    for (const row of subthreads) add(row, node, level + 1);
   };
-  for (const node of holdOrder(nodes, held, (n) => threadKey(n.thread.id))) add(node, null, 1);
+  for (const row of rowsOf.get('top') ?? []) add(row, null, 1);
   return rows;
 }

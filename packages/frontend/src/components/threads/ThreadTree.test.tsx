@@ -95,13 +95,84 @@ it('marks what is looked at, on the nearest row that is drawn', async () => {
 
 it('does not move rows under the pointer, and puts them in order once it has left', async () => {
   const view = await mount();
-  fireEvent.pointerEnter(screen.getByRole('tree'));
+  mouseIn();
   // By activity the second is now first: it stays where it was.
   mocks.list = listed([aThread(1, { lastActivityAt: at(1) }), aThread(2, { lastActivityAt: at(200) })]);
   await view.redraw();
   expect(names()).toEqual(['thread 1', 'thread 2']);
   await act(async () => { fireEvent.pointerLeave(screen.getByRole('tree')); });
   expect(names()).toEqual(['thread 2', 'thread 1']);
+});
+
+const redrawWith = async (view: Awaited<ReturnType<typeof mount>>, threads: ReturnType<typeof aThread>[]) => {
+  mocks.list = listed(threads);
+  await view.redraw();
+};
+/** jsdom has no `PointerEvent`: the pointer type is put on the event that React reads enter and leave from. */
+const mouseIn = () => fireEvent(screen.getByRole('tree'), Object.assign(new MouseEvent('pointerover', { bubbles: true }), { pointerType: 'mouse' }));
+
+it('opens what a finger pressed when the order changes under it before the click', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const view = await mount();
+  const second = [aThread(1, { lastActivityAt: at(1) }), aThread(2, { lastActivityAt: at(2) })];
+  await redrawWith(view, second);
+  // The first row is now thread 2.
+  const pressed = items()[0];
+  fireEvent.pointerDown(pressed, { pointerType: 'touch' });
+  await redrawWith(view, [aThread(1, { lastActivityAt: at(300) }), aThread(2, { lastActivityAt: at(2) })]);
+  fireEvent.pointerUp(pressed, { pointerType: 'touch' });
+  fireEvent.pointerLeave(screen.getByRole('tree'), { pointerType: 'touch' });
+  await view.redraw();
+  // The click comes in a task of its own, on whatever is in that place now.
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+  await act(async () => { fireEvent.click(items()[0]); });
+  expect(mocks.open).toHaveBeenCalledTimes(1);
+  expect(mocks.open.mock.calls[0][0]).toMatchObject({ threadId: 2 });
+  vi.useRealTimers();
+});
+
+it('opens the row that was pressed when the click lands on another one', async () => {
+  await mount();
+  fireEvent.pointerDown(item('#2'), { pointerType: 'touch' });
+  await act(async () => { fireEvent.click(item('thread 1')); });
+  expect(mocks.open).toHaveBeenCalledTimes(1);
+  expect(mocks.open.mock.calls[0][0]).toMatchObject({ threadId: 2 });
+});
+
+it('opens nothing, and says so, when what was pressed is gone by the click', async () => {
+  const view = await mount();
+  fireEvent.pointerDown(item('#2'), { pointerType: 'touch' });
+  await redrawWith(view, [aThread(1)]);
+  await act(async () => { fireEvent.click(item('thread 1')); });
+  expect(mocks.open).not.toHaveBeenCalled();
+  expect(screen.getByText('That row is no longer there.')).toBeInTheDocument();
+});
+
+it('adds and removes no row under the mouse, and does both once it has left', async () => {
+  mocks.list = listed([aThread(1), aThread(2), aThread(3, { parentId: 2 })]);
+  localStorage.setItem(SIDEBAR_KEY, JSON.stringify({ v: 1, openThreads: [2] }));
+  const view = await mount();
+  expect(names()).toEqual(['thread 2', 'thread 3', 'thread 1']);
+  mouseIn();
+  await redrawWith(view, [aThread(1), aThread(2), aThread(4, { parentId: 2 }), aThread(5)]);
+  expect(names()).toEqual(['thread 2', 'thread 3', 'thread 1']);
+  expect(item('thread 3')).toHaveAttribute('aria-disabled', 'true');
+  await act(async () => { fireEvent.click(item('thread 3')); });
+  expect(mocks.open).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.pointerLeave(screen.getByRole('tree')); });
+  expect(names()).toEqual(['thread 5', 'thread 2', 'thread 4', 'thread 1']);
+});
+
+it('keeps the place of a conversation that left, and shows new content, under the mouse', async () => {
+  mocks.chats = [aChat(11, 1), aChat(12, 1)];
+  localStorage.setItem(SIDEBAR_KEY, JSON.stringify({ v: 1, openThreads: [1] }));
+  mocks.list = listed([aThread(1), aThread(2)]);
+  const view = await mount();
+  mouseIn();
+  mocks.chats = [aChat(11, 1, { title: 'renamed' })];
+  await redrawWith(view, [aThread(1), aThread(2)]);
+  expect(names()).toEqual(['thread 2', 'thread 1', 'chat 12', 'renamed']);
+  expect(item('chat 12')).toHaveAttribute('aria-disabled', 'true');
 });
 
 it('is worked with the arrows and Enter, with one tab stop', async () => {

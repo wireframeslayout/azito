@@ -310,6 +310,13 @@ describe('a tab of a thread', () => {
     expect(mocks.setActiveTabId).toHaveBeenLastCalledWith(null);
   });
 
+  it('saves the name of the list, for a tab not drawn once the thread has left it', () => {
+    mocks.threads = [{ id: 612, title: 'Renamed' }];
+    localStorage.setItem(TABS_KEY, JSON.stringify({ v: 1, tabs: [thread, entry('a.md')], activeId: 'storage-file:1:a.md' }));
+    render(<HotkeyProvider><ConfirmProvider><Screen /></ConfirmProvider></HotkeyProvider>);
+    expect(saved().tabs[0].title).toBe('Renamed');
+  });
+
   it('follows the name the thread has in the list, over the saved one', () => {
     mocks.threads = [{ id: 612, title: 'Renamed' }];
     show();

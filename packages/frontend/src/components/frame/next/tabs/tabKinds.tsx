@@ -8,7 +8,7 @@ import { fileIconFor } from '../../../files/fileIconFor';
 import FileTabContent from '../../../files/FileTabContent';
 import StorageFilePreview from '../../../StorageFilePreview';
 import ThreadView from '../../../threads/ThreadView';
-import type { CloseConfirm, KnownTab, TabBodyProps, TabData, TabKind, TabKindName } from './tabTypes';
+import type { CloseConfirm, KnownTab, TabBodyProps, TabData, TabKind, TabKindName, TabTitleContext } from './tabTypes';
 
 type Guard = (value: unknown) => boolean;
 const text: Guard = (value) => typeof value === 'string' && value !== '';
@@ -63,6 +63,9 @@ function ThreadBody({ data, isVisible, close, setData, setTitle }: TabBodyProps<
     />
   );
 }
+
+const threadName = (data: TabData['thread'], { threads }: TabTitleContext): string | null =>
+  threads.find((thread) => thread.id === data.threadId)?.title ?? null;
 
 const chatId = (data: TabData['chat']): string => (data.sessionId === undefined ? `chat:list:${data.projectId}` : `chat:${data.sessionId}`);
 const threadTabId = (data: TabData['thread']): string => `thread:${data.threadId}`;
@@ -139,10 +142,8 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     threadOf: (data) => data.threadId,
     renameServer: (data) => data,
     // A thread of a conversation that has no name yet has an empty title.
-    title: (data, savedTitle, { threads }) => {
-      const thread = threads.find((t) => t.id === data.threadId);
-      return (thread ? thread.title : savedTitle) || `#${data.threadId}`;
-    },
+    listedName: threadName,
+    title: (data, savedTitle, context) => (threadName(data, context) ?? savedTitle) || `#${data.threadId}`,
     icon: () => ({ name: 'transcript' }),
     Body: ThreadBody,
     closeConfirm: confirmDirtyClose,

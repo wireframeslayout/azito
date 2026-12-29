@@ -441,6 +441,7 @@
         "more": "{{count}} more",
         "empty": "No threads yet",
         "failed": "The threads cannot be loaded",
+        "pressedGone": "That row is no longer there.",
         "stale": "Not up to date",
         "mark": {
           "stopped": "Stopped",

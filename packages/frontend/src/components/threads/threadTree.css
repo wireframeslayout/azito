@@ -6,6 +6,7 @@
   display: flex; align-items: center; gap: var(--space-1); min-width: 0; border-radius: var(--radius-md); cursor: pointer;
   user-select: none;
 }
+.thread-row.is-gone { opacity: 0.5; cursor: default; }
 .thread-row { min-height: var(--row-height); padding: var(--space-1) var(--space-2) var(--space-1) 0; }
 .thread-row[data-level='2'] { padding-left: var(--space-4); }
 .thread-row[data-level='3'] { padding-left: calc(var(--space-4) * 2); }

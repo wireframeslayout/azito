@@ -56,9 +56,9 @@ async function readList(): Promise<Listing | 'failed' | 'refused'> {
 export function ChatSessionsProvider({ children }: { children: React.ReactNode }) {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [wasRead, setWasRead] = useState(false);
-  const { recordChatFinished, keepChatsFinished } = useAgentActivity();
-  const activity = useRef({ recordChatFinished, keepChatsFinished });
-  activity.current = { recordChatFinished, keepChatsFinished };
+  const { recordChatFinished, keepChatsFinished, noteChatWindows } = useAgentActivity();
+  const activity = useRef({ recordChatFinished, keepChatsFinished, noteChatWindows });
+  activity.current = { recordChatFinished, keepChatsFinished, noteChatWindows };
   const seen = useRef<SeenEndings | null>(loadSeen());
   const reading = useRef(false);
   const readAgain = useRef(false);
@@ -72,6 +72,7 @@ export function ChatSessionsProvider({ children }: { children: React.ReactNode }
     saveSeen(endings.seen);
     setSessions(list);
     setWasRead(true);
+    activity.current.noteChatWindows(list);
     activity.current.keepChatsFinished(chatRowHolds(list));
     for (const { session, failed, finishedAt } of endings.finished) activity.current.recordChatFinished(session, failed, finishedAt);
   }, []);

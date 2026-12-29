@@ -13,6 +13,10 @@ interface ThreadRowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
   expanded?: boolean;
   onToggle?: () => void;
   selected: boolean;
+  /** It left the list and only keeps its place: it cannot be pressed. */
+  gone: boolean;
+  /** `data-press` of the opening control (`usePressGuard`). */
+  togglePress?: string;
   working?: boolean;
   mark: ReactNode;
   /** The row's menu (#1028). */
@@ -20,8 +24,8 @@ interface ThreadRowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
 }
 
 /** One `treeitem` of the thread list: a thread (two lines) or a conversation (one). */
-export default function ThreadRow({ ref, level, title, detail, meta, expanded, onToggle, selected, working, mark, menu, ...rest }: ThreadRowProps) {
-  const classes = ['thread-row', 'row-hover', selected && 'row-selected', working && 'aw-row-working'].filter(Boolean).join(' ');
+export default function ThreadRow({ ref, level, title, detail, meta, expanded, onToggle, togglePress, selected, gone, working, mark, menu, ...rest }: ThreadRowProps) {
+  const classes = ['thread-row', gone ? 'is-gone' : 'row-hover', selected && 'row-selected', working && 'aw-row-working'].filter(Boolean).join(' ');
   return (
     <div
       {...rest}
@@ -30,6 +34,7 @@ export default function ThreadRow({ ref, level, title, detail, meta, expanded, o
       aria-level={level}
       aria-expanded={expanded}
       aria-selected={selected}
+      aria-disabled={gone || undefined}
       className={classes}
       data-level={level}
     >
@@ -37,6 +42,7 @@ export default function ThreadRow({ ref, level, title, detail, meta, expanded, o
       <span
         className="thread-row-toggle"
         aria-hidden="true"
+        data-press={togglePress}
         onClick={onToggle && ((event) => { event.stopPropagation(); onToggle(); })}
       >
         {expanded !== undefined && <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={14} />}

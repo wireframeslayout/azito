@@ -25,9 +25,15 @@ interface Press {
   value: string | undefined;
 }
 
+const rowKeyOf = (value: string): string => (JSON.parse(value) as PressValue)[1];
+
 const buttonOf = (target: EventTarget) => (target as Element).closest<HTMLElement>('[data-press]');
 
-export function usePressGuard(onRefused: (key: string) => void) {
+/**
+ * `onRefused` is told the row of the button the click came to, and the row the press began on (undefined: on no button), for a
+ * list where doing what was pressed is the right thing after all.
+ */
+export function usePressGuard(onRefused: (key: string, pressedKey: string | undefined) => void) {
   const press = useRef<Press | null>(null);
   const taken = useRef<Press | null>(null);
   const forgetting = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -72,7 +78,7 @@ export function usePressGuard(onRefused: (key: string) => void) {
       return;
     }
     const value = button?.dataset.press ?? before.value;
-    if (value !== undefined && (button ?? before.button)!.dataset.pressSnapshot === undefined) onRefused((JSON.parse(value) as PressValue)[1]);
+    if (value !== undefined && (button ?? before.button)!.dataset.pressSnapshot === undefined) onRefused(rowKeyOf(value), before.value === undefined ? undefined : rowKeyOf(before.value));
   };
 
   return {
