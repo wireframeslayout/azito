@@ -212,6 +212,16 @@ describe('the keyboard alone', () => {
     expect(disabledItems()).toEqual([true, true]);
   });
 
+  it('opens the menu of a tab on a long press, which moves it', async () => {
+    mount('a.md', 'b.md');
+    vi.useFakeTimers();
+    fireEvent.touchStart(tab('b.md'), { touches: [{ clientX: 5, clientY: 5 }] });
+    await act(async () => { vi.advanceTimersByTime(500); });
+    vi.useRealTimers();
+    await click(screen.getByRole('menuitem', { name: 'Move right' }));
+    expect(rows()).toEqual([['a.md'], ['b.md']]);
+  });
+
   it('offers no split on a narrow screen, in the row or in the menu of a right click', async () => {
     mount('a.md', 'b.md');
     await resizeTo(400);
