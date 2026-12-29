@@ -4,6 +4,7 @@ import { callApiWithStatus } from '../../api/contractClient';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
 import { draftHoldOf, handOverDraft, lockDraft, sessionDraftKey, windowDraftKey } from '../transcript/composerDraftStore';
+import { clearHandOver, markHandOver } from '../transcript/transcriptDrafts';
 import { refusalOf, sessionErrorText, type SessionRefusal } from './sessionErrors';
 import { scheduleWarning } from './scheduleWarning';
 import { useConfirmStopped } from './useConfirmStopped';
@@ -81,6 +82,7 @@ export function useHandoff(session: ChatSession, refresh: () => void, onBack?: (
 
   /** `endSeen`: the person agreed to end what the hub said is running, and that holds for this one request only. */
   const askBack = async (cliDraft: string | null, conversation?: 'terminal' | 'chat', endSeen?: string): Promise<void> => {
+    if (cliDraft !== null) markHandOver(cliDraft);
     const { status, body } = await callApiWithStatus('POST /api/sessions/:id/chat', {
       params, body: { ...(endSeen !== undefined && { end: true, endSeen }), ...(conversation && { conversation, seen: seen.current }) },
     });
@@ -90,6 +92,8 @@ export function useHandoff(session: ChatSession, refresh: () => void, onBack?: (
       return;
     }
     const refusal = refusalOf(body) ?? { error: `HTTP ${status}` };
+    // Refused: what is written there stays the window's.
+    if (cliDraft !== null && status < 500) clearHandOver(cliDraft);
     if (refusal.code === 'conversation_changed' || refusal.code === 'conversation_unknown') {
       // Asked about the CLI's conversation again after the chat's own was chosen: it cannot be taken over.
       seen.current = refusal.seen ?? null;

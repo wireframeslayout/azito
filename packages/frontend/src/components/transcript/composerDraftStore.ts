@@ -8,7 +8,7 @@ import {
   attachmentOfSpan, draftCopyOf, recalledAttachment, sendBlockOf, storedOf,
   type ComposerAttachment, type StoredDraftAttachment, type UploadingAttachment,
 } from './composerAttachments';
-import { clearDraft, loadAttachments, loadDraft, loadSentPaths, moveSentPaths, saveAttachments, saveDraft, saveSentPaths } from './transcriptDrafts';
+import { clearDraft, clearHandOver, loadAttachments, loadDraft, loadSentPaths, moveSentPaths, saveAttachments, saveDraft, saveSentPaths } from './transcriptDrafts';
 import { followSpan, withoutSpan, type Span } from './sentSpan';
 import { textWithoutWord } from './suggestWords';
 
@@ -378,6 +378,7 @@ export function handOverDraft(from: string, to: string): void {
     const moved = attachments.filter((item) => item.status !== 'stored' || !held.has(item.path));
     for (const item of attachments) if (item.previewUrl !== null && !moved.includes(item)) URL.revokeObjectURL(item.previewUrl);
     moveSentPaths(from, to);
+    clearHandOver(from);
     // Not through `setAttachments`: the pictures are the target's now.
     source.unwritten = true;
     update(source, { text: '', attachments: [], revision: nextRevision(), restored: false });

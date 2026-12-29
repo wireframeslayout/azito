@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useConfirm } from '../../hooks/useConfirm';
 import { draftHoldOf, handOverDraft, lockDraft, sessionDraftKey, windowDraftKey } from '../transcript/composerDraftStore';
+import { clearHandOver, markHandOver } from '../transcript/transcriptDrafts';
 import { trustFolder } from './createSession';
 import { refusalOf, type SessionRefusal } from './sessionErrors';
 import type { ChatSession } from './sessionTypes';
@@ -71,6 +72,7 @@ export function useMoveToChat({ windowId, projectId, serverName }: MoveTarget, o
   const post = async (conversation?: 'terminal' | 'chat', endSeen?: string): Promise<void> => {
     if (held()) return;
     setStage({ kind: 'moving' });
+    markHandOver(windowDraftKey(windowId));
     const { status, body } = await callApiWithStatus('POST /api/windows/:id/session', {
       params,
       body: {
@@ -85,6 +87,8 @@ export function useMoveToChat({ windowId, projectId, serverName }: MoveTarget, o
       return onMoved(session);
     }
     const refusal = refusalOf(body) ?? { error: `HTTP ${status}` };
+    // Refused with nothing changed: what is written stays the window's. A row that stays is one to go back from.
+    if (status < 500 && refusal.sessionId === undefined) clearHandOver(windowDraftKey(windowId));
     // What is typed there changed since it was shown: it is shown again, whatever was said about asking.
     if (refusal.code === 'draft_changed') return preview(true);
     // A chat has the conversation now: there is nothing more to try here.

@@ -259,6 +259,15 @@ export class SqliteSessionRepository {
     `).all(id) as { windowId: number }[]).map((row) => row.windowId);
   }
 
+  /** The windows this conversation was the last chat to be open in: what is written in their chats was written to it. */
+  leftWindowsOf(id: number): number[] {
+    return (this.db.prepare(`
+      SELECT window_id AS windowId FROM session_windows w WHERE session_id = ?
+        AND NOT EXISTS (SELECT 1 FROM session_windows e WHERE e.window_id = w.window_id AND e.session_id > w.session_id)
+      ORDER BY window_id
+    `).all(id) as { windowId: number }[]).map((row) => row.windowId);
+  }
+
   /** Every conversation that has been open in the window. */
   sessionsOfWindow(windowId: number): number[] {
     return (this.db.prepare('SELECT session_id AS sessionId FROM session_windows WHERE window_id = ? ORDER BY session_id').all(windowId) as { sessionId: number }[])
