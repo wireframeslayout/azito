@@ -125,13 +125,13 @@ const runStatus = (run: RunRef): string => (harness.db.prepare('SELECT status FR
 const texts = (commandId: string): string => String(fakeLog(fixture).find((entry) => entry.user === commandId)?.text);
 
 /** The row once claude has begun on its message. */
-async function handedOver(stepId: string, lane = 0, attempt = 1): Promise<Row> {
+async function handedOver(stepId: string, lane = 0, attempt = 1, timeoutMs?: number): Promise<Row> {
   await until(() => {
     const row = rowOf(stepId, lane);
     if (row?.attempt !== attempt || row.commandId === null || deliveries(fixture, row.commandId) !== 1) return false;
     const state = harness.sessions.service.progress(row.sessionId!, row.commandId).turn?.state;
     return state === 'running' || state === 'completed';
-  }, `${stepId} to be handed over`);
+  }, `${stepId} to be handed over`, timeoutMs);
   return rowOf(stepId, lane)!;
 }
 
@@ -332,7 +332,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     const a = await handedOver('a');
     report(a);
     release('a');
-    const b = await handedOver('b');
+    // Ending a claude that does not listen takes about 30 s on the Windows CI.
+    const b = await handedOver('b', 0, 1, 60_000);
     expect(rowOf('a')!.state).toBe('done');
     expect(b.sessionId).toBe(a.sessionId);
     const [first, second] = fakeLog(fixture).filter((entry) => entry.start) as Array<{ pid: number }>;
