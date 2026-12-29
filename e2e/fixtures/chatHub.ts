@@ -72,7 +72,7 @@ export async function startChatHub(): Promise<ChatHub> {
   return {
     harness, projectDir, projectId,
     slowStart: (ms) => fs.writeFileSync(path.join(bin, 'slow'), String(ms)),
-    given: (text) => fs.readFileSync(claudeLog, 'utf8').split('\n').filter((line) => line.includes(`"text":${JSON.stringify(text)}`)).length,
+    given: (text) => (fs.existsSync(claudeLog) ? fs.readFileSync(claudeLog, 'utf8').split('\n').filter((line) => line.includes(`"text":${JSON.stringify(text)}`)).length : 0),
     sessionKey,
     mcpTool: async (harnessSessionId, name, args) => {
       const res = await fetch(`${harness.baseUrl}/api/mcp`, {

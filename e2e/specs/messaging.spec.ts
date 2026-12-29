@@ -6,7 +6,11 @@ import { startChatHub, type ChatHub } from '../fixtures/chatHub';
 test.use({ serviceWorkers: 'block', actionTimeout: 15_000 });
 
 let hub: ChatHub;
-test.beforeAll(async () => { hub = await startChatHub(); });
+test.beforeAll(async () => {
+  hub = await startChatHub();
+  // How busy the machine is, is not what is tested here.
+  await hub.harness.api('/settings/resource-guard', { method: 'PUT', body: JSON.stringify({ enabled: false }) });
+});
 test.afterAll(async () => { await hub.stop(); });
 
 type Chat = { id: number; number: number; harnessSessionId: string };
@@ -23,7 +27,7 @@ async function open(page: Page, chatId: number): Promise<void> {
 async function expectWithinWidth(page: Page, width: number): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   expect(await page.evaluate((limit) => [...document.querySelectorAll('[role="dialog"] *, .messages-button')]
-    .filter((element) => element.getBoundingClientRect().right > limit + 0.5).length, width)).toBe(0);
+    .filter((element) => !element.closest('[inert]') && element.getBoundingClientRect().right > limit + 0.5).length, width)).toBe(0);
 }
 
 test('turns messaging on, counts and shows what was sent, and turns it off, also by keyboard and at 320px', async ({ page }, testInfo) => {
@@ -91,15 +95,18 @@ test('turns messaging on, counts and shows what was sent, and turns it off, also
   // Turned off from the switch under the list: nothing can be sent any more.
   await open(page, sender.id);
   await countButton.click();
-  await dialog.getByRole('checkbox', { name: 'ほかの会話と連絡する' }).click();
+  await dialog.locator('label.toggle').click();
   await expect(dialog.getByRole('checkbox', { name: 'ほかの会話と連絡する' })).not.toBeChecked();
   await expect.poll(async () => (await send()).isError).toBe(true);
 
   // Asked again from the switch, at 320px: the confirmation fits, and cancelling gives the focus back.
-  await dialog.getByRole('checkbox', { name: 'ほかの会話と連絡する' }).click();
-  await expect(dialog).toContainText('オンにした会話どうしで');
+  await dialog.locator('label.toggle').click();
+  // The closed sheet of the list is still in the page, hidden: the confirmation is named.
+  const confirmation = page.getByRole('dialog', { name: 'ほかの会話と連絡する' });
+  await expect(confirmation).toContainText('オンにした会話どうしで');
+  await expect(confirmation.getByRole('button', { name: 'オンにする' })).toBeEnabled();
   await expectWithinWidth(page, 320);
   await shot('confirm-320');
-  await dialog.getByRole('button', { name: 'キャンセル' }).click();
+  await confirmation.getByRole('button', { name: 'キャンセル' }).click();
   await expect(countButton).toBeFocused();
 });
