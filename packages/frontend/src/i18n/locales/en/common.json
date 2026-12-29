@@ -334,5 +334,14 @@
     "title": "Register this browser as a sub-client?",
     "body": "Registering switches this browser to the new device's token.",
     "fromManagement": "This browser is a management client now. Registering removes the UI token, so it can no longer add or revoke devices. To change back, enter the UI token under Settings → Devices."
+  },
+  "hubVersion": {
+    "title": "The version changed",
+    "reloadPlease": "The version changed. Reload the page.",
+    "unsaved": "Unsaved work is lost when the page reloads. You can close this, copy it out, then reload.",
+    "rolledBack": "The hub went back to an earlier version. Reload the page.",
+    "newer": "A new version is running. Reload to use it.",
+    "reload": "Reload",
+    "refused": "The hub went back to an earlier version, so this could not be completed. Reload and check whether it was applied."
   }
 }

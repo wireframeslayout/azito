@@ -18,6 +18,8 @@ import { useServerResources, ServerResourcesProvider } from '../hooks/useServerR
 import { ServerStatusProvider } from '../hooks/useServerStatuses';
 import { SystemUpdateProvider } from '../hooks/useSystemUpdate';
 import { HealthProvider } from '../hooks/useHealth';
+import { HubVersionNotice } from './system/HubVersionNotice';
+import { useReturnUnsentMessages } from './chat/useReturnUnsentMessages';
 import { UpdateOverlay } from './system/UpdateOverlay';
 import { UpgradeBanner } from './system/UpgradeBanner';
 import ReadOnlyBanner from './ReadOnlyBanner';
@@ -27,6 +29,7 @@ import { FrameProvider } from './frame/FrameProvider';
 import FrameHost from './frame/FrameHost';
 
 export default function Layout() {
+  useReturnUnsentMessages();
   const { data: resourceData } = useServerResources(30000);
   const servers = resourceData?.servers ?? [];
 
@@ -53,6 +56,7 @@ export default function Layout() {
       <SystemUpdateProvider>
       <HealthProvider>
       <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+        <HubVersionNotice />
         <ReadOnlyBanner />
         <PairingOffer />
         <UpgradeBanner />

@@ -19,4 +19,12 @@ describe('NotificationsSection（プッシュ非対応のブラウザ）', () =>
     fireEvent.click(toggle);
     expect(localStorage.getItem('browser-auto-open')).toBe(String((toggle as HTMLInputElement).checked));
   });
+
+  // A bare <select> is black on the dark ground: the shared field carries the theme's colours.
+  it('draws the retention period with the shared select', () => {
+    render(<NotificationsSection />);
+    const select = screen.getByRole('combobox', { name: new RegExp(i18n.t('settings:history.period')) });
+    expect(select.style.background).toBe('var(--bg)');
+    expect(select.style.color).toBe('var(--text)');
+  });
 });
