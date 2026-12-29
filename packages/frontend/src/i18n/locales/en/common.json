@@ -352,6 +352,7 @@
   "scopeUnknown": {
     "lead": "What this device may do could not be checked.",
     "hint": "The app opens as soon as the hub answers.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "otherKey": "Use another key"
   }
 }

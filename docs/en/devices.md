@@ -34,7 +34,7 @@ When the same browser gets a **Read only** key, it deletes what it kept from con
 - Back with a **Full access** key, titles show again once they are loaded. Deleted drafts, history and notices do not come back.
 - Swapping one **Full access** key for another deletes nothing.
 - Notifications already in the operating system's notification area are not removed.
-- If the hub cannot be asked right after the key changes, a device key shows **What this device may do could not be checked** and the app stays closed until it can (it asks again by itself; **Try again** asks at once).
+- If the hub cannot be asked right after the key changes, a device key shows **What this device may do could not be checked** and the app stays closed until it can (it asks again by itself; **Try again** asks at once). **Use another key** goes back to the token prompt; drafts stay.
 
 ## Register (pairing)
 
