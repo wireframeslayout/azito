@@ -10,7 +10,8 @@ interface ConversationLayersProps {
   isVisible: boolean;
   idPrefix: string;
   threadTitle: string;
-  onOpenSession: (sessionId: number) => void;
+  /** A conversation asked for from one of them (the source of a fork, or one forked from it): it may be of another thread. */
+  onOpenSession: (projectId: number, sessionId: number, title: string | null) => void;
 }
 
 /** The conversations looked at so far, one over another: an answer half chosen in a question card is kept by nothing else. */
@@ -26,6 +27,8 @@ export default function ConversationLayers({ conversations, selected, isVisible,
   const drawn = useDrawn(conversations, selected);
   return drawn.map((id) => {
     const shown = id === selected;
+    // A fork is of its source's project.
+    const { projectId } = conversations.find((c) => c.id === id)!;
     return (
       <div
         key={id}
@@ -42,7 +45,7 @@ export default function ConversationLayers({ conversations, selected, isVisible,
           isVisible={isVisible && shown}
           threadTitle={threadTitle}
           onTitle={() => {}}
-          onOpenSession={onOpenSession}
+          onOpenSession={(sessionId, title) => onOpenSession(projectId, sessionId, title)}
         />
       </div>
     );

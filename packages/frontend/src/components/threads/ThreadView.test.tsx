@@ -14,10 +14,11 @@ const mocks = vi.hoisted(() => ({
   readOnly: false,
   openTask: vi.fn(),
   openThread: vi.fn(),
+  openChat: vi.fn(),
   toast: vi.fn(),
   copy: vi.fn(async (_value: string) => {}),
   /** What each conversation was last given. */
-  views: new Map<number, { isVisible: boolean; threadTitle?: string; onOpenSession: (id: number, title: null) => void }>(),
+  views: new Map<number, { isVisible: boolean; threadTitle?: string; onOpenSession: (id: number, title: string | null) => void }>(),
 }));
 
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: vi.fn() }));
@@ -27,9 +28,10 @@ vi.mock('../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false
 vi.mock('../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ onOpenTask: mocks.openTask }) }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
 vi.mock('../frame/next/useOpenThread', () => ({ useOpenThread: () => mocks.openThread }));
+vi.mock('../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openChat: mocks.openChat }) }));
 vi.mock('../storage/storageFiles', () => ({ copyText: mocks.copy }));
 vi.mock('../chat/ChatSessionView', () => ({
-  default: function Conversation(props: { sessionId: number; isVisible: boolean; threadTitle?: string; onOpenSession: (id: number, title: null) => void }) {
+  default: function Conversation(props: { sessionId: number; isVisible: boolean; threadTitle?: string; onOpenSession: (id: number, title: string | null) => void }) {
     const [draft, setDraft] = useState('');
     mocks.views.set(props.sessionId, props);
     return <textarea aria-label={`draft ${props.sessionId}`} value={draft} onChange={(e) => setDraft(e.target.value)} />;
@@ -82,7 +84,7 @@ beforeEach(async () => {
   vi.mocked(callApiWithStatus).mockReset().mockImplementation(async () => answer as never);
   mocks.readOnly = false;
   mocks.views.clear();
-  for (const mock of [mocks.openTask, mocks.openThread, mocks.toast, mocks.copy, onTitle, onClose, onSelect]) mock.mockClear();
+  for (const mock of [mocks.openTask, mocks.openChat, mocks.openThread, mocks.toast, mocks.copy, onTitle, onClose, onSelect]) mock.mockClear();
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -152,10 +154,17 @@ it('stays on a conversation that is archived while it is looked at', async () =>
   expect(onSelect).toHaveBeenCalledTimes(1);
 });
 
+it('asks for a conversation opened from one as search does: it may be of another thread', async () => {
+  await mount();
+  await act(async () => { mocks.views.get(1)!.onOpenSession(9, 'Source'); });
+  expect(mocks.openChat).toHaveBeenCalledWith(1, 9, 'Source');
+  expect(onSelect).not.toHaveBeenCalledWith(9);
+});
+
 it('reads again before it gives up a conversation it does not know (a fork)', async () => {
   await mount();
   answer.body = thread({ conversationList: [chat(1), chat(2), chat(9)] });
-  await act(async () => { mocks.views.get(1)!.onOpenSession(9, null); });
+  await click(screen.getByRole('button', { name: 'ask for 9' }));
   expect(reads()).toBe(2);
   expect(tab('Talk 9')).toHaveAttribute('aria-selected', 'true');
   expect(onSelect).not.toHaveBeenCalledWith(2);

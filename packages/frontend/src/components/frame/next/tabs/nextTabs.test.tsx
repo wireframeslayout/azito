@@ -275,6 +275,12 @@ describe('a tab of a thread', () => {
     expect(mocks.setActiveTabId).toHaveBeenLastCalledWith('chat:35');
   });
 
+  it('is named by its number while the thread has no name', () => {
+    show();
+    act(() => tabs.setTitle(thread.id, ''));
+    expect(screen.getByRole('tab', { name: '#612' })).toBeInTheDocument();
+  });
+
   it('is named by its number alone on a read-only device', () => {
     mocks.readOnly = true;
     const { container } = show();

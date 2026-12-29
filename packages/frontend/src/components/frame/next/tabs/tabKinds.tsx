@@ -129,7 +129,8 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     idOf: threadTabId,
     watchedId: (data) => (data.sessionId === undefined ? threadTabId(data) : `chat:${data.sessionId}`),
     renameServer: (data) => data,
-    title: (data, savedTitle, { readOnly }) => (readOnly || savedTitle === null ? `#${data.threadId}` : savedTitle),
+    // A thread of a conversation that has no name yet has an empty title.
+    title: (data, savedTitle, { readOnly }) => (readOnly || !savedTitle ? `#${data.threadId}` : savedTitle),
     icon: () => ({ name: 'transcript' }),
     Body: ThreadBody,
     closeConfirm: confirmDirtyClose,

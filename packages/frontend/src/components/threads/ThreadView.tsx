@@ -1,5 +1,6 @@
 import { useEffect, useId } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
 import { useWorkspaceTargets } from '../../hooks/useWorkspaceTargets';
 import ReadScopeGate from '../ReadScopeGate';
 import { Button, EmptyState, LoadingState, Notice } from '../ui';
@@ -52,6 +53,8 @@ function NoConversation({ thread }: { thread: ThreadDetail }) {
 function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onClose }: ThreadViewProps) {
   const { t } = useTranslation('workspace');
   const idPrefix = useId();
+  // Asked for as search does: the request finds the conversation's thread, this one or another.
+  const { openChat } = useCrossProjectNavigation();
   const detail = useThreadDetail(threadId);
   const shown = useShownConversation(detail, sessionId, onSelectSession);
   const { data, error } = detail;
@@ -88,7 +91,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
           isVisible={isVisible}
           idPrefix={idPrefix}
           threadTitle={data.title}
-          onOpenSession={onSelectSession}
+          onOpenSession={openChat}
         />
         {shown === null && <NoConversation thread={data} />}
         {shown === undefined && !error && <LoadingState />}
