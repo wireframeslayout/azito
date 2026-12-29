@@ -54,6 +54,12 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+/** Git for Windows hides `.git`, and a hidden file cannot be opened to be written over. */
+function rewrite(file: string, content: string): void {
+  rmSync(file);
+  writeFileSync(file, content);
+}
+
 describe('dirty submodule diffs with real git', () => {
   const service = new GitDiffService(factory);
   const resetChild = () => {
@@ -124,13 +130,13 @@ describe('dirty submodule diffs with real git', () => {
     writeFileSync(join(outside, 'tracked.txt'), 'unrelated\n');
     git(outside, 'add', '.'); git(outside, 'commit', '-q', '-m', 'unrelated');
     try {
-      writeFileSync(metadata, `gitdir: ${join(outside, '.git')}\n`);
+      rewrite(metadata, `gitdir: ${join(outside, '.git')}\n`);
       writeFileSync(join(childPath, 'tracked.txt'), 'outside pointer edit\n');
       const result = await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' });
       // Git itself says which commit the folder is at; what was changed there is not looked at.
       expect(JSON.stringify(result.files)).not.toContain('-dirty');
     } finally {
-      writeFileSync(metadata, saved);
+      rewrite(metadata, saved);
       git(childPath, 'reset', '--hard', '-q', 'HEAD');
     }
   });
