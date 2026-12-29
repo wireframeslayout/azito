@@ -25,6 +25,7 @@ const KEPT = new Set([
   'azito.moveToChat.skipConfirm',
   'azito.moveToChat.permissionMode',
   'azito.frame.next.activeProject',
+  'azito.frame.next.newThread',
   'azito.frame.next.sidebar',
   'azito.frame.next.activeWindowsCollapsed',
   'browser-auto-open',

@@ -7,7 +7,10 @@ import { useToast } from '../../../hooks/useToast';
 import { projectIdOfPath } from '../../../paths';
 import type { SessionDetail } from '../../chat/sessionTypes';
 import type { ThreadDetail } from '../../threads/threadTypes';
-import { actionsRequestFromLocation, chatRequestFromLocation, threadRequestFromLocation } from './openRequest';
+import { actionsRequestFromLocation, chatRequestFromLocation, newThreadRequestFromLocation, threadRequestFromLocation } from './openRequest';
+import { panelDomId } from './tabs/domIds';
+import { focusWhenUsable } from './tabs/focusWhenUsable';
+import { NEW_THREAD_TAB } from './tabs/tabKinds';
 import type { OpenTab } from './tabs/tabTypes';
 
 /** How long a request to open a conversation waits for the hub before it goes on without the answer. */
@@ -39,7 +42,7 @@ async function isListed(threadId: number, sessionId: number): Promise<boolean> {
   }
 }
 
-/** Opens a tab for the list of actions, thread or conversation that search, a notification or a URL asks for, and takes the request off the location. */
+/** Opens a tab for the list of actions, new thread, thread or conversation that search, a notification or a URL asks for, and takes the request off the location. */
 export function useTabRequests(open: OpenTab): void {
   const { pathname, search, state } = useLocation();
   const navigate = useNavigate();
@@ -59,6 +62,15 @@ export function useTabRequests(open: OpenTab): void {
       latest.current += 1;
       navigate(pathname, { replace: true, state: {} });
       open('actions', actions);
+      return;
+    }
+    const newThread = newThreadRequestFromLocation(state);
+    if (newThread) {
+      latest.current += 1;
+      navigate(pathname, { replace: true, state: {} });
+      open('new-thread', newThread);
+      // Also when the tab was there already. One being drawn takes the focus by itself once its text box is there.
+      focusWhenUsable(() => document.getElementById(panelDomId(NEW_THREAD_TAB))?.querySelector('textarea'));
       return;
     }
     const thread = threadRequestFromLocation(search, state);

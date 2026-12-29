@@ -32,7 +32,7 @@ vi.mock('../../../../hooks/useNotificationChannel', () => ({ useNotificationChan
 vi.mock('../../../../hooks/useChatSessions', () => ({ useChatSessions: () => [] }));
 vi.mock('../../../../hooks/useWorkspaceCatalog', () => ({ useWorkspaceCatalog: () => ({ allProjects: [], allTasks: [], projectsLoaded: true, error: null }) }));
 vi.mock('../../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
-vi.mock('../../../../hooks/useAuthSelf', () => ({ useIsReadOnly: () => mocks.readOnly }));
+vi.mock('../../../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => mocks.readOnly }));
 vi.mock('../../../../hooks/useIsMobile', async () => {
   const { useEffect, useState } = await import('react');
   return {
@@ -70,6 +70,7 @@ vi.mock('../../../global/GlobalPageShell', () => ({ default: () => <div>global-b
 vi.stubGlobal('ResizeObserver', class {
   constructor(private readonly update: () => void) {}
   observe() { mocks.resized.add(this.update); }
+  unobserve() {}
   disconnect() { mocks.resized.delete(this.update); }
 });
 
@@ -110,6 +111,22 @@ describe('the sidebar of the new screen', () => {
     expect(button('Settings')).not.toHaveAttribute('aria-current');
     await act(async () => { await router.navigate('/projects/3'); });
     expect(button('Projects')).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('has "New thread" first among its rows, which asks the screen for the form', async () => {
+    const router = await mount('/settings/appearance');
+    await screen.findByRole('button', { name: 'New thread' });
+    const rows = screen.getByRole('navigation', { name: 'Destinations' }).querySelectorAll('li > button:first-child');
+    expect(rows[0]).toHaveTextContent('New thread');
+    await press('New thread');
+    expect(router.state.location.pathname).toBe('/');
+  });
+
+  it('has no "New thread" on a read device', async () => {
+    mocks.readOnly = true;
+    await mount('/workspace/3');
+    await screen.findByRole('button', { name: 'Environments' });
+    expect(screen.queryByRole('button', { name: 'New thread' })).not.toBeInTheDocument();
   });
 
   it('opens the add dialog from the environments row, and not on a read device', async () => {

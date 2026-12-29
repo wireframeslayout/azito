@@ -25,6 +25,10 @@ interface NewChatFormProps {
   draftKey?: string;
   /** Makes the conversation; `POST /api/sessions` when absent. */
   create?: (input: NewSession) => Promise<Created>;
+  /** What else decides what `create` makes: another one is another request. */
+  createScope?: string;
+  /** Told of each send, which goes on when the form is gone: it settles once the draft is cleared or left. */
+  onSending?: (sending: Promise<void>) => void;
   /**
    * Beside the server and the folder, in every state of the form: what is there chooses what the form is for, so the form
    * stays as it is while that project's folders are read or when it has none.
@@ -32,7 +36,7 @@ interface NewChatFormProps {
   place?: ReactNode;
 }
 
-export default function NewChatForm({ projectId, onCreated, onCancel, draftKey = `new-${projectId}`, create = createSession, place }: NewChatFormProps) {
+export default function NewChatForm({ projectId, onCreated, onCancel, draftKey = `new-${projectId}`, create = createSession, createScope, onSending, place }: NewChatFormProps) {
   const { t } = useTranslation(['chat', 'common']);
   const confirm = useConfirm();
   const [selectedServer, setSelectedServer] = useState('');
@@ -82,7 +86,7 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
 
   /** The conversation to start with; a folder used for the first time is asked about once. Null when none was made. */
   const make = async (input: NewSession): Promise<ChatSession | null> => {
-    const wanted = JSON.stringify(input);
+    const wanted = JSON.stringify([createScope, input]);
     if (made.current?.input === wanted) return made.current.session;
     // The conversation an earlier press made has been archived since: asked for anew, once.
     const ask = async (): Promise<Created> => {
@@ -123,21 +127,19 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
     starting.current = true;
     setBusy(true);
     setRefusal(null);
-    const target = JSON.stringify([projectId, start.serverName, selected.cwd]);
+    const target = JSON.stringify([createScope, projectId, start.serverName, selected.cwd]);
     if (request.current?.target !== target) request.current = { target, id: randomUuid() };
-    try {
-      await begin({
-        requestId: request.current.id,
-        projectId,
-        serverName: start.serverName,
-        cwd: selected.isProjectFolder ? undefined : selected.cwd,
-        model: settings.model || undefined,
-        effort: settings.effort || undefined,
-        permissionMode: settings.permissionMode,
-      });
-    } catch (err) {
-      setRefusal({ error: err instanceof Error ? err.message : String(err) });
-    }
+    const sending = begin({
+      requestId: request.current.id,
+      projectId,
+      serverName: start.serverName,
+      cwd: selected.isProjectFolder ? undefined : selected.cwd,
+      model: settings.model || undefined,
+      effort: settings.effort || undefined,
+      permissionMode: settings.permissionMode,
+    }).catch((err: unknown) => setRefusal({ error: err instanceof Error ? err.message : String(err) }));
+    onSending?.(sending);
+    await sending;
     starting.current = false;
     setBusy(false);
   };
