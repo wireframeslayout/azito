@@ -212,11 +212,12 @@ export class MessageService {
   }
 
   private sendForTarget(from: ConversationTarget, input: { id?: string; to: string; text: string }): MessageSentDetails {
+    const id = input.id?.toLowerCase();
     const toNumber = parseNumber(input.to);
     if (toNumber === null) throw new MessageError(400, 'invalid_number', 'A conversation number is written like W-41');
     // Before any refusal, even resolving the target: a message that was written down is answered as that, whatever
     // has become of either conversation since. A sender takes a refusal to mean that nothing has its message.
-    const known = this.knownDuplicate(input.id, {
+    const known = this.knownDuplicate(id, {
       fromNumber: from.number, requestedToNumber: toNumber, body: input.text, replyTo: null,
     });
     if (known) {
@@ -234,15 +235,16 @@ export class MessageService {
     if (!this.deps.conversations.isEnabled(from) || !this.deps.conversations.isEnabled(to)) {
       throw new MessageError(409, 'messaging_off', 'Messaging is off for this conversation');
     }
-    return this.write(from, to, { id: input.id, text: input.text, replyTo: null, threadId: null, requestedToNumber: toNumber });
+    return this.write(from, to, { id, text: input.text, replyTo: null, threadId: null, requestedToNumber: toNumber });
   }
 
   private replyForTarget(from: ConversationTarget, messageId: string, input: { id?: string; text: string }): MessageSentDetails {
+    const id = input.id?.toLowerCase();
     const original = this.deps.repo.findById(messageId);
     if (!original || original.toNumber !== from.number) {
       throw new MessageError(404, 'message_not_found', 'No such message for this conversation');
     }
-    const known = this.knownDuplicate(input.id, {
+    const known = this.knownDuplicate(id, {
       fromNumber: from.number, requestedToNumber: original.fromNumber, body: input.text, replyTo: original.id,
     });
     if (known) {
@@ -260,7 +262,7 @@ export class MessageService {
     if (!this.deps.conversations.isEnabled(from) || !this.deps.conversations.isEnabled(to)) {
       throw new MessageError(409, 'messaging_off', 'Messaging is off for this conversation');
     }
-    return this.write(from, to, { id: input.id, text: input.text, replyTo: original.id, threadId: original.threadId, requestedToNumber: original.fromNumber });
+    return this.write(from, to, { id, text: input.text, replyTo: original.id, threadId: original.threadId, requestedToNumber: original.fromNumber });
   }
 
   private readForTarget(reader: ConversationTarget, messageId: string): MessageReadView {

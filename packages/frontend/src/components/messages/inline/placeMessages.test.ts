@@ -75,9 +75,29 @@ describe('sent messages', () => {
     expect(entries.map((e) => e.uuid)).toEqual(['a', 'b', 'c']);
   });
 
+  const call = (uuid: string, at: string, over: Partial<TranscriptEntry> = {}) =>
+    entry(uuid, at, { blocks: [{ kind: 'tool_use', name: 'shell', input: '{}', truncated: false }], ...over });
+  const result = (uuid: string, at: string) => entry(uuid, at, { type: 'tool', blocks: [{ kind: 'tool_result', text: 'ok', isError: false, truncated: false }] });
+
   it('does not divide a tool call from its result', () => {
-    const run = [entry('call', '02:00:00'), entry('result', '02:00:05', { type: 'tool' }), entry('second', '02:00:06', { type: 'tool' }), entry('after', '02:00:07')];
+    const run = [call('call', '02:00:00'), result('result', '02:00:05'), result('second', '02:00:06'), entry('after', '02:00:07')];
     expect(order([sent('02:00:01')], false, run)).toEqual(['call', 'result', 'second', row, 'after']);
+  });
+
+  it('stays where it was sent among the calls of Codex, which are tool records too', () => {
+    const run = [
+      call('first', '02:00:00', { type: 'tool' }), result('first-result', '02:00:02'),
+      call('next', '02:00:05', { type: 'tool' }), result('next-result', '02:00:06'),
+    ];
+    expect(order([sent('02:00:03')], false, run)).toEqual(['first', 'first-result', row, 'next', 'next-result']);
+  });
+
+  it('takes the time of the record above when put off past it, so that the dates do not go back', () => {
+    const run = [entry('call', '23:59:58'), { ...result('result', '00:00:03'), timestamp: '2026-01-17T00:00:03.000Z' }];
+    for (const of of [run, [...run, { ...entry('after', null), timestamp: '2026-01-17T00:00:04.000Z' }]]) {
+      const placed = placeMessages(of, known([sent('23:59:59')]), open);
+      expect(placed[2]).toMatchObject({ uuid: row, timestamp: '2026-01-17T00:00:03.000Z' });
+    }
   });
 
   it('leaves out what is older than the records read', () => {
