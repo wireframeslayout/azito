@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execFile, execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -202,6 +202,18 @@ describe('getStat with a real git', () => {
   });
 
 
+  it('counts files with Japanese names, a binary one among them', async () => {
+    write('画像.bin', Buffer.from([0, 1, 2]));
+    write('文書 メモ.txt', 'い\n');
+    commit('日本語');
+    git('checkout', '-q', '-b', '作業/変更');
+    write('画像.bin', Buffer.from([0, 9]));
+    write('文書 メモ.txt', 'い\nろ\n');
+    write('新しい.txt', 'は\n');
+
+    expect(await stat(repo, 'main')).toEqual({ problem: null, branch: '作業/変更', files: 3, additions: 1, deletions: 0, untracked: 1 });
+  });
+
   it('says an empty folder left of a worktree is gone, and counts a subfolder a conversation works in', async () => {
     write('a.txt', 'changed\n');
     const left = join(repo, '.worktrees', 'g2-1');
@@ -255,6 +267,32 @@ describe.skipIf(isWindows)('getStat and the repository\'s filter programs', () =
     touch(join(repo, 'a.txt'));
 
     expect(await stat(repo, null)).toMatchObject({ problem: null, files: 0 });
+    expect(existsSync(marker())).toBe(false);
+  });
+
+  it('does not start a filter whose name is not UTF-8, and counts nothing', async () => {
+    const name = Buffer.from([0x61, 0xff]);
+    const line = (before: string, after: string): Buffer => Buffer.concat([Buffer.from(before), name, Buffer.from(after)]);
+    appendFileSync(join(repo, '.git', 'config'), line('[filter "', `"]\n\tclean = touch '${marker()}'; cat\n`));
+    writeFileSync(join(repo, '.git', 'info', 'attributes'), line('*.txt filter=', '\n'));
+    write('a.txt', 'one\ntwo\nthree\n');
+
+    await expect(stat(repo, null)).rejects.toThrow('not valid UTF-8');
+    expect(existsSync(marker())).toBe(false);
+  });
+
+  it('stops the filters the repository registers when GIT_CONFIG is inherited', async () => {
+    register('clean');
+    write('a.txt', 'one\ntwo\nthree\n');
+    const elsewhere = join(root, 'empty.gitconfig');
+    writeFileSync(elsewhere, '');
+    vi.stubEnv('GIT_CONFIG', elsewhere);
+
+    try {
+      expect(await stat(repo, null)).toMatchObject({ problem: null, files: 1 });
+    } finally {
+      vi.unstubAllEnvs();
+    }
     expect(existsSync(marker())).toBe(false);
   });
 

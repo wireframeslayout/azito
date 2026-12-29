@@ -338,7 +338,7 @@ The answer is `{ places, omitted }`. A place is the worktree of a run or the wor
 - A place that could not be counted has `null` numbers and a `problem`: `gone` (no such folder), `unreachable`, `not_git`, `base_missing` (the merge target branch is not there), `git_missing`, `timeout`, `failed` (also a repository with no commit yet)
 - The answer comes within 15 seconds. What was counted for a place (a failure too) is reused for 10 seconds; `?fresh=1` counts again
 - It only reads, and does not rewrite the index. It fetches nothing (a partial clone that lacks what is needed is `failed`)
-- Of the filters the repository registers (`filter.*.clean` / `process`) only Git LFS in its standard form is run. A file whose filter is stopped is counted with its content as it lies. Changes inside a submodule are not counted
+- Of the filters the repository registers (`filter.*.clean` / `process`) only Git LFS in its standard form is run (and not even that when a Git LFS extension, `lfs.extension.*.clean`, is registered). A place with a filter whose name is not valid UTF-8 is `failed`. A file whose filter is stopped is counted with its content as it lies. Changes inside a submodule are not counted
 - The merge target is the local branch of that place: an old branch gives higher numbers
 
 ## Task Detail Tabs

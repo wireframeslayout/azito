@@ -8,7 +8,7 @@ import type { CommandResult } from '../../shared/exec/commandSpec';
 import { runGit, combinedOutput } from './runGit';
 import { resolveGitPath, type GitTransport } from './gitPath';
 import { parseNumstat, parseStatus } from './parseStat';
-import { filterOverrideArgs } from './filterOverrides';
+import { FILTER_CONFIG_PATTERN, filterOverrideArgs } from './filterOverrides';
 import type { IServerTransport } from '../servers/transport/ServerTransport';
 
 import { SAFE_BRANCH_PATTERN, assertNotOptionLike } from './assertSafeGitArgs';
@@ -32,8 +32,13 @@ const STAT_GIT_CONFIG = [
     ...['file', 'ssh', 'http', 'https', 'git', 'ext'].map((protocol) => `protocol.${protocol}.allow=never`),
   ].flatMap((setting) => ['-c', setting]),
 ];
-/** An inherited `GIT_ALLOW_PROTOCOL` would override the `protocol.*` settings: the empty list allows none. */
-const STAT_GIT_ENV = { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' };
+/**
+ * An inherited `GIT_ALLOW_PROTOCOL` would override the `protocol.*` settings: the empty list allows none. In the C locale
+ * the pattern read from the configuration matches a name of any bytes; in a UTF-8 one it passes over a name that is not.
+ */
+const STAT_GIT_ENV = { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', LC_ALL: 'C' };
+/** With `GIT_CONFIG` inherited, `git config` would list that file instead of what `diff` and `status` obey. */
+const STAT_GIT_DROPPED_ENV = ['GIT_CONFIG'];
 
 export type GitStat =
   | { problem: 'gone' | 'not_git' | 'base_missing' }
@@ -139,7 +144,7 @@ export class GitDiffService {
     if (dirPath === null) return { problem: 'gone' };
     let filterArgs: string[] = [];
     const git = (...args: string[]): Promise<CommandResult> =>
-      runGit(transport, undefined, [...STAT_GIT_CONFIG, ...filterArgs, '-C', dirPath, ...args], { timeoutMs: STAT_TIMEOUT_MS, env: STAT_GIT_ENV });
+      runGit(transport, undefined, [...STAT_GIT_CONFIG, ...filterArgs, '-C', dirPath, ...args], { timeoutMs: STAT_TIMEOUT_MS, env: STAT_GIT_ENV, dropEnv: STAT_GIT_DROPPED_ENV });
 
     const inside = await git('rev-parse', '--is-inside-work-tree');
     if (inside.exitCode !== 0 || inside.stdout.trim() !== 'true') return { problem: 'not_git' };
@@ -150,7 +155,7 @@ export class GitDiffService {
     }
 
     // Read before the first command that compares file contents. Exit 1: no filter is registered.
-    const filters = await git('config', '--null', '--get-regexp', String.raw`^filter\..*\.(clean|process)$`);
+    const filters = await git('config', '--null', '--get-regexp', FILTER_CONFIG_PATTERN);
     if (filters.exitCode !== 1) {
       assertGitSucceeded(filters, 'git config');
       filterArgs = filterOverrideArgs(filters.stdout);

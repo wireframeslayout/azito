@@ -11,9 +11,13 @@ import { GitDiffService } from './GitDiffService';
 describe('getStat on an agent server', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('sends the 10 second limit and the no-fetch environment with every git command', async () => {
-    const sent: Array<{ args: string[]; timeoutMs: number; env: Record<string, string> }> = [];
+  it('sends the 10 second limit and the read-only environment with every git command', async () => {
+    const sent: Array<{ args: string[]; timeoutMs: number; env: Record<string, string>; dropEnv: string[] }> = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      // What the hub asks before it sends a `dropEnv`.
+      if (String(url).endsWith('/api/host')) {
+        return new Response(JSON.stringify({ platform: 'linux', arch: 'x64', shell: null, runFeatures: ['dropEnv'] }));
+      }
       const body = JSON.parse(init!.body as string);
       if (String(url).endsWith('/api/fileops')) {
         return new Response(JSON.stringify({ ok: true, result: { kind: 'directory', size: 0, mtimeMs: 0, mode: 0o755 } }));
@@ -29,6 +33,7 @@ describe('getStat on an agent server', () => {
 
     expect(sent.length).toBeGreaterThanOrEqual(6);
     expect(sent.map((spec) => spec.timeoutMs)).toEqual(sent.map(() => 10_000));
-    expect(sent.map((spec) => spec.env)).toEqual(sent.map(() => ({ GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' })));
+    expect(sent.map((spec) => spec.env)).toEqual(sent.map(() => ({ GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', LC_ALL: 'C' })));
+    expect(sent.map((spec) => spec.dropEnv)).toEqual(sent.map(() => ['GIT_CONFIG']));
   });
 });
