@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OPEN_ACTION_LIMIT, SUBTHREAD_LIMIT } from '../threads/ConversationThreadTools';
 import { createMcpHarness, rpc, type McpHarness } from './testing/mcpHarness';
-import { READ_CHUNK_CHARS } from './wikiTools';
+import { READ_CHUNK_CHARS } from '../../shared/textParts';
 
 // Real runner processes: slow on a loaded machine.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -128,11 +128,37 @@ describe('what each tool adds', () => {
     expect(Object.keys(await write(long))).toEqual(['version']);
     const part = await answered(key, 'update_note', {});
     expect(part.warning).toContain('before you write');
-    const rest = await answered(key, 'update_note', { offset: part.nextOffset });
-    expect(rest).toEqual({ version: part.version, body: expect.any(String) });
+    expect(part).not.toHaveProperty('version');
+    const rest = await answered(key, 'update_note', { cursor: part.nextCursor });
+    expect(rest).toEqual({ version: expect.stringMatching(/^[0-9a-f]{32}$/), body: expect.any(String) });
     expect(`${part.body}${rest.body}`).toBe(long);
-    await refused(key, 'update_note', { body: 'x', baseVersion: part.version, offset: 1 }, 'invalid_input');
-    expect(await answered(key, 'update_note', { body: 'x', baseVersion: 'old' })).toMatchObject({ written: false, nextOffset: part.nextOffset });
+    await refused(key, 'update_note', { body: 'x', baseVersion: rest.version, cursor: part.nextCursor }, 'invalid_input');
+    const conflict = await answered(key, 'update_note', { body: 'x', baseVersion: 'old' });
+    expect(conflict).toMatchObject({ written: false, nextCursor: part.nextCursor });
+    expect(conflict).not.toHaveProperty('version');
+  });
+
+  it('a long note never of an old part and a new one, nor after reading only a part', async () => {
+    const { key } = await harness.running();
+    const { version } = await answered(key, 'update_note', {});
+    const long = `HEAD-OLD ${'a'.repeat(READ_CHUNK_CHARS)} END`;
+    await answered(key, 'update_note', { body: long, baseVersion: version });
+    const part = await answered(key, 'update_note', {});
+    // The cursor of a part is no version, whole or without its position.
+    for (const baseVersion of [part.nextCursor, String(part.nextCursor).split('.')[1]]) {
+      expect(await answered(key, 'update_note', { body: 'only the first part', baseVersion })).toMatchObject({ written: false });
+    }
+
+    db.prepare('UPDATE thread_notes SET body = ?, version = version + 1').run(long.replace('HEAD-OLD', 'HEAD-NEW'));
+
+    const again = await answered(key, 'update_note', { cursor: part.nextCursor });
+    expect(again).toMatchObject({ restarted: true, reason: 'note_changed', body: expect.stringMatching(/^HEAD-NEW/) });
+    expect(again).not.toHaveProperty('version');
+    expect(await answered(key, 'update_note', { cursor: again.nextCursor })).toMatchObject({ body: expect.stringMatching(/ END$/), version: expect.any(String) });
+    // A position nobody was given starts from the beginning.
+    for (const cursor of ['999999', `999999.${String(again.nextCursor).split('.')[1]}`, 'x']) {
+      expect(await answered(key, 'update_note', { cursor })).toMatchObject({ restarted: true, body: expect.stringMatching(/^HEAD-NEW/) });
+    }
   });
 
   it('a subthread in the conversation\'s project, once per title, and no conversation in it', async () => {
@@ -298,6 +324,7 @@ describe('what the tools cannot be made to do', () => {
         await refused(key, 'ask_confirm', confirm(change), 'hidden_characters');
       }
     }
+    expect((await tool(key, 'ask_confirm', confirm({ title: 'a\u200cb' }))).text).toContain('U+200C');
     await refused(key, 'ask_confirm', confirm({ options: [{ id: 'a', label: 'Yes' }, { id: 'b', label: ' Yes ' }] }), 'same_option');
     expect(written()).toEqual(before);
     await answered(key, 'ask_confirm', confirm({ detail: 'one\r\ntwo\n\tthree', evidence: [{ type: 'quote', text: 'line\nline', source: 's' }] }));

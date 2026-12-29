@@ -14,7 +14,7 @@ describe('conversationReferenceBody', () => {
     expect(storage('projects/3/plans/a.md')).toEqual(body);
   });
 
-  it.each(['projects/4/a.md', '/a.md', 'a/../b', 'folder/', ''])('refuses the storage path %j', (target) => {
+  it.each(['projects/4/a.md', '/a.md', 'a/../b', 'folder/', '', 'a\u202etxt.exe', 'a\nb.md'])('refuses the storage path %j', (target) => {
     expect(() => storage(target)).toThrow(ThreadReferenceError);
   });
 

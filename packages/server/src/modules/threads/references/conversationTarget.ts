@@ -21,6 +21,7 @@ function storageKey(projectId: number, target: string): string {
   if (target.startsWith('projects/') && !target.startsWith(own)) {
     throw new ThreadReferenceError('invalid_target', 'A storage path is one inside the storage of this conversation\'s project');
   }
+  if (!isPlainPath(target)) throw new ThreadReferenceError('invalid_target', 'A storage path has no control or text-direction characters');
   try {
     return own + validateStoragePath(target.startsWith(own) ? target.slice(own.length) : target, false);
   } catch (err) {

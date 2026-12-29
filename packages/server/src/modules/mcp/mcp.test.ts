@@ -12,7 +12,7 @@ import { killRunnerAndClaude, sessionsDeps, until } from '../sessions/testing/se
 import { SESSION_PENDING_LIMIT } from '../wiki/WikiChangeService';
 import type { WikiAccess } from '../wiki/wikiTypes';
 import { createMcpHarness, rpc, UI_TOKEN, type McpHarness } from './testing/mcpHarness';
-import { READ_CHUNK_CHARS } from './wikiTools';
+import { READ_CHUNK_CHARS } from '../../shared/textParts';
 
 // Real runner processes: slow on a loaded machine.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });

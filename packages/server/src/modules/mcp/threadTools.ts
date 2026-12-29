@@ -2,9 +2,9 @@
 // the key (`access.sessionId`), never from an argument, and no tool answers, withdraws or approves anything.
 import { z } from 'zod';
 import { actionContentSchema, contract, threadNoteWriteSchema } from '@azito/contract';
-import type { ConversationThreadTools, NoteAnswer } from '../threads/ConversationThreadTools';
+import type { ConversationThreadTools } from '../threads/ConversationThreadTools';
 import { CONVERSATION_REFERENCE_KINDS } from '../threads/references/conversationTarget';
-import { chunkEnd, type SessionAccess } from './wikiTools';
+import type { SessionAccess } from './wikiTools';
 
 export type ThreadToolServices = Pick<ConversationThreadTools, 'isOffered' | 'act' | 'addReference' | 'updateNote' | 'createSubthread'>;
 
@@ -16,19 +16,6 @@ interface Tool<S extends z.ZodType> {
 }
 
 const tool = <S extends z.ZodType>(definition: Tool<S>): Tool<z.ZodType> => definition as unknown as Tool<z.ZodType>;
-
-/** A long note is given in parts, like a wiki page (`wiki_read`). */
-function noteInParts({ body, ...answer }: NoteAnswer, offset = 0): Record<string, unknown> {
-  if (body === undefined) return { ...answer };
-  const end = chunkEnd(body, offset);
-  if (end >= body.length) return { ...answer, body: body.slice(offset) };
-  return {
-    ...answer,
-    body: body.slice(offset, end),
-    nextOffset: end,
-    warning: 'This is only a part. Read the rest with offset = nextOffset before you write: a write replaces the whole note.',
-  };
-}
 
 const content = actionContentSchema.shape;
 const actionShape = {
@@ -74,15 +61,16 @@ export const THREAD_TOOLS: ReadonlyArray<Tool<z.ZodType>> = [
   tool({
     name: 'update_note',
     description: 'Read or write the note of this conversation\'s thread (Markdown, shared with your user and the thread\'s other '
-      + 'conversations). Leave out body to read; a long note comes in parts (call again with offset = nextOffset). To write, give '
-      + 'the whole new body and, as baseVersion, the version you read: if the note is not that one any more, nothing is written '
+      + 'conversations). Leave out body to read. A long note comes in parts: call again with cursor = nextCursor until version is given; '
+      + 'if the note changed meanwhile, it starts again (restarted: true) and the parts read before are void. To write, give '
+      + 'the whole new body and, as baseVersion, the version of a read to the end: if the note is not that one any more, nothing is written '
       + '(written: false) and the current version and body are returned.',
     input: z.strictObject({
       body: threadNoteWriteSchema.shape.body.optional(),
-      baseVersion: z.string().max(64).optional().describe('The version a read returned.'),
-      offset: z.number().int().min(0).optional().describe('For reading only: where the part starts.'),
-    }).refine(({ body, offset }) => body === undefined || offset === undefined, 'offset is for reading: a write replaces the whole note'),
-    run: (threads, access, { offset, ...args }) => noteInParts(threads.updateNote(access, args), offset),
+      baseVersion: z.string().max(64).optional().describe('The version that the last part of a read returned.'),
+      cursor: z.string().max(64).optional().describe('For reading only: the nextCursor of the part before.'),
+    }).refine(({ body, cursor }) => body === undefined || cursor === undefined, 'cursor is for reading: a write replaces the whole note'),
+    run: (threads, access, args) => threads.updateNote(access, args),
   }),
   tool({
     name: 'create_subthread',

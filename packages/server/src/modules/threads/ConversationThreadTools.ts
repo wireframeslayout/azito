@@ -2,13 +2,14 @@
 // conversation's row, read again at every write, never from an argument.
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { contract } from '@azito/contract';
+import { chunkEnd } from '../../shared/textParts';
 import type { NewAction, Action } from '../actions/Action';
 import type { ActionService } from '../actions/ActionService';
 import type { NotificationBus } from '../notifications/NotificationBus';
 import type { IServerRepository } from '../servers/Server';
 import type { Session } from '../sessions/Session';
 import type { ThreadNoteService } from './notes/ThreadNoteService';
-import { isPlainLine, isPlainText } from './conversationText';
+import { unplainInLine, unplainInText } from './conversationText';
 import { conversationReferenceBody, type ConversationReference } from './references/conversationTarget';
 import type { SqliteThreadReferenceRepository } from './references/SqliteThreadReferenceRepository';
 import { ThreadReferenceError } from './references/ThreadReference';
@@ -62,39 +63,49 @@ export interface ConversationThreadToolsDeps {
   notificationBus: NotificationBus;
 }
 
-export interface NoteAnswer {
-  version: string;
-  /** Not there after a write. */
-  body?: string;
-  written?: false;
-  reason?: 'note_changed';
+/** `version`, what a write is checked against, comes only with the end of a note read in one state. */
+type NotePart = { body: string } & ({ version: string } | { nextCursor: string; warning: string });
+
+export type NoteAnswer =
+  | NotePart
+  | ({ restarted: true; reason: 'note_changed' } & NotePart)
+  | { version: string }
+  | ({ written: false; reason: 'note_changed' } & NotePart);
+
+interface NoteState {
+  version: number;
+  body: string;
 }
+
+const PART_WARNING = 'This is only a part. Read the rest (cursor = nextCursor) before you write: a write replaces the whole note.';
 
 interface Place {
   session: Session;
   threadId: number;
 }
 
-function assertShown(field: string, text: string, allowed: (text: string) => boolean): void {
-  if (!allowed(text)) throw new ThreadToolError('hidden_characters', `${field} has control or text-direction characters that are not allowed`);
+function assertShown(field: string, text: string, unplainIn: (text: string) => string[]): void {
+  const found = unplainIn(text);
+  if (found.length === 0) return;
+  throw new ThreadToolError('hidden_characters', `${field} has characters that are not allowed there (${found.slice(0, 5).join(', ')}): remove them and call again`);
 }
 
 function assertAction({ title, detail, blocks, options = [], evidence = [] }: Omit<ConversationActionInput, 'id'>): void {
-  assertShown('title', title, isPlainLine);
+  assertShown('title', title, unplainInLine);
   for (const [field, text] of [['detail', detail], ['blocks', blocks]] as const) {
-    if (text) assertShown(field, text, isPlainText);
+    if (text) assertShown(field, text, unplainInText);
   }
   for (const option of options) {
-    for (const text of [option.id, option.label, option.description ?? '']) assertShown('options', text, isPlainLine);
+    for (const text of [option.id, option.label, option.description ?? '']) assertShown('options', text, unplainInLine);
   }
   if (new Set(options.map((option) => option.label.trim())).size !== options.length) {
     throw new ThreadToolError('same_option', 'Two options read the same');
   }
   for (const item of evidence) {
-    assertShown('evidence.text', item.text, isPlainText);
+    assertShown('evidence.text', item.text, unplainInText);
     if (item.type !== 'quote') continue;
-    assertShown('evidence.source', item.source, isPlainLine);
-    if (item.url) assertShown('evidence.url', item.url, isPlainLine);
+    assertShown('evidence.source', item.source, unplainInLine);
+    if (item.url) assertShown('evidence.url', item.url, unplainInLine);
   }
 }
 
@@ -126,7 +137,7 @@ export class ConversationThreadTools {
   }
 
   addReference(caller: ConversationCaller, input: ConversationReference): { referenceId: number; created: boolean } {
-    if (input.title !== undefined) assertShown('title', input.title, isPlainLine);
+    if (input.title !== undefined) assertShown('title', input.title, unplainInLine);
     return this.write(caller, ({ session, threadId }) => {
       const server = this.deps.servers.findByName(session.serverName);
       if (!server) throw new ThreadToolError('server_not_found', 'The server of this conversation is gone');
@@ -142,17 +153,24 @@ export class ConversationThreadTools {
 
   /**
    * Without `body` it only reads. `version` is a mark of this thread's note as it is now, and nothing else: a write with
-   * the mark of another thread or of an earlier note writes nothing and returns the current note.
+   * the mark of another thread or of an earlier note writes nothing and returns the current note. A long note is read in
+   * parts, and `cursor` is a mark too: a note that changed between two parts is read from the start again, so that no
+   * write is made of an old part and a new one.
    */
-  updateNote(caller: ConversationCaller, { body, baseVersion }: { body?: string; baseVersion?: string }): NoteAnswer {
+  updateNote(caller: ConversationCaller, { body, baseVersion, cursor }: { body?: string; baseVersion?: string; cursor?: string }): NoteAnswer {
     return this.write(caller, ({ session, threadId }) => {
       const current = this.deps.notes.find(threadId);
       const mark = this.markOf(threadId, current);
-      if (body === undefined) return { version: mark, body: current.body };
+      if (body === undefined) {
+        if (cursor === undefined) return this.partOf(threadId, current, 0);
+        const start = Number(cursor.split('.')[0]);
+        if (cursor === this.cursorOf(threadId, current, start)) return this.partOf(threadId, current, start);
+        return { restarted: true, reason: 'note_changed', ...this.partOf(threadId, current, 0) };
+      }
       if (baseVersion === undefined) {
         throw new ThreadToolError('base_version_required', 'Read the note first (leave out body) and give its version as baseVersion');
       }
-      if (baseVersion !== mark) return { written: false, reason: 'note_changed', version: mark, body: current.body };
+      if (baseVersion !== mark) return { written: false, reason: 'note_changed', ...this.partOf(threadId, current, 0) };
       const note = this.deps.notes.write(threadId, { body, baseVersion: current.version }, { kind: 'session', sessionId: session.id });
       return { version: this.markOf(threadId, note) };
     });
@@ -160,7 +178,7 @@ export class ConversationThreadTools {
 
   /** An active subthread of the same title and project is returned instead, so that a call made again adds no second one. */
   async createSubthread(caller: ConversationCaller, title: string, movedBefore = false): Promise<{ thread: string; created: boolean }> {
-    assertShown('title', title, isPlainLine);
+    assertShown('title', title, unplainInLine);
     const parentId = this.placeOf(caller).threadId;
     const made = await this.deps.archive.underParent(parentId, () => {
       const { session, threadId } = this.placeOf(caller);
@@ -183,8 +201,20 @@ export class ConversationThreadTools {
     return { thread: `#${made.id}`, created: made.created };
   }
 
-  private markOf(threadId: number, { version, body }: { version: number; body: string }): string {
-    return createHmac('sha256', this.markKey).update(JSON.stringify([threadId, version, body])).digest('hex').slice(0, 32);
+  private partOf(threadId: number, note: NoteState, start: number): NotePart {
+    const end = chunkEnd(note.body, start);
+    const body = note.body.slice(start, end);
+    if (end >= note.body.length) return { version: this.markOf(threadId, note), body };
+    return { body, nextCursor: this.cursorOf(threadId, note, end), warning: PART_WARNING };
+  }
+
+  private cursorOf(threadId: number, note: NoteState, start: number): string {
+    return `${start}.${this.markOf(threadId, note, start)}`;
+  }
+
+  /** `readTo`: the note was read only up to there, which is not a version to write over. */
+  private markOf(threadId: number, { version, body }: NoteState, readTo: number | null = null): string {
+    return createHmac('sha256', this.markKey).update(JSON.stringify([threadId, version, body, readTo])).digest('hex').slice(0, 32);
   }
 
   /** The checks and the write in one transaction, with no `await` between them. */

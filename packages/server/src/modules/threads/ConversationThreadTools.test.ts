@@ -48,7 +48,7 @@ describe('ConversationThreadTools', () => {
     const results = [
       tools.act(caller(), { kind: 'todo', title: 'do', irreversible: false, evidence: [{ type: 'reason', text: 'why' }] }),
       tools.addReference(caller(), { kind: 'url', target: 'https://example.com' }),
-      tools.updateNote(caller(), { body: 'note', baseVersion: tools.updateNote(caller(), {}).version }),
+      tools.updateNote(caller(), { body: 'note', baseVersion: (tools.updateNote(caller(), {}) as { version: string }).version }),
     ];
     expect(results.some((result) => result instanceof Promise)).toBe(false);
     expect(checks.length).toBe(4);
