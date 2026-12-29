@@ -128,9 +128,11 @@ import { SqliteTaskRepository } from '../modules/tasks/SqliteTaskRepository';
 import { TaskCleanupService } from '../modules/tasks/TaskCleanupService';
 import { TaskThreadRunCloser } from '../modules/tasks/TaskThreadRunCloser';
 import { SqliteThreadRepository } from '../modules/threads/SqliteThreadRepository';
+import { SqliteThreadNoteRepository } from '../modules/threads/notes/SqliteThreadNoteRepository';
 import { ThreadArchiveService } from '../modules/threads/ThreadArchiveService';
 import { ThreadGate } from '../modules/threads/ThreadGate';
 import { SqliteRunRepository } from '../modules/runs/SqliteRunRepository';
+import { SqliteThreadReferenceRepository } from '../modules/threads/references/SqliteThreadReferenceRepository';
 import { SqliteTaskTokenRepository } from '../modules/tasks/tokens/SqliteTaskTokenRepository';
 import { SqliteExecutionLogRepository } from '../modules/tasks/SqliteExecutionLogRepository';
 import { SqliteProjectServerRepository } from '../modules/projects/SqliteProjectServerRepository';
@@ -272,7 +274,9 @@ export interface Repositories {
   executionProfileRepo: SqliteExecutionProfileRepository;
   taskRepo: SqliteTaskRepository;
   threadRepo: SqliteThreadRepository;
+  threadNoteRepo: SqliteThreadNoteRepository;
   runRepo: SqliteRunRepository;
+  threadReferenceRepo: SqliteThreadReferenceRepository;
   taskTokenRepo: SqliteTaskTokenRepository;
   logRepo: SqliteExecutionLogRepository;
   projectServerRepo: SqliteProjectServerRepository;
@@ -511,7 +515,9 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
   const taskTokenRepo = new SqliteTaskTokenRepository(db);
   const taskRepo = new SqliteTaskRepository(db, taskTokenRepo);
   const threadRepo = new SqliteThreadRepository(db);
+  const threadNoteRepo = new SqliteThreadNoteRepository(db);
   const runRepo = new SqliteRunRepository(db);
+  const threadReferenceRepo = new SqliteThreadReferenceRepository(db);
   const logRepo = new SqliteExecutionLogRepository(db);
   const projectServerRepo = new SqliteProjectServerRepository(db);
   const projectSecretRepo = new SqliteProjectSecretRepository(db);
@@ -538,7 +544,9 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
     executionProfileRepo,
     taskRepo,
     threadRepo,
+    threadNoteRepo,
     runRepo,
+    threadReferenceRepo,
     taskTokenRepo,
     logRepo,
     projectServerRepo,

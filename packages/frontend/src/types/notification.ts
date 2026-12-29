@@ -85,7 +85,9 @@ export interface FirewallDiagnosis {
 export type NotificationEvent =
   | { type: 'server:firewall'; payload: { serverName: string; diagnosis: FirewallDiagnosis } }
   | { type: 'sessions:updated'; payload: { serverName: string } }
+  | { type: 'thread-note:updated'; payload: { threadId: number; version: number } }
   | { type: 'agent-session:updated'; payload: { sessionId: number } }
+  | { type: 'thread-references:updated'; payload: { threadId: number } }
   | { type: 'action:updated'; payload: { actionId: number; threadId: number } }
   | { type: 'held-answer:updated'; payload: { id: string; source: 'action' | 'session_request'; itemId: string; state: 'held' | 'sending' | 'sent' | 'cancelled' | 'returned' | 'closed' } }
   | { type: 'agent-session:waiting'; payload: SessionWaitingPayload }

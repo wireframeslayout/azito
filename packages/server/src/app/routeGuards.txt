@@ -1,5 +1,6 @@
 # What each guarded route asks for (see contractRatchet.test.ts). Change a line only when the change of guard is meant.
 DELETE /api/execution-profiles/:name preHandler=1
+DELETE /api/threads/:id/references/:referenceId preHandler=1
 GET /api/actions preHandler=1
 GET /api/actions/:id preHandler=1
 GET /api/auth/me classes=client operation=auth.me
@@ -27,6 +28,10 @@ GET /api/sidekicks classes=task operation=sidekicks.list
 GET /api/sidekicks/:name classes=task operation=sidekicks.render condition
 GET /api/tasks/:id classes=task operation=tasks.detail condition
 GET /api/tasks/:id/runs classes=task operation=tasks.detail condition
+GET /api/threads/:id/note preHandler=1
+GET /api/threads/:id/note/versions preHandler=1
+GET /api/threads/:id/note/versions/:version preHandler=1
+GET /api/threads/:id/references preHandler=1
 GET /api/wiki/history preHandler=1
 GET /api/wiki/operations/:id/diff preHandler=1
 GET /api/wiki/pages preHandler=1
@@ -42,6 +47,7 @@ GET /api/workflows/:name preHandler=1
 PATCH /api/actions/:id preHandler=1
 PATCH /api/clients/:id preHandler=1
 PATCH /api/sessions/:id preHandler=1
+PATCH /api/threads/:id/references/:referenceId preHandler=1
 POST /api/actions/:id/withdraw preHandler=1
 POST /api/browser/close-group classes=task operation=browser.close_group
 POST /api/browser/open classes=task operation=browser.open
@@ -83,6 +89,7 @@ POST /api/system/misao/update preHandler=1
 POST /api/system/update preHandler=1
 POST /api/tasks/:id/children classes=task operation=tasks.children.create condition
 POST /api/threads/:id/actions preHandler=1
+POST /api/threads/:id/references preHandler=1
 POST /api/wiki/operations/:id/revert preHandler=1
 POST /api/wiki/pages/:pageId/revert-to-seen preHandler=1
 POST /api/wiki/pages/:pageId/review preHandler=1
@@ -98,4 +105,5 @@ PUT /api/projects/:id/storage/object bodyLimit=29360128
 PUT /api/servers/:name/files/binary bodyLimit=29360128
 PUT /api/servers/:name/files/content bodyLimit=1048576
 PUT /api/servers/:name/max-chats preHandler=1
+PUT /api/threads/:id/note preHandler=1 bodyLimit=2097152
 PUT /api/wiki/settings preHandler=1

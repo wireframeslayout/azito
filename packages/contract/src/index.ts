@@ -4,6 +4,7 @@ import { agentRouteContract } from './routes/agents';
 import { auditRouteContract } from './routes/audit';
 import { operationRouteContract } from './routes/operations';
 import { runRouteContract } from './routes/runs';
+import { threadReferenceRouteContract } from './routes/threadReferences';
 import { sidekickRouteContract } from './routes/sidekicks';
 import { supervisorRouteContract } from './routes/supervisors';
 import { systemRouteContract } from './routes/system';
@@ -45,6 +46,8 @@ export { EFFORTS, EXECUTION_HARNESSES, MODEL_PATTERN, modelSchema, PERMISSION_MO
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
 import { windowFileRouteContract } from './routes/windowFiles';
 import { windowRouteContract } from './routes/windows';
+import { threadNoteRouteContract } from './routes/threadNotes';
+export { threadNoteBodySchema, threadNoteWriteSchema } from './routes/threadNotes';
 
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
 export { buildOpenApi, renderOpenApi } from './openapi';
@@ -60,6 +63,7 @@ export {
 export { routeAccess, type AccessKey, type RouteAccess, type TaskAccess } from './access';
 export type * from './types';
 export type { ContractTranscriptBlock } from './routes/transcripts';
+export type { AddReferenceBody, ThreadReference } from './routes/threadReferences';
 
 /** Raised when a change breaks an existing client (adding routes or fields does not). */
 export const API_VERSION = 1;
@@ -80,6 +84,7 @@ export const contract = {
   ...auditRouteContract,
   ...operationRouteContract,
   ...runRouteContract,
+  ...threadReferenceRouteContract,
   ...sidekickRouteContract,
   ...supervisorRouteContract,
   ...systemRouteContract,
@@ -110,6 +115,7 @@ export const contract = {
   ...windowRouteContract,
   ...workflowRouteContract,
   ...profileRouteContract,
+  ...threadNoteRouteContract,
 } satisfies Record<string, RouteDefinition>;
 
 /** Every `/ws` mode a client uses (`/ws/supervisor` and the agent's misao relay are not written). */
