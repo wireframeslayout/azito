@@ -442,3 +442,40 @@ describe('parseRunSnapshot', () => {
     expect(() => parseRunSnapshot(JSON.stringify(mixed))).toThrow(/run conversation use different harnesses \(claude, codex\)/);
   });
 });
+
+type AnyEvaluation = { steps: Array<{ question?: string; choices?: string[]; when?: Record<string, string> }> };
+
+describe('run snapshots with an evaluation', () => {
+  const withEvaluation = (): WorkflowRunSnapshot => {
+    const snapshot: WorkflowRunSnapshot = makeSnapshot();
+    snapshot.steps.push(
+      { id: 'size', kind: 'evaluate', label: 'size', question: '{{module.common}}?', choices: ['small', 'large'], after: ['review'], confirm: false, profiles: ['default'] },
+      { id: 'extra', label: 'extra', skill: 'planning-default', after: ['size'], when: { size: 'large' }, confirm: false, writes: false, conversation: 'new', profiles: ['default'] },
+    );
+    snapshot.modules = { common: 'rules' };
+    return snapshot;
+  };
+
+  it('is read back as written', () => {
+    expect(parseRunSnapshot(JSON.stringify(withEvaluation()))).toEqual(withEvaluation());
+  });
+
+  it.each<[string, (s: AnyEvaluation) => void]>([
+    ['question', (s) => { s.steps[3].question = 'other {{module.common}}'; }],
+    ['choices', (s) => { s.steps[3].choices = ['small', 'large', 'huge']; }],
+    ['when', (s) => { s.steps[4].when = { size: 'small' }; }],
+  ])('has another fingerprint for another %s', (_name, edit) => {
+    const changed = withEvaluation();
+    edit(changed as unknown as AnyEvaluation);
+    expect(hashRunSnapshot(changed)).not.toBe(hashRunSnapshot(withEvaluation()));
+  });
+
+  it('refuses a module of a question that is not there, and a when that names no answer', () => {
+    const missing = withEvaluation();
+    missing.modules = {};
+    expect(() => parseRunSnapshot(JSON.stringify(missing))).toThrow('step "size" uses module "common"');
+    const wrong = withEvaluation();
+    wrong.steps[4].when = { size: 'huge' };
+    expect(() => parseRunSnapshot(JSON.stringify(wrong))).toThrow('not one of the choices');
+  });
+});

@@ -104,3 +104,22 @@ describe('stepPrompt', () => {
     }
   });
 });
+
+describe('stepPrompt: evaluate', () => {
+  const evaluation = () => start({ choices: ['small', 'large'], writes: false });
+
+  it('lists the answers to choose from, and holds it to changing nothing as a reading step is', () => {
+    const text = stepPrompt(evaluation(), place, 'c');
+    expect(text).toContain('also give `choice`: exactly one of "small", "large"');
+    const rule = 'in this step do not change files, commit or push.';
+    expect(text).toContain(rule);
+    expect(stepPrompt(start({ writes: false }), place, 'c')).toContain(rule);
+    // `failed` of an evaluation says it cannot choose, not that the work has a problem.
+    expect(text).not.toContain('has a problem that should be fixed');
+  });
+
+  it('tells a later step which answer was given', () => {
+    const previous = [{ stepId: 'size', lane: 0, lanes: 1, profile: 'p', summary: 'big', approvedDespite: null, choice: 'large' }];
+    expect(stepPrompt(start({ previous }), place, 'c')).toContain('Step size [p] (chose "large"): big');
+  });
+});

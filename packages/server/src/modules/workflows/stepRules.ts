@@ -200,10 +200,9 @@ function checkWhen(steps: readonly StepRuleInput[], deps: StepDependencies, addI
       }
       const { kind, choices } = steps[index];
       if (kind !== 'evaluate') refuse(`"${id}" is not an evaluate step`);
-      // Answers that could not be read are reported on the step that names them.
-      else if (choices !== undefined && !choices.includes(value)) {
-        refuse(`"${value}" is not one of the choices of "${id}" (${choices.join(', ')})`);
-      }
+      // Answers that could not be read are reported on the step that names them; no route can be told without them.
+      else if (choices === undefined) valid = false;
+      else if (!choices.includes(value)) refuse(`"${value}" is not one of the choices of "${id}" (${choices.join(', ')})`);
     }
   });
   return valid;

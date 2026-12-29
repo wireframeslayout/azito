@@ -993,6 +993,12 @@ describe('parseWorkflowToml: evaluate and when', () => {
     expect(lines(message)).toHaveLength(1);
   });
 
+  it('gives unreadable choices alone, though steps ask for their answers', () => {
+    const message = errorOf(doc(size('question = "q"\nchoices = ["a"]') + agent('x', 'when = { size = "a" }')));
+    expect(message).toContain('steps[0] (size).choices');
+    expect(lines(message)).toHaveLength(1);
+  });
+
   it('refuses writing on a route without the confirmation, once for each step', () => {
     const message = errorOf(doc(
       size('question = "q"\nchoices = ["a", "b", "c", "d", "e"]')

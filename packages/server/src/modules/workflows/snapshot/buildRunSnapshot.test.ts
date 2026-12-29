@@ -1089,3 +1089,24 @@ conversation = "new"
     expect(() => parseRunSnapshot(JSON.stringify(mixed))).toThrow(/duplicate profile "p"/);
   });
 });
+
+describe('buildRunSnapshot: evaluate', () => {
+  it('fills the default profile, reads the modules of the question and needs no skill', () => {
+    const workflow = loadWorkflowFromToml('routes', 'name = "routes"\nlabel = "Routes"\n'
+      + '[[steps]]\nid = "size"\nkind = "evaluate"\nquestion = "{{module.common}}"\nchoices = ["small", "large"]\n'
+      + '[[steps]]\nid = "more"\nskill = "skill-a"\nconversation = "new"\nwhen = { size = "large" }\n');
+    const dir = writeSkillDir('skill-a');
+    const result = buildRunSnapshot(
+      { workflowName: 'routes', projectId: null, defaultProfile: 'default', target: makeTarget() },
+      simpleSources({ workflow, skills: { 'skill-a': foundSkill(dir) }, modules: { common: 'rules' } }),
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result.problems));
+    expect(result.snapshot.steps[0]).toEqual({
+      id: 'size', kind: 'evaluate', label: 'size', question: '{{module.common}}', choices: ['small', 'large'], after: [],
+      confirm: false, profiles: ['default'],
+    });
+    expect(result.snapshot.steps[1].when).toEqual({ size: 'large' });
+    expect(result.snapshot.modules).toEqual({ common: 'rules' });
+    expect(Object.keys(result.snapshot.skills)).toEqual(['skill-a']);
+  });
+});

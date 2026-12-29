@@ -7,14 +7,14 @@ import type { RunRef } from '../../runs/Run';
 import { SqliteRunRepository } from '../../runs/SqliteRunRepository';
 import { RunEngineUnsupportedError } from '../../runs/runEngine';
 import { hashRunSnapshot } from '../snapshot/fingerprint';
-import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
+import type { SnapshotEvaluateStep, SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { StepRequestOutdatedError } from './errors';
 import { SqliteRunStepRepository } from './SqliteRunStepRepository';
 import { recoverRuns } from './recovery/recoverRuns';
 import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 import { StepRunner } from './StepRunner';
 import { FakeStepRuntime } from './testing/fakeStepRuntime';
-import { step, unknownKind } from './testing/snapshotSteps';
+import { evaluate, step, unknownKind } from './testing/snapshotSteps';
 
 const profile = { harness: 'claude' as const, model: null, effort: null, permissionMode: 'bypassPermissions' as const, extraArgs: [], id: 1, rev: 1 };
 const done = { outcome: 'done' as const, summary: 'ok', reason: null, choice: null };
@@ -28,7 +28,7 @@ function snapshotOf(steps: SnapshotStep[]): WorkflowRunSnapshot {
     workflow: { name: 'w', layer: 'builtin', version: createHash('sha256').update('w').digest('hex'), label: 'w' },
     steps,
     profiles: Object.fromEntries(used.map((name) => [name, profile])),
-    skills: { sk: { layer: 'builtin', body: 'Do it', files: [] } },
+    skills: steps.some((s) => s.kind !== 'evaluate') ? { sk: { layer: 'builtin', body: 'Do it', files: [] } } : {},
     modules: {},
     target: {
       server: {
@@ -768,5 +768,118 @@ describe('StepRunner after a restart of the hub', () => {
     await beginning;
     expect(rows()[0]).toMatchObject({ state: 'running', reason: null });
     expect(runtime.cancels).toEqual([]);
+  });
+});
+
+describe('StepRunner: evaluate', () => {
+  const answered = (choice: string | null) => ({ ...done, choice });
+  const routes = (more: Partial<SnapshotEvaluateStep> = {}): SnapshotStep[] => [
+    evaluate('size', ['small', 'large'], [], more),
+    step('small', ['size'], { when: { size: 'small' } }),
+    step('large', ['size'], { when: { size: 'large' } }),
+  ];
+  const choiceOf = (): string | null => (db.prepare("SELECT choice FROM run_steps WHERE step_id = 'size' ORDER BY id DESC")
+    .get() as { choice: string | null }).choice;
+  const refusalOf = async (work: Promise<void>): Promise<string> => work.then(
+    () => 'taken',
+    (err: unknown) => (err as StepRequestOutdatedError).code,
+  );
+
+  it('asks a new conversation that writes nothing, and starts the route of its answer only', async () => {
+    const run = makeRun(routes());
+    await runner.begin(run);
+    expect(runtime.starts[0]).toMatchObject({ choices: ['small', 'large'], writes: false, conversation: 'new', verify: null, lanes: 1 });
+    expect(runtime.starts[0].skill).toMatchObject({ name: 'evaluate', files: [] });
+    expect(runtime.starts[0].skill.body).toContain('Which?');
+
+    await runner.onEnd(idOf('size'), answered('large'));
+    expect(choiceOf()).toBe('large');
+    expect(runtime.asked()).toEqual(['size#1.0', 'large#1.0']);
+    expect(runtime.starts[1].previous).toMatchObject([{ stepId: 'size', choice: 'large' }]);
+    await runner.onEnd(idOf('large'), done);
+    expect(runRow(run).status).toBe('review');
+    expect(states()).toEqual(['size#1.0:done', 'large#1.0:done']);
+  });
+
+  it('does not ask the evaluation again after a restart, and starts the same route once', async () => {
+    const run = makeRun(routes());
+    await runner.begin(run);
+    await runner.onEnd(idOf('size'), answered('small'));
+    const after = new FakeStepRuntime();
+    await new StepRunner(db, after).begin(run);
+    expect(after.starts).toEqual([]);
+    expect(states()).toEqual(['size#1.0:done', 'small#1.0:running']);
+  });
+
+  it.each([null, 'huge'])('leaves an end with the answer %s to a person', async (choice) => {
+    const run = makeRun(routes());
+    await runner.begin(run);
+    await runner.onEnd(idOf('size'), answered(choice));
+    expect(rows()[0]).toMatchObject({ state: 'confirm', reason: 'invalid_choice' });
+    expect(runtime.asked()).toEqual(['size#1.0']);
+  });
+
+  it.each([
+    ['nothing was reported', { outcome: 'no_report' as const, reason: 'gone' }],
+    ['it could not choose', failed],
+  ])('is not approved without an answer when %s, and only once with one', async (_name, end) => {
+    const run = makeRun(routes());
+    await runner.begin(run);
+    await runner.onEnd(idOf('size'), end);
+    const target = shown('size', 1);
+    expect(await refusalOf(runner.confirm(run, target, { type: 'approve' }))).toBe('choice_required');
+    expect(await refusalOf(runner.confirm(run, target, { type: 'approve', choice: 'huge' }))).toBe('invalid_choice');
+    expect(states()).toEqual(['size#1.0:confirm']);
+    expect(choiceOf()).toBeNull();
+
+    await runner.confirm(run, target, { type: 'approve', choice: 'large' });
+    expect(await refusalOf(runner.confirm(run, target, { type: 'approve', choice: 'small' }))).toBe('confirm_outdated');
+    expect(choiceOf()).toBe('large');
+    expect(runtime.asked()).toEqual(['size#1.0', 'large#1.0']);
+  });
+
+  it.each([[undefined, 'small'], ['large', 'large']])('approves a confirmed evaluation with %s as %s', async (choice, taken) => {
+    const run = makeRun(routes({ confirm: true }));
+    await runner.begin(run);
+    await runner.onEnd(idOf('size'), answered('small'));
+    expect(runtime.asked()).toEqual(['size#1.0']);
+    await runner.confirm(run, shown('size', 1), { type: 'approve', choice });
+    expect(choiceOf()).toBe(taken);
+    expect(runtime.asked()).toEqual(['size#1.0', `${taken}#1.0`]);
+  });
+
+  it('asks a sent-back evaluation again', async () => {
+    const run = makeRun(routes({ confirm: true }));
+    await runner.begin(run);
+    await runner.onEnd(idOf('size'), answered('small'));
+    await runner.confirm(run, shown('size', 1), { type: 'reject', comment: 'look again' });
+    expect(runtime.asked()).toEqual(['size#1.0', 'size#2.0']);
+    expect(runtime.starts[1].comment).toBe('look again');
+  });
+
+  it('goes back on an evaluation that could not choose', async () => {
+    const run = makeRun([step('a'), evaluate('size', ['x', 'y'], ['a'], { onFail: 'a', maxRetries: 1 })]);
+    await runner.begin(run);
+    await runner.onEnd(idOf('a'), done);
+    await runner.onEnd(idOf('size'), failed);
+    expect(runtime.asked()).toEqual(['a#1.0', 'size#1.0', 'a#2.0']);
+  });
+
+  it('takes no choice for a step that is not an evaluation', async () => {
+    const run = makeRun([step('a', [], { confirm: true })]);
+    await runner.begin(run);
+    await runner.onEnd(idOf('a'), done);
+    expect(await refusalOf(runner.confirm(run, shown('a', 1), { type: 'approve', choice: 'x' }))).toBe('invalid_choice');
+    expect(states()).toEqual(['a#1.0:confirm']);
+  });
+
+  it('only records an answer that arrives after the run was stopped', async () => {
+    const run = makeRun(routes());
+    await runner.begin(run);
+    await runner.stop(run);
+    await runner.onEnd(idOf('size'), answered('large'));
+    expect(choiceOf()).toBe('large');
+    expect(runtime.asked()).toEqual(['size#1.0']);
+    expect(states()).toEqual(['size#1.0:cancelled']);
   });
 });

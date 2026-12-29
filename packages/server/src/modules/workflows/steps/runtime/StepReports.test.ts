@@ -2,6 +2,9 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { stepToolServices } from '../../../../app/createStepExecution';
 import { applyMigrations } from '../../../../shared/db/Database';
+import { hashRunSnapshot } from '../../snapshot/fingerprint';
+import type { SnapshotStep, WorkflowRunSnapshot } from '../../snapshot/RunSnapshotContent';
+import { evaluate, step } from '../testing/snapshotSteps';
 import { SqliteStepSessionRepository } from './SqliteStepSessionRepository';
 import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import { StepReports } from './StepReports';
@@ -102,5 +105,63 @@ describe('StepReports', () => {
     await tool.report(own, { code: 'k1', outcome: 'done', summary: 'again' });
     expect(caughtUp).toEqual([own]);
     expect(rows.get(1)!.report).toMatchObject({ summary: 'again' });
+  });
+});
+
+/** The snapshot of the run whose running step is `a`. */
+function snapshotWith(own: SnapshotStep): void {
+  const snapshot: WorkflowRunSnapshot = {
+    format: 'steps/1',
+    workflow: { name: 'w', layer: 'builtin', version: 'v', label: 'w' },
+    steps: [own],
+    profiles: { p1: { harness: 'claude', model: null, effort: null, permissionMode: 'default', extraArgs: [], id: 1, rev: 1 } },
+    skills: own.kind === 'evaluate' ? {} : { sk: { layer: 'builtin', body: 'Do it', files: [] } },
+    modules: {},
+    target: {
+      server: {
+        name: 'local', workingDirectory: '/w', branch: 'main', type: 'local', host: null, agentPort: null, sshHost: null,
+        isolationIntent: false, distributeCode: false, distributionRepositoryId: null,
+      },
+      branches: { base: 'main', target: 'main', work: 'task/1' },
+      task: { title: 't', description: '', workingDirectory: null, skipPr: false, selfReviewMaxAttempts: null },
+      project: { sidekickPrompt: null },
+      repository: null,
+      secrets: { namesDigest: 'a'.repeat(64) },
+    },
+  };
+  db.prepare("INSERT INTO run_snapshots (run_id, kind, content, fingerprint) VALUES (1, 'execution', ?, ?)")
+    .run(JSON.stringify(snapshot), hashRunSnapshot(snapshot));
+}
+
+describe('StepReports: choice', () => {
+  const send = (more: { outcome?: 'done' | 'failed'; choice?: string; reason?: string } = {}) => (
+    reports.report(own, { code: 'k1', outcome: 'done', summary: 's', ...more })
+  );
+
+  it('takes the answer of an evaluation', () => {
+    snapshotWith(evaluate('a', ['small', 'large']));
+    send({ choice: 'large' });
+    expect(rows.get(1)!.report).toMatchObject({ outcome: 'done', choice: 'large' });
+  });
+
+  it.each([
+    [{}, 'choice_required'],
+    [{ choice: 'huge' }, 'invalid_choice'],
+    [{ outcome: 'failed' as const, reason: 'r', choice: 'small' }, 'choice_not_allowed'],
+  ])('records nothing of %j for an evaluation, names the answers where one is needed, and takes it put right', (more, code) => {
+    snapshotWith(evaluate('a', ['small', 'large']));
+    expect(refusal(() => send(more))).toBe(code);
+    if (code !== 'choice_not_allowed') expect(() => send(more)).toThrow('"small", "large"');
+    expect(rows.get(1)!.report).toBeNull();
+    send({ choice: 'small' });
+    expect(rows.get(1)!.report).toMatchObject({ choice: 'small' });
+  });
+
+  it('takes no choice for a step that is not an evaluation', () => {
+    snapshotWith(step('a'));
+    expect(refusal(() => send({ choice: 'small' }))).toBe('choice_not_allowed');
+    expect(rows.get(1)!.report).toBeNull();
+    send();
+    expect(rows.get(1)!.report).toMatchObject({ choice: null });
   });
 });

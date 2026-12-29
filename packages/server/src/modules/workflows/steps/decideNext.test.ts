@@ -3,18 +3,23 @@ import type { SnapshotStep } from '../snapshot/RunSnapshotContent';
 import { decideNext } from './decideNext';
 import { stepProgress } from './stepStatus';
 import type { StepAction, StepRow, StepState } from './StepRow';
-import { step, unknownKind } from './testing/snapshotSteps';
+import { evaluate, step, unknownKind } from './testing/snapshotSteps';
 
 /** How one partner ends, and what a person does with an attempt that waits. Both depend on the place only, not on time. */
 interface Script {
   outcome(stepId: string, attempt: number, lane: number): 'ok' | 'fail' | 'no_report';
   decision(stepId: string, attempt: number): 'approve' | 'reject';
+  /** Which answer of an evaluation: the place in its `choices`. */
+  answer(stepId: string, attempt: number): number;
 }
 
-function scripted(outcomes: Record<string, 'fail' | 'no_report'> = {}, rejected: string[] = []): Script {
+function scripted(
+  outcomes: Record<string, 'fail' | 'no_report'> = {}, rejected: string[] = [], answers: Record<string, number> = {},
+): Script {
   return {
     outcome: (id, attempt, lane) => outcomes[`${id}#${attempt}.${lane}`] ?? outcomes[`${id}#${attempt}`] ?? outcomes[id] ?? 'ok',
     decision: (id, attempt) => (rejected.includes(`${id}#${attempt}`) ? 'reject' : 'approve'),
+    answer: (id, attempt) => answers[`${id}#${attempt}`] ?? answers[id] ?? 0,
   };
 }
 
@@ -58,12 +63,20 @@ function newestOf(rows: StepRow[], stepId: string): StepRow[] {
   return own.filter((r) => r.attempt === attempt);
 }
 
-/** A step is over when its newest rows are all done and younger than those of everything it waits for, itself over. */
-function isOver(steps: SnapshotStep[], rows: StepRow[], stepId: string): boolean {
+/**
+ * Whether a step is over, and then whether it ran and the newest row that follows from: its newest rows are all done and
+ * younger than what everything before it follows from, or it is left out of the route the answers chose. Null: not over.
+ */
+function over(steps: SnapshotStep[], rows: StepRow[], stepId: string): { ran: boolean; since: number } | null {
+  const { after, when } = steps.find((s) => s.id === stepId)!;
+  const deps = new Map(after.map((id) => [id, over(steps, rows, id)]));
+  if ([...deps.values()].some((dep) => dep === null)) return null;
+  const since = Math.max(0, ...[...deps.values()].map((dep) => dep!.since));
+  const unmet = Object.entries(when ?? {}).some(([id, value]) => !deps.get(id)!.ran || newestOf(rows, id)[0].choice !== value);
+  if (unmet || (after.length > 0 && [...deps.values()].every((dep) => !dep!.ran))) return { ran: false, since };
   const own = newestOf(rows, stepId);
-  return own.length > 0 && own.every((r) => r.state === 'done') && steps.find((s) => s.id === stepId)!.after.every(
-    (dep) => isOver(steps, rows, dep) && newestOf(rows, dep).every((d) => own.every((r) => r.id > d.id)),
-  );
+  if (own.length === 0 || !own.every((r) => r.state === 'done' && r.id > since)) return null;
+  return { ran: true, since: Math.max(...own.map((r) => r.id)) };
 }
 
 /** `decide`, checking that nothing starts before what it waits for is over and no step goes back more often than allowed. */
@@ -72,8 +85,10 @@ function checked(steps: SnapshotStep[], rows: StepRow[]): StepRow[] {
   const before = next.slice(0, rows.length);
   for (const added of next.slice(rows.length)) {
     for (const dep of steps.find((s) => s.id === added.stepId)!.after) {
-      expect(isOver(steps, before, dep), `${added.stepId} started before ${dep} was over`).toBe(true);
+      expect(over(steps, before, dep), `${added.stepId} started before ${dep} was over`).not.toBeNull();
     }
+    const assumed = [...before, { ...added, state: 'done' as const, id: before.length + 1 }];
+    expect(over(steps, assumed, added.stepId)?.ran, `${added.stepId} started although its route was not chosen`).toBe(true);
   }
   for (const s of steps) {
     const own = next.filter((r) => r.stepId === s.id);
@@ -86,13 +101,19 @@ function checked(steps: SnapshotStep[], rows: StepRow[]): StepRow[] {
   return next;
 }
 
+function answerOf(steps: SnapshotStep[], script: Script, { stepId, attempt }: StepRow): string | null {
+  const own = steps.find((s) => s.id === stepId)!;
+  return own.kind === 'evaluate' ? own.choices[script.answer(stepId, attempt)] : null;
+}
+
 /** Everything that can happen next: a partner returns, or a person decides on an attempt whose partners all returned. */
 function events(steps: SnapshotStep[], rows: StepRow[], script: Script): Event[] {
   const ends = rows.filter((r) => r.state === 'running').map((running): Event => {
     const outcome = script.outcome(running.stepId, running.attempt, running.lane);
-    const confirm = steps.find((s) => s.id === running.stepId)!.confirm;
-    const state: StepState = outcome === 'fail' ? 'failed' : outcome === 'no_report' || confirm ? 'confirm' : 'done';
-    const ended = rows.map((r) => (r.id === running.id ? { ...r, state, reason: outcome === 'ok' ? null : outcome } : r));
+    const own = steps.find((s) => s.id === running.stepId)!;
+    const state: StepState = outcome === 'fail' ? 'failed' : outcome === 'no_report' || own.confirm ? 'confirm' : 'done';
+    const choice = outcome === 'ok' ? answerOf(steps, script, running) : null;
+    const ended = rows.map((r) => (r.id === running.id ? { ...r, state, choice, reason: outcome === 'ok' ? null : outcome } : r));
     return { name: `${running.stepId}#${running.attempt}.${running.lane}:${outcome}`, next: checked(steps, ended) };
   });
   const attempts = new Set(rows.filter((r) => r.state === 'confirm').map((r) => `${r.stepId}#${r.attempt}`));
@@ -102,7 +123,10 @@ function events(steps: SnapshotStep[], rows: StepRow[], script: Script): Event[]
       const [stepId, attempt] = key.split('#');
       const decision = script.decision(stepId, Number(attempt));
       const state: StepState = decision === 'approve' ? 'done' : 'cancelled';
-      const decided = rows.map((r) => (`${r.stepId}#${r.attempt}` === key && r.state === 'confirm' ? { ...r, state } : r));
+      // A person who approves gives the answer a row has none of.
+      const decided = rows.map((r) => (`${r.stepId}#${r.attempt}` === key && r.state === 'confirm'
+        ? { ...r, state, choice: r.choice ?? answerOf(steps, script, r) }
+        : r));
       return { name: `${key}:${decision}`, next: checked(steps, decided) };
     });
   return [...ends, ...decisions];
@@ -120,7 +144,9 @@ function stateKey(steps: SnapshotStep[], rows: StepRow[]): string {
 function everyOrder(steps: SnapshotStep[], script: Script = scripted()): StepRow[] {
   const seen = new Set<string>();
   let first: { rows: StepRow[]; order: string[] } | null = null;
-  const graph = JSON.stringify(steps.map(({ id, after, confirm, profiles, onFail, maxRetries }) => ({ id, after, confirm, profiles, onFail, maxRetries })));
+  const graph = JSON.stringify(steps.map(({ id, after, when, confirm, profiles, onFail, maxRetries }) => (
+    { id, after, when, confirm, profiles, onFail, maxRetries }
+  )));
   const visit = (rows: StepRow[], order: string[]): void => {
     const key = stateKey(steps, rows);
     if (seen.has(key)) return;
@@ -292,4 +318,89 @@ describe('decideNext', () => {
       everyOrder(steps, scripted(outcomes, rejected));
     }
   }, 10_000);
+
+  const sizes = ['small', 'large'];
+  const small = { when: { size: 'small' } };
+  const large = { when: { size: 'large' } };
+
+  it('runs the branch of the answer only and joins it', () => {
+    const steps = [evaluate('size', sizes), step('s', ['size'], small), step('l', ['size'], large), step('end', ['s', 'l'])];
+    expect(asked(everyOrder(steps))).toEqual({ size: 1, s: 1, end: 1 });
+    expect(asked(everyOrder(steps, scripted({}, [], { size: 1 })))).toEqual({ size: 1, l: 1, end: 1 });
+  });
+
+  it('follows an evaluation inside a branch, and skips it with the branch', () => {
+    const steps = [
+      evaluate('size', sizes), evaluate('kind', ['x', 'y'], ['size'], large), step('x', ['kind'], { when: { kind: 'x' } }),
+      step('y', ['kind'], { when: { kind: 'y' } }), step('end', ['size', 'x', 'y']),
+    ];
+    expect(asked(everyOrder(steps))).toEqual({ size: 1, end: 1 });
+    expect(asked(everyOrder(steps, scripted({}, [], { size: 1, kind: 1 })))).toEqual({ size: 1, kind: 1, y: 1, end: 1 });
+  });
+
+  it('ends the run when every step behind an answer is skipped', () => {
+    const steps = [evaluate('size', sizes), step('l', ['size'], large), step('after', ['l'])];
+    expect(asked(everyOrder(steps))).toEqual({ size: 1 });
+  });
+
+  it('skips a step whose evaluation was skipped', () => {
+    const steps = [
+      evaluate('size', sizes), evaluate('kind', ['x', 'y'], ['size'], large), step('other'),
+      step('x', ['kind', 'other'], { when: { kind: 'x' } }),
+    ];
+    expect(asked(everyOrder(steps))).toEqual({ size: 1, other: 1 });
+  });
+
+  it('follows the new answer after a way back, and joins again also with a side that is not behind the evaluation', () => {
+    const steps = [
+      step('t'), evaluate('size', sizes, ['t']), step('l', ['size'], large), step('other'), step('j', ['l', 'other']),
+      step('check', ['j'], { onFail: 't', maxRetries: 1 }),
+    ];
+    const answers = { 'size#1': 1, 'size#2': 0 };
+    const rows = everyOrder(steps, scripted({ 'check#1': 'fail' }, [], answers));
+    expect(asked(rows)).toEqual({ t: 2, size: 2, l: 1, other: 1, j: 2, check: 2 });
+    expect(stepProgress(steps, rows).get('l')).toMatchObject({ status: 'skipped', rows: [], attempt: 1 });
+  });
+
+  it('takes the answer a person gives to an evaluation without one', () => {
+    const steps = [evaluate('size', sizes), step('l', ['size'], large)];
+    expect(asked(everyOrder(steps, scripted({ 'size#1': 'no_report' }, [], { size: 1 })))).toEqual({ size: 1, l: 1 });
+  });
+
+  it('ends alike in every order on many small graphs with answers', () => {
+    let state = 648;
+    const random = (below: number): number => {
+      state = (state * 48271) % 2147483647;
+      return state % below;
+    };
+    for (let graph = 0; graph < 200; graph++) {
+      const steps: SnapshotStep[] = [];
+      const ancestors: string[][] = [];
+      const size = 3 + random(3);
+      for (let i = 0; i < size; i++) {
+        const after = steps.filter(() => random(2) === 0).map((s) => s.id);
+        const reached = [...new Set(after.flatMap((id) => [id, ...ancestors[Number(id)]]))];
+        ancestors.push(reached);
+        const asks = after.filter((id) => steps[Number(id)].kind === 'evaluate' && random(2) === 0);
+        const when = asks.length > 0 ? { when: Object.fromEntries(asks.map((id) => [id, sizes[random(2)]])) } : {};
+        // Only a way back to a step without a condition of its own, or before it: what a definition allows.
+        const targets = reached.filter((id) => steps[Number(id)].after.length === 0);
+        const goesBack = targets.length > 0 && random(3) === 0;
+        const more = {
+          ...when,
+          confirm: random(5) === 0,
+          ...(goesBack && { onFail: targets[random(targets.length)], maxRetries: 1 }),
+        };
+        steps.push(random(2) === 0 ? evaluate(String(i), sizes, after, more) : step(String(i), after, more));
+      }
+      const outcomes: Record<string, 'fail' | 'no_report'> = {};
+      const answers: Record<string, number> = {};
+      for (let i = 0; i < size; i++) {
+        if (random(3) === 0) outcomes[`${i}#1.0`] = random(4) === 0 ? 'no_report' : 'fail';
+        answers[`${i}#1`] = random(2);
+        answers[`${i}#2`] = random(2);
+      }
+      everyOrder(steps, scripted(outcomes, [], answers));
+    }
+  }, 30_000);
 });
