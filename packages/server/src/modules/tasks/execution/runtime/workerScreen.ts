@@ -4,6 +4,7 @@
  * rust-v0.149.0 / rust-v0.164.0 (`tui/src/update_prompt.rs`, `onboarding/trust_directory.rs`, `bottom_pane/footer.rs`, `chatwidget.rs`).
  */
 import { CLAUDE_RETRY_NOTICE, retryNoticeState } from './retryNotice';
+import { hasAttributes, isInputDrawnDim } from './screenAttributes';
 
 /** The agent whose screen is read. A generic worker has none. */
 export type TuiAgentKind = 'claude' | 'codex';
@@ -160,9 +161,11 @@ function screenLines(output: string): string[] {
   return lines.map((line) => line.replace(/\s+$/, ''));
 }
 
+const CLAUDE_QUEUED_HINT = 'Press up to';
+
 /** What Claude Code shows in an empty input: the `Try "..."` hint, and `Press up to edit queued messages` while a message waits for the turn to end. */
 function isClaudePlaceholder(text: string): boolean {
-  return text.startsWith('Try "') || text.startsWith('Press up to');
+  return text.startsWith('Try "') || text.startsWith(CLAUDE_QUEUED_HINT);
 }
 
 function boxOf(text: string, isEmpty: (text: string) => boolean): InputBox {
@@ -173,8 +176,12 @@ function boxOf(text: string, isEmpty: (text: string) => boolean): InputBox {
 /** `frameTop` and `frameBottom` are the rows of the lines that close the input in; `text` is what stands between them. */
 function claudeBoxOf(text: string, output: string, lines: string[], frameTop: number, frameBottom: number): InputBox {
   const trimmed = text.trim();
-  if (trimmed === CLAUDE_RETRY_NOTICE && frameBottom - frameTop === 2) {
-    const state = retryNoticeState(output, lines, frameTop, frameTop + 1);
+  // The one hint that says something waits: never an empty input.
+  if (trimmed.startsWith(CLAUDE_QUEUED_HINT)) return { state: 'ambiguous', text: trimmed };
+  if (hasAttributes(output)) {
+    if (isInputDrawnDim(output, frameTop, frameBottom)) return { state: 'empty' };
+  } else if (trimmed === CLAUDE_RETRY_NOTICE && frameBottom - frameTop === 2) {
+    const state = retryNoticeState(lines, frameTop);
     return state === 'empty' ? { state } : { state, text: trimmed };
   }
   return isClaudePlaceholder(trimmed) ? { state: 'ambiguous', text: trimmed } : boxOf(text, () => false);

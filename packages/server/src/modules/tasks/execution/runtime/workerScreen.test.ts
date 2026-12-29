@@ -53,6 +53,30 @@ describe('Claude retry notice', () => {
   });
 });
 
+describe('what Claude Code suggests as the next message', () => {
+  const real = fixture('claude-2.1.358-linux-suggestion.ansi');
+  const suggestion = '\x1b[2mその提案で直して\x1b[0m';
+  const typed = (text: string): string => {
+    expect(real).toContain(suggestion);
+    return real.replace(suggestion, text);
+  };
+
+  it('reads the dim suggestion of the captured screen as an empty input, also with the cursor over it or in two rows', () => {
+    expect(readInputBox('claude', real)).toEqual({ state: 'empty' });
+    expect(readInputBox('claude', typed('\x1b[7mそ\x1b[0;2mの提案で直して\x1b[0m'))).toEqual({ state: 'empty' });
+    expect(readInputBox('claude', typed('\x1b[2mその提案で\n  直して\x1b[0m'))).toEqual({ state: 'empty' });
+  });
+  it('reads what a person typed as a draft, whatever follows it dim', () => {
+    expect(readInputBox('claude', typed('その提案で直して'))).toEqual({ state: 'filled', text: 'その提案で直して' });
+    expect(readInputBox('claude', typed('/model \x1b[2m[model]\x1b[0m'))).toEqual({ state: 'filled', text: '/model [model]' });
+    expect(readInputBox('claude', typed('\x1b[2mその提案で\x1b[0m\n  直して'))).toMatchObject({ state: 'filled' });
+    expect(readInputBox('claude', typed('\x1b[7mあ\x1b[0m'))).toEqual({ state: 'filled', text: 'あ' });
+  });
+  it('does not read the hint of a waiting message as an empty input', () => {
+    expect(readInputBox('claude', typed('\x1b[2mPress up to edit queued messages\x1b[0m'))).toMatchObject({ state: 'ambiguous' });
+  });
+});
+
 describe('tuiAgentKindOfWorkerType', () => {
   it('reads the agent from the worker type', () => {
     expect(tuiAgentKindOfWorkerType('claude')).toBe('claude');
