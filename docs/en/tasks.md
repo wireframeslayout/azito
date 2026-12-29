@@ -10,6 +10,8 @@ AZITO disables prompt suggestions when it starts a new Claude Code process. A wi
 
 `/api/threads` provides the new thread screen with thread and conversation lists/details, creation, renaming, archive/restore, subthread creation, and conversation creation. List filters are `projectId` and `parentId` (`none` selects an unset value), `archived`, `limit`, and `offset`. Every route is operator-only; read-only clients and task or conversation keys cannot call it. Changes are announced as `thread:updated` on `/ws?mode=events`.
 
+Threads created for chats and conversations are the same task rows, but stay out of `GET /api/tasks` and `GET /api/tasks/:id` until a run exists. They remain visible in `GET /api/threads` throughout.
+
 ## Creating a Task
 
 ### From the Workspace

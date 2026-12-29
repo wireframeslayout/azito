@@ -29545,6 +29545,9 @@
                           "none"
                         ]
                       },
+                      "messagingEnabled": {
+                        "type": "boolean"
+                      },
                       "generation": {
                         "type": "number"
                       },
@@ -29820,6 +29823,7 @@
                       "effort",
                       "permissionMode",
                       "owner",
+                      "messagingEnabled",
                       "generation",
                       "windowId",
                       "cliSessionId",
@@ -30661,6 +30665,9 @@
                         "none"
                       ]
                     },
+                    "messagingEnabled": {
+                      "type": "boolean"
+                    },
                     "generation": {
                       "type": "number"
                     },
@@ -30936,6 +30943,7 @@
                     "effort",
                     "permissionMode",
                     "owner",
+                    "messagingEnabled",
                     "generation",
                     "windowId",
                     "cliSessionId",
@@ -31735,6 +31743,9 @@
                             "none"
                           ]
                         },
+                        "messagingEnabled": {
+                          "type": "boolean"
+                        },
                         "generation": {
                           "type": "number"
                         },
@@ -32010,6 +32021,7 @@
                         "effort",
                         "permissionMode",
                         "owner",
+                        "messagingEnabled",
                         "generation",
                         "windowId",
                         "cliSessionId",
@@ -33353,6 +33365,9 @@
                         "none"
                       ]
                     },
+                    "messagingEnabled": {
+                      "type": "boolean"
+                    },
                     "generation": {
                       "type": "number"
                     },
@@ -33628,6 +33643,7 @@
                     "effort",
                     "permissionMode",
                     "owner",
+                    "messagingEnabled",
                     "generation",
                     "windowId",
                     "cliSessionId",
@@ -43749,7 +43765,7 @@
                               "waiting"
                             ]
                           },
-                          "openSubthreads": {
+                          "subthreadCount": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -43803,7 +43819,7 @@
                           "updatedAt",
                           "lastActivityAt",
                           "conversations",
-                          "openSubthreads",
+                          "subthreadCount",
                           "run"
                         ]
                       }
@@ -44098,7 +44114,7 @@
                         "waiting"
                       ]
                     },
-                    "openSubthreads": {
+                    "subthreadCount": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -44255,7 +44271,7 @@
                               "waiting"
                             ]
                           },
-                          "openSubthreads": {
+                          "subthreadCount": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -44309,7 +44325,7 @@
                           "updatedAt",
                           "lastActivityAt",
                           "conversations",
-                          "openSubthreads",
+                          "subthreadCount",
                           "run"
                         ]
                       }
@@ -44385,7 +44401,7 @@
                     "updatedAt",
                     "lastActivityAt",
                     "conversations",
-                    "openSubthreads",
+                    "subthreadCount",
                     "run",
                     "parent",
                     "subthreads",
@@ -44633,7 +44649,7 @@
     },
     "/api/threads/{id}": {
       "get": {
-        "summary": "A thread, its open subthreads and conversations.",
+        "summary": "A thread, its subthreads and conversations.",
         "parameters": [
           {
             "name": "id",
@@ -44740,7 +44756,7 @@
                         "waiting"
                       ]
                     },
-                    "openSubthreads": {
+                    "subthreadCount": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -44897,7 +44913,7 @@
                               "waiting"
                             ]
                           },
-                          "openSubthreads": {
+                          "subthreadCount": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -44951,7 +44967,7 @@
                           "updatedAt",
                           "lastActivityAt",
                           "conversations",
-                          "openSubthreads",
+                          "subthreadCount",
                           "run"
                         ]
                       }
@@ -45027,7 +45043,7 @@
                     "updatedAt",
                     "lastActivityAt",
                     "conversations",
-                    "openSubthreads",
+                    "subthreadCount",
                     "run",
                     "parent",
                     "subthreads",
@@ -45310,7 +45326,7 @@
                         "waiting"
                       ]
                     },
-                    "openSubthreads": {
+                    "subthreadCount": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -45467,7 +45483,7 @@
                               "waiting"
                             ]
                           },
-                          "openSubthreads": {
+                          "subthreadCount": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -45521,7 +45537,7 @@
                           "updatedAt",
                           "lastActivityAt",
                           "conversations",
-                          "openSubthreads",
+                          "subthreadCount",
                           "run"
                         ]
                       }
@@ -45597,7 +45613,7 @@
                     "updatedAt",
                     "lastActivityAt",
                     "conversations",
-                    "openSubthreads",
+                    "subthreadCount",
                     "run",
                     "parent",
                     "subthreads",
@@ -69720,6 +69736,9 @@
                         "none"
                       ]
                     },
+                    "messagingEnabled": {
+                      "type": "boolean"
+                    },
                     "generation": {
                       "type": "number"
                     },
@@ -69995,6 +70014,7 @@
                     "effort",
                     "permissionMode",
                     "owner",
+                    "messagingEnabled",
                     "generation",
                     "windowId",
                     "cliSessionId",
@@ -71576,6 +71596,9 @@
                         "none"
                       ]
                     },
+                    "messagingEnabled": {
+                      "type": "boolean"
+                    },
                     "generation": {
                       "type": "number"
                     },
@@ -71851,6 +71874,7 @@
                     "effort",
                     "permissionMode",
                     "owner",
+                    "messagingEnabled",
                     "generation",
                     "windowId",
                     "cliSessionId",
@@ -81219,7 +81243,7 @@
                         "waiting"
                       ]
                     },
-                    "openSubthreads": {
+                    "subthreadCount": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -81376,7 +81400,7 @@
                               "waiting"
                             ]
                           },
-                          "openSubthreads": {
+                          "subthreadCount": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -81430,7 +81454,7 @@
                           "updatedAt",
                           "lastActivityAt",
                           "conversations",
-                          "openSubthreads",
+                          "subthreadCount",
                           "run"
                         ]
                       }
@@ -81506,7 +81530,7 @@
                     "updatedAt",
                     "lastActivityAt",
                     "conversations",
-                    "openSubthreads",
+                    "subthreadCount",
                     "run",
                     "parent",
                     "subthreads",
@@ -81899,6 +81923,9 @@
                         "none"
                       ]
                     },
+                    "messagingEnabled": {
+                      "type": "boolean"
+                    },
                     "generation": {
                       "type": "number"
                     },
@@ -82174,6 +82201,7 @@
                     "effort",
                     "permissionMode",
                     "owner",
+                    "messagingEnabled",
                     "generation",
                     "windowId",
                     "cliSessionId",
@@ -83068,7 +83096,7 @@
                         "waiting"
                       ]
                     },
-                    "openSubthreads": {
+                    "subthreadCount": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -83225,7 +83253,7 @@
                               "waiting"
                             ]
                           },
-                          "openSubthreads": {
+                          "subthreadCount": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -83279,7 +83307,7 @@
                           "updatedAt",
                           "lastActivityAt",
                           "conversations",
-                          "openSubthreads",
+                          "subthreadCount",
                           "run"
                         ]
                       }
@@ -83355,7 +83383,7 @@
                     "updatedAt",
                     "lastActivityAt",
                     "conversations",
-                    "openSubthreads",
+                    "subthreadCount",
                     "run",
                     "parent",
                     "subthreads",
@@ -83710,7 +83738,7 @@
                         "waiting"
                       ]
                     },
-                    "openSubthreads": {
+                    "subthreadCount": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -83867,7 +83895,7 @@
                               "waiting"
                             ]
                           },
-                          "openSubthreads": {
+                          "subthreadCount": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -83921,7 +83949,7 @@
                           "updatedAt",
                           "lastActivityAt",
                           "conversations",
-                          "openSubthreads",
+                          "subthreadCount",
                           "run"
                         ]
                       }
@@ -83997,7 +84025,7 @@
                     "updatedAt",
                     "lastActivityAt",
                     "conversations",
-                    "openSubthreads",
+                    "subthreadCount",
                     "run",
                     "parent",
                     "subthreads",

@@ -32,6 +32,7 @@ export const sessionSchema = z.object({
   effort: effort.nullable(),
   permissionMode,
   owner: z.enum(['chat', 'cli', 'none']),
+  messagingEnabled: z.boolean(),
   generation: z.number(),
   /** The CLI window the conversation is open in, while `owner` is `cli`. */
   windowId: z.number().nullable(),

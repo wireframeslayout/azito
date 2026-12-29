@@ -34,13 +34,13 @@ import { ForkPoints, forkRecords } from './forkPoint';
 import { handoffRecords } from './handoffRecords';
 import { SessionDelivery } from './SessionDelivery';
 import { SessionForks } from './SessionForks';
+import type { ThreadConversations } from '../threads/ThreadConversations';
 import { SessionHandoff } from './SessionHandoff';
 import type { ISessionTerminal } from './terminal/ISessionTerminal';
 import type { Session } from './Session';
 import { SessionEvents, type SessionWaiting } from './SessionEvents';
 import { SessionRunners } from './SessionRunners';
 import { SessionService, type SessionServiceDeps } from './SessionService';
-import { ThreadConversations } from '../threads/ThreadConversations';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { SqliteTurnRepository } from './SqliteTurnRepository';
 import { StartLocationPolicy } from './StartLocationPolicy';
@@ -95,6 +95,7 @@ export interface SessionsDeps {
   windows: Pick<IWindowRepository, 'findAll' | 'findById'>;
   /** The CLI's session starts still being placed (`CliConversationHooks`); `settle` is false when one stays unplaced. */
   cliStarts: { settle(serverName: string): Promise<boolean> };
+  threads: Pick<ThreadConversations, 'add'>;
   composeReferences: SessionServiceDeps['composeReferences'];
   notify(sessionId: number): void;
   tools: ConversationTools;
@@ -224,7 +225,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     if (agentServerOf(agentHosts, id)) reconnections.add(id);
   };
   const service = new SessionService({
-    sessions, threadConversations: new ThreadConversations(deps.db), turns, requests, runners, delivery, host, locations, searchLocations, tools: deps.tools, configDir: deps.configDir, composeReferences: deps.composeReferences, changed, warn: deps.warn,
+    sessions, turns, requests, runners, delivery, host, locations, searchLocations, tools: deps.tools, configDir: deps.configDir, threads: deps.threads, composeReferences: deps.composeReferences, changed, warn: deps.warn,
     isUnreachable: (id) => reconnections.isUnreachable(id),
   });
   // What is being picked up now: waited for before the hub closes its database.
@@ -264,7 +265,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     void settled.then(() => underWay.delete(settled));
   };
   const forks = new SessionForks({
-    sessions, delivery, locations, records: readFork, transportFactory: deps.transportFactory, changed, warn: deps.warn,
+    sessions, delivery, locations, records: readFork, threads: deps.threads, transportFactory: deps.transportFactory, changed, warn: deps.warn,
   });
   runners.listen({
     changed: (id) => {

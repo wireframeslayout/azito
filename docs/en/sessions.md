@@ -62,6 +62,15 @@ A conversation whose record was read is noted in the ledger as having a file, so
 
 On an agent server a conversation with a named configuration folder is read through the agent's `entries-in` / `exists-in`, and whether its CLI moved to another conversation unreported is looked at through `meta-in` / `sessions-in` (only `<folder>/projects/<folder>/<ID>.jsonl` can be read). The look for the file before a resume or "back to chat" uses the same. An older agent without them stops with `agent_outdated`; it is not taken for "no file".
 
+## Threads
+
+Every conversation is in one thread (`taskId`; a thread is the same row as a task).
+
+- Creating one without `taskId` makes its thread too. A fork goes into its source's thread. On each start the hub gives every conversation without a thread (made by an earlier version, or left by a deleted task) a thread of its own; an archived conversation gets an archived thread. A workflow step's conversation is left out of this
+- A thread with a project takes conversations of that project only (`task_of_another_project`); a thread with no project takes any. An archived thread takes none (409 `thread_archived`)
+- The first conversation of a thread is the one opened first; a step's conversation never is
+- The title of a thread made for a conversation follows the title of the one opened first, until the user renames the thread
+
 ## Forks
 
 `POST /api/sessions/:id/forks { requestId, entryUuid, title?, cwd? }` only makes the conversation's row and starts nothing (201; the same `requestId` makes one). `entryUuid` must be a reply that ended a turn in the record of the current conversation (`turnEnd`: `stop_reason` `end_turn` / `stop_sequence`). `cwd` is a folder of the same server where a conversation may start. `GET /api/sessions/:id/fork-preview` counts the uncommitted changes of the source's folder (`null` when they cannot be counted). `forkedFrom` (on the fork) and `forks` of `GET /api/sessions/:id` (on the source) link the two.

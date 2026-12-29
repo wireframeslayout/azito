@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
 import { SqliteThreadRepository } from './SqliteThreadRepository';
 import { SqliteThreadViewRepository } from './SqliteThreadViewRepository';
+import { ThreadViews } from './ThreadViews';
 
 let db: SqliteDatabase;
 let threads: SqliteThreadRepository;
@@ -79,8 +80,12 @@ describe('SqliteThreadViewRepository', () => {
     db.prepare('UPDATE tasks SET main_session_id = ? WHERE id = ?').run(active, thread.id);
 
     const row = views.find(thread.id);
+    const listed = views.list({ archived: false, limit: 10, offset: 0 });
 
     expect(row?.run).toEqual({ id: expect.any(Number), status: 'running' });
+    expect(listed.conversations.map(({ id }) => id)).toHaveLength(2);
+    expect(new ThreadViews(views, (ids) => new Map(ids.map((id) => [id, 'idle' as const])))
+      .list({ archived: false, limit: 10, offset: 0 }).threads[0]?.conversations.open).toBe(1);
   });
 
   it('returns cross-project roots and children without expanding session internals', () => {
@@ -89,6 +94,15 @@ describe('SqliteThreadViewRepository', () => {
     const id = addConversation(child.id, 2);
     expect(views.children(root.id).map(({ id }) => id)).toEqual([child.id]);
     expect(views.conversations([child.id])).toEqual([expect.objectContaining({ id, taskId: child.id, projectId: 2 })]);
-    expect(JSON.stringify(views.conversations([child.id]))).not.toContain('hidden-harness-id');
+    expect(JSON.stringify(views.conversations([child.id]))).not.toContain('hidden-1');
+  });
+
+  it('keeps both conversations when a cross-project thread has conversations from different projects', () => {
+    const cross = threads.create({ title: 'Cross', projectId: null });
+    const first = addConversation(cross.id, 1);
+    const second = addConversation(cross.id, 2);
+    expect(views.conversations([cross.id]).map(({ id, projectId }) => ({ id, projectId }))).toEqual([
+      { id: first, projectId: 1 }, { id: second, projectId: 2 },
+    ]);
   });
 });

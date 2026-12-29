@@ -39,7 +39,10 @@ export function runKeyed(fake: TaskKeyedRepo): ITaskRepository {
     recordSnapshot: () => null,
     approveSnapshot: () => {},
     findByRun: (run) => fake.findById(run.taskId),
-    findThreadTask: (id) => fake.findById(id),
+    findThreadTask: (id) => {
+      const task = fake.findById(id);
+      return task && { ...task, threadOrigin: null, hasRun: true };
+    },
     currentRun: runOf,
     continueRun: runOf,
     // No run replaces another in a fake, unless the test says so.

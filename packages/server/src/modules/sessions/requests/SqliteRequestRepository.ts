@@ -57,6 +57,12 @@ function toRequest(row: RequestRow): PendingRequest {
 export class SqliteRequestRepository {
   constructor(private readonly db: SqliteDatabase) {}
 
+  waitingForUserOf(sessionIds: number[]): Set<number> {
+    if (sessionIds.length === 0) return new Set();
+    const rows = this.db.prepare(`SELECT DISTINCT session_id FROM pending_requests WHERE session_id IN (${sessionIds.map(() => '?').join(',')}) AND state = 'open'`).all(...sessionIds) as Array<{session_id:number}>;
+    return new Set(rows.map(({session_id}) => session_id));
+  }
+
   /** Adds a request once; one seen first without its input (a shortened record) gets it when it comes. */
   add(request: NewRequest): PendingRequest {
     const input = request.input === null ? null : JSON.stringify(request.input);

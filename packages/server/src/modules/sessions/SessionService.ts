@@ -6,6 +6,8 @@ import type { Answer, RequestView } from './requests/PendingRequest';
 import type { SessionRequests } from './requests/SessionRequests';
 import { RunnerUnreachableError } from './host/RunnerLink';
 import { RUNNER_FEATURE_TITLE, hasSchedules, scheduleNames, type RunnerWork } from '../../shared/sessionRunner/protocol';
+import type { ThreadConversations } from '../threads/ThreadConversations';
+import { addToThread } from './addToThread';
 import { launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
 import { titleFromMessage, titleSourceOf } from './conversationTitle';
@@ -18,8 +20,6 @@ import type { SessionSettings, SqliteSessionRepository } from './SqliteSessionRe
 import { hashBody, type SqliteTurnRepository } from './SqliteTurnRepository';
 import { assertTrusted, type StartLocationPolicy } from './StartLocationPolicy';
 import type { LaunchId } from './host/RunnerDirectory';
-import type { ThreadConversations } from '../threads/ThreadConversations';
-import { ThreadError } from '../threads/Thread';
 
 const TURNS_SHOWN = 100;
 /** The first messages a generated title is asked for: greetings may get none, so the next message tries again. */
@@ -34,6 +34,10 @@ const HALT_SETTLE_MS = 500;
 /** `waiting`: a question or permission request is for the user. `background`: only background tasks of the agent run. */
 /** `unreachable`: a runner may be working on a server the hub cannot reach just now. */
 export type SessionActivity = 'idle' | 'running' | 'waiting' | 'background' | 'needs_resolution' | 'unreachable';
+
+export function sessionActivityOf(state: { unresolved: boolean; unreachable: boolean; waiting: boolean; running: boolean; background: boolean }): SessionActivity {
+  return state.unresolved ? 'needs_resolution' : state.unreachable ? 'unreachable' : state.waiting ? 'waiting' : state.running ? 'running' : state.background ? 'background' : 'idle';
+}
 
 /** Where a forked conversation came from, as a screen shows it. */
 export interface ForkedFrom {
@@ -109,7 +113,6 @@ export interface SendResult {
 
 export interface SessionServiceDeps {
   sessions: SqliteSessionRepository;
-  threadConversations: ThreadConversations;
   turns: SqliteTurnRepository;
   requests: SessionRequests;
   runners: SessionRunners;
@@ -121,6 +124,7 @@ export interface SessionServiceDeps {
   tools: ConversationTools;
   /** The harness's configuration folder on the hub's machine; null: its default. */
   configDir: string | null;
+  threads: Pick<ThreadConversations, 'add'>;
   /** The message with what its `@W-` references name added, or why it cannot be sent. */
   composeReferences(text: string, sessionId: number): ComposedMessage;
   isUnreachable(sessionId: number): boolean;
@@ -331,7 +335,18 @@ export class SessionService {
 
   /** The activity shown for a conversation, using the same runner and request state as its session view. */
   activityOf(id: number): SessionActivity {
-    return this.view(this.require(id)).activity;
+    this.require(id);
+    return this.activitiesOf([id]).get(id)!;
+  }
+
+  activitiesOf(ids: number[]): Map<number, SessionActivity> {
+    const turns = this.deps.turns.activitySignals(ids);
+    const waiting = this.deps.requests.waitingForUserOf(ids);
+    return new Map(ids.map((id) => {
+      const work = this.deps.runners.work(id);
+      const turn = turns.get(id)!;
+      return [id, sessionActivityOf({ unresolved: turn.unresolved, unreachable: this.deps.isUnreachable(id), waiting: waiting.has(id), running: work.selfTurn !== null || turn.unfinished, background: work.background.length > 0 })];
+    }));
   }
 
   /** Which conversation's files are the conversation's now, and on which machine. */
@@ -357,26 +372,16 @@ export class SessionService {
   async create(input: CreateSessionInput): Promise<SessionView> {
     const location = await this.deps.locations.resolve(input.projectId, input.serverName, input.cwd);
     assertTrusted(this.deps.sessions, input.projectId, location.server.name, location.root);
-    let session: Session;
-    try {
-      session = this.deps.threadConversations.add({
-        threadId: input.taskId,
-        projectId: input.projectId,
-        forStep: input.step !== undefined,
-      }, (threadId) => this.deps.sessions.create({
-        ...input,
-        taskId: threadId,
-        serverName: location.server.name,
-        cwd: location.cwd,
-        harnessSessionId: randomUUID(),
-        // The hub's setting names a folder of the hub's machine only.
-        configDir: location.server.type === 'local' ? this.deps.configDir : null,
-      }));
-    } catch (err) {
-      if (!(err instanceof ThreadError)) throw err;
-      if (err.code === 'thread_archived') throw new SessionError(409, err.code, err.message);
-      throw new SessionError(400, 'task_of_another_project', 'The task does not belong to this project');
-    }
+    const place = { threadId: input.taskId, projectId: input.projectId, forStep: input.step !== undefined };
+    const session = addToThread(this.deps.threads, place, (threadId) => this.deps.sessions.create({
+      ...input,
+      taskId: threadId,
+      serverName: location.server.name,
+      cwd: location.cwd,
+      harnessSessionId: randomUUID(),
+      // The hub's setting names a folder of the hub's machine only.
+      configDir: location.server.type === 'local' ? this.deps.configDir : null,
+    }));
     this.deps.changed(session.id);
     return this.view(session);
   }
@@ -675,11 +680,13 @@ export class SessionService {
   private view(session: Session): SessionView {
     const { selfTurn, background } = this.deps.runners.work(session.id);
     const { schedules, schedulesUnknown } = this.deps.runners.schedulesOf(session);
-    const activity: SessionActivity = this.deps.turns.unresolved(session.id) ? 'needs_resolution'
-      : this.deps.isUnreachable(session.id) ? 'unreachable'
-      : this.deps.requests.isWaitingForUser(session.id) ? 'waiting'
-      : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
-        : background.length > 0 ? 'background' : 'idle';
+    const activity = sessionActivityOf({
+      unresolved: this.deps.turns.unresolved(session.id) !== null,
+      unreachable: this.deps.isUnreachable(session.id),
+      waiting: this.deps.requests.isWaitingForUser(session.id),
+      running: selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0,
+      background: background.length > 0,
+    });
     const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, titleSource: _titleSource, cliRecordOffset: _cliRecordOffset, forkedFromSessionId, forkSource, forStep: _forStep, lastResult: _lastResult, schedulesLeft: _schedulesLeft, ...shown } = session;
         const runner = this.deps.runners.get(session.id);
     const applied = runner ? appliedSettings(runner.launchSignature) : null;

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { isValidPageId } from './pageFormat';
-import { replaceFile } from './replaceFile';
+import { replaceFile } from '../../shared/fs/replaceFile';
 import { ownPath } from './wikiPaths';
 
 const EXTENSION = '.md';

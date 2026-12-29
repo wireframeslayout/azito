@@ -10,6 +10,8 @@ AZITO が新たに起動する Claude Code では、入力欄の候補表示を�
 
 新しいスレッド画面向けに、`/api/threads` がスレッドと会話の一覧・詳細、作成、名前変更、アーカイブ・復元、サブスレッド作成、会話追加を提供します。一覧は `projectId` / `parentId`（`none` は未設定）、`archived`、`limit`、`offset` で絞り込めます。全ルートはoperator専用で、read-only端末やタスク・会話の鍵からは呼び出せません。更新は `/ws?mode=events` の `thread:updated` で通知されます。
 
+チャットや会話用に作ったスレッドはタスクと同じ行を使いますが、実行が始まるまでは `GET /api/tasks` と `GET /api/tasks/:id` には表示されません。`GET /api/threads` には表示されます。
+
 ## タスクの作成
 
 ### ワークスペースから作成

@@ -8,6 +8,7 @@ import { SessionError } from '../sessions/Session';
 import { ResourceExhaustedError } from '../servers/resources/ResourceGuard';
 import { SqliteThreadRepository } from './SqliteThreadRepository';
 import { ThreadArchiveService } from './ThreadArchiveService';
+import { ThreadError } from './Thread';
 import { ThreadGate } from './ThreadGate';
 import { SqliteThreadViewRepository } from './SqliteThreadViewRepository';
 import { ThreadViews } from './ThreadViews';
@@ -23,8 +24,10 @@ let createSession: ReturnType<typeof vi.fn>;
 let absence: ReturnType<typeof vi.fn>;
 let activityOf: (id: number) => 'idle';
 let emitted: Array<{ type: string; payload: unknown }>;
+let nextSession = 1;
 
 const session = {
+  messagingEnabled: false,
   id: 101, number: 101, taskId: 1, projectId: 1, serverName: 'local', harness: 'claude', harnessSessionId: 'harness-secret',
   cwd: '/repo', configDir: null, model: null, effort: null, permissionMode: 'bypassPermissions', owner: 'chat', generation: 0,
   windowId: null, cliSessionId: null, runnerInstance: 0, title: 'Conversation', problem: null,
@@ -40,6 +43,7 @@ beforeEach(async () => {
   createSession = vi.fn(async () => session);
   absence = vi.fn(() => null);
   activityOf = () => 'idle';
+  nextSession = 1;
   notificationBus = new NotificationBus();
   emitted = [];
   notificationBus.on((event) => emitted.push(event));
@@ -52,7 +56,7 @@ beforeEach(async () => {
   await app.register(threadRoutes, {
     threadArchiveService: archive,
     threadRepo,
-    threadViews: new ThreadViews(new SqliteThreadViewRepository(db), (id) => activityOf(id)),
+    threadViews: new ThreadViews(new SqliteThreadViewRepository(db), (ids) => new Map(ids.map((id) => [id, activityOf(id)]))),
     sessionService: { create: createSession, absence, activityOf } as never,
     notificationBus,
   });
@@ -68,11 +72,11 @@ function createThread(title = 'Thread', projectId: number | null = 1): number {
   return threadRepo.create({ title, projectId }).id;
 }
 
-function addSession(taskId: number, projectId: number, archivedAt: string | null = null): number {
+function addSession(taskId: number, projectId: number, archivedAt: string | null = null, forStep = false): number {
   const result = db.prepare(`
-    INSERT INTO sessions (task_id, project_id, server_name, harness, harness_session_id, cwd, permission_mode, number, archived_at)
-    VALUES (?, ?, 'local', 'claude', ?, '/repo', 'bypassPermissions', (SELECT COALESCE(MAX(number), 0) + 1 FROM sessions), ?)
-  `).run(taskId, projectId, `conversation-${taskId}-${Date.now()}`, archivedAt);
+    INSERT INTO sessions (task_id, project_id, server_name, harness, harness_session_id, cwd, permission_mode, number, archived_at, for_step)
+    VALUES (?, ?, 'local', 'claude', ?, '/repo', 'bypassPermissions', (SELECT COALESCE(MAX(number), 0) + 1 FROM sessions), ?, ?)
+  `).run(taskId, projectId, `conversation-${taskId}-${nextSession++}`, archivedAt, forStep ? 1 : 0);
   return Number(result.lastInsertRowid);
 }
 
@@ -85,8 +89,8 @@ describe('/api/threads', () => {
 
     expect((await app.inject({ method: 'GET', url: '/api/threads?projectId=1' })).json()).toMatchObject({ total: 1 });
     expect((await app.inject({ method: 'GET', url: `/api/threads/${rootId}` })).json()).toMatchObject({ id: rootId, parent: null, subthreads: [] });
-    expect((await app.inject({ method: 'GET', url: '/api/threads?projectId=none' })).json().total).toBe(0);
-    expect((await app.inject({ method: 'GET', url: '/api/threads?projectId=none' })).json().total).toBe(0);
+    expect((await app.inject({ method: 'GET', url: '/api/threads?projectId=none' })).json().threads.map((thread: { id: number }) => thread.id)).toEqual([]);
+    expect((await app.inject({ method: 'GET', url: '/api/threads?parentId=none' })).json().threads.map((thread: { id: number }) => thread.id)).toEqual([rootId]);
     const renamed = await app.inject({ method: 'PATCH', url: `/api/threads/${rootId}`, payload: { title: 'Renamed' } });
     expect(renamed.statusCode).toBe(200);
     expect(renamed.json().title).toBe('Renamed');
@@ -95,8 +99,7 @@ describe('/api/threads', () => {
     expect(child.json().parentId).toBe(rootId);
     expect((await app.inject({ method: 'POST', url: `/api/threads/${rootId}/archive` })).statusCode).toBe(200);
     expect((await app.inject({ method: 'POST', url: `/api/threads/${rootId}/unarchive` })).statusCode).toBe(200);
-    expect(emitted.map((event) => event.type)).toContain('thread:updated');
-    expect(emitted.length).toBeGreaterThanOrEqual(5);
+    expect(emitted.map((event) => (event.payload as { threadId: number }).threadId)).toEqual([rootId, rootId, rootId, child.json().id, rootId, child.json().id, rootId, child.json().id]);
   });
 
   it('adds a conversation through SessionService.create and does not start a turn', async () => {
@@ -116,17 +119,23 @@ describe('/api/threads', () => {
     })).json().code).toBe('invalid_request');
   });
 
-  it('selects a main conversation and refuses archived or foreign sessions', async () => {
+  it('edits archived threads and refuses archived, step or foreign main conversations', async () => {
     const id = createThread();
     const first = addSession(id, 1);
     const foreign = addSession(createThread('Other'), 1);
     const archived = addSession(id, 1, '2025-01-01 00:00:00');
+    const step = addSession(id, 1, null, true);
     const selected = await app.inject({ method: 'PATCH', url: `/api/threads/${id}`, payload: { mainSessionId: first } });
     expect(selected.statusCode).toBe(200);
     expect(selected.json().mainSessionId).toBe(first);
     expect((await app.inject({ method: 'PATCH', url: `/api/threads/${id}`, payload: { mainSessionId: foreign } })).json().code).toBe('session_not_in_thread');
     absence.mockReturnValueOnce('archived');
     expect((await app.inject({ method: 'PATCH', url: `/api/threads/${id}`, payload: { mainSessionId: archived } })).json().code).toBe('session_archived');
+    expect((await app.inject({ method: 'PATCH', url: `/api/threads/${id}`, payload: { mainSessionId: step } })).json().code).toBe('step_session_not_openable');
+    await app.inject({ method: 'POST', url: `/api/threads/${id}/archive` });
+    const renamed = await app.inject({ method: 'PATCH', url: `/api/threads/${id}`, payload: { title: 'Archived edit' } });
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json().title).toBe('Archived edit');
   });
 
   it('answers thread errors with the specified status and code', async () => {
@@ -139,8 +148,20 @@ describe('/api/threads', () => {
     expect((await app.inject({ method: 'POST', url: `/api/threads/${child.id}/subthreads`, payload: { title: 'Too deep' } })).json().code).toBe('too_deep');
     await app.inject({ method: 'POST', url: `/api/threads/${root}/archive` });
     expect((await app.inject({ method: 'POST', url: `/api/threads/${root}/subthreads`, payload: { title: 'Archived parent' } })).json().code).toBe('parent_archived');
-    expect((await app.inject({ method: 'PATCH', url: `/api/threads/${root}`, payload: { title: 'No edit' } })).json().code).toBe('thread_archived');
+    expect((await app.inject({ method: 'PATCH', url: `/api/threads/${root}`, payload: { title: 'Edited while archived' } })).statusCode).toBe(200);
     expect((await app.inject({ method: 'POST', url: `/api/threads/${root}/conversations`, payload: { serverName: 'local' } })).json().code).toBe('thread_archived');
+  });
+
+  it('announces a child whose archive state changed before a later archive failure', async () => {
+    const root = createThread('Root');
+    const child = threadRepo.create({ title: 'Child', projectId: 1, parentId: root });
+    vi.spyOn(archive, 'archive').mockImplementationOnce(async () => {
+      threadRepo.markArchived(child.id, true);
+      throw new ThreadError('approval_conflict', 'later child failed');
+    });
+    const response = await app.inject({ method: 'POST', url: `/api/threads/${root}/archive` });
+    expect(response.statusCode).toBe(409);
+    expect(emitted.map((event) => (event.payload as { threadId: number }).threadId)).toEqual([child.id]);
   });
 
   it('maps SessionError and ResourceExhaustedError like session routes', async () => {
@@ -165,8 +186,14 @@ describe('/api/threads', () => {
       { class: 'session', id: 1 } as Principal,
     ]) {
       principal = denied;
-      expect((await app.inject({ method: 'GET', url: '/api/threads' })).statusCode).toBe(403);
-      expect((await app.inject({ method: 'POST', url: '/api/threads', payload: { title: 'Blocked', projectId: 1 } })).statusCode).toBe(403);
+      for (const request of ([
+        { method: 'GET', url: '/api/threads' }, { method: 'GET', url: '/api/threads/1' },
+        { method: 'POST', url: '/api/threads', payload: { title: 'Blocked', projectId: 1 } },
+        { method: 'PATCH', url: '/api/threads/1', payload: { title: 'Blocked' } },
+        { method: 'POST', url: '/api/threads/1/archive' }, { method: 'POST', url: '/api/threads/1/unarchive' },
+        { method: 'POST', url: '/api/threads/1/subthreads', payload: { title: 'Blocked' } },
+        { method: 'POST', url: '/api/threads/1/conversations', payload: { serverName: 'local' } },
+      ] as const)) expect((await app.inject(request)).statusCode).toBe(403);
     }
   });
 });

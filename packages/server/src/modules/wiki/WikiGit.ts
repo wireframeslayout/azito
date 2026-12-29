@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { buildCommandSpec, type CommandResult, type CommandSpec } from '../../shared/exec/commandSpec';
 import { runCommandSpec, runHostOf } from '../../shared/exec/runCommandSpec';
 import type { HostEnv } from '../../shared/os/hostEnv';
-import { replaceFile } from './replaceFile';
+import { replaceFile } from '../../shared/fs/replaceFile';
 import { TEMP_PREFIX } from './WikiFiles';
 import { LOCK_FILE } from './wikiLock';
 import { ownPath } from './wikiPaths';

@@ -45,6 +45,16 @@ function emitUpdated(notificationBus: NotificationBus, threadId: number): void {
   notificationBus.emit({ type: 'thread:updated', payload: { threadId } });
 }
 
+async function withChangedArchiveNotifications(work: () => Promise<void>, id: number, threadRepo: SqliteThreadRepository, notificationBus: NotificationBus): Promise<void> {
+  const before = new Map([threadRepo.find(id), ...threadRepo.list({ parentId: id })].filter((thread) => thread !== null).map((thread) => [thread.id, `${thread.archivedAt}:${thread.archivedWithParent}`]));
+  try { await work(); }
+  finally {
+    for (const thread of [threadRepo.find(id), ...threadRepo.list({ parentId: id })]) {
+      if (thread && before.get(thread.id) !== `${thread.archivedAt}:${thread.archivedWithParent}`) emitUpdated(notificationBus, thread.id);
+    }
+  }
+}
+
 const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { threadArchiveService, threadRepo, threadViews, sessionService, notificationBus }, done) => {
   const options = { preHandler: requireOperator('threads.manage') };
 
@@ -76,8 +86,7 @@ const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { thre
 
   registerRoute(fastify, 'PATCH /api/threads/:id', async (request, reply) => answer(reply, () => {
     const id = Number(request.params.id);
-    const thread = requireThread(threadRepo, id);
-    if (thread.archivedAt !== null) throw new ThreadError('thread_archived', `Thread ${id} is archived`);
+    requireThread(threadRepo, id);
     const { title, mainSessionId } = request.body;
     if (mainSessionId !== undefined && mainSessionId !== null && sessionService.absence(mainSessionId) === 'archived') {
       throw new SessionError(400, 'session_archived', `Session ${mainSessionId} is archived`);
@@ -92,22 +101,18 @@ const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { thre
 
   registerRoute(fastify, 'POST /api/threads/:id/archive', async (request, reply) => answer(reply, async () => {
     const id = Number(request.params.id);
-    await threadArchiveService.archive(id, request.principal as Principal);
+    await withChangedArchiveNotifications(() => threadArchiveService.archive(id, request.principal as Principal), id, threadRepo, notificationBus);
     const detail = threadViews.detail(id);
     if (!detail) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
-    emitUpdated(notificationBus, id);
-    for (const child of threadRepo.list({ parentId: id })) emitUpdated(notificationBus, child.id);
     reply.status(200);
     return detail;
   }), options);
 
   registerRoute(fastify, 'POST /api/threads/:id/unarchive', async (request, reply) => answer(reply, async () => {
     const id = Number(request.params.id);
-    await threadArchiveService.unarchive(id);
+    await withChangedArchiveNotifications(() => threadArchiveService.unarchive(id), id, threadRepo, notificationBus);
     const detail = threadViews.detail(id);
     if (!detail) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
-    emitUpdated(notificationBus, id);
-    for (const child of threadRepo.list({ parentId: id })) emitUpdated(notificationBus, child.id);
     reply.status(200);
     return detail;
   }), options);

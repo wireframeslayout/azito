@@ -13,6 +13,7 @@ import { holdConversationLock } from './conversationLock';
 import { HubConnections } from './HubConnection';
 import { OutputLog } from './OutputLog';
 import { ScheduleFile, type ConversationStart } from './scheduleFile';
+import { replaceFile } from '../shared/fs/replaceFile';
 
 export interface RunnerSteps extends CommandSteps {
   beforeReceipt?(): void;
@@ -183,7 +184,7 @@ function writeProcessRecord(dir: string, instance: number, claude: ClaudeProcess
   const write = (more: Partial<RunnerProcessRecord>): void => {
     record = { ...record, ...more };
     fs.writeFileSync(`${file}.tmp`, JSON.stringify(record), { mode: 0o600 });
-    fs.renameSync(`${file}.tmp`, file);
+    replaceFile(`${file}.tmp`, file);
   };
   write({});
   return write;

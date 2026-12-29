@@ -8,8 +8,8 @@ const positiveIdText = z.string().regex(/^[1-9][0-9]*$/).refine((value) => Numbe
 const idParam = z.object({ id: positiveIdText });
 const titleSchema = z.string().trim().min(1).max(200);
 const filterId = z.union([
-  positiveIdText.transform(Number),
-  z.literal('none').transform(() => null),
+  positiveIdText,
+  z.literal('none'),
 ]);
 const conversationActivitySchema = z.enum(['idle', 'running', 'waiting', 'background', 'needs_resolution', 'unreachable']);
 
@@ -25,7 +25,7 @@ export const threadSchema = z.object({
   updatedAt: z.string(),
   lastActivityAt: z.string(),
   conversations: z.object({ open: z.number().int().nonnegative(), working: z.number().int().nonnegative(), waiting: z.number().int().nonnegative() }),
-  openSubthreads: z.number().int().nonnegative(),
+  subthreadCount: z.number().int().nonnegative(),
   run: z.object({ id: z.number().int().positive(), status: taskStatusSchema }).nullable(),
 });
 
@@ -70,7 +70,7 @@ export const threadRouteContract = {
     validateInput: true,
   },
   'GET /api/threads/:id': {
-    summary: 'A thread, its open subthreads and conversations.', params: idParam,
+    summary: 'A thread, its subthreads and conversations.', params: idParam,
     response: threadDetailSchema, errors: { 404: threadErrorSchema, 500: apiErrorSchema }, validateInput: true,
   },
   'POST /api/threads': {

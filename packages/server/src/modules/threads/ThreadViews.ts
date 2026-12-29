@@ -15,7 +15,7 @@ export interface ThreadView {
   updatedAt: string;
   lastActivityAt: string;
   conversations: { open: number; working: number; waiting: number };
-  openSubthreads: number;
+  subthreadCount: number;
   run: { id: number; status: TaskStatus } | null;
 }
 
@@ -36,15 +36,16 @@ export interface ThreadDetailView extends ThreadView {
 export class ThreadViews {
   constructor(
     private readonly repository: SqliteThreadViewRepository,
-    private readonly activityOf: (sessionId: number) => SessionActivity,
+    private readonly activitiesOf: (sessionIds: number[]) => Map<number, SessionActivity>,
   ) {}
 
   list(filter: ThreadViewFilter): { threads: ThreadView[]; total: number } {
     const result = this.repository.list(filter);
     const conversations = this.group(result.conversations);
+    const activities = this.activities(result.conversations.filter((row) => row.archivedAt === null));
     return { threads: result.threads.map((thread) => {
       const rows = conversations.get(thread.id) ?? [];
-      return this.view(thread, rows, this.activities(rows.filter((row) => row.archivedAt === null)));
+      return this.view(thread, rows, activities);
     }), total: result.total };
   }
 
@@ -84,7 +85,7 @@ export class ThreadViews {
   }
 
   private activities(rows: ThreadConversationRow[]): Map<number, SessionActivity> {
-    return new Map(rows.map((row) => [row.id, this.activityOf(row.id)]));
+    return this.activitiesOf([...new Set(rows.map((row) => row.id))]);
   }
 
   private view(thread: ThreadViewRow, conversations: ThreadConversationRow[], activities: Map<number, SessionActivity>): ThreadView {
@@ -109,7 +110,7 @@ export class ThreadViews {
       updatedAt: thread.updatedAt,
       lastActivityAt: thread.lastActivityAt,
       conversations: { open: active.length, working, waiting },
-      openSubthreads: thread.openSubthreads,
+      subthreadCount: thread.subthreadCount,
       run: thread.run,
     };
   }

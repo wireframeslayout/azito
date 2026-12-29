@@ -11,6 +11,7 @@ import { SqliteProjectRepository } from '../modules/projects/SqliteProjectReposi
 import { SqliteProjectServerRepository } from '../modules/projects/SqliteProjectServerRepository';
 import { SqliteWindowRepository } from '../modules/windows/SqliteWindowRepository';
 import { SqliteThreadRepository } from '../modules/threads/SqliteThreadRepository';
+import { ThreadConversations } from '../modules/threads/ThreadConversations';
 import { withThreadArchive } from '../modules/tasks/testing/threadArchiveRoute';
 import { openDatabase, type SqliteDatabase } from '../shared/db/Database';
 import { createSecretFileGuard } from '../shared/os/secretFileGuard';
@@ -48,6 +49,7 @@ beforeAll(async () => {
     taskTokenRepo: { getActiveGeneration: () => null },
     destroyPrimaryTaskWindow: vi.fn(), scopedAuthEnabled: false,
     taskTempFiles: { cleanup: async () => {} },
+    threadConversations: new ThreadConversations(db),
   } as unknown as TasksRouteOptions, threadRepo));
 });
 afterAll(async () => {

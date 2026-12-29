@@ -12,7 +12,7 @@ const activity = new Map<number, 'idle' | 'running' | 'waiting' | 'background' |
 beforeEach(() => {
   db = openDatabase(':memory:');
   threads = new SqliteThreadRepository(db);
-  views = new ThreadViews(new SqliteThreadViewRepository(db), (id) => activity.get(id) ?? 'idle');
+  views = new ThreadViews(new SqliteThreadViewRepository(db), (ids) => new Map(ids.map((id) => [id, activity.get(id) ?? 'idle'])));
   activity.clear();
   db.prepare("INSERT INTO projects (id, name, slug) VALUES (1, 'one', 'one'), (2, 'two', 'two')").run();
 });
@@ -54,7 +54,7 @@ describe('ThreadViews', () => {
     db.prepare('UPDATE tasks SET main_session_id = ? WHERE id = ?').run(selected, child.id);
 
     expect(views.detail(root.id)).toMatchObject({
-      openSubthreads: 1,
+      subthreadCount: 1,
       subthreads: [{ id: child.id, mainSessionId: selected, conversations: { open: 1, working: 0, waiting: 0 } }],
     });
   });

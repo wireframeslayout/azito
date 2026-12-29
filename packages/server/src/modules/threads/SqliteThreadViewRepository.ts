@@ -13,7 +13,7 @@ export interface ThreadViewRow {
   createdAt: string;
   updatedAt: string;
   lastActivityAt: string;
-  openSubthreads: number;
+  subthreadCount: number;
   run: { id: number; status: TaskStatus } | null;
 }
 
@@ -46,7 +46,7 @@ interface ThreadDbRow {
   created_at: string;
   updated_at: string;
   last_activity_at: string;
-  open_subthreads: number;
+  subthread_count: number;
   run_id: number | null;
   run_status: TaskStatus | null;
 }
@@ -73,7 +73,7 @@ function threadView(row: ThreadDbRow): ThreadViewRow {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     lastActivityAt: row.last_activity_at,
-    openSubthreads: row.open_subthreads,
+    subthreadCount: row.subthread_count,
     run: row.run_id === null || row.run_status === null ? null : { id: row.run_id, status: row.run_status },
   };
 }
@@ -82,7 +82,7 @@ const THREAD_SELECT = `
   SELECT t.id, t.title, t.project_id, t.parent_id, t.main_session_id, t.archived_at, t.archived_with_parent,
     t.created_at, t.updated_at,
     MAX(t.updated_at, COALESCE((SELECT MAX(s.updated_at) FROM sessions s WHERE s.task_id = t.id AND s.for_step = 0), t.updated_at)) AS last_activity_at,
-    (SELECT COUNT(*) FROM tasks child WHERE child.parent_id = t.id AND child.archived_at IS NULL) AS open_subthreads,
+    (SELECT COUNT(*) FROM tasks child WHERE child.parent_id = t.id) AS subthread_count,
     ${currentRunSql('t.id')} AS run_id,
     (SELECT r.status FROM runs r WHERE r.id = ${currentRunSql('t.id')}) AS run_status
   FROM tasks t`;

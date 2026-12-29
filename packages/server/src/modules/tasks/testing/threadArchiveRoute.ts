@@ -96,9 +96,9 @@ class TaskBackedThreadRepo {
       projectId: task.projectId,
       parentId: state?.parentId ?? null,
       mainSessionId: null,
-      origin: null,
       archivedAt,
       archivedWithParent: state?.archivedWithParent ?? false,
+      origin: null,
       createdAt: task.createdAt,
       updatedAt: task.updatedAt,
     };

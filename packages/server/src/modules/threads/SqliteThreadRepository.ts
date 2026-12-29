@@ -130,10 +130,11 @@ export class SqliteThreadRepository {
       const thread = this.db.prepare('SELECT id FROM tasks WHERE id = ?').get(id);
       if (!thread) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
       if (sessionId !== null) {
-        const session = this.db.prepare('SELECT task_id FROM sessions WHERE id = ?').get(sessionId) as
-          | { task_id: number | null }
+        const session = this.db.prepare('SELECT task_id, for_step FROM sessions WHERE id = ?').get(sessionId) as
+          | { task_id: number | null; for_step: number }
           | undefined;
         if (!session) throw new ThreadError('session_not_found', `Session ${sessionId} does not exist`);
+        if (session.for_step === 1) throw new ThreadError('step_session_not_openable', `Step session ${sessionId} cannot be the main conversation`);
         if (session.task_id !== id) {
           throw new ThreadError('session_not_in_thread', `Session ${sessionId} does not belong to thread ${id}`);
         }
