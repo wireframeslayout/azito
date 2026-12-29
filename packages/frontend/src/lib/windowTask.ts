@@ -21,6 +21,13 @@ export function buildWindowTaskMap(
   return map;
 }
 
+/** 全タスクの窓を、buildWindowTaskMap に渡す `taskWindows` の形にする。 */
+export function taskWindowEntries(
+  tasks: ReadonlyArray<{ id: number; windows?: ReadonlyArray<{ serverName: string; tmuxTarget: string }> }>,
+): Array<{ serverName: string; tmuxTarget: string; taskId: number }> {
+  return tasks.flatMap((task) => (task.windows ?? []).map((w) => ({ tmuxTarget: w.tmuxTarget, taskId: task.id, serverName: w.serverName })));
+}
+
 /** windowId で taskId を引く（windowId 優先パス） */
 export function lookupWindowTaskByWindowId(map: Map<string, number>, windowId: number): number | undefined {
   return map.get(`wid:${windowId}`);

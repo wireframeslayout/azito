@@ -427,11 +427,19 @@
     "next": {
       "sidebar": "Sidebar",
       "title": "New screen (in progress)",
-      "project": "Project",
-      "noProject": "None selected",
-      "projectError": "Could not load",
       "settings": "Settings",
       "back": "Back to the current screen",
+      "nav": {
+        "label": "Destinations",
+        "projects": "Projects",
+        "environments": "Environments"
+      },
+      "addEnvironment": "Add environment",
+      "search": "Search",
+      "collapse": "Collapse the sidebar",
+      "expand": "Open the sidebar",
+      "resize": "Sidebar width",
+      "menu": "Menu",
       "emptyTitle": "Nothing here yet",
       "emptyDescription": "The new screen is still being built. You can go on working in the current screen.",
       "tabs": {

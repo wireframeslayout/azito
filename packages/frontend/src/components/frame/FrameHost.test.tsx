@@ -9,7 +9,7 @@ import { FrameProvider, useFrame } from './FrameProvider';
 import { useReturnToCurrentFrame } from './useReturnToCurrentFrame';
 import { FRAME_STORAGE_KEY } from './frameChoice';
 
-const seen = vi.hoisted(() => ({ workspace: [] as string[], globalMounts: 0 }));
+const seen = vi.hoisted(() => ({ workspace: [] as string[], globalMounts: 0, sidebarImported: false, sidebarMounts: 0 }));
 
 vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: () => {} }) }));
@@ -28,6 +28,15 @@ vi.mock('./NextFrameHost', () => ({
     return <div>next-body<button onClick={returnToCurrent}>return</button></div>;
   },
 }));
+vi.mock('./next/sidebar/NextSidebarRoot', () => {
+  seen.sidebarImported = true;
+  return {
+    default: function Sidebar() {
+      useEffect(() => { seen.sidebarMounts++; }, []);
+      return <div>next-sidebar</div>;
+    },
+  };
+});
 vi.mock('../global/GlobalPageShell', () => ({
   default: function Shell() {
     const { frame, switchFrame } = useFrame();
@@ -52,7 +61,22 @@ beforeEach(async () => {
   localStorage.clear();
   seen.workspace = [];
   seen.globalMounts = 0;
+  seen.sidebarMounts = 0;
   await i18n.changeLanguage('en');
+});
+
+it('does not load the new sidebar in the current screen, and keeps it over a round trip to a global page', async () => {
+  const router = mount('/workspace/3');
+  await screen.findByText('current-body');
+  expect(seen.sidebarImported).toBe(false);
+
+  await act(async () => { await router.navigate('/settings/appearance'); });
+  await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'switch' })); });
+  expect(await screen.findByText('next-sidebar')).toBeVisible();
+  await act(async () => { await router.navigate('/workspace/3'); });
+  await act(async () => { await router.navigate('/settings/appearance'); });
+  expect(screen.getByText('next-sidebar')).toBeVisible();
+  expect(seen.sidebarMounts).toBe(1);
 });
 
 it('draws only the chosen frame and leaves the settings page as it was', async () => {
