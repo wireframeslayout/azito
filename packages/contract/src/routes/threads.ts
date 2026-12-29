@@ -85,11 +85,14 @@ export const threadRouteContract = {
     response: threadDetailSchema, errors: { 404: threadErrorSchema, 500: apiErrorSchema }, validateInput: true,
   },
   'POST /api/threads': {
-    summary: 'Create a thread, with its first conversation (`mainSessionId`) when `conversation` is given: both or neither. '
+    summary: 'Create a thread, with its first conversation (`conversationId`) when `conversation` is given: both or neither. '
       + 'Without a title, the thread is named after that conversation.',
     body: z.object({ title: titleSchema.optional(), projectId: z.number().int().positive().nullable(), conversation: conversationBodySchema.optional() })
       .refine((body) => body.title !== undefined || body.conversation !== undefined, { message: 'title or conversation is required' }),
-    status: 201, response: threadDetailSchema, errors: { ...conversationErrors, 500: apiErrorSchema }, validateInput: true,
+    status: 201,
+    // The conversation this request made (also when it is sent again); null without one.
+    response: threadDetailSchema.extend({ conversationId: z.number().int().positive().nullable() }),
+    errors: { ...conversationErrors, 500: apiErrorSchema }, validateInput: true,
   },
   'PATCH /api/threads/:id': {
     summary: 'Rename a thread or choose its first conversation.',

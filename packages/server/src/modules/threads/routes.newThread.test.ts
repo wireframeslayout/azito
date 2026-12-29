@@ -64,6 +64,7 @@ describe('POST /api/threads with a conversation', () => {
     expect(answer.statusCode).toBe(201);
     const thread = answer.json();
     expect(thread).toMatchObject({ projectId: 1, title: '', conversationList: [{ id: thread.mainSessionId, projectId: 1 }] });
+    expect(thread.conversationId).toBe(thread.mainSessionId);
     expect(hub.db.prepare('SELECT thread_origin, title_from_main FROM tasks WHERE id = ?').get(thread.id))
       .toEqual({ thread_origin: 'thread', title_from_main: 1 });
     expect(updated).toEqual([thread.id]);
@@ -98,6 +99,30 @@ describe('POST /api/threads with a conversation', () => {
     const other = await post({ ...payload, projectId: 1 });
     expect(other.json()).toMatchObject({ code: 'id_reused' });
     expect([count('tasks'), count('sessions')]).toEqual([1, 1]);
+  });
+
+  it('names the conversation the request made, also once another is the first of the thread', async () => {
+    const payload = { projectId: 1, conversation: conversation({ requestId: randomUUID(), permissionMode: 'bypassPermissions' }) };
+    const first = (await post(payload)).json();
+    const added = await app.inject({ method: 'POST', url: `/api/threads/${first.id}/conversations`, payload: conversation() });
+    await app.inject({ method: 'PATCH', url: `/api/threads/${first.id}`, payload: { mainSessionId: added.json().id } });
+
+    const again = (await post({ ...payload, conversation: { ...payload.conversation, permissionMode: 'default' } })).json();
+    expect(again).toMatchObject({ conversationId: first.conversationId, mainSessionId: added.json().id });
+    // Nothing was said to it yet: it takes the permission asked for now.
+    expect(hub.db.prepare('SELECT permission_mode FROM sessions WHERE id = ?').get(first.conversationId)).toEqual({ permission_mode: 'default' });
+  });
+
+  it('refuses a request whose conversation is archived, so that it is asked anew', async () => {
+    const payload = { projectId: 1, conversation: conversation({ requestId: randomUUID() }) };
+    const made = (await post(payload)).json();
+    await hub.sessions.service.archive(made.conversationId, false);
+    expect((await post(payload)).json()).toMatchObject({ code: 'request_archived' });
+    expect([count('tasks'), count('sessions')]).toEqual([1, 1]);
+  });
+
+  it('answers no conversation for a thread made without one', async () => {
+    expect((await post({ title: 'bare', projectId: 1 })).json()).toMatchObject({ conversationId: null });
   });
 
   it.each([

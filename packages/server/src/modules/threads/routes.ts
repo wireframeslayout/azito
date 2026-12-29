@@ -103,23 +103,23 @@ const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { thre
     return detail;
   }), options);
 
-  const createWithConversation = async (projectId: number | null, title: string | null, conversation: ConversationBody): Promise<number> => {
+  const createWithConversation = async (projectId: number | null, title: string | null, conversation: ConversationBody) => {
     const input = conversationInput(conversation, firstProjectOf(projectId, conversation.projectId), null);
     const session = await sessionService.create({ ...input, newThread: { projectId, title } });
-    return session.taskId!;
+    return { threadId: session.taskId!, conversationId: session.id };
   };
 
   registerRoute(fastify, 'POST /api/threads', async (request, reply) => answer(reply, async () => {
     const { title, projectId, conversation } = request.body;
-    const threadId = conversation
+    const { threadId, conversationId } = conversation
       ? await createWithConversation(projectId, title?.trim() ?? null, conversation)
       // The contract asks for a title when there is no conversation.
-      : (await threadArchiveService.create({ title: title!.trim(), projectId })).id;
+      : { threadId: (await threadArchiveService.create({ title: title!.trim(), projectId })).id, conversationId: null };
     const detail = threadViews.detail(threadId);
     if (!detail) throw new ThreadError('thread_not_found', `Thread ${threadId} does not exist`);
     emitUpdated(notificationBus, threadId);
     reply.status(201);
-    return detail;
+    return { ...detail, conversationId };
   }), options);
 
   registerRoute(fastify, 'PATCH /api/threads/:id', async (request, reply) => answer(reply, () => {

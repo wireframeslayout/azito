@@ -82,8 +82,11 @@ it('starts once however often start is pressed before the answer', async () => {
 
 it('does not send a first message it could not keep, and keeps it on the screen', async () => {
   localStorage.clear();
-  const sent: string[] = [];
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => { sent.push(url); return new Response('{"id":5,"title":null}', { status: 201 }); }));
+  const sent: { url: string; body: string }[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    sent.push({ url, body: options.body as string });
+    return new Response('{"id":5,"title":null}', { status: 201 });
+  }));
   const write = Storage.prototype.setItem;
   const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
     if (key.includes('outbox')) throw new Error('quota');
@@ -94,14 +97,14 @@ it('does not send a first message it could not keep, and keeps it on the screen'
   const box = screen.getByRole('textbox', { name: 'firstMessage' });
   fireEvent.change(box, { target: { value: 'hello' } });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
-  expect(sent).toEqual(['/api/sessions']);
+  expect(sent).toHaveLength(1);
   expect(created).not.toHaveBeenCalled();
   expect(box).toHaveValue('hello');
   expect(screen.getByRole('alert')).toHaveTextContent('errors.cannot_keep');
   full.mockRestore();
-  // Pressed again with room: the same conversation, not another one.
+  // Pressed again with room: asked with the same ID, for which the hub gives the same conversation.
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
-  expect(sent).toEqual(['/api/sessions']);
+  expect(sent).toEqual([sent[0], sent[0]]);
   expect(toSend(5)).toEqual(['hello']);
 });
 

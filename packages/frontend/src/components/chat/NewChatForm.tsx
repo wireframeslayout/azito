@@ -49,7 +49,12 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
   const [settings, setSettings] = useState<AgentSettings>(loadChatDefaults);
   // What is written before there is a conversation is kept.
   const [message, setWritten] = useState(() => loadDraft(draftKey));
-  const setMessage = (text: string) => { setWritten(text); saveDraft(draftKey, text); };
+  const setMessage = (text: string) => {
+    setWritten(text);
+    saveDraft(draftKey, text);
+    // Nothing of what was written is left behind in the request kept for it.
+    if (text === '') keep(null);
+  };
   const [agentOpen, setAgentOpen] = useState(false);
   const { agents } = useAgentDefinitions('worker');
   const [refusal, setRefusal] = useState<SessionRefusal | null>(initialRefusal);
@@ -88,10 +93,11 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
   const hintId = useId();
   const selected = ready ? start.folders.find((folder) => folder.cwd === cwd) ?? start.folders[0] : undefined;
 
-  /** The conversation to start with; a folder used for the first time is asked about once. Null when the person says no. */
+  /**
+   * The conversation to start with; a folder used for the first time is asked about once. Null when the person says no.
+   * The hub is asked also for one it has made already: it takes the settings chosen now while nothing was said to it.
+   */
   const make = async (input: NewSession): Promise<Created | null> => {
-    const { made } = request.current!;
-    if (made) return { session: made };
     // The conversation an earlier press made has been archived since: asked for anew, once.
     const ask = async (): Promise<Created> => {
       const answered = await create(input);
@@ -106,10 +112,6 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
       const failed = await trustFolder(input.projectId, input.serverName, result.refusal.path);
       result = failed ? { refusal: failed } : await ask();
     }
-    if ('session' in result) {
-      const { id, taskId, title } = result.session;
-      keep({ ...request.current!, made: { id, taskId, title } });
-    }
     return result;
   };
 
@@ -122,7 +124,7 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
     saveChatDefaults(settings);
     const text = message.trim();
     // The conversation's view sends it as soon as it opens; it is kept with its ID until the hub has it.
-    if (text && !enqueue(session.id, text)) return { error: isHubRolledBack() ? t('common:hubVersion.refused') : t('errors.cannot_keep') };
+    if (text && !enqueue(session.id, text, request.current!.id)) return { error: isHubRolledBack() ? t('common:hubVersion.refused') : t('errors.cannot_keep') };
     saveDraft(draftKey, '');
     keep(null);
     onCreated(session, session.title ?? (text.split('\n')[0] || null));
@@ -135,8 +137,9 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
     setBusy(true);
     setRefusal(null);
     const target = JSON.stringify([createScope, projectId, start.serverName, selected.cwd, message.trim()]);
-    const known = request.current?.target === target ? request.current : loadNewRequest(draftKey);
-    keep(known?.target === target ? known : { target, id: randomUuid() });
+    // The one kept first: another tab of the browser may have asked with it.
+    const known = [loadNewRequest(draftKey), request.current].find((kept) => kept?.target === target);
+    keep(known ?? { target, id: randomUuid() });
     const sending = begin({
       requestId: request.current!.id,
       projectId,

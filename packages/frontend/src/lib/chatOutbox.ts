@@ -131,8 +131,8 @@ function store(sessionId: number, item: Outgoing): boolean {
 
 /** Only while it is there: a late answer must not bring back a message another tab has finished with. */
 function change(sessionId: number, id: string, patch: Partial<Outgoing>): void {
-  const item = read(sessionId).find((other) => other.id === id);
-  if (item) store(sessionId, { ...item, ...patch });
+  // More than one where two tabs kept the same message at once.
+  for (const item of read(sessionId).filter((other) => other.id === id)) store(sessionId, { ...item, ...patch });
   publish(sessionId);
 }
 
@@ -166,9 +166,12 @@ function add(sessionId: number, message: { id: string; text: string }): boolean 
   return kept;
 }
 
-/** For a message written where there is no input yet (a new conversation's first). False: it could not be kept. */
-export function enqueue(sessionId: number, text: string): boolean {
-  return add(sessionId, { id: randomUuid(), text });
+/**
+ * For a message written where there is no input yet (a new conversation's first). Under an ID that is kept already, it is
+ * that message: it is kept and sent once. False: it could not be kept.
+ */
+export function enqueue(sessionId: number, text: string, id: string): boolean {
+  return read(sessionId).some((item) => item.id === id) || add(sessionId, { id, text });
 }
 
 const settle = (box: Box, id: string, outcome: Submitted) => {

@@ -1,16 +1,14 @@
 /**
  * The request a new conversation is asked for with, kept next to the draft until its first message is handed over: what
- * is sent again with the same content, also after the form is closed or the page reloaded, makes nothing twice.
+ * is sent again with the same content, also after the form is closed, the page reloaded or in another tab of the browser,
+ * makes nothing twice. The first message goes out under the same ID, so it too arrives once.
  */
 import { conversationWritesClosed } from '../../lib/browserScope';
-import type { MadeConversation } from './createSession';
 
 export interface NewRequest {
   /** What is sent: where to, and what is written. */
   target: string;
   id: string;
-  /** Set once the conversation is known to be made. */
-  made?: MadeConversation;
 }
 
 const keyOf = (draftKey: string): string => `azito.transcript.newRequest.${draftKey}`;

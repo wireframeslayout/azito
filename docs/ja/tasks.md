@@ -8,7 +8,7 @@ AZITO が新たに起動する Claude Code では、入力欄の候補表示を�
 
 ## スレッド API
 
-新しいスレッド画面向けに、`/api/threads` がスレッドと会話の一覧・詳細、作成、名前変更、アーカイブ・復元、サブスレッド作成、会話追加を提供します。一覧は `projectId` / `parentId`（`none` は未設定）、`archived`、`limit`、`offset` で絞り込めます。`POST /api/threads` は `conversation`（会話追加と同じ形）を渡すと、スレッドと最初の会話（応答の `mainSessionId`）を一度に作ります。このとき `title` は省けます（会話の題名に付いて決まります）。`title` と `conversation` の少なくとも一方が必要です。`projectId` が `null` のスレッドでは `conversation.projectId` が必須（`project_required`）で、`null` でなければ同じプロジェクトしか指定できません（`project_mismatch`）。断られたときは何も作られず、同じ `conversation.requestId` を送り直すと同じスレッドが返ります。全ルートはoperator専用で、read-only端末やタスク・会話の鍵からは呼び出せません。更新は `/ws?mode=events` の `thread:updated` で通知されます。
+新しいスレッド画面向けに、`/api/threads` がスレッドと会話の一覧・詳細、作成、名前変更、アーカイブ・復元、サブスレッド作成、会話追加を提供します。一覧は `projectId` / `parentId`（`none` は未設定）、`archived`、`limit`、`offset` で絞り込めます。`POST /api/threads` は `conversation`（会話追加と同じ形）を渡すと、スレッドと最初の会話（応答の `conversationId`。会話なしなら `null`）を一度に作ります。このとき `title` は省けます（会話の題名に付いて決まります）。`title` と `conversation` の少なくとも一方が必要です。`projectId` が `null` のスレッドでは `conversation.projectId` が必須（`project_required`）で、`null` でなければ同じプロジェクトしか指定できません（`project_mismatch`）。断られたときは何も作られず、同じ `conversation.requestId` を送り直すと同じスレッドが返ります。全ルートはoperator専用で、read-only端末やタスク・会話の鍵からは呼び出せません。更新は `/ws?mode=events` の `thread:updated` で通知されます。
 
 チャットや会話用に作ったスレッドはタスクと同じ行を使いますが、実行が始まるまではタスク一覧に表示されません。`GET /api/threads` には常に表示されます。
 

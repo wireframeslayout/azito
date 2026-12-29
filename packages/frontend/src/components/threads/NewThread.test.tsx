@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,7 +36,8 @@ let sent: Sent[];
 /** What was handed to the conversation, in order. */
 let turns: { id: string; text: string }[];
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
-const made = () => json(201, { id: 7, mainSessionId: 31, title: '' });
+// Another conversation has been made the thread's first since.
+const made = () => json(201, { id: 7, mainSessionId: 99, conversationId: 31, title: '' });
 const lost = () => { throw new TypeError('Failed to fetch'); };
 /** `POST /api/threads` is answered by `post`, a message to the conversation by `turn`; every read fails. */
 function hub(post: () => Response | Promise<Response> = made, turn: () => Response = () => json(202, {})): void {
@@ -76,6 +77,7 @@ function show(props: Partial<Parameters<typeof NewThread>[0]> = {}) {
 const box = () => screen.getByRole('textbox', { name: 'firstMessage' });
 const project = () => screen.getByRole('combobox', { name: 'thread.project' }) as HTMLSelectElement;
 const write = (value: string) => fireEvent.change(box(), { target: { value } });
+const writeDraftBefore = (value: string) => localStorage.setItem('azito.transcript.draft.new-thread', value);
 const start = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
 
 describe('the form of a new thread', () => {
@@ -208,12 +210,12 @@ describe('the form of a new thread', () => {
     expect(localStorage.getItem('azito.transcript.newRequest.new-thread')).toBeNull();
   });
 
-  it('opens the thread it knows to be made, without asking again, when the first message could not be kept', async () => {
-    hub();
-    const write_ = Storage.prototype.setItem;
+  /** The first send makes the thread and cannot keep its message. */
+  async function madeButNotKept() {
+    const set = Storage.prototype.setItem;
     const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
       if (key.includes('outbox')) throw new Error('quota');
-      write_.call(this, key, value);
+      set.call(this, key, value);
     });
     const first = show();
     write('later');
@@ -221,11 +223,57 @@ describe('the form of a new thread', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('errors.cannot_keep');
     first.unmount();
     full.mockRestore();
+  }
+
+  it('asks the hub again for a thread it has made, with the settings chosen now', async () => {
+    hub();
+    await madeButNotKept();
     const second = show();
+    fireEvent.change(screen.getByRole('combobox', { name: 'permission.label' }), { target: { value: 'default' } });
     await start();
-    expect(sent).toHaveLength(1);
+    expect(sent[1].body.conversation).toMatchObject({ requestId: sent[0].body.conversation.requestId, permissionMode: 'default' });
     expect(second.onMade).toHaveBeenCalledWith({ threadId: 7, sessionId: 31 }, 'later');
     expect(outgoingOf(31).map((message) => message.text)).toEqual(['later']);
+  });
+
+  it('asks anew when the conversation it made has been archived since', async () => {
+    hub();
+    await madeButNotKept();
+    let answered = 0;
+    hub(() => (answered++ === 0 ? json(409, { error: 'archived', code: 'request_archived' }) : made()));
+    const second = show();
+    await start();
+    expect(sent).toHaveLength(3);
+    expect(sent[1].body.conversation.requestId).toBe(sent[0].body.conversation.requestId);
+    expect(sent[2].body.conversation.requestId).not.toBe(sent[0].body.conversation.requestId);
+    expect(outgoingOf(31).map((message) => message.id)).toEqual([sent[2].body.conversation.requestId]);
+    expect(second.onMade).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['looked at', true],
+    ['in the background', false],
+  ])('sends one first message when two tabs of the browser send the same draft, %s', async (_what, isVisible) => {
+    const answers: ((response: Response) => void)[] = [];
+    hub(() => new Promise<Response>((resolve) => { answers.push(resolve); }));
+    writeDraftBefore('same');
+    const tabs = [show({ isVisible }), show({ isVisible })];
+    for (const tab of tabs) await act(async () => { fireEvent.click(within(tab.container).getByRole('button', { name: 'start' })); });
+    for (const answer of answers) await act(async () => { answer(made()); });
+    const { requestId } = sent[0].body.conversation;
+    expect(sent[1].body.conversation.requestId).toBe(requestId);
+    expect(outgoingOf(31).map((message) => message.id)).toEqual([requestId]);
+    expect(new Set(turns.map((turn) => turn.id))).toEqual(new Set(isVisible ? [] : [requestId]));
+  });
+
+  it('forgets the request it kept once the text box is emptied', async () => {
+    hub(lost);
+    show();
+    write('kept');
+    await start();
+    expect(localStorage.getItem('azito.transcript.newRequest.new-thread')).toContain('kept');
+    write('');
+    expect(localStorage.getItem('azito.transcript.newRequest.new-thread')).toBeNull();
   });
 
   it.each([

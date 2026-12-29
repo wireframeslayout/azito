@@ -46876,7 +46876,7 @@
         }
       },
       "post": {
-        "summary": "Create a thread, with its first conversation (`mainSessionId`) when `conversation` is given: both or neither. Without a title, the thread is named after that conversation.",
+        "summary": "Create a thread, with its first conversation (`conversationId`) when `conversation` is given: both or neither. Without a title, the thread is named after that conversation.",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -47366,6 +47366,18 @@
                           "updatedAt"
                         ]
                       }
+                    },
+                    "conversationId": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -47385,7 +47397,8 @@
                     "run",
                     "parent",
                     "subthreads",
-                    "conversationList"
+                    "conversationList",
+                    "conversationId"
                   ]
                 }
               }

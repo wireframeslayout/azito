@@ -1,6 +1,6 @@
+import type { RouteResponse } from '@azito/contract';
 import { callApiWithStatus } from '../../api/contractClient';
 import { refusalOf, type SessionRefusal } from './sessionErrors';
-import type { ThreadDetail } from '../threads/threadTypes';
 import type { ChatSession } from './sessionTypes';
 
 export interface NewSession {
@@ -38,8 +38,9 @@ export async function createThreadConversation(threadId: number, input: NewSessi
 export async function createThread(projectId: number | null, conversation: NewSession): Promise<Created> {
   const { status, body } = await callApiWithStatus('POST /api/threads', { body: { projectId, conversation } });
   if (status !== 201) return { refusal: refusalOf(body) ?? { error: `HTTP ${status}` } };
-  const thread = body as ThreadDetail;
-  return { session: { id: thread.mainSessionId!, taskId: thread.id, title: thread.title || null } };
+  const thread = body as RouteResponse<'POST /api/threads'>;
+  // Not null: a conversation was asked for. Another one may have been made the thread's first since.
+  return { session: { id: thread.conversationId!, taskId: thread.id, title: thread.title || null } };
 }
 
 /** The person's answer to "do you trust this folder?" for the folder the refusal showed. */
