@@ -29,7 +29,9 @@ const ISO = (column: string): string => `strftime('%Y-%m-%dT%H:%M:%fZ', ${column
 function choiceOf(action: ReturnType<typeof toAction>): string | null {
   const answer = action.answer;
   if (answer?.action !== 'choose') return null;
-  return action.options.find((option) => option.id === answer.optionId)?.label ?? null;
+  const choice = action.options.find((option) => option.id === answer.optionId);
+  if (!choice) throw new Error(`Action ${action.id} has an answer for an unknown option`);
+  return choice.label;
 }
 
 function eventId(kind: string, sourceId: number): string {

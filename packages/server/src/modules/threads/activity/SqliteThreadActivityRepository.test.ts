@@ -125,6 +125,13 @@ describe('SqliteThreadActivityRepository', () => {
     expect(result.events.some((item) => item.id === 'wiki_applied:72')).toBe(false);
   });
 
+  it('fails on an answered choice that no longer has a matching option', () => {
+    const { db, activity } = setup();
+    db.prepare(`INSERT INTO actions (id, request_id, thread_id, kind, title, detail, options, recommended, evidence, irreversible, state, answer, answered_at)
+      VALUES (1, 'bad-choice', 1, 'confirm', 'Confirm', '', '[]', NULL, '[]', 0, 'answered', '{"action":"choose","optionId":"missing"}', '2026-01-02 03:04:05')`).run();
+    expect(() => activity.list(1, {})).toThrow('has an answer for an unknown option');
+  });
+
   it('keeps query count constant and returns a page under 200ms for 1,000 conversations and 10,000 turns', () => {
     const { db, activity, addSession } = setup();
     db.transaction(() => {
