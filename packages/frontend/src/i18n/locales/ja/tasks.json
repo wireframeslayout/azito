@@ -16,7 +16,16 @@
     "edit": "編集",
     "restore": "復元",
     "archive": "アーカイブ",
-    "newTask": "+ 新規タスク"
+    "newTask": "+ 新規タスク",
+    "stopConversations": "会話を止めてアーカイブ",
+    "stopConversationsConfirm": "次の会話がまだ動いています。止めてからアーカイブしますか？\n{{list}}",
+    "stopAndArchive": "止めてアーカイブ",
+    "conversationsLeft": "アーカイブはされましたが、会話を止められませんでした。復元してからもう一度アーカイブすると片付きます（{{error}}）",
+    "running": {
+      "responding": "応答中",
+      "background": "裏の処理あり",
+      "scheduled": "予約あり"
+    }
   },
   "planReview": {
     "required": "計画レビューが必要です",

@@ -230,6 +230,7 @@
       "delivery_unknown": "It is not known whether the answer arrived",
       "no_hub": "Expired: the hub was not connected",
       "not_waiting": "No longer waiting for an answer",
+      "archived": "Expired: the conversation was archived",
       "other": "Expired"
     },
     "allowance": {

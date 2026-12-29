@@ -37,7 +37,7 @@ export function useRequestAnswer(sessionId: number, requestId: number, onSettled
   return { state, send };
 }
 
-const EXPIRY_REASONS = new Set(['cancelled', 'claude_exited', 'runner_lost', 'delivery_unknown', 'no_hub', 'not_waiting']);
+const EXPIRY_REASONS = new Set(['cancelled', 'claude_exited', 'runner_lost', 'delivery_unknown', 'no_hub', 'not_waiting', 'archived']);
 
 /** The key of the sentence that says where the answer of a request stands, or null while it is for this person to give. */
 export function requestStatusKey(request: SessionRequest, state: AnswerState): string | null {
