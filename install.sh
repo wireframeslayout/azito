@@ -123,22 +123,24 @@ find_tailscale() {
 # tailscale_status <output file> — run the CLI directly so its PID can be
 # stopped after five seconds on both Linux and macOS (which has no timeout).
 tailscale_status() {
-  local output_file="$1" tailscale_pid status attempt
+  local output_file="$1" tailscale_pid status
   "$TAILSCALE_BIN" status --self --json > "$output_file" 2>/dev/null &
   tailscale_pid=$!
-  for attempt in 1 2 3 4 5; do
+  for _ in 1 2 3 4 5; do
     if ! kill -0 "$tailscale_pid" 2>/dev/null; then
       if wait "$tailscale_pid" 2>/dev/null; then return 0; else return $?; fi
     fi
     sleep 1
   done
-  kill -TERM "$tailscale_pid" 2>/dev/null || true
-  for attempt in 1 2 3 4 5; do
-    if ! kill -0 "$tailscale_pid" 2>/dev/null; then break; fi
-    sleep 1
-  done
-  kill -KILL "$tailscale_pid" 2>/dev/null || true
-  wait "$tailscale_pid" 2>/dev/null || status=$?
+  {
+    kill -TERM "$tailscale_pid" 2>/dev/null || true
+    for _ in 1 2 3 4 5; do
+      if ! kill -0 "$tailscale_pid" 2>/dev/null; then break; fi
+      sleep 1
+    done
+    kill -KILL "$tailscale_pid" 2>/dev/null || true
+    wait "$tailscale_pid" 2>/dev/null || status=$?
+  } 2>/dev/null
   return "${status:-124}"
 }
 
@@ -157,7 +159,10 @@ BIN_DIR="$HOME/.local/bin"
 CURRENT_VERSION=""
 REPAIR_ONLY=false
 if [ -L "$CURRENT" ]; then
-  CURRENT_VERSION=$(basename "$(readlink "$CURRENT")")
+  POINTER_VERSION=$(basename "$(readlink "$CURRENT")")
+  if [[ "$POINTER_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+    CURRENT_VERSION="$POINTER_VERSION"
+  fi
 fi
 CURRENT_COMPLETE=false
 if [ -L "$CURRENT" ] && [ -d "$CURRENT" ] \
@@ -181,30 +186,6 @@ fi
 EXISTING_HUB_SERVICE=false
 if [ -f "$HOME/.config/systemd/user/azito.service" ] || [ -f "$HOME/Library/LaunchAgents/com.azito.hub.plist" ]; then
   EXISTING_HUB_SERVICE=true
-fi
-
-if [ "$CURRENT_COMPLETE" = true ] && [ -f "$ENV_FILE" ] && [ -x "${BIN_DIR}/azito" ] \
-  && { [ -f "$HOME/.config/systemd/user/azito.service" ] || [ -f "$HOME/Library/LaunchAgents/com.azito.hub.plist" ]; }; then
-  if [ "$(uname -s)" = "Linux" ]; then
-    SERVICE_FILE="$HOME/.config/systemd/user/azito.service"
-    SERVICE_TEMPLATE="${CURRENT}/deploy/azito-release.service"
-  else
-    SERVICE_FILE="$HOME/Library/LaunchAgents/com.azito.hub.plist"
-    SERVICE_TEMPLATE="${CURRENT}/deploy/com.azito.hub.plist"
-  fi
-  EXPECTED_SERVICE="${TMPDIR:-/tmp}/azito-service-$$"
-  if sed "s|__AZITO_PREFIX__|${PREFIX}|g" "$SERVICE_TEMPLATE" > "$EXPECTED_SERVICE" && ! cmp -s "$SERVICE_FILE" "$EXPECTED_SERVICE"; then
-    echo "Existing service configuration differs from the bundled template; leaving it unchanged."
-  fi
-  rm -f "$EXPECTED_SERVICE"
-  if [ -n "$REQUESTED_VERSION" ] && [ "$REQUESTED_VERSION" != "$CURRENT_VERSION" ]; then
-    echo "AZITO ${CURRENT_VERSION} is already installed. This installer will not switch versions."
-    echo "Update from Settings → System."
-  else
-    echo "AZITO is already installed at ${PREFIX}/hub/current"
-    echo "  Version: $(head -1 "${CURRENT}/version.txt" 2>/dev/null || echo unknown)"
-  fi
-  exit 0
 fi
 
 # Detect platform
@@ -241,12 +222,9 @@ elif [ -z "$VERSION" ]; then
   fi
 fi
 
-if [ "$CURRENT_COMPLETE" = true ]; then
-  if [ -n "$REQUESTED_VERSION" ] && [ "$REQUESTED_VERSION" != "$CURRENT_VERSION" ]; then
-    echo "AZITO ${CURRENT_VERSION} is already installed. This installer will not switch versions."
-    echo "Update from Settings → System."
-    exit 0
-  fi
+if [ "$CURRENT_COMPLETE" = true ] && [ -n "$REQUESTED_VERSION" ] && [ "$REQUESTED_VERSION" != "$CURRENT_VERSION" ]; then
+  echo "AZITO ${CURRENT_VERSION} is already installed. This installer will not switch versions."
+  echo "Update from Settings → System."
 fi
 
 TARBALL="azito-hub-${VERSION}-${PLATFORM}-${ARCH}.tar.gz"
@@ -259,7 +237,8 @@ echo "  Version:      ${VERSION}"
 echo "  Platform:     ${PLATFORM}-${ARCH}"
 echo "  Prefix:       ${PREFIX}"
 SERVICE_MODE="auto"
-if [ "$NO_SERVICE" = true ]; then SERVICE_MODE="skip"; fi
+if [ "$NO_SERVICE" = true ]; then SERVICE_MODE="skip"
+else SERVICE_MODE="install misao; register/start hub if missing; preserve existing service file"; fi
 echo "  Service:      ${SERVICE_MODE}"
 echo ""
 
@@ -354,75 +333,81 @@ if ! confirm "Proceed with installation?" y; then
   exit 0
 fi
 
+# Keep the release pipeline in separate steps. macOS ships Bash 3.2, whose
+# line reporting from a single long installer block is unreliable in traps.
+download_release() {
+  INSTALL_STAGE="download"
+  TMPDIR_INSTALL=$(mktemp -d)
+  echo "Downloading ${TARBALL}..."
+  curl -fsSL -o "${TMPDIR_INSTALL}/${TARBALL}" "${DOWNLOAD_URL}/${TARBALL}"
+  curl -fsSL -o "${TMPDIR_INSTALL}/SHA256SUMS" "${DOWNLOAD_URL}/SHA256SUMS"
+}
+
+verify_release() {
+  INSTALL_STAGE="checksum verification"
+  echo "Verifying SHA256..."
+  EXPECTED=$(grep -F "${TARBALL}" "${TMPDIR_INSTALL}/SHA256SUMS" | awk -v name="$TARBALL" '$2 == name { print $1; exit }' || true)
+  if [ -z "$EXPECTED" ]; then fail "${TARBALL} not found in SHA256SUMS"; fi
+  if command -v sha256sum >/dev/null 2>&1; then
+    ACTUAL=$(sha256sum "${TMPDIR_INSTALL}/${TARBALL}" | awk '{print $1}')
+  elif command -v shasum >/dev/null 2>&1; then
+    ACTUAL=$(shasum -a 256 "${TMPDIR_INSTALL}/${TARBALL}" | awk '{print $1}')
+  else
+    echo "ERROR: No sha256sum or shasum found" >&2
+    fail "SHA-256 utility missing"
+  fi
+  if [ "$EXPECTED" != "$ACTUAL" ]; then
+    echo "ERROR: SHA256 mismatch" >&2
+    echo "  Expected: ${EXPECTED}" >&2
+    echo "  Got:      ${ACTUAL}" >&2
+    fail "SHA-256 mismatch"
+  fi
+  echo "SHA256 verified."
+}
+
+extract_release() {
+  INSTALL_STAGE="extract"
+  INSTALL_DIR="${PREFIX}/hub/${VERSION}"
+  STAGED_DIR="${PREFIX}/hub/.staging-${VERSION}-$$"
+  mkdir -p "$STAGED_DIR"
+  echo "Extracting to temporary directory..."
+  tar xzf "${TMPDIR_INSTALL}/${TARBALL}" -C "$STAGED_DIR"
+  if [ ! -x "${STAGED_DIR}/node" ] || [ ! -f "${STAGED_DIR}/azito-hub.cjs" ] \
+    || [ ! -f "${STAGED_DIR}/version.txt" ] || [ ! -f "${STAGED_DIR}/run.sh" ] \
+    || [ ! -f "${STAGED_DIR}/deploy/azito-release.service" ] \
+    || [ ! -f "${STAGED_DIR}/deploy/com.azito.hub.plist" ]; then
+    fail "downloaded bundle is incomplete"
+  fi
+}
+
+replace_release() {
+  INSTALL_STAGE="release replacement"
+  if [ -L "$CURRENT" ] && [ -f "${CURRENT}/.env" ] && [ ! -f "$ENV_FILE" ] && [ ! -f "${STAGED_DIR}/.env" ]; then
+    cp -p "${CURRENT}/.env" "${STAGED_DIR}/.env"
+  fi
+  if [ -e "$INSTALL_DIR" ]; then
+    BROKEN_DIR="${INSTALL_DIR}.broken-$(date +%Y%m%d%H%M%S)-$$"
+    mv "$INSTALL_DIR" "$BROKEN_DIR"
+    echo "Moved incomplete version to ${BROKEN_DIR}."
+  fi
+  mv "$STAGED_DIR" "$INSTALL_DIR"
+  STAGED_DIR=""
+  if [ "$PLATFORM" = "darwin" ]; then xattr -dr com.apple.quarantine "$INSTALL_DIR" 2>/dev/null || true; fi
+  # `-n` replaces a symlink at the destination itself, including a directory link.
+  ln -sfn "$INSTALL_DIR" "$CURRENT"
+  CURRENT_TARGET=$(readlink "$CURRENT" || true)
+  if [ "$CURRENT_TARGET" != "$INSTALL_DIR" ]; then fail "could not point ${CURRENT} at ${INSTALL_DIR}"; fi
+  echo "Symlinked ${PREFIX}/hub/current → ${INSTALL_DIR}"
+}
+
 # Download and replace only an incomplete or absent bundle. Complete installs
 # take the repair path below without consulting or switching to a newer release.
 INSTALL_DIR="${CURRENT}"
 if [ "$REPAIR_ONLY" != true ]; then
-# Download
-INSTALL_STAGE="download"
-TMPDIR_INSTALL=$(mktemp -d)
-
-echo "Downloading ${TARBALL}..."
-curl -fsSL -o "${TMPDIR_INSTALL}/${TARBALL}" "${DOWNLOAD_URL}/${TARBALL}"
-curl -fsSL -o "${TMPDIR_INSTALL}/SHA256SUMS" "${DOWNLOAD_URL}/SHA256SUMS"
-
-# Verify
-INSTALL_STAGE="checksum verification"
-echo "Verifying SHA256..."
-EXPECTED=$(grep -F "${TARBALL}" "${TMPDIR_INSTALL}/SHA256SUMS" | awk -v name="$TARBALL" '$2 == name { print $1; exit }' || true)
-if [ -z "$EXPECTED" ]; then
-  fail "${TARBALL} not found in SHA256SUMS"
-fi
-
-if command -v sha256sum >/dev/null 2>&1; then
-  ACTUAL=$(sha256sum "${TMPDIR_INSTALL}/${TARBALL}" | awk '{print $1}')
-elif command -v shasum >/dev/null 2>&1; then
-  ACTUAL=$(shasum -a 256 "${TMPDIR_INSTALL}/${TARBALL}" | awk '{print $1}')
-else
-  echo "ERROR: No sha256sum or shasum found" >&2
-  fail "SHA-256 utility missing"
-fi
-
-if [ "$EXPECTED" != "$ACTUAL" ]; then
-  echo "ERROR: SHA256 mismatch" >&2
-  echo "  Expected: ${EXPECTED}" >&2
-  echo "  Got:      ${ACTUAL}" >&2
-  fail "SHA-256 mismatch"
-fi
-echo "SHA256 verified."
-
-# Extract
-INSTALL_STAGE="extract"
-INSTALL_DIR="${PREFIX}/hub/${VERSION}"
-STAGED_DIR="${PREFIX}/hub/.staging-${VERSION}-$$"
-mkdir -p "$STAGED_DIR"
-echo "Extracting to temporary directory..."
-tar xzf "${TMPDIR_INSTALL}/${TARBALL}" -C "$STAGED_DIR"
-if [ ! -x "${STAGED_DIR}/node" ] || [ ! -f "${STAGED_DIR}/azito-hub.cjs" ] \
-  || [ ! -f "${STAGED_DIR}/version.txt" ] || [ ! -f "${STAGED_DIR}/run.sh" ] \
-  || [ ! -f "${STAGED_DIR}/deploy/azito-release.service" ] \
-  || [ ! -f "${STAGED_DIR}/deploy/com.azito.hub.plist" ]; then
-  fail "downloaded bundle is incomplete"
-fi
-
-if [ -e "$INSTALL_DIR" ]; then
-  BROKEN_DIR="${INSTALL_DIR}.broken-$(date +%Y%m%d%H%M%S)-$$"
-  mv "$INSTALL_DIR" "$BROKEN_DIR"
-  echo "Moved incomplete version to ${BROKEN_DIR}."
-fi
-mv "$STAGED_DIR" "$INSTALL_DIR"
-STAGED_DIR=""
-
-# macOS quarantine removal
-if [ "$PLATFORM" = "darwin" ]; then
-  xattr -dr com.apple.quarantine "$INSTALL_DIR" 2>/dev/null || true
-fi
-
-# Symlink current
-CURRENT_LINK_TMP="${PREFIX}/hub/.current-$$"
-ln -s "$INSTALL_DIR" "$CURRENT_LINK_TMP"
-mv -f "$CURRENT_LINK_TMP" "$CURRENT"
-echo "Symlinked ${PREFIX}/hub/current → ${INSTALL_DIR}"
+  download_release
+  verify_release
+  extract_release
+  replace_release
 fi
 
 # Create data directory
@@ -615,9 +600,7 @@ esac
 # MISAO_SOCKET to the hub .env (which the hub service reads when it starts below).
 MISAO_INSTALLED=true
 INSTALL_STAGE="misao service installation"
-if [ "$CURRENT_COMPLETE" = true ]; then
-  echo "Existing install detected; leaving the misao service unchanged."
-elif [ "$NO_SERVICE" = true ]; then
+if [ "$NO_SERVICE" = true ]; then
   MISAO_INSTALLED=false
   echo "Skipping the misao service (--no-service). Install it later with: azito misao install"
 else
@@ -628,6 +611,7 @@ else
     echo "WARNING: the misao service could not be installed (see the error above)." >&2
     echo "  AZITO is installed, but its panes need misao. Fix the problem and run:" >&2
     echo "    azito misao install" >&2
+    fail "misao service setup failed"
   fi
 fi
 
@@ -644,52 +628,58 @@ register_hub_service_launchd() {
   fi
 }
 
+# Service operations are intentionally idempotent: preserve an existing unit
+# or plist, and only start a registered service that is not currently running.
+ensure_hub_service_linux() {
+  local registered=false running=false
+  systemctl --user is-enabled azito >/dev/null 2>&1 && registered=true || true
+  systemctl --user is-active azito >/dev/null 2>&1 && running=true || true
+  if [ "$registered" != true ] || [ "$running" != true ]; then
+    systemctl --user daemon-reload
+    systemctl --user enable azito
+    systemctl --user start azito
+  fi
+}
+
+ensure_hub_service_launchd() {
+  local status_output
+  if ! status_output=$("${INSTALL_DIR}/node" "${INSTALL_DIR}/azito-hub.cjs" service status 2>/dev/null) \
+    || ! printf '%s\n' "$status_output" | grep -Eqi 'service:.*\(active\)'; then
+    register_hub_service_launchd
+  fi
+}
+
 # Service setup
 INSTALL_STAGE="hub service setup"
 if [ "$NO_SERVICE" = true ]; then
-  echo "Skipping service setup (--no-service). To register later, run: azito service install"
-elif [ "$EXISTING_HUB_SERVICE" = true ]; then
-  if [ "$PLATFORM" = "linux" ]; then
-    SERVICE_FILE="$HOME/.config/systemd/user/azito.service"
-    SERVICE_TEMPLATE="${INSTALL_DIR}/deploy/azito-release.service"
-  else
-    SERVICE_FILE="$HOME/Library/LaunchAgents/com.azito.hub.plist"
-    SERVICE_TEMPLATE="${INSTALL_DIR}/deploy/com.azito.hub.plist"
-  fi
-  EXPECTED_SERVICE="${TMPDIR:-/tmp}/azito-service-$$"
-  if [ -f "$SERVICE_FILE" ] && sed "s|__AZITO_PREFIX__|${PREFIX}|g" "$SERVICE_TEMPLATE" > "$EXPECTED_SERVICE" \
-    && ! cmp -s "$SERVICE_FILE" "$EXPECTED_SERVICE"; then
-    echo "Existing service configuration differs from the bundled template; leaving it unchanged."
-  else
-    echo "Existing service configuration preserved; no registration changes made."
-  fi
-  rm -f "$EXPECTED_SERVICE"
-elif [ "$CURRENT_COMPLETE" = true ]; then
-  echo "Service registration is missing. To register it, run: azito service install"
+  echo "Skipping misao and service setup (--no-service). To set them up later, rerun install.sh without --no-service."
 elif [ "$PLATFORM" = "linux" ]; then
   UNIT_DIR="$HOME/.config/systemd/user"
+  SERVICE_FILE="$UNIT_DIR/azito.service"
   mkdir -p "$UNIT_DIR"
-  install_template "${INSTALL_DIR}/deploy/azito-release.service" "${UNIT_DIR}/azito.service"
-
+  if [ ! -f "$SERVICE_FILE" ]; then
+    install_template "${INSTALL_DIR}/deploy/azito-release.service" "$SERVICE_FILE"
+  else
+    echo "Existing service configuration preserved."
+  fi
   loginctl enable-linger "$(whoami)" 2>/dev/null || true
-  systemctl --user daemon-reload
-  systemctl --user enable azito
-  systemctl --user start azito
-
-  sleep 2
+  ensure_hub_service_linux
   if curl -sf http://localhost:3001/ >/dev/null 2>&1; then
     echo "AZITO is running at http://localhost:3001/"
   else
-    echo "Service started but health check failed. Check logs:"
+    echo "Service started or checked; health check failed. Check logs:"
     echo "  journalctl --user -u azito -f"
   fi
-
 elif [ "$PLATFORM" = "darwin" ]; then
   PLIST_DIR="$HOME/Library/LaunchAgents"
+  SERVICE_FILE="$PLIST_DIR/com.azito.hub.plist"
   mkdir -p "$PLIST_DIR"
-  install_template "${INSTALL_DIR}/deploy/com.azito.hub.plist" "${PLIST_DIR}/com.azito.hub.plist"
-
-  register_hub_service_launchd || fail "launchd service setup failed"
+  if [ ! -f "$SERVICE_FILE" ]; then
+    install_template "${INSTALL_DIR}/deploy/com.azito.hub.plist" "$SERVICE_FILE"
+  else
+    echo "Existing service configuration preserved."
+  fi
+  ensure_hub_service_launchd || fail "launchd service setup failed"
   echo "AZITO launchd service loaded."
   echo "Logs: ${PREFIX}/hub/azito.log"
 fi
