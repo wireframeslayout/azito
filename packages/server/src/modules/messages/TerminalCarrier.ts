@@ -1,5 +1,6 @@
 import type { WakePath } from '../../shared/terminalMessaging';
-import { noticeText, terminalNoticeText, type ConversationMessage } from './ConversationMessage';
+import { noticeText, terminalNoticeText } from '@azito/shared';
+import type { ConversationMessage } from './ConversationMessage';
 import type { Conversations } from './Conversations';
 import type { CarryContext, CarryOutcome, NoticeCarrier } from './MessageDispatcher';
 

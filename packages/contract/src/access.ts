@@ -84,6 +84,7 @@ export const routeAccess = {
   'POST /api/sessions/:id/turns/:turnId/resolve': operatorAlways,
   // messages
   'GET /api/messages': operatorAlways,
+  'GET /api/messages/overview': operatorAlways,
   'PUT /api/messages/enabled': operatorAlways,
   'GET /api/messages/whoami': operatorAlways,
   'GET /api/messages/peers': operatorAlways,

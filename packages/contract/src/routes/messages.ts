@@ -12,6 +12,13 @@ const conversationKind = z.enum(['chat', 'terminal']);
 const sessionActivity = z.enum(['idle', 'running', 'waiting', 'background', 'needs_resolution', 'unreachable']);
 const messageText = z.string().min(1).max(64_000);
 const messageId = z.object({ id: uuid });
+const harness = z.enum(['claude', 'codex', 'generic']);
+const messageDirection = z.enum(['in', 'out']);
+/** Comma-separated message IDs, 1 to 100. */
+const messageIds = z.string().refine((value) => {
+  const ids = value.split(',');
+  return ids.length <= 100 && ids.every((id) => uuid.safeParse(id).success);
+}, 'Expected 1 to 100 comma-separated message IDs');
 
 const messageSchema = z.object({
   id: z.string(),
@@ -19,7 +26,10 @@ const messageSchema = z.object({
   threadId: z.string(),
   replyTo: z.string().nullable(),
   from: z.object({ number: numberText, name: z.string() }),
-  to: z.object({ number: numberText }),
+  /** `name` is the receiver's name now (`from.name` is the one it was sent under). */
+  to: z.object({ number: numberText, name: z.string() }),
+  /** `out`: sent by the conversation asked about; `in`: received by it. */
+  direction: messageDirection,
   text: z.string(),
   state: messageState,
   /** Why it is still pending, why it failed, or why a terminal notice is still unread. */
@@ -27,6 +37,41 @@ const messageSchema = z.object({
   createdAt: z.string(),
   notifiedAt: z.string().nullable(),
   readAt: z.string().nullable(),
+});
+
+const messagesOverviewSchema = z.object({
+  /** The canonical number: asked with a CLI window's number, its chat's. */
+  number: numberText,
+  /** Whether messaging can be turned on for this conversation. */
+  available: z.boolean(),
+  enabled: z.boolean(),
+  /** Whether a notice reaches this conversation by itself. */
+  wakes: z.boolean(),
+  harness: harness.nullable(),
+  /** Null when not known (a terminal window). */
+  asksPermission: z.boolean().nullable(),
+  /** Messages sent and received at or after `since`. */
+  countSince: z.number().int(),
+  /** The one written with last comes first. */
+  peers: z.array(z.object({
+    number: numberText,
+    /** The name now; for a conversation that is gone, the one it last wrote under, or its number. */
+    name: z.string(),
+    /** Null when the conversation is gone. */
+    harness: harness.nullable(),
+    /** False when the conversation is gone or archived. */
+    exists: z.boolean(),
+    count: z.number().int(),
+    last: z.object({
+      id: z.string(),
+      direction: messageDirection,
+      /** The first 120 characters, line breaks as spaces. */
+      excerpt: z.string(),
+      state: messageState,
+      reason: z.string().nullable(),
+      createdAt: z.string(),
+    }),
+  })),
 });
 
 const messagePeerSchema = z.object({
@@ -38,7 +83,7 @@ const messagePeerSchema = z.object({
   /** The chat's activity; null for a terminal window. */
   activity: sessionActivity.nullable(),
   /** The harness the peer runs (`claude` for chats, the window's worker type for terminals). */
-  harness: z.enum(['claude', 'codex', 'generic']),
+  harness,
   /** Whether a notice reaches the peer by itself; false when the peer reads its inbox. */
   wakes: z.boolean(),
 });
@@ -73,9 +118,16 @@ const errors = {
 
 export const messageRouteContract = {
   'GET /api/messages': {
-    summary: 'The latest messages sent to or by a conversation, newest first (up to 100). A CLI window number resolves to its chat.',
-    query: z.object({ number: numberText }),
+    summary: 'The latest messages sent to or by a conversation, newest first (up to 100), narrowed by `with` (a peer) or `ids`. A CLI window number resolves to its chat. Marks nothing read.',
+    query: z.object({ number: numberText, with: numberText.optional(), ids: messageIds.optional() }),
     response: z.array(messageSchema),
+    errors,
+    validateInput: true,
+  },
+  'GET /api/messages/overview': {
+    summary: 'Who a conversation has been writing with: its own messaging state and, for each peer, the count and the latest message. `since` is the start of the viewer\'s day. Marks nothing read.',
+    query: z.object({ number: numberText, since: z.iso.datetime({ offset: true }) }),
+    response: messagesOverviewSchema,
     errors,
     validateInput: true,
   },

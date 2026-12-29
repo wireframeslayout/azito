@@ -4,7 +4,7 @@ import { createReferenceComposer, type ReferenceComposerDeps } from './conversat
 import type { ConversationTarget, SessionTarget, WindowTarget } from './Conversations';
 
 const chat = (id: number, number: number, extra: Partial<SessionTarget> = {}): SessionTarget => ({
-  kind: 'session', id, number, title: `chat ${number}`, archivedAt: null, projectId: 1, project: 'stock', serverName: 'server-02',
+  kind: 'session', asksPermission: false, id, number, title: `chat ${number}`, archivedAt: null, projectId: 1, project: 'stock', serverName: 'server-02',
   owner: 'chat', harnessSessionId: 'h', cliSessionId: null, configDir: null, cliConfigDir: null, windowId: null, enabled: false, wakePath: null, ...extra,
 });
 const terminal = (id: number, label: string | null = `window ${id}`): WindowTarget => ({

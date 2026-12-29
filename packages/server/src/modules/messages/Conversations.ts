@@ -23,6 +23,8 @@ export interface SessionTarget {
   cliConfigDir: string | null;
   windowId: number | null;
   enabled: boolean;
+  /** Whether the chat is set to ask before it acts. */
+  asksPermission: boolean;
   /** How a terminal notice reaches this chat opened in the CLI; null when it cannot (Claude Code on the hub's Linux machine only). */
   wakePath: WakePath | null;
 }
@@ -77,6 +79,7 @@ interface SessionRow {
   cli_config_dir: string | null;
   window_id: number | null;
   messaging_enabled: number;
+  permission_mode: string;
   server_type: string;
 }
 
@@ -115,7 +118,7 @@ interface EnabledSessionRow {
 const SESSION_SELECT = `
   SELECT s.id, s.number, s.title, s.archived_at, s.project_id, COALESCE(p.name, '') AS project,
          s.server_name, s.owner, s.harness_session_id, s.cli_session_id, s.config_dir, s.cli_config_dir,
-         s.window_id, s.messaging_enabled, COALESCE(srv.type, '') AS server_type
+         s.window_id, s.messaging_enabled, s.permission_mode, COALESCE(srv.type, '') AS server_type
   FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
   LEFT JOIN servers srv ON srv.name = s.server_name
 `;
@@ -246,6 +249,7 @@ export class Conversations {
       harnessSessionId: row.harness_session_id, cliSessionId: row.cli_session_id,
       configDir: row.config_dir, cliConfigDir: row.cli_config_dir, windowId: row.window_id,
       enabled: row.messaging_enabled === 1,
+      asksPermission: row.permission_mode !== 'bypassPermissions',
       wakePath: wakePathOf({ platform: this.platform, serverType: row.server_type, workerType: 'claude', ownerType: null }),
     };
   }
