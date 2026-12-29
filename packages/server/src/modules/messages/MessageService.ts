@@ -3,8 +3,10 @@ import type { SessionView } from '../sessions/SessionService';
 import {
   MESSAGE_BODY_MAX, MESSAGE_NOTICE_TEXT, MessageError,
   formatNumber, parseNumber,
-  type ConversationIdentity, type MessageInboxItem, type MessageListItem, type MessagePeer, type MessageReadView, type MessageSent, type MessageSentDetails,
+  type ConversationIdentity, type MessageInboxItem, type MessageListItem, type MessageOverviewPeer, type MessagePeer, type MessageReadView,
+  type MessageSent, type MessageSentDetails, type MessagesOverview,
 } from './ConversationMessage';
+import { harnessOf, type AgentHarness } from '../../shared/terminalMessaging';
 import { Conversations, type ConversationTarget } from './Conversations';
 import type { SqliteMessageRepository } from './SqliteMessageRepository';
 
@@ -21,6 +23,7 @@ type SessionTarget = Extract<ConversationTarget, { kind: 'session' }>;
 
 const LIST_LIMIT = 100;
 const INBOX_LIMIT = 50;
+const EXCERPT_LENGTH = 120;
 
 /** Writing, reading and replying to messages between conversations. Sending only writes the ledger; delivery is separate. */
 export class MessageService {
@@ -77,15 +80,33 @@ export class MessageService {
     }));
   }
 
-  /** The latest messages sent to or by a numbered conversation, newest first (operator API). */
-  list(numberText: string): MessageListItem[] {
-    const target = this.requireNumberTarget(numberText);
-    return this.deps.repo.listForNumber(target.number, LIST_LIMIT).map((row) => ({
+  /**
+   * The latest messages sent to or by a numbered conversation, newest first (operator API). `with` narrows them to one
+   * peer and `ids` to those messages. An archived conversation can be read; nothing is marked read.
+   */
+  list(numberText: string, only: { with?: string; ids?: string[] } = {}): MessageListItem[] {
+    const target = this.targetFromText(numberText);
+    const rows = this.deps.repo.listForNumber(target.number, LIST_LIMIT, {
+      ...(only.with !== undefined && { peers: this.peerNumbers(only.with) }),
+      ...(only.ids !== undefined && { ids: only.ids }),
+    });
+    const names = new Map<number, string>();
+    const nameOfReceiver = (number: number, fromNumber: number): string => {
+      let name = names.get(number);
+      if (name === undefined) {
+        const found = this.deps.conversations.resolveNumber(number);
+        name = this.currentName(number, found, this.deps.repo.lastSentName(number, fromNumber));
+        names.set(number, name);
+      }
+      return name;
+    };
+    return rows.map((row) => ({
       id: row.id,
       threadId: row.threadId,
       replyTo: row.replyTo,
       from: { number: formatNumber(row.fromNumber), name: row.fromName },
-      to: { number: formatNumber(row.toNumber) },
+      to: { number: formatNumber(row.toNumber), name: nameOfReceiver(row.toNumber, row.fromNumber) },
+      direction: row.fromNumber === target.number ? 'out' : 'in',
       text: row.body,
       state: row.state,
       reason: row.reason,
@@ -93,6 +114,40 @@ export class MessageService {
       notifiedAt: row.notifiedAt,
       readAt: row.readAt,
     }));
+  }
+
+  /** Who a numbered conversation has been writing with (operator API). `since`: the start of the viewer's day. */
+  overview(numberText: string, since: Date): MessagesOverview {
+    const target = this.targetFromText(numberText);
+    const summaries = this.deps.repo.peerSummaries(target.number, toLedgerTime(since), EXCERPT_LENGTH);
+    const peers = summaries.map((summary): MessageOverviewPeer => {
+      const peer = this.deps.conversations.resolveNumber(summary.peerNumber);
+      return {
+        number: formatNumber(summary.peerNumber),
+        name: this.currentName(summary.peerNumber, peer, summary.peerName),
+        harness: peer && this.harnessOfTarget(peer),
+        exists: peer !== null && !this.isArchived(peer),
+        count: summary.count,
+        last: {
+          id: summary.last.id,
+          direction: summary.last.fromNumber === target.number ? 'out' : 'in',
+          excerpt: summary.last.excerpt.replace(/\r\n|\r|\n/g, ' '),
+          state: summary.last.state,
+          reason: summary.last.reason,
+          createdAt: summary.last.createdAt,
+        },
+      };
+    });
+    return {
+      number: formatNumber(target.number),
+      available: target.kind === 'session' ? target.archivedAt === null : target.canMessage,
+      enabled: this.deps.conversations.isEnabled(target),
+      wakes: this.wakes(target),
+      harness: this.harnessOfTarget(target),
+      asksPermission: target.kind === 'session' ? target.asksPermission : null,
+      countSince: summaries.reduce((total, summary) => total + summary.countSince, 0),
+      peers,
+    };
   }
 
   /** Turns messaging on or off for a numbered chat or terminal window. */
@@ -136,6 +191,24 @@ export class MessageService {
       peers.push({ number, kind: 'chat', name, project: row.project, activity: seen, harness: row.harness, wakes: row.wakes });
     }
     return peers;
+  }
+
+  /** The numbers a peer's messages may be under: as written, and the chat's when it is a CLI window's. */
+  private peerNumbers(text: string): number[] {
+    const written = parseNumber(text);
+    if (written === null) throw new MessageError(400, 'invalid_number', 'A conversation number is written like W-41');
+    const canonical = this.deps.conversations.resolveNumber(written)?.number;
+    return canonical === undefined || canonical === written ? [written] : [written, canonical];
+  }
+
+  /** A conversation's name now; for one that is gone, the name it last wrote under. */
+  private currentName(number: number, target: ConversationTarget | null, lastSentName: string | null): string {
+    if (target) return this.nameOf(target) ?? formatNumber(number);
+    return lastSentName ?? formatNumber(number);
+  }
+
+  private harnessOfTarget(target: ConversationTarget): AgentHarness | null {
+    return target.kind === 'session' ? 'claude' : harnessOf(target.workerType);
   }
 
   private sendForTarget(from: ConversationTarget, input: { id?: string; to: string; text: string }): MessageSentDetails {
@@ -303,4 +376,9 @@ export class MessageService {
     if (this.isArchived(target)) throw new MessageError(404, 'conversation_not_found', 'No such conversation');
     return target;
   }
+}
+
+/** A time as the ledger writes it: UTC, `YYYY-MM-DD HH:MM:SS`. */
+function toLedgerTime(time: Date): string {
+  return time.toISOString().slice(0, 19).replace('T', ' ');
 }
