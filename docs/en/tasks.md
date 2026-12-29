@@ -6,6 +6,10 @@ A task is a unit of work assigned to a Unit (the team that runs an operation). E
 
 AZITO disables prompt suggestions when it starts a new Claude Code process. A window started outside AZITO or before this version may still show a suggestion. If the input cannot be distinguished from a draft, the task stops before sending; check the terminal and submit or clear the input before resuming.
 
+## Thread API
+
+`/api/threads` provides the new thread screen with thread and conversation lists/details, creation, renaming, archive/restore, subthread creation, and conversation creation. List filters are `projectId` and `parentId` (`none` selects an unset value), `archived`, `limit`, and `offset`. Every route is operator-only; read-only clients and task or conversation keys cannot call it. Changes are announced as `thread:updated` on `/ws?mode=events`.
+
 ## Creating a Task
 
 ### From the Workspace

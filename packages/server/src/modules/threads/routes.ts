@@ -1,0 +1,152 @@
+import type { FastifyPluginCallback, FastifyReply } from 'fastify';
+import { requireOperator } from '../../shared/auth/requireOperator';
+import type { Principal } from '../../shared/auth/Principal';
+import { registerRoute } from '../../shared/http/registerRoute';
+import { ResourceExhaustedError } from '../servers/resources/ResourceGuard';
+import { SessionError } from '../sessions/Session';
+import type { SessionService } from '../sessions/SessionService';
+import type { NotificationBus } from '../notifications/NotificationBus';
+import { ThreadError } from './Thread';
+import type { SqliteThreadRepository } from './SqliteThreadRepository';
+import type { ThreadArchiveService } from './ThreadArchiveService';
+import type { ThreadViews } from './ThreadViews';
+
+export interface ThreadRouteOptions {
+  threadArchiveService: ThreadArchiveService;
+  threadRepo: SqliteThreadRepository;
+  threadViews: ThreadViews;
+  sessionService: SessionService;
+  notificationBus: NotificationBus;
+}
+
+type Answered<T> = T | FastifyReply;
+
+async function answer<T>(reply: FastifyReply, work: () => T | Promise<T>): Promise<Answered<T>> {
+  try {
+    return await work();
+  } catch (err) {
+    if (err instanceof ResourceExhaustedError) return reply.status(409).send({ error: 'insufficient_resources', resources: err.status });
+    if (err instanceof SessionError) return reply.status(err.status).send({ error: err.message, code: err.code, ...err.details });
+    if (!(err instanceof ThreadError)) throw err;
+    const status = err.code === 'thread_not_found' || err.code === 'session_not_found' || err.code === 'project_not_found' || err.code === 'parent_not_found'
+      ? 404
+      : err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'approval_conflict' ? 409 : 400;
+    return reply.status(status).send({ error: err.message, code: err.code });
+  }
+}
+
+function requireThread(threadRepo: SqliteThreadRepository, id: number) {
+  const thread = threadRepo.find(id);
+  if (!thread) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
+  return thread;
+}
+
+function emitUpdated(notificationBus: NotificationBus, threadId: number): void {
+  notificationBus.emit({ type: 'thread:updated', payload: { threadId } });
+}
+
+const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { threadArchiveService, threadRepo, threadViews, sessionService, notificationBus }, done) => {
+  const options = { preHandler: requireOperator('threads.manage') };
+
+  registerRoute(fastify, 'GET /api/threads', async (request, reply) => answer(reply, () => {
+    const query = request.query;
+    return threadViews.list({
+      projectId: query.projectId === undefined ? undefined : query.projectId === 'none' ? null : Number(query.projectId),
+      parentId: query.parentId === undefined ? undefined : query.parentId === 'none' ? null : Number(query.parentId),
+      archived: query.archived === 'true',
+      limit: query.limit === undefined ? 200 : Number(query.limit),
+      offset: query.offset === undefined ? 0 : Number(query.offset),
+    });
+  }), options);
+
+  registerRoute(fastify, 'GET /api/threads/:id', async (request, reply) => answer(reply, () => {
+    const detail = threadViews.detail(Number(request.params.id));
+    if (!detail) throw new ThreadError('thread_not_found', `Thread ${request.params.id} does not exist`);
+    return detail;
+  }), options);
+
+  registerRoute(fastify, 'POST /api/threads', async (request, reply) => answer(reply, async () => {
+    const thread = await threadArchiveService.create({ title: request.body.title.trim(), projectId: request.body.projectId });
+    const detail = threadViews.detail(thread.id);
+    if (!detail) throw new ThreadError('thread_not_found', `Thread ${thread.id} does not exist`);
+    emitUpdated(notificationBus, thread.id);
+    reply.status(201);
+    return detail;
+  }), options);
+
+  registerRoute(fastify, 'PATCH /api/threads/:id', async (request, reply) => answer(reply, () => {
+    const id = Number(request.params.id);
+    const thread = requireThread(threadRepo, id);
+    if (thread.archivedAt !== null) throw new ThreadError('thread_archived', `Thread ${id} is archived`);
+    const { title, mainSessionId } = request.body;
+    if (mainSessionId !== undefined && mainSessionId !== null && sessionService.absence(mainSessionId) === 'archived') {
+      throw new SessionError(400, 'session_archived', `Session ${mainSessionId} is archived`);
+    }
+    if (mainSessionId !== undefined) threadRepo.setMainSession(id, mainSessionId);
+    if (title !== undefined) threadRepo.rename(id, title.trim());
+    const detail = threadViews.detail(id);
+    if (!detail) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
+    emitUpdated(notificationBus, id);
+    return detail;
+  }), options);
+
+  registerRoute(fastify, 'POST /api/threads/:id/archive', async (request, reply) => answer(reply, async () => {
+    const id = Number(request.params.id);
+    await threadArchiveService.archive(id, request.principal as Principal);
+    const detail = threadViews.detail(id);
+    if (!detail) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
+    emitUpdated(notificationBus, id);
+    for (const child of threadRepo.list({ parentId: id })) emitUpdated(notificationBus, child.id);
+    reply.status(200);
+    return detail;
+  }), options);
+
+  registerRoute(fastify, 'POST /api/threads/:id/unarchive', async (request, reply) => answer(reply, async () => {
+    const id = Number(request.params.id);
+    await threadArchiveService.unarchive(id);
+    const detail = threadViews.detail(id);
+    if (!detail) throw new ThreadError('thread_not_found', `Thread ${id} does not exist`);
+    emitUpdated(notificationBus, id);
+    for (const child of threadRepo.list({ parentId: id })) emitUpdated(notificationBus, child.id);
+    reply.status(200);
+    return detail;
+  }), options);
+
+  registerRoute(fastify, 'POST /api/threads/:id/subthreads', async (request, reply) => answer(reply, async () => {
+    const parent = requireThread(threadRepo, Number(request.params.id));
+    const thread = await threadArchiveService.create({
+      title: request.body.title.trim(),
+      projectId: request.body.projectId ?? parent.projectId,
+      parentId: parent.id,
+    });
+    const detail = threadViews.detail(thread.id);
+    if (!detail) throw new ThreadError('thread_not_found', `Thread ${thread.id} does not exist`);
+    emitUpdated(notificationBus, parent.id);
+    emitUpdated(notificationBus, thread.id);
+    reply.status(201);
+    return detail;
+  }), options);
+
+  registerRoute(fastify, 'POST /api/threads/:id/conversations', async (request, reply) => answer(reply, async () => {
+    const thread = requireThread(threadRepo, Number(request.params.id));
+    if (thread.archivedAt !== null) throw new ThreadError('thread_archived', `Thread ${thread.id} is archived`);
+    const projectId = request.body.projectId ?? thread.projectId;
+    if (projectId === null || projectId === undefined) throw new ThreadError('project_required', 'A project is required for a conversation in a cross-project thread');
+    const session = await sessionService.create({
+      projectId,
+      serverName: request.body.serverName,
+      cwd: request.body.cwd ?? null,
+      taskId: thread.id,
+      model: request.body.model ?? null,
+      effort: request.body.effort ?? null,
+      permissionMode: request.body.permissionMode ?? 'bypassPermissions',
+    });
+    emitUpdated(notificationBus, thread.id);
+    reply.status(201);
+    return session;
+  }), options);
+
+  done();
+};
+
+export default threadRoutes;

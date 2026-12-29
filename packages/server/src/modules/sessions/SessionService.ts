@@ -18,6 +18,8 @@ import type { SessionSettings, SqliteSessionRepository } from './SqliteSessionRe
 import { hashBody, type SqliteTurnRepository } from './SqliteTurnRepository';
 import { assertTrusted, type StartLocationPolicy } from './StartLocationPolicy';
 import type { LaunchId } from './host/RunnerDirectory';
+import type { ThreadConversations } from '../threads/ThreadConversations';
+import { ThreadError } from '../threads/Thread';
 
 const TURNS_SHOWN = 100;
 /** The first messages a generated title is asked for: greetings may get none, so the next message tries again. */
@@ -107,6 +109,7 @@ export interface SendResult {
 
 export interface SessionServiceDeps {
   sessions: SqliteSessionRepository;
+  threadConversations: ThreadConversations;
   turns: SqliteTurnRepository;
   requests: SessionRequests;
   runners: SessionRunners;
@@ -118,7 +121,6 @@ export interface SessionServiceDeps {
   tools: ConversationTools;
   /** The harness's configuration folder on the hub's machine; null: its default. */
   configDir: string | null;
-  taskBelongsTo(taskId: number, projectId: number): boolean;
   /** The message with what its `@W-` references name added, or why it cannot be sent. */
   composeReferences(text: string, sessionId: number): ComposedMessage;
   isUnreachable(sessionId: number): boolean;
@@ -327,6 +329,11 @@ export class SessionService {
     return this.view(this.require(id));
   }
 
+  /** The activity shown for a conversation, using the same runner and request state as its session view. */
+  activityOf(id: number): SessionActivity {
+    return this.view(this.require(id)).activity;
+  }
+
   /** Which conversation's files are the conversation's now, and on which machine. */
   transcriptOf(id: number): Pick<Session, 'harnessSessionId' | 'serverName' | 'configDir'> {
     const { harnessSessionId, serverName, configDir } = this.require(id);
@@ -349,18 +356,27 @@ export class SessionService {
 
   async create(input: CreateSessionInput): Promise<SessionView> {
     const location = await this.deps.locations.resolve(input.projectId, input.serverName, input.cwd);
-    if (input.taskId !== null && !this.deps.taskBelongsTo(input.taskId, input.projectId)) {
+    assertTrusted(this.deps.sessions, input.projectId, location.server.name, location.root);
+    let session: Session;
+    try {
+      session = this.deps.threadConversations.add({
+        threadId: input.taskId,
+        projectId: input.projectId,
+        forStep: input.step !== undefined,
+      }, (threadId) => this.deps.sessions.create({
+        ...input,
+        taskId: threadId,
+        serverName: location.server.name,
+        cwd: location.cwd,
+        harnessSessionId: randomUUID(),
+        // The hub's setting names a folder of the hub's machine only.
+        configDir: location.server.type === 'local' ? this.deps.configDir : null,
+      }));
+    } catch (err) {
+      if (!(err instanceof ThreadError)) throw err;
+      if (err.code === 'thread_archived') throw new SessionError(409, err.code, err.message);
       throw new SessionError(400, 'task_of_another_project', 'The task does not belong to this project');
     }
-    assertTrusted(this.deps.sessions, input.projectId, location.server.name, location.root);
-    const session = this.deps.sessions.create({
-      ...input,
-      serverName: location.server.name,
-      cwd: location.cwd,
-      harnessSessionId: randomUUID(),
-      // The hub's setting names a folder of the hub's machine only.
-      configDir: location.server.type === 'local' ? this.deps.configDir : null,
-    });
     this.deps.changed(session.id);
     return this.view(session);
   }

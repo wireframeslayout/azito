@@ -88,6 +88,7 @@ export type NotificationEvent =
   | { type: 'agent-session:updated'; payload: { sessionId: number } }
   | { type: 'action:updated'; payload: { actionId: number; threadId: number } }
   | { type: 'agent-session:waiting'; payload: SessionWaitingPayload }
+  | { type: 'thread:updated'; payload: { threadId: number } }
   | { type: 'task:status'; payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string } }
   | { type: 'phase:completed'; payload: { taskId: number; unitId: number; phase: string; summary: Record<string, unknown> | null } }
   | { type: 'window:created'; payload: { serverName: string; sessionName: string; windowName: string } }

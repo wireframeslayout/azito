@@ -125,6 +125,8 @@ import { TaskCleanupService } from '../modules/tasks/TaskCleanupService';
 import { TaskThreadRunCloser } from '../modules/tasks/TaskThreadRunCloser';
 import { SqliteThreadRepository } from '../modules/threads/SqliteThreadRepository';
 import { ThreadArchiveService } from '../modules/threads/ThreadArchiveService';
+import { SqliteThreadViewRepository } from '../modules/threads/SqliteThreadViewRepository';
+import { ThreadViews } from '../modules/threads/ThreadViews';
 import { ThreadGate } from '../modules/threads/ThreadGate';
 import { SqliteRunRepository } from '../modules/runs/SqliteRunRepository';
 import { SqliteTaskTokenRepository } from '../modules/tasks/tokens/SqliteTaskTokenRepository';
@@ -370,6 +372,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   agentHostRecorder: AgentHostRecorder;
   executeTaskUseCase: ExecuteTaskUseCase;
   threadArchiveService: ThreadArchiveService;
+  threadViews: ThreadViews;
   agentActivityMonitor: AgentActivityMonitor;
   interactionMonitor: InteractionMonitor;
   paneHandleResolver: PaneHandleResolver;
@@ -1077,7 +1080,6 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const mcp = createMcpModule({
     db,
     wiki,
-    actionService,
     messages: messageService,
     // The conversations are made below; asked only when an agent reports.
     steps: stepToolServices(new StepReports(new SqliteStepSessionRepository(db)), (sessionId) => sessions.service.catchUp(sessionId)),
@@ -1156,7 +1158,6 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     worktreeServiceFactory: infra.worktreeServiceFactory,
     resourceGuard,
     transcriptSourceProvider: appServices.transcriptSourceProvider,
-    taskBelongsTo: (taskId, projectId) => repos.taskRepo.findById(taskId)?.projectId === projectId,
     composeReferences: (text, sessionId) => composeReferences(text, { sessionId }),
     notify: (sessionId) => infra.notificationBus.emit({ type: 'agent-session:updated', payload: { sessionId } }),
     tools: mcp.tools,
@@ -1252,10 +1253,12 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     log: { warn: (message) => console.warn(message) },
   });
   const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, appServices.threadGate);
+  const threadViews = new ThreadViews(new SqliteThreadViewRepository(db), (sessionId) => sessions.service.activityOf(sessionId));
   const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 
   return {
     wiki,
+    actionService,
     mcp,
     composeReferences,
     messages: { service: messageService, dispatcher: messageDispatcherInstance, repo: messageRepo, conversations: messageConversations },
@@ -1280,6 +1283,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     ...appServices,
     executeTaskUseCase,
     threadArchiveService,
+    threadViews,
     agentActivityMonitor,
     interactionMonitor,
     paneHandleResolver,

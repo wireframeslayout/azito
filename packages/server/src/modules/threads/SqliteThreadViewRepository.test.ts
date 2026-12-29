@@ -1,0 +1,94 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
+import { SqliteThreadRepository } from './SqliteThreadRepository';
+import { SqliteThreadViewRepository } from './SqliteThreadViewRepository';
+
+let db: SqliteDatabase;
+let threads: SqliteThreadRepository;
+let views: SqliteThreadViewRepository;
+let nextHarnessId: number;
+
+beforeEach(() => {
+  db = openDatabase(':memory:');
+  threads = new SqliteThreadRepository(db);
+  views = new SqliteThreadViewRepository(db);
+  nextHarnessId = 1;
+  db.prepare("INSERT INTO projects (id, name, slug) VALUES (1, 'one', 'one'), (2, 'two', 'two')").run();
+});
+
+afterEach(() => db.close());
+
+function addConversation(taskId: number, projectId: number, { updatedAt, archivedAt = null, forStep = false } = {} as {
+  updatedAt?: string; archivedAt?: string | null; forStep?: boolean;
+}): number {
+  const made = db.prepare(`
+    INSERT INTO sessions (task_id, project_id, server_name, harness, harness_session_id, cwd, permission_mode, number, for_step, updated_at, archived_at)
+    VALUES (?, ?, 'local', 'claude', ?, '/work', 'bypassPermissions', (SELECT COALESCE(MAX(number), 0) + 1 FROM sessions), ?, COALESCE(?, datetime('now')), ?)
+  `).run(taskId, projectId, `hidden-${nextHarnessId++}`, forStep ? 1 : 0, updatedAt ?? null, archivedAt);
+  return Number(made.lastInsertRowid);
+}
+
+describe('SqliteThreadViewRepository', () => {
+  it('filters project, parent and archive state, and pages by newest thread or conversation activity', () => {
+    const first = threads.create({ title: 'First', projectId: 1 });
+    const second = threads.create({ title: 'Second', projectId: 2 });
+    const child = threads.create({ title: 'Child', projectId: 1, parentId: first.id });
+    const archived = threads.create({ title: 'Archived', projectId: 1 });
+    const cross = threads.create({ title: 'Cross', projectId: null });
+    db.prepare("UPDATE tasks SET updated_at = '2025-01-01 00:00:00' WHERE id = ?").run(first.id);
+    db.prepare("UPDATE tasks SET updated_at = '2025-01-02 00:00:00' WHERE id = ?").run(second.id);
+    db.prepare("UPDATE tasks SET updated_at = '2025-01-03 00:00:00', archived_at = '2025-01-03 00:00:00' WHERE id = ?").run(archived.id);
+    db.prepare("UPDATE tasks SET updated_at = '2024-12-01 00:00:00' WHERE id = ?").run(cross.id);
+    addConversation(first.id, 1, { updatedAt: '2025-01-04 00:00:00' });
+    addConversation(child.id, 1, { updatedAt: '2025-01-05 00:00:00' });
+
+    const all = views.list({ archived: false, limit: 10, offset: 0 });
+    expect(all.threads.map(({ id }) => id)).toEqual([child.id, first.id, second.id, cross.id]);
+    expect(all.total).toBe(4);
+    expect(views.list({ archived: false, limit: 1, offset: 1 }).threads.map(({ id }) => id)).toEqual([first.id]);
+    const page = views.list({ projectId: 1, parentId: null, archived: false, limit: 1, offset: 0 });
+    expect(page.total).toBe(1);
+    expect(page.threads.map(({ id }) => id)).toEqual([first.id]);
+    expect(page.threads[0]?.lastActivityAt).toBe('2025-01-04 00:00:00');
+    expect(views.list({ projectId: null, parentId: null, archived: false, limit: 10, offset: 0 }).threads.map(({ id }) => id)).toEqual([cross.id]);
+    expect(views.list({ projectId: 1, parentId: first.id, archived: false, limit: 10, offset: 0 }).threads.map(({ id }) => id)).toEqual([child.id]);
+    expect(views.list({ projectId: 1, parentId: null, archived: true, limit: 10, offset: 0 }).threads.map(({ id }) => id)).toEqual([archived.id]);
+    expect(views.list({ projectId: 2, parentId: null, archived: false, limit: 10, offset: 0 }).threads.map(({ id }) => id)).toEqual([second.id]);
+  });
+
+  it('loads each page of conversations in one query and omits workflow steps', () => {
+    const ids = Array.from({ length: 12 }, (_, index) => threads.create({ title: `Thread ${index}`, projectId: 1 }).id);
+    const expected: number[] = [];
+    for (const id of ids) expected.push(addConversation(id, 1));
+    addConversation(ids[0]!, 1, { forStep: true });
+    const prepare = vi.spyOn(db, 'prepare');
+
+    const result = views.list({ archived: false, limit: 12, offset: 0 });
+
+    expect(result.conversations).toHaveLength(12);
+    expect(result.conversations.map(({ id }) => id)).toEqual(expected);
+    expect(prepare).toHaveBeenCalledTimes(3);
+  });
+
+  it('uses the current run and counts only active non-step conversations', () => {
+    const thread = threads.create({ title: 'Run', projectId: 1 });
+    const active = addConversation(thread.id, 1);
+    addConversation(thread.id, 1, { archivedAt: '2025-01-01 00:00:00' });
+    addConversation(thread.id, 1, { forStep: true });
+    db.prepare("INSERT INTO runs (task_id, number, status) VALUES (?, 1, 'done'), (?, 2, 'running')").run(thread.id, thread.id);
+    db.prepare('UPDATE tasks SET main_session_id = ? WHERE id = ?').run(active, thread.id);
+
+    const row = views.find(thread.id);
+
+    expect(row?.run).toEqual({ id: expect.any(Number), status: 'running' });
+  });
+
+  it('returns cross-project roots and children without expanding session internals', () => {
+    const root = threads.create({ title: 'Cross', projectId: null });
+    const child = threads.create({ title: 'Child', projectId: 2, parentId: root.id });
+    const id = addConversation(child.id, 2);
+    expect(views.children(root.id).map(({ id }) => id)).toEqual([child.id]);
+    expect(views.conversations([child.id])).toEqual([expect.objectContaining({ id, taskId: child.id, projectId: 2 })]);
+    expect(JSON.stringify(views.conversations([child.id]))).not.toContain('hidden-harness-id');
+  });
+});

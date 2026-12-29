@@ -102,7 +102,6 @@ export interface HarnessOptions {
   lookingIn?: (configDir: string | null) => void;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
-  taskBelongsTo?: (taskId: number, projectId: number) => boolean;
 }
 
 export function runnerCommandOf(crashable: boolean): string[] {
@@ -185,7 +184,6 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     } as unknown as TranscriptSourceProvider,
     windows: new SqliteWindowRepository(db),
     cliStarts: options.cliStarts?.(db) ?? { settle: async () => true },
-    taskBelongsTo: options.taskBelongsTo ?? (() => false),
     composeReferences: options.composeReferences ?? ((text) => ({ text })),
     notify: () => {},
     tools: options.tools?.(db) ?? NO_TOOLS,

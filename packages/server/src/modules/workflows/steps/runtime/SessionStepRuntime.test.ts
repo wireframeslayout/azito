@@ -44,8 +44,7 @@ afterEach(async () => {
 });
 
 async function start(options: HarnessOptions = {}, timing: { quietMs?: number } = {}): Promise<void> {
-  // Every task of these tests is in project 1.
-  harness = await startHarness(fixture, { ...options, taskBelongsTo: () => true });
+  harness = await startHarness(fixture, options);
   await harness.sessions.service.trust(1, 'local', fixture.project);
   execution = createStepExecution({
     db: harness.db,
