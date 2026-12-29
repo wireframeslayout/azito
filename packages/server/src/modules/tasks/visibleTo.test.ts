@@ -169,8 +169,13 @@ describe('what else of a chat a `read` client is not given', () => {
     expect(visibleEvent(READER, repo, windows, event)).toMatchObject({ payload: { label: `W-${number}` } });
   });
 
-  it('gets the name of a window that was no chat as it is', () => {
-    const activity = { serverName: 'local', target: 'w:2', running: true, source: 'manual' as const, operation: false, label: 'build', windowId: 999 };
+  it('gets the name of a window that was no chat as it is, and none once nothing says whose it was', () => {
+    const windowId = Number(db.prepare("INSERT INTO windows (owner_type, project_id, server_name, tmux_target, label) VALUES ('project', 1, 'local', 'w:2', 'build')").run().lastInsertRowid);
+    const activity = { serverName: 'local', target: 'w:2', running: true, source: 'manual' as const, operation: false, label: 'build', windowId };
     expect(visibleActivity(READER, repo, windows, activity)).toEqual(activity);
+    // The project was deleted: the window's row went with it, and a chat's would have too.
+    db.prepare('DELETE FROM projects WHERE id = 1').run();
+    expect(visibleActivity(READER, repo, windows, activity).label).toBeUndefined();
+    for (const operator of OPERATORS) expect(visibleActivity(operator, repo, windows, activity)).toBe(activity);
   });
 });
