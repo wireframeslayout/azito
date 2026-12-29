@@ -26,6 +26,11 @@ function isAllowedUrl(raw: string): boolean {
   }
 }
 
+/** Chromium's own error page, shown when a site cannot be reached. It is not a place the tab moved to. */
+export function isErrorPageUrl(url: string | null): boolean {
+  return url?.startsWith('chrome-error:') ?? false;
+}
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
@@ -60,6 +65,7 @@ export interface BrowserAuthInfo {
 
 const DIALOG_TIMEOUT_MS = 30_000;
 const FILECHOOSER_TIMEOUT_MS = 60_000;
+const CLOSE_TIMEOUT_MS = 3_000;
 
 export class BrowserPage {
   private cdp: CDPSession | null = null;
@@ -71,6 +77,11 @@ export class BrowserPage {
   private _mainFrameId: string | null = null;
   private _loading = false;
   private _title: string | null = null;
+  private _pendingDialog: BrowserDialogInfo | null = null;
+  private _pendingFileChooser: FileChooserInfo | null = null;
+  private _pendingAuth: BrowserAuthInfo | null = null;
+  private _navigationCount = 0;
+  private cdpDetachers: Array<() => void> = [];
 
   constructor(private page: Page) {}
 
@@ -80,6 +91,11 @@ export class BrowserPage {
   get targetId(): string | null { return this._targetId; }
   get loading(): boolean { return this._loading; }
   get title(): string | null { return this._title; }
+  get navigationCount(): number { return this._navigationCount; }
+  /** Prompts still waiting for an answer; replayed to a connection that (re)joins. */
+  get pendingDialog(): BrowserDialogInfo | null { return this._pendingDialog; }
+  get pendingFileChooser(): FileChooserInfo | null { return this._pendingFileChooser; }
+  get pendingAuth(): BrowserAuthInfo | null { return this._pendingAuth; }
 
   incrementClient(): void { this._clientCount++; }
   decrementClient(): void {
@@ -101,6 +117,7 @@ export class BrowserPage {
       if (frame !== page.mainFrame()) return;
       const url = frame.url();
       this._lastUrl = url;
+      if (!isErrorPageUrl(url)) this._navigationCount++;
       this.emitter.emit('url', url);
       this.refreshTitle().catch(() => {});
     });
@@ -112,6 +129,7 @@ export class BrowserPage {
         message: dialog.message(),
         defaultValue: dialog.defaultValue(),
       };
+      this._pendingDialog = info;
       this.emitter.emit('dialog', info);
 
       const timeoutMs = this._clientCount > 0 ? DIALOG_TIMEOUT_MS : 0;
@@ -127,6 +145,7 @@ export class BrowserPage {
           if (timer) clearTimeout(timer);
           this.emitter.off('dialog-response', onResponse);
           this.emitter.off('all-clients-left', settle);
+          this._pendingDialog = null;
           resolve({ accept: defaultAccept });
         };
 
@@ -135,6 +154,7 @@ export class BrowserPage {
           settled = true;
           if (timer) clearTimeout(timer);
           this.emitter.off('all-clients-left', settle);
+          this._pendingDialog = null;
           resolve(res);
         };
 
@@ -150,15 +170,14 @@ export class BrowserPage {
 
       this.emitter.emit('dialog-dismissed');
 
-      if (response.accept) {
-        await dialog.accept(response.text);
-      } else {
-        await dialog.dismiss();
-      }
+      // The page may have been closed while the answer was awaited.
+      await (response.accept ? dialog.accept(response.text) : dialog.dismiss())
+        .catch((err) => console.warn('[browser] could not answer a dialog:', err));
     });
 
     page.on('filechooser', async (chooser) => {
       const info: FileChooserInfo = { multiple: chooser.isMultiple() };
+      this._pendingFileChooser = info;
       this.emitter.emit('filechooser', info);
 
       const timeoutMs = this._clientCount > 0 ? FILECHOOSER_TIMEOUT_MS : 0;
@@ -173,6 +192,7 @@ export class BrowserPage {
           if (timer) clearTimeout(timer);
           this.emitter.off('filechooser-response', onResponse);
           this.emitter.off('all-clients-left', settle);
+          this._pendingFileChooser = null;
           resolve({ files: [] });
         };
 
@@ -181,6 +201,7 @@ export class BrowserPage {
           settled = true;
           if (timer) clearTimeout(timer);
           this.emitter.off('all-clients-left', settle);
+          this._pendingFileChooser = null;
           resolve(res);
         };
 
@@ -197,28 +218,32 @@ export class BrowserPage {
       this.emitter.emit('filechooser-dismissed');
 
       try {
-        chooser.setFiles(response.files.map(f => ({
+        await chooser.setFiles(response.files.map(f => ({
           name: f.name,
           mimeType: f.mimeType,
           buffer: Buffer.from(f.base64, 'base64'),
         })));
       } catch {
-        chooser.setFiles([]);
+        // The page may have been closed while the answer was awaited.
+        await chooser.setFiles([])
+          .catch((err) => console.warn('[browser] could not answer a file chooser:', err));
       }
     });
 
     this.cdp = await page.context().newCDPSession(page);
     const cdp = this.cdp;
 
-    cdp.on('Fetch.requestPaused', (params: { requestId: string }) => {
+    // Each listener is paired with its removal so close() can detach them all.
+    const onRequestPaused = (params: { requestId: string }): void => {
       cdp.send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {});
-    });
-    cdp.on('Fetch.authRequired', (params: {
-      requestId: string;
-      authChallenge: { origin?: string };
-    }) => {
+    };
+    cdp.on('Fetch.requestPaused', onRequestPaused);
+    this.cdpDetachers.push(() => cdp.off('Fetch.requestPaused', onRequestPaused));
+    const onAuthRequired = (params: { requestId: string; authChallenge: { origin?: string } }): void => {
       this.handleAuthRequired(cdp, params);
-    });
+    };
+    cdp.on('Fetch.authRequired', onAuthRequired);
+    this.cdpDetachers.push(() => cdp.off('Fetch.authRequired', onAuthRequired));
     await cdp.send('Fetch.enable', { handleAuthRequests: true, patterns: [{ urlPattern: '*' }] });
 
     try {
@@ -266,21 +291,25 @@ export class BrowserPage {
       this._mainFrameId = null;
     }
 
-    this.cdp.on('Page.frameStartedLoading', (params: { frameId: string }) => {
+    const onFrameStartedLoading = (params: { frameId: string }): void => {
       if (params.frameId !== this._mainFrameId) return;
       this._loading = true;
       this.emitter.emit('loading', true);
-    });
+    };
+    cdp.on('Page.frameStartedLoading', onFrameStartedLoading);
+    this.cdpDetachers.push(() => cdp.off('Page.frameStartedLoading', onFrameStartedLoading));
 
-    this.cdp.on('Page.frameStoppedLoading', (params: { frameId: string }) => {
+    const onFrameStoppedLoading = (params: { frameId: string }): void => {
       if (params.frameId !== this._mainFrameId) return;
       this._loading = false;
       this.emitter.emit('loading', false);
       this.refreshTitle().catch(() => {});
-    });
+    };
+    cdp.on('Page.frameStoppedLoading', onFrameStoppedLoading);
+    this.cdpDetachers.push(() => cdp.off('Page.frameStoppedLoading', onFrameStoppedLoading));
 
-    this.cdp.on('Page.screencastFrame', (params: { data: string; metadata: { deviceWidth: number; deviceHeight: number }; sessionId: number }) => {
-      this.cdp!.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
+    const onScreencastFrame = (params: { data: string; metadata: { deviceWidth: number; deviceHeight: number }; sessionId: number }): void => {
+      cdp.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
       const frame: BrowserFrame = {
         type: 'frame',
         data: params.data,
@@ -289,7 +318,9 @@ export class BrowserPage {
       };
       this._lastFrame = frame;
       this.emitter.emit('frame', frame);
-    });
+    };
+    cdp.on('Page.screencastFrame', onScreencastFrame);
+    this.cdpDetachers.push(() => cdp.off('Page.screencastFrame', onScreencastFrame));
 
     await this.cdp.send('Page.startScreencast', {
       format: 'jpeg',
@@ -317,11 +348,13 @@ export class BrowserPage {
     } catch {
       // fall back to navigation/load-stop-triggered refreshTitle() only
     }
-    this.cdp.on('Target.targetInfoChanged', (params: { targetInfo?: { targetId?: string; title?: string } }) => {
+    const onTargetInfoChanged = (params: { targetInfo?: { targetId?: string; title?: string } }): void => {
       const info = params?.targetInfo;
       if (!info || info.targetId !== this._targetId) return;
       this.applyTitle(info.title ?? null);
-    });
+    };
+    cdp.on('Target.targetInfoChanged', onTargetInfoChanged);
+    this.cdpDetachers.push(() => cdp.off('Target.targetInfoChanged', onTargetInfoChanged));
 
     await this.refreshTitle();
   }
@@ -357,6 +390,7 @@ export class BrowserPage {
     const { requestId } = params;
     const origin = params.authChallenge?.origin ?? '';
     const info: BrowserAuthInfo = { origin };
+    this._pendingAuth = info;
     this.emitter.emit('auth', info);
 
     const timeoutMs = this._clientCount > 0 ? DIALOG_TIMEOUT_MS : 0;
@@ -371,6 +405,7 @@ export class BrowserPage {
         if (timer) clearTimeout(timer);
         this.emitter.off('auth-response', onResponse);
         this.emitter.off('all-clients-left', settle);
+        this._pendingAuth = null;
         resolve({ cancel: true });
       };
 
@@ -379,6 +414,7 @@ export class BrowserPage {
         settled = true;
         if (timer) clearTimeout(timer);
         this.emitter.off('all-clients-left', settle);
+        this._pendingAuth = null;
         resolve(res);
       };
 
@@ -411,18 +447,49 @@ export class BrowserPage {
     }
   }
 
+  private async settleWithTimeout(task: Promise<unknown>, timeoutMs: number): Promise<void> {
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      task.then(finish, finish);
+    });
+  }
+
   async close(): Promise<void> {
     this._lastFrame = null;
     this._loading = false;
     this._title = null;
+    this._pendingDialog = null;
+    this._pendingFileChooser = null;
+    this._pendingAuth = null;
     this.emitter.removeAllListeners();
+    for (const detach of this.cdpDetachers.splice(0)) detach();
 
     if (this.cdp) {
-      try { await this.cdp.send('Page.stopScreencast'); } catch { /* ignore */ }
-      try { await this.cdp.detach(); } catch { /* ignore */ }
+      const cdp = this.cdp;
       this.cdp = null;
+      await this.settleWithTimeout((async () => {
+        try { await cdp.send('Page.stopScreencast'); } catch { /* ignore */ }
+        try { await cdp.detach(); } catch { /* ignore */ }
+      })(), CLOSE_TIMEOUT_MS);
     }
-    try { await this.page.close(); } catch { /* ignore */ }
+    await this.settleWithTimeout(this.page.close().catch(() => {}), CLOSE_TIMEOUT_MS);
+  }
+
+  async navigate(url: string): Promise<boolean> {
+    if (!this.cdp || !isAllowedUrl(url)) return false;
+    try {
+      await this.page.goto(url);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   onFrame(listener: (frame: BrowserFrame) => void): () => void {
@@ -685,8 +752,7 @@ export class BrowserPage {
         break;
       }
       case 'navigate': {
-        if (!isAllowedUrl(input.url)) break;
-        await this.page.goto(input.url).catch(() => {});
+        await this.navigate(input.url);
         break;
       }
       case 'back': {
