@@ -287,7 +287,7 @@ describe('when a key stops working', () => {
     await send('permit:touch');
     await until(() => sessions.service.detail(id).requests.at(-1)?.state === 'open', 'the request');
     const before = starts().at(-1)!.key;
-    await sessions.service.answer(id, sessions.service.detail(id).requests.at(-1)!.id, { action: 'allow', scope: 'session' });
+    await sessions.service.answer(id, sessions.service.detail(id).requests.at(-1)!.id, { action: 'allow', scope: 'session' }, null);
     await finished(2);
     await send('/clear');
     await finished(3);

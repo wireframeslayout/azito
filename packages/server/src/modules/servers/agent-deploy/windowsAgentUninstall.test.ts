@@ -886,6 +886,8 @@ describe('what looks like a hub process', () => {
     ['node.exe C:\\Users\\dev\\.azito\\agent\\abc123abc123\\azito-agent.cjs'],
     ['node.exe C:\\repo\\node_modules\\tsx\\dist\\cli.mjs C:\\repo\\packages\\server\\src\\agent\\main.ts'],
     ['node.exe src/agent/main.ts'],
+    ['node.exe --import file:///C:/repo/node_modules/tsx/dist/loader.mjs C:\\repo\\packages\\server\\src\\runner\\main.ts C:\\s\\spec.json'],
+    ['node.exe packages/server/dist/runner/main.js'],
     ['node.exe C:\\tools\\domain.ts'],
     ['node.exe C:\\repo\\node_modules\\vitest\\vitest.mjs run'],
   ])('is not a hub: %s', (line) => {

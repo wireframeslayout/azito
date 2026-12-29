@@ -49,7 +49,7 @@ async function main(): Promise<void> {
   const db = openDb(fixture);
   const sessions = createSessions(sessionsDeps(fixture, db));
   if (step.endsWith('Respond')) {
-    await sessions.service.answer(Number(sessionId), Number(id), JSON.parse(text));
+    await sessions.service.answer(Number(sessionId), Number(id), JSON.parse(text), null);
     await new Promise((resolve) => setTimeout(resolve, 5000));
   } else {
     await sessions.service.send(Number(sessionId), { id, text, kind: kind === 'notice' ? 'notice' : 'typed' });
