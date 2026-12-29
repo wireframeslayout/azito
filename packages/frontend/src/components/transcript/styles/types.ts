@@ -7,4 +7,5 @@ export interface StyleGroupProps {
   prevTimestamp: string | null;
   /** 発言者を読み上げ用に伝えるラベル（agentType.toUpperCase()）。 */
   agentLabel: string;
+  mediaMatches?: ReadonlyMap<string, string>;
 }

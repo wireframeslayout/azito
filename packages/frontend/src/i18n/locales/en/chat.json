@@ -54,6 +54,7 @@
   "settings": "Settings",
   "settingsApply": "Model, effort and permissions take effect at the next start.",
   "archive": "Archive",
+  "archiveThisConversation": "Archive this conversation",
   "archiveMessage": "Archive this chat. No more messages can be sent to it.",
   "conversations": {
     "label": "Conversation shown",

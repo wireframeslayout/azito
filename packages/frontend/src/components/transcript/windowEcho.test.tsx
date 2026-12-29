@@ -141,6 +141,24 @@ it('shows no duplicate when the record has the message before the acceptance ans
   expect(userBubbles('先に記録に出る文')).toBe(1);
 });
 
+it('keeps the exact local echo to recorded UUID media alias after the echo bubble is removed', () => {
+  const readNow = vi.fn(async () => true);
+  const path = '/home/u/.azito/attachments/g2-w5/1700000000000_0123abcd_shot.png';
+  const recorded: TranscriptEntry = {
+    uuid: 'recorded-uuid', type: 'user', timestamp: null,
+    blocks: [{ kind: 'media', mediaId: 'att:g2-w5/1700000000000_0123abcd_shot.png', name: 'shot.png', mediaType: 'image/png', size: 1, state: 'ready' }],
+  };
+  const { result, rerender } = renderHook(
+    ({ entries }: { entries: TranscriptEntry[] }) => useWindowEchoes({ entries, prepended: 0, conversationKey: 'w5:claude:s1:parent', readNow }),
+    { initialProps: { entries: [] as TranscriptEntry[] } },
+  );
+  act(() => { result.current.onAccepted(path, 0, false); });
+  const localId = result.current.provisional[0].key;
+  rerender({ entries: [recorded] });
+  expect(result.current.provisional).toEqual([]);
+  expect(result.current.mediaMatches.get(localId)).toBe('recorded-uuid');
+});
+
 it('never renders an echo the record already has when the acceptance proper arrives (no render with two)', async () => {
   const readNow = vi.fn(async () => true);
   const seen: number[] = [];

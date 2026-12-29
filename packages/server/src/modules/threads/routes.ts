@@ -149,6 +149,7 @@ const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { thre
       model: request.body.model ?? null,
       effort: request.body.effort ?? null,
       permissionMode: request.body.permissionMode ?? 'bypassPermissions',
+      requestId: request.body.requestId,
     });
     emitUpdated(notificationBus, thread.id);
     reply.status(201);
