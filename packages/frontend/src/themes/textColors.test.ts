@@ -163,6 +163,13 @@ describe('markdownLinkColor', () => {
     expect(css).toMatch(/\.md-content a:hover \{ text-decoration: underline; \}/);
   });
 
+  it('stays the color of the accent, not that of the words around it, where a pale accent has to be darkened', () => {
+    const [red, green, blue] = channels(markdownLinkColor('#f7f1e5', '#25221d', '#bd93f9')!);
+    // Links have no underline: a color of their own is all that tells them.
+    expect(blue - green).toBeGreaterThan(40);
+    expect(red).toBeGreaterThan(green);
+  });
+
   it('uses the rendered app surface when a light palette only styles the terminal', () => {
     const accent = '#0055aa';
     expect(markdownLinkColor('#0d1117', '#e6edf3', accent)).toBe(`rgb(${rgb(accent).join(', ')})`);

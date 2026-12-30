@@ -90,7 +90,7 @@ export function markdownLinkColor(background: string, foreground: string, accent
   ];
   if (luminance(base) < 0.5) return toCss(accentRgb);
   const accentContrast = Math.min(...surfaces.map((surface) => contrast(accentRgb, surface)));
-  return toCss(accentContrast >= 4.6 ? accentRgb : readableColor(surfaces, fg, fg));
+  return toCss(accentContrast >= 4.6 ? accentRgb : readableColor(surfaces, accentRgb, fg));
 }
 
 /** A muted theme color that remains readable on floating surfaces and on hovered or selected rows. */
