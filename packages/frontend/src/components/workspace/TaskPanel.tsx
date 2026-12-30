@@ -10,7 +10,7 @@ import { useWindowActions } from '../../hooks/useWindowActions';
 import { useServerPathApi } from '../../hooks/useServerPath';
 import { joinRelative } from '../../lib/serverPath';
 import { StatusDot } from '../StatusBadge';
-import { MiniTabBar, IconButton, Button, PanelHeader, Spinner, WindowActivityIndicator, SecretNamesValue, Notice, DocsLink } from '../ui';
+import { MiniTabBar, IconButton, Button, PanelHeader, Spinner, WindowActivityIndicator } from '../ui';
 import type { MiniTab } from '../ui';
 import { useAgentActivity } from '../../hooks/useAgentActivity';
 import TaskRefBadges from '../TaskRefBadges';
@@ -61,6 +61,7 @@ import {
   type FixedView, type TerminalRef,
 } from '../task/taskPaneLayout';
 import { ApprovalRequestTracker, isApprovalDataForTask } from '../task/executionApprovalRequest';
+import ExecutionApprovalContent from '../task/ExecutionApprovalContent';
 import { TerminalChatToggle } from '../ui/TerminalChatToggle';
 
 // Re-exported so existing external imports (`from './TaskPanel'`) keep working —
@@ -1827,136 +1828,7 @@ export default function TaskPanel({
 
           {!approvalLoading && approvalData && (
             <div style={{ padding: '0 16px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {/* Issue #29 Step 3a: the project server is configured for 'allow'
-                  (unattended execution), but this task still landed here because
-                  the run-time 3-point AND gate downgraded it — explain why, so
-                  this doesn't look like an ordinary manual-approval block. */}
-              {approvalData.allowDegradedReason && (
-                <Notice tone="warning">
-                  {t('executionApproval.allowDegraded.notice')}
-                  <span style={{ display: 'block', marginTop: 2 }}>
-                    {t(`executionApproval.allowDegraded.reason.${approvalData.allowDegradedReason}`)}
-                  </span>
-                  <span style={{ display: 'block', marginTop: 4 }}>
-                    <DocsLink page="isolated-execution" />
-                  </span>
-                </Notice>
-              )}
-
-              {/* Untrusted content — plain text, visually distinct from AZITO's own UI chrome. */}
-              <div>
-                <div style={{ fontSize: 'var(--font-xs)', color: 'var(--danger)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 4 }}>
-                  {t('executionApproval.untrustedContentLabel')}
-                </div>
-                <div style={{
-                  border: '1px dashed var(--danger-a35)', borderRadius: 'var(--radius-md)', background: 'var(--bg)',
-                  padding: '10px 12px', maxHeight: 260, overflowY: 'auto',
-                }}>
-                  <div style={{ fontSize: 'var(--font-md)', fontWeight: 600, color: 'var(--text)', marginBottom: 6, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                    {approvalData.title}
-                  </div>
-                  <pre style={{
-                    margin: 0, fontFamily: 'inherit', fontSize: 'var(--font-sm)', color: 'var(--text)',
-                    whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-                  }}>
-                    {approvalData.description || t('executionApproval.noDescription')}
-                  </pre>
-                </div>
-              </div>
-
-              {/* Resolved execution context — where/what/which secrets. */}
-              <div>
-                <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-dim)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 4 }}>
-                  {t('executionApproval.contextLabel')}
-                </div>
-                <div style={{
-                  border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', background: 'var(--bg)',
-                  padding: '10px 12px', display: 'grid', gridTemplateColumns: 'max-content 1fr', rowGap: 6, columnGap: 12,
-                  fontSize: 'var(--font-sm)',
-                }}>
-                  <span style={{ color: 'var(--text-dim)' }}>{t('executionApproval.fields.unit')}</span>
-                  <span style={{ color: 'var(--text)', wordBreak: 'break-word' }}>{approvalData.execution.unitName ?? t('executionApproval.unresolved')}</span>
-
-                  <span style={{ color: 'var(--text-dim)' }}>{t('executionApproval.fields.server')}</span>
-                  <span style={{ color: 'var(--text)', wordBreak: 'break-word' }}>{approvalData.execution.serverName ?? t('executionApproval.unresolved')}</span>
-
-                  <span style={{ color: 'var(--text-dim)' }}>{t('executionApproval.fields.workingDirectory')}</span>
-                  <span style={{ color: 'var(--text)', wordBreak: 'break-word' }}>{approvalData.execution.workingDirectory ?? t('executionApproval.unresolved')}</span>
-
-                  <span style={{ color: 'var(--text-dim)' }}>{t('executionApproval.fields.branches')}</span>
-                  <span style={{ color: 'var(--text)', wordBreak: 'break-word' }}>
-                    {t('executionApproval.branchesValue', {
-                      base: approvalData.execution.branches.base || '—',
-                      target: approvalData.execution.branches.target || '—',
-                      work: approvalData.execution.branches.work || '—',
-                    })}
-                  </span>
-
-                  <span style={{ color: 'var(--text-dim)' }}>{t('executionApproval.fields.phases')}</span>
-                  <span style={{ color: 'var(--text)', wordBreak: 'break-word' }}>
-                    {approvalData.execution.phases.length > 0
-                      ? approvalData.execution.phases.map((p) => `${p.phase} (${p.sidekickName ?? t('executionApproval.unresolved')})`).join(', ')
-                      : t('executionApproval.unresolved')}
-                  </span>
-
-                  <span style={{ color: 'var(--text-dim)' }}>{t('executionApproval.fields.repository')}</span>
-                  <span style={{ color: 'var(--text)', wordBreak: 'break-word' }}>
-                    {approvalData.execution.repository
-                      ? (approvalData.execution.repository.owner && approvalData.execution.repository.repoName
-                        ? `${approvalData.execution.repository.owner}/${approvalData.execution.repository.repoName}`
-                        : approvalData.execution.repository.url)
-                      : t('executionApproval.noRepository')}
-                  </span>
-
-                  <span style={{ color: 'var(--text-dim)' }}>{t('executionApproval.fields.secrets')}</span>
-                  <SecretNamesValue names={approvalData.secretNames} />
-
-                  {approvalData.execution.isolationIntent && (
-                    <>
-                      <span style={{ color: 'var(--text-dim)' }}>{t('executionApproval.fields.isolation')}</span>
-                      <span style={{ color: 'var(--accent)', wordBreak: 'break-word' }}>{t('executionApproval.isolatedNotice')}</span>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {approvalData.execution.baseBranchUnresolvable && (
-                <Notice tone="warning">
-                  {t('executionApproval.baseBranchUnresolvable')}
-                </Notice>
-              )}
-
-              {approvalData.pendingFollowUpPreview && (
-                <div className="raised-surface" style={{
-                  padding: '8px 12px',
-                  marginTop: 8,
-                  background: 'var(--bg-elevated)',
-                  borderRadius: 'var(--radius-sm)',
-                  fontSize: 'var(--font-sm)',
-                  lineHeight: 1.5,
-                }}>
-                  <div style={{ fontWeight: 500, marginBottom: 4, color: 'var(--text-dim)' }}>
-                    {t('executionApproval.followUpPreview')}
-                  </div>
-                  {approvalData.pendingFollowUpPhases && approvalData.pendingFollowUpPhases.length > 0 && (
-                    <div style={{ marginBottom: 4, fontSize: 'var(--font-xs)', color: 'var(--text-dim)' }}>
-                      {approvalData.pendingFollowUpPhases.join(', ')}
-                    </div>
-                  )}
-                  <div style={{
-                    whiteSpace: 'pre-wrap',
-                    fontFamily: 'var(--font-mono)',
-                    fontSize: 'var(--font-xs)',
-                    color: 'var(--text-primary)',
-                  }}>
-                    {approvalData.pendingFollowUpPreview}
-                  </div>
-                </div>
-              )}
-
-              <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-dim)' }}>
-                {t('executionApproval.reapprovalNote')}
-              </div>
+              <ExecutionApprovalContent data={approvalData} />
 
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                 <Button

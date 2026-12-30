@@ -2,11 +2,11 @@ import { memo, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { pressValue } from '../../hooks/usePressGuard';
 import { Button, ChoiceButtons, VisibleText } from '../ui';
-import type { ActionStore, RowNote } from './actionStore';
+import type { ActionStore } from './actionStore';
 import { hasComment, isBlankNote, splitAnswer } from './draftAnswer';
 import HeldStatus from './HeldStatus';
+import { noteText, returnedText } from './messages';
 import { canChoose, canComment, canResend, chosenDraft, type ListKind, type Row } from './listModel';
-import type { RowText } from './OpenItemDialog';
 import { useIsCurrentRow, type RowCursor } from './rowCursor';
 import { rowIntent } from './rowKeys';
 import RowComment from './RowComment';
@@ -15,21 +15,15 @@ import { rowOfKey } from './useListKeys';
 import type { SendAnswers } from './useSendAnswers';
 import { useActionState } from './useWaitingItems';
 
-const REASON_CODES = new Set(['changed', 'already_answered', 'withdrawn', 'not_found', 'unreachable', 'failed', 'snapshot_mismatch']);
-
 interface ActionRowProps {
   row: Row;
   mode: ListKind;
   store: ActionStore;
   answers: SendAnswers;
-  onOpen: (text: RowText) => void;
+  onOpen: (key: string) => void;
   cursor: RowCursor;
   /** The heading of the row's group, to name the row with. */
   groupNameId: string;
-}
-
-function noteText(t: ReturnType<typeof useTranslation<'workspace'>>['t'], note: RowNote): string {
-  return note.kind === 'refused' ? t('actions.note.refused', { reason: note.reason }) : t(`actions.note.${note.kind}`);
 }
 
 /** Keeps the keyboard in the row when what had the focus was replaced. */
@@ -85,22 +79,12 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
 
   // Why it came back and what failed here are two things: neither takes the other's place.
   let came: string | null = null;
-  if (returned) {
-    const code = returned.reasonCode;
-    const reason = code && REASON_CODES.has(code) ? t(`actions.reason.${code}`) : returned.reason ?? t('actions.reason.failed');
-    came = [t('actions.returned', { reason }), answerLabel && t('actions.youChose', { answer: answerLabel })].filter(Boolean).join(' ');
-  }
+  if (returned) came = [returnedText(t, returned), answerLabel && t('actions.youChose', { answer: answerLabel })].filter(Boolean).join(' ');
   const failure = outdated ? t('actions.note.changed') : note ? noteText(t, note) : null;
   const messages = [came, failure].filter((text): text is string => text !== null);
   const showChoices = mode === 'confirm' && item !== null && canChoose(item);
   const showOpen = mode === 'confirm' && item !== null && !canChoose(item);
-  const read = () => onOpen({
-    title: row.title,
-    choices: item?.choices.map((choice) => choice.label) ?? [],
-    messages,
-    elsewhere: item !== null && !canChoose(item),
-    noScreen: item?.source === 'run_step',
-  });
+  const read = () => onOpen(key);
   let status: string | null = null;
   if (gone) status = t(unread ? 'actions.gone.unread' : outcome ? `actions.gone.${outcome}` : 'actions.gone.answered');
   const covered = gone || waiting !== undefined || queued !== undefined;
@@ -155,7 +139,8 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
   if (status) said = status;
   else if (waiting || queued) said = t('actions.row.sending');
   else if (noteOnly) said = t('actions.comment.only');
-  else if (chosen && chosen.choiceId !== null && !outdated) said = t('actions.row.chosen', { answer: chosen.label });
+  // An answer written in the detail has no name to tell.
+  else if (chosen && chosen.choiceId && !outdated) said = t('actions.row.chosen', { answer: chosen.label });
   else if (showOpen) said = t('actions.row.openOnly');
   else if (showChoices) said = t('actions.row.none');
 

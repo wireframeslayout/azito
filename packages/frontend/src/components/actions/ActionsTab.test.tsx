@@ -13,6 +13,7 @@ import { DRAFTS_KEY, loadDraftsOnOpen } from './answerDrafts';
 import { saysNothing } from './draftAnswer';
 import { confirmation, FakeHub } from './testing';
 import { GATHER_MS, WaitingItemsProvider } from './useWaitingItems';
+import { SETTLE_MS } from './detail/useItemDetail';
 
 const mocks = vi.hoisted(() => ({
   call: (() => {}) as unknown as FakeHub['call'],
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: (...args: Parameters<FakeHub['call']>) => mocks.call(...args) }));
+vi.mock('../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openChat: vi.fn() }) }));
 vi.mock('../../hooks/useAuthSelf', () => ({
   useIsReadOnly: () => mocks.readOnly,
   useAuthSelf: () => ({ loading: false }),
@@ -83,6 +85,7 @@ beforeEach(async () => {
   mocks.channel.clear();
   mocks.rows = [];
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   await i18n.changeLanguage('en');
 });
 afterEach(() => {
@@ -116,15 +119,15 @@ describe('the list', () => {
     expect(screen.getByRole('tab', { name: 'Confirm 1' })).toBeInTheDocument();
   });
 
-  it('offers to open what cannot be answered from the list, and tells all of it there', async () => {
+  it('offers to open what cannot be answered from the list, and shows its detail in place of the list', async () => {
     hub.items = [confirmation(1, { openFirst: true })];
     await mount();
     expect(screen.queryByRole('button', { name: /Yes 1/ })).toBeNull();
     await press('Open', row('Question 1'));
-    const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent('Question 1');
-    expect(dialog).toHaveTextContent('Yes 1');
-    expect(dialog).toHaveTextContent('In this version, answer it on the current screen.');
+    expect(screen.getByRole('heading', { level: 3, name: 'Question 1' })).toHaveFocus();
+    expect(screen.queryByRole('tab')).toBeNull();
+    await press(/Back to the list/);
+    expect(row('Question 1')).toHaveFocus();
   });
 
   it('shows an execution approval as something to open, not to answer from the list', async () => {
@@ -882,11 +885,10 @@ describe('reading the whole of a row', () => {
     hub.held = [{ id: 'b', source: 'action', itemId: '1', rev: '1', state: 'returned', title: 'Question 1', remainingMs: 0, reasonCode: 'unreachable', reason: 'x', answer: { action: 'choose', optionId: 'no' } }];
     await mount();
     await press('Question 1');
-    const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent('Yes 1');
-    expect(dialog).toHaveTextContent('(you chose: No 1)');
-    // It can be answered from the row.
-    expect(dialog).not.toHaveTextContent('answer it on the current screen');
+    await wait(SETTLE_MS);
+    const detail = screen.getByRole('region', { name: 'Detail' });
+    expect(within(detail).getByRole('radio', { name: /Yes 1/ })).toBeInTheDocument();
+    expect(detail).toHaveTextContent('(you chose: No 1)');
   });
 });
 
@@ -963,11 +965,13 @@ describe('the keyboard', () => {
     await key('1', { isComposing: true });
     await key('Enter', { keyCode: 229 });
     expect(chosen()).toEqual([]);
-    expect(screen.queryByRole('dialog')).toBeNull();
-    await key('Enter');
-    expect(screen.getByRole('dialog')).toHaveTextContent('Question 1');
-    fireEvent.keyDown(row('Question 1'), { key: '1' });
+    expect(screen.queryByRole('region', { name: 'Detail' })).toBeNull();
+    const dialog = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'overlay-backdrop' }));
+    await key('1');
     expect(chosen()).toEqual([]);
+    dialog.remove();
+    await key('Enter');
+    expect(screen.getByRole('heading', { level: 3, name: 'Question 1' })).toHaveFocus();
   });
 
   it('says to open a row that cannot be answered from the list', async () => {

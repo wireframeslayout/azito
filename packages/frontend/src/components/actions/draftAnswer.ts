@@ -7,13 +7,11 @@
 // - Its `rev` is the one of the content it was begun on. It moves only when the user ties it to what is shown now, or chooses
 //   on what is shown now. Another tab of the browser does neither for the field being written in here.
 
-import { sameAnswer, type Choice, type WaitingItem } from './actionTypes';
+import { choiceLabel, sameAnswer, type Answer, type Choice, type WaitingItem } from './actionTypes';
 import type { Draft } from './answerDrafts';
 
 /** As many characters as the hub takes. */
 export const COMMENT_MAX = 10_000;
-
-type Answer = Record<string, unknown>;
 
 export function hasComment(comment: string | undefined): boolean {
   return comment !== undefined && comment.trim() !== '';
@@ -85,7 +83,7 @@ export function withChoice(draft: Draft | undefined, item: WaitingItem, choice: 
   // The ID belongs to one answer to one state of the item.
   const same = draft && draft.rev === item.rev && sameAnswer(draft.answer, choice.answer) && draft.holdId !== returnedId;
   return {
-    rev: item.rev, choiceId: choice.id, answer: choice.answer, label: choice.label, comment: draft?.comment,
+    rev: item.rev, choiceId: choice.id, answer: choice.answer, label: choiceLabel(choice), comment: draft?.comment,
     holdId: same ? draft.holdId : null, accepted: same ? draft.accepted : false, returned: false,
   };
 }
@@ -109,6 +107,37 @@ export function writtenHere(here: Draft | undefined, saved: Draft | undefined): 
 export function withComment(draft: Draft | undefined, item: WaitingItem, text: string): Draft | null {
   if (!draft) return text === '' ? null : noteOnly(item.rev, text);
   return { ...draft, comment: text, erased: undefined, ...unsent };
+}
+
+/** Ticked beside what was read: it holds for that content only. */
+const CONFIRMATIONS = ['acknowledgeSecrets', 'confirmUnseen'];
+
+/** The `choiceId` of an answer that was written in the detail and is none of the list's choices (their IDs are not empty). */
+export const WRITTEN = '';
+
+/**
+ * The draft after `answer` was written in the detail, on the item as it is shown there (null: taken away). One that is a choice
+ * of the list is that choice. A note stays; null when nothing is left.
+ */
+export function withAnswer(draft: Draft | undefined, item: WaitingItem, answer: Answer | null): Draft | null {
+  if (!answer) return draft ? noteLeft({ ...draft, rev: item.rev }) : null;
+  const choice = item.choices.find((candidate) => sameAnswer(candidate.answer, answer));
+  return {
+    rev: item.rev, choiceId: choice?.id ?? WRITTEN, answer, label: choice ? choiceLabel(choice) : '',
+    comment: draft?.comment, ...unsent,
+  };
+}
+
+/** The draft once what it was written on has changed: it stays, and is not sent until it is chosen again. */
+export function outdatedDraft(draft: Draft): Draft {
+  const { answer } = withoutConfirmations(draft);
+  return { ...draft, answer, choiceId: answer === draft.answer ? draft.choiceId : WRITTEN, rev: '', ...unsent };
+}
+
+export function withoutConfirmations(draft: Draft): Draft {
+  if (!draft.answer || !CONFIRMATIONS.some((key) => key in draft.answer!)) return draft;
+  const answer = Object.fromEntries(Object.entries(draft.answer).filter(([key]) => !CONFIRMATIONS.includes(key)));
+  return { ...draft, answer, choiceId: WRITTEN, label: '', ...unsent };
 }
 
 /** The note tied to what the item says now. */

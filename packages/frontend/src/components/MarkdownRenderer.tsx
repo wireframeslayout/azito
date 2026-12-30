@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { buildMarkdownHtml } from './markdownHtml';
 import DOMPurify from 'dompurify';
-import { loadOnClick, sanitizeWithoutRemote } from './remoteMedia';
+import { loadOnClick, sanitizeQuoted, sanitizeWithoutRemote } from './remoteMedia';
+import { revealUnusual } from '../lib/unusualCharacters';
 
 interface MarkdownRendererProps {
   content: string;
@@ -9,22 +10,26 @@ interface MarkdownRendererProps {
   style?: React.CSSProperties;
   /** For text someone else wrote: nothing is fetched to show it, and `label` words the button that loads an image. */
   remoteImageLabel?: (url: string) => string;
+  /** With `remoteImageLabel`, for text somebody is about to act on: see `sanitizeQuoted`. */
+  quoted?: boolean;
 }
 
-export default function MarkdownRenderer({ content, className, style, remoteImageLabel }: MarkdownRendererProps) {
+export default function MarkdownRenderer({ content, className, style, remoteImageLabel, quoted }: MarkdownRendererProps) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!containerRef.current) return;
 
     const { html, mermaidBlocks } = buildMarkdownHtml(content);
-    containerRef.current.innerHTML = remoteImageLabel ? sanitizeWithoutRemote(html, remoteImageLabel) : DOMPurify.sanitize(html);
+    const sanitize = quoted ? sanitizeQuoted : sanitizeWithoutRemote;
+    containerRef.current.innerHTML = remoteImageLabel ? sanitize(html, remoteImageLabel) : DOMPurify.sanitize(html);
 
     // A diagram can name images in its labels: in text from someone else it is shown as its source.
     if (remoteImageLabel) {
       containerRef.current.querySelectorAll('.mermaid-placeholder').forEach((el) => {
         const pre = document.createElement('pre');
-        pre.textContent = mermaidBlocks[parseInt(el.getAttribute('data-idx') || '0', 10)] ?? '';
+        const source = mermaidBlocks[parseInt(el.getAttribute('data-idx') || '0', 10)] ?? '';
+        pre.textContent = quoted ? revealUnusual(source) : source;
         el.replaceWith(pre);
       });
     } else if (mermaidBlocks.length > 0) {

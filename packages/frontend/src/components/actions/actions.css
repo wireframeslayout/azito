@@ -60,11 +60,6 @@
 .action-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); padding: var(--space-2) var(--space-4); background: var(--bg-card); }
 .action-bar-count { flex: 1; min-width: 0; color: var(--text-dim); font-size: var(--font-sm); font-variant-numeric: tabular-nums; }
 
-.action-dialog { display: flex; flex-direction: column; gap: var(--space-3); max-height: 60vh; overflow-y: auto; font-family: var(--font-prose); font-size: var(--font-md); line-height: var(--leading-body); overflow-wrap: anywhere; }
-.action-dialog p, .action-dialog ul { margin: 0; }
-.action-dialog ul { padding-left: var(--space-5); }
-.action-dialog-title { font-weight: 600; }
-.action-dialog-note { color: var(--text-dim); }
 
 .action-skeleton-row { display: flex; align-items: center; justify-content: space-between; min-height: var(--touch-target); padding: 0 var(--space-4); }
 .action-skeleton-row span { height: var(--space-3); border-radius: var(--radius-sm); background: var(--bg-hover); animation: action-pulse 1.4s ease-in-out infinite; }

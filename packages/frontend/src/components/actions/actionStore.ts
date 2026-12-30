@@ -1,11 +1,14 @@
 // What the actions screens share: the list as last read, the chosen answers, and what became of sending them. One store for all
 // its tabs and the sidebar, outside React, so that choosing in one row redraws that row only.
 
-import { itemKey, sameAnswer, withDeadline, type Held, type HeldAnswer, type WaitingItem, type WaitingRead } from './actionTypes';
+import {
+  itemKey, sameAnswer, withDeadline, type Answer, type DetailRead, type Held, type HeldAnswer, type WaitingItem, type WaitingRead,
+} from './actionTypes';
 import { loadDrafts, loadDraftsOnOpen, mergeSaved, saveDraft, type Draft, type Drafts } from './answerDrafts';
 import { isClosed } from './askClosed';
 import {
-  draftOfAnswer, isBlankNote, noteLeft, onceLeft, reboundTo, saysNothing, withChoice, withComment, writtenHere,
+  draftOfAnswer, isBlankNote, noteLeft, onceLeft, outdatedDraft, reboundTo, saysNothing, withAnswer, withChoice, withComment,
+  withoutConfirmations, writtenHere,
 } from './draftAnswer';
 
 /** Why an answer of a row was not sent, or could not be taken back. */
@@ -23,6 +26,20 @@ export interface Announcement {
   name?: string;
 }
 
+/** One item as last read for its detail. Every view of it shows this, so that what is opened is what is on screen. */
+export interface DetailEntry {
+  /** The last content that was there to answer; null when there never was one. */
+  read: DetailRead | null;
+  /** Counts the changes of the content. */
+  version: number;
+  /** The content, field by field, to tell what changed. */
+  fields: Record<string, string>;
+  /** The fields that changed since it was last opened or answered on; null: nothing did. */
+  changed: string[] | null;
+  /** It waits for nothing any more. */
+  closed: boolean;
+}
+
 export interface ActionState {
   list: WaitingRead | null;
   error: string | null;
@@ -38,6 +55,13 @@ export interface ActionState {
   outcomes: Record<string, 'sent' | 'elsewhere'>;
   /** Chosen answers that were dropped because somebody else answered, not yet told. */
   elsewhere: number;
+  details: Record<string, DetailEntry>;
+  /** Why the last read of a detail failed. */
+  detailErrors: Record<string, string>;
+  /** The `version` of the detail that was opened. Not saved: after a reload it is opened again. */
+  opened: Record<string, number>;
+  /** What had been written for an item when it was closed, to be copied. */
+  left: Record<string, Draft>;
   saveFailed: boolean;
   announcement: Announcement | null;
 }
@@ -80,8 +104,10 @@ function withoutUndoneFailures(notes: Record<string, RowNote>, list: WaitingRead
 export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setItem'>) {
   let state: ActionState = {
     list: null, error: null, drafts: loadDraftsOnOpen(storage, saysNothing), held: {}, notes: {}, sending: {}, acting: {}, outcomes: {},
-    elsewhere: 0, saveFailed: false, announcement: null,
+    elsewhere: 0, details: {}, detailErrors: {}, opened: {}, left: {}, saveFailed: false, announcement: null,
   };
+  /** The reads of each detail are numbered, so that an older answer does not take the place of a newer one. */
+  const detailReads: Record<string, { asked: number; taken: number }> = {};
   let overrides: Record<string, Override> = {};
   let reread: () => number = () => 0;
   const listeners = new Set<() => void>();
@@ -135,7 +161,7 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
   const close = (key: string): number => {
     const draft = state.drafts[key];
     if (!draft) return 0;
-    update({ outcomes: { ...state.outcomes, [key]: draft.accepted ? 'sent' : 'elsewhere' } });
+    update({ outcomes: { ...state.outcomes, [key]: draft.accepted ? 'sent' : 'elsewhere' }, left: { ...state.left, [key]: draft } });
     setDraft(key, null);
     return draft.accepted || isBlankNote(draft) ? 0 : 1;
   };
@@ -187,8 +213,75 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     current ?? (returned && draftOfAnswer(item, returned.rev, returned.answer!)) ?? undefined
   );
 
+  const isOpened = (key: string, rev: string): boolean => {
+    const entry = state.details[key];
+    return entry !== undefined && !entry.closed && state.opened[key] === entry.version && entry.read!.item.rev === rev;
+  };
+
+  /** A new look at what is asked: what changed has been answered to. */
+  const seen = (key: string) => {
+    const entry = state.details[key];
+    if (entry?.changed) update({ details: { ...state.details, [key]: { ...entry, changed: null } } });
+  };
+
+  /** The answer of an item was written or chosen: nothing is kept from being sent by what was said of the one before. */
+  const rewrite = (key: string, edit: (current: Draft | undefined) => Draft | null) => {
+    setNote(key, null);
+    seen(key);
+    editDraft(key, edit);
+  };
+
+  /** What `read` of a detail gave; null: there is no such thing any more. */
+  const setDetail = (key: string, seq: number, read: DetailRead | null, fields: Record<string, string>) => {
+    const counted = detailReads[key];
+    if (seq < counted.taken) return;
+    counted.taken = seq;
+    const detailErrors = without(state.detailErrors, key);
+    const known = state.details[key];
+    if (!read || !read.item.open) {
+      const entry = known ?? { read, version: 0, fields, changed: null };
+      update({ detailErrors, opened: without(state.opened, key), details: { ...state.details, [key]: { ...entry, closed: true } } });
+      return;
+    }
+    const names = known ? [...new Set([...Object.keys(known.fields), ...Object.keys(fields)])].filter((name) => known.fields[name] !== fields[name]) : [];
+    const changed = known !== undefined && (known.closed || names.length > 0 || known.read!.item.rev !== read.item.rev);
+    const version = (known?.version ?? 0) + (changed ? 1 : 0);
+    update({
+      detailErrors,
+      ...(changed && { opened: without(state.opened, key) }),
+      details: { ...state.details, [key]: { read, version, fields, closed: false, changed: changed ? names : known?.changed ?? null } },
+    });
+    // What is on its way was answered already.
+    if (state.sending[key] || (state.held[key] && state.held[key].state !== 'returned')) return;
+    // Confirmations hold for what was read: after a reload there is no telling what that was.
+    if (!known) editDraft(key, (current) => (current ? withoutConfirmations(current) : null));
+    else if (changed) editDraft(key, (current) => (current ? outdatedDraft(current) : null));
+  };
+
   return {
     getState: () => state,
+    isOpened,
+    beginDetailRead: (key: string): number => {
+      detailReads[key] ??= { asked: 0, taken: 0 };
+      return ++detailReads[key].asked;
+    },
+    setDetail,
+    setDetailError: (key: string, seq: number, reason: string) => {
+      if (seq < detailReads[key].taken) return;
+      detailReads[key].taken = seq;
+      update({ detailErrors: { ...state.detailErrors, [key]: reason } });
+    },
+    /** The content of this version of the detail has been read by a person. */
+    markOpened: (key: string) => {
+      const entry = state.details[key];
+      if (!entry || entry.closed) return;
+      update({ opened: { ...state.opened, [key]: entry.version } });
+      seen(key);
+    },
+    /** Writes the answer on the item as the detail shows it; null takes it away. */
+    writeAnswer: (item: WaitingItem, answer: Answer | null) => {
+      rewrite(itemKey(item), (current) => withAnswer(current, item, answer));
+    },
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -218,8 +311,7 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
       const key = itemKey(item);
       const choice = item.choices.find((candidate) => candidate.id === choiceId) ?? null;
       const returned = returnedOf(key);
-      setNote(key, null);
-      editDraft(key, (current) => withChoice(writtenOn(current, item, returned), item, choice, returned?.id));
+      rewrite(key, (current) => withChoice(writtenOn(current, item, returned), item, choice, returned?.id));
     },
 
     writeComment: (item: WaitingItem, text: string) => {
@@ -257,10 +349,13 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
       }
       overrides = Object.fromEntries(Object.entries(overrides).filter(([, override]) => override.seq > dataSeq));
       const held = effectiveHeld(list, overrides);
-      const came = Object.entries(held).filter(([key, answer]) => (
+      const returned = Object.entries(held).filter(([key, answer]) => (
         answer.state === 'returned' && state.held[key]?.id === answer.id && state.held[key].state !== 'returned'
-      )).length;
-      update({ list, error, held, notes: withoutUndoneFailures(withoutOldNotes(state.notes, state.held, held), list, held) });
+      ));
+      const came = returned.length;
+      // What came back because the content changed has to be opened again, whether or not its `rev` tells the change.
+      const opened = returned.filter(([, answer]) => answer.reasonCode === 'changed').reduce((kept, [key]) => without(kept, key), state.opened);
+      update({ list, error, held, opened, notes: withoutUndoneFailures(withoutOldNotes(state.notes, state.held, held), list, held) });
       if (came > 0) announce('returned', came);
       reconcile(list, held);
     },

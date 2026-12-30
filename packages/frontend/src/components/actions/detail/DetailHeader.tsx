@@ -1,0 +1,39 @@
+import type { Ref } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useCrossProjectNavigation } from '../../../hooks/useCrossProjectNavigation';
+import { formatDateTime } from '../../storage/entryText';
+import { Button, VisibleText } from '../../ui';
+import { itemTitle, type WaitingItem } from '../actionTypes';
+import { useConversationRef } from './useConversationRef';
+
+interface DetailHeaderProps {
+  item: WaitingItem;
+  headingRef: Ref<HTMLHeadingElement>;
+  /** Set where the detail covers the list. */
+  onBack?: () => void;
+}
+
+export default function DetailHeader({ item, headingRef, onBack }: DetailHeaderProps) {
+  const { t, i18n } = useTranslation('workspace');
+  const { openChat } = useCrossProjectNavigation();
+  const conversation = useConversationRef(item.sessionId);
+  const thread = item.thread && [item.thread.parent?.title, item.thread.title].filter(Boolean).join(' › ');
+  return (
+    <header className="action-detail-head">
+      {onBack && <Button size="sm" variant="ghost" onClick={onBack}>← {t('actions.detail.back')}</Button>}
+      {thread && <p className="action-meta-line"><VisibleText text={thread} oneLine /></p>}
+      <h3 ref={headingRef} tabIndex={-1}><VisibleText text={itemTitle(item)} oneLine /></h3>
+      <p className="action-meta-line">
+        {conversation === 'failed' && <span>{t('actions.detail.conversationUnread')}</span>}
+        {conversation !== null && conversation !== 'failed' && (
+          <Button size="sm" variant="ghost" aria-label={t('actions.detail.openConversation', { number: conversation.number })}
+            onClick={() => openChat(conversation.projectId, conversation.id, conversation.title)}
+          >
+            W-{conversation.number}
+          </Button>
+        )}
+        <time dateTime={item.createdAt}>{t('actions.detail.askedAt', { at: formatDateTime(item.createdAt, i18n.language) })}</time>
+      </p>
+    </header>
+  );
+}

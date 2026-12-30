@@ -5,12 +5,12 @@ import { randomUuid } from '../../lib/uuid';
 import type { ActionStore } from './actionStore';
 import { itemKey, type HeldAnswer } from './actionTypes';
 import { draftOfAnswer, isBlankNote, noteLeft, sameContent, sentAnswer } from './draftAnswer';
-import { canResend, isSelected } from './listModel';
+import { canResend, isSendable } from './listModel';
 
 /** After this a request counts as not answered: it is sent again with the same ID, which the hub takes once. */
 const ANSWER_WAIT_MS = 10_000;
 
-async function withTimeout<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+export async function withTimeout<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ANSWER_WAIT_MS);
   try {
@@ -32,11 +32,15 @@ async function hold(store: ActionStore, key: string): Promise<Outcome> {
   const { list, drafts, held } = store.getState();
   const item = list?.items.find((candidate) => itemKey(candidate) === key);
   const draft = drafts[key];
-  if (!item || !draft || !isSelected(item, draft, held[key])) return 'failed';
+  if (!item || !draft) return 'failed';
+  const opened = store.isOpened(key, draft.rev);
+  if (!isSendable(item, draft, held[key], opened)) return 'failed';
   const holdId = draft.holdId!;
   store.setNote(key, null);
   store.neverSent.delete(holdId);
-  const body = { id: holdId, source: item.source, itemId: item.itemId, rev: draft.rev, answer: sentAnswer(draft) };
+  const body = {
+    id: holdId, source: item.source, itemId: item.itemId, rev: draft.rev, answer: sentAnswer(draft), ...(opened && { openedDetail: true }),
+  };
   const request = withTimeout((signal) => callApiWithStatus(
     'POST /api/held-answers',
     { body: body as unknown as RouteBody<'POST /api/held-answers'> },

@@ -25,3 +25,8 @@ export function splitAt(text: string, isMarked: (char: string) => boolean): Text
 export function splitUnusual(text: string, oneLine = false): TextPiece[] {
   return splitAt(text, (char) => UNUSUAL.test(char) || (oneLine && (char === '\n' || char === '\t')));
 }
+
+/** For where only text can be given: each such character is replaced by its name. For display only. */
+export function revealUnusual(text: string, oneLine = false): string {
+  return splitUnusual(text, oneLine).map((piece) => (piece.code ? `⟨${piece.code}⟩` : piece.text)).join('');
+}

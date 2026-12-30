@@ -1,0 +1,40 @@
+.actions-split { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.actions-list { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.actions-list[hidden] { display: none; }
+.actions-split[data-wide] .actions-list { flex: 0 0 44%; max-width: 560px; }
+
+.action-detail { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-card); font-size: var(--font-md); line-height: var(--leading-body); overflow-wrap: anywhere; }
+.action-detail.is-empty { align-items: center; justify-content: center; padding: var(--space-4); color: var(--text-dim); text-align: center; }
+.action-detail-head { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); padding: var(--space-3) var(--space-4) var(--space-2); }
+.action-detail-head h3 { max-width: 100%; margin: 0; font-size: var(--font-lg); font-weight: 600; line-height: 1.4; }
+.action-detail-head h3:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.action-meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; color: var(--text-dim); font-size: var(--font-xs); }
+.action-detail-scroll { display: flex; flex: 1; flex-direction: column; gap: var(--space-3); min-height: 0; overflow-x: hidden; overflow-y: auto; padding: var(--space-2) var(--space-4) var(--space-4); }
+.action-detail-scroll > * { flex-shrink: 0; min-width: 0; }
+.action-detail-notices { display: flex; flex-direction: column; gap: var(--space-2); }
+.action-detail-notices:empty { display: none; }
+.action-section { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.action-section h4 { margin: 0; font-size: var(--font-sm); font-weight: 600; }
+
+/* Text somebody else wrote stands on its own surface, apart from the screen's own parts. */
+.action-surface, .action-quote { min-width: 0; margin: 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); }
+.action-quote { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.action-quote figcaption { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); color: var(--text-dim); font-size: var(--font-xs); }
+.action-quote-label { font-weight: 600; }
+.action-quote-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.action-quote-body { align-self: stretch; min-width: 0; }
+/* Six lines of the body text. */
+.action-quote-body.is-clamped { max-height: calc(6 * 1.8 * var(--font-base)); overflow: hidden; }
+.action-quote-link { color: var(--accent); font-size: var(--font-xs); }
+.action-quote-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.action-detail .chat-request { width: auto; margin: 0; padding: 0; background: none; }
+
+.action-detail-foot { display: flex; flex-shrink: 0; flex-direction: column; max-height: 60%; background: var(--bg-elevated); }
+.action-detail-controls { display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; overflow-y: auto; padding: var(--space-2) var(--space-4) 0; }
+.action-detail-controls .action-row-comment { flex-basis: auto; flex-shrink: 0; }
+.action-detail-send { display: flex; flex-shrink: 0; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-4); }
+.action-detail-buttons { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); min-height: var(--touch-target); }
+.action-detail-hint { flex: 1; min-width: 0; color: var(--text-dim); font-size: var(--font-xs); }
+.action-detail-irreversible { margin: 0; color: var(--danger); font-size: var(--font-xs); font-weight: 600; }
+.action-detail-send .action-row-state { min-height: var(--touch-target); }
