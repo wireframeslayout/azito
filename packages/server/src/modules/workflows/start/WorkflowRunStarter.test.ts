@@ -21,7 +21,7 @@ import { recoverRuns } from '../steps/recovery/recoverRuns';
 import { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
 import {
   announced, asked, attach, begin, codes, execution, executing, fixture, flag, git, handedOver, harness, newThread, profiles, release, report, rowOf,
-  rows, runCount, runs, setUp, starter, statusOf, tearDown, threads, WORKFLOW, worktreeOf, writeSkill,
+  rows, runCount, runs, setUp, starter, statusOf, tearDown, threads, WORKFLOW, worktreeOf, writeSkill, removeWorktree,
 } from '../../../app/testing/workflowStartHarness';
 import workflowRunRoutes from './workflowRunRoutes';
 
@@ -206,7 +206,7 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     git(worktree, 'checkout', branch);
     fs.rmSync(path.join(worktree, 'kept.txt'));
     git(worktree, 'commit', '--allow-empty', '-m', 'work');
-    git(fixture.project, 'worktree', 'remove', worktree);
+    await removeWorktree(threadId, worktree);
     expect(codes(await starter.preview(threadId, asked({ workspace: 'continue' })))).toEqual(['worktree_missing']);
     expect(codes(await starter.preview(threadId, asked()))).toEqual(['branch_exists']);
     expect(codes(await starter.preview(threadId, asked({ workBranch: branch })))).toEqual([]);

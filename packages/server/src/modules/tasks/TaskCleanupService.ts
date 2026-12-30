@@ -246,20 +246,26 @@ export class TaskCleanupService {
   }
 
   /** Removes the worktree only when nothing in it would be lost; its branch stays. Null when it is gone. */
-  private async removeStepsWorktree(task: Task, { path: worktreePath, branch, serverName }: NonNullable<StepsHold['worktree']>): Promise<KeptWorktree | null> {
+  private async removeStepsWorktree(task: Task, { path: worktreePath, branch, plannedBranch, serverName }: NonNullable<StepsHold['worktree']>): Promise<KeptWorktree | null> {
     const keep = (reason: string, unverifiable = false): KeptWorktree => ({ path: worktreePath, reason, unverifiable });
     const server = this.deps.serverRepo.findByName(serverName);
     if (!server) return keep(`its place cannot be checked: server ${serverName} is not registered`, true);
     try {
       const transport = this.deps.transportFactory.getTransport(server);
       if (await transport.files().stat(worktreePath) === null) return null;
-      const platform = platformOfProfile(this.deps.transportFactory.hostProfileFor(server));
+      // The host's own path rules: the ones its file operations follow.
+      const { platform } = transport.files();
       const api = hostPathFor(platform);
       const worktrees = api.dirname(worktreePath);
-      if (branch === null || taskIdOfWorktreePath(platform, worktreePath) !== task.id || api.basename(worktrees) !== '.worktrees') {
-        return keep('it was never confirmed as this task\'s worktree');
+      const unconfirmed = 'it was never confirmed as this task\'s worktree';
+      if (taskIdOfWorktreePath(platform, worktreePath) !== task.id || api.basename(worktrees) !== '.worktrees') return keep(unconfirmed);
+      const service = this.deps.worktreeServiceFactory.create(transport);
+      if (branch === null) {
+        // The hub went away before it wrote down that the worktree was made: what git says is there is held to the plan.
+        if (plannedBranch === null) return keep(unconfirmed);
+        if (await service.takeUpPlanned(api.dirname(worktrees), worktreePath, plannedBranch) === 'absent') return null;
       }
-      const reason = await this.deps.worktreeServiceFactory.create(transport).removeIfClean(api.dirname(worktrees), worktreePath);
+      const reason = await service.removeIfClean(api.dirname(worktrees), worktreePath);
       return reason === null ? null : keep(reason);
     } catch (e) {
       return keep((e as Error).message);

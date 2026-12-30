@@ -13,8 +13,11 @@ export async function nestedWork(
 ): Promise<string | null> {
   const api = hostPathFor(files.platform);
   for (const { path } of worktrees) {
-    if (api.samePath(path, target) || !isHostPathContained(files.platform, { target: path, allowedRoot: target })) continue;
-    if (await files.stat(path) !== null) return `another worktree is inside it (${path})`;
+    if (await files.stat(path) === null) continue;
+    // Both as the host spells them: git may print a short name or another case than `target` has.
+    const real = await files.realpath(path);
+    if (api.samePath(real, target) || !isHostPathContained(files.platform, { target: real, allowedRoot: target })) continue;
+    return `another worktree is inside it (${path})`;
   }
   const isRepository = async (folder: string) => await files.stat(api.join(folder, '.git'), { followLinks: false }) !== null;
   for (const name of ignored) {

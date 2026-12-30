@@ -9,6 +9,7 @@ import { createStepExecution, type StepExecution } from '../createStepExecution'
 import { projectFolderRefusal } from '../projectFolderRefusal';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { GitDiffService } from '../../modules/git/GitDiffService';
+import { waitUntilFree } from '../../modules/git/waitUntilFree';
 import { WorktreeServiceFactory } from '../../modules/git/WorktreeServiceFactory';
 import type { IContentExtractor } from '../../modules/llm/ContentExtractor';
 import { SqliteExecutionProfileRepository } from '../../modules/profiles/SqliteExecutionProfileRepository';
@@ -205,6 +206,16 @@ export async function handedOver(runId: number, stepId: string): Promise<Row> {
     return state === 'running' || state === 'completed';
   }, `${stepId} to be handed over`, HANDED_OVER_MS);
   return rowOf(runId, stepId)!;
+}
+
+/**
+ * A person removing the worktree of a stopped run. The conversation's idle process is in it, and Windows removes a folder
+ * only once no process is: that is waited for.
+ */
+export async function removeWorktree(threadId: number, worktree: string): Promise<void> {
+  await execution.runner.stopAndLetGo(threadId);
+  expect(await waitUntilFree(harness.transportFactory.getFileOps(harness.serverRepo.findByName('local')!), worktree, { timeoutMs: 30_000, everyMs: 200 })).toBe(true);
+  git(fixture.project, 'worktree', 'remove', worktree);
 }
 
 export function report(row: Row): void {

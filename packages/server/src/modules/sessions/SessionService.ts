@@ -243,6 +243,18 @@ export class SessionService {
     await this.stopAll(id, deadline, (work) => this.deps.delivery.exclusive(id, work));
   }
 
+  /**
+   * Ends the process of a conversation that does nothing: it keeps its folder open, which Windows then does not remove.
+   * One at work is left alone, and the next message starts a process again.
+   */
+  async release(id: number): Promise<void> {
+    if (!this.hasToHalt(id) || !this.deps.runners.get(id)) return;
+    await this.deps.delivery.exclusive(id, async () => {
+      if (this.isBusy(id)) return;
+      await this.deps.runners.endForRestart(id);
+    });
+  }
+
   private hasToHalt(id: number): boolean {
     const session = this.deps.sessions.find(id);
     return session !== null && !session.archivedAt && session.owner === 'chat';

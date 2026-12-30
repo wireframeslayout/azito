@@ -29,8 +29,11 @@ export interface RunSnapshot {
 export interface StepsHold {
   /** How many of their partners are not known to have stopped. */
   unstopped: number;
-  /** The worktree last made for the task, when a workflow run made it or went on in it. `branch` null: not confirmed. */
-  worktree: { path: string; branch: string | null; serverName: string } | null;
+  /**
+   * The worktree last made for the task, when a workflow run made it or went on in it. `branch` null: its making was not
+   * written down to the end, and `plannedBranch` is what it was to be made on.
+   */
+  worktree: { path: string; branch: string | null; plannedBranch: string | null; serverName: string } | null;
   /** The branches they worked on. */
   branches: string[];
 }

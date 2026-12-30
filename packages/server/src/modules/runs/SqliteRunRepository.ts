@@ -150,13 +150,16 @@ export class SqliteRunRepository {
     `).get(taskId) as { runs: number; unstopped: number };
     if (runs === 0) return null;
     const placed = this.db.prepare(
-      `SELECT engine, worktree_path AS path, worktree_branch AS branch, server_name AS serverName FROM runs WHERE id = ${lastPlacedRunSql('?')}`,
-    ).get(taskId) as { engine: RunEngine; path: string; branch: string | null; serverName: string } | undefined;
+      `SELECT engine, worktree_path AS path, worktree_branch AS branch, worktree_planned_branch AS plannedBranch,
+        server_name AS serverName FROM runs WHERE id = ${lastPlacedRunSql('?')}`,
+    ).get(taskId) as { engine: RunEngine; path: string; branch: string | null; plannedBranch: string | null; serverName: string } | undefined;
     const branches = this.db.prepare("SELECT DISTINCT worktree_branch AS branch FROM runs WHERE task_id = ? AND engine = 'steps' AND worktree_branch IS NOT NULL")
       .all(taskId) as Array<{ branch: string }>;
     return {
       unstopped,
-      worktree: placed?.engine === 'steps' ? { path: placed.path, branch: placed.branch, serverName: placed.serverName } : null,
+      worktree: placed?.engine === 'steps'
+        ? { path: placed.path, branch: placed.branch, plannedBranch: placed.plannedBranch, serverName: placed.serverName }
+        : null,
       branches: branches.map((row) => row.branch),
     };
   }

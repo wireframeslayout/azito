@@ -12,7 +12,7 @@ import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import { RemoteWorktreeService } from '../../git/RemoteWorktreeService';
 import { SqliteProjectRepository } from '../../projects/SqliteProjectRepository';
 import { SqliteProjectServerRepository } from '../../projects/SqliteProjectServerRepository';
-import { until } from '../../sessions/testing/sessionHarness';
+import { runnerRecord, until } from '../../sessions/testing/sessionHarness';
 import { SqliteExecutionLogRepository } from '../../tasks/SqliteExecutionLogRepository';
 import { SqliteTaskRepository } from '../../tasks/SqliteTaskRepository';
 import { SqliteTaskTokenRepository } from '../../tasks/tokens/SqliteTaskTokenRepository';
@@ -32,7 +32,7 @@ import { recoverRuns } from '../steps/recovery/recoverRuns';
 import { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
 import {
   asked, attach, begin, codes, execution, fixture, gate, git, handedOver, harness, newThread, release, report, rowOf, rows, runs, setUp, starter,
-  tearDown, threads, whileResourcesAreMeasured, worktreeOf,
+  tearDown, threads, whileResourcesAreMeasured, worktreeOf, removeWorktree,
 } from '../../../app/testing/workflowStartHarness';
 
 beforeEach(setUp);
@@ -85,7 +85,7 @@ async function deleteTask(taskId: number, query = '', stopByTaskId: () => boolea
     executeTaskUseCase: { stopByTaskId },
     threadGate: gate,
     threadConversations: new ThreadConversations(harness.db),
-    stopStepRuns: (id: number) => execution.runner.stopTask(id),
+    stopStepRuns: (id: number) => execution.runner.stopAndLetGo(id),
   } as unknown as TasksRouteOptions);
   const answer = await app.inject({ method: 'DELETE', url: `/api/tasks/${taskId}${query}` });
   await app.close();
@@ -267,7 +267,7 @@ describe('5 and 6. a Unit after a workflow run', { timeout: 180_000 }, () => {
   it('takes over neither the worktree nor the branch, and does not make that branch again', async () => {
     const { threadId, worktree, branch } = await stopped();
     git(worktree, 'commit', '--allow-empty', '-m', 'work of the run');
-    git(fixture.project, 'worktree', 'remove', worktree);
+    await removeWorktree(threadId, worktree);
 
     const unit = runs.start(threadId, { unitId: null, serverName: 'local' });
 
@@ -282,7 +282,7 @@ describe('5 and 6. a Unit after a workflow run', { timeout: 180_000 }, () => {
 
   it('uses a kept branch with no commit of its own as it is', async () => {
     const { threadId, worktree, branch } = await stopped();
-    git(fixture.project, 'worktree', 'remove', worktree);
+    await removeWorktree(threadId, worktree);
     const slug = branch.slice(branch.indexOf(`-${threadId}-`) + `-${threadId}-`.length);
     const worktrees = new RemoteWorktreeService(harness.transportFactory.getTransport(harness.serverRepo.findByName('local')!));
 
@@ -572,5 +572,44 @@ describe('work of its own inside an ignored folder', { timeout: 180_000 }, () =>
 
     expect(fs.readFileSync(path.join(inside, 'unsaved.txt'), 'utf8')).toBe('unsaved');
     expect(kept).toEqual([expect.objectContaining({ threadId, path: worktree })]);
+  });
+});
+
+describe('a hub that went away before it wrote down that the worktree was made', { timeout: 180_000 }, () => {
+  /** The place and the planned branch are on the run; the branch is written only once the worktree is there. */
+  const unwritten = (runId: number) => harness.db.prepare('UPDATE runs SET worktree_branch = NULL WHERE id = ?').run(runId);
+
+  it('removes the worktree git says is the planned one', async () => {
+    const { threadId, run, worktree, branch } = await stopped();
+    unwritten(run.id);
+
+    expect(await archive(threadId)).toEqual([]);
+    expect(fs.existsSync(worktree)).toBe(false);
+    expect(branchExists(branch)).toBe(true);
+  });
+
+  it.each([
+    ['holds changes', (worktree: string) => fs.writeFileSync(path.join(worktree, 'new.txt'), 'x'), 'not committed'],
+    ['is on another branch', (worktree: string) => { git(worktree, 'checkout', '-b', 'other'); }, 'something other than'],
+  ])('keeps a worktree that %s', async (_what, change, reason) => {
+    const { threadId, run, worktree } = await stopped();
+    unwritten(run.id);
+    change(worktree);
+
+    expect(await archive(threadId)).toEqual([expect.objectContaining({ path: worktree, reason: expect.stringContaining(reason) })]);
+    expect(fs.existsSync(worktree)).toBe(true);
+  });
+});
+
+describe('deleting a task whose conversation is idle in its worktree', { timeout: 180_000 }, () => {
+  it('ends the conversation\'s process before the folder is removed', async () => {
+    const { threadId, row } = await stopped();
+    // The process stays after its turn was stopped, with the worktree as its folder.
+    const { claudePid } = runnerRecord(fixture, row.sessionId!);
+    const alive = () => { try { process.kill(claudePid, 0); return true; } catch { return false; } };
+    expect(alive()).toBe(true);
+
+    expect((await deleteTask(threadId)).statusCode).toBe(200);
+    await until(() => !alive(), 'the conversation\'s process to end');
   });
 });

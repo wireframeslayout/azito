@@ -330,6 +330,21 @@ export class StepRunner {
     return left.flat();
   }
 
+  /**
+   * As `stopTask`, before the task's worktree is removed: once all has stopped, its partners' idle processes are ended.
+   * One that does not end keeps the folder, which the removal then says.
+   */
+  async stopAndLetGo(taskId: number): Promise<string[]> {
+    const left = await this.stopTask(taskId);
+    if (left.length > 0) return left;
+    for (const run of this.store.runsOf(taskId)) {
+      for (const row of this.rows.list(run.runId)) {
+        await this.runtime.release(row.id).catch((err) => console.warn(`[steps] step row ${row.id} was not let go of: ${messageOf(err)}`));
+      }
+    }
+    return left;
+  }
+
   atWorkOn(serverName: string): boolean {
     return this.store.atWorkOn(serverName);
   }

@@ -32,6 +32,7 @@ export function stepConversations(service: SessionService, events: SessionEvents
       if (service.absence(sessionId) === null) await service.catchUp(sessionId);
       await service.halt(sessionId, haltMs);
     },
+    release: (sessionId) => service.release(sessionId),
     stopMessage: async (sessionId, commandId) => { await service.interrupt(sessionId, commandId); },
     onChanged: (listener) => events.subscribe(listener),
   };

@@ -9,6 +9,7 @@ import { resolveGitPath } from './gitPath';
 import { parseWorktreePorcelain } from './parseWorktreePorcelain';
 import { bringToBase, leftoverBranch } from './leftoverBranch';
 import { nestedWork } from './nestedWork';
+import { waitUntilFree } from './waitUntilFree';
 import { combinedOutput, runGit } from './runGit';
 import { takeUpPlannedPlace, type PlannedPlace } from './plannedWorktree';
 
@@ -230,6 +231,7 @@ export class RemoteWorktreeService implements IWorktreeService {
     if (head.exitCode !== 0) return 'it is not on a branch';
     const lost = await this.whatRemovalWouldLose(dir, target);
     if (lost !== null) return lost;
+    if (platform === 'win32' && !await waitUntilFree(this.transport.files(), target)) return 'a process still has it open';
     // Without `--force`: git refuses what changed since, a locked worktree and one with submodules.
     const removed = await runGit(this.transport, dir, ['worktree', 'remove', target]);
     return removed.exitCode === 0 ? null : `git would not remove it: ${combinedOutput(removed).trim()}`;

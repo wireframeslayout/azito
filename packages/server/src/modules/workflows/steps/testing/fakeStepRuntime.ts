@@ -35,6 +35,8 @@ export class FakeStepRuntime implements StepRuntime {
     this.answers.push([stepRowId, questionId, answer]);
   }
 
+  async release(): Promise<void> {}
+
   async cancel(stepRowId: number): Promise<void> {
     this.cancels.push(stepRowId);
     await this.onCancel(stepRowId);

@@ -132,6 +132,11 @@ export class SessionStepRuntime implements StepRuntime {
     return working || background || scheduled;
   }
 
+  async release(stepRowId: number): Promise<void> {
+    const sessionId = this.sessions.get(stepRowId) ?? this.deps.rows.get(stepRowId)?.sessionId ?? null;
+    if (sessionId !== null) await this.deps.conversations.release(sessionId);
+  }
+
   async cancel(stepRowId: number): Promise<void> {
     this.deps.sender.abort(stepRowId);
     this.deps.watcher.forget(stepRowId);
