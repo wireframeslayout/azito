@@ -98,7 +98,8 @@ export async function readTreeState(reader: TreeReader): Promise<TreeState> {
   const head = await optional(git('rev-parse', '--verify', '--quiet', 'HEAD'), 'git rev-parse');
   const branch = await optional(git('symbolic-ref', '--quiet', '--short', 'HEAD'), 'git symbolic-ref');
   const status = await output(
-    git('status', '--porcelain=v2', '-z', '-uall', '--no-renames', '--ignore-submodules=dirty'), 'git status',
+    // `status.showStash` would add a header line to the entries.
+    git('status', '--porcelain=v2', '-z', '-uall', '--no-renames', '--no-show-stash', '--ignore-submodules=dirty'), 'git status',
   );
   const entries = parseStatusV2(status);
   if (entries.length > MAX_TREE_ENTRIES) {

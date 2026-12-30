@@ -85,6 +85,14 @@ describe('what a working tree was and what became of it', () => {
     expect(await after(() => { git('checkout', '-q', '-b', 'other'); })).toEqual({ files: [], head: null, branch: { from: 'main', to: 'other' } });
   });
 
+  it('reads the same where the settings add to what status prints', async () => {
+    git('stash', 'push', '-q', '--', 'a.txt');
+    git('config', 'status.showStash', 'true');
+    git('config', 'status.branch', 'true');
+    git('config', 'status.relativePaths', 'true');
+    expect(await filesAfter(() => write('b.txt', 'other\n'))).toEqual(['b.txt']);
+  });
+
   it('works before the first commit', async () => {
     rmSync(join(repo, '.git'), { recursive: true, force: true });
     git('init', '-q', '-b', 'main');
