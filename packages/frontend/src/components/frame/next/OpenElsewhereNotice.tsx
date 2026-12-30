@@ -44,10 +44,10 @@ function useOpenRequests(newScreenFailed: boolean): [OpenRequest | null, () => v
     const { search, state, pathname } = location;
     const urlId = urlIdRef.current;
     if (!newScreenFailed) {
-      if (threadRequestFromLocation(search, state) || chatRequestFromLocation(search, state, urlId)) {
-        terminals.drop();
-      }
-      if (chatRequestFromLocation(search, state, urlId)) return;
+      const isChat = chatRequestFromLocation(search, state, urlId) !== null;
+      // What the new screen takes by itself is newer than a terminal still being looked up.
+      if (isChat || threadRequestFromLocation(search, state)) terminals.drop();
+      if (isChat) return;
       const target = terminalTargetFromLocation(search, state, urlId);
       if (target) {
         navigate(pathname, { replace: true, state: {} });

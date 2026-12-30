@@ -35,7 +35,8 @@ function useServerSessions(serverName: string, kind: string | undefined) {
     if (unknown) return { status: 200, body: { sessions: null } };
     previous.current = keepUnavailableKinds(previous.current, listing);
     return { status: 200, body: { sessions: previous.current } };
-  }, { poll: false });
+    // Also on a timer, as the current screen: not every change of a window is announced.
+  }, { poll: true });
   useNotificationChannel({ onSessionsUpdated: (name) => { if (name === serverName) read.request(); } });
   return { sessions: read.data?.sessions ?? undefined, settled: read.data !== null || read.error !== null, request: read.request };
 }
@@ -51,7 +52,7 @@ export function useTerminalWindow(ref: TerminalRef, savedProjectId: number | und
 
   const project = useSectionRead<Project | null>(String(projectId), true, async () => (projectId == null
     ? { status: 200, body: null }
-    : callApiWithStatus('GET /api/projects/:id', { params: { id: String(projectId) } })), { poll: false });
+    : callApiWithStatus('GET /api/projects/:id', { params: { id: String(projectId) } })), { poll: true });
   const listing = useServerSessions(ref.serverName, ref.kind === 'ref' ? refKindOf(ref.ref) : refKindOf(muxRefJson(catalogRow?.muxRef)));
   useNotificationChannel({ onWorkspaceRefresh: project.request, onWindowRenamed: project.request });
 

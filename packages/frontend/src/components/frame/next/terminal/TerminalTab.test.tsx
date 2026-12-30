@@ -203,6 +203,16 @@ describe('the keyboard', () => {
   });
 });
 
+describe('the keyboard after "Show here"', () => {
+  it('goes to the terminal that was asked for', async () => {
+    await mount([{ data: byNumber(1), isVisible: true }, { data: byNumber(2), isVisible: true }]);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Show here' })); });
+    await settle();
+    await opened();
+    expect(screen.getByTestId('panel-1').querySelector('textarea')).toHaveFocus();
+  });
+});
+
 describe('what counts as watched', () => {
   it('is a terminal while it is shown, and not after it is hidden', async () => {
     Element.prototype.checkVisibility = () => true;
