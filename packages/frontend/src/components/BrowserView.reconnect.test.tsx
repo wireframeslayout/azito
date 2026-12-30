@@ -156,6 +156,20 @@ function setDocumentVisibility(state: 'visible' | 'hidden'): void {
 }
 
 describe('共有ブラウザのつなぎ直し', () => {
+  it('shows the browser-closed reason and only opens again after the user asks', () => {
+    const socket = openFirst();
+
+    drop(socket, 4001);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('connection.browserClosed');
+    expect(screen.getByRole('button', { name: 'connection.openAgain' })).toBeInTheDocument();
+    advance(60_000);
+    expect(mocks.opens).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'connection.openAgain' }));
+    expect(mocks.opens).toHaveLength(2);
+  });
+
   it('一時的に切れたら 1 秒後から間を延ばして試し、つながったら最初に戻す', () => {
     const s1 = openFirst();
     const params = mocks.opens[0].params;

@@ -1575,6 +1575,8 @@ function BrowserFailureView({ failure, onRetry }: BrowserFailureViewProps) {
   const { t } = useTranslation('browser');
   const reason = failure.kind === 'refused'
     ? t('connection.refused')
+    : failure.kind === 'browser_closed'
+      ? t('connection.browserClosed')
     : failure.kind === 'server_not_found'
       ? t('connection.serverNotFound')
       : failure.kind === 'runtime_missing'
@@ -1591,7 +1593,9 @@ function BrowserFailureView({ failure, onRetry }: BrowserFailureViewProps) {
           <pre tabIndex={0}>{failure.message}</pre>
         </details>
       )}
-      <Button variant="default" size="sm" onClick={onRetry}>{t('connection.retry')}</Button>
+      <Button variant="default" size="sm" onClick={onRetry}>
+        {t(failure.kind === 'browser_closed' ? 'connection.openAgain' : 'connection.retry')}
+      </Button>
     </div>
   );
 }

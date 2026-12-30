@@ -16,6 +16,8 @@
     "disconnected": "Disconnected",
     "reconnecting": "Reconnecting...",
     "retry": "Reconnect",
+    "browserClosed": "The browser has closed",
+    "openAgain": "Open again",
     "refused": "You don't have permission to open this browser",
     "serverNotFound": "Server not found",
     "runtimeMissing": "This server does not have the browser component (Chromium). You can install it from Setup in the server's settings (the machine needs Node.js).",

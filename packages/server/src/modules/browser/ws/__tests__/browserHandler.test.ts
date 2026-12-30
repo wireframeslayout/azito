@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import type { WebSocket } from 'ws';
-import { handleBrowserConnection } from '../browserHandler';
+import { BROWSER_CLOSED_CLOSE_CODE, handleBrowserConnection } from '../browserHandler';
 import type { BrowserSessionManager } from '../../BrowserSessionManager';
 
 // Minimal fake satisfying the subset of the 'ws' WebSocket API this handler
@@ -10,10 +10,14 @@ class FakeWebSocket extends EventEmitter {
   readonly OPEN = 1;
   readyState = 1;
   sent: string[] = [];
+  closeCode: number | undefined;
+  closeReason: string | undefined;
   send(data: string): void {
     this.sent.push(data);
   }
-  close(): void {
+  close(code?: number, reason?: string): void {
+    this.closeCode = code;
+    this.closeReason = reason;
     this.readyState = 3;
     this.emit('close');
   }
@@ -59,12 +63,18 @@ function makeFakePage() {
 }
 
 function makeFakeSession(page: ReturnType<typeof makeFakePage>) {
+  const browserClosedListeners = new Set<() => void>();
   return {
     checkGroupIdle: vi.fn(),
     incrementGroupClient: vi.fn(),
     decrementGroupClient: vi.fn(),
     listGroupTabs: vi.fn((_groupId: string): { tabId: string; url: string | null; loading: boolean; title: string | null }[] => []),
     onGroupTabsChanged: vi.fn((_listener: (groupId: string) => void) => () => {}),
+    onBrowserClosed: vi.fn((listener: () => void) => {
+      browserClosedListeners.add(listener);
+      return () => browserClosedListeners.delete(listener);
+    }),
+    emitBrowserClosed: () => { for (const listener of browserClosedListeners) listener(); },
     getPage: vi.fn((_groupId: string, _tabId: string): ReturnType<typeof makeFakePage> | undefined => undefined),
     getOrCreatePage: vi.fn(async (_groupId: string, _tabId: string) => page),
     closePage: vi.fn(async (_groupId: string, _tabId: string) => {}),
@@ -86,6 +96,34 @@ function makeRestoreHandle(overrides: {
 }
 
 describe('handleBrowserConnection — message buffering before the page is ready', () => {
+  it('closes every viewer with the browser-closed reason and unsubscribes on close', async () => {
+    const page = makeFakePage();
+    const session = makeFakeSession(page);
+    const manager = {
+      listGroupTabs: vi.fn((_session: typeof session, _server: string, group: string) => _session.listGroupTabs(group)),
+      getOrCreate: vi.fn(async () => session),
+      restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
+      noteUserNavigation: vi.fn(),
+      noteTabClosed: vi.fn(),
+      checkIdle: vi.fn(),
+    };
+    const first = new FakeWebSocket();
+    const second = new FakeWebSocket();
+    handleBrowserConnection(first as unknown as WebSocket, manager as unknown as BrowserSessionManager, 'test-server', 'group-a', 'tab-a');
+    handleBrowserConnection(second as unknown as WebSocket, manager as unknown as BrowserSessionManager, 'test-server', 'group-a', 'tab-a');
+    await vi.waitFor(() => expect(page.incrementClient).toHaveBeenCalledTimes(2));
+
+    session.emitBrowserClosed();
+
+    expect(first.closeCode).toBe(BROWSER_CLOSED_CLOSE_CODE);
+    expect(first.closeReason).toBe('browser_closed');
+    expect(second.closeCode).toBe(BROWSER_CLOSED_CLOSE_CODE);
+    expect(second.closeReason).toBe('browser_closed');
+    expect(page.decrementClient).toHaveBeenCalledTimes(2);
+    session.emitBrowserClosed();
+    expect(page.decrementClient).toHaveBeenCalledTimes(2);
+  });
+
   // Regression: the client sends its initial `resize` immediately after the
   // WS opens, well before browserSessionManager.getOrCreate()/
   // session.getOrCreatePage() resolve. The old code only registered
