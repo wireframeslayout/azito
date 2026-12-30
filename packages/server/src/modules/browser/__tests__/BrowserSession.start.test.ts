@@ -99,6 +99,9 @@ describe('BrowserSession.start – userAgent option', () => {
     contextCloseListener?.();
     await vi.waitFor(() => expect(crashed.running).toBe(false));
     expect(onCrash).toHaveBeenCalledOnce();
+    const onLateCrash = vi.fn();
+    crashed.onBrowserClosed(onLateCrash);
+    expect(onLateCrash).toHaveBeenCalledOnce();
 
     const stopped = new BrowserSession({ profileDir: '/tmp/test-profile' });
     const onStopped = vi.fn();

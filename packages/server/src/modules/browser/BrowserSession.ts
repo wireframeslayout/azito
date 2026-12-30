@@ -63,6 +63,7 @@ export class BrowserSession {
   private sweepTimer: ReturnType<typeof setInterval> | null = null;
   private emitter = new EventEmitter();
   private _running = false;
+  private closedUnexpectedly = false;
   private initialPageClaimed = false;
   private cdp: CdpEndpoint | null = null;
   private _lastCdpActivityAt = 0;
@@ -112,6 +113,10 @@ export class BrowserSession {
   }
 
   onBrowserClosed(listener: () => void): () => void {
+    if (this.closedUnexpectedly) {
+      listener();
+      return () => {};
+    }
     this.emitter.on('browser-closed', listener);
     return () => { this.emitter.off('browser-closed', listener); };
   }
@@ -123,6 +128,7 @@ export class BrowserSession {
 
   async start(): Promise<void> {
     if (this._running) return;
+    this.closedUnexpectedly = false;
 
     const viewport = { width: 1024, height: 720 };
     const args = [
@@ -154,6 +160,7 @@ export class BrowserSession {
     // Chromium can go away on its own (a crash): what belongs to it is let go, so that it is started again.
     this.context.on('close', () => {
       if (!this._running) return;
+      this.closedUnexpectedly = true;
       this.emitter.emit('browser-closed');
       this.stop().catch((err) => console.warn('[browser] could not clean up a closed browser:', err));
     });
