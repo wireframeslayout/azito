@@ -66,7 +66,7 @@ describe('install.sh', () => {
 case "$2" in
   is-enabled) [ "\${AZITO_SYSTEMCTL_ENABLED:-no}" = yes ] ;;
   is-active) [ "\${AZITO_SYSTEMCTL_ACTIVE:-no}" = yes ] ;;
-  *) exit 0 ;;
+  *) if [ "$2" = start ]; then : > "${callsFile}.started"; fi; exit 0 ;;
 esac`);
     scriptStub(path.join(bin, 'launchctl'), `echo "launchctl $*" >> "${callsFile}"; exit 0`);
     scriptStub(path.join(bin, 'loginctl'), 'exit 0');
@@ -79,7 +79,8 @@ if [ "$1" = -fsSL ] && [ "$2" = -o ]; then
   esac
   exit 0
 fi
-exit 1`);
+# A health check: the hub answers once its service has been started, or where it runs already.
+[ -e "${callsFile}.started" ] || [ "\${AZITO_SYSTEMCTL_ACTIVE:-no}" = yes ]`);
     scriptStub(path.join(bin, 'tar'), `
 echo "tar $*" >> "${callsFile}"
 destination="$4"
@@ -532,6 +533,57 @@ chmod +x "$destination/node"
       expect(fs.readFileSync(path.join(versionDir, '.env'), 'utf-8')).toBe('AZITO_UI_TOKEN=local-only\n');
       expect(fs.statSync(path.join(versionDir, '.env')).mode & 0o777).toBe(0o640);
       expect(fs.existsSync(path.join(prefix, 'hub', '.env'))).toBe(false);
+    });
+  });
+
+  describe('wait_for_hub', () => {
+    /** Runs the wait with a hub that answers `after` seconds from now (never when null). */
+    function wait(after: number | null, limit: number): { status: number | null; seconds: number } {
+      scriptStub(path.join(bin, 'curl'), after === null ? 'exit 1' : `[ $(date +%s%N) -ge $(cat "${path.join(dir, 'ready')}") ]`);
+      const began = Date.now();
+      if (after !== null) fs.writeFileSync(path.join(dir, 'ready'), `${BigInt(began + after * 1000) * 1_000_000n}`);
+      const result = bash(`set -e\n${extractFunction('hub_answers')}${extractFunction('wait_for_hub')}HUB_URL=http://localhost:1/\nwait_for_hub ${limit}`);
+      return { status: result.status, seconds: (Date.now() - began) / 1000 };
+    }
+
+    // macOS's date has no nanoseconds, and the installer's health check runs on Linux alone.
+    it.runIf(process.platform === 'linux').each([1, 5])('goes on as soon as a hub that answers %i s later does', { timeout: 20_000 }, (after) => {
+      const { status, seconds } = wait(after, 60);
+      expect(status).toBe(0);
+      expect(seconds).toBeGreaterThanOrEqual(after);
+      expect(seconds).toBeLessThan(after + 3);
+    });
+
+    it.runIf(process.platform !== 'win32')('gives up after the limit when nothing answers', () => {
+      const { status, seconds } = wait(null, 2);
+      expect(status).toBe(1);
+      expect(seconds).toBeLessThan(5);
+    });
+
+    it('is given a minute by the installer', () => {
+      expect(INSTALL_SH).toContain('if wait_for_hub 60; then');
+    });
+  });
+
+  describe('remove_stale_staging', () => {
+    it.runIf(process.platform !== 'win32')('removes what an ended install left, and nothing that runs, is a link or is named otherwise', () => {
+      const hub = path.join(dir, 'prefix', 'hub');
+      const ended = spawnSync('true').pid;
+      const make = (name: string): string => {
+        fs.mkdirSync(path.join(hub, name), { recursive: true });
+        return name;
+      };
+      make(`.staging-v1.2.3-${ended}`);
+      make(`.staging-v1.2.3-rc.1-${ended}`);
+      const kept = [make(`.staging-v1.2.3-${process.pid}`), make('.staging-by-hand'), make('v1.2.3')];
+      const elsewhere = path.join(dir, 'elsewhere');
+      fs.mkdirSync(elsewhere);
+      fs.writeFileSync(path.join(elsewhere, 'file'), 'x');
+      fs.symlinkSync(elsewhere, path.join(hub, `.staging-v9.9.9-${ended}`));
+      const result = bash(`set -eu\n${extractFunction('remove_stale_staging')}PREFIX="${path.join(dir, 'prefix')}"\nremove_stale_staging`);
+      expect(result.status).toBe(0);
+      expect(fs.readdirSync(hub).sort()).toEqual([...kept, `.staging-v9.9.9-${ended}`].sort());
+      expect(fs.existsSync(path.join(elsewhere, 'file'))).toBe(true);
     });
   });
 

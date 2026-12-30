@@ -404,6 +404,20 @@ if ! confirm "Proceed with installation?" y; then
   exit 0
 fi
 
+# remove_stale_staging — what an install that was killed left behind. A folder goes only when it has this installer's own name
+# (.staging-<release tag>-<pid>) and no process of that number runs; a link is left as it is.
+remove_stale_staging() {
+  local dir
+  for dir in "${PREFIX}"/hub/.staging-*; do
+    [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    [[ "${dir##*/}" =~ ^\.staging-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?-([0-9]+)$ ]] || continue
+    if kill -0 "${BASH_REMATCH[2]}" 2>/dev/null; then continue; fi
+    rm -rf -- "$dir"
+    echo "Removed what an interrupted install left: ${dir}"
+  done
+}
+remove_stale_staging
+
 # Keep the release pipeline in separate steps. macOS ships Bash 3.2, whose
 # line reporting from a single long installer block is unreliable in traps.
 download_release() {
@@ -739,6 +753,15 @@ hub_answers() {
   curl -sf --connect-timeout 3 --max-time 10 "$HUB_URL" >/dev/null 2>&1
 }
 
+# wait_for_hub <seconds> — the first start creates the database, so the hub is given time; returns as soon as it answers.
+wait_for_hub() {
+  local deadline=$((SECONDS + $1))
+  while ! hub_answers; do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    sleep 1
+  done
+}
+
 # Service setup
 INSTALL_STAGE="hub service setup"
 HUB_PORT=$(hub_port)
@@ -761,9 +784,8 @@ elif [ "$PLATFORM" = "linux" ]; then
     systemctl --user daemon-reload
     systemctl --user enable azito
     systemctl --user start azito
-    sleep 2
   fi
-  if hub_answers; then
+  if wait_for_hub 60; then
     echo "AZITO is running at ${HUB_URL}"
   else
     echo "Service started but health check failed. Check logs:"
