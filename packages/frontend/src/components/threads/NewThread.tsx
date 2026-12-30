@@ -8,30 +8,12 @@ import { isGlobalPagePath, paths } from '../../paths';
 import { createThread, type Created, type MadeConversation, type NewSession } from '../chat/createSession';
 import NewChatForm from '../chat/NewChatForm';
 import { sendWithoutView } from '../chat/sendWithoutView';
-import { sessionErrorText, type SessionRefusal } from '../chat/sessionErrors';
 import { useOpenThread } from '../frame/next/useOpenThread';
-import { Button, LoadingState, Notice, Spinner } from '../ui';
+import { Button, LoadingState, Notice } from '../ui';
 import { initialChoice, loadNewThreadChoice, saveNewThreadChoice, type NewThreadChoice } from './newThreadChoice';
 import ProjectChoice from './ProjectChoice';
 import '../chat/chat.css';
 import './newThread.css';
-
-/** The send under way, also that of a form closed since: a second one would make a second thread. */
-let underWay: Promise<SessionRefusal | null> | null = null;
-/** The forms that are up: with none, a failure has nobody to read it. */
-let formsUp = 0;
-
-/** Waits out a send that was under way when this form came up, and then says why it failed, if it did. */
-function useEarlierSend(): { waiting: boolean; failed: SessionRefusal | null } {
-  const [earlier] = useState(() => underWay);
-  const [outcome, setOutcome] = useState<{ failed: SessionRefusal | null } | null>(null);
-  useEffect(() => {
-    let gone = false;
-    void earlier?.then((failed) => { if (!gone) setOutcome({ failed }); });
-    return () => { gone = true; };
-  }, [earlier]);
-  return { waiting: earlier !== null && !outcome, failed: outcome?.failed ?? null };
-}
 
 interface NewThreadProps {
   /** A project the form was asked for from: chosen once, then `onProjectTaken`. */
@@ -53,7 +35,6 @@ export default function NewThread({ projectId, isVisible, onProjectTaken, onMade
   const openThread = useOpenThread();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const earlier = useEarlierSend();
   const [choice, setChoice] = useState<NewThreadChoice | null>(null);
   // Decided once: a project that goes away is not silently replaced by another.
   if (!choice && projectsLoaded) {
@@ -72,25 +53,9 @@ export default function NewThread({ projectId, isVisible, onProjectTaken, onMade
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
-    formsUp += 1;
-    return () => {
-      mounted.current = false;
-      formsUp -= 1;
-    };
+    return () => { mounted.current = false; };
   }, []);
 
-  if (earlier.waiting) {
-    return (
-      <div className="new-thread">
-        <div className="chat-new">
-          <h2 className="chat-new-title">{t('chat:newHeading')}</h2>
-          <p className="new-thread-sending" role="status"><Spinner size={14} />{t('newThread.sending')}</p>
-          <p className="chat-hint">{t('newThread.sendingHint')}</p>
-          <div className="chat-new-settings"><Button size="sm" onClick={onCancel}>{t('common:actions.close')}</Button></div>
-        </div>
-      </div>
-    );
-  }
   if (!choice) {
     if (!projectsLoaded && error) {
       return (
@@ -122,14 +87,6 @@ export default function NewThread({ projectId, isVisible, onProjectTaken, onMade
     }
   };
 
-  const onSending = (sending: Promise<SessionRefusal | null>) => {
-    underWay = sending;
-    void sending.then((failed) => {
-      if (underWay === sending) underWay = null;
-      if (failed && formsUp === 0) showToast(t('newThread.failed', { reason: sessionErrorText(tChat, failed) }), { error: true });
-    });
-  };
-
   const created = async (session: MadeConversation, title: string | null) => {
     saveNewThreadChoice(choice);
     // A conversation made with its thread is in it.
@@ -145,18 +102,24 @@ export default function NewThread({ projectId, isVisible, onProjectTaken, onMade
     });
   };
 
+  // Kept as soon as it is chosen: a form opened anew for what was written must not go to another project.
+  const choose = (next: NewThreadChoice) => {
+    setChoice(next);
+    saveNewThreadChoice(next);
+  };
+
   const place = (
     <>
       <ProjectChoice
         variant="chip"
         value={choice.projectId}
-        cross={{ selected: choice.cross, onSelect: () => setChoice({ ...choice, cross: true }) }}
-        onChange={(chosen) => setChoice({ projectId: chosen, cross: false })}
+        cross={{ selected: choice.cross, onSelect: () => choose({ ...choice, cross: true }) }}
+        onChange={(chosen) => choose({ projectId: chosen, cross: false })}
       />
       {choice.cross && (
         <span className="new-thread-run">
           <span>{t('newThread.runProject')}</span>
-          <ProjectChoice variant="chip" label={t('newThread.runProject')} value={choice.projectId} onChange={(chosen) => setChoice({ projectId: chosen, cross: true })} />
+          <ProjectChoice variant="chip" label={t('newThread.runProject')} value={choice.projectId} onChange={(chosen) => choose({ projectId: chosen, cross: true })} />
         </span>
       )}
     </>
@@ -170,8 +133,7 @@ export default function NewThread({ projectId, isVisible, onProjectTaken, onMade
         create={create}
         createScope={choice.cross ? 'cross' : 'project'}
         place={place}
-        onSending={onSending}
-        initialRefusal={earlier.failed}
+        earlierSend={{ sending: t('newThread.sending'), hint: t('newThread.sendingHint'), failed: (reason) => t('newThread.failed', { reason }) }}
         onCreated={(session, title) => void created(session, title)}
         onCancel={onCancel}
       />

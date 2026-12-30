@@ -7,14 +7,23 @@ import { isHubRolledBack } from '../../api/hubVersion';
 import { enqueue } from '../../lib/chatOutbox';
 import { randomUuid } from '../../lib/uuid';
 import { useAgentDefinitions } from '../../hooks/useAgentDefinitions';
-import { loadDraft, saveDraft } from '../transcript/transcriptDrafts';
+import { useToast } from '../../hooks/useToast';
+import { loadDraft, onDraftRemovedElsewhere, saveDraft } from '../transcript/transcriptDrafts';
 import { Icon } from '../ui/Icon';
 import { Button, LoadingState, Notice, Spinner } from '../ui';
 import { ModelEffortFields, type AgentSettings } from './AgentSettingsFields';
 import { createSession, trustFolder, type Created, type MadeConversation, type NewSession } from './createSession';
+import { loadDraftChoices, saveDraftChoices } from './draftChoices';
+import { trackSend, useEarlierSend } from './draftSend';
 import { loadNewRequest, saveNewRequest, type NewRequest } from './newRequest';
 import { sessionErrorText, type SessionRefusal } from './sessionErrors';
 import { folderName, useStartFolders } from './useStartFolders';
+
+interface EarlierSendWording {
+  sending: string;
+  hint: string;
+  failed: (reason: string) => string;
+}
 
 interface NewChatFormProps {
   projectId: number;
@@ -27,13 +36,8 @@ interface NewChatFormProps {
   create?: (input: NewSession) => Promise<Created>;
   /** What else decides what `create` makes: another one is another request. */
   createScope?: string;
-  /**
-   * Told of each send, which goes on when the form is gone: it settles once the draft is cleared or left, with why it
-   * failed, if it did.
-   */
-  onSending?: (sending: Promise<SessionRefusal | null>) => void;
-  /** Why an earlier send of this draft failed. */
-  initialRefusal?: SessionRefusal | null;
+  /** What is said of a send that outlives its form, where "conversation" is not the word for what it makes. */
+  earlierSend?: EarlierSendWording;
   /**
    * Beside the server and the folder, in every state of the form: what is there chooses what the form is for, so the form
    * stays as it is while that project's folders are read or when it has none.
@@ -41,19 +45,48 @@ interface NewChatFormProps {
   place?: ReactNode;
 }
 
-export default function NewChatForm({ projectId, onCreated, onCancel, draftKey = `new-${projectId}`, create = createSession, createScope, onSending, initialRefusal = null, place }: NewChatFormProps) {
+/** The form of a new conversation. A send that goes on after its form is waited out by the next form of the same draft. */
+export default function NewChatForm(props: NewChatFormProps) {
+  const draftKey = props.draftKey ?? `new-${props.projectId}`;
+  return <DraftForm key={draftKey} {...props} draftKey={draftKey} />;
+}
+
+function DraftForm(props: NewChatFormProps & { draftKey: string }) {
   const { t } = useTranslation(['chat', 'common']);
+  const earlier = useEarlierSend(props.draftKey);
+  if (!earlier.waiting) return <Form {...props} initialRefusal={earlier.failed} />;
+  return (
+    <div className="chat-new">
+      <h2 className="chat-new-title">{t('newHeading')}</h2>
+      <p className="chat-new-sending" role="status"><Spinner size={14} />{props.earlierSend?.sending ?? t('earlierSend.sending')}</p>
+      <p className="chat-hint">{props.earlierSend?.hint ?? t('earlierSend.hint')}</p>
+      {props.onCancel && <div className="chat-new-settings"><Button size="sm" onClick={props.onCancel}>{t('common:actions.close')}</Button></div>}
+    </div>
+  );
+}
+
+/** `initialRefusal`: why an earlier send of this draft failed. */
+function Form({ projectId, onCreated, onCancel, draftKey, create = createSession, createScope, earlierSend, initialRefusal, place }: NewChatFormProps & { draftKey: string; initialRefusal: SessionRefusal | null }) {
+  const { t } = useTranslation(['chat', 'common']);
+  const { showToast } = useToast();
   const confirm = useConfirm();
-  const [selectedServer, setSelectedServer] = useState('');
-  const [cwd, setCwd] = useState('');
-  const [settings, setSettings] = useState<AgentSettings>(loadChatDefaults);
+  const [saved] = useState(() => loadDraftChoices(draftKey));
+  const savedPlace = saved?.projectId === projectId ? saved : null;
+  const [selectedServer, setSelectedServer] = useState(savedPlace?.serverName ?? '');
+  const [cwd, setCwd] = useState(savedPlace?.cwd ?? '');
+  const [settings, setSettings] = useState<AgentSettings>(() => saved?.settings ?? loadChatDefaults());
   // What is written before there is a conversation is kept.
   const [message, setWritten] = useState(() => loadDraft(draftKey));
+  /** There is something of this draft to keep the choices with. */
+  const [touched, setTouched] = useState(() => saved !== null || message !== '');
   const setMessage = (text: string) => {
     setWritten(text);
     saveDraft(draftKey, text);
-    // Nothing of what was written is left behind in the request kept for it.
-    if (text === '') keep(null);
+    setTouched(text !== '');
+    // Nothing of what was written is left behind in what is kept for it.
+    if (text !== '') return;
+    keep(null);
+    saveDraftChoices(draftKey, null);
   };
   const [agentOpen, setAgentOpen] = useState(false);
   const { agents } = useAgentDefinitions('worker');
@@ -69,6 +102,8 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
   }
   const start = useStartFolders(projectId, selectedServer);
   const ready = !start.loading && !start.error && start.servers.length > 0;
+  // One kept with the draft may be gone since.
+  if (ready && selectedServer && !start.servers.some((row) => row.serverName === selectedServer)) setSelectedServer('');
   // Set at once, unlike `busy`: a second press before the next render must not start a second chat.
   const starting = useRef(false);
   /** The request under way or kept: see `newRequest.ts`. */
@@ -76,6 +111,10 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
   const keep = (value: NewRequest | null) => {
     request.current = value;
     saveNewRequest(draftKey, value);
+  };
+  const choose = (next: AgentSettings) => {
+    setSettings(next);
+    setTouched(true);
   };
   const textRef = useRef<HTMLTextAreaElement>(null);
   const placeRef = useRef<HTMLFieldSetElement>(null);
@@ -92,6 +131,19 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
   const panelId = useId();
   const hintId = useId();
   const selected = ready ? start.folders.find((folder) => folder.cwd === cwd) ?? start.folders[0] : undefined;
+  const selectedCwd = selected?.cwd;
+  useEffect(() => {
+    if (touched && selectedCwd !== undefined) saveDraftChoices(draftKey, { projectId, serverName: start.serverName, cwd: selectedCwd, settings });
+  }, [touched, draftKey, projectId, start.serverName, selectedCwd, settings]);
+  // Sent or emptied in another tab of the browser: a form that still holds that text does not send it again.
+  const written = useRef(message);
+  written.current = message;
+  useEffect(() => onDraftRemovedElsewhere(draftKey, (removed) => {
+    if (written.current !== removed) return;
+    request.current = null;
+    setWritten('');
+    setTouched(false);
+  }), [draftKey]);
 
   /**
    * The conversation to start with; a folder used for the first time is asked about once. Null when the person says no.
@@ -125,8 +177,13 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
     const text = message.trim();
     // The conversation's view sends it as soon as it opens; it is kept with its ID until the hub has it.
     if (text && !enqueue(session.id, text, request.current!.id)) return { error: isHubRolledBack() ? t('common:hubVersion.refused') : t('errors.cannot_keep') };
-    saveDraft(draftKey, '');
-    keep(null);
+    // Only what was sent is cleared: what has been written for this draft since stays.
+    if (loadDraft(draftKey).trim() === text) {
+      saveDraft(draftKey, '');
+      saveDraftChoices(draftKey, null);
+    }
+    request.current = null;
+    if (loadNewRequest(draftKey)?.id === input.requestId) saveNewRequest(draftKey, null);
     onCreated(session, session.title ?? (text.split('\n')[0] || null));
     return null;
   };
@@ -151,7 +208,10 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
     })
       .catch((err: unknown): SessionRefusal => ({ error: err instanceof Error ? err.message : String(err) }))
       .then((failed) => { setRefusal(failed); return failed; });
-    onSending?.(sending);
+    trackSend(draftKey, sending, (failed) => {
+      const reason = sessionErrorText(t, failed);
+      showToast(earlierSend ? earlierSend.failed(reason) : t('earlierSend.failed', { reason }), { error: true });
+    });
     await sending;
     starting.current = false;
     setBusy(false);
@@ -225,7 +285,7 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
       </div>
       {agentOpen && (
         <div className="chat-new-panel" id={panelId} {...held}>
-          <ModelEffortFields value={settings} onChange={setSettings} />
+          <ModelEffortFields value={settings} onChange={choose} />
         </div>
       )}
       <div className="chat-new-settings" {...held}>
@@ -234,7 +294,7 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
         {ready && (start.servers.length > 1 ? (
           <span className="chat-new-chip chat-new-choice">
             <Icon name="servers" size={14} />
-            <select aria-label={t('server')} value={start.serverName} onChange={(e) => { setSelectedServer(e.target.value); setCwd(''); }}>
+            <select aria-label={t('server')} value={start.serverName} onChange={(e) => { setSelectedServer(e.target.value); setCwd(''); setTouched(true); }}>
               {start.servers.map((row) => <option key={row.serverName} value={row.serverName}>{row.serverName}</option>)}
             </select>
             {chevron}
@@ -248,7 +308,7 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
         ))}
         {ready && <span className="chat-new-chip chat-new-choice">
           <Icon name="folder-open" size={14} />
-          <select aria-label={t('folder')} title={selected?.cwd} value={selected?.cwd ?? ''} disabled={!selected} aria-busy={start.foldersLoading} onChange={(e) => setCwd(e.target.value)}>
+          <select aria-label={t('folder')} title={selected?.cwd} value={selected?.cwd ?? ''} disabled={!selected} aria-busy={start.foldersLoading} onChange={(e) => { setCwd(e.target.value); setTouched(true); }}>
             {start.folders.map((folder) => (
               <option key={folder.cwd} value={folder.cwd} title={folder.cwd}>
                 {folderName(folder.cwd, start.folders)}{folder.isProjectFolder && folder.branch ? `（${folder.branch}）` : ''}
@@ -263,7 +323,7 @@ export default function NewChatForm({ projectId, onCreated, onCancel, draftKey =
             aria-label={t('permission.label')}
             aria-describedby={hintId}
             value={settings.permissionMode}
-            onChange={(e) => setSettings({ ...settings, permissionMode: e.target.value as AgentSettings['permissionMode'] })}
+            onChange={(e) => choose({ ...settings, permissionMode: e.target.value as AgentSettings['permissionMode'] })}
           >
             <option value="bypassPermissions">{t('permission.bypassPermissions')}</option>
             <option value="default">{t('permission.default')}</option>

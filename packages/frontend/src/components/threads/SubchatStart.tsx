@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { useToast } from '../../hooks/useToast';
@@ -10,6 +10,7 @@ import { useOpenThread } from '../frame/next/useOpenThread';
 import { Button, EmptyState } from '../ui';
 import { ThreadContext } from './threadChatContext';
 import ThreadComposer from './ThreadComposer';
+import { adoptFirstDraft, subchatDraftKey } from './threadDrafts';
 
 interface SubchatStartProps {
   isVisible: boolean;
@@ -36,6 +37,8 @@ export default function SubchatStart({ isVisible, close, onMade }: SubchatStartP
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+  // Once, and before the form reads its draft.
+  useState(() => { if (!gone && thread.archivedAt === null) adoptFirstDraft(thread); });
 
   const closeButton = <Button size="sm" onClick={close}>{t('frame.next.tabs.closeTab')}</Button>;
   if (gone) return <EmptyState title={t('thread.notFound')} action={closeButton} />;
@@ -68,7 +71,7 @@ export default function SubchatStart({ isVisible, close, onMade }: SubchatStartP
     <div className="thread-subchat thread-compose">
       <ThreadComposer
         thread={thread}
-        draftKey={`subchat-${thread.id}`}
+        draftKey={subchatDraftKey(thread.id)}
         onCreated={(session, title, projectId) => void created(session, title, projectId)}
         onCancel={cancel}
       />

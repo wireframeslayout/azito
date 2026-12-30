@@ -17,6 +17,7 @@ vi.mock('./useStartFolders', () => ({
   useStartFolders: () => folders.current,
   folderName: () => 'p',
 }));
+vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: () => {} }) }));
 vi.mock('../../hooks/useAgentDefinitions', () => ({ useAgentDefinitions: () => ({ agents: [] }) }));
 
 afterEach(() => { vi.unstubAllGlobals(); confirm.mockClear(); localStorage.clear(); resetOutbox(); });
@@ -202,4 +203,39 @@ it('asks once more with a new ID when the conversation of the ID is archived, an
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
   expect(sent).toHaveLength(2);
   expect(screen.getByRole('textbox', { name: 'firstMessage' })).toHaveValue('kept');
+});
+
+const textbox = () => screen.getByRole('textbox', { name: 'firstMessage' });
+const writeText = (value: string) => act(async () => { fireEvent.change(textbox(), { target: { value } }); });
+
+it('comes back with the server, the folder and the permissions chosen for what was written', async () => {
+  folders.current = { ...LISTED, servers: [{ serverName: 'local' }, { serverName: 'other' }], folders: [...LISTED.folders, { cwd: '/w', branch: 'b', isProjectFolder: false }] };
+  const first = render(<NewChatForm projectId={1} onCreated={() => {}} />);
+  await writeText('there');
+  await act(async () => {
+    fireEvent.change(screen.getByRole('combobox', { name: 'folder' }), { target: { value: '/w' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'permission.label' }), { target: { value: 'default' } });
+  });
+  first.unmount();
+  render(<NewChatForm projectId={1} onCreated={() => {}} />);
+  expect(screen.getByRole('combobox', { name: 'folder' })).toHaveValue('/w');
+  expect(screen.getByRole('combobox', { name: 'permission.label' })).toHaveValue('default');
+  // Emptied: nothing of the draft is left.
+  await writeText('');
+  expect(localStorage.getItem('azito.transcript.draftChoices.new-1')).toBeNull();
+  folders.current = LISTED;
+});
+
+it.each([
+  ['empties a form that was not written in since', 'sent', ''],
+  ['keeps what was written in it since', 'sent and more', 'sent and more'],
+])('when another tab of the browser has sent the draft, %s', async (_what, inThisForm, left) => {
+  localStorage.setItem('azito.transcript.draft.new-1', 'sent');
+  render(<NewChatForm projectId={1} onCreated={() => {}} />);
+  if (inThisForm !== 'sent') await writeText(inThisForm);
+  localStorage.removeItem('azito.transcript.draft.new-1');
+  await act(async () => {
+    window.dispatchEvent(new StorageEvent('storage', { key: 'azito.transcript.draft.new-1', oldValue: 'sent', newValue: null }));
+  });
+  expect(textbox()).toHaveValue(left);
 });

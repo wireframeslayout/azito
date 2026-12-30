@@ -108,3 +108,66 @@ test('a side chat is started to the right, comes back after a reload, and fits a
   await expect.poll(() => noSideScroll(page)).toBe(true);
   await shot(page, 'phone-320-single-with-tabs');
 });
+
+/** On a new thread's page, with the folder trusted already. */
+async function threadPage(page: Page, title: string, projectId: number | null): Promise<number> {
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  await page.addInitScript(([token]) => {
+    sessionStorage.setItem('azito_ui_token', token);
+    localStorage.setItem('azito-language', 'ja');
+    localStorage.setItem('azito.workspaceFrame', 'next');
+  }, [hub.harness.uiToken]);
+  const { id } = await hub.harness.api<{ id: number }>('/threads', { method: 'POST', body: JSON.stringify({ title, projectId }) });
+  await page.goto(`${hub.harness.baseUrl}/?thread=${id}`);
+  return id;
+}
+const firstText = (page: Page) => page.getByRole('textbox', { name: '最初の発言' }).filter({ visible: true });
+const addSideChat = async (page: Page) => {
+  await plus(page).first().click();
+  await page.getByRole('menuitem', { name: 'サブチャット' }).click();
+};
+
+test('a start tab closed while the conversation is being made does not send it twice', async ({ page }) => {
+  const id = await threadPage(page, '閉じて開く', hub.projectId);
+  await firstText(page).fill('最初');
+  await page.getByRole('button', { name: '開始' }).click();
+  await expect(done(page)).toHaveCount(1);
+
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/threads/*/conversations', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await addSideChat(page);
+  await firstText(page).fill('一度だけ');
+  await page.getByRole('button', { name: '開始' }).click();
+  await page.getByRole('button', { name: 'サブチャット を閉じる' }).click();
+  await addSideChat(page);
+  await expect(page.getByText('送信中…').filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '開始' })).toHaveCount(0);
+  release();
+  await expect(firstText(page)).toHaveValue('');
+  await expect.poll(() => hub.given('一度だけ')).toBe(1);
+  const thread = await hub.harness.api<{ conversationList: unknown[] }>(`/threads/${id}`);
+  expect(thread.conversationList).toHaveLength(2);
+});
+
+test('the project chosen for a side chat of a thread across projects comes back', async ({ page }) => {
+  const other = await hub.harness.createProject('other');
+  await threadPage(page, '横断の相談', null);
+  const project = page.getByRole('combobox', { name: 'プロジェクト', exact: true }).filter({ visible: true });
+  await project.selectOption(String(hub.projectId));
+  await firstText(page).fill('横断の最初');
+  await page.getByRole('button', { name: '開始' }).click();
+  await expect(done(page)).toHaveCount(1);
+
+  await addSideChat(page);
+  await expect(project).toHaveValue(String(hub.projectId));
+  await project.selectOption(String(other));
+  await page.getByRole('button', { name: 'サブチャット を閉じる' }).click();
+  await addSideChat(page);
+  await expect(project).toHaveValue(String(other));
+  await page.reload();
+  await expect(project).toHaveValue(String(other));
+});

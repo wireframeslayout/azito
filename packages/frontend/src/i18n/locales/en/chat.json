@@ -4,6 +4,11 @@
   "numberLabel": "Chat number",
   "new": "New chat",
   "newHeading": "What shall we work on?",
+  "earlierSend": {
+    "sending": "Sending…",
+    "hint": "A conversation is being made with what you sent before. Wait until it is done.",
+    "failed": "The conversation could not be started: {{reason}}"
+  },
   "modelDefault": "Default model",
   "start": "Start",
   "open": "Open",

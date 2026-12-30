@@ -12,6 +12,7 @@ import { PLUS_ITEMS } from './plusItems';
 import PlusMenu from './PlusMenu';
 import ThreadArchivedBar from './ThreadArchivedBar';
 import ThreadComposer from './ThreadComposer';
+import { firstDraftKey } from './threadDrafts';
 import ThreadFailureNotice from './ThreadFailureNotice';
 import ThreadHeader from './ThreadHeader';
 import ThreadPanes from './ThreadPanes';
@@ -149,7 +150,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
             {!hasConversations && <div className="thread-compose-task"><OpenTaskButton thread={data} /></div>}
             <ThreadComposer
               thread={data}
-              draftKey={`new-thread-${data.id}`}
+              draftKey={firstDraftKey(data.id)}
               onCreated={(session) => { compose.close(); onSelectSession(session.id); refresh(); }}
               onCancel={hasConversations ? cancel : undefined}
             />

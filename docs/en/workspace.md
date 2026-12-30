@@ -130,6 +130,7 @@ The area under a thread's heading can be split into tabs. The first is "Chat" (t
 
 - "+" opens the "Add a tab" menu. Under it, "Open in" chooses "Current tab" (the pane whose "+" was pressed), "Right" or "Below"; a side where nothing can be split is not offered. At 768px and under it is a sheet from the bottom, and the tab opens in that pane.
 - "Side chat" starts another conversation in the same thread. A thread has one start tab; on sending, the conversation's tab takes its place. If the start tab was closed meanwhile, the toast's "Open" opens the conversation.
+- What is written, with the project, server, folder and permissions chosen for it, stays in this browser until it is sent. A form opened anew while the send is under way waits for it, so nothing is made twice. A text left unsent in the form of a thread with no conversation moves into the side chat when that is opened.
 - An archived thread and a read-only device have no "+".
 - Where the screen is narrow, there is a tab row and the thread has one conversation, the conversation row is left out.
 - There are at most three panes, side by side and stacked. A pane is never smaller than 300px wide and 160px high; where one does not fit, it cannot be split. Moving, splitting, closing and reordering work as for the tabs above, with "Split down", "Move down" and "Move up" added.

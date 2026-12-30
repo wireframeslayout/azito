@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useWorkspaceCatalog } from '../../hooks/useWorkspaceCatalog';
 import { createThreadConversation, type MadeConversation } from '../chat/createSession';
+import { loadDraftChoices, saveDraftChoices } from '../chat/draftChoices';
 import NewChatForm from '../chat/NewChatForm';
+import { loadDraft } from '../transcript/transcriptDrafts';
 import { Button } from '../ui';
 import ProjectChoice from './ProjectChoice';
 import { threadProjects } from './threadProjects';
@@ -19,11 +22,22 @@ interface ThreadComposerProps {
 /** Starts a conversation of a thread. A thread across projects asks for the project first. */
 export default function ThreadComposer({ thread, draftKey, onCreated, onCancel }: ThreadComposerProps) {
   const { t } = useTranslation(['workspace', 'chat', 'common']);
-  // Across projects, a thread with conversations starts from the project of the one made last. Taken once: a conversation
-  // made meanwhile does not change what the person is writing for.
-  const [chosen, setChosen] = useState<number | null>(() => (thread.conversationList.length > 0 ? threadProjects(thread)[0] : null));
-  const projectId = thread.projectId ?? chosen;
-  const choice = thread.projectId === null ? <ProjectChoice variant="chip" value={chosen} onChange={setChosen} /> : undefined;
+  const { allProjects, projectsLoaded } = useWorkspaceCatalog();
+  // Across projects: the project chosen for the draft. A text whose project is not known is asked about; with no text,
+  // a thread with conversations starts from the project of the one made last. Taken once: a conversation made meanwhile
+  // does not change what the person is writing for.
+  const [chosen, setChosen] = useState<number | null>(() => {
+    const saved = loadDraftChoices(draftKey);
+    if (saved) return saved.projectId;
+    return loadDraft(draftKey) === '' && thread.conversationList.length > 0 ? threadProjects(thread)[0] : null;
+  });
+  const gone = projectsLoaded && !allProjects.some((project) => project.id === chosen);
+  const projectId = thread.projectId ?? (gone ? null : chosen);
+  const choose = (next: number) => {
+    setChosen(next);
+    saveDraftChoices(draftKey, { projectId: next, serverName: '', cwd: '', settings: loadDraftChoices(draftKey)?.settings });
+  };
+  const choice = thread.projectId === null ? <ProjectChoice variant="chip" value={chosen} onChange={choose} /> : undefined;
 
   if (projectId === null) {
     return (

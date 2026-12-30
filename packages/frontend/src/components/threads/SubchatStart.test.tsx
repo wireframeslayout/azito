@@ -1,5 +1,5 @@
 // Another conversation started beside the thread's: the real tabs, form and outbox; the hub and the views are made up.
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useEffect } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   openThread: vi.fn(),
   archived: false,
   conversations: 1,
+  across: false,
+  projects: [1, 2],
 }));
 
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: vi.fn() }));
@@ -30,6 +32,7 @@ vi.mock('../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ se
 vi.mock('../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ setActiveTabId: () => {}, setWatchedThreadId: () => {} }) }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.showToast }), useToastClearance: () => {} }));
 vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => [] }));
+vi.mock('../../hooks/useWorkspaceCatalog', () => ({ useWorkspaceCatalog: () => ({ allProjects: mocks.projects.map((id) => ({ id, name: `p${id}` })), projectsLoaded: true, error: null, refresh: () => {} }) }));
 vi.mock('../../hooks/useAgentDefinitions', () => ({ useAgentDefinitions: () => ({ agents: [] }) }));
 vi.mock('../chat/useStartFolders', () => ({
   folderName: (cwd: string) => cwd,
@@ -51,7 +54,7 @@ vi.mock('../chat/ChatTab', () => ({ default: ({ sessionId }: { sessionId: number
 vi.mock('../StorageFilePreview', () => ({ default: ({ originalName }: { originalName: string }) => <p>{originalName}</p> }));
 
 const detail = () => ({
-  id: 1, title: 'Plan', projectId: 1, parentId: null, mainSessionId: 1, archivedAt: mocks.archived ? '2026-01-01' : null, run: null,
+  id: 1, title: 'Plan', projectId: mocks.across ? null : 1, parentId: null, mainSessionId: 1, archivedAt: mocks.archived ? '2026-01-01' : null, run: null,
   parent: null, subthreads: [], openActions: { confirm: 0, todo: 0 },
   conversationList: Array.from({ length: mocks.conversations }, (_, i) => (
     { id: i + 1, number: i + 1, title: 'Talk', projectId: 1, activity: 'idle', archivedAt: null, updatedAt: '2026-01-01 00:00:00' }
@@ -102,6 +105,8 @@ beforeEach(async () => {
   resetOutbox();
   mocks.archived = false;
   mocks.conversations = 1;
+  mocks.across = false;
+  mocks.projects = [1, 2];
   mocks.post.mockClear();
   mocks.showToast.mockClear();
   mocks.openThread.mockClear();
@@ -247,4 +252,142 @@ it('has no "+" in an archived thread, and no form in a start tab left there', as
   await click(screen.getByRole('tab', { name: 'Side chat' }));
   expect(screen.queryByRole('textbox', { name: 'First message' })).toBeNull();
   expect(screen.getAllByText('This thread is archived').length).toBeGreaterThan(0);
+});
+
+const closeSubchat = () => click(screen.getByRole('button', { name: 'Close Side chat' }));
+const draft = (key: string) => localStorage.getItem(`azito.transcript.draft.${key}`);
+/** As after a reload of the page: nothing is left but what the browser keeps. */
+async function reload(): Promise<void> {
+  cleanup();
+  resetOutbox();
+  await mount();
+}
+
+describe('a start tab closed while its conversation is being made, and opened again', () => {
+  const reopened = async () => {
+    await mount();
+    await addSubchat();
+    const release = held();
+    await send('go');
+    await closeSubchat();
+    await addSubchat();
+    return release;
+  };
+
+  it('waits for the send instead of offering it again, and starts empty', async () => {
+    const release = await reopened();
+    expect(screen.getByRole('status')).toHaveTextContent('Sending');
+    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
+    await release();
+    expect(written()).toHaveValue('');
+    expect(asked()).toHaveLength(1);
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a text written for the draft since', async () => {
+    const release = await reopened();
+    // As another tab of the browser writes it.
+    localStorage.setItem('azito.transcript.draft.subchat-1', 'another');
+    await release();
+    expect(written()).toHaveValue('another');
+  });
+
+  it('says why the send failed, with what was written', async () => {
+    let fail!: (value: unknown) => void;
+    const waiting = new Promise((resolve) => { fail = resolve; });
+    answer = () => waiting;
+    await mount();
+    await addSubchat();
+    await send('go');
+    await closeSubchat();
+    await addSubchat();
+    await act(async () => { fail({ status: 409, body: { error: 'no room' } }); });
+    expect(screen.getByRole('alert')).toHaveTextContent('no room');
+    expect(written()).toHaveValue('go');
+    expect(mocks.showToast).not.toHaveBeenCalled();
+  });
+
+  it('says in a toast that the send failed when no form is up', async () => {
+    let fail!: (value: unknown) => void;
+    const waiting = new Promise((resolve) => { fail = resolve; });
+    answer = () => waiting;
+    await mount();
+    await addSubchat();
+    await send('go');
+    await closeSubchat();
+    await act(async () => { fail({ status: 409, body: { error: 'no room' } }); });
+    expect(mocks.showToast).toHaveBeenCalledWith('The conversation could not be started: no room', { error: true });
+  });
+});
+
+describe('what was written in the first form of a thread', () => {
+  const writeFirst = async () => {
+    mocks.conversations = 0;
+    await mount();
+    await act(async () => { fireEvent.change(written(), { target: { value: 'left behind' } }); });
+  };
+
+  it('stays there while that form is the thread\'s', async () => {
+    await writeFirst();
+    await addSubchat();
+    // The one behind has no name to be found by.
+    expect([...document.querySelectorAll('textarea')].map((box) => box.value)).toEqual(['left behind', '']);
+    expect(draft('new-thread-1')).toBe('left behind');
+  });
+
+  it('comes into the side chat once the thread has a conversation, also after a reload', async () => {
+    await writeFirst();
+    mocks.conversations = 1;
+    await reload();
+    await addSubchat();
+    expect(written()).toHaveValue('left behind');
+    expect(draft('new-thread-1')).toBeNull();
+    expect(draft('subchat-1')).toBe('left behind');
+  });
+
+  it('does not take the place of what the side chat already has', async () => {
+    localStorage.setItem('azito.transcript.draft.new-thread-1', 'older');
+    localStorage.setItem('azito.transcript.draft.subchat-1', 'newer');
+    await mount();
+    await addSubchat();
+    expect(written()).toHaveValue('newer');
+    expect(draft('new-thread-1')).toBe('older');
+  });
+});
+
+describe('the project of a side chat of a thread across projects', () => {
+  const project = () => screen.getByRole('combobox', { name: 'Project', hidden: true }) as HTMLSelectElement;
+  const chooseAndWrite = async () => {
+    mocks.across = true;
+    await mount();
+    await addSubchat();
+    await act(async () => { fireEvent.change(project(), { target: { value: '2' } }); });
+    await act(async () => { fireEvent.change(written(), { target: { value: 'for two' } }); });
+  };
+
+  it('is the one chosen, when the form is closed and opened again and after a reload', async () => {
+    await chooseAndWrite();
+    await closeSubchat();
+    await addSubchat();
+    expect(project().value).toBe('2');
+    await reload();
+    expect(project().value).toBe('2');
+    expect(written()).toHaveValue('for two');
+  });
+
+  it('is asked for when the chosen one is gone', async () => {
+    await chooseAndWrite();
+    mocks.projects = [1];
+    await reload();
+    expect(project().value).toBe('');
+    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
+  });
+
+  it('is asked for when a text is there and its project is not known', async () => {
+    mocks.across = true;
+    localStorage.setItem('azito.transcript.draft.subchat-1', 'whose');
+    await mount();
+    await addSubchat();
+    expect(project().value).toBe('');
+  });
 });
