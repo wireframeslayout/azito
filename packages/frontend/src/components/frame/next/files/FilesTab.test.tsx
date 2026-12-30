@@ -39,7 +39,7 @@ vi.mock('../../../../hooks/useWorkspaceCatalog', () => {
 });
 vi.mock('../../../../hooks/useToast', () => {
   const value = { showToast: () => {} };
-  return { useToast: () => value, useToastClearance: () => {} };
+  return { useToast: () => value };
 });
 vi.mock('../../../editor/CodeEditorView', () => ({
   default: ({ value, onChange }: { value: string; onChange: (next: string) => void }) => <textarea aria-label="editor" value={value} onChange={(e) => onChange(e.target.value)} />,

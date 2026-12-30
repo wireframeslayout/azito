@@ -49,7 +49,7 @@ vi.mock('../../hooks/useWorkspaceCatalog', () => {
   const value = { allProjects: [], allTasks: [], projectsLoaded: true, error: null };
   return { useWorkspaceCatalog: () => value };
 });
-vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }), useToastClearance: () => {} }));
+vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
 vi.mock('../frame/next/useOpenThread', () => ({ useOpenThread: () => mocks.openThread }));
 vi.mock('../frame/next/useOpenActions', () => ({ useOpenActions: () => mocks.openActions }));
 vi.mock('../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openChat: mocks.openChat }) }));

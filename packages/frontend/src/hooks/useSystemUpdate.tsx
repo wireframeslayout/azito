@@ -69,6 +69,10 @@ const STATUS_POLL_INTERVAL_MS = 3600000;
 const PROGRESS_POLL_INTERVAL_MS = 2000;
 const HEALTH_POLL_INTERVAL_MS = 2000;
 const RELOAD_DELAY_MS = 1500;
+/** The result this browser has shown: it is not brought up again. */
+const SEEN_RESULT_KEY = 'azito-update-dismissed';
+
+const resultKey = (state: UpdateState) => `${state.toVersion}:${state.startedAt}`;
 
 interface SystemUpdateContextValue {
   status: UpdateStatusResponse | null;
@@ -76,6 +80,8 @@ interface SystemUpdateContextValue {
   loading: boolean;
   checking: boolean;
   showOverlay: boolean;
+  /** The page is about to be loaded again by itself. */
+  reloading: boolean;
   /**
    * Whether an update can be started right now. Kept here rather than
    * recomputed per screen so the status bar dropdown and the settings page
@@ -101,6 +107,7 @@ export const SystemUpdateContext = createContext<SystemUpdateContextValue>({
   loading: false,
   checking: false,
   showOverlay: false,
+  reloading: false,
   canStart: false,
   channel: null,
   versions: [],
@@ -131,6 +138,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   const [loadingVersions, setLoadingVersions] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [reloadScheduled, setReloadScheduled] = useState(false);
+  const [runningVersion, setRunningVersion] = useState<string | null>(null);
   const progressPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const healthPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -220,7 +228,6 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
     const res = await callApi('POST /api/system/update');
     if (res.started) {
       setOverlayDismissed(false);
-      try { localStorage.removeItem('azito-update-dismissed'); } catch { /* localStorage unavailable */ }
       await fetchProgress();
       pollProgress();
       return { started: true };
@@ -254,7 +261,6 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
     const res = await callApi('POST /api/system/update', { body: { version } });
     if (res.started) {
       setOverlayDismissed(false);
-      try { localStorage.removeItem('azito-update-dismissed'); } catch { /* localStorage unavailable */ }
       await fetchProgress();
       pollProgress();
       return { started: true };
@@ -262,15 +268,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
     return { started: false, error: res.error };
   }, [fetchProgress, pollProgress]);
 
-  const dismissOverlay = useCallback(() => {
-    setOverlayDismissed(true);
-    const state = progress?.state;
-    if (state && (state.status === 'success' || state.status === 'failed') && state.completedAt) {
-      try {
-        localStorage.setItem('azito-update-dismissed', `${state.toVersion}:${state.completedAt}`);
-      } catch { /* localStorage unavailable */ }
-    }
-  }, [progress]);
+  const dismissOverlay = useCallback(() => setOverlayDismissed(true), []);
 
   // Initial mount: fetch status, and check progress in case the page was reloaded mid-update
   // (overlay recovery — the update was already running before this session started).
@@ -289,8 +287,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
         }
       } else if (result.state && (result.state.status === 'success' || result.state.status === 'failed')) {
         try {
-          const dismissed = localStorage.getItem('azito-update-dismissed');
-          if (dismissed === `${result.state.toVersion}:${result.state.completedAt}`) {
+          if (localStorage.getItem(SEEN_RESULT_KEY) === resultKey(result.state)) {
             setOverlayDismissed(true);
           }
         } catch { /* localStorage unavailable */ }
@@ -328,7 +325,30 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   useEffect(() => { setHubUpdating(updating); }, [updating]);
 
   const effectiveState: SystemUpdateStatus | undefined = restarting ? 'restarting' : progress?.state?.status;
-  const showOverlay = !overlayDismissed && shouldShowOverlayForStatus(effectiveState);
+  const finished = effectiveState === 'success' || effectiveState === 'failed' ? progress!.state! : null;
+
+  const succeeded = effectiveState === 'success' ? resultKey(finished!) : null;
+  useEffect(() => {
+    if (succeeded === null) return;
+    // A hub that cannot be asked leaves the version unknown: nothing is shown, and the next load asks again.
+    void callApi('GET /api/health').then((health) => setRunningVersion(health.version), () => {});
+  }, [succeeded]);
+
+  // A success is told only while the hub runs the version it went to (it may have been put back since).
+  const showOverlay = !overlayDismissed && shouldShowOverlayForStatus(effectiveState)
+    && (effectiveState !== 'success' || runningVersion === finished!.toVersion);
+
+  const shownResult = showOverlay && finished ? resultKey(finished) : null;
+  useEffect(() => {
+    if (shownResult === null) return;
+    const remember = () => {
+      if (document.visibilityState !== 'visible') return;
+      try { localStorage.setItem(SEEN_RESULT_KEY, shownResult); } catch { /* localStorage unavailable */ }
+    };
+    remember();
+    document.addEventListener('visibilitychange', remember);
+    return () => document.removeEventListener('visibilitychange', remember);
+  }, [shownResult]);
 
   const canStart = status?.status === 'update-available' && status.runningTasks === 0;
   const channel = status?.channel ?? null;
@@ -339,6 +359,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
     loading,
     checking,
     showOverlay,
+    reloading: reloadScheduled,
     canStart,
     channel,
     versions,

@@ -220,7 +220,7 @@ describe.skipIf(process.platform !== 'win32' || !fs.existsSync(MISAO_CLI))('remo
     expect(await pipeUp(pipeOf(misaoRoot))).toBe(true);
 
     const seen = await describeDaemons(misaoRoot);
-    const result = await deployer.uninstall('ci', host, { removeMisao: true });
+    const result = await deployer.uninstall('ci', host, { removeMisao: true, hubId: 'ci-hub' });
 
     const step = (id: string): string | undefined => result.steps.find((s) => s.id === id)?.outcome;
     expect([step('misaoTask'), step('misaoProcesses'), step('misaoFolder')], `${JSON.stringify(result.steps)}\nthe daemon as the host saw it: ${seen}`).toEqual(['done', 'absent', 'done']);

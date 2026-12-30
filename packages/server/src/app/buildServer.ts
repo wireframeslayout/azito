@@ -49,6 +49,7 @@ import usageRoutes from '../modules/usage/routes';
 import webhookRoutes from '../modules/notifications/webhooks';
 import agentSignalRoutes from '../modules/tasks/turns/agentSignalRoutes';
 import windowsRoutes from '../modules/windows/routes';
+import { plainWindowFolder } from '../modules/windows/plainWindowFolder';
 import windowAttachmentRoutes from '../modules/windows/windowAttachmentRoutes';
 import windowFileRoutes from '../modules/windows/windowFileRoutes';
 import { WindowAttachmentService } from '../modules/windows/WindowAttachmentService';
@@ -578,6 +579,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(sessionsRoutes, {
     serverRepo, tmux: tmuxClient, uiToken: wiring.uiToken, muxDriverRegistry, windowRepo, notificationBus, resourceGuard, serverIsolationMutex,
     // A host that starts a worker as a program (Windows) gets the agent as its new window's first pane; any other types it into a shell.
+    hostFiles: (server) => transportFactory.getFileOps(server),
     planNewWindowProgram: async (server, request) => (
       workerStartsAsProgram(transportFactory.hostProfileFor(server))
         ? planNewWindowProgram(sessionStrategyFactory, () => transportFactory.getFileOps(server), (spec) => transportFactory.getTransport(server).run(spec), request)
@@ -662,6 +664,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(windowsRoutes, {
     windowRepo, projectRepo, taskRepo, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory,
     respawnService: windowRespawnService, sleepService: windowSleepService,
+    plainWindowFolder: (projectId, server, directory) =>
+      plainWindowFolder(transportFactory.getFileOps(server), projectServerRepo.find(projectId, server.name)?.workingDirectory || null, directory),
     sessionStrategyFactory, sessionCaptureService, supervisorRegistry,
     windowActivityStatusService, notificationBus, resourceGuard, harnessPrefix, invalidateSessionCache,
     uiToken: wiring.uiToken, buildSecondaryWindowEnv, serverIsolationMutex,
@@ -816,7 +820,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   });
   await app.register(systemRoutes, { systemUpdateService, channelResolver, misaoService: wiring.misaoService });
   await app.register(generationRoutes, { gate: confirmationGate, cliWrapper: wiring.cliWrapperState });
-  await app.register(agentUninstallRoutes, { serverRepo, agentInstaller, serverIsolationMutex, conversations: wiring.sessions.servers });
+  await app.register(agentUninstallRoutes, { serverRepo, agentInstaller, serverIsolationMutex, conversations: wiring.sessions.servers, hubId: wiring.sessions.hubId });
   await app.register(agentMisaoRoutes, {
     serverRepo,
     transportFactory,
@@ -1003,6 +1007,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   executeTaskUseCase.events.on('log', (entry: { taskId: number; type: string; content: { status?: string; reason?: string } }) => {
     if (entry.type !== 'status_change' || !entry.content.status) return;
     const task = taskRepo.findById(entry.taskId);
+    const waitNo = wiring.waitNumberOfTask(entry.taskId, entry.content.status);
     notificationBus.emit({
       type: 'task:status',
       payload: {
@@ -1013,6 +1018,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         // Notification-only statuses (e.g. worker_launch_failed, #639) carry a short reason code (not shown in the
         // UI; the sentence comes from the frontend i18n); real status transitions have none and the field stays absent.
         ...(entry.content.reason ? { reason: entry.content.reason } : {}),
+        ...(waitNo !== undefined && { waitNo }),
       },
     });
   });

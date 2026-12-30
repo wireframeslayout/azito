@@ -10,7 +10,7 @@ const reload = vi.fn();
 let state: Record<string, unknown> | null;
 let version: string;
 const asked = (path: string) => mocks.api.mock.calls.filter(([p]) => p === path).length;
-const done = (status: string) => ({ status, step: 'health-check', fromVersion: 'v1', toVersion: 'v2', completedAt: 'T1', steps: [] });
+const done = (status: string) => ({ status, step: 'health-check', fromVersion: 'v1', toVersion: 'v2', startedAt: 'T0', completedAt: 'T1', steps: [] });
 const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 async function open() {
@@ -47,6 +47,7 @@ describe('更新中の画面', () => {
 
   it.each(['success', 'failed'])('P1034: %s は閉じられ、同じ結果は次に開いても出さない', async (status) => {
     state = done(status);
+    version = status === 'success' ? 'v2' : 'v1';
     const first = await open();
     expect(first.result.current.showOverlay).toBe(true);
     act(() => first.result.current.dismissOverlay());
@@ -54,6 +55,38 @@ describe('更新中の画面', () => {
     first.unmount();
     const second = await open();
     expect(second.result.current.showOverlay).toBe(false);
+  });
+
+  it.each(['success', 'failed'])('%s は一度出れば、閉じずに読み直しても出さない', async (status) => {
+    state = done(status);
+    version = status === 'success' ? 'v2' : 'v1';
+    const first = await open();
+    expect(first.result.current.showOverlay).toBe(true);
+    first.unmount();
+    expect((await open()).result.current.showOverlay).toBe(false);
+  });
+
+  it('前の版に戻したあとは、完了を出さない', async () => {
+    state = done('success');
+    version = 'v1';
+    expect((await open()).result.current.showOverlay).toBe(false);
+  });
+
+  it('見えていないあいだに出た結果は、見たことにしない', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    state = done('failed');
+    (await open()).unmount();
+    visibility.mockReturnValue('visible');
+    expect((await open()).result.current.showOverlay).toBe(true);
+    visibility.mockRestore();
+  });
+
+  it('読み直す予定が無ければ、読み直し中とは言わない', async () => {
+    state = done('success');
+    version = 'v2';
+    const view = await open();
+    expect(view.result.current.showOverlay).toBe(true);
+    expect(view.result.current.reloading).toBe(false);
   });
 
   it('P1035: 更新の進行中にページを開いても、更新中の画面が出て続きを追う', async () => {

@@ -536,6 +536,7 @@ export function SettingsContent({ settings, alwaysShowSectionPicker = false }: S
         open={addWindowModal.addWindowOpen}
         onClose={() => addWindowModal.setAddWindowOpen(false)}
         loading={addWindowModal.addWindowLoading}
+        error={addWindowModal.awError}
         onSubmit={() => addWindowModal.handleAddWindow()}
         awMode={addWindowModal.awMode}
         setAwMode={addWindowModal.setAwMode}

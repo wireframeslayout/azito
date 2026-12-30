@@ -3,8 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { useCrossProjectNavigation } from '../../../hooks/useCrossProjectNavigation';
 import { usePressedTarget } from '../../../hooks/usePressedTarget';
 import { pressValue, usePressGuard } from '../../../hooks/usePressGuard';
+import { useToastClearance } from '../../../hooks/useToastClearance';
 import { isEditableTarget } from '../../../lib/hotkeys/editable';
 import { isImeKey } from '../../../lib/ime';
+import { itemNoticeKey } from '../../../lib/noticeKeys';
+import { watchItem } from '../../../lib/watchedChats';
 import '../../chat/chat.css';
 import '../../transcript/transcript.css';
 import { Button, FormTextarea, Notice, Spinner } from '../../ui';
@@ -89,6 +92,13 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
     selection.opened();
   }, [ready, visible, current, entry, store, key, selection]);
 
+  // While it is on screen, no notice tells of what is open here.
+  const section = useRef<HTMLElement>(null);
+  const shownKey = item && entry?.closed !== true ? itemNoticeKey(item) : null;
+  useEffect(() => (shownKey === null ? undefined : watchItem(shownKey, section.current!)), [shownKey]);
+  const send = useRef<HTMLDivElement>(null);
+  useToastClearance(send, visible);
+
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || event.defaultPrevented || isImeKey(event.nativeEvent) || hasOpenOverlay()) return;
     event.preventDefault();
@@ -112,7 +122,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
 
   if (!item || (!read && !gone)) {
     return (
-      <section className="action-detail" onKeyDown={onKeyDown} aria-label={t('actions.detail.label')}>
+      <section ref={section} className="action-detail" onKeyDown={onKeyDown} aria-label={t('actions.detail.label')}>
         {item ? <DetailHeader item={item} headingRef={heading} conversation={conversation} onBack={onBack} />
           : onBack && <div className="action-detail-head"><Button size="sm" variant="ghost" onClick={onBack}>← {t('actions.detail.back')}</Button></div>}
         <div className="action-detail-scroll">
@@ -183,7 +193,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
   else if (archived) after = 'actions.todo.afterArchived';
 
   return (
-    <section className="action-detail" onKeyDown={onKeyDown} aria-label={t('actions.detail.label')} {...pressed}>
+    <section ref={section} className="action-detail" onKeyDown={onKeyDown} aria-label={t('actions.detail.label')} {...pressed}>
       <DetailHeader item={item} headingRef={heading} conversation={conversation} onBack={onBack} />
       <div className="action-detail-guard" {...guard.handlers}>
         <div className="action-detail-scroll">
@@ -238,7 +248,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
               )}
             </div>
             {!unanswerable && (
-              <div className="action-detail-send">
+              <div ref={send} className="action-detail-send">
                 {item.irreversible && <p className="action-detail-irreversible">{t('actions.detail.irreversible')}</p>}
                 {fixed && (
                   <div className="action-detail-todo">

@@ -346,6 +346,13 @@ describe('MisaoMuxClient writes', () => {
     expect(daemon.callsTo('workspace.create')[0]).toEqual({ name: 'proj' });
   });
 
+  it('starts the shell pane of a new window in the folder asked for', async () => {
+    const { daemon, client } = setup();
+    await client.openWorkspace(server, 'proj', { cwd: "/w/a b's" });
+    await client.openWindow(server, 'proj', undefined, { cwd: '/w/other' });
+    expect(daemon.callsTo('pane.open').map((p) => p.cwd)).toEqual(["/w/a b's", '/w/other']);
+  });
+
   it('openWorkspace creates workspace, window and a hub-labelled shell pane in order', async () => {
     const { daemon, client } = setup();
     const { ref, result } = await client.openWorkspace(server, 'proj', { windowName: 'main', exactName: true, extraEnv: { FOO: 'bar' } });

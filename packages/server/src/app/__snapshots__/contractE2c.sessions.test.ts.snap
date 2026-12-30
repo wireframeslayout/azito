@@ -101,7 +101,7 @@ exports[`mux session and browser routes > answer as recorded 1`] = `
   "POST /api/servers/local/mux/workspaces/s/windows {"name":"w"} -> 200 application/json; charset=utf-8
 {"ok":true,"ref":"{\\"kind\\":\\"tmux\\",\\"workspace\\":\\"s\\",\\"window\\":\\"w\\"}","target":"s:w","windowName":"w-2","resourceCheck":{"skipped":{"reason":"timeout"}}}",
   "POST /api/servers/local/mux/workspaces/s/windows {"nope":1} -> 400 application/json; charset=utf-8
-{"error":"unknown_fields","unknown":["nope"],"accepted":["name","force","kind","launch"]}",
+{"error":"unknown_fields","unknown":["nope"],"accepted":["name","force","kind","cwd","launch"]}",
   "PUT /api/servers/local/mux/workspaces/s/rename {"name":"n"} -> 200 application/json; charset=utf-8
 {"ok":true}",
   "PUT /api/servers/local/mux/workspaces/s/rename {} -> 400 application/json; charset=utf-8

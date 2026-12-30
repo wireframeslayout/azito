@@ -79,10 +79,21 @@ test('opens the row a finger is on although the list changes before it is lifted
   const box = (await row(page, '指で押す仕事').boundingBox())!;
   const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   const touch = await context.newCDPSession(page);
-  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-  // A newer thread takes the first place, once the finger is lifted.
-  const listed = page.waitForResponse((res) => res.url().includes('/api/threads?') && res.ok());
+  // A newer thread takes the first place, once the finger is lifted. The list that has it is held back until the finger is
+  // on the row: making the thread with the finger already down could outlast a long press.
+  let letThrough = () => {};
+  const gate = new Promise<void>((resolve) => { letThrough = resolve; });
+  let held = 0;
+  await page.route('**/api/threads?*', async (route) => {
+    held += 1;
+    await gate;
+    await route.continue();
+  });
   await thread('あとから来た仕事');
+  await expect.poll(() => held).toBeGreaterThan(0);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  const listed = page.waitForResponse((res) => res.url().includes('/api/threads?') && res.ok());
+  letThrough();
   await listed;
   await expect(row(page, 'あとから来た仕事')).toHaveCount(0);
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });

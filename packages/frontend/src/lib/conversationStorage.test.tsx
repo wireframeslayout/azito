@@ -59,6 +59,23 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('applyStorageScope', () => {
+  it('keeps no window name of a terminal tab: one opened by its ref goes, with the panes that list it', () => {
+    const ref = `{"kind":"tmux","workspace":"main","window":"${MARK}"}`;
+    localStorage.setItem('azito.frame.next.tabs', JSON.stringify({
+      v: 1,
+      activeId: MARK,
+      layout: { root: { type: 'pane', id: 'p1', tabIds: [MARK], activeTabId: MARK }, focusedPaneId: 'p1' },
+      tabs: [
+        { id: MARK, kind: 'terminal', title: MARK, openerId: null, data: { serverName: 'local', pane: 1, ref } },
+        { id: 'terminal:local::w7.1', kind: 'terminal', title: MARK, openerId: MARK, data: { serverName: 'local', pane: 1, windowId: 7 } },
+      ],
+    }));
+    applyStorageScope('read');
+    const saved = localStorage.getItem('azito.frame.next.tabs')!;
+    expect(saved).not.toContain(MARK);
+    expect(JSON.parse(saved).tabs).toMatchObject([{ id: 'terminal:local::w7.1', title: null, openerId: null }]);
+  });
+
   it('leaves nothing made from a conversation when the key becomes a read-only one', () => {
     useAsOperator();
     becomeReadOnly();

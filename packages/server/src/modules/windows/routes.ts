@@ -65,6 +65,8 @@ export interface WindowsRouteOptions {
   notificationBus?: NotificationBus;
   resourceGuard?: ResourceGuard;
   harnessPrefix: string;
+  /** What a window without an agent is recorded with, of the folder it was made in (`plainWindowFolder`). */
+  plainWindowFolder?: (projectId: number, server: ServerConfig, directory: string) => Promise<string | null>;
   /** Drops the cached GET /sessions list of a server, so a client re-reading it after a respawn sees the new window. */
   invalidateSessionCache?: (serverName: string) => void;
   destroyPrimaryTaskWindow?: KillWindowDeps['destroyPrimaryTaskWindow'];
@@ -202,7 +204,15 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
       if (workerModel && !isValidModelId(workerModel)) {
         return reply.code(400).send({ error: 'Invalid worker_model format' });
       }
-      const workingDirectory = body.working_directory || null;
+      let workingDirectory = body.working_directory || null;
+      // Without an agent, a folder is kept only where the window can be made again with it: a Windows host refuses that
+      // for a plain shell, and so does a folder outside the project's.
+      if (workingDirectory && srv && !workerType && body.window_type !== 'agent') {
+        if (!opts.plainWindowFolder) throw new Error('plainWindowFolder is not wired');
+        workingDirectory = workerStartsAsProgram(opts.transportFactory.hostProfileFor(srv))
+          ? null
+          : await opts.plainWindowFolder(id, srv, workingDirectory);
+      }
       // The session id a Windows host's agent was started with (it is the window's first pane, so no launch-agent call records it).
       const agentSessionId = body.agent_session_id || null;
       if (agentSessionId !== null && !isAgentSessionId(agentSessionId)) {

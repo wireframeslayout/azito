@@ -119,6 +119,8 @@ export interface SessionsDeps {
 }
 
 export interface Sessions {
+  /** This hub's ID, which its files on an agent's machine are kept under. */
+  hubId: string;
   service: SessionService;
   forks: SessionForks;
   transcript: SessionTranscript;
@@ -194,7 +196,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       const { number, projectId, serverName, title } = session;
       // What is being read of the past may have closed again further on: said once it is all read.
       if (!runners.isReplaying(id)) {
-        for (const { kind } of requests.takeUnannounced(id)) deps.waiting({ sessionId: id, number, projectId, serverName, title, kind });
+        for (const { id: requestId, kind } of requests.takeUnannounced(id)) deps.waiting({ sessionId: id, requestId, number, projectId, serverName, title, kind });
       }
     }
     events.changed(id);
@@ -321,6 +323,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   let timer: ReturnType<typeof setInterval> | null = null;
   const attachmentFolders = new AttachmentFolders(sessions);
   return {
+    hubId,
     service,
     forks,
     attachmentFolders,

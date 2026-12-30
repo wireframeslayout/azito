@@ -41,15 +41,17 @@ interface ChipProps {
   /** 長いテキスト（パス等）用。指定時は overflow hidden + ellipsis で切り詰める。 */
   maxWidth?: number;
   style?: CSSProperties;
+  className?: string;
 }
 
 /**
  * Dense Rows（Issue #274 案B）の行右側に並べる pill 型の小さなメタ情報表示。
  * 既存の Badge（角丸4pxの矩形バッジ）とは形状・配色の指定が異なるため別コンポーネントとして用意する。
  */
-export function Chip({ children, tone = 'default', maxWidth, style }: ChipProps) {
+export function Chip({ children, tone = 'default', maxWidth, style, className }: ChipProps) {
   return (
     <span
+      className={className}
       style={{
         display: 'inline-block',
         fontSize: 'var(--font-xs)',

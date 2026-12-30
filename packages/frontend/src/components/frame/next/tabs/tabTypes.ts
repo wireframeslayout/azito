@@ -83,6 +83,8 @@ export interface TabData {
     files?: FilesData;
     git?: { serverName?: string; path?: string };
   };
+  /** A pane of a window on a server, by the window's number or (not registered) by its ref: exactly one of the two. */
+  terminal: { serverName: string; pane: number; windowId?: number; ref?: string; projectId?: number };
   /** A browser on a server, with the page last looked at in it. */
   browser: { serverName: string; groupId: string; pageId?: string };
 }

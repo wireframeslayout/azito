@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsReadOnly } from '../../hooks/useAuthSelf';
-import { useToastClearance } from '../../hooks/useToast';
+import { useToastClearance } from '../../hooks/useToastClearance';
 import { Button } from '../ui';
 import { Icon } from '../ui/Icon';
 

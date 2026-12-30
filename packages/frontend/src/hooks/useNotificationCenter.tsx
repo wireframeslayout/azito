@@ -1,7 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AgentActivityPayload, AppNotification, AppNotificationKind, FirewallDiagnosis, SessionWaitingPayload } from '../types/notification';
-import { isChatWatched } from '../lib/watchedChats';
+import { isChatWatched, isItemWatched, onItemWatched } from '../lib/watchedChats';
+import { noticeKey } from '../lib/noticeKeys';
 import { useAgentActivity } from './useAgentActivity';
 import { useNotificationChannel } from './useNotificationChannel';
 import { useCrossProjectNavigation } from './useCrossProjectNavigation';
@@ -70,6 +71,8 @@ function isAppNotification(v: unknown): v is AppNotification {
     && (n.target === undefined || typeof n.target === 'string')
     && (n.windowId === undefined || typeof n.windowId === 'number')
     && (n.sessionId === undefined || typeof n.sessionId === 'number')
+    && (n.requestId === undefined || typeof n.requestId === 'number')
+    && (n.waitNo === undefined || typeof n.waitNo === 'number')
     && (n.body === undefined || typeof n.body === 'string');
 }
 
@@ -108,7 +111,7 @@ function agentLabelOf(payload: AgentActivityPayload): string {
 function buildTaskNotification(
   kind: AppNotificationKind,
   messageKey: string,
-  payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string },
+  payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string; waitNo?: number },
   taskTitle: string,
 ): AppNotification {
   return {
@@ -120,6 +123,7 @@ function buildTaskNotification(
     messageParams: { title: taskTitle },
     taskId: payload.taskId,
     projectId: payload.projectId,
+    waitNo: payload.waitNo,
     read: false,
     createdAt: Date.now(),
   };
@@ -148,11 +152,17 @@ export function hasLegacyChatTitle(notification: AppNotification): boolean {
   return title === `#${notification.sessionId}`;
 }
 
+/** The kinds that ask for an answer. */
+const ASKING_KINDS: ReadonlySet<AppNotificationKind> = new Set(['qa', 'plan_approval', 'execution_approval']);
+
 /**
  * デデュープ判定。
  * - agent系: kind + serverName + target をキーに、直近5分以内の同一通知（既読/未読問わず）
  *   があれば重複。走査は直近 AGENT_DEDUPE_SCAN_LIMIT 件で十分。
- * - task系: 同一 taskId+kind の通知が直近（配列先頭）に未読で存在する場合のみ重複。
+ * - 求め（質問・計画・実行の承認）: 同じ求めの番号（requestId / waitNo）の通知が直近5分以内にあれば重複（二重に届いた）。
+ *   それより前のものは比べない。データベースを控えから戻すと、別の求めが同じ番号になるため。
+ *   番号の無いものは、ほかと見分けられないので必ず知らせる。
+ * - その他の task系: 同一 taskId+kind の通知が直近（配列先頭）に未読で存在する場合のみ重複。
  */
 function isDuplicate(notifications: AppNotification[], candidate: AppNotification): boolean {
   if (candidate.kind === 'agent_finished') {
@@ -163,8 +173,11 @@ function isDuplicate(notifications: AppNotification[], candidate: AppNotificatio
       && n.target === candidate.target
       && n.createdAt >= cutoff);
   }
-  if (candidate.sessionId !== undefined) {
-    return notifications.some((n) => !n.read && n.kind === candidate.kind && n.sessionId === candidate.sessionId);
+  if (ASKING_KINDS.has(candidate.kind)) {
+    const key = noticeKey(candidate);
+    return key !== null && notifications.some((n) => (
+      n.kind === candidate.kind && noticeKey(n) === key && n.createdAt >= candidate.createdAt - AGENT_DEDUPE_WINDOW_MS
+    ));
   }
   if (candidate.taskId === undefined) return false;
   const latest = notifications[0];
@@ -215,6 +228,8 @@ export function NotificationCenterProvider({ children }: { children: React.React
   const pushNotification = useCallback((notification: AppNotification) => {
     // 一覧とトーストを同じ判定結果で制御する（state更新の外で判定）
     if (isDuplicate(notificationsRef.current, notification)) return;
+    const key = noticeKey(notification);
+    if (key !== null && isItemWatched(key)) return;
 
     updateNotifications([notification, ...notificationsRef.current].slice(0, MAX_NOTIFICATIONS));
 
@@ -233,6 +248,14 @@ export function NotificationCenterProvider({ children }: { children: React.React
     toastTimersRef.current.set(notification.id, setTimeout(() => dismissToast(notification.id), TOAST_DURATION_MS));
   }, [updateNotifications, dismissToast]);
 
+  // A toast lies over the buttons of the item it tells of, which is on screen now.
+  useEffect(() => onItemWatched(() => {
+    for (const { id, notification } of toastsRef.current) {
+      const key = noticeKey(notification);
+      if (key !== null && isItemWatched(key)) dismissToast(id);
+    }
+  }), [dismissToast]);
+
   useNotificationChannel({
     onServerFirewall: useCallback((payload: { serverName: string; diagnosis: FirewallDiagnosis }) => {
       const { diagnosis } = payload;
@@ -247,12 +270,13 @@ export function NotificationCenterProvider({ children }: { children: React.React
         messageKey: payload.kind === 'permission' ? 'notifications:kinds.chatPermission' : 'notifications:kinds.chatQuestion',
         messageParams: { title: payload.title ?? t('chat:untitled', { number: payload.number }) },
         sessionId: payload.sessionId,
+        requestId: payload.requestId,
         projectId: payload.projectId,
         read: false,
         createdAt: Date.now(),
       }); }, WATCH_CHECK_MS);
     }, [pushNotification, t]),
-    onTaskStatus: useCallback((payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string }) => {
+    onTaskStatus: useCallback((payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string; waitNo?: number }) => {
       const taskTitle = taskTitleOf(payload.title, payload.taskId, t('fallbackTaskTitle', { taskId: payload.taskId }));
       switch (payload.status) {
         case 'waiting_for_human':
@@ -379,7 +403,7 @@ function NotificationToastStack() {
     <div
       style={{
         position: 'fixed',
-        bottom: 'calc(var(--space-5) + env(safe-area-inset-bottom))',
+        bottom: 'calc(var(--space-5) + env(safe-area-inset-bottom) + var(--toast-lift, 0px))',
         right: 'var(--space-5)',
         display: 'flex',
         flexDirection: 'column',

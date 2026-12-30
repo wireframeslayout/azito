@@ -11,7 +11,6 @@ import type { Project, Server, Session } from '../pages/workspace/types';
 import type { ResourceStatus } from '../components/ResourceWarningDialog';
 import { resolveWindowRegistrationRef, registeredWindowTerminalRef, taskWindowRegistration, type TerminalRef } from '../lib/terminalRef';
 import { useAgentDefinitions, type AgentDefinition } from './useAgentDefinitions';
-import { useToast } from './useToast';
 import { useConfirm } from './useConfirm';
 import { useServerStatuses } from './useServerStatuses';
 import { fetchSessionsForServers } from '../lib/fetchServerSessions';
@@ -19,6 +18,7 @@ import { findSessionByKey, sessionKindOf, windowTargetSelectOptions } from '../l
 import { muxCreateFailureText, muxKindSelectModel } from '../lib/muxKindChoice';
 import { useMisaoInstallOffer } from './useMisaoInstallOffer';
 import { useMuxKindAvailability } from './useMuxKindAvailability';
+import type { TaskWindowAttachment, TaskWindowExtra } from '../lib/taskWindowAttach';
 
 /** 409 insufficient_resources レスポンス（api() はステータスを返さないため body のマーカーで判定する） */
 export function isInsufficientResources(res: unknown): res is { error: string; resources: ResourceStatus } {
@@ -83,8 +83,6 @@ export function buildAgentCommand(
   return cmd;
 }
 
-export type TaskWindowExtra = { windowType?: string; workerType?: string; workerModel?: string; workingDirectory?: string };
-
 export type QuickAddAgent = 'claude' | 'codex' | 'terminal';
 
 export function useAddWindowModal(
@@ -95,10 +93,10 @@ export function useAddWindowModal(
   refreshWorkspace: () => void,
   refreshSessions?: () => Promise<void>,
   onConnect?: (refOrServerName: TerminalRef | string, targetOrProjectId?: string | number, projectId?: number) => void,
-  onTaskWindowAdded?: (taskId: number, serverName: string, tmuxTarget: string, label: string, activate: boolean, extra?: TaskWindowExtra & { ref?: string }) => Promise<void>,
+  onTaskWindowAdded?: (taskId: number, serverName: string, tmuxTarget: string, label: string, activate: boolean, extra?: TaskWindowExtra) => Promise<TaskWindowAttachment>,
 ) {
   const [addWindowOpen, setAddWindowOpen] = useState(false);
-  const [awMode, setAwMode] = useState<'existing' | 'session' | 'new'>('existing');
+  const [awMode, setAwModeState] = useState<'existing' | 'session' | 'new'>('existing');
   const [awServer, setAwServerState] = useState('');
   // The mux the user picked for a new window; null until they pick (the server's default applies).
   const [awMuxChoice, setAwMuxChoice] = useState<MuxDriverKind | null>(null);
@@ -116,6 +114,8 @@ export function useAddWindowModal(
   const [awWorkerModels, setAwWorkerModels] = useState<{ id: string; label: string }[]>([]);
   const [addWindowLoading, setAddWindowLoading] = useState(false);
   const [awTaskId, setAwTaskId] = useState<number | null>(null);
+  /** Why the last try made no window; told in the dialog, which stays open. */
+  const [awError, setAwError] = useState<string | null>(null);
   const [awEffectiveProjectId, setAwEffectiveProjectId] = useState<string | undefined>(undefined);
   const [awEffectiveProjectServers, setAwEffectiveProjectServers] = useState<{ serverName: string; workingDirectory?: string }[] | undefined>(undefined);
   const [awEffectiveProject, setAwEffectiveProject] = useState<Project | undefined>(undefined);
@@ -128,7 +128,6 @@ export function useAddWindowModal(
 
   const { t } = useTranslation('workspace');
   const { agents: agentDefs, loading: agentDefsLoading, error: agentDefsError } = useAgentDefinitions('worker');
-  const { showToast } = useToast();
   const confirm = useConfirm();
   const withMisaoInstall = useMisaoInstallOffer();
   const { statuses } = useServerStatuses();
@@ -142,6 +141,11 @@ export function useAddWindowModal(
   const setAwServer = useCallback((name: string) => {
     setAwServerState(name);
     setAwMuxChoice(null);
+    setAwError(null);
+  }, []);
+  const setAwMode = useCallback((mode: 'existing' | 'session' | 'new') => {
+    setAwModeState(mode);
+    setAwError(null);
   }, []);
 
   const agentPresets = useMemo(() => buildAgentPresets(agentDefs, t), [agentDefs, t]);
@@ -266,6 +270,11 @@ export function useAddWindowModal(
     void confirm({ title: t('addWindow.incompleteTitle'), message: sentences.join(' '), confirmLabel: t('common:actions.close') });
   }, [confirm, t]);
 
+  /** Why a window is not attached to its task, as a sentence. */
+  const attachFailure = useCallback((reason: string): string => (reason === 'ref required for this server'
+    ? t('toast.taskWindowRefRequired')
+    : t('addWindow.attachFailed', { error: reason })), [t]);
+
   // launch-agent の再送（force 付き）。ウィンドウ作成後に 409 になったケースの retry 用。
   const launchAgent = useCallback(async function launch(windowId: number, command: string, force: boolean, where: { name: string; server: string }): Promise<void> {
     const outcome = await outcomeOf((callApiWithStatusAt('POST /api/windows/:id/launch-agent', `/windows/${windowId}/launch-agent`, { body: { command, force } }) as Promise<unknown> as Promise<{ status: number; body: Record<string, unknown> }>));
@@ -309,8 +318,9 @@ export function useAddWindowModal(
       windowBody['window_type'] = 'agent';
       windowBody['worker_type'] = awAgent === 'custom' ? 'generic' : awAgent;
       windowBody['worker_model'] = awAgentModel || undefined;
-      windowBody['working_directory'] = awWorkDir.trim() || undefined;
     }
+    // Also without an agent: making the window again starts it there.
+    windowBody['working_directory'] = awWorkDir.trim() || undefined;
     const registration = await outcomeOf(callApiWithStatusAt('POST /api/projects/:id/windows', `/projects/${effectiveProjectId}/windows`, { body: windowBody as RouteBody<'POST /api/projects/:id/windows'> }) as Promise<unknown> as Promise<{ status: number; body: { ok: boolean; id: number } }>);
     if (registration.kind !== 'ok') {
       // Every later step addresses the registered window, so none of them runs.
@@ -318,7 +328,6 @@ export function useAddWindowModal(
       reportIncomplete([
         t('addWindow.created', where),
         t(refused ? 'addWindow.registerRefused' : 'addWindow.registerUnknown', { error: registration.reason }),
-        ...(!newWindowLaunch && awWorkDir.trim() ? [t('addWindow.skippedMove')] : []),
         ...(!newWindowLaunch && agentCmd ? [t('addWindow.skippedAgent')] : []),
         t(refused ? 'addWindow.nextImport' : 'addWindow.nextImportIfMissing'),
       ]);
@@ -328,49 +337,46 @@ export function useAddWindowModal(
     const extra = awAgent !== 'none'
       ? { windowType: 'agent' as const, workerType: awAgent === 'custom' ? 'generic' : awAgent, workerModel: awAgentModel || undefined, workingDirectory: awWorkDir.trim() || undefined }
       : undefined;
+    const startAgent = async (): Promise<void> => {
+      // ウィンドウ作成後の launch-agent が 409 になった場合はウィンドウ自体は残し、
+      // retry では launch-agent のみ force 再送する（ウィンドウを二重作成しない）
+      if (!newWindowLaunch && agentCmd) await launchAgent(created.id, agentCmd, force, where);
+    };
     if (awTaskId != null) {
-      await onTaskWindowAdded?.(awTaskId, awServer, target, label, true, { ...extra, ref: newRef });
-    } else {
-      const termRef: TerminalRef = { kind: 'windowId', serverName: awServer, windowId: created.id, pane: 1 };
-      onConnect?.(termRef, numericProjectId);
-    }
-
-    if (newWindowLaunch) return;
-    if (awWorkDir.trim()) {
-      const path = created.id
-        ? `/windows/${created.id}/panes/1/send-keys`
-        : `/servers/${encodeURIComponent(awServer)}/mux/windows/${encodeURIComponent(newRef)}/panes/1/send-keys`;
-      const move = await outcomeOf(apiWithStatus(path, { method: 'POST', body: JSON.stringify({ keys: [`cd ${awWorkDir.trim()}`, 'Enter'] }) }));
-      if (move.kind !== 'ok') {
-        // The agent is not started: it could run in the wrong directory.
+      // Attached first: the hub starts an agent of a task's window under that task's rules (what is blocked for it).
+      if (!onTaskWindowAdded) throw new Error('A task window cannot be added without onTaskWindowAdded');
+      const attached = await onTaskWindowAdded(awTaskId, awServer, target, label, true, { ...extra, ref: newRef });
+      if (!attached.ok) {
+        // Not started: it would run without what is blocked for the task's windows. A program the window was made with is running already.
         reportIncomplete([
           t('addWindow.created', where),
           t('addWindow.registered'),
-          t(move.kind === 'refused' ? 'addWindow.moveRefused' : 'addWindow.moveUnknown', { error: move.reason }),
-          ...(agentCmd ? [t('addWindow.skippedAgent')] : []),
+          attachFailure(attached.reason),
+          ...(agentCmd ? [t(newWindowLaunch ? 'addWindow.agentRunningUnattached' : 'addWindow.skippedAgent')] : []),
           t('addWindow.nextTerminal'),
         ]);
         return;
       }
-      await new Promise((r) => setTimeout(r, 500));
+      await startAgent();
+    } else {
+      // Started before the terminal is opened: what the person types there does not run into the agent's line.
+      await startAgent();
+      const termRef: TerminalRef = { kind: 'windowId', serverName: awServer, windowId: created.id, pane: 1 };
+      onConnect?.(termRef, numericProjectId);
     }
-    if (agentCmd) {
-      // ウィンドウ作成後の launch-agent が 409 になった場合はウィンドウ自体は残し、
-      // retry では launch-agent のみ force 再送する（ウィンドウを二重作成しない）
-      await launchAgent(created.id, agentCmd, force, where);
-    }
-  }, [awServer, awLabel, awNewWindowName, awAgent, awAgentModel, awWorkDir, awTaskId, onTaskWindowAdded, onConnect, launchAgent, reportIncomplete, t]);
+  }, [awServer, awLabel, awNewWindowName, awAgent, awAgentModel, awWorkDir, awTaskId, onTaskWindowAdded, onConnect, launchAgent, reportIncomplete, attachFailure, t]);
 
   const handleAddWindow = useCallback(async function perform(force = false) {
     if (addWindowLoading) return;
     if (awMode === 'existing') {
-      if (!awTarget) return showToast(t('addWindow.selectWindowError'));
+      if (!awTarget) return setAwError(t('addWindow.selectWindowError'));
     } else if (awMode === 'session') {
-      if (!awSelectedSession) return showToast(t('addWindow.selectSessionError'));
+      if (!awSelectedSession) return setAwError(t('addWindow.selectSessionError'));
     } else {
-      if (!awNewSession.trim()) return showToast(t('addWindow.sessionNameRequired'));
+      if (!awNewSession.trim()) return setAwError(t('addWindow.sessionNameRequired'));
     }
     setAddWindowLoading(true);
+    setAwError(null);
     const effectiveProjectId = awEffectiveProjectId || projectId;
     const numericProjectId = effectiveProjectId ? parseInt(effectiveProjectId, 10) : undefined;
     // A new session/window is created in the mux the user picked (the server's default unless changed); an existing one is registered in its own mux.
@@ -378,7 +384,7 @@ export function useAddWindowModal(
     // The window is already registered on the project when the task attachment fails; surface it instead of rejecting.
     const failTaskWindow = (err: unknown): void => {
       console.error('task window add failed', err);
-      showToast(t('addWindow.taskWindowAddFailed'));
+      setAwError(t('addWindow.taskWindowAddFailed'));
     };
     try {
       if (awMode === 'session') {
@@ -386,19 +392,22 @@ export function useAddWindowModal(
         if (!sess) throw new Error(`session ${awSelectedSession} is not listed on ${awServer}`);
         const sessionKind = sessionKindOf(sess);
         const refused = await failureOf(callApiAt('POST /api/projects/:id/windows/session', `/projects/${effectiveProjectId}/windows/session`, { body: { server_name: awServer, session: sess.name, kind: sessionKind } }));
-        if (refused) return showToast(t('addWindow.addFailed', { error: refused }));
+        if (refused) return setAwError(t('addWindow.addFailed', { error: refused }));
         if (sess.windows.length > 0) {
           if (awTaskId != null) {
+            let notAttached: string | null = null;
             try {
               for (const [index, w] of sess.windows.entries()) {
                 const reg = taskWindowRegistration({ muxKind: sessionKind, target: `${sess.name}:${w.name}`, ref: w.ref });
                 if (!reg) throw new Error(`window ref is not resolved for ${sess.name}:${w.name}`);
-                await onTaskWindowAdded?.(awTaskId, awServer, reg.target, w.name, index === 0, reg.ref ? { ref: reg.ref } : undefined);
+                const attached = await onTaskWindowAdded?.(awTaskId, awServer, reg.target, w.name, index === 0, reg.ref ? { ref: reg.ref } : undefined);
+                if (attached && !attached.ok) notAttached ??= attachFailure(attached.reason);
               }
             } catch (err) {
               failTaskWindow(err);
               return;
             }
+            if (notAttached !== null) return setAwError(notAttached);
           } else {
             const firstWin = sess.windows[0];
             const firstPane = firstWin.panes[0];
@@ -422,12 +431,13 @@ export function useAddWindowModal(
         if (!existingRef) throw new Error(`window ref is not resolved for ${awTarget}`);
         const registered = await callApiAt('POST /api/projects/:id/windows', `/projects/${effectiveProjectId}/windows`, { body: { server_name: awServer, tmux_target: awTarget, ref: existingRef, label: awLabel.trim() } });
         const refused = await failureOf(Promise.resolve(registered));
-        if (refused) return showToast(t('addWindow.addFailed', { error: refused }));
+        if (refused) return setAwError(t('addWindow.addFailed', { error: refused }));
         if (awTaskId != null) {
           try {
             const reg = taskWindowRegistration({ muxKind, target: awTarget, ref: existingRef });
             if (!reg) throw new Error(`window ref is not resolved for ${awTarget}`);
-            await onTaskWindowAdded?.(awTaskId, awServer, reg.target, awLabel.trim(), true, reg.ref ? { ref: reg.ref } : undefined);
+            const attached = await onTaskWindowAdded?.(awTaskId, awServer, reg.target, awLabel.trim(), true, reg.ref ? { ref: reg.ref } : undefined);
+            if (attached && !attached.ok) return setAwError(attachFailure(attached.reason));
           } catch (err) {
             failTaskWindow(err);
             return;
@@ -439,7 +449,7 @@ export function useAddWindowModal(
         if (awAgent !== 'none') {
           const plannedAgentCmd = buildAgentCommand(awAgent, awAgentModel, agentPresets[awAgent]?.command || '', awNewCommand);
           if (!plannedAgentCmd.trim()) {
-            showToast(t('addWindow.agentCommandUnavailable'));
+            setAwError(t('addWindow.agentCommandUnavailable'));
             return;
           }
         }
@@ -449,6 +459,8 @@ export function useAddWindowModal(
         const sessionName = awNewSession.trim();
         const beforeSessions = awSessionData[awServer] || [];
         const windowName = awNewWindowName.trim() || undefined;
+        // The window starts in the chosen folder. A `launch` names it itself.
+        const cwd = newWindowLaunch ? undefined : awWorkDir.trim() || undefined;
         // Only a session of the mux the window is created in counts (a same-named session of the other mux does not).
         const sessionExists = beforeSessions.some((s) => s.name === sessionName && sessionKindOf(s) === newKind);
         const serverPath = `/servers/${encodeURIComponent(awServer)}/mux/workspaces`;
@@ -461,8 +473,8 @@ export function useAddWindowModal(
             {
               method: 'POST',
               body: JSON.stringify(sessionExists
-                ? { name: windowName, kind: newKind, force, launch: newWindowLaunch }
-                : { name: sessionName, windowName, kind: newKind, force, launch: newWindowLaunch }),
+                ? { name: windowName, kind: newKind, force, cwd, launch: newWindowLaunch }
+                : { name: sessionName, windowName, kind: newKind, force, cwd, launch: newWindowLaunch }),
             },
           );
           status = answer.status;
@@ -477,9 +489,9 @@ export function useAddWindowModal(
             setAwResourceWarning({ resources: res.resources, retry: () => { setAwResourceWarning(null); void perform(true); } });
             return;
           }
-          if (isWindowExists(res)) { showToast(t('addWindow.windowExistsError')); return; }
+          if (isWindowExists(res)) { setAwError(t('addWindow.windowExistsError')); return; }
           const failure = muxCreateFailureText(res, t) ?? (creation.kind === 'refused' ? creation.reason : null);
-          if (failure !== null) { showToast(failure); return; }
+          if (failure !== null) { setAwError(failure); return; }
           // From here the window exists: whatever fails below, the dialog closes so that it is not created twice.
           await finishNewWindow(res as MuxCreateResponse, { sessionName, newKind, newWindowLaunch, agentCmd, force, effectiveProjectId, numericProjectId });
         }
@@ -491,7 +503,7 @@ export function useAddWindowModal(
     } finally {
       setAddWindowLoading(false);
     }
-  }, [projectId, awEffectiveProjectId, awMode, awServer, awTarget, awLabel, awSelectedSession, awNewSession, awNewWindowName, awNewCommand, awWorkDir, awAgent, awAgentModel, awSessionData, muxKindModel, agentPresets, project, refreshWorkspace, refreshSessions, addWindowLoading, awTaskId, onConnect, finishNewWindow, onTaskWindowAdded, showToast, t, closeQuickAddWindow, withMisaoInstall, awServerInfo, reportIncomplete]);
+  }, [projectId, awEffectiveProjectId, awMode, awServer, awTarget, awLabel, awSelectedSession, awNewSession, awNewWindowName, awNewCommand, awWorkDir, awAgent, awAgentModel, awSessionData, muxKindModel, agentPresets, project, refreshWorkspace, refreshSessions, addWindowLoading, awTaskId, onConnect, finishNewWindow, onTaskWindowAdded, t, closeQuickAddWindow, withMisaoInstall, awServerInfo, reportIncomplete, attachFailure]);
 
   return {
     // State
@@ -511,6 +523,7 @@ export function useAddWindowModal(
     awAgentModel,
     awWorkerModels,
     addWindowLoading,
+    awError,
     agentPresets,
     agentPresetsLoading: agentDefsLoading,
     agentPresetsError: agentDefsError,

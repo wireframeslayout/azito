@@ -14,6 +14,7 @@ export interface AgentUninstallRoutesOptions {
   agentInstaller: Pick<AgentInstaller, 'uninstallFromWindowsHost'>;
   /** The per-server-name lock the other server routes, the updater and the watchdog take. */
   serverIsolationMutex: Pick<KeyedMutex, 'withLock'>;
+  hubId: string;
   /** The chat conversations: their runners are processes from the agent's folder. */
   conversations: Pick<ServerConversationsPort, 'release'>;
 }
@@ -41,7 +42,7 @@ const notCheckedRefusal = {
  * restarting the agent it is removing.
  */
 const agentUninstallRoutes: FastifyPluginCallback<AgentUninstallRoutesOptions> = (fastify, opts, done) => {
-  const { serverRepo, agentInstaller, serverIsolationMutex, conversations } = opts;
+  const { serverRepo, agentInstaller, serverIsolationMutex, conversations, hubId } = opts;
 
   registerRoute(
     fastify,
@@ -67,7 +68,7 @@ const agentUninstallRoutes: FastifyPluginCallback<AgentUninstallRoutesOptions> =
           return reply.status(409).send(notCheckedRefusal);
         }
         if (working.length > 0) return reply.status(409).send(runningConversationsRefusal(working));
-        return agentInstaller.uninstallFromWindowsHost(sshHost, { removeMisao: body.data.removeMisao });
+        return agentInstaller.uninstallFromWindowsHost(sshHost, { removeMisao: body.data.removeMisao, hubId });
       });
     },
     { preHandler: requireOperator('servers.agent_uninstall') },

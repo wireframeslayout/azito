@@ -2,7 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { uiTokenEnv } from '../../shared/auth/uiTokenEnv';
 import {
   createFixture, destroyFixture, fakeLog, isAlive, runnerRecord, startHarness, until, type Fixture, type Harness, type HarnessOptions,
@@ -15,6 +15,9 @@ const options: HarnessOptions = { claudeEnv: () => uiTokenEnv(TOKEN) };
 let fixture: Fixture;
 let hub: Harness;
 let session: number;
+
+// Real runner processes, started twice in a test: over the default 5 s on a loaded machine (3 to 6 s measured).
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
 
 beforeEach(async () => {
   fixture = createFixture();
