@@ -241,8 +241,8 @@ export class GitDiffService {
     return { problem: null, branch, files: tracked.files - unconfirmed.length + untracked, additions, deletions, untracked };
   }
 
-  async getTreeState(srv: ServerConfig, requestedDirPath: string): Promise<TreeState> {
-    return this.readTree(srv, requestedDirPath, undefined, readTreeState);
+  async getTreeState(srv: ServerConfig, requestedDirPath: string, calledOff?: AbortSignal): Promise<TreeState> {
+    return this.readTree(srv, requestedDirPath, calledOff, readTreeState);
   }
 
   /** What differs from `before` in that working tree; null when nothing does. */

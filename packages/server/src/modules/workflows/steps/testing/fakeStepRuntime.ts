@@ -1,3 +1,4 @@
+import type { TreeState } from '../../../git/readTreeState';
 import type { RunRef } from '../../../runs/Run';
 import type { RestoredStep, StepRecoveryFacts, StepRuntime, StepStart } from '../StepRuntime';
 
@@ -19,6 +20,7 @@ export class FakeStepRuntime implements StepRuntime {
   /** The rows the worktree was compared for. */
   readonly compared: number[] = [];
   changes: (stepRowId: number) => Promise<string | null> = async () => null;
+  now: TreeState | null = null;
 
   async start(step: StepStart): Promise<void> {
     this.starts.push(step);
@@ -37,6 +39,10 @@ export class FakeStepRuntime implements StepRuntime {
     this.cancels.push(stepRowId);
     await this.onCancel(stepRowId);
     if (this.failCancel) throw this.failCancel;
+  }
+
+  async treeNow(): Promise<TreeState | null> {
+    return this.now;
   }
 
   async treeChanges(_run: RunRef, stepRowId: number, _calledOff: AbortSignal): Promise<string | null> {

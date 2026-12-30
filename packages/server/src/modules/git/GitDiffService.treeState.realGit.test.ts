@@ -93,6 +93,11 @@ describe('what a working tree was and what became of it', () => {
     expect(await filesAfter(() => write('b.txt', 'other\n'))).toEqual(['b.txt']);
   });
 
+  it('takes a name that every object has for a file like any other', async () => {
+    expect(await filesAfter(() => write('__proto__', 'one\n'))).toEqual(['__proto__']);
+    expect(await filesAfter(() => write('__proto__', 'two\n'))).toEqual(['__proto__']);
+  });
+
   it('works before the first commit', async () => {
     rmSync(join(repo, '.git'), { recursive: true, force: true });
     git('init', '-q', '-b', 'main');
@@ -199,6 +204,13 @@ describe('what a working tree was and what became of it', () => {
         execFileSync('git', [...IDENTITY, 'commit', '-q', '-a', '-m', 'inside'], { cwd: join(repo, dir), stdio: 'ignore' });
       })).toContain(dir);
       expect(await filesAfter(() => rmSync(join(repo, dir, '.git'), { recursive: true, force: true }))).toContain(dir);
+    });
+
+    it('finds nothing where a submodule was only checked out', async () => {
+      addSubmodule();
+      git('submodule', '--quiet', 'deinit', '-f', 'sub');
+      expect(await after(() => { git('-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'update', '--init', 'sub'); })).toBeNull();
+      expect(await filesAfter(() => write('sub/in.txt', 'two\n'))).toContain('sub/in.txt');
     });
 
     it('says it cannot compare where one of them cannot be read', async () => {

@@ -51,7 +51,8 @@ export interface TreeReader {
 
 /** What the reads of one working tree and the repositories inside it come to. */
 interface Walk {
-  files: Record<string, string>;
+  /** A map: a name such as `__proto__` is a file like any other. */
+  files: Map<string, string>;
   entries: number;
   repositories: number;
 }
@@ -135,15 +136,33 @@ async function fingerprints(reader: TreeReader, git: TreeGit, dirPath: string, l
   return found;
 }
 
+/** Whether every folder above the path is there; each one is asked for once. */
+async function hasFolders(reader: TreeReader, dirPath: string, name: string, seen: Map<string, boolean>): Promise<boolean> {
+  const parts = name.split('/').slice(0, -1);
+  for (let i = 1; i <= parts.length; i++) {
+    const folder = parts.slice(0, i).join('/');
+    let there = seen.get(folder);
+    if (there === undefined) {
+      reader.checkTime();
+      there = (await reader.ops.stat(pathIn(reader.ops, dirPath, folder)))?.kind === 'directory';
+      seen.set(folder, there);
+    }
+    if (!there) return false;
+  }
+  return true;
+}
+
 /** The files git was told not to look at, those that are there, and what stands for the list of all of them. */
 async function flaggedFiles(reader: TreeReader, git: TreeGit, dirPath: string): Promise<{ present: Listed[]; digest: string | null }> {
   const flagged = lines(await output(git.git(...QUOTED, 'ls-files', '-v'), 'git ls-files')).filter(isFlagged);
   const present: Listed[] = [];
+  const folders = new Map<string, boolean>();
   for (const line of flagged) {
     reader.checkTime();
     const name = unquoteGitPath(line.slice(2));
-    // A sparse checkout flags what it left out: only what is there is read.
-    if (!name.bytesOnly && await reader.ops.stat(pathIn(reader.ops, dirPath, name.text), { followLinks: false }) !== null) {
+    // A sparse checkout flags what it left out, mostly whole folders: only what is there is read.
+    if (!name.bytesOnly && await hasFolders(reader, dirPath, name.text, folders)
+      && await reader.ops.stat(pathIn(reader.ops, dirPath, name.text), { followLinks: false }) !== null) {
       present.push({ name, said: line[0] });
     }
   }
@@ -184,8 +203,8 @@ async function readRepository(reader: TreeReader, walk: Walk, dirPath: string, p
     throw new Error(`${walk.entries} files are changed or new; ${MAX_TREE_ENTRIES} at most are compared`);
   }
   const content = await fingerprints(reader, git, dirPath, [...listed.values()]);
-  for (const { name, said } of listed.values()) walk.files[`${prefix}${name.text.replace(/\/$/, '')}`] = `${said} ${content.get(name.text)}`;
-  if (flagged.digest !== null) walk.files[`${prefix}${FLAGS_ENTRY}`] = flagged.digest;
+  for (const { name, said } of listed.values()) walk.files.set(`${prefix}${name.text.replace(/\/$/, '')}`, `${said} ${content.get(name.text)}`);
+  if (flagged.digest !== null) walk.files.set(`${prefix}${FLAGS_ENTRY}`, flagged.digest);
 
   const modules = await submodulePaths(git.git, pathApiFor(reader.ops.platform).join(dirPath, '.gitmodules'));
   const folders = [...content].filter(([, what]) => what === 'directory').map(([name]) => name.replace(/\/$/, ''));
@@ -194,16 +213,20 @@ async function readRepository(reader: TreeReader, walk: Walk, dirPath: string, p
     const child = pathIn(reader.ops, dirPath, folder);
     if ((await reader.ops.stat(child, { followLinks: false }))?.kind !== 'directory' || !await isRepository(reader, child)) continue;
     if (++walk.repositories > MAX_REPOSITORIES) throw new Error(`More than ${MAX_REPOSITORIES} repositories are inside the working tree`);
-    const inner = await readRepository(reader, walk, child, `${prefix}${folder}/`);
-    walk.files[`${prefix}${folder}`] = `${walk.files[`${prefix}${folder}`] ?? ''} repo ${inner.head} ${inner.branch}`;
+    const inside = `${prefix}${folder}/`;
+    const inner = await readRepository(reader, walk, child, inside);
+    const said = walk.files.get(`${prefix}${folder}`);
+    // A clean submodule at the recorded commit, as `git submodule update --init` leaves it, is as if it were not checked out.
+    if (said === undefined && inner.branch === null && ![...walk.files.keys()].some((path) => path.startsWith(inside))) continue;
+    walk.files.set(`${prefix}${folder}`, `${said ?? ''} repo ${inner.head} ${inner.branch}`);
   }
   return { head, branch };
 }
 
 export async function readTreeState(reader: TreeReader): Promise<TreeState> {
-  const walk: Walk = { files: {}, entries: 0, repositories: 0 };
+  const walk: Walk = { files: new Map(), entries: 0, repositories: 0 };
   const { head, branch } = await readRepository(reader, walk, reader.root, '');
-  return { head, branch, files: walk.files };
+  return { head, branch, files: Object.fromEntries(walk.files) };
 }
 
 /** The names of what a move of HEAD changed, so that what was edited and committed is named too. */
@@ -219,8 +242,8 @@ async function committedBetween(reader: TreeReader, from: string | null, to: str
 /** What differs from `before`; null when nothing does. */
 export async function treeChangesSince(reader: TreeReader, before: TreeState): Promise<TreeChanges | null> {
   const after = await readTreeState(reader);
-  const listed = new Set([...Object.keys(before.files), ...Object.keys(after.files)]);
-  const files = new Set([...listed].filter((path) => before.files[path] !== after.files[path]));
+  const [was, is] = [before, after].map((state) => new Map(Object.entries(state.files)));
+  const files = new Set([...was.keys(), ...is.keys()].filter((path) => was.get(path) !== is.get(path)));
   for (const path of await committedBetween(reader, before.head, after.head)) files.add(path);
   const branch = before.branch === after.branch ? null : { from: before.branch, to: after.branch };
   const head = before.head === after.head ? null : { from: before.head, to: after.head };

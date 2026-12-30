@@ -192,6 +192,7 @@ Before and after a step with `writes = false` (evaluations included), the worktr
 ##### What it is compared with
 
 - **Approving** lets the run go on with the change, and the next read-only step takes the state anew (where the row that stopped is itself a failed step with `on_fail`, it goes forward, not back).
+- Approving a change while other read-only steps are running makes the state at that moment the baseline (what those steps changed until then is included). While another row that found the change still waits, the baseline is kept.
 - **Sending it back** runs the step again, compared with the state from before the change. If the change is left, it stops again; if it was taken back, it goes on. Nothing is reverted.
 - Where the run goes on without asking a person, the same state is handed to the next read-only step, so what a process left behind writes later shows up there. Once a step that writes starts, the state is taken anew.
 - Where a person is asked (`confirm = true`, a failure and so on), the state is taken anew, as the person looking may fix things.
@@ -202,7 +203,7 @@ Before and after a step with `writes = false` (evaluations included), the worktr
 
 - Ignored paths (`.gitignore` and the like) do not count. A repository that leaves output that is not ignored (test results, say) stops every time.
 - A new file: its content and whether it is executable. A symlink: the text of the link. A file over 64 MB: its size, modification time and ctime instead of its content.
-- Inside submodules and untracked nested repositories, the same rules as around them (HEAD, branch, `status`; ignored files do not count).
+- Inside submodules and untracked nested repositories, the same rules as around them (HEAD, branch, `status`; ignored files do not count). A clean submodule at the recorded commit and on no branch counts as one that is not checked out, so `git submodule update --init` stops nothing.
 - Files marked `assume-unchanged` or `skip-worktree`: the content of those that are in the worktree, and the list of marks (a mark alone stops nothing).
 - No program of the repository's settings (filters, fsmonitor, hooks) is started by the comparison.
 - When it cannot be read (git failed, more than 60 seconds in all, more than 10,000 changed or new files, more than 50 repositories inside or one that cannot be read), the step stops with "could not compare". When it cannot be read beforehand, the step is not started. Stopping the run calls off a comparison under way.
@@ -214,7 +215,7 @@ Before and after a step with `writes = false` (evaluations included), the worktr
 - What is hidden by `.git/info/exclude`, `core.excludesFile` or a newly placed `.gitignore` (`*`).
 - What a change of settings such as `core.fileMode`, `core.trustctime` or `core.worktree` puts out of sight.
 - What `git replace` replaces.
-- What is in a submodule after its `.git` was removed (the removal itself shows up as a change).
+- What is in a submodule after its `.git` was removed (the removal itself shows up only if it was on a branch or had changes inside).
 - Changes made while a person's decision is awaited.
 - Changes inside `.git` (hooks, config). Their fingerprints are not compared: installing dependencies or `git push -u` changes them in ordinary work, and they are shared with other tasks of the same repository.
 - What is inside a nested repository whose folder name is not UTF-8.

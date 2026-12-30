@@ -967,6 +967,34 @@ describe('StepRunner: a read-only step that changed files', () => {
     expect(flagged(run)).toEqual([idOf('b')]);
   });
 
+  it('compares a step still running with what is there when a change is approved', async () => {
+    const run = makeRun([step('a'), step('b', [], { confirm: true }), step('c', ['b'])]);
+    await runner.begin(run);
+    take(run);
+    await runner.onEnd(idOf('b'), done);
+    changed();
+    await runner.onEnd(idOf('a'), done);
+    await runner.confirm(run, shown('b', 1), { type: 'approve' });
+    expect(runtime.asked()).toEqual(['a#1.0', 'b#1.0', 'c#1.0']);
+    runtime.now = { head: 'approved', branch: 'main', files: {} };
+    await runner.confirm(run, shown('a', 1), { type: 'approve' });
+    expect(JSON.parse(baseline(run)!)).toMatchObject({ state: { head: 'approved' }, flagged: [] });
+  });
+
+  it('keeps the state while another row that found the change still waits', async () => {
+    const run = makeRun([step('a'), step('b', [], { confirm: true }), step('c', ['b'])]);
+    await runner.begin(run);
+    take(run);
+    await runner.onEnd(idOf('b'), done);
+    changed();
+    await runner.onEnd(idOf('a'), done);
+    await runner.confirm(run, shown('b', 1), { type: 'approve' });
+    await runner.onEnd(idOf('c'), done);
+    expect(flagged(run)).toEqual([idOf('a'), idOf('c')]);
+    await runner.confirm(run, shown('a', 1), { type: 'approve' });
+    expect(flagged(run)).toEqual([idOf('a'), idOf('c')]);
+  });
+
   it('is stopped without waiting for a comparison under way, and nothing follows from the end', async () => {
     const run = makeRun([step('a'), step('b', ['a'])]);
     await runner.begin(run);

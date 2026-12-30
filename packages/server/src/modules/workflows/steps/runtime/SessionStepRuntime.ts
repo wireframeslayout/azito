@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'crypto';
 import type { SqliteDatabase } from '../../../../shared/db/Database';
+import type { TreeState } from '../../../git/readTreeState';
 import type { RunRef } from '../../../runs/Run';
 import type { ITaskRepository } from '../../../tasks/Task';
 import { laneName } from '../laneName';
@@ -21,7 +22,7 @@ export interface SessionStepRuntimeDeps {
   sender: StepSender;
   watcher: StepEndWatcher;
   workspace: Pick<StepWorkspace, 'prepare'>;
-  guard: Pick<ReadOnlyGuard, 'capture' | 'compare'>;
+  guard: Pick<ReadOnlyGuard, 'capture' | 'compare' | 'treeNow'>;
   taskRepo: Pick<ITaskRepository, 'findById'>;
   /** How long a cancel waits for a conversation to stop. */
   stopMs: number;
@@ -81,6 +82,10 @@ export class SessionStepRuntime implements StepRuntime {
 
   treeChanges(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<string | null> {
     return this.deps.guard.compare(run, stepRowId, calledOff);
+  }
+
+  treeNow(run: RunRef, calledOff: AbortSignal): Promise<TreeState | null> {
+    return this.deps.guard.treeNow(run, calledOff);
   }
 
   inspect(stepRowId: number): StepRecoveryFacts {

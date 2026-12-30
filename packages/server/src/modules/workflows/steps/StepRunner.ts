@@ -1,4 +1,5 @@
 import type { SqliteDatabase } from '../../../shared/db/Database';
+import type { TreeState } from '../../git/readTreeState';
 import { KeyedMutex } from '../../../shared/keyedMutex';
 import type { RunRef } from '../../runs/Run';
 import { writeStepsRun } from '../../runs/runWrite';
@@ -145,7 +146,7 @@ export class StepRunner {
   }
 
   async confirm(run: RunRef, target: ConfirmTarget, decision: ConfirmDecision): Promise<void> {
-    await this.turn(run, () => this.writeDecision(run, target, decision, null));
+    await this.turnAfter(run, () => this.decision(run, target, decision, null));
   }
 
   /**
@@ -153,7 +154,7 @@ export class StepRunner {
    * again writes nothing. Throws when the hub is stopping, as nothing was written.
    */
   async decide(run: RunRef, target: ConfirmTarget, decision: ConfirmDecision, answerId: string): Promise<void> {
-    const starts = await this.locked(run, () => this.writeDecision(run, target, decision, answerId));
+    const starts = await this.lockedAfter(run, () => this.decision(run, target, decision, answerId));
     if (!starts) throw new Error('The hub is stopping: the decision was not written');
     for (const start of starts) this.launch(this.request(run, start), start.stepRowId);
   }
@@ -170,7 +171,24 @@ export class StepRunner {
     this.launch(handover(), stepRowId);
   }
 
-  private writeDecision(run: RunRef, target: ConfirmTarget, decision: ConfirmDecision, answerId: string | null): StepStart[] {
+  /**
+   * The write of a decision. A change that is approved while other read-only steps run becomes what they are compared with,
+   * so the worktree is read first. Called inside the run's lock.
+   */
+  private async decision(
+    run: RunRef, target: ConfirmTarget, decision: ConfirmDecision, answerId: string | null,
+  ): Promise<() => StepStart[]> {
+    const flagged = this.store.readOnlyBaseline(run)?.flagged ?? [];
+    const snapshot = this.store.snapshot(run);
+    const retake = decision.type === 'approve' && target.rowIds.some((id) => flagged.includes(id))
+      && snapshot !== null && this.hasRunningReadOnly(run, snapshot);
+    const now = retake ? await this.calledOffByStop(run, (calledOff) => this.runtime.treeNow(run, calledOff)) : null;
+    return () => this.writeDecision(run, target, decision, answerId, now === CALLED_OFF ? null : now);
+  }
+
+  private writeDecision(
+    run: RunRef, target: ConfirmTarget, decision: ConfirmDecision, answerId: string | null, now: TreeState | null,
+  ): StepStart[] {
     const all = this.rows.list(run.runId);
     const own = all.filter((row) => row.stepId === target.stepId);
     const attempt = own.filter((row) => row.attempt === target.attempt);
@@ -193,7 +211,7 @@ export class StepRunner {
       ? approval(step, waiting, decision.choice)
       : waiting.map((row) => [row.id, { state: 'cancelled' }]);
     for (const [id, change] of changes) this.rows.update(id, { ...change, decisionAnswerId: answerId ?? undefined });
-    this.forgetBaseline(run, snapshot, decision.type === 'approve' ? waiting : []);
+    this.forgetBaseline(run, snapshot, decision.type === 'approve' ? waiting : [], now);
     return this.advance(run, decision.type === 'reject' ? { stepId: target.stepId, comment: decision.comment } : undefined);
   }
 
@@ -355,16 +373,24 @@ export class StepRunner {
     const snapshot = this.store.snapshot(run);
     if (!snapshot || !isReadOnly(snapshot, row.stepId)) return null;
     if (rows.some((other) => other.id !== stepRowId && other.state === 'running' && isReadOnly(snapshot, other.stepId))) return null;
+    return this.calledOffByStop(run, async (calledOff) => ({ changed: await this.runtime.treeChanges(run, stepRowId, calledOff) }));
+  }
+
+  /** A read of the worktree, which a stop of the run or of the hub does not wait for. */
+  private async calledOffByStop<T>(run: RunRef, read: (calledOff: AbortSignal) => Promise<T>): Promise<T | typeof CALLED_OFF> {
     if (this.closed || this.stopping.has(run.runId)) return CALLED_OFF;
     const controller = new AbortController();
     const calledOff = new Promise<typeof CALLED_OFF>((resolve) => controller.signal.addEventListener('abort', () => resolve(CALLED_OFF)));
     this.looks.set(run.runId, controller);
     try {
-      const compared = this.runtime.treeChanges(run, stepRowId, controller.signal).then((changed) => ({ changed }));
-      return await Promise.race([compared, calledOff]);
+      return await Promise.race([read(controller.signal), calledOff]);
     } finally {
       this.looks.delete(run.runId);
     }
+  }
+
+  private hasRunningReadOnly(run: RunRef, snapshot: WorkflowRunSnapshot): boolean {
+    return this.rows.list(run.runId).some((row) => row.state === 'running' && isReadOnly(snapshot, row.stepId));
   }
 
   /** The baseline stays, for the steps that follow, until a person decides or a step that writes starts. */
@@ -375,15 +401,18 @@ export class StepRunner {
   }
 
   /**
-   * A person who decides may have changed the worktree while looking: the next step takes it anew. Not so where a change was
-   * found and not approved: sent back, the step is compared with what was there before it.
+   * A person who decides may have changed the worktree while looking: the next step takes it anew. A change that was found
+   * stays held against the steps until it is approved, on every row that found it: sent back, a step is compared with what
+   * was there before. Approved while other read-only steps run, what is there now takes the place of the baseline.
    */
-  private forgetBaseline(run: RunRef, snapshot: WorkflowRunSnapshot, approved: readonly StepRow[]): void {
+  private forgetBaseline(run: RunRef, snapshot: WorkflowRunSnapshot, approved: readonly StepRow[], now: TreeState | null): void {
     const baseline = this.store.readOnlyBaseline(run);
     if (!baseline) return;
-    if (this.rows.list(run.runId).some((row) => row.state === 'running' && isReadOnly(snapshot, row.stepId))) return;
-    if (baseline.flagged.length > 0 && !approved.some((row) => baseline.flagged.includes(row.id))) return;
-    this.store.setReadOnlyBaseline(run, null);
+    const approvesChange = approved.some((row) => baseline.flagged.includes(row.id));
+    if (baseline.flagged.length > 0 && !approvesChange) return;
+    if (this.rows.list(run.runId).some((row) => row.state === 'confirm' && baseline.flagged.includes(row.id))) return;
+    if (!this.hasRunningReadOnly(run, snapshot)) this.store.setReadOnlyBaseline(run, null);
+    else if (approvesChange && now) this.store.setReadOnlyBaseline(run, { ...baseline, state: now, flagged: [] });
   }
 
   private recordEnd(run: RunRef, stepRowId: number, end: StepEnd, look: TreeLook | null): StepStart[] {

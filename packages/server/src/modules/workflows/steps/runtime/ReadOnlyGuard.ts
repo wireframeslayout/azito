@@ -87,6 +87,18 @@ export class ReadOnlyGuard {
     }
   }
 
+  async treeNow(run: RunRef, calledOff: AbortSignal): Promise<TreeState | null> {
+    const baseline = this.store.readOnlyBaseline(run);
+    if (baseline === null) return null;
+    try {
+      return await this.deps.git.getTreeState(this.server(baseline.serverName), baseline.cwd, calledOff);
+    } catch (err) {
+      // The baseline is then left as it is: the steps still running find the approved change again.
+      this.deps.warn(`[steps] run ${run.runId}: the worktree could not be read after an approval: ${err instanceof Error ? err.name : 'error'}`);
+      return null;
+    }
+  }
+
   private server(name: string): ServerConfig {
     const server = this.deps.serverRepo.findByName(name);
     if (!server) throw new Error(`Server "${name}" is not registered`);
