@@ -1,7 +1,26 @@
 import { useEffect, useRef } from 'react';
 import { buildMarkdownHtml } from './markdownHtml';
 import DOMPurify from 'dompurify';
-import { loadOnClick, sanitizeWithoutRemote } from './remoteMedia';
+import { loadOnClick, sanitizeQuoted, sanitizeWithoutRemote } from './remoteMedia';
+import { revealUnusual } from '../lib/unusualCharacters';
+import { drawnText, leavesTextOut } from './unshownText';
+import { buildLiteralHtml } from './literalMarkdown';
+
+/** Draws a text somebody is about to act on; true where some of it is not on screen. */
+function drawQuoted(container: HTMLElement, content: string): boolean {
+  try {
+    const { html, source } = buildLiteralHtml(content);
+    container.innerHTML = sanitizeQuoted(html);
+    return leavesTextOut(source, drawnText(container));
+  } catch {
+    // What cannot be drawn is still to be read: the text as it was written.
+    const written = document.createElement('pre');
+    written.className = 'md-raw';
+    written.textContent = revealUnusual(content);
+    container.replaceChildren(written);
+    return false;
+  }
+}
 
 interface MarkdownRendererProps {
   content: string;
@@ -9,13 +28,22 @@ interface MarkdownRendererProps {
   style?: React.CSSProperties;
   /** For text someone else wrote: nothing is fetched to show it, and `label` words the button that loads an image. */
   remoteImageLabel?: (url: string) => string;
+  /** For text somebody is about to act on: what is written is what is shown (`literalMarkdown.ts`), and nothing is loaded. */
+  quoted?: boolean;
+  /** With `quoted`: told after each drawing whether some of the text is not on screen. */
+  onUnshown?: (unshown: boolean) => void;
 }
 
-export default function MarkdownRenderer({ content, className, style, remoteImageLabel }: MarkdownRendererProps) {
+export default function MarkdownRenderer({ content, className, style, remoteImageLabel, quoted, onUnshown }: MarkdownRendererProps) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!containerRef.current) return;
+
+    if (quoted) {
+      onUnshown?.(drawQuoted(containerRef.current, content));
+      return;
+    }
 
     const { html, mermaidBlocks } = buildMarkdownHtml(content);
     containerRef.current.innerHTML = remoteImageLabel ? sanitizeWithoutRemote(html, remoteImageLabel) : DOMPurify.sanitize(html);

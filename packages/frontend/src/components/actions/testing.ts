@@ -14,12 +14,26 @@ export function confirmation(id: number, over: Partial<WaitingItem> = {}): Waiti
   };
 }
 
-export interface HoldBody { id: string; source: HeldAnswer['source']; itemId: string; rev: string; answer: Record<string, unknown> }
+export interface HoldBody { id: string; source: HeldAnswer['source']; itemId: string; rev: string; answer: Record<string, unknown>; openedDetail?: boolean }
+
+/** The ledger's action behind an item, as far as the item tells it. */
+export function actionDetail(item: WaitingItem, over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: Number(item.itemId), kind: item.kind, title: item.title, detail: '', options: item.choices.map(({ id, label }) => ({ id, label })),
+    recommended: item.choices.find((choice) => choice.recommended)?.id ?? null, evidence: [], blocks: null,
+    irreversible: item.irreversible, rev: Number(item.rev), ...over,
+  };
+}
 
 export class FakeHub {
   items: WaitingItem[] = [];
   /** Still there when asked for by ID, though the list leaves them out: what is in an archived thread. */
   unlisted: WaitingItem[] = [];
+  /** What the detail of an item holds, by its ID, where a test says it; else what the item itself tells. */
+  details = new Map<string, unknown>();
+  /** The next reads of an item fail, and wait for this. */
+  itemFails = false;
+  itemGate: Promise<void> | null = null;
   /** How often one item was asked for. */
   itemReads = 0;
   held: HeldAnswer[] = [];
@@ -56,8 +70,16 @@ export class FakeHub {
     if (route === 'POST /api/held-answers') return this.hold(input!.body as HoldBody);
     if (route === 'GET /api/waiting-items/:source/:itemId') {
       this.itemReads += 1;
+      if (this.itemFails) return { status: 500, body: { error: 'broken detail' } };
       const item = [...this.items, ...this.unlisted].find((candidate) => candidate.itemId === input!.params!.itemId);
-      return item ? { status: 200, body: { item, detail: {} } } : { status: 404, body: { error: 'none', code: 'not_found' } };
+      if (!item) return { status: 404, body: { error: 'none', code: 'not_found' } };
+      const body = structuredClone({ item, detail: this.details.get(item.itemId) ?? actionDetail(item) });
+      await this.itemGate;
+      return { status: 200, body };
+    }
+    if (route === 'GET /api/sessions/:id') {
+      const id = Number(input!.params!.id);
+      return { status: 200, body: { session: { id, number: 900 + id, projectId: 1, title: 'Conversation' } } };
     }
     const held = this.held.find((candidate) => candidate.id === input!.params!.id)!;
     if (route === 'POST /api/held-answers/:id/cancel') {

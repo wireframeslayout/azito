@@ -2,7 +2,7 @@
 
 import { itemKey, itemTitle, sameAnswer, type Held, type WaitingItem } from './actionTypes';
 import type { Draft } from './answerDrafts';
-import { hasComment, splitAnswer } from './draftAnswer';
+import { hasComment, splitAnswer, WRITTEN } from './draftAnswer';
 
 export type ListKind = WaitingItem['kind'];
 
@@ -92,6 +92,20 @@ export function canComment(item: WaitingItem): boolean {
 export function isSelected(item: WaitingItem, draft: Draft | undefined, held: Held | undefined): boolean {
   const chosen = chosenDraft(draft, held);
   if (!canChoose(item) || !chosen || chosen.rev !== item.rev || (held && held.state !== 'returned')) return false;
+  // What was written in the detail is sent from there, one at a time.
+  if (chosen.choiceId === null) return item.commentable === 'alone' && hasComment(chosen.comment);
+  return item.choices.some((choice) => choice.id === chosen.choiceId);
+}
+
+/**
+ * Whether the item's answer may be given to the hub: what the send button of the list sends, and what the detail sends, which for
+ * an item that is opened first is only an answer on the content that was opened.
+ */
+export function isSendable(item: WaitingItem, draft: Draft | undefined, held: Held | undefined, opened: boolean): boolean {
+  if (isSelected(item, draft, held)) return true;
+  const chosen = chosenDraft(draft, held);
+  if (!chosen || chosen.rev !== item.rev || (held && held.state !== 'returned')) return false;
+  if (item.openFirst ? !opened : canChoose(item) && chosen.choiceId !== WRITTEN) return false;
   return chosen.choiceId !== null || (item.commentable === 'alone' && hasComment(chosen.comment));
 }
 

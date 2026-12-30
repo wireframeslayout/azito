@@ -611,3 +611,47 @@ test('gives the answer of a confirmation back to the chat that asked, which goes
   await expect(page.getByText(`[AZITO] 確認への答え（id: ${id}）`)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('done', { exact: true })).toHaveCount(2);
 });
+
+test('a permission chosen on the screen of actions reaches the chat: once, and for the rest of the chat', async ({ page }) => {
+  test.setTimeout(120_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  const { id } = await hub.harness.api<{ id: number }>('/sessions', {
+    method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', permissionMode: 'default' }),
+  });
+  const chat = () => hub.harness.api<{ requests: { state: string }[]; turns: { state: string }[]; session: { number: number } }>(`/sessions/${id}`);
+  const send = (text: string) => hub.harness.api(`/sessions/${id}/turns`, { method: 'POST', body: JSON.stringify({ id: randomUUID(), text }) });
+  const open = async () => (await chat()).requests.filter((request) => request.state === 'open').length;
+  await page.addInitScript(([token]) => {
+    sessionStorage.setItem('azito_ui_token', token);
+    localStorage.setItem('azito-language', 'ja');
+    localStorage.setItem('azito.workspaceFrame', 'next');
+  }, [hub.harness.uiToken]);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(hub.harness.baseUrl);
+  await page.getByRole('button', { name: /^アクション/ }).click();
+
+  /** Opens the one permission request of this chat in the detail, chooses and sends. */
+  const allow = async (choice: string) => {
+    await page.locator('.action-row', { hasText: 'Bash' }).getByRole('button', { name: '開く', exact: true }).click();
+    const detail = page.getByRole('region', { name: '詳細' });
+    await expect(detail.getByRole('button', { name: `会話 W-${(await chat()).session.number} を開く` })).toBeVisible();
+    await detail.getByRole('radio', { name: choice }).click();
+    await detail.getByRole('button', { name: '送る' }).click();
+    // Sent 5 seconds later; the request is then delivered to claude.
+    await expect.poll(open, { timeout: 30_000 }).toBe(0);
+    await expect.poll(async () => (await chat()).requests.at(-1)!.state, { timeout: 30_000 }).toBe('delivered');
+  };
+
+  await send('permit:once-only');
+  await allow('1 回だけ');
+  // Once: the same command is asked about again.
+  await send('permit:once-only');
+  await expect.poll(open).toBe(1);
+  await allow('この会話の間');
+  // For the rest of the chat: the same command runs without being asked about.
+  await expect.poll(async () => (await chat()).turns.at(-1)!.state).toBe('completed');
+  const asked = (await chat()).requests.length;
+  await send('permit:once-only');
+  await expect.poll(async () => (await chat()).turns.map((turn) => turn.state)).toEqual(['completed', 'completed', 'completed']);
+  expect((await chat()).requests.length).toBe(asked);
+});
