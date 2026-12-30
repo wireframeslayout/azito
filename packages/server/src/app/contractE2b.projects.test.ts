@@ -18,7 +18,7 @@ const issue = {
   number: 5, title: 'Bug', body: 'text', state: 'open', labels: [{ name: 'bug', color: 'f00' }], user: { login: 'u', avatarUrl: 'a' },
   createdAt: 'c', updatedAt: 'u', htmlUrl: 'h',
 };
-const pull = { ...issue, state: 'merged', headBranch: 'h', baseBranch: 'main', draft: false };
+const pull = { ...issue, state: 'merged', headBranch: 'h', fromFork: false, baseBranch: 'main', draft: false };
 const gitProvider = {
   listIssues: async () => ({ issues: [issue], page: 1, hasMore: false }),
   searchIssues: async () => [issue],

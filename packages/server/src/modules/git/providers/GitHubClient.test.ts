@@ -177,3 +177,15 @@ describe('GitHubClient.listAccessibleRepositories', () => {
     await expect(client.listAccessibleRepositories('bad-token')).rejects.toThrow(/401/);
   });
 });
+
+describe('GitHubClient: where the head of a pull request is', () => {
+  const client = new GitHubClient() as unknown as { toRemotePullRequest(raw: unknown): { fromFork: boolean | null } };
+
+  it.each([
+    [false, { head: { ref: 'b', repo: { id: 1 } }, base: { repo: { id: 1 } } }],
+    [true, { head: { ref: 'b', repo: { id: 2 } }, base: { repo: { id: 1 } } }],
+    [null, { head: { ref: 'b', repo: null }, base: { repo: { id: 1 } } }],
+  ])('fromFork is %s', (expected, raw) => {
+    expect(client.toRemotePullRequest(raw).fromFork).toBe(expected);
+  });
+});

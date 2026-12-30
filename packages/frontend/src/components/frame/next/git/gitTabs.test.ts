@@ -1,0 +1,45 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it } from 'vitest';
+import { threadRules } from '../../../threads/threadRules';
+import { diffTabId, gitTabId } from './gitTabIds';
+import { TAB_KINDS } from '../tabs/tabKinds';
+import { emptyState, openTab, replaceTab } from '../tabs/tabsState';
+import { loadTabs, saveTabs, TABS_KEY } from '../tabs/tabsStorage';
+import type { TabData, TabsState } from '../tabs/tabTypes';
+
+const OLD: TabData['diff'] = { serverName: 'local', path: '/work', baseBranch: 'main', projectId: 1 };
+const git = (data: TabData['git']) => ({ key: gitTabId(data), kind: 'git' as const, data, title: null });
+const reload = (state: TabsState) => {
+  saveTabs(TABS_KEY, { state, envelope: {} });
+  return loadTabs(TABS_KEY, threadRules(9)).state.tabs.filter((tab) => tab.key.startsWith('git:'));
+};
+
+beforeEach(() => localStorage.clear());
+
+describe('a saved Git or diff tab', () => {
+  it('reads a diff saved before as it is, under the same id', () => {
+    expect(TAB_KINDS.diff.parse(OLD)).toEqual(OLD);
+    expect(diffTabId(OLD)).toBe('diff:local:/work:main');
+  });
+
+  it('is another tab for a commit', () => {
+    expect(diffTabId({ ...OLD, commit: 'abc1234' })).toBe('diff:local:/work:commit:abc1234');
+    expect(diffTabId({ ...OLD, commit: 'abc1234' })).not.toBe(diffTabId(OLD));
+  });
+
+  it('may be without a folder inside a thread only', () => {
+    expect(TAB_KINDS.diff.parse({ threadId: 9 })).toEqual({ threadId: 9 });
+    expect(TAB_KINDS.diff.parse({})).toBeNull();
+    expect(TAB_KINDS.diff.parse({ serverName: 'local' })).toBeNull();
+  });
+
+  it('is read after its place was changed, and the one of that place is selected', () => {
+    const waiting = openTab(emptyState(), git({ threadId: 9 }));
+    const placed = replaceTab(waiting, 'git:new:9', git({ threadId: 9, projectId: 1, serverName: 'local', path: '/work' }));
+    expect(reload(placed)).toMatchObject([{ status: 'ok', key: 'git:local:/work' }]);
+
+    const two = openTab(placed, git({ threadId: 9, projectId: 1, serverName: 'other', path: '/work' }));
+    const chosen = replaceTab(two, 'git:other:/work', git({ threadId: 9, projectId: 1, serverName: 'local', path: '/work' }));
+    expect(chosen.tabs.map((tab) => tab.key)).toEqual(['git:local:/work']);
+  });
+});

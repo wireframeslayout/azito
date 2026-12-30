@@ -20319,6 +20319,12 @@
                           "headBranch": {
                             "type": "string"
                           },
+                          "fromFork": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          },
                           "baseBranch": {
                             "type": "string"
                           },
@@ -20341,6 +20347,7 @@
                           "labels",
                           "htmlUrl",
                           "headBranch",
+                          "fromFork",
                           "baseBranch",
                           "draft",
                           "createdAt",
@@ -20586,6 +20593,12 @@
                     "headBranch": {
                       "type": "string"
                     },
+                    "fromFork": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
                     "baseBranch": {
                       "type": "string"
                     },
@@ -20608,6 +20621,7 @@
                     "labels",
                     "htmlUrl",
                     "headBranch",
+                    "fromFork",
                     "baseBranch",
                     "draft",
                     "createdAt",

@@ -15,10 +15,12 @@ interface DiffViewerProps {
   baseBranch?: string;
   commit?: string;
   initialFile?: string | null;
+  /** A new value asks for `initialFile` again: the diff is read anew and shown at it. */
+  fileRequest?: number;
   onOpenFile?: (relPath: string) => void;
 }
 
-export default function DiffViewer({ serverName, path, baseBranch, commit: commitProp, initialFile, onOpenFile }: DiffViewerProps) {
+export default function DiffViewer({ serverName, path, baseBranch, commit: commitProp, initialFile, fileRequest, onOpenFile }: DiffViewerProps) {
   const { t } = useTranslation('git');
 
   // Derive initial scope from props
@@ -69,7 +71,7 @@ export default function DiffViewer({ serverName, path, baseBranch, commit: commi
       })
       .catch((err) => setError(err instanceof Error ? err.message : t('diff.errors.loadFailed')))
       .finally(() => setLoading(false));
-  }, [serverName, path, baseBranch, scope, includeUncommitted, selectedCommit, t]);
+  }, [serverName, path, baseBranch, scope, includeUncommitted, selectedCommit, t, fileRequest]);
 
   useEffect(() => {
     fetchDiff();

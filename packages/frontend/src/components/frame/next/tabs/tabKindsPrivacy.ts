@@ -7,6 +7,7 @@ export const TAB_TITLE_IS_PRIVATE: Record<TabKindName, boolean> = {
   file: false,
   'storage-file': false,
   diff: false,
+  git: false,
   actions: false,
   conversations: false,
   'new-chat': false,

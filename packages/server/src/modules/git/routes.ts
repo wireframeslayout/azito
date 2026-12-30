@@ -10,7 +10,6 @@ import type { WorktreeServiceFactory } from './WorktreeServiceFactory';
 import type { GitProviderService } from './providers/GitProviderService';
 import type { ProviderFilter } from './RepositoryCandidateService';
 import { RepositoryCandidateService } from './RepositoryCandidateService';
-import { runGit } from './runGit';
 import { platformOfProfile } from '../../shared/os/hostProfile';
 import { GitNotFoundError } from '../../shared/exec/commandSpec';
 import { assertGitPathArg } from './assertSafeGitArgs';
@@ -140,16 +139,7 @@ const gitRoutes: FastifyPluginCallback<GitRouteOptions> = (fastify, opts, done) 
         const entries = await worktreeService.list(workingDir);
 
         const changedCounts = await Promise.all(
-          entries.map(async (entry) => {
-            try {
-              const r = await runGit(transport, undefined, ['-C', entry.path, 'status', '--porcelain'], { timeoutMs: 10000 });
-              if (r.exitCode !== 0) return null;
-              const lines = r.stdout.trim();
-              return lines === '' ? 0 : lines.split('\n').length;
-            } catch {
-              return null;
-            }
-          }),
+          entries.map((entry) => gitDiffService.countChanges(srv, entry.path).catch(() => null)),
         );
 
         const worktrees = entries.map((entry, i) => {

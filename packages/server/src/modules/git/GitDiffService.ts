@@ -153,6 +153,16 @@ export class GitDiffService {
     };
   }
 
+  /** How many entries `git status` lists in that working tree, read without starting the programs its configuration names. */
+  async countChanges(srv: ServerConfig, dirPath: string): Promise<number> {
+    const { git, loadFilterOverrides } = this.readGit(this.transportFactory.getTransport(srv), dirPath, () => STAT_TIMEOUT_MS);
+    await loadFilterOverrides();
+    const status = await git('status', '--porcelain', '--ignore-submodules=dirty');
+    assertGitSucceeded(status, 'git status');
+    const lines = status.stdout.trim();
+    return lines === '' ? 0 : lines.split('\n').length;
+  }
+
   async getCommits(srv: ServerConfig, requestedDirPath: string, base?: string): Promise<GitCommit[]> {
     if (base && !SAFE_BRANCH_PATTERN.test(base)) throw new Error(`Invalid base branch: ${base}`);
     if (base) assertNotOptionLike(base, 'base branch');
