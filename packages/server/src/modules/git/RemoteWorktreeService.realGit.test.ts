@@ -13,6 +13,7 @@ import { toHostProfile } from '../../shared/os/hostProfile';
 import { RemoteWorktreeService } from './RemoteWorktreeService';
 import { WorktreeServiceFactory } from './WorktreeServiceFactory';
 import { runGit } from './runGit';
+import { bringToBase } from './leftoverBranch';
 import { TaskCleanupService, type TaskCleanupDeps } from '../tasks/TaskCleanupService';
 import type { Task } from '../tasks/Task';
 
@@ -231,5 +232,27 @@ describe('RemoteWorktreeService over LocalTransport with a real git', () => {
     await cleanup.cleanup({ id: 4, projectId: 1, serverName: 's', worktreePath: created.path, workingDirectory: viaLink } as unknown as Task, { warn });
     expect(warn).not.toHaveBeenCalled();
     expect(existsSync(created.path)).toBe(false);
+  });
+});
+
+describe('a branch with no commit of its own, brought up to its base', () => {
+  it('is not moved when it moved after it was looked at', async () => {
+    const own = join(root, 'moving');
+    initRepo(own);
+    git(own, 'branch', 'left');
+    git(own, 'commit', '-q', '--allow-empty', '-m', 'on main');
+    const elsewhere = git(own, 'commit-tree', 'HEAD^{tree}', '-p', 'left', '-m', 'made meanwhile');
+    // The branch gets a commit between the look and the move.
+    const moving = Object.assign(Object.create(transport) as LocalTransport, {
+      run: async (...args: Parameters<LocalTransport['run']>) => {
+        const result = await transport.run(...args);
+        if (JSON.stringify(args[0]).includes('rev-list')) git(own, 'update-ref', 'refs/heads/left', elsewhere);
+        return result;
+      },
+    });
+
+    await expect(bringToBase(moving, own, 'left', 'main')).rejects.toThrow('branch_moved');
+
+    expect(git(own, 'rev-parse', 'left')).toBe(elsewhere);
   });
 });

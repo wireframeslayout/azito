@@ -341,7 +341,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
         await executeTaskUseCase.followUp(id, taskId, finalComment, { phaseNames: phases });
         return { ok: true as const };
       } catch (err: unknown) {
-        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived'))
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'project_closing'))
           return reply.status(409).send({ error: err.message, code: err.code });
         if (replyToExecutionGateError(err, reply)) return reply;
         if (replyToRunEngineError(err, reply)) return reply;

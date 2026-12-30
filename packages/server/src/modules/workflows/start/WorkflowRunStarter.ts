@@ -29,7 +29,7 @@ export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, Sna
   runs: SqliteRunRepository;
   store: Pick<SqliteStepsRunStore, 'isActive'>;
   runner: Pick<StepRunner, 'kickoff' | 'stopAndSettle' | 'unstopped'>;
-  gate: Pick<ThreadGate, 'withActive'>;
+  gate: Pick<ThreadGate, 'withActive' | 'assertProjectOpen'>;
   resourceGuard: Pick<ResourceGuard, 'check'>;
   /** Whether a Unit execution of the task is under way, which its run may not say yet. */
   isExecuting(taskId: number): boolean;
@@ -89,6 +89,8 @@ export class WorkflowRunStarter {
         throw new WorkflowRunError(409, 'workflow_changed', 'What would run is not what was shown', now.preview);
       }
 
+      // Looked at where the run is written down: the deletion of its project does not wait for a thread without a run.
+      this.deps.gate.assertProjectOpen(this.require(threadId).thread.projectId);
       const { continues, branches } = snapshot.target;
       const run = this.deps.runs.startSteps(threadId, {
         serverName,

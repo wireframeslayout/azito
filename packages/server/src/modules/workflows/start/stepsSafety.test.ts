@@ -401,6 +401,8 @@ describe('ignored and unseen files', { timeout: 180_000 }, () => {
   });
 });
 
+const closing = () => closeProjectForDeletion({ gate, runner: execution.runner, tasks: taskRepo(), threads, executions: { stopByTaskId: () => false } });
+
 describe('a project being deleted', { timeout: 180_000 }, () => {
   it('takes no start of any kind until the deletion is over', async () => {
     const threadId = newThread();
@@ -411,7 +413,7 @@ describe('a project being deleted', { timeout: 180_000 }, () => {
     const projectRepo = new SqliteProjectRepository(harness.db, new SqliteWindowRepository(harness.db));
     const remove = vi.spyOn(projectRepo, 'delete').mockImplementation(() => undefined);
     const app = Fastify();
-    await app.register(projectsRoutes, { projectRepo, closeProject: closeProjectForDeletion(gate, execution.runner) } as unknown as ProjectsRouteOptions);
+    await app.register(projectsRoutes, { projectRepo, closeProject: closing() } as unknown as ProjectsRouteOptions);
 
     const deleting = app.inject({ method: 'DELETE', url: '/api/projects/1' });
     await until(() => vi.mocked(execution.runner.stopProject).mock.calls.length === 1, 'the stop of the project\'s runs');
@@ -534,5 +536,41 @@ describe('a server whose registration is removed', { timeout: 180_000 }, () => {
     await starter.stop(threadId, run.id);
     expect((await app.inject({ method: 'DELETE', url: '/api/servers/local' })).statusCode).toBe(200);
     await app.close();
+  });
+});
+
+describe('the base branch moved on while a thread was archived', { timeout: 180_000 }, () => {
+  it('starts from where the base is now, on the branch that was left with no commit', async () => {
+    const { threadId, branch } = await stopped();
+    await archive(threadId);
+    fs.writeFileSync(path.join(fixture.project, 'newer.txt'), 'newer');
+    git(fixture.project, 'add', 'newer.txt');
+    git(fixture.project, 'commit', '-m', 'newer');
+    await archiveService().unarchive(threadId);
+
+    const run = await begin(threadId);
+    await handedOver(run.id, 'plan');
+
+    expect(branchOf(worktreeOf(run.id))).toBe(branch);
+    expect(fs.existsSync(path.join(worktreeOf(run.id), 'newer.txt'))).toBe(true);
+  });
+});
+
+describe('work of its own inside an ignored folder', { timeout: 180_000 }, () => {
+  it.each([
+    ['another worktree', 'deep/er/in', (worktree: string, inside: string) => { git(worktree, 'worktree', 'add', '-b', 'inner', inside); }],
+    ['another repository', 'deep/in', (_worktree: string, inside: string) => { git(fixture.root, 'init', inside); }],
+  ])('keeps a worktree with %s in it', async (_what, where, make) => {
+    ignoring('deep/');
+    const { threadId, worktree } = await stopped();
+    const inside = path.join(worktree, ...where.split('/'));
+    fs.mkdirSync(path.dirname(inside), { recursive: true });
+    make(worktree, inside);
+    fs.writeFileSync(path.join(inside, 'unsaved.txt'), 'unsaved');
+
+    const kept = await archive(threadId);
+
+    expect(fs.readFileSync(path.join(inside, 'unsaved.txt'), 'utf8')).toBe('unsaved');
+    expect(kept).toEqual([expect.objectContaining({ threadId, path: worktree })]);
   });
 });

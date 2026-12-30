@@ -257,8 +257,8 @@ Main reasons it cannot start: `thread_archived`, `project_required`, `run_active
 #### What a workflow run leaves
 
 - The worktree a `steps` run made (or went on in) is **not removed or made again while it holds changes that are not committed (untracked files included), or while that cannot be told**. It is also kept when it is on no branch. A branch is never removed automatically.
-  - It is kept too when it has an ignored (`.gitignore`) file of its own, such as `.env`, or a file marked `assume-unchanged` / `skip-worktree` (sparse checkouts included). Folders ignored as a whole (`node_modules/`, `dist/`) are taken to be what can be made again, and are removed with it.
-  - A branch left by an earlier run that holds no commit is used as it is. One with commits is reported before the start (choose another work branch name to start).
+  - It is kept too when it has an ignored (`.gitignore`) file of its own, such as `.env`, or a file marked `assume-unchanged` / `skip-worktree` (sparse checkouts included). Folders ignored as a whole (`node_modules/`, `dist/`) are taken to be what can be made again, and are removed with it. The worktree is kept when one of them holds another worktree (at any depth) or another git repository (the ignored folder itself or directly in it; deeper repositories are not looked for).
+  - A branch left by an earlier run that holds no commit is moved up to where the base branch is now and used (a work branch you name is used as it is). One with commits is reported before the start (choose another work branch name to start).
   - A task whose server is no longer registered, so that its worktree cannot be checked, is answered 409 `worktree_unverifiable` and can then be deleted after confirming (`?forgetWorktree=true`; whatever is there is not touched).
   - A server with a `steps` run at work cannot be removed. While a project is being deleted nothing is started in it (409 `project_closing`).
   - Archiving a thread (subthreads too): a clean worktree alone is removed. What is kept is listed with its reason in `keptWorktrees` of the answer; after restoring the thread, go on in it with `continue`.

@@ -97054,6 +97054,10 @@
                         },
                         {
                           "type": "string",
+                          "const": "project_closing"
+                        },
+                        {
+                          "type": "string",
                           "const": "run_engine_unsupported"
                         }
                       ]
@@ -104876,6 +104880,10 @@
                         },
                         {
                           "type": "string",
+                          "const": "project_closing"
+                        },
+                        {
+                          "type": "string",
                           "const": "run_engine_unsupported"
                         }
                       ]
@@ -105155,6 +105163,10 @@
                             "has_active_subthreads",
                             "has_open_conversations"
                           ]
+                        },
+                        {
+                          "type": "string",
+                          "const": "project_closing"
                         },
                         {
                           "type": "string",

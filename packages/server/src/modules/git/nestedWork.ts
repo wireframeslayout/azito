@@ -1,0 +1,28 @@
+import { hostPathFor } from '@azito/shared';
+import type { IFileOps } from '../../shared/fs/fileOps';
+import { isHostPathContained } from '../../shared/os/hostPath';
+import type { WorktreeEntry } from './parseWorktreePorcelain';
+
+/**
+ * Work of its own inside a worktree, which `git status` does not speak of when it lies in an ignored folder: another
+ * worktree of the repository anywhere below it, or another repository that is an ignored folder or directly in one (no
+ * deeper: ignored folders are not searched through). Null when there is none.
+ */
+export async function nestedWork(
+  files: IFileOps, { worktrees, target, ignored }: { worktrees: readonly WorktreeEntry[]; target: string; ignored: readonly string[] },
+): Promise<string | null> {
+  const api = hostPathFor(files.platform);
+  for (const { path } of worktrees) {
+    if (api.samePath(path, target) || !isHostPathContained(files.platform, { target: path, allowedRoot: target })) continue;
+    if (await files.stat(path) !== null) return `another worktree is inside it (${path})`;
+  }
+  const isRepository = async (folder: string) => await files.stat(api.join(folder, '.git'), { followLinks: false }) !== null;
+  for (const name of ignored) {
+    const folder = api.join(target, name);
+    const inside = (await files.list(folder)).filter((entry) => entry.kind === 'directory').map((entry) => api.join(folder, entry.name));
+    for (const candidate of [folder, ...inside]) {
+      if (await isRepository(candidate)) return `another repository is in an ignored folder of it (${candidate})`;
+    }
+  }
+  return null;
+}

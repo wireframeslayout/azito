@@ -1110,7 +1110,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
           return { ok: true as const, tmuxTarget: result.tmuxTarget, worktreePath: result.worktreePath };
         });
       } catch (err) {
-        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived')) {
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'project_closing')) {
           return reply.status(409).send({ error: err.message, code: err.code });
         }
         // Gate-blocked restores (Issue #328) become 409/403, not a generic

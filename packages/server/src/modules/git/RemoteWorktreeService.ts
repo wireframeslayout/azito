@@ -7,7 +7,8 @@ import { FileOpsError } from '../../shared/fs/fileOps';
 import { assertSafeBranch, assertNotOptionLike, assertGitPathArg } from './assertSafeGitArgs';
 import { resolveGitPath } from './gitPath';
 import { parseWorktreePorcelain } from './parseWorktreePorcelain';
-import { leftoverBranch } from './leftoverBranch';
+import { bringToBase, leftoverBranch } from './leftoverBranch';
+import { nestedWork } from './nestedWork';
 import { combinedOutput, runGit } from './runGit';
 import { takeUpPlannedPlace, type PlannedPlace } from './plannedWorktree';
 
@@ -163,8 +164,8 @@ export class RemoteWorktreeService implements IWorktreeService {
 
   /**
    * An auto-named branch is made anew, so one left from an earlier run is dropped first. One of a workflow run (or met by
-   * one) is never dropped: with no commit of its own it is used as it is (true), with work in it the run is refused. So is
-   * one the task did not record that holds work.
+   * one) is never dropped: with no commit of its own it is brought up to the base and used (true), with work in it the run
+   * is refused. So is one the task did not record that holds work.
    */
   private async settleLeftoverBranch(
     dir: string, branch: string, baseBranch: string, recorded: string | null | undefined, rules: WorktreeRules | undefined,
@@ -172,7 +173,13 @@ export class RemoteWorktreeService implements IWorktreeService {
     const state = await leftoverBranch(this.transport, dir, branch, baseBranch);
     if (state === 'absent') return false;
     const kept = rules !== undefined && (rules.exclusive || rules.keptBranches.includes(branch));
-    if (state === 'empty' && kept) return true;
+    if (state === 'empty' && kept) {
+      // A branch in use elsewhere is not moved under whoever works on it.
+      const holder = (await this.list(dir)).find((entry) => entry.branch === branch);
+      if (holder) throw new Error(`branch_in_use: branch ${branch} is checked out in ${holder.path}`);
+      await bringToBase(this.transport, dir, branch, baseBranch);
+      return true;
+    }
     if (state === 'ahead' && (kept || recorded !== branch)) {
       throw new Error(`Branch ${branch} already exists and holds commits that are not in ${baseBranch}. Nothing was removed: name another branch to work on, or rename or delete it, then run the task again`);
     }
@@ -221,7 +228,7 @@ export class RemoteWorktreeService implements IWorktreeService {
     // A commit made on no branch is kept by the worktree alone.
     const head = await runGit(this.transport, target, ['symbolic-ref', '--quiet', 'HEAD']);
     if (head.exitCode !== 0) return 'it is not on a branch';
-    const lost = await this.whatRemovalWouldLose(target);
+    const lost = await this.whatRemovalWouldLose(dir, target);
     if (lost !== null) return lost;
     // Without `--force`: git refuses what changed since, a locked worktree and one with submodules.
     const removed = await runGit(this.transport, dir, ['worktree', 'remove', target]);
@@ -233,13 +240,16 @@ export class RemoteWorktreeService implements IWorktreeService {
    * removes ignored files with the rest. An ignored folder as a whole (`node_modules/`, `dist/`) is taken to be what can be
    * made again; an ignored file of its own (`.env`) is not.
    */
-  private async whatRemovalWouldLose(target: string): Promise<string | null> {
+  private async whatRemovalWouldLose(dir: string, target: string): Promise<string | null> {
     const status = await runGit(this.transport, target, ['status', '--porcelain', '-z', '--untracked-files=all', '--ignored=matching']);
     if (status.exitCode !== 0) return `its changes could not be read: ${combinedOutput(status).trim()}`;
     const entries = status.stdout.split('\0').filter((entry) => entry !== '');
     if (entries.some((entry) => !entry.startsWith('!! '))) return 'it holds changes that are not committed';
     const ignored = entries.find((entry) => !entry.endsWith('/'));
     if (ignored !== undefined) return `it holds ignored files that would be lost (${ignored.slice('!! '.length)})`;
+    const folders = entries.map((entry) => entry.slice('!! '.length));
+    const nested = await nestedWork(this.transport.files(), { worktrees: await this.list(dir), target, ignored: folders });
+    if (nested !== null) return nested;
     // A file marked `assume-unchanged` (a lower case tag) or `skip-worktree` (`S`) is not looked at by `status`.
     const index = await runGit(this.transport, target, ['ls-files', '-v', '-z']);
     if (index.exitCode !== 0) return `its index could not be read: ${combinedOutput(index).trim()}`;

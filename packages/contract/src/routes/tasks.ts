@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { activeConversationSchema, archiveThreadBodySchema, apiErrorSchema, okSchema, runEngineErrorCodeSchema, startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema } from '../common';
+import { activeConversationSchema, archiveThreadBodySchema, apiErrorSchema, okSchema, runEngineErrorCodeSchema, startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema, projectClosingErrorCodeSchema } from '../common';
 import type { RouteDefinition } from '../route';
 import { windowSchema } from './shapes';
 
@@ -230,7 +230,7 @@ export const taskRouteContract = {
     summary: 'Bring an archived task back.',
     params: id,
     response: z.object({ ok: z.literal(true), tmuxTarget: z.string(), worktreePath: z.string().nullable() }),
-    /** 409: `parent_archived`, `thread_archived` or a gate block. */
-    errors: { 400: apiErrorSchema, ...notFound, ...gate, 409: apiErrorSchema.extend({ code: z.union([threadArchiveErrorCodeSchema, runEngineErrorCodeSchema]).optional() }), 500: apiErrorSchema, 501: apiErrorSchema },
+    /** 409: `parent_archived`, `thread_archived`, `project_closing` or a gate block. */
+    errors: { 400: apiErrorSchema, ...notFound, ...gate, 409: apiErrorSchema.extend({ code: z.union([threadArchiveErrorCodeSchema, projectClosingErrorCodeSchema, runEngineErrorCodeSchema]).optional() }), 500: apiErrorSchema, 501: apiErrorSchema },
   },
 } satisfies Record<string, RouteDefinition>;

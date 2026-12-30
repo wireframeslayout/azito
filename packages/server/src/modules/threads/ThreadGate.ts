@@ -35,16 +35,22 @@ export class ThreadGate {
   }
 
   /**
-   * Refuses every start in the project from now on, and resolves once what had already begun in its threads has let go of
-   * their locks, with the call that opens it again.
+   * Refuses every start in the project from now on, and resolves with the call that opens it again, once what had already
+   * begun in the threads `waitsFor` names has let go of their locks.
    */
-  async closeProject(projectId: number): Promise<() => void> {
-    if (this.closing.has(projectId)) throw new ThreadError('project_closing', `Project ${projectId} is being deleted`);
+  async closeProject(projectId: number, waitsFor: (threadId: number) => boolean): Promise<() => void> {
+    this.assertProjectOpen(projectId);
     this.closing.add(projectId);
-    for (const thread of this.threads.list({ projectId })) {
-      await this.mutex.withLock(lockKeyOf(thread), async () => undefined);
+    const reopen = () => { this.closing.delete(projectId); };
+    try {
+      for (const thread of this.threads.list({ projectId })) {
+        if (waitsFor(thread.id)) await this.mutex.withLock(lockKeyOf(thread), async () => undefined);
+      }
+    } catch (err) {
+      reopen();
+      throw err;
     }
-    return () => { this.closing.delete(projectId); };
+    return reopen;
   }
 
   /** Runs `work` in the lock of the thread's parent (the thread's own lock for a thread without a parent). */
