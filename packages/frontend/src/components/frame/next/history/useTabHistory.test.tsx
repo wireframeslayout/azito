@@ -211,6 +211,24 @@ describe('what a reload and a sheet of the history leave', () => {
     expect(shown()).toBe('b');
   });
 
+  it('adds an entry for a tab chosen while a thread of the entry is never drawn', async () => {
+    await mount();
+    await open('a');
+    await run(() => change((state) => openTab(state, { key: 'thread:1', kind: 'thread', data: { threadId: 1 }, title: 'thread' })));
+    const entry = window.history.state;
+    const saved = now;
+    cleanup();
+    // As a device that only reads: the entry names a tab inside the thread, and its set is not drawn.
+    loaded = saved;
+    window.history.replaceState({ ...entry, usr: { tabViews: [...entry.usr.tabViews, -1] } }, '');
+    await mount();
+    const at = index();
+    await select('a');
+    expect(index()).toBe(at + 1);
+    await back();
+    expect(activeKey(now)).toBe('thread:1');
+  });
+
   it('goes back from a tab chosen in the list of tabs to the one before, with the list closed', async () => {
     narrow.value = true;
     await mount();

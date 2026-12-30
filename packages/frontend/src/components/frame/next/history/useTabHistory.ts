@@ -7,7 +7,7 @@ import { readLayers } from '../mobile/mobileLayers';
 import { drawnSets, subscribeOpenTabs } from '../tabs/openTabs';
 import type { TabsState } from '../tabs/tabTypes';
 import { historyIndex } from './historyIndex';
-import { awaitsThread, lookOf, numbersOf, recordedOf, restorePlan, stepFor, viewOf, type RestorePlan, type View } from './tabHistory';
+import { awaitsThread, lookOf, numbersOf, recordedOf, restorePlan, stepFor, upperLookOf, viewOf, type RestorePlan, type View } from './tabHistory';
 
 /** An entry that "back" leaves by closing what is over the screen (a sheet, a dialog): the tabs are not taken back with it. */
 const closesSomething = (state: unknown): boolean => readLayers(state).sheet !== null || hasMarker(state);
@@ -45,8 +45,9 @@ export function useTabHistory(opening: boolean): void {
     dropping: false,
     /** Numbers of the entry still to be selected: once their set is drawn. */
     wanted: [] as number[],
-    /** What was seen when they were asked for: something else chosen since lets go of them. */
-    wantedLook: '',
+    /** The screen's tabs as the entry has them, and whether they are drawn so: something else chosen then lets go of the rest. */
+    wantedUpper: '',
+    reached: false,
   });
 
   const tie = () => {
@@ -68,8 +69,8 @@ export function useTabHistory(opening: boolean): void {
       if (first) {
         // Loaded anew: the entry says what was on screen, and the saved tabs may have been left by another browser tab.
         if (target) {
-          m.wanted = target;
-          m.wantedLook = lookOf(viewOf(restorePlan(drawnStates(), target).sets, narrow));
+          m.view = viewOf(restorePlan(drawnStates(), target).sets, narrow);
+          Object.assign(m, { wanted: target, wantedUpper: upperLookOf(m.view), reached: false });
         }
       } else if (type === 'POP') {
         const dropped = m.dropping;
@@ -88,7 +89,7 @@ export function useTabHistory(opening: boolean): void {
           if (plan) {
             select(plan);
             restored = plan.sets;
-            Object.assign(m, { view, screen, wanted: plan.missing, wantedLook: lookOf(view) });
+            Object.assign(m, { view, screen, wanted: plan.missing, wantedUpper: upperLookOf(view), reached: false });
           }
         }
       }
@@ -99,6 +100,7 @@ export function useTabHistory(opening: boolean): void {
     if (opening || asksToOpen(pathname, search, state) || (at !== undefined && at !== key)) return;
     const sets = restored ?? drawnStates();
     let prev = m.view;
+    if (m.wanted.length > 0 && m.reached && upperLookOf(viewOf(sets, narrow)) !== m.wantedUpper) m.wanted = [];
     if (m.wanted.length > 0) {
       const plan = restorePlan(sets, m.wanted);
       // Written once it is drawn.
@@ -106,8 +108,9 @@ export function useTabHistory(opening: boolean): void {
         select(plan);
         return;
       }
+      m.reached = true;
       // Not written over while a thread has still to draw the tabs the entry names.
-      if (awaitsThread(sets, narrow) && lookOf(viewOf(sets, narrow)) === m.wantedLook) return;
+      if (awaitsThread(sets, narrow)) return;
       m.wanted = [];
       // Selected for the entry, not chosen by the person.
       prev = null;

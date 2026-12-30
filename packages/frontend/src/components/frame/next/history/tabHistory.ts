@@ -49,6 +49,9 @@ export const numbersOf = (view: View): number[] => [...view.values()].flatMap((s
 /** The same for two views that look the same: which pane was touched last shows nowhere. */
 export const lookOf = (view: View): string => numbersOf(view).sort((a, b) => a - b).join();
 
+/** The same, of the screen's own tabs alone: it does not change when a thread draws its own. */
+export const upperLookOf = (view: View): string => [...(view.get(TABS_KEY)?.shown ?? [])].sort((a, b) => a - b).join();
+
 /** The numbers an entry holds, or null where it holds none. */
 export function recordedOf(state: unknown): number[] | null {
   const kept = (state as { tabViews?: unknown } | null)?.tabViews;
