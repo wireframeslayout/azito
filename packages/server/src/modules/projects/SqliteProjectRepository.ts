@@ -97,8 +97,28 @@ export class SqliteProjectRepository implements IProjectRepository {
     return Number(result.lastInsertRowid);
   }
 
-  updateRepositoryToken(id: number, token: string): void {
+  updateRepositoryToken(id: number, token: string | null): void {
     this.updateRepoTokenStmt.run(seal(token), id);
+  }
+
+  updateRepository(id: number, projectId: number, input: { url?: string; name?: string; provider?: RepositoryProvider; owner?: string; repoName?: string; token?: string | null }): void {
+    this.db.transaction(() => {
+      const updates: string[] = [];
+      const values: Array<string | null> = [];
+      const add = (column: string, value: string | undefined, emptyAsNull = false) => {
+        if (value === undefined) return;
+        updates.push(`${column} = ?`);
+        values.push(emptyAsNull && value === '' ? null : value);
+      };
+      add('url', input.url);
+      add('name', input.name, true);
+      add('provider', input.provider);
+      add('owner', input.owner, true);
+      add('repo_name', input.repoName, true);
+      if (updates.length > 0) this.db.prepare(`UPDATE project_repositories SET ${updates.join(', ')} WHERE id = ? AND project_id = ?`)
+        .run(...values, id, projectId);
+      if (input.token !== undefined) this.updateRepositoryToken(id, input.token);
+    })();
   }
 
   removeRepository(id: number, projectId: number): void {

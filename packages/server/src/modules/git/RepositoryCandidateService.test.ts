@@ -33,6 +33,7 @@ function makeProjectRepo(findAllResult: ProjectDetail[]): IProjectRepository {
     delete: vi.fn(),
     addRepository: vi.fn(() => 1),
     updateRepositoryToken: vi.fn(),
+    updateRepository: vi.fn(),
     findRepositoryById: vi.fn(() => null),
     removeRepository: vi.fn(),
     findRepositoryCredentialsByIds: vi.fn(() => []),

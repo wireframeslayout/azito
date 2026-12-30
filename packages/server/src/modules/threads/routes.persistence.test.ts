@@ -13,6 +13,7 @@ import { ThreadGate } from './ThreadGate';
 import { SqliteThreadViewRepository } from './SqliteThreadViewRepository';
 import { ThreadViews } from './ThreadViews';
 import threadRoutes from './routes';
+import { SqliteThreadReferenceRepository } from './references/SqliteThreadReferenceRepository';
 import { NO_CONVERSATIONS } from '../tasks/testing/noConversations';
 
 let db: SqliteDatabase;
@@ -62,6 +63,7 @@ beforeEach(async () => {
     threadViews: new ThreadViews(new SqliteThreadViewRepository(db), (ids) => new Map(ids.map((id) => [id, 'idle' as const]))),
     sessionService: { create: createSession, absence } as never,
     notificationBus,
+    referenceRepo: new SqliteThreadReferenceRepository(db),
   });
 });
 

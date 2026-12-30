@@ -2,7 +2,7 @@ import type { GitProviderService } from './providers/GitProviderService';
 import type { IProjectRepository } from '../projects/Project';
 import type { RemoteRepositorySummary } from './providers/types';
 import type { RepositoryProvider } from './parseRemoteUrl';
-import { normalizeRemoteUrl } from './parseRemoteUrl';
+import { normalizeRemoteUrl } from '@azito/shared';
 import { sanitizeDiscoveredRemoteUrl } from '../../shared/sanitizeDiscoveredRemoteUrl';
 
 /** プロジェクト作成ウィザードで提示する1件のリポジトリ候補。 */

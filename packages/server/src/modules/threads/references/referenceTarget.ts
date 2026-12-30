@@ -132,6 +132,28 @@ function forgeTargetOfPage(url: URL): ForgeTarget | null {
   return isKnownForge || url.search === '' ? forgeTarget(url) : null;
 }
 
+/**
+ * The reference a new thread takes for the issue it is started from: an issue where the URL or the ref can be read as one,
+ * else the URL as it is (a host's page this hub does not know as an issue).
+ */
+export function issueReferenceOf(input: { provider?: 'github' | 'gitlab'; ref?: string; url?: string; title: string }): AddReferenceBody {
+  const { title } = input;
+  if (input.url === undefined) return { kind: 'issue', target: { provider: input.provider!, ref: input.ref! }, title };
+  const url = parseWebUrl(input.url);
+  const isIssue = url !== null && forgeTarget(url)?.kind === 'issue';
+  return { kind: isIssue ? 'issue' : 'url', target: { url: input.url }, title };
+}
+
+/** The keys under which a reference to the issue at `text` may have been written. */
+export function issueLookupKeys(text: string): { issue: string[]; url: string } {
+  const url = requireWebUrl(text);
+  const target = forgeTarget(url);
+  if (target?.kind !== 'issue') return { issue: [], url: url.href };
+  // A ref of gitlab.com that came without its URL (a task's issue) has a key of its own.
+  const ofRef = target.target.provider === 'gitlab' ? [`gitlab:${target.target.ref}`.toLowerCase()] : [];
+  return { issue: [target.key, ...ofRef], url: url.href };
+}
+
 /** A target a person or a conversation gave. */
 export function normalizeTarget(input: AddReferenceBody): NormalizedTarget {
   switch (input.kind) {

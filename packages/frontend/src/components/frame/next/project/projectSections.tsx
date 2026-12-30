@@ -3,6 +3,7 @@ import type { IconName } from '../../../ui/Icon';
 import type { ProjectSectionId, TabBodyProps, TabData } from '../tabs/tabTypes';
 import ProjectFiles from './ProjectFiles';
 import ProjectGit from './ProjectGit';
+import ProjectRepositories from './ProjectRepositories';
 import ProjectSettingsSection from './ProjectSettingsSection';
 import ProjectThreads from './ProjectThreads';
 
@@ -27,5 +28,6 @@ export const PROJECT_SECTIONS: readonly ProjectSection[] = [
   { id: 'files', labelKey: 'projectTab.sections.files', icon: 'folder-open', ofAll: false, keepsWhenGone: true, Body: ProjectFiles },
   { id: 'git', labelKey: 'projectTab.sections.git', icon: 'git-commit', ofAll: false, keepsWhenGone: false, Body: ProjectGit },
   { id: 'threads', labelKey: 'projectTab.sections.threads', icon: 'transcript', ofAll: true, keepsWhenGone: false, Body: ProjectThreads },
+  { id: 'repositories', labelKey: 'projectTab.sections.repositories', icon: 'repos', ofAll: false, keepsWhenGone: false, Body: ProjectRepositories },
   { id: 'settings', labelKey: 'projectTab.sections.settings', icon: 'settings', ofAll: false, keepsWhenGone: false, Body: ProjectSettingsSection },
 ];

@@ -42,6 +42,8 @@ interface NewChatFormProps {
   place?: ReactNode;
   /** The folder the form was asked for from, as kept with the draft. */
   askedPlace?: { serverName: string; cwd?: string };
+  /** What was written here was sent or emptied in another tab of the browser, and is gone here too. */
+  onRemovedElsewhere?: () => void;
 }
 
 /** The form of a new conversation. A send that goes on after its form is waited out by the next form of the same draft. */
@@ -55,7 +57,7 @@ export default function NewChatForm(props: NewChatFormProps) {
 }
 
 /** `initialRefusal`: why an earlier send of this draft failed. */
-function Form({ projectId, onCreated, onCancel, draftKey, create = createSession, createScope, earlierSend, initialRefusal, place, askedPlace }: NewChatFormProps & { draftKey: string; initialRefusal: SessionRefusal | null }) {
+function Form({ projectId, onCreated, onCancel, draftKey, create = createSession, createScope, earlierSend, initialRefusal, place, askedPlace, onRemovedElsewhere }: NewChatFormProps & { draftKey: string; initialRefusal: SessionRefusal | null }) {
   const { t } = useTranslation(['chat', 'common']);
   const { showToast } = useToast();
   const confirm = useConfirm();
@@ -140,6 +142,7 @@ function Form({ projectId, onCreated, onCancel, draftKey, create = createSession
     request.current = null;
     setWritten('');
     setTouched(false);
+    onRemovedElsewhere?.();
   }), [draftKey]);
 
   /**

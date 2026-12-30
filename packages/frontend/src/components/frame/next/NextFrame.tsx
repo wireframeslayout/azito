@@ -13,6 +13,7 @@ import { readNextProjectId, saveNextProjectId } from './nextFrameStorage';
 import { focusWhenUsable } from './tabs/focusWhenUsable';
 import TabPanes from './tabs/TabPanes';
 import { useNextTabs } from './tabs/useNextTabs';
+import { useOpenNewThread } from './useOpenNewThread';
 import { useTabRequests } from './useTabRequests';
 import { useThreadTabsRetention } from './useThreadTabsRetention';
 
@@ -54,6 +55,7 @@ export default function NextFrame() {
   const covered = isGlobalPagePath(pathname) || listed;
   const tabs = useNextTabs(covered);
   useTabRequests(tabs.open);
+  const openNewThread = useOpenNewThread();
   useThreadTabsRetention(tabs);
   useNextBrowserKeepalive();
   const emptyRef = useFocusWhenEmptied(tabs.items.length);
@@ -69,7 +71,7 @@ export default function NextFrame() {
               title={t('frame.next.emptyTitle')}
               description={t('frame.next.emptyDescription')}
               action={!readOnly && (
-                <Button variant="primary" onClick={() => tabs.open('new-thread', {})}>
+                <Button variant="primary" onClick={() => openNewThread({})}>
                   <Icon name="plus" size={14} />
                   {t('frame.next.nav.newThread')}
                 </Button>
