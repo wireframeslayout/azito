@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   listing: [] as unknown[],
   readOnly: false,
   unreadable: false,
+  mobile: false,
   typed: [] as ((data: string) => void)[],
   listed: vi.fn(),
   notice: null as null | ((name: string) => void),
@@ -87,7 +88,7 @@ vi.mock('../../../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.
 vi.mock('../../../../hooks/useAgentActivity', () => ({ useAgentActivity: () => ({ entries: new Map(), activityStatus: () => null }) }));
 vi.mock('../../../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ onOpenTask: null, onOpenTabSwitcher: null }) }));
 vi.mock('../../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [{ name: 'local', defaultMux: 'tmux' }], statuses: {} }) }));
-vi.mock('../../../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
+vi.mock('../../../../hooks/useIsMobile', () => ({ useIsMobile: () => state.mobile }));
 vi.mock('../../../../hooks/useTerminalTheme', () => ({ useTerminalTheme: () => ({ xtermTheme: {} }) }));
 vi.mock('../../../../hooks/useTmuxTouchScroll', () => ({ useTmuxTouchScroll: () => {} }));
 vi.mock('../../../../hooks/useSupervisedLoadingOverlay', () => ({ useSupervisedLoadingOverlay: () => ({ mounted: false, markConnected: vi.fn(), dismiss: vi.fn() }) }));
@@ -136,7 +137,7 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   globalThis.window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as never;
-  Object.assign(state, { log: [], live: 0, most: 0, sockets: [], listing: window7, readOnly: false, unreadable: false, typed: [], notice: null });
+  Object.assign(state, { log: [], live: 0, most: 0, sockets: [], listing: window7, readOnly: false, unreadable: false, mobile: false, typed: [], notice: null });
   state.listed.mockClear();
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -254,6 +255,18 @@ describe('the keyboard', () => {
     await answered();
     expect(sent()).toEqual([]);
     expect(terminalTextarea(0)).not.toHaveFocus();
+  });
+
+  it('sends a key of the phone\'s key bar only once connected, and counts an earlier one as typing', async () => {
+    state.mobile = true;
+    await atTheTerminal();
+    const escape = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Esc' })); });
+    await escape();
+    expect(sent()).toEqual([]);
+    await answered();
+    expect(terminalTextarea(0)).not.toHaveFocus();
+    await escape();
+    expect(sent()).toEqual(['\x1b']);
   });
 
   it('goes to the terminal that was asked for with "Show here"', async () => {
