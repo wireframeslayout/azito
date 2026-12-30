@@ -128,13 +128,14 @@ export type TurnNotice =
   /** The agent was started for this message without the hub's tools (the wiki). */
   | { kind: 'tools_unavailable'; reason: 'hub_address_local' | 'hub_unreachable' | 'agent_outdated' | 'failed' };
 
-export type TurnKind = 'typed' | 'notice' | 'step';
+export type TurnKind = 'typed' | 'notice' | 'step' | 'answer';
 
 export interface SessionTurn {
   id: number;
   sessionId: number;
   commandId: string;
-  /** `typed`: a message a person sent. `notice`: a notice delivered from another conversation. `step`: what a workflow step asks. */
+  /** `typed`: a message a person sent. `notice`: a notice delivered from another conversation. `step`: what a workflow step asks.
+   * `answer`: the user's answer to a confirmation or to-do, put into words by the hub. */
   kind: TurnKind;
   state: TurnState;
   reason: string | null;

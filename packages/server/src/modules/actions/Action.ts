@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type { actionContentSchema } from '@azito/contract';
+import type { CommandState, TurnState } from '../sessions/Session';
 
 export type ActionContent = z.infer<typeof actionContentSchema>;
 export type ActionKind = ActionContent['kind'];
@@ -25,10 +26,34 @@ export interface Action extends ActionContent {
   updatedAt: string;
   answeredAt: string | null;
   deliveredAt: string | null;
+  /**
+   * A fixed word: why an answer still waits, or (`done`) why it never reached the conversation, or (with `deliveredAt`)
+   * was cut off there before its turn began.
+   */
+  deliveryReason: string | null;
 }
 
 /** An open action with the project of its thread. */
 export type OpenAction = Action & { projectId: number | null };
+
+/** An answer to hand to the conversation that asked, as the message of this ID. */
+export interface UndeliveredAnswer {
+  action: Action;
+  commandId: string;
+}
+
+/** A handed-over answer and what has become of the message that carries it. */
+export interface FollowedAnswer {
+  id: number;
+  deliveredAt: string | null;
+  deliveryReason: string | null;
+  /** The message is one that went on with a cut-off answer. */
+  continued: boolean;
+  turnState: TurnState;
+  turnStartedAt: string | null;
+  turnReason: string | null;
+  commandState: CommandState;
+}
 
 /** The conversation and execution that asked; both null for one made through the API. */
 export interface ActionOrigin {

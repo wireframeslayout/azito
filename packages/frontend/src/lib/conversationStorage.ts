@@ -3,6 +3,7 @@
  * from a conversation, so what is not listed to be kept is deleted: a new key that nobody listed goes too.
  */
 import { TAB_TITLE_IS_PRIVATE } from '../components/frame/next/tabs/tabKindsPrivacy';
+import { COLLAPSED_KEY } from '../components/threads/activity/collapsedStorage';
 import { THREAD_TABS_INDEX_KEY, THREAD_TABS_PREFIX } from '../components/threads/threadTabsStorage';
 import { unsentDraftCount } from '../components/transcript/transcriptDrafts';
 import i18n from '../i18n';
@@ -26,6 +27,7 @@ const KEPT = new Set([
   'azito.moveToChat.skipConfirm',
   'azito.moveToChat.permissionMode',
   'azito.frame.next.activeProject',
+  COLLAPSED_KEY,
   THREAD_TABS_INDEX_KEY,
   'azito.frame.next.newThread',
   'azito.frame.next.sidebar',

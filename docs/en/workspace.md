@@ -112,6 +112,16 @@ A thread opens in one tab. Its heading is the number and the title (with "Archiv
 - `/?thread=<number>` (add `&chat=<conversation id>` for one conversation) opens it. A conversation opened from search or a notification opens in its thread's tab. If the hub does not answer within 10 seconds, the conversation opens in a tab of its own (a link that names no project says it cannot be opened).
 - A read-only device is not shown the content, and the tab is named by the number alone.
 
+### Activity (the new screen)
+
+The button left of "⋯" in a thread's header shows what the thread made, what it refers to and its note, the changed files, what is in progress and the history. Pressing the button again, pressing outside or Escape closes it. At 768px and below it is a sheet. A device that only reads does not get it.
+
+- Each section folds at its heading; the browser remembers which are folded.
+- "Pin to the right" ("Open as a tab" where the panes cannot be split) puts the same into a tab inside the thread. There the history is split by day and older entries can be loaded.
+- Rows do not move while one is pressed or a mouse is over the panel (what waited is shown once it rests for 3 seconds).
+- Changed files are counted per place. Pressing a place opens its diff tab; a cleaned-up worktree, a place that cannot be reached, and a comparison with the base that has untracked files are not pressable and say why.
+- A note, a wiki page and a window have no screen to open them in yet, so their rows cannot be pressed.
+
 ## Actions (new screen)
 
 What waits for you to decide (confirmations and to-dos, questions and permissions of conversations, wiki proposals) stands in one tab. "Actions" in the left column of the new screen opens all of it; "Actions of this thread" in a thread's menu opens what is of that thread and its subthreads. A read-only device cannot see it.

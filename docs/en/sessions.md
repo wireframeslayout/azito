@@ -139,6 +139,24 @@ An answer can be left with the hub for 5 seconds, during which it can be taken b
 - Once sent, cancelled or put away, the answer and the title are removed from the database.
 - The notification is `held-answer:updated` (`id`, `source`, `itemId`, `state`).
 
+### Handing the answer of a confirmation or to-do to its conversation
+
+A confirmation or to-do made by a conversation (`actions.session_id` set) becomes `answered`; the hub then hands the answer to that conversation and makes it `done` (`delivered_at`) (`modules/actions/ActionDelivery.ts`). The text is made by `answerText.ts`, the message is of `kind: 'answer'`, and its ID is the ID of the held answer (`actions.answer_id`). What the screen does with it is in [chat.md](chat.md).
+
+- **Once**: where a message of that ID is already written down, nothing is sent and that turn's outcome is read. A message that may or may not have arrived (`delivery_unknown`) is not sent again. A failed reply to a received message (a usage limit, say) counts as delivered
+- **`deliveredAt` is when the runner took the message** (or when it was read with the tool). If it is then cut off before the answer's turn began, the action stays `done` and `deliveryReason` says why. **Continue** on the screen hands it over again with the answer's text first (what says it was cut off comes after), and the reason is removed once it arrives
+- **Order**: one at a time for each conversation, in the order answered (`answered_at`, then `answer_seq` within a second). A conversation that has to wait holds back no other. An answer that cannot be put into words, or that failed for no known reason, at least 5 times over at least 5 minutes, with no message written down, is closed with the reason and those behind it go on (never while whether it was written down cannot be told)
+- **When**: right after the answer, at once when the conversation changes, and every 30 seconds. A conversation that has to wait is tried again after 5 seconds, and the wait doubles while the reason stays the same (at most 5 minutes; 30 seconds for `too_many_conversations`, the limit of running conversations, and `open_elsewhere`). Nothing is done until an upgrade is confirmed, or during a rollback
+- **Read with the tool**: when `ask_confirm` / `add_todo` returns an `answered` one whose message is not written down, it becomes `done` and is not sent. Until the turn of the answer's message has begun (or ended), the reply holds no answer, also when the action is already `done`: it says the answer is on its way. After the turn began or was cut off, the tool reads it. If the conversation is stopped before the tool's reply reaches it, a `done` answer may be missing from the conversation (`ask_confirm` reads it again)
+
+`deliveryReason` of `GET /api/actions` is a fixed word only (never a title, an answer or an error's text).
+
+| State | Usual `deliveryReason` |
+|---|---|
+| `answered` (waiting) | `waiting_input` (a permission request or question waits), `needs_resolution`, `server_unreachable`, `in_terminal`, `archived`, `not_delivered_yet`, `earlier_pending`, `settings_pending` |
+| `done` without `deliveredAt` (never handed over) | `conversation_gone`, `delivery_unknown`, `archived` or `not_sent_after_break` (cut off after it was written down and before `claude` had it; not sent again by itself, `ask_confirm` reads it), `harness_unsupported`, `unwritable_answer`, `send_failed` |
+| `done` with `deliveredAt` (cut off after it was received, before its turn began) | `claude_exited`, `runner_lost` |
+
 ### The list of what waits for you
 
 Everything that waits for an answer in one list, wherever it is kept (the ledger, conversations, wiki proposals, task executions). Nothing is copied: each read asks every source. Operator only. Answers go through `POST /api/held-answers` above.
