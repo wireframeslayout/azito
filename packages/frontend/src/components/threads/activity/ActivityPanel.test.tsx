@@ -398,6 +398,17 @@ describe('a press while the activity changes', () => {
   });
 });
 
+describe('a mouse that only moves over the panel', () => {
+  it('keeps the rows still, without having been seen to enter', async () => {
+    answers.artifacts = made(1);
+    const view = await mount();
+    pointer(view.container.querySelector('.activity-panel')!, 'pointermove', { pointerType: 'mouse' });
+    answers.artifacts = made(2, 1);
+    await notified(() => mocks.notify.onThreadReferencesUpdated!(612));
+    expect(screen.queryByRole('link', { name: /PR 2/ })).toBeNull();
+  });
+});
+
 describe('reading again', () => {
   it('reads each section at most once a second for notices that keep coming, and once after the last', async () => {
     await mount();

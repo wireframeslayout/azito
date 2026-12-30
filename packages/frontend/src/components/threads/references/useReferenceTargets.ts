@@ -20,12 +20,27 @@ type Archived = ChatSession[] | 'failed';
 export const ARCHIVE_RETRY_MS = 10_000;
 
 /** The archived conversations, read only when a number is asked for that no open conversation or window has. */
-function useArchivedChats() {
+function useArchivedChats(isVisible: boolean) {
   const asked = useRef(new Set<number>());
   /** The numbers the archive was read for. One that is found open again is let go: it may be put away later. */
   const covered = useRef(new Set<number>());
   const failedAt = useRef<number | null>(null);
   const [archived, setArchived] = useState<Archived | null>(null);
+  /** Raised to draw again, and so to read what was held back while nobody was looking. */
+  const [, setSeen] = useState(0);
+  // Back in view: what failed is read again without waiting.
+  useEffect(() => {
+    if (isVisible && failedAt.current !== null) failedAt.current = 0;
+  }, [isVisible]);
+  useEffect(() => {
+    const shown = () => {
+      if (document.hidden || (failedAt.current === null && asked.current.size === 0)) return;
+      if (failedAt.current !== null) failedAt.current = 0;
+      setSeen((n) => n + 1);
+    };
+    document.addEventListener('visibilitychange', shown);
+    return () => document.removeEventListener('visibilitychange', shown);
+  }, []);
   useNotificationChannel({
     onConnected: () => {
       if (failedAt.current === null) return;
@@ -36,6 +51,7 @@ function useArchivedChats() {
   });
   // After every draw: the numbers not found are known only once the rows have been made.
   useEffect(() => {
+    if (!isVisible || document.hidden) return;
     // Also each time the list is read again, which draws it.
     if (failedAt.current !== null && Date.now() - failedAt.current >= ARCHIVE_RETRY_MS) {
       failedAt.current = null;
@@ -63,14 +79,14 @@ function useArchivedChats() {
 }
 
 /** What pressing a reference does here. `onOpened` follows whatever is opened inside AZITO. */
-export function useReferenceTargets(host: ActivityHost, onOpened: () => void): (reference: ThreadReference) => RowTarget {
+export function useReferenceTargets(host: ActivityHost, onOpened: () => void, isVisible: boolean): (reference: ThreadReference) => RowTarget {
   const { t } = useTranslation('workspace');
   const chats = useChatSessions();
   const { allProjects, allTasks } = useWorkspaceCatalog();
   const { openTerminal } = useCrossProjectNavigation();
   const openThread = useOpenThread();
   const serverPathApi = useServerPathApi();
-  const { archived, ask, found } = useArchivedChats();
+  const { archived, ask, found } = useArchivedChats(isVisible);
 
   const opening = (open: () => void, panelId?: string): RowTarget => ({ run: () => openFrom(onOpened, open, panelId) });
   const reason = (name: string): RowTarget => ({ reason: t(`threadActivity.reason.${name}`) });

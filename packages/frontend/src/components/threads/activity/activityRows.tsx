@@ -28,13 +28,13 @@ interface NoteEntry {
 }
 
 /** Everything a row needs of the screen around it. `onOpened` follows whatever is opened inside AZITO. */
-export function useActivityRows(host: ActivityHost, onOpened: () => void) {
+export function useActivityRows(host: ActivityHost, onOpened: () => void, isVisible: boolean) {
   const { t } = useTranslation(['workspace', 'chat', 'common']);
   const chats = useChatSessions();
   const openThread = useOpenThread();
   const openActions = useOpenActions();
   const { onOpenTask } = useWorkspaceTargets();
-  const referenceTarget = useReferenceTargets(host, onOpened);
+  const referenceTarget = useReferenceTargets(host, onOpened, isVisible);
 
   const opening = (open: () => void, panelId?: string): RowTarget => ({ run: () => openFrom(onOpened, open, panelId) });
   const reasonOf = (name: 'note' | 'wiki' | 'url' | 'conversation' | 'run'): RowTarget => ({ reason: t(`threadActivity.reason.${name}`) });

@@ -36,7 +36,7 @@ function References({ host, isVisible, setDirty }: ReferencesTabProps & { host: 
   const readOnly = useIsReadOnly();
   const confirm = useConfirm();
   const pressed = usePressedTarget();
-  const target = useReferenceTargets(host, () => {});
+  const target = useReferenceTargets(host, () => {}, isVisible);
   const store = useThreadReferences(host, isVisible);
   const [query, setQuery] = useState('');
   const [adding, setAdding] = useState(false);

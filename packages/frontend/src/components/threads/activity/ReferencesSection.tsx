@@ -21,7 +21,7 @@ interface SectionProps {
 }
 
 export default function ReferencesSection({ host, isVisible, onOpened }: SectionProps) {
-  const rows = useActivityRows(host, onOpened);
+  const rows = useActivityRows(host, onOpened, isVisible);
   const { t } = rows;
   const id = String(host.threadId);
   const references = useSectionRead<ThreadReference[]>(id, isVisible,

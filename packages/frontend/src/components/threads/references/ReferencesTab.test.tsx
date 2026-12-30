@@ -73,11 +73,11 @@ const host = (archivedAt: string | null): ActivityHost => ({
 });
 
 const settle = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-const tree = (archivedAt: string | null) => (
+const tree = (archivedAt: string | null, isVisible = true) => (
   <HotkeyProvider>
     <ConfirmProvider>
       <ThreadActivityContext.Provider value={host(archivedAt)}>
-        <ReadScopeGate><ReferencesTab isVisible setDirty={() => {}} /></ReadScopeGate>
+        <ReadScopeGate><ReferencesTab isVisible={isVisible} setDirty={() => {}} /></ReadScopeGate>
       </ThreadActivityContext.Provider>
     </ConfirmProvider>
   </HotkeyProvider>
@@ -430,6 +430,82 @@ describe('the references of a thread', () => {
     await act(async () => { for (const ref of mocks.notify) ref.current.onConnected?.(); });
     await settle(MIN_READ_GAP_MS);
     expect(calls('GET /api/sessions')).toHaveLength(2);
+  });
+
+  /** The mouse opens the menu of a row and is on it; where it goes afterwards is not over the list. */
+  const pickInMenu = async (row: string, item: string) => {
+    movePointer(screen.getByRole('link', { name: new RegExp(row) }), 'mouse');
+    const menu = await menuOf(row);
+    const picked = within(menu).getByRole('menuitem', { name: item });
+    movePointer(picked, 'mouse');
+    fireEvent.click(picked);
+    await settle(600);
+  };
+  const removedElsewhere = async () => {
+    movePointer(document.body, 'mouse');
+    await settle();
+    stored = stored.filter((row) => row.id !== 2);
+    await notified();
+  };
+
+  it('is let go once the mouse is outside, after an item of the menu marked a reference', async () => {
+    write = () => ({ status: 200, body: full(url(1, { artifact: true })) });
+    await mount();
+    await pickInMenu('page 1', 'Mark as made here');
+    await removedElsewhere();
+    expect(titles()).toEqual(['page 1']);
+  });
+
+  it('is let go once the mouse is outside, after a reference was renamed from the menu', async () => {
+    write = () => ({ status: 200, body: full(url(1, { title: 'new name' })) });
+    await mount();
+    await pickInMenu('page 1', 'Rename');
+    const dialog = screen.getByRole('dialog');
+    movePointer(dialog, 'mouse');
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'new name' } });
+    stored = [url(1, { title: 'new name' }), url(2)];
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await settle(600);
+    await removedElsewhere();
+    expect(titles()).toEqual(['new name']);
+  });
+
+  it('is let go once the mouse is outside, after a reference was removed from the menu', async () => {
+    stored = [url(1), url(2), url(3)];
+    write = () => ({ status: 200, body: { ok: true } });
+    await mount();
+    await pickInMenu('page 1', 'Remove');
+    const dialog = screen.getByRole('alertdialog');
+    movePointer(dialog, 'mouse');
+    stored = [url(2), url(3)];
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    await settle(600);
+    await removedElsewhere();
+    expect(titles()).toEqual(['page 3']);
+  });
+
+  it('asks for the archive again only once the tab and the page are looked at', async () => {
+    stored = [{ ...url(1), kind: 'window', target: { number: 30 } }];
+    archiveAnswer = () => ({ status: 500, body: {} });
+    const view = await mount();
+    const reached = () => act(async () => { for (const ref of mocks.notify) ref.current.onConnected?.(); });
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    await settle(ARCHIVE_RETRY_MS);
+    await reached();
+    await settle(MIN_READ_GAP_MS);
+    expect(calls('GET /api/sessions')).toHaveLength(1);
+    hidden.mockReturnValue(false);
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(calls('GET /api/sessions')).toHaveLength(2);
+
+    view.rerender(tree(null, false));
+    await settle(ARCHIVE_RETRY_MS);
+    await reached();
+    expect(calls('GET /api/sessions')).toHaveLength(2);
+    view.rerender(tree(null));
+    await settle();
+    expect(calls('GET /api/sessions')).toHaveLength(3);
+    hidden.mockRestore();
   });
 
   it('filters 500 by title and target', async () => {

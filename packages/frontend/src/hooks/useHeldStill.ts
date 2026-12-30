@@ -8,11 +8,22 @@ export const CLICK_WAIT_MS = 300;
  * and what is under it must still be there when it is lifted). Goes with `usePressGuard`, which checks the click itself.
  */
 export function useHeldStill() {
-  const [hovered, setHovered] = useState(false);
+  /** What the mouse is over; null: nothing. */
+  const [over, setOver] = useState<Element | null>(null);
   const [focused, setFocused] = useState(false);
   /** Numbers the press that is going on; 0: none. */
   const [press, setPress] = useState(0);
   const presses = useRef(0);
+
+  // What was drawn over the list and then went (a menu) may leave without a `pointerleave`: where the mouse is now is asked.
+  useEffect(() => {
+    if (!over) return;
+    const moved = (event: globalThis.PointerEvent) => {
+      if (event.pointerType === 'mouse' && !(over.isConnected && over.contains(event.target as Node))) setOver(null);
+    };
+    window.addEventListener('pointermove', moved, true);
+    return () => window.removeEventListener('pointermove', moved, true);
+  }, [over]);
 
   useEffect(() => {
     if (press === 0) return;
@@ -38,15 +49,20 @@ export function useHeldStill() {
     };
   }, [press]);
 
+  // Not what is only a child to React (a dialog drawn elsewhere): the mouse over that is not over the list.
+  const entered = (event: PointerEvent) => {
+    if (event.pointerType === 'mouse' && over !== event.currentTarget && event.currentTarget.contains(event.target as Node)) setOver(event.currentTarget);
+  };
+
   return {
-    still: hovered || focused || press !== 0,
+    still: over !== null || focused || press !== 0,
     /** Something is being pressed: its click is still to come. */
     pressed: press !== 0,
     handlers: {
-      onPointerEnter: (event: PointerEvent) => { if (event.pointerType === 'mouse') setHovered(true); },
+      onPointerEnter: entered,
       // A list that appears under the pointer (as what covered it closes) may get no `pointerenter`.
-      onPointerMove: (event: PointerEvent) => { if (!hovered && event.pointerType === 'mouse') setHovered(true); },
-      onPointerLeave: () => setHovered(false),
+      onPointerMove: entered,
+      onPointerLeave: () => setOver(null),
       onPointerDownCapture: () => setPress(++presses.current),
       // Scrolled: what was under the pointer is no longer there.
       onWheel: () => setPress(0),
