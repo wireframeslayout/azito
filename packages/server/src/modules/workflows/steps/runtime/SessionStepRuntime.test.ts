@@ -246,6 +246,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     report(b, { outcome: 'failed', reason: 'broke' });
     release('b1');
     const again = await handedOver('a', 0, 2);
+    // Its second partner too: nothing is still being started when the test is over.
+    await handedOver('a', 1, 2);
     expect(texts(again.commandId!)).toContain('Step b failed: broke');
     expect(rowOf('b')!.state).toBe('failed');
   });

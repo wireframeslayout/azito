@@ -252,6 +252,8 @@ export class SessionService {
     await this.deps.delivery.exclusive(id, async () => {
       if (this.isBusy(id)) return;
       await this.deps.runners.endForRestart(id);
+      // Its process is gone: what it wrote is taken in now. Until then it counts as lost, which is taken to be at work.
+      await this.deps.delivery.catchUp(this.require(id));
     });
   }
 

@@ -602,6 +602,15 @@ describe('a hub that went away before it wrote down that the worktree was made',
 });
 
 describe('deleting a task whose conversation is idle in its worktree', { timeout: 180_000 }, () => {
+  it('is not taken to be at work once its process was ended', async () => {
+    const { threadId } = await stopped();
+
+    await execution.runner.stopAndLetGo(threadId);
+
+    // Without waiting for the hub's next look at a conversation whose connection went away.
+    expect(execution.runner.unstopped(threadId)).toEqual([]);
+  });
+
   it('ends the conversation\'s process before the folder is removed', async () => {
     const { threadId, row } = await stopped();
     // The process stays after its turn was stopped, with the worktree as its folder.
