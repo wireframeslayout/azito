@@ -47,7 +47,7 @@ export function PlaceFolder({ place, context, onChange }: PlacePartProps & { pla
           key={`${place.projectId}\n${server.serverName}`}
           serverName={server.serverName}
           projectId={place.projectId}
-          selectedPath={place.root === server.workingDirectory ? null : place.root}
+          selectedPath={place.root}
           nameUnlisted
           onSelect={(path) => {
             const root = path ?? server.workingDirectory!;

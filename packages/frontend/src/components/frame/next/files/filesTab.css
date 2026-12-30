@@ -1,6 +1,6 @@
 .files-tab { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .files-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2); background: var(--bg-card); flex-shrink: 0; }
-.files-toggle { flex-shrink: 0; }
+.files-toggle { display: inline-flex; flex-shrink: 0; padding: var(--space-2); border: none; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); cursor: pointer; }
 .files-project { flex: 1 1 140px; min-width: 0; max-width: 360px; }
 .files-body { position: relative; display: flex; flex: 1; min-height: 0; }
 .files-list, .files-content { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }

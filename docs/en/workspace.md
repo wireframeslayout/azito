@@ -155,6 +155,7 @@ What waits for you to decide (confirmations and to-dos, questions and permission
 The area under a thread's heading can be split into tabs. The first is "Chat" (the conversation row and the conversations) and cannot be closed. With "Chat" alone no tab row is shown. A tab is added with "+" at the right end of a pane's row (of the conversation row when there is no tab row). In the conversation row, "Open to the right" in a conversation's menu (right-click, Shift+F10 or long press) opens it in a tab of the pane on the right.
 
 - "+" opens the "Add a tab" menu. Under it, "Open in" chooses "Current tab" (the pane whose "+" was pressed), "Right" or "Below"; a side where nothing can be split is not offered. At 768px and under it is a sheet from the bottom, and the tab opens in that pane.
+- "Files" and "Storage" open the same kind of tab (only what it starts with differs): a list on the left, the chosen file on the right. See "Files and storage inside a thread" below.
 - "Side chat" starts another conversation in the same thread. A thread has one start tab; on sending, the conversation's tab takes its place. If the start tab was closed meanwhile, the toast's "Open" opens the conversation.
 - What is written, with the project, server, folder and permissions chosen for it, stays in this browser until it is sent. A form opened anew while the send is under way waits for it, so nothing is made twice. A text left unsent in the form of a thread with no conversation moves into the side chat when that is opened.
 - An archived thread and a read-only device have no "+".
@@ -164,6 +165,17 @@ The area under a thread's heading can be split into tabs. The first is "Chat" (t
 - Tabs, panes, selections and dividers are saved in this browser for each thread: the 50 threads opened last (and those with a tab open now). Closing a thread's tab keeps them.
 - An unsaved edit in a tab inside marks the thread's tab. Closing that tab or switching screens names what would be lost.
 - When the content is narrow they are shown in one row, as above.
+
+### Files and storage inside a thread
+
+- The head of the tab holds, from the left, the button for the list, the project and "Folder | Storage". Choose among the thread's projects or any other; the server and working tree are chosen above the list.
+- It starts at the server and folder of the thread's main conversation, or without one at the working directory of the project's first server.
+- The list does what the sidebar of the current screen does (create, rename, delete, upload, search, refresh, diff).
+- Moving to another file, project, server, working tree or face with an unsaved edit asks first.
+- Deleting the open file in the list shows "This file is not there"; renaming it opens the new name. With an edit nothing is switched for you, and a notice says what happened. Saving a deleted file says it will be made again before it does.
+- Outside the project's working directory files can be read but not saved, created or searched. A refusal shows the reason and "Go to the working directory"; the edit stays.
+- The place, the chosen file, and whether and how wide the list is shown are kept per tab in this browser. Contents are not.
+- Under 560px of tab width, either the list or the file is shown; the button at the top left goes back to the list.
 
 ### Notes with an answer
 
