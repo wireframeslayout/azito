@@ -7,6 +7,9 @@ import { focusWhenUsable } from '../tabs/focusWhenUsable';
 import type { ActiveTab } from './activeTabStore';
 import { navButtonId } from './MobileNav';
 
+/** The list has the whole screen: many more than the sidebar's column shows at first. */
+const FIRST_LISTED = 30;
+
 interface MobileThreadListProps {
   shown: boolean;
   activeTab: ActiveTab | null;
@@ -28,7 +31,7 @@ export default function MobileThreadList({ shown, activeTab, scrollTop }: Mobile
       {...scroll}
     >
       {/* The row pressed leaves with the list: the keyboard goes to the menu's button for it. */}
-      <SidebarThreads viewedTab={activeTab ?? undefined} onOpen={() => focusWhenUsable(() => document.getElementById(navButtonId('threads')))} />
+      <SidebarThreads first={FIRST_LISTED} viewedTab={activeTab ?? undefined} onOpen={() => focusWhenUsable(() => document.getElementById(navButtonId('threads')))} />
     </section>
   );
 }

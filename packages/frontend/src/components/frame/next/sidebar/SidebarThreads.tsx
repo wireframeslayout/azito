@@ -12,10 +12,12 @@ interface SidebarThreadsProps {
   onOpen?: () => void;
   /** Given by a list that covers the tabs. */
   viewedTab?: ViewedTab;
+  /** See `ThreadTree`. */
+  first?: number;
 }
 
 /** The threads with their heading, in the sidebar's column or over a narrow screen. */
-export default function SidebarThreads({ onOpen, viewedTab }: SidebarThreadsProps) {
+export default function SidebarThreads({ onOpen, viewedTab, first }: SidebarThreadsProps) {
   const { t } = useTranslation('workspace');
   const isMobile = useIsMobile();
   const openTab = useOpenTab();
@@ -35,7 +37,7 @@ export default function SidebarThreads({ onOpen, viewedTab }: SidebarThreadsProp
         </MenuButton>
       </div>
       <ReadScopeGate compact>
-        <ThreadTree onOpen={onOpen} viewedTab={viewedTab} fallbackFocus={() => head.current!.querySelector('button')} />
+        <ThreadTree onOpen={onOpen} viewedTab={viewedTab} first={first} fallbackFocus={() => head.current!.querySelector('button')} />
       </ReadScopeGate>
     </div>
   );

@@ -64,10 +64,12 @@ interface ThreadTreeProps {
   projectId?: number | null;
   /** Given by a list that covers the tabs. */
   viewedTab?: ViewedTab;
+  /** How many are drawn before "more" is pressed, where there is room for more than the sidebar has. */
+  first?: number;
 }
 
 /** The thread list of the new screen's sidebar, and of a project's tab. */
-export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab }: ThreadTreeProps) {
+export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab, first = projectId === undefined ? FIRST_THREADS : MORE_THREADS }: ThreadTreeProps) {
   const { t } = useTranslation(['workspace', 'chat', 'common']);
   const { threads, loaded, complete, stale, error, refresh } = useThreads();
   const chats = useChatSessions();
@@ -75,7 +77,7 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
   const { allProjects } = useWorkspaceCatalog();
   const openThread = useOpenThread();
   const { open, setOpen } = useOpenThreads();
-  const [limit, setLimit] = useState(projectId === undefined ? FIRST_THREADS : MORE_THREADS);
+  const [limit, setLimit] = useState(first);
   const { still, pressed, handlers: stillHandlers } = useHeldStill();
   const [usingKeys, setUsingKeys] = useState(false);
   /** Numbers the times a list left alone had what waited shown. */

@@ -63,8 +63,7 @@ test('goes between the list, a thread, the actions and a new thread, at 390px', 
   for (const button of await bottom(page).getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await shot(page, '390-list');
 
-  // Only the newest few at first: with the rest asked for, the list is longer than the screen.
-  await list(page).getByRole('treeitem', { name: /ほか/ }).tap();
+  // The list has the whole screen, and more threads than fit on it.
   await expect(row(page, '見本の仕事 01')).toBeAttached();
   await list(page).evaluate((element) => { element.scrollTop = element.scrollHeight; });
   // Where the list is when the row is pressed (pressing may scroll it to the row).
@@ -121,7 +120,7 @@ test('goes between the list, a thread, the actions and a new thread, at 390px', 
   await context.close();
 });
 
-test('closes the sheets with "back", and leaves a dialog of a thread and what lies behind it', async ({ browser }) => {
+test('closes the sheets with "back", those of a thread too', async ({ browser }) => {
   await thread('シートを開く仕事');
   const { context, page } = await phone(browser);
   await page.goto(hub.harness.baseUrl);
@@ -142,13 +141,14 @@ test('closes the sheets with "back", and leaves a dialog of a thread and what li
   await expect(menu).toBeHidden();
   await expect(page.getByRole('tab', { name: /シートを開く仕事/ })).toBeVisible();
 
-  // The "+" of the thread is open: "back" does not bring the list up behind it.
+  // The "+" of the thread is open: "back" closes it, and nothing else changes.
   await page.getByRole('button', { name: 'タブを追加' }).filter({ visible: true }).tap();
   const plus = page.getByRole('dialog', { name: 'タブを追加' });
   await expect(plus).toBeVisible();
   await page.goBack();
-  await expect(plus).toBeVisible();
+  await expect(plus).toBeHidden();
   await expect(list(page)).toBeHidden();
+  await expect(page.getByRole('tab', { name: /シートを開く仕事/ })).toBeVisible();
   await context.close();
 });
 

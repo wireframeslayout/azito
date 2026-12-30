@@ -70,7 +70,7 @@ export default function MobileNav({ current, onChoose }: { current: Destination 
           </span>
           <span className="next-mobile-nav-label">{t(labelKey)}</span>
           {id === 'threads' && <span className="next-mobile-nav-badge"><ThreadsMark /></span>}
-          {id === 'actions' && actionStore && !readOnly && <ActionsCount store={actionStore} className="next-mobile-nav-badge next-mobile-nav-count" />}
+          {id === 'actions' && actionStore && !readOnly && <ActionsCount store={actionStore} className="next-mobile-nav-badge next-mobile-nav-count" hidesZero />}
         </button>
       ))}
     </nav>,

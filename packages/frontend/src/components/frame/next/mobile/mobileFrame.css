@@ -1,6 +1,6 @@
 .next-mobile-list {
   position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; min-width: 0; overflow-y: auto;
-  padding-bottom: var(--space-2); background: var(--bg-card); visibility: hidden; pointer-events: none;
+  padding-bottom: var(--space-2); background: var(--bg-solid); visibility: hidden; pointer-events: none;
 }
 .next-mobile-list.is-shown { visibility: visible; pointer-events: auto; }
 
@@ -36,3 +36,14 @@
 .next-mobile-menu .next-sidebar-link, .next-mobile-menu .icon-btn, .next-mobile-menu .next-sidebar-foot .btn { min-height: var(--touch-target); }
 .next-mobile-menu .next-sidebar-nav-row .icon-btn { min-width: var(--touch-target); }
 .next-mobile-list .next-sidebar-heading .icon-btn { min-width: var(--touch-target); min-height: var(--touch-target); }
+
+/* The rows of the active windows are the sidebar's, made for a mouse. */
+.next-mobile-menu button[aria-expanded] { min-height: var(--touch-target); }
+.next-mobile-menu .aw-history-row { padding-block: 0 !important; }
+.next-mobile-menu .aw-history-row > button { align-self: stretch; min-height: var(--touch-target); }
+.next-mobile-menu .icon-btn { min-width: var(--touch-target); }
+
+/* Twice the size on a phone: a name takes a second line rather than being cut. */
+@media (max-width: 300px) {
+  .next-mobile-nav-label { overflow: visible; overflow-wrap: anywhere; white-space: normal; text-align: center; }
+}

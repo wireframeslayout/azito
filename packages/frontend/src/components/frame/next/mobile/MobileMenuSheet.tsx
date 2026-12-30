@@ -78,8 +78,8 @@ export default function MobileMenuSheet({ open, onClose, onCloseThen, onAddEnvir
   const pressGuard = usePressedTarget();
 
   return (
-    <BottomSheet open={open} onClose={onClose} label={t('frame.next.mobile.nav.menu')} holdsHeightWhilePressed>
-      <div className="next-mobile-menu" data-mobile-layer {...pressGuard}>
+    <BottomSheet open={open} onClose={onClose} label={t('frame.next.mobile.nav.menu')} holdsHeightWhilePressed hasOwnHistory>
+      <div className="next-mobile-menu" {...pressGuard}>
         <div className="next-mobile-menu-rows">
           <MenuRow icon="search" label={t('frame.next.search')} onClick={() => onCloseThen(() => openSearch())} />
         </div>

@@ -9,7 +9,8 @@ import MobileMenuSheet from './MobileMenuSheet';
 import MobileNav from './MobileNav';
 import MobileThreadList from './MobileThreadList';
 import { MENU_SHEET } from './mobileLayers';
-import { useBackUnderDialogs, useUnpromptedList } from './useLayerHistory';
+import { useUnpromptedList } from './useLayerHistory';
+import { useFocusWhenListed } from './useFocusWhenListed';
 import { useMobileLayers } from './useMobileLayers';
 import './mobileFrame.css';
 
@@ -28,8 +29,8 @@ export default function MobileFrame({ onAddEnvironment, menuOpenRef, listScrollT
   const activeTab = useActiveTab();
   const openActions = useOpenActions();
   const openNewThread = useOpenNewThread();
-  useBackUnderDialogs();
   useUnpromptedList(activeTab?.tabCount ?? null);
+  useFocusWhenListed(activeTab?.tabCount ?? null, layers.list);
 
   const menuOpen = layers.sheet === MENU_SHEET;
   useEffect(() => { menuOpenRef.current = menuOpen; }, [menuOpen, menuOpenRef]);

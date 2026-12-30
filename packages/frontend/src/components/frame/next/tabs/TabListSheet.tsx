@@ -52,12 +52,11 @@ export default function TabListSheet({ scope, items, activeId, onSelect, onClose
   };
 
   return (
-    <BottomSheet open={open} onClose={closeSheet} label={t('frame.next.mobile.tabs.title')} holdsHeightWhilePressed>
+    <BottomSheet open={open} onClose={closeSheet} label={t('frame.next.mobile.tabs.title')} holdsHeightWhilePressed hasOwnHistory>
       <div
         ref={list}
         tabIndex={-1}
         className="next-tab-list"
-        data-mobile-layer
         {...guard.handlers}
       >
         <h2 className="next-tab-list-title">{t('frame.next.mobile.tabs.title')}</h2>

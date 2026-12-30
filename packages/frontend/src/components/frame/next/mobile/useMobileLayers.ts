@@ -51,7 +51,8 @@ export function useMobileLayers(): MobileLayerActions {
     const action = pending.current;
     if (!action || layers.sheet !== null) return;
     pending.current = null;
-    action();
+    // Once every effect of this draw has run: what the action reads (the unsaved names) is then in place.
+    setTimeout(action);
   }, [location.key, layers.sheet]);
 
   return { ...layers, showList, openSheet, closeSheet, closeSheetThen };

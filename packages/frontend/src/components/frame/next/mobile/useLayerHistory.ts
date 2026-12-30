@@ -1,42 +1,8 @@
 import { useEffect, useRef } from 'react';
-import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { newThreadRequestFromLocation, requestFromLocation, tabRequestFromLocation, threadRequestFromLocation } from '../openRequest';
 import { isGlobalPagePath, projectIdOfPath } from '../../../../paths';
 import { isTabsSheet, layerState, readLayers } from './mobileLayers';
-
-/** A dialog that is open and is not one of the layers: those say so with `data-mobile-layer` on their content. */
-function foreignDialog(): boolean {
-  return [...document.querySelectorAll('[role="dialog"][aria-modal="true"], [role="alertdialog"]')]
-    .some((dialog) => !dialog.closest('[inert]') && !dialog.querySelector('[data-mobile-layer]'));
-}
-
-/**
- * Used in one place. While a dialog that is not a layer is open, "back" does not change what lies behind it: it goes
- * forward again, and over the list the dialog is closed instead.
- */
-export function useBackUnderDialogs(): void {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const type = useNavigationType();
-  const last = useRef({ key: location.key, layers: readLayers(location.state) });
-  const bounced = useRef(false);
-
-  useEffect(() => {
-    const before = last.current;
-    if (before.key === location.key) return;
-    const layers = readLayers(location.state);
-    last.current = { key: location.key, layers };
-    if (type !== 'POP') return;
-    if (bounced.current) {
-      bounced.current = false;
-      // Back where it was: a sheet over the list closes as its Escape would close it.
-      if (layers.list) document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    } else if ((before.layers.list !== layers.list || before.layers.sheet !== layers.sheet) && foreignDialog()) {
-      bounced.current = true;
-      navigate(1);
-    }
-  }, [location.key, location.state, type, navigate]);
-}
 
 /** Whether the location still asks for something to be opened. */
 function asksToOpen(pathname: string, search: string, state: unknown): boolean {
