@@ -66,4 +66,16 @@ describe('rollback usage', () => {
     await rollbackCommand([], host, guard, { bundleRoot, pid: process.pid, secretFileGuard: guard });
     expect(output.mock.calls[0]?.[0]).toContain('What you see after rolling back depends on whether the earlier version uses the same database file; this cannot be determined here.');
   });
+
+  it('still prints usage when the data directory cannot be resolved', async () => {
+    const { host } = windowsInstall(2, 1);
+    const invalidDataPath = path.join(dir, 'not-a-directory');
+    fs.writeFileSync(invalidDataPath, 'file');
+    vi.stubEnv('AZITO_DATA_DIR', invalidDataPath);
+    const guard = createSecretFileGuard('linux', process.env);
+    await rollbackCommand([], host, guard, { bundleRoot: null, pid: process.pid, secretFileGuard: guard });
+    expect(output.mock.calls[0]?.[0]).toContain('Without --yes nothing is done.');
+    expect(output.mock.calls[0]?.[0]).toContain('this cannot be determined here.');
+    expect(process.exitCode).toBe(1);
+  });
 });

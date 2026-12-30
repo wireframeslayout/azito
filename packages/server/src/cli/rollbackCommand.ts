@@ -47,6 +47,14 @@ uses the same database file. Without --yes nothing is done.
 
 const STOP_WAIT_MS = 30_000;
 
+function pendingAnswerCount(guard: SecretFileGuard): number | undefined {
+  try {
+    return undeliveredAnswerCount(generationDbPath(resolveDataDir(guard).db, CURRENT_GENERATION));
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The headless conversations of every machine as their files and processes show them; the database is only read (the
  * master key has to be set up: agent tokens are sealed).
@@ -176,7 +184,7 @@ function createRollbackHost(host: HostEnv, guard: SecretFileGuard, context: Serv
     completionNote: (from, to) => {
       let same: boolean | undefined;
       try { same = generationOfInstalled(path.join(hubDir, from)) === generationOfInstalled(path.join(hubDir, to)); } catch { same = undefined; }
-      return rollbackDatabaseNote(same, undeliveredAnswerCount(generationDbPath(paths.db, CURRENT_GENERATION)), to);
+      return rollbackDatabaseNote(same, pendingAnswerCount(guard), to);
     },
     databaseProblem: (version, read) => targetDatabaseProblem(paths.db, path.join(hubDir, version), read),
     activeWork: () => activeWork(paths, host, guard, accepted),
@@ -233,12 +241,12 @@ export async function rollbackCommand(argv: string[], host: HostEnv, guard: Secr
         const same = fs.existsSync(path.join(targetDir, 'azito-hub.cjs'))
           ? generationOfInstalled(path.join(hubDir, current)) === generationOfInstalled(targetDir)
           : undefined;
-        note = rollbackDatabaseNote(same, undeliveredAnswerCount(generationDbPath(resolveDataDir(guard).db, CURRENT_GENERATION)), args.to);
+        note = rollbackDatabaseNote(same, pendingAnswerCount(guard), args.to);
       } catch {
-        note = rollbackDatabaseNote(undefined, undeliveredAnswerCount(generationDbPath(resolveDataDir(guard).db, CURRENT_GENERATION)), args.to);
+        note = rollbackDatabaseNote(undefined, pendingAnswerCount(guard), args.to);
       }
     } else {
-      note = rollbackDatabaseNote(undefined, undeliveredAnswerCount(generationDbPath(resolveDataDir(guard).db, CURRENT_GENERATION)));
+      note = rollbackDatabaseNote(undefined, pendingAnswerCount(guard));
     }
     console.log(`${USAGE}\n${note}`);
     process.exitCode = 1;
