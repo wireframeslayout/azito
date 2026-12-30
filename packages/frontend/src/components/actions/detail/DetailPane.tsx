@@ -173,7 +173,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
             </label>
           )}
           {kind && props && <kind.Content {...props} />}
-        {!gone && <KeptText draft={draft} />}
+          {!gone && <KeptText draft={draft} />}
           {!kind && <p className="action-meta-line">{t('actions.detail.unknownSource')}</p>}
         </div>
         {!gone && (

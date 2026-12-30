@@ -120,10 +120,9 @@ function Answer({ detail, draft, setDraft, holds, press, disabled }: DetailProps
 export const runStepKind = defineKind<Detail, StepDraft>({
   Content,
   Answer,
-  parts: (detail, item) => ({
-    q0: contentKey(detail.question),
+  parts: (detail, item): Record<string, string> => (detail.question !== null ? { q0: contentKey(detail.question) } : {
     // The `rev` of a confirmation is the hub's own name of what a person reads of it.
-    decision: contentKey(item.rev, detail.choices),
+    decision: contentKey(null, item.rev, detail.choices),
     evaluation: contentKey(detail.choices),
   }),
   used: (draft) => {
@@ -131,8 +130,14 @@ export const runStepKind = defineKind<Detail, StepDraft>({
     return draft.action === 'approve' && draft.choice !== undefined ? ['decision', 'evaluation'] : ['decision'];
   },
   questions: {
-    entries: (draft) => (draft.action === 'answer' && draft.text.trim() !== '' ? [{ part: 'q0', value: draft, words: draft.text }] : []),
-    rebuild: (draft, placed) => (draft.action !== 'answer' ? draft : (placed.get('q0') as StepDraft | undefined) ?? { action: 'answer', text: '' }),
+    entries: (draft) => {
+      if (draft.action !== 'answer') return [{ part: 'decision', value: draft, words: draft.comment, inField: true }];
+      return draft.text.trim() === '' ? [] : [{ part: 'q0', value: draft, words: draft.text }];
+    },
+    rebuild: (draft, placed, parts) => {
+      if (draft.action !== 'answer') return parts.decision ? draft : { action: 'answer', text: '' };
+      return (placed.get('q0') as StepDraft | undefined) ?? { action: 'answer', text: '' };
+    },
   },
   finalize: (draft) => {
     if (draft.action === 'answer') return { action: 'answer', text: draft.text };

@@ -9,10 +9,26 @@ import SourceText from './SourceText';
 
 function AgentMarkdown({ content, onUnshown }: { content: string; onUnshown: (unshown: boolean) => void }) {
   const { t, i18n } = useTranslation('workspace');
+  const drawn = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+
+  // A table that runs off to the right looks like one that ends there.
+  useEffect(() => {
+    const element = drawn.current!;
+    const measure = () => setWide([...element.querySelectorAll('.md-table-wrap')].some((table) => table.scrollWidth > table.clientWidth + 1));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [content, i18n.language]);
+
   return (
-    <MarkdownRenderer key={i18n.language} content={content} quoted onUnshown={onUnshown}
-      remoteImageLabel={(url) => t('actions.detail.loadImage', { url })}
-    />
+    <div ref={drawn}>
+      {wide && <p className="action-unshown">{t('actions.detail.wideTable')}</p>}
+      <MarkdownRenderer key={i18n.language} content={content} quoted onUnshown={onUnshown}
+        remoteImageLabel={(url) => t('actions.detail.loadImage', { url })}
+      />
+    </div>
   );
 }
 

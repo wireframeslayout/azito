@@ -854,7 +854,8 @@
       "hideSource": "Hide the source",
       "unshown": "Some of the text is not shown. \"Show the source\" has it",
       "earlierFor": "What you wrote before for \"{{question}}\" (not sent)",
-      "earlierDropped": "Older ones are gone (the newest 10 are kept)"
+      "earlierDropped": "Older ones are gone (the newest 10 are kept)",
+      "wideTable": "The table goes on to the right (scroll it sideways)"
     }
   },
   "newThread": {
