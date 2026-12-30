@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Forking from the screen: the dialog, what a fork shows of what it took over, `/fork`, and the list.
 import { StrictMode } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
 import ChatComposer from '../transcript/ChatComposer';
@@ -10,7 +10,8 @@ import TranscriptLog, { NO_OLDER_ENTRIES } from '../transcript/TranscriptLog';
 import type { TranscriptEntry } from '../transcript/transcriptTypes';
 import { familyOrder } from './familyOrder';
 import ForkDialog from './ForkDialog';
-import type { ChatSession } from './sessionTypes';
+import type { ChatSession, SessionDetail } from './sessionTypes';
+import { useForkView } from './useForkView';
 
 const seen = vi.hoisted(() => ({
   folders: [] as { cwd: string; branch: string | null; isProjectFolder: boolean }[],
@@ -275,6 +276,19 @@ describe('the log of a fork', () => {
     vi.useRealTimers();
     fireEvent.click(screen.getAllByRole('button', { name: 'fork.fromHere' }).at(-1)!);
     expect(onFork).toHaveBeenCalled();
+  });
+});
+
+describe('a fork an earlier version started as an empty conversation', () => {
+  it('says that nothing was carried over, with nothing to unfold', () => {
+    const forkedFrom = { sessionId: 1, number: 7, title: 'Source', state: 'open', entryUuid: 'a1', sourceConversationId: 'old', conversationId: 'new', pending: false, carried: false };
+    const { result } = renderHook(() => useForkView({
+      detail: { session: { forkedFrom }, forks: [] } as unknown as SessionDetail,
+      shown: 'new', entries: [], logRef: { current: null }, allowFork: true, onFork: vi.fn(), onOpen: vi.fn(),
+    }));
+    render(<>{result.current.fork!.divider}</>);
+    expect(screen.getByText('fork.notCarried')).toBeTruthy();
+    expect(result.current.fork!.folded).toBeFalsy();
   });
 });
 

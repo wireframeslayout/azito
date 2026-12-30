@@ -209,6 +209,11 @@ export class SqliteSessionRepository {
     this.db.prepare("UPDATE sessions SET fork_source = json_set(fork_source, '$.verified', json('true')) WHERE id = ? AND fork_source IS NOT NULL").run(id);
   }
 
+  /** Nothing of the source is in the fork: it goes on as it is. */
+  markForkNotCarried(id: number): void {
+    this.db.prepare("UPDATE sessions SET fork_source = json_set(fork_source, '$.verified', json('true'), '$.notCarried', json('true')) WHERE id = ? AND fork_source IS NOT NULL").run(id);
+  }
+
   find(id: number): Session | null {
     const row = this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as SessionRow | undefined;
     return row ? toSession(row) : null;

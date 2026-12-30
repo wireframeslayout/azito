@@ -94,7 +94,8 @@ export function useForkView({ detail, shown, entries, logRef, allowFork, onFork,
   if (from) {
     const name = from.title ?? t('untitled', { number: from.number });
     const unread = needsSource && (history.notFound || history.error !== null);
-    const note = unread ? t('fork.historyFailed')
+    const note = !from.carried ? t('fork.notCarried')
+      : unread ? t('fork.historyFailed')
       : from.state === 'archived' ? t('fork.sourceArchived')
         : from.state === 'deleted' ? t('fork.sourceDeleted') : undefined;
     const { sessionId } = from;

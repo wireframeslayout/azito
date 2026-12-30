@@ -20,6 +20,7 @@ type File = TranscriptEntry[] | 'gone' | 'unreadable' | 'stopping';
 async function check(entries: TranscriptEntry[], options: { source?: File; window?: number } = {}) {
   const markForkVerified = vi.fn();
   const setProblem = vi.fn();
+  const markForkNotCarried = vi.fn();
   const warn = vi.fn();
   const files: Record<string, File> = { new: entries, old: options.source ?? [a1, sourceReply, sourceCommand] };
   const readSession = vi.fn(async (id: string) => {
@@ -36,14 +37,14 @@ async function check(entries: TranscriptEntry[], options: { source?: File; windo
   };
   const session = { id: 1, harness: 'claude', problem: null, archivedAt: null, serverName: 's', harnessSessionId: 'new', configDir: null, forkSource: { harnessSessionId: 'old', configDir: null, target: 'new', entryUuid: 'a1', verified: false } };
   const points = new ForkPoints({
-    sessions: { find: () => session, markForkVerified, setProblem },
+    sessions: { find: () => session, markForkVerified, markForkNotCarried, setProblem },
     turns: { recent: () => [{ state: 'completed' }], command: (uuid: string) => (uuid.startsWith('own') ? { sessionId: 1 } : null) },
     serverRepo: { findByName: () => ({ name: 's' }) },
     read: forkRecords({ forConversation: () => records } as never),
     warn,
   } as unknown as ForkPointsDeps);
   const problem = await points.stopIfWrong(1);
-  return { problem, verified: markForkVerified.mock.calls.length > 0, sourceRead: readSession.mock.calls.some(([id]) => id === 'old'), warned: warn.mock.calls.length > 0 };
+  return { problem, verified: markForkVerified.mock.calls.length > 0, sourceRead: readSession.mock.calls.some(([id]) => id === 'old'), warned: warn.mock.calls.length > 0, notCarried: markForkNotCarried.mock.calls.length > 0 };
 }
 
 describe('whether a fork went on from the reply asked for', () => {
@@ -64,6 +65,17 @@ describe('whether a fork went on from the reply asked for', () => {
     expect(await check([a1, entry('t', 'tool'), ownMessage], { source: [a1, entry('t', 'tool')] })).toMatchObject(wrong);
     expect(await check([a1, entry('x', 'assistant'), sourceReply, ownMessage])).toMatchObject(wrong);
     expect(await check([a1, sourceReply])).toMatchObject(wrong);
+  });
+
+  it('took nothing over when the file begins with its own message or command: an earlier version started it empty', async () => {
+    const empty = { problem: null, notCarried: true, sourceRead: false };
+    expect(await check([ownMessage, entry('x', 'assistant')])).toMatchObject(empty);
+    expect(await check([ownCommand])).toMatchObject(empty);
+    expect(await check([entry('s', 'system'), ownMessage], { source: 'gone' })).toMatchObject(empty);
+    // Anything spoken before it may be a part of a copy: the fork is stopped as before.
+    for (const entries of [[entry('u0', 'user'), ownMessage], [entry('x', 'assistant'), ownMessage], [entry('u0', 'user')], [entry('s', 'system')]]) {
+      expect(await check(entries)).toMatchObject({ ...wrong, notCarried: false });
+    }
   });
 
   it('passes over lines that neither conversation is known to have written', async () => {
@@ -100,7 +112,7 @@ describe('whether a fork went on from the reply asked for', () => {
   });
 
   it('is left unchecked, and not stopped, when the source cannot be told', async () => {
-    const left = { ...unchecked, sourceRead: true, warned: true };
+    const left = { ...unchecked, sourceRead: true, warned: true, notCarried: false };
     for (const source of ['gone', 'unreadable', [sourceReply]] satisfies File[]) {
       expect(await check([a1, entry('x', 'assistant'), ownMessage], { source })).toEqual(left);
     }

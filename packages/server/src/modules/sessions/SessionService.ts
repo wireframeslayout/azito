@@ -54,6 +54,8 @@ export interface ForkedFrom {
   conversationId: string;
   /** Not seen yet to have gone on from the reply: the file may not hold what was taken over. */
   pending: boolean;
+  /** False: an earlier version started it as an empty conversation. */
+  carried: boolean;
 }
 
 export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'cliRecordOffset' | 'seenConversations' | 'windowState' | 'titleSource' | 'forkedFromSessionId' | 'forkSource' | 'forStep' | 'lastResult' | 'schedulesLeft'> {
@@ -765,6 +767,7 @@ export class SessionService {
       sourceConversationId: fork.harnessSessionId,
       conversationId: fork.target,
       pending: !fork.verified,
+      carried: !fork.notCarried,
     };
   }
 

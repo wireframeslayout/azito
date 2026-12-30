@@ -32428,6 +32428,9 @@
                               },
                               "pending": {
                                 "type": "boolean"
+                              },
+                              "carried": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -32438,7 +32441,8 @@
                               "entryUuid",
                               "sourceConversationId",
                               "conversationId",
-                              "pending"
+                              "pending",
+                              "carried"
                             ]
                           },
                           {
@@ -33586,6 +33590,9 @@
                             },
                             "pending": {
                               "type": "boolean"
+                            },
+                            "carried": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -33596,7 +33603,8 @@
                             "entryUuid",
                             "sourceConversationId",
                             "conversationId",
-                            "pending"
+                            "pending",
+                            "carried"
                           ]
                         },
                         {
@@ -34697,6 +34705,9 @@
                                 },
                                 "pending": {
                                   "type": "boolean"
+                                },
+                                "carried": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -34707,7 +34718,8 @@
                                 "entryUuid",
                                 "sourceConversationId",
                                 "conversationId",
-                                "pending"
+                                "pending",
+                                "carried"
                               ]
                             },
                             {
@@ -36352,6 +36364,9 @@
                             },
                             "pending": {
                               "type": "boolean"
+                            },
+                            "carried": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -36362,7 +36377,8 @@
                             "entryUuid",
                             "sourceConversationId",
                             "conversationId",
-                            "pending"
+                            "pending",
+                            "carried"
                           ]
                         },
                         {
@@ -69020,6 +69036,9 @@
                             },
                             "pending": {
                               "type": "boolean"
+                            },
+                            "carried": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -69030,7 +69049,8 @@
                             "entryUuid",
                             "sourceConversationId",
                             "conversationId",
-                            "pending"
+                            "pending",
+                            "carried"
                           ]
                         },
                         {
@@ -86206,6 +86226,9 @@
                             },
                             "pending": {
                               "type": "boolean"
+                            },
+                            "carried": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -86216,7 +86239,8 @@
                             "entryUuid",
                             "sourceConversationId",
                             "conversationId",
-                            "pending"
+                            "pending",
+                            "carried"
                           ]
                         },
                         {
@@ -88111,6 +88135,9 @@
                             },
                             "pending": {
                               "type": "boolean"
+                            },
+                            "carried": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -88121,7 +88148,8 @@
                             "entryUuid",
                             "sourceConversationId",
                             "conversationId",
-                            "pending"
+                            "pending",
+                            "carried"
                           ]
                         },
                         {
@@ -98765,6 +98793,9 @@
                             },
                             "pending": {
                               "type": "boolean"
+                            },
+                            "carried": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -98775,7 +98806,8 @@
                             "entryUuid",
                             "sourceConversationId",
                             "conversationId",
-                            "pending"
+                            "pending",
+                            "carried"
                           ]
                         },
                         {
