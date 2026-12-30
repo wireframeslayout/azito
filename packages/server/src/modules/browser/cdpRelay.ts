@@ -7,7 +7,7 @@
  * Chromium unchanged, so Chromium's own checks still decide.
  */
 import http from 'node:http';
-import type { Duplex } from 'node:stream';
+import { pipeline, type Duplex } from 'node:stream';
 import WebSocket, { WebSocketServer, type RawData } from 'ws';
 
 /** The page target a command went to; null when it went to the browser as a whole. */
@@ -19,6 +19,8 @@ export interface CdpRelayOptions {
   onActivity: CdpActivityListener;
   /** The relay stopped listening on its own. */
   onFailure: (err: Error) => void;
+  /** A smaller limit than `MAX_PAYLOAD_BYTES`, for tests. */
+  maxPayloadBytes?: number;
 }
 
 export interface CdpRelay {
@@ -31,6 +33,8 @@ const HOST = '127.0.0.1';
 const MAX_PAYLOAD_BYTES = 256 * 1024 * 1024;
 // Above this much unsent data, the side that sends is not read until the other one has caught up.
 const HIGH_WATER_BYTES = 8 * 1024 * 1024;
+// Commands of one connection still waiting for their answer; some are never answered.
+const MAX_PENDING = 1000;
 
 /** Which page each command of one connection went to. */
 class ActivityTracker {
@@ -46,6 +50,7 @@ class ActivityTracker {
     const sessionId = typeof message.sessionId === 'string' ? message.sessionId : '';
     const target = sessionId ? this.sessions.get(sessionId) ?? null : this.directTarget;
     this.pending.set(`${sessionId}:${message.id}`, target);
+    if (this.pending.size > MAX_PENDING) this.pending.delete(this.pending.keys().next().value!);
     this.onActivity(target);
   }
 
@@ -66,7 +71,8 @@ class ActivityTracker {
     }
   }
 
-  // A frame or worker belongs to the page it was attached under, a popup to the page that opened it.
+  // A frame or worker belongs to the page it was attached under. A page is its own, even when attached
+  // under something else (a tab); a popup belongs to the page that opened it.
   private noteAttached(message: CdpMessage | null): void {
     const sessionId = message?.params?.sessionId;
     const info = message?.params?.targetInfo;
@@ -74,14 +80,15 @@ class ActivityTracker {
     const parent = message.sessionId ? this.sessions.get(message.sessionId) : undefined;
     const opener = info.openerId ? this.openers.get(info.openerId) ?? info.openerId : undefined;
     if (opener) this.openers.set(info.targetId, opener);
-    this.sessions.set(sessionId, parent ?? opener ?? info.targetId);
+    const own = opener ?? info.targetId;
+    this.sessions.set(sessionId, info.type === 'page' ? own : parent ?? own);
   }
 }
 
 interface CdpMessage {
   id?: unknown;
   sessionId?: string;
-  params?: { sessionId?: string; targetInfo?: { targetId?: string; openerId?: string } };
+  params?: { sessionId?: string; targetInfo?: { targetId?: string; type?: string; openerId?: string } };
 }
 
 // A message that cannot be read is still passed on; it only counts for nothing.
@@ -90,6 +97,20 @@ function parseMessage(data: RawData): CdpMessage | null {
     return JSON.parse(data.toString()) as CdpMessage;
   } catch {
     return null;
+  }
+}
+
+function reportError(err: unknown): void {
+  console.warn('[browser] CDP relay connection failed:', err instanceof Error ? err.message : err);
+}
+
+// Nothing that goes wrong for one connection may reach the process: it ends that connection only.
+function guarded(drop: () => void, run: () => void): void {
+  try {
+    run();
+  } catch (err) {
+    reportError(err);
+    drop();
   }
 }
 
@@ -102,26 +123,33 @@ function forward(from: WebSocket, to: WebSocket, data: RawData, isBinary: boolea
 }
 
 function join(client: WebSocket, browser: WebSocket, tracker: ActivityTracker): void {
-  client.on('message', (data, isBinary) => {
+  // Without a closing handshake: the other end may be busy sending what will not be read.
+  const drop = () => {
+    client.terminate();
+    browser.terminate();
+  };
+  client.on('message', (data, isBinary) => guarded(drop, () => {
     tracker.fromClient(data);
     forward(client, browser, data, isBinary);
-  });
-  browser.on('message', (data, isBinary) => {
+  }));
+  browser.on('message', (data, isBinary) => guarded(drop, () => {
     tracker.fromBrowser(data);
     forward(browser, client, data, isBinary);
-  });
+  }));
   for (const [side, other] of [[client, browser], [browser, client]]) {
-    side.on('close', () => {
+    side.on('close', () => guarded(drop, () => {
       // A paused socket would never read the answer to its close frame.
       other.resume();
       other.close();
-    });
+    }));
+    side.on('error', drop);
   }
-  client.on('error', reportConnectionError);
+  client.on('error', reportError);
 }
 
-function reportConnectionError(err: Error): void {
-  console.warn('[browser] CDP relay connection failed:', err.message);
+// Only a plain path can be asked of the browser.
+function isPath(url: string | undefined): boolean {
+  return url !== undefined && url.startsWith('/') && !url.includes('#');
 }
 
 function refuseUpgrade(socket: Duplex, status: number): void {
@@ -129,60 +157,87 @@ function refuseUpgrade(socket: Duplex, status: number): void {
 }
 
 function proxyRequest(req: http.IncomingMessage, res: http.ServerResponse, upstreamPort: number): void {
+  if (!isPath(req.url)) {
+    res.writeHead(400).end();
+    return;
+  }
   const upstream = http.request(
     { host: HOST, port: upstreamPort, method: req.method, path: req.url, headers: req.headers },
-    (answer) => {
+    (answer) => guarded(() => res.destroy(), () => {
       res.writeHead(answer.statusCode ?? 502, answer.headers);
-      answer.pipe(res);
-    },
+      pipeline(answer, res, (err) => { if (err) reportError(err); });
+    }),
   );
-  upstream.on('error', () => {
-    if (!res.headersSent) res.writeHead(502);
-    res.end();
+  upstream.on('error', (err) => {
+    reportError(err);
+    if (res.headersSent) res.destroy();
+    else res.writeHead(502).end();
   });
+  // A client that goes away takes its request to the browser with it.
+  res.on('close', () => upstream.destroy());
+  req.on('error', reportError);
   req.pipe(upstream);
+}
+
+interface Relaying {
+  upstreamPort: number;
+  maxPayload: number;
+  accepting: WebSocketServer;
+  upstreams: Set<WebSocket>;
+  onActivity: CdpActivityListener;
+}
+
+// Chromium is asked first, so that what it refuses is refused to the client too.
+function relayUpgrade(relaying: Relaying, req: http.IncomingMessage, socket: Duplex, head: Buffer): void {
+  if (!isPath(req.url)) {
+    refuseUpgrade(socket, 400);
+    return;
+  }
+  const { host, origin } = req.headers;
+  const upstream = new WebSocket(`ws://${HOST}:${relaying.upstreamPort}${req.url}`, {
+    headers: { ...(host ? { host } : {}), ...(origin !== undefined ? { origin } : {}) },
+    perMessageDeflate: false,
+    maxPayload: relaying.maxPayload,
+  });
+  relaying.upstreams.add(upstream);
+  upstream.on('close', () => relaying.upstreams.delete(upstream));
+  // A client that goes away before the two sockets are joined leaves nothing to close the other.
+  let joined = false;
+  socket.once('close', () => { if (!joined) upstream.terminate(); });
+  upstream.on('unexpected-response', (_request, answer) => guarded(() => socket.destroy(), () => {
+    refuseUpgrade(socket, answer.statusCode ?? 502);
+    upstream.terminate();
+  }));
+  const failed = () => guarded(() => socket.destroy(), () => refuseUpgrade(socket, 502));
+  upstream.on('error', failed);
+  upstream.once('open', () => guarded(() => { socket.destroy(); upstream.terminate(); }, () => {
+    upstream.off('error', failed);
+    upstream.on('error', reportError);
+    relaying.accepting.handleUpgrade(req, socket, head, (client) => {
+      joined = true;
+      const directTarget = /^\/devtools\/page\/([^/?]+)/.exec(req.url ?? '')?.[1] ?? null;
+      join(client, upstream, new ActivityTracker(directTarget, relaying.onActivity));
+    });
+  }));
 }
 
 export function startCdpRelay(opts: CdpRelayOptions): Promise<CdpRelay> {
   const sockets = new Set<Duplex>();
   const upstreams = new Set<WebSocket>();
-  const accepting = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: MAX_PAYLOAD_BYTES });
-  const server = http.createServer((req, res) => proxyRequest(req, res, opts.upstreamPort));
+  const maxPayload = opts.maxPayloadBytes ?? MAX_PAYLOAD_BYTES;
+  const accepting = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload });
+  const relaying: Relaying = { upstreamPort: opts.upstreamPort, maxPayload, accepting, upstreams, onActivity: opts.onActivity };
+  const server = http.createServer((req, res) => guarded(() => res.destroy(), () => proxyRequest(req, res, opts.upstreamPort)));
 
   server.on('connection', (socket) => {
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
   });
 
-  // Chromium is asked first, so that what it refuses is refused to the client too.
   server.on('upgrade', (req, socket, head) => {
-    const { host, origin } = req.headers;
-    const upstream = new WebSocket(`ws://${HOST}:${opts.upstreamPort}${req.url}`, {
-      headers: { ...(host ? { host } : {}), ...(origin !== undefined ? { origin } : {}) },
-      perMessageDeflate: false,
-      maxPayload: MAX_PAYLOAD_BYTES,
-    });
-    upstreams.add(upstream);
-    upstream.on('close', () => upstreams.delete(upstream));
-    socket.on('error', () => upstream.terminate());
-    // A client that goes away before the two sockets are joined leaves nothing to close the other.
-    let joined = false;
-    socket.once('close', () => { if (!joined) upstream.terminate(); });
-    upstream.on('unexpected-response', (_request, answer) => {
-      refuseUpgrade(socket, answer.statusCode ?? 502);
-      upstream.terminate();
-    });
-    const failed = () => refuseUpgrade(socket, 502);
-    upstream.on('error', failed);
-    upstream.once('open', () => {
-      upstream.off('error', failed);
-      upstream.on('error', reportConnectionError);
-      accepting.handleUpgrade(req, socket, head, (client) => {
-        joined = true;
-        const directTarget = /^\/devtools\/page\/([^/?]+)/.exec(req.url ?? '')?.[1] ?? null;
-        join(client, upstream, new ActivityTracker(directTarget, opts.onActivity));
-      });
-    });
+    // Before anything that can fail: an error without a listener would end the process.
+    socket.on('error', () => socket.destroy());
+    guarded(() => socket.destroy(), () => relayUpgrade(relaying, req, socket, head));
   });
 
   const close = async (): Promise<void> => {
