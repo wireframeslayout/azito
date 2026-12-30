@@ -8,6 +8,7 @@ import { formatWindowId } from '@azito/shared';
 import QuoteCard from '../../actions/detail/QuoteCard';
 import { Button, Chip, VisibleText, WindowActivityIndicator, type ChipTone } from '../../ui';
 import { Icon, type IconName } from '../../ui/Icon';
+import { readReason } from './reasonText';
 import StepCondition from './StepCondition';
 import { byLevel } from './workflowSteps';
 
@@ -22,6 +23,7 @@ const STATUS: Record<Status, { tone: ChipTone; icon: IconName | null }> = {
   failed: { tone: 'red', icon: 'warning' },
   skipped: { tone: 'default', icon: null },
   stopped: { tone: 'default', icon: null },
+  not_run: { tone: 'default', icon: null },
 };
 
 export interface RunStepsProps {
@@ -45,6 +47,7 @@ function StepStatusChip({ status }: { status: Status }) {
 function PartnerRow({ partner, onOpenChat }: { partner: Step['partners'][number]; onOpenChat: RunStepsProps['onOpenChat'] }) {
   const { t } = useTranslation('workspace');
   const { sessionId, sessionNumber, name, choice, summary, reason, state } = partner;
+  const why = reason === null ? null : readReason(reason);
   return (
     <li className="workflow-run-partner">
       <div className="workflow-run-partner-head">
@@ -58,7 +61,8 @@ function PartnerRow({ partner, onOpenChat }: { partner: Step['partners'][number]
         )}
       </div>
       {summary !== null && <QuoteCard label={t('workflow.run.summary')} content={summary} />}
-      {reason !== null && <QuoteCard label={t('workflow.run.reason')} content={reason} />}
+      {why && why.words.length > 0 && <p className="workflow-meta">{why.words.map((word) => t(`workflow.reason.${word}`)).join(' ')}</p>}
+      {why && why.quoted !== '' && <QuoteCard label={t('workflow.run.reason')} content={why.quoted} />}
     </li>
   );
 }
@@ -80,9 +84,9 @@ export default function RunSteps({ steps, onOpenChat, onOpenItem }: RunStepsProp
       <p className="sr-only" aria-live="polite">{said}</p>
       <div {...handlers}>
         <ol className="workflow-levels" aria-label={t('workflow.start.steps')}>
-          {byLevel(shown).map(({ level, steps: grouped }) => (
+          {byLevel(shown).map(({ level, relation, steps: grouped }) => (
             <li key={level}>
-              {grouped.length > 1 && <p className="workflow-level-label">{t('workflow.beside')}</p>}
+              {grouped.length > 1 && <p className="workflow-level-label">{t(`workflow.level.${relation}`)}</p>}
               <ul className={grouped.length > 1 ? 'workflow-steps is-beside' : 'workflow-steps'}>
                 {grouped.map((step) => (
                   <li key={step.id} className="workflow-step" data-status={step.status}>

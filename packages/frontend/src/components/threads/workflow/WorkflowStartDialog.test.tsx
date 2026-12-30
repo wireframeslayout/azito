@@ -38,6 +38,7 @@ const preview = (body: { request?: string; workspace?: string }, more: object = 
 
 let profiles: object[];
 let previewMore: object;
+let runs: object[];
 let start: () => Promise<{ status: number; body: unknown }>;
 const starts = () => vi.mocked(callApiWithStatus).mock.calls.filter(([route]) => route === 'POST /api/threads/:id/workflow-runs')
   .map(([, input]) => (input as { body: { requestId: string; request: string } }).body);
@@ -50,10 +51,12 @@ beforeEach(async () => {
   vi.useFakeTimers();
   profiles = [{ name: 'std', label: 'Standard' }];
   previewMore = {};
+  runs = [];
   start = async () => ({ status: 201, body: { run: { id: 9 } } });
   vi.mocked(callApiWithStatus).mockImplementation((async (route: string, input?: { body?: object }) => {
     if (route === 'GET /api/workflows') return { status: 200, body: { workflows: [{ workflow: { name: 'flow', label: 'Flow' } }], problems: [{ name: 'bad', layer: 'global', reason: 'no steps' }] } };
     if (route === 'GET /api/execution-profiles') return { status: 200, body: profiles };
+    if (route === 'GET /api/tasks/:id/runs') return { status: 200, body: runs };
     if (route === 'POST /api/threads/:id/workflow-runs/preview') return { status: 200, body: preview(input!.body!, previewMore) };
     return start();
   }) as never);
@@ -126,11 +129,111 @@ it('sends a start that had no answer again under the same ID', async () => {
   await press();
   await wait(START_TIMEOUT_MS);
   start = async () => ({ status: 201, body: { run: { id: 9 } } });
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send again' })); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send this again' })); });
   await wait();
   const [first, second] = starts();
   expect(second).toEqual(first);
   expect(open).toHaveBeenCalledWith('workflow', { threadId: 612, runId: 9 }, null, 'here');
+});
+
+it('shows what was sent, unchangeable, while a start has no answer', async () => {
+  start = () => new Promise(() => {});
+  await mount();
+  await write('Request A');
+  await press();
+  await wait(START_TIMEOUT_MS);
+  // Nothing else can be written for a send of A.
+  expect(screen.getByRole('textbox', { name: 'Request' })).toHaveAttribute('readonly');
+  expect(screen.getByRole('textbox', { name: 'Request' })).toHaveValue('Request A');
+  expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Send this again' })).toBeInTheDocument();
+  expect(document.activeElement).toHaveTextContent('The start has had no answer');
+  expect(screen.queryByText('Choose Continue or Start fresh.')).toBeNull();
+});
+
+/** A start of "Request A" that is never answered, and the dialog opened anew. */
+async function reopenUnanswered() {
+  start = () => new Promise(() => {});
+  await mount();
+  await write('Request A');
+  await press();
+  await wait(START_TIMEOUT_MS);
+  cleanup();
+  // What another screen typed meanwhile.
+  localStorage.setItem('azito.transcript.draft.workflow-612', 'Request B');
+  await mount();
+}
+const tap = async (name: string) => {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+  for (let i = 0; i < 4; i++) await wait();
+};
+
+it('keeps showing what was sent when the dialog is opened anew, and gives it back to the fields when given up', async () => {
+  await reopenUnanswered();
+  expect(screen.getByRole('textbox', { name: 'Request' })).toHaveValue('Request A');
+  await tap('Cancel and go back');
+  await wait(TYPING_PAUSE_MS);
+  expect(screen.getByRole('textbox', { name: 'Request' })).toHaveValue('Request A');
+  expect(screen.getByRole('textbox', { name: 'Request' })).not.toHaveAttribute('readonly');
+  expect(screen.getByRole('combobox', { name: 'Workflow' })).toHaveValue('flow');
+  expect(open).not.toHaveBeenCalled();
+});
+
+it('opens the run instead of giving up on a start that did begin', async () => {
+  await reopenUnanswered();
+  runs = [{ id: 7, engine: 'steps' }];
+  await tap('Cancel and go back');
+  expect(open).toHaveBeenCalledWith('workflow', { threadId: 612, runId: 7 }, null, 'here');
+});
+
+it('shows the steps of what was sent when sending it again is refused', async () => {
+  const other = [{ id: 'x', label: 'Another step', kind: 'agent', after: [], skill: 's', profiles: [], writes: false, confirm: false, conversation: 'new' }];
+  await reopenUnanswered();
+  start = async () => ({ status: 409, body: { error: 'changed', code: 'workflow_changed', preview: preview({ request: 'Request A', workspace: 'new' }, { steps: other }) } });
+  await tap('Send this again');
+  await wait(TYPING_PAUSE_MS);
+  await wait();
+  expect(screen.getByRole('textbox', { name: 'Request' })).toHaveValue('Request A');
+  expect(screen.getByRole('combobox', { name: 'Workflow' })).toHaveValue('flow');
+  expect(screen.getByText('Plan it')).toBeInTheDocument();
+  expect(screen.getByText(/What would run has changed/)).toBeInTheDocument();
+});
+
+it('does not start text written by someone outside until it is said to have been read', async () => {
+  previewMore = { externalText: { title: 'Outside title', description: 'Outside words' } };
+  await mount();
+  await write('Do it');
+  await act(async () => { fireEvent.keyDown(screen.getByRole('textbox', { name: 'Request' }), { key: 'Enter', ctrlKey: true }); });
+  await wait();
+  expect(starts()).toHaveLength(0);
+  expect(submit()).toBeDisabled();
+  expect(screen.getByText('You have not confirmed the text written by someone outside.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Go to that text' }));
+  expect(screen.getByRole('checkbox')).toHaveFocus();
+  fireEvent.click(screen.getByRole('checkbox'));
+  // Another choice does not take the confirmation away.
+  await write('Do it differently');
+  expect(screen.getByRole('checkbox')).toBeChecked();
+  // A text that changed does.
+  previewMore = { externalText: { title: 'Outside title', description: 'Other words' } };
+  await write('Do it');
+  expect(screen.getByRole('checkbox')).not.toBeChecked();
+  expect(submit()).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox'));
+  await press();
+  expect(starts()).toHaveLength(1);
+});
+
+it('starts from the keyboard only when the button is seen', async () => {
+  await mount();
+  await write('Do it');
+  const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return (this.querySelector('button.btn-primary') && this.tagName === 'SPAN' ? { top: 2000, bottom: 2040 } : { top: 0, bottom: 700 }) as DOMRect;
+  });
+  await act(async () => { fireEvent.keyDown(screen.getByRole('textbox', { name: 'Request' }), { key: 'Enter', ctrlKey: true }); });
+  expect(starts()).toHaveLength(0);
+  expect(document.activeElement).toHaveTextContent('Plan it');
+  rect.mockRestore();
 });
 
 it('asks to choose between going on and starting fresh only after an earlier run', async () => {

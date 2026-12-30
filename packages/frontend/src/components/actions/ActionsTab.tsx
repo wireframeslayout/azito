@@ -5,7 +5,7 @@ import { useKeptPlaces } from '../../hooks/useKeptPlaces';
 import { usePressGuard } from '../../hooks/usePressGuard';
 import ReadScopeGate from '../ReadScopeGate';
 import { commandKeyLabel } from '../../lib/platformKeys';
-import { Button, EmptyState, KeyHints, SegmentedToggle } from '../ui';
+import { Button, EmptyState, KeyHints, Notice, SegmentedToggle } from '../ui';
 import ActionGroup from './ActionGroup';
 import ActionListNotices, { UnavailableNotice } from './ActionListNotices';
 import ClosedActions from './ClosedActions';
@@ -165,15 +165,22 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
     selection.reset();
   };
 
-  // What another screen asked for is opened once; one that waits no more is not looked for.
+  // What another screen asked for is opened once it is listed, or said to be over.
   const openRequest = useActionState(store, (state) => state.openRequest);
+  const listSeq = useActionState(store, (state) => state.listSeq);
+  const [finished, setFinished] = useState(false);
   useEffect(() => {
-    if (openRequest === null) return;
+    if (!openRequest || openRequest.threadId !== threadId) return;
+    const listed = list.items.some((item) => item.kind === 'confirm' && itemKey(item) === openRequest.key && inThread(item, threadId));
+    if (!listed && listSeq < openRequest.read) return;
     store.takeOpenRequest();
-    if (!list.items.some((item) => item.kind === 'confirm' && itemKey(item) === openRequest && inThread(item, threadId))) return;
+    // A list that is not all there is says nothing about what it does not hold: the detail will.
+    const complete = list.unavailable.length === 0 && list.total <= list.items.length;
+    setFinished(!listed && complete);
+    if (!listed && complete) return;
     setView('confirm');
-    selection.open(openRequest);
-  }, [openRequest, list, store, threadId, selection]);
+    selection.open(openRequest.key);
+  }, [openRequest, listSeq, list, store, threadId, selection]);
 
   return (
     <div ref={split} className="actions-split" data-wide={(selection.wide && view !== 'closed') || undefined}>
@@ -195,6 +202,11 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
             </div>
           )}
         </header>
+        {finished && (
+          <Notice tone="info" action={<Button size="sm" onClick={() => setFinished(false)}>{t('common:actions.close')}</Button>}>
+            {t('actions.alreadyOver')}
+          </Notice>
+        )}
         {view === 'closed' && <ClosedActions threadId={threadId} visible={selection.visible} />}
         {/* Hidden, not taken away: the place in the list is kept. */}
         <div className="action-open" hidden={view === 'closed'}>

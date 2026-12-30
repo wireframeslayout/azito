@@ -47,7 +47,9 @@ export function useStopRun(threadId: number, runId: number, onAnswer: () => void
       if (answer.status === 200) return null;
       const refusal = refusalOf(answer.body) ?? { error: `HTTP ${answer.status}` };
       const worded = problemText(t, refusal.code);
-      return worded === null ? refusal.error : `${worded} ${refusal.error}`;
+      if (worded === null) return refusal.error;
+      const conversations = refusal.error.match(/W-\d+/g);
+      return conversations ? `${worded} (${conversations.join(', ')})` : worded;
     } catch {
       return t('workflow.run.stopUnanswered');
     } finally {

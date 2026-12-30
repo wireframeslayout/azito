@@ -17,8 +17,8 @@ export interface WorkflowPreview {
   current: boolean;
   error: SessionRefusal | null;
   refresh: () => void;
-  /** Takes the preview a refused start came back with. */
-  replace: (preview: WorkflowRunPreview) => void;
+  /** Takes the preview a refused start came back with, if what was sent is what is chosen. */
+  replace: (sent: WorkflowRunRequest, preview: WorkflowRunPreview) => void;
 }
 
 const withoutRequest = ({ request: _request, ...rest }: WorkflowRunRequest): string => JSON.stringify(rest);
@@ -73,6 +73,8 @@ export function useWorkflowPreview(threadId: number, body: WorkflowRunRequest | 
     current: asked === key && read !== null && !loaded.error,
     error: asked === key && key !== '' ? loaded.error : null,
     refresh: () => { refresh(); },
-    replace: (preview) => setGiven({ key: asked, seq: dataSeq, preview }),
+    replace: (sent, preview) => {
+      if (JSON.stringify(sent) === asked) setGiven({ key: asked, seq: dataSeq, preview });
+    },
   };
 }

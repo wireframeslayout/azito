@@ -65,7 +65,7 @@ it('shows where the run stands and opens the item that waits', async () => {
   await mount();
   expect(screen.getByText('Needs you', { selector: 'span' })).toBeInTheDocument();
   await click('Open the confirmation');
-  expect(mocks.requestOpen).toHaveBeenCalledWith({ source: 'run_step', id: '1' });
+  expect(mocks.requestOpen).toHaveBeenCalledWith({ source: 'run_step', id: '1' }, 612);
   expect(mocks.openActions).toHaveBeenCalledWith({ threadId: 612 });
   await click(/Conversation W-1/);
   expect(open).toHaveBeenCalledWith('chat', { projectId: 1, sessionId: 41 });
@@ -81,7 +81,18 @@ it('says that it is stopping, and waits for the same stop when pressed again', a
   expect(stops).toHaveLength(2);
   await act(async () => { answer({ status: 409, body: { error: 'plan W-1', code: 'steps_still_running' } }); });
   await wait();
-  expect(screen.getByText(/not known to have stopped.*plan W-1/)).toBeInTheDocument();
+  expect(screen.getByText(/not known to have stopped.*\(W-1\)/)).toBeInTheDocument();
+  // Only what it is about: the hub's own sentence is not put under it.
+  expect(screen.queryByText(/plan W-1/)).toBeNull();
+});
+
+it('does not say that a run is over while it is being stopped or not known to have stopped', async () => {
+  detail = progress([step('plan', { status: 'stopped', partners: [partner(1, { state: 'cancelled', reason: 'stopped_by_user' })] })], { active: false, status: 'failed', stopping: true });
+  await mount();
+  expect(screen.getByRole('status')).toHaveTextContent('Stopping');
+  expect(screen.queryByText(/Ended/)).toBeNull();
+  expect(screen.getByText('Stopped by you.')).toBeInTheDocument();
+  expect(screen.queryByText('stopped_by_user')).toBeNull();
 });
 
 it('offers a read-only device no stop', async () => {

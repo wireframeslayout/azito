@@ -16,6 +16,7 @@ import { loadDraft, saveDraft } from '../../transcript/transcriptDrafts';
 import { Button, FormTextarea, LoadingState, Notice, VisibleText } from '../../ui';
 import { threadTabScope } from '../domIds';
 import type { PlusPickerProps } from '../plusItems';
+import PendingStartView from './PendingStartView';
 import { problemText } from './problemText';
 import StepPreviewList, { ProblemText } from './StepPreviewList';
 import { ProfileField, ServerField, WorkflowField } from './StartFields';
@@ -32,6 +33,13 @@ const REQUEST_MAX = 100_000;
 
 /** The one that was chosen, or the only one there is. */
 const chosenOf = (chosen: string, all: readonly string[]): string => (all.includes(chosen) ? chosen : all.length === 1 ? all[0] : '');
+
+/** Whether all of the element is within the dialog and the window. */
+function isSeen(element: HTMLElement): boolean {
+  const own = element.getBoundingClientRect();
+  const panel = element.closest('.overlay-panel')!.getBoundingClientRect();
+  return own.top >= Math.max(0, panel.top) && own.bottom <= Math.min(window.innerHeight, panel.bottom);
+}
 
 /** Starts a workflow run on a thread: what is shown here is what is run. */
 export default function WorkflowStartDialog(props: PlusPickerProps) {
@@ -64,6 +72,13 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const [mode, setMode] = useState<WorkspaceMode>();
   const [notice, setNotice] = useState<{ changed: true } | { changed: false; text: string } | null>(null);
   const [hasPrevious, setHasPrevious] = useState<boolean>();
+  /** The outside text the person has said they read, as it was. */
+  const [readExternal, setReadExternal] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [abandoning, setAbandoning] = useState(false);
+  const submitButton = useRef<HTMLSpanElement>(null);
+  const stepList = useRef<HTMLDivElement>(null);
+  const externalCheck = useRef<HTMLInputElement>(null);
   const ids = { workflow: useId(), request: useId(), profile: useId(), server: useId(), base: useId(), work: useId() };
   const shown = useRef(true);
   const close = () => {
@@ -90,15 +105,24 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const { preview, current, error, refresh, replace } = useWorkflowPreview(thread.id, body);
   if (preview && hasPrevious !== (preview.previousWorktree !== null)) setHasPrevious(preview.previousWorktree !== null);
 
-  const after = (outcome: StartOutcome) => {
+  const external = preview?.externalText ? JSON.stringify(preview.externalText) : null;
+  // A text that changed has not been read, also should it change back.
+  if (external !== null && readExternal !== null && readExternal !== external) setReadExternal(null);
+  const unread = external !== null && readExternal !== external;
+  const startable = current && !!preview?.fingerprint && !unread;
+
+  const openRun = (runId: number) => {
+    const focus = shown.current;
+    close();
+    open('workflow', { threadId: thread.id, runId }, null, place);
+    if (focus) focusWhenUsable(() => document.getElementById(panelDomId(threadTabScope(thread.id), `workflow:${thread.id}`)));
+  };
+  const after = (sent: StartBody, outcome: StartOutcome) => {
     if (outcome.kind === 'started') {
-      const data = { threadId: thread.id, runId: outcome.runId };
-      const focus = shown.current;
-      close();
-      open('workflow', data, null, place);
-      if (focus) focusWhenUsable(() => document.getElementById(panelDomId(threadTabScope(thread.id), `workflow:${thread.id}`)));
+      openRun(outcome.runId);
     } else if (outcome.kind === 'changed') {
-      replace(outcome.preview);
+      const { fingerprint: _fingerprint, ...request } = sent;
+      replace(request, outcome.preview);
       setNotice({ changed: true });
     } else if (outcome.kind === 'refused') {
       const { code, error: said } = outcome.refusal;
@@ -106,10 +130,50 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
       refresh();
     }
   };
+  /** Puts what was sent back into the fields, so that what they show is what the answer is about. */
+  const restore = (sent: StartBody) => {
+    setWorkflow(sent.workflow);
+    setProfile(sent.defaultProfile);
+    setServer(sent.serverName ?? '');
+    setBaseBranch(sent.baseBranch ?? '');
+    setWorkBranch(sent.workBranch ?? '');
+    setMode(sent.workspace);
+    setRequest(sent.request);
+    saveDraft(draftKey, sent.request);
+  };
   const submit = () => {
-    if (!body || !current || !preview?.fingerprint || start.sending) return;
+    if (!body || !startable || start.sending || start.pending) return;
+    const sent = { ...body, fingerprint: preview.fingerprint } as StartBody;
     setNotice(null);
-    void start.send({ ...body, fingerprint: preview.fingerprint } as StartBody).then(after);
+    setSubmitting(true);
+    void start.send(sent).then((outcome) => {
+      setSubmitting(false);
+      after(sent, outcome);
+    });
+  };
+  const resend = () => {
+    const sent = start.pending!.body;
+    setNotice(null);
+    void start.resend().then((outcome) => {
+      if (outcome.kind === 'changed' || outcome.kind === 'refused') restore(sent);
+      after(sent, outcome);
+    });
+  };
+  const abandon = async () => {
+    const sent = start.pending!.body;
+    setNotice(null);
+    setAbandoning(true);
+    const outcome = await start.abandon();
+    setAbandoning(false);
+    if (outcome.kind === 'started') openRun(outcome.runId);
+    else if (outcome.kind === 'unknown') setNotice({ changed: false, text: t('workflow.start.abandonFailed', { reason: outcome.reason }) });
+    else restore(sent);
+  };
+  // The keyboard starts only a button that is seen; otherwise it is taken to what would run.
+  const submitByKey = () => {
+    if (!startable) return;
+    if (isSeen(submitButton.current!)) submit();
+    else stepList.current?.focus();
   };
 
   const trust = async (path: string) => {
@@ -131,6 +195,36 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const readError = workflows.error ?? profiles.error ?? rows.error;
   const retry = () => { workflows.refresh(); profiles.refresh(); rows.refresh(); };
 
+  const noticeText = notice && (notice.changed ? t('workflow.start.changed') : <VisibleText text={notice.text} />);
+
+  // A send of this dialog keeps the form, which cannot be changed while it goes; any other stands in its place.
+  if (start.pending && !submitting) {
+    const sent = start.pending.body;
+    return (
+      <Modal
+        title={t('workflow.start.title')}
+        open
+        onClose={close}
+        maxWidth={640}
+        hideCancel
+        actions={(
+          <>
+            <Button onClick={() => void abandon()} loading={abandoning} disabled={start.sending}>{t('workflow.start.abandon')}</Button>
+            <Button variant="primary" onClick={resend} loading={start.sending} disabled={abandoning}>{t('workflow.start.resend')}</Button>
+          </>
+        )}
+      >
+        {noticeText && <Notice tone="warning" role="alert">{noticeText}</Notice>}
+        <PendingStartView
+          pending={start.pending}
+          sending={start.sending}
+          workflowLabel={workflows.data?.workflows.find((entry) => entry.workflow.name === sent.workflow)?.workflow.label ?? sent.workflow}
+          profileLabel={profiles.data?.find((entry) => entry.name === sent.defaultProfile)?.label ?? sent.defaultProfile}
+        />
+      </Modal>
+    );
+  }
+
   return (
     <Modal
       title={t('workflow.start.title')}
@@ -138,28 +232,16 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
       onClose={close}
       maxWidth={640}
       actions={(
-        <Button variant="primary" onClick={submit} loading={start.sending} disabled={!current || !preview?.fingerprint}>
-          {t(start.sending ? 'workflow.start.sending' : 'workflow.start.submit')}
-        </Button>
+        <span ref={submitButton}>
+          <Button variant="primary" onClick={submit} loading={start.sending} disabled={!startable}>
+            {t(start.sending ? 'workflow.start.sending' : 'workflow.start.submit')}
+          </Button>
+        </span>
       )}
     >
-      <div className="workflow-form">
-        {start.unanswered && (
-          <Notice
-            tone="warning"
-            role="alert"
-            action={(
-              <span className="workflow-actions">
-                <Button size="sm" onClick={() => void start.resend().then(after)}>{t('workflow.start.resend')}</Button>
-                <Button size="sm" variant="ghost" onClick={start.forget}>{t('workflow.start.forget')}</Button>
-              </span>
-            )}
-          >
-            {t('workflow.start.unanswered')}
-          </Notice>
-        )}
+      <fieldset className="workflow-form" disabled={start.sending}>
         {notice && (
-          <Notice tone="warning" role="alert">{notice.changed ? t('workflow.start.changed') : <VisibleText text={notice.text} />}</Notice>
+          <Notice tone="warning" role="alert">{noticeText}</Notice>
         )}
         {readError && (
           <Notice tone="danger" role="alert" sub={readError.error} action={<Button size="sm" onClick={retry}>{t('workflow.retry')}</Button>}>
@@ -178,7 +260,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
               setRequest(event.target.value);
               saveDraft(draftKey, event.target.value);
             }}
-            onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) submit(); }}
+            onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) submitByKey(); }}
           />
         </FormField>
         <div className="workflow-fields">
@@ -216,15 +298,15 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
         )}
         {body && !preview && !error && <LoadingState />}
         {preview && (
-          <div className="workflow-preview" aria-busy={!current || undefined}>
+          <div ref={stepList} tabIndex={-1} className="workflow-preview" aria-busy={!current || undefined}>
             {general.length > 0 && (
               <Notice tone="danger" role="alert">
                 <ul className="workflow-problems">
                   {general.map((problem, index) => (
                     <li key={index}>
                       <ProblemText problem={problem} />
-                      {problem.code === 'trust_required' && problem.path !== undefined && (
-                        <Button size="sm" onClick={() => void trust(problem.path!)}>{t('workflow.start.trust')}</Button>
+                      {problem.code === 'trust_required' && problem.detail !== undefined && (
+                        <Button size="sm" onClick={() => void trust(problem.detail!)}>{t('workflow.start.trust')}</Button>
                       )}
                     </li>
                   ))}
@@ -241,12 +323,23 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
                 </div>
               </Notice>
             )}
+            {external !== null && (
+              <label className="workflow-option">
+                <input ref={externalCheck} type="checkbox" checked={!unread} onChange={(event) => setReadExternal(event.target.checked ? external : null)} />
+                <span>{t('workflow.start.externalRead')}</span>
+              </label>
+            )}
           </div>
         )}
         <p className="workflow-meta" role="status">
-          {missing ? t(`workflow.start.missing.${missing}`) : !current && !error ? t('workflow.start.checking') : ''}
+          {missing ? t(`workflow.start.missing.${missing}`) : !current && !error ? t('workflow.start.checking') : unread ? t('workflow.start.externalUnread') : ''}
         </p>
-      </div>
+        {unread && (
+          <div>
+            <Button size="sm" onClick={() => externalCheck.current!.focus()}>{t('workflow.start.toExternal')}</Button>
+          </div>
+        )}
+      </fieldset>
     </Modal>
   );
 }

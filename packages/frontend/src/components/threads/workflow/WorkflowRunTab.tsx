@@ -72,7 +72,9 @@ function Run({ host, runId, isVisible }: { host: ActivityHost; runId: number; is
   }
   const stopping = waiting || data.stopping;
   const projectId = host.detail.data?.projectId;
-  const outcome = data.active ? data.status : data.status === 'review' ? 'finished' : 'ended';
+  // Not said to be over while a partner of it may still be at work.
+  const atWork = data.active || stopping || data.unstopped;
+  const outcome = stopping ? 'stopping' : data.unstopped ? 'unstopped' : data.active ? data.status : data.status === 'review' ? 'finished' : 'ended';
   return (
     <section className="workflow-run" aria-label={t('workflow.run.label', { number: data.number })}>
       <header className="workflow-run-head">
@@ -80,7 +82,7 @@ function Run({ host, runId, isVisible }: { host: ActivityHost; runId: number; is
           <h3><VisibleText text={data.workflowLabel ?? t('workflow.run.label', { number: data.number })} oneLine /></h3>
           <p className="workflow-meta" role="status">{t(`workflow.outcome.${outcome}`, { defaultValue: data.status })}</p>
         </div>
-        {!readOnly && (data.active || data.unstopped || stopping) && (
+        {!readOnly && atWork && (
           <Button size="sm" variant="danger" onClick={() => void stop(stopping)}>
             {t(stopping ? 'workflow.run.stopping' : 'workflow.run.stop')}
           </Button>
@@ -93,7 +95,7 @@ function Run({ host, runId, isVisible }: { host: ActivityHost; runId: number; is
       {data.worktreePath !== null && (
         <div className="workflow-place">
           <p className="workflow-meta">
-            <VisibleText text={t(data.active ? 'workflow.run.worktree' : 'workflow.run.worktreeLeft', { branch: data.branch })} />
+            <VisibleText text={t(atWork ? 'workflow.run.worktree' : 'workflow.run.worktreeLeft', { branch: data.branch })} />
           </p>
           <CopyableCommand command={data.worktreePath} />
         </div>
@@ -103,7 +105,7 @@ function Run({ host, runId, isVisible }: { host: ActivityHost; runId: number; is
         steps={data.steps}
         onOpenChat={(sessionId) => host.open('chat', { projectId: projectId!, sessionId })}
         onOpenItem={(item) => {
-          store.requestOpen(item);
+          store.requestOpen(item, host.threadId);
           openActions({ threadId: host.threadId });
         }}
       />

@@ -19,14 +19,14 @@ function Partner({ profile }: { profile: Step['profiles'][number] }) {
   );
 }
 
-/** A reason with what to do about it, and what the hub said under it. */
+/** A reason with what to do about it and what it is about; what the hub said, for one without words here. */
 export function ProblemText({ problem }: { problem: Problem }) {
   const { t } = useTranslation('workspace');
   const worded = problemText(t, problem.code);
   return (
     <span className="workflow-problem">
       <span>{worded ?? <VisibleText text={problem.message} />}</span>
-      {worded !== null && <span className="workflow-meta"><VisibleText text={problem.message} /></span>}
+      {worded !== null && problem.detail !== undefined && <span className="workflow-meta"><VisibleText text={problem.detail} /></span>}
     </span>
   );
 }
@@ -37,9 +37,9 @@ export default function StepPreviewList({ steps, problems }: { steps: Step[]; pr
   const labelOf = (id: string) => steps.find((step) => step.id === id)!.label;
   return (
     <ol className="workflow-levels" aria-label={t('workflow.start.steps')}>
-      {byLevel(steps).map(({ level, steps: grouped }) => (
+      {byLevel(steps).map(({ level, relation, steps: grouped }) => (
         <li key={level}>
-          {grouped.length > 1 && <p className="workflow-level-label">{t('workflow.beside')}</p>}
+          {grouped.length > 1 && <p className="workflow-level-label">{t(`workflow.level.${relation}`)}</p>}
           <ul className={grouped.length > 1 ? 'workflow-steps is-beside' : 'workflow-steps'}>
             {grouped.map((step) => (
               <li key={step.id} className="workflow-step">

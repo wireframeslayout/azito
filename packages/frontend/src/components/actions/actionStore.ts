@@ -66,8 +66,13 @@ export interface ActionState {
   left: Record<string, Draft>;
   saveFailed: boolean;
   announcement: Announcement | null;
-  /** An item another screen asked to have opened, until the list has taken the request. Not saved. */
-  openRequest: string | null;
+  /**
+   * An item another screen asked the list of a thread to open, kept until it is listed or a read made for it (`read`) has
+   * not found it. Not saved.
+   */
+  openRequest: { key: string; threadId: number; read: number } | null;
+  /** The number of the read `list` came from. */
+  listSeq: number;
 }
 
 interface Override {
@@ -108,7 +113,7 @@ function withoutUndoneFailures(notes: Record<string, RowNote>, list: WaitingRead
 export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setItem'>) {
   let state: ActionState = {
     list: null, error: null, drafts: loadDraftsOnOpen(storage, saysNothing), held: {}, notes: {}, sending: {}, acting: {}, outcomes: {},
-    elsewhere: 0, details: {}, detailErrors: {}, opened: {}, left: {}, saveFailed: false, announcement: null, openRequest: null,
+    elsewhere: 0, details: {}, detailErrors: {}, opened: {}, left: {}, saveFailed: false, announcement: null, openRequest: null, listSeq: 0,
   };
   /** The reads of each detail are numbered, so that an older answer does not take the place of a newer one. */
   const detailReads: Record<string, { asked: number; taken: number }> = {};
@@ -305,7 +310,10 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     },
     setDraft,
     announce,
-    requestOpen: (item: { source: string; id: string }) => update({ openRequest: itemKey({ source: item.source, itemId: item.id }) }),
+    requestOpen: (item: { source: string; id: string }, threadId: number) => {
+      // The list may not know of it yet.
+      update({ openRequest: { key: itemKey({ source: item.source, itemId: item.id }), threadId, read: reread() } });
+    },
     takeOpenRequest: () => update({ openRequest: null }),
 
     editDraft,
@@ -366,6 +374,7 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
         update({ error });
         return;
       }
+      update({ listSeq: dataSeq });
       overrides = Object.fromEntries(Object.entries(overrides).filter(([, override]) => override.seq > dataSeq));
       const held = effectiveHeld(list, overrides);
       const returned = Object.entries(held).filter(([key, answer]) => (

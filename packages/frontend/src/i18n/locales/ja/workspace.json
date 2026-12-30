@@ -621,7 +621,9 @@
       "idle": "動いている会話: ありません",
       "atWork": "動いている会話:",
       "inSubthreads": "サブスレッドの会話: {{count}}",
-      "stop": "次の会話がまだ動いています。止めてからアーカイブしますか？\n{{list}}"
+      "stop": "次の会話がまだ動いています。止めてからアーカイブしますか？\n{{list}}",
+      "workflows": "動いているワークフロー（止めます。作業ツリーと枝は残ります）:",
+      "step": "ワークフローのステップ「{{step}}」"
     },
     "errors": {
       "conversations_left": "アーカイブはされましたが、会話を止められませんでした。元に戻してから、もう一度アーカイブすると片付きます（{{error}}）",
@@ -973,7 +975,8 @@
         },
         "answered": "答えました"
       }
-    }
+    },
+    "alreadyOver": "もう終わっています。"
   },
   "newThread": {
     "title": "新しいスレッド",
@@ -1277,7 +1280,6 @@
     }
   },
   "workflow": {
-    "beside": "並んで進む",
     "evaluate": "評価",
     "writes": "ファイルを書く",
     "readsOnly": "読むだけ",
@@ -1294,7 +1296,8 @@
       "done": "済み",
       "failed": "失敗",
       "skipped": "とばした",
-      "stopped": "止めた"
+      "stopped": "止めた",
+      "not_run": "動かなかった"
     },
     "partnerState": {
       "running": "動いている",
@@ -1308,7 +1311,9 @@
       "waiting_input": "質問の答えを待っています",
       "phase_review": "確認を待っています",
       "finished": "終わりました",
-      "ended": "終わりました（止めたか、失敗しました）"
+      "ended": "終わりました（止めたか、失敗しました）",
+      "stopping": "止めています",
+      "unstopped": "止まったことを確かめられていません"
     },
     "start": {
       "title": "ワークフローを始める",
@@ -1317,8 +1322,7 @@
       "started": "ワークフローを始めました",
       "changed": "内容が変わりました。下の内容を確かめて、もう一度「始める」を押してください。",
       "unanswered": "始める操作の返事がありません。始まっているかもしれません。もう一度送っても、二重には始まりません。",
-      "resend": "もう一度送る",
-      "forget": "送り直さない",
+      "resend": "この内容でもう一度送る",
       "notStarted": "ワークフローを始められませんでした: {{reason}}",
       "workflow": "ワークフロー",
       "chooseWorkflow": "ワークフローを選ぶ",
@@ -1359,7 +1363,12 @@
         "choose": "ワークフロー・実行設定・サーバーを選ぶと、動く内容が出ます。",
         "workspace": "「前の続き」か「新しく」を選んでください。",
         "request": "依頼文を書くと始められます。"
-      }
+      },
+      "abandon": "やめて、入力に戻る",
+      "abandonFailed": "始まったかどうかを確かめられません: {{reason}}",
+      "externalRead": "この文はワークフローに渡ります。内容を確かめました",
+      "externalUnread": "外の人が書いた文を、まだ確かめていません。",
+      "toExternal": "外の人の文へ移る"
     },
     "run": {
       "tab": "ワークフロー",
@@ -1447,6 +1456,44 @@
       "hub_stopping": "ハブを終了しているところのため、止めていません。起動のあとに、もう一度止めてください。",
       "id_reused": "同じ送信の番号が別の内容で使われています。もう一度「始める」を押してください。",
       "insufficient_resources": "サーバーの空きが足りないため、始めていません。"
+    },
+    "level": {
+      "beside": "並んで進む",
+      "oneOf": "どれか 1 つが進む",
+      "mixed": "一部は答えで決まる"
+    },
+    "reason": {
+      "stopped_by_user": "利用者が止めました。",
+      "no_report": "結果の報告がありませんでした。",
+      "error": "会話がエラーで終わりました。",
+      "start_failed": "会話を始められませんでした。",
+      "resume_failed": "ハブの再起動のあとに続けられませんでした。",
+      "answer_failed": "回答を届けられませんでした。",
+      "recovery_failed": "ハブの再起動のあとに引き継げませんでした。",
+      "ask_again_failed": "報告の聞き直しができませんでした。",
+      "cancel_failed": "会話を止められませんでした。",
+      "leftovers_not_stopped": "残った作業を止められませんでした。",
+      "max_retries": "やり直しの回数を使い切りました。",
+      "snapshot_mismatch": "始めたときの内容を読めません。",
+      "invalid_choice": "答えが選択肢にありません。",
+      "unknown_step_kind": "この版では動かせない種類のステップです。",
+      "conversation_gone": "会話が見つかりません。",
+      "conversation_archived": "会話がしまわれています。",
+      "conversation_in_terminal": "会話が端末で使われています。",
+      "message_lost": "依頼が会話に届いたか分かりません。",
+      "branch_changed": "作業ツリーの枝が替わっています。",
+      "worktree_missing": "作業ツリーがありません。",
+      "worktree_moved": "作業ツリーの場所が替わっています。",
+      "worktree_not_taken": "作業ツリーを引き継げません。",
+      "no_base_branch": "基準の枝がありません。",
+      "no_working_directory": "作業フォルダーがありません。",
+      "server_unsupported": "このサーバーでは動かせません。",
+      "new_conversation": "新しい会話で始め直しました。",
+      "stop_timeout": "止まるのを確かめられませんでした。",
+      "also_caused_by": "ほかの原因もあります。",
+      "in_terminal": "会話が端末で使われています。",
+      "no_question": "答える質問がありません。",
+      "waiting_for_place": "会話の空きを待っています。"
     }
   }
 }

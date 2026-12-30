@@ -621,7 +621,9 @@
       "idle": "Conversations at work: none",
       "atWork": "Conversations at work:",
       "inSubthreads": "Conversations in subthreads: {{count}}",
-      "stop": "These conversations are still at work. Stop them and archive?\n{{list}}"
+      "stop": "These conversations are still at work. Stop them and archive?\n{{list}}",
+      "workflows": "Workflows at work (they are stopped; the worktree and branch stay):",
+      "step": "workflow step “{{step}}”"
     },
     "errors": {
       "conversations_left": "The thread is archived, but a conversation could not be stopped. Restore it and archive it again to finish ({{error}})",
@@ -973,7 +975,8 @@
         },
         "answered": "Answered"
       }
-    }
+    },
+    "alreadyOver": "That one is already over."
   },
   "newThread": {
     "title": "New thread",
@@ -1277,7 +1280,6 @@
     }
   },
   "workflow": {
-    "beside": "Side by side",
     "evaluate": "Evaluation",
     "writes": "Writes files",
     "readsOnly": "Read only",
@@ -1294,7 +1296,8 @@
       "done": "Done",
       "failed": "Failed",
       "skipped": "Skipped",
-      "stopped": "Stopped"
+      "stopped": "Stopped",
+      "not_run": "Not run"
     },
     "partnerState": {
       "running": "Running",
@@ -1308,7 +1311,9 @@
       "waiting_input": "Waiting for an answer",
       "phase_review": "Waiting for a confirmation",
       "finished": "Finished",
-      "ended": "Ended (stopped or failed)"
+      "ended": "Ended (stopped or failed)",
+      "stopping": "Stopping",
+      "unstopped": "Not known to have stopped"
     },
     "start": {
       "title": "Start a workflow",
@@ -1317,8 +1322,7 @@
       "started": "The workflow has started",
       "changed": "What would run has changed. Check it below and press Start again.",
       "unanswered": "The start has had no answer. It may have started. Sending it again does not start it twice.",
-      "resend": "Send again",
-      "forget": "Do not resend",
+      "resend": "Send this again",
       "notStarted": "The workflow was not started: {{reason}}",
       "workflow": "Workflow",
       "chooseWorkflow": "Choose a workflow",
@@ -1359,7 +1363,12 @@
         "choose": "Choose a workflow, a profile and a server to see what would run.",
         "workspace": "Choose Continue or Start fresh.",
         "request": "Write a request to start."
-      }
+      },
+      "abandon": "Cancel and go back",
+      "abandonFailed": "Could not check whether it started: {{reason}}",
+      "externalRead": "This text goes to the workflow. I have read it.",
+      "externalUnread": "You have not confirmed the text written by someone outside.",
+      "toExternal": "Go to that text"
     },
     "run": {
       "tab": "Workflow",
@@ -1447,6 +1456,44 @@
       "hub_stopping": "The hub is shutting down, so the run was not stopped. Stop it again after it starts.",
       "id_reused": "This request number was used for something else. Press Start again.",
       "insufficient_resources": "The server does not have enough free resources, so it was not started."
+    },
+    "level": {
+      "beside": "Side by side",
+      "oneOf": "One of these",
+      "mixed": "The answers decide some of these"
+    },
+    "reason": {
+      "stopped_by_user": "Stopped by you.",
+      "no_report": "No result was reported.",
+      "error": "The conversation ended with an error.",
+      "start_failed": "The conversation could not be started.",
+      "resume_failed": "It could not be continued after the hub restarted.",
+      "answer_failed": "The answer could not be delivered.",
+      "recovery_failed": "It could not be taken up after the hub restarted.",
+      "ask_again_failed": "The report could not be asked for again.",
+      "cancel_failed": "The conversation could not be stopped.",
+      "leftovers_not_stopped": "What was left running could not be stopped.",
+      "max_retries": "No retry is left.",
+      "snapshot_mismatch": "What the run was started with cannot be read.",
+      "invalid_choice": "The answer is not one of the choices.",
+      "unknown_step_kind": "This version cannot carry out this kind of step.",
+      "conversation_gone": "The conversation is gone.",
+      "conversation_archived": "The conversation is archived.",
+      "conversation_in_terminal": "The conversation is in use in a terminal.",
+      "message_lost": "It is not known whether the request reached the conversation.",
+      "branch_changed": "The worktree is on another branch.",
+      "worktree_missing": "The worktree is gone.",
+      "worktree_moved": "The worktree is at another place.",
+      "worktree_not_taken": "The worktree cannot be taken up.",
+      "no_base_branch": "There is no base branch.",
+      "no_working_directory": "There is no working folder.",
+      "server_unsupported": "It cannot run on this server.",
+      "new_conversation": "Started again in a new conversation.",
+      "stop_timeout": "It is not known to have stopped.",
+      "also_caused_by": "There are other causes too.",
+      "in_terminal": "The conversation is in use in a terminal.",
+      "no_question": "There is no question to answer.",
+      "waiting_for_place": "Waiting for a place for a conversation."
     }
   }
 }
