@@ -33,7 +33,7 @@ describe('migration 116', () => {
     applyMigrations(opened, {});
 
     expect(opened.prepare('SELECT * FROM tasks').get()).toEqual({ ...task, thread_origin: null, title_from_main: 0 });
-    expect(opened.prepare('SELECT * FROM sessions').get()).toEqual({ ...session, archived_with_thread: 0, create_request_id: null, create_request: null });
+    expect(opened.prepare('SELECT * FROM sessions').get()).toEqual({ ...session, archived_with_thread: 0, create_request_id: null, create_request: null, cli_record_conversation: null });
   });
 
   it.each([
