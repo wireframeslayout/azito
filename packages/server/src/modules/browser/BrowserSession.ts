@@ -207,10 +207,11 @@ export class BrowserSession {
   }
 
   private async createPage(groupId: string, tabId: string, key: string): Promise<BrowserPage> {
-    if (!this.context) throw new Error('BrowserSession not started');
-
-    // A relay that failed earlier is tried again whenever a page is opened.
+    // A relay that failed earlier is tried again whenever a page is opened. Before the check
+    // below: the session may be stopped while this waits.
     await this.cdp?.ensure();
+
+    if (!this.context) throw new Error('BrowserSession not started');
 
     // The first page ever requested reuses the persistent context's initial
     // page (launchPersistentContext always opens one); subsequent pages open
