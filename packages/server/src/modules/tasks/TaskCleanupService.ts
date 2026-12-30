@@ -8,6 +8,7 @@ import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { recordedTempFilePaths, recordedTempFilePathsOnHost } from './recordedTempFiles';
 import type { IServerRepository, ServerConfig } from '../servers/Server';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
+import { putBackAside } from '../git/waitUntilFree';
 import type { WorktreeServiceFactory } from '../git/WorktreeServiceFactory';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
@@ -252,6 +253,8 @@ export class TaskCleanupService {
     if (!server) return keep(`its place cannot be checked: server ${serverName} is not registered`, true);
     try {
       const transport = this.deps.transportFactory.getTransport(server);
+      // Not taken for gone while it lies under the name of a check that was cut off.
+      await putBackAside(transport.files(), worktreePath);
       if (await transport.files().stat(worktreePath) === null) return null;
       // The host's own path rules: the ones its file operations follow.
       const { platform } = transport.files();

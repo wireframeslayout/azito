@@ -613,3 +613,15 @@ describe('deleting a task whose conversation is idle in its worktree', { timeout
     await until(() => !alive(), 'the conversation\'s process to end');
   });
 });
+
+describe('a check of the worktree that was cut off', { timeout: 180_000 }, () => {
+  it('does not take a worktree left under the name of the check for gone', async () => {
+    const { threadId, worktree } = await stopped();
+    fs.writeFileSync(path.join(worktree, 'new.txt'), 'mine');
+    await execution.runner.stopAndLetGo(threadId);
+    await until(() => { try { fs.renameSync(worktree, `${worktree}.in-use-check`); return true; } catch { return false; } }, 'the folder to be free');
+
+    expect((await deleteTask(threadId)).code).toBe('worktree_has_changes');
+    expect(fs.readFileSync(path.join(worktree, 'new.txt'), 'utf8')).toBe('mine');
+  });
+});
