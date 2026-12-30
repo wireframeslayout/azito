@@ -128,8 +128,8 @@ describe('1. a cleanup loses nothing of a workflow run', { timeout: 180_000 }, (
 
     const kept = await archive(threadId);
 
-    expect(kept).toEqual([{ threadId, path: worktree, reason: 'it holds changes that are not committed' }]);
     expect(fs.readFileSync(path.join(worktree, 'new.txt'), 'utf8')).toBe('untracked');
+    expect(kept).toEqual([{ threadId, path: worktree, reason: 'it holds changes that are not committed' }]);
     await archiveService().unarchive(threadId);
     git(fixture.project, 'config', '--unset', 'status.showUntrackedFiles');
     const preview = await starter.preview(threadId, asked({ workspace: 'continue' }));
@@ -164,8 +164,9 @@ describe('1. a cleanup loses nothing of a workflow run', { timeout: 180_000 }, (
     await starter.stop(child, run.id);
     fs.writeFileSync(path.join(worktreeOf(run.id), 'new.txt'), 'x');
 
-    expect((await archive(parent)).map((kept) => kept.threadId)).toEqual([child]);
+    const kept = await archive(parent);
     expect(fs.existsSync(path.join(worktreeOf(run.id), 'new.txt'))).toBe(true);
+    expect(kept.map((left) => left.threadId)).toEqual([child]);
   });
 
   it('deleting a task is refused while its worktree has changes, and removes only a clean one', async () => {
