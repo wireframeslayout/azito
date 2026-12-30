@@ -73,9 +73,9 @@ const calls = (match: (path: string) => boolean) => mocks.api.mock.calls.map(([p
 const creations = () => calls((p) => p.includes('/mux/workspaces'));
 
 /** The mux creates `s:w`; the step `broken` names fails as `how` says. */
-function failingAt(broken: 'create' | 'register' | 'move' | 'launch' | 'none', how: Failure = 'refused') {
+function failingAt(broken: 'create' | 'register' | 'launch' | 'none', how: Failure = 'refused') {
   const step = (path: string) => (path.includes('/mux/workspaces') ? 'create' : path === '/projects/1/windows' ? 'register'
-    : path.endsWith('/send-keys') ? 'move' : path.endsWith('/launch-agent') ? 'launch' : null);
+    : path.endsWith('/launch-agent') ? 'launch' : null);
   mocks.api.mockImplementation(async (path: string) => {
     if (step(path) === broken) return fail(how);
     if (step(path) === 'create') return { target: 's:w', ref: 'r', windowName: 'w' };
@@ -115,11 +115,9 @@ it('does not say the window was not created when the create request got no answe
   expect(refresh).toHaveBeenCalled();
 });
 
-it.each<['register' | 'move' | 'launch', Failure, string[]]>([
-  ['register', 'refused', [`addWindow.registerRefused ${REASON}`, 'addWindow.skippedMove', 'addWindow.skippedAgent', IMPORT]],
-  ['register', 'unanswered', [`addWindow.registerUnknown ${REASON}`, 'addWindow.skippedMove', 'addWindow.skippedAgent', 'addWindow.nextImportIfMissing']],
-  ['move', 'refused', ['addWindow.registered', `addWindow.moveRefused ${REASON}`, 'addWindow.skippedAgent', 'addWindow.nextTerminal']],
-  ['move', 'unanswered', ['addWindow.registered', `addWindow.moveUnknown ${REASON}`, 'addWindow.skippedAgent', 'addWindow.nextTerminal']],
+it.each<['register' | 'launch', Failure, string[]]>([
+  ['register', 'refused', [`addWindow.registerRefused ${REASON}`, 'addWindow.skippedAgent', IMPORT]],
+  ['register', 'unanswered', [`addWindow.registerUnknown ${REASON}`, 'addWindow.skippedAgent', 'addWindow.nextImportIfMissing']],
   ['launch', 'refused', ['addWindow.registered', `addWindow.launchRefused ${REASON}`, 'addWindow.nextTerminal']],
   ['launch', 'unanswered', ['addWindow.registered', `addWindow.launchUnknown ${REASON}`, 'addWindow.nextTerminal']],
 ])('closes the dialog and says what was done when %s is %s', async (step, how, rest) => {
@@ -130,7 +128,7 @@ it.each<['register' | 'move' | 'launch', Failure, string[]]>([
   expect(view.result.current.addWindowOpen).toBe(false);
   expect(view.result.current.addWindowLoading).toBe(false);
   expect(creations()).toHaveLength(1);
-  expect(calls((p) => p.endsWith('/send-keys'))).toHaveLength(step === 'register' ? 0 : 1);
+  expect(calls((p) => p.endsWith('/send-keys'))).toHaveLength(0);
   expect(calls((p) => p.endsWith('/launch-agent'))).toHaveLength(step === 'launch' ? 1 : 0);
 });
 
@@ -150,6 +148,33 @@ it('says nothing more when every step is done', async () => {
   await sendNew(view);
   expect(notices()).toEqual([]);
   expect(view.result.current.addWindowOpen).toBe(false);
+});
+
+it.each([
+  "/srv/my app/作業 it's \"x\" $y; a & (b)",
+  '/srv/plain',
+])('asks for the window in the chosen folder: %s', async (folder) => {
+  failingAt('none');
+  const view = await opened();
+  act(() => { view.result.current.setAwNewSession('new'); view.result.current.setAwWorkDir(folder); view.result.current.setAwAgent('custom'); view.result.current.setAwNewCommand('run-me'); });
+  await act(async () => { await view.result.current.handleAddWindow(); });
+  const [, options] = mocks.api.mock.calls.find(([p]) => String(p).includes('/mux/workspaces')) as [string, { body: string }];
+  expect(JSON.parse(options.body).cwd).toBe(folder);
+  expect(calls((p) => p.endsWith('/send-keys'))).toEqual([]);
+});
+
+it('opens the terminal only after the agent has been sent to it', async () => {
+  let answer: (body: unknown) => void = () => {};
+  failingAt('none');
+  const usual = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation((path: string) => (path.endsWith('/launch-agent') ? new Promise((resolve) => { answer = resolve; }) : usual(path)));
+  const view = await opened();
+  act(() => { view.result.current.setAwNewSession('new'); view.result.current.setAwAgent('custom'); view.result.current.setAwNewCommand('run-me'); });
+  let sent: Promise<void> = Promise.resolve();
+  await act(async () => { sent = view.result.current.handleAddWindow(); });
+  expect(connect).not.toHaveBeenCalled();
+  await act(async () => { answer({ ok: true }); await sent; });
+  expect(connect).toHaveBeenCalledTimes(1);
 });
 
 it('does not create a second window while the first one is being sent', async () => {
@@ -178,10 +203,10 @@ const NOT_SENT = [
   { httpStatus: 503, error: 'agent_unreachable', reason: 'refused' },
 ];
 
-function answering(broken: 'create' | 'move' | 'launch', answer: object) {
+function answering(broken: 'create' | 'launch', answer: object) {
   failingAt('none');
   const usual = mocks.api.getMockImplementation()!;
-  const suffix = { create: '/mux/workspaces', move: '/send-keys', launch: '/launch-agent' }[broken];
+  const suffix = { create: '/mux/workspaces', launch: '/launch-agent' }[broken];
   mocks.api.mockImplementation(async (path: string) => (path.endsWith(suffix) ? answer : usual(path)));
 }
 
@@ -203,7 +228,7 @@ it.each(NOT_SENT)('keeps the dialog on $error $reason when creating', async (ans
   expect(mocks.toast).toHaveBeenCalled();
 });
 
-it.each(['move', 'launch'] as const)('calls the %s unconfirmed when the answer was cut off, and refused when nothing was sent', async (step) => {
+it.each(['launch'] as const)('calls the %s unconfirmed when the answer was cut off, and refused when nothing was sent', async (step) => {
   for (const [answers, wording] of [[CUT_OFF, `addWindow.${step}Unknown`], [NOT_SENT, `addWindow.${step}Refused`]] as const) {
     for (const answer of answers) {
       mocks.confirm.mockClear();

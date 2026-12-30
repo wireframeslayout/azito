@@ -12,6 +12,7 @@ export const createWorkspaceBody = z.strictObject({
   windowName: z.string().optional(),
   force: z.boolean().optional(),
   kind: z.unknown().optional(),
+  cwd: z.string().optional(),
   launch: z.unknown().optional(),
 });
 
@@ -20,6 +21,7 @@ export const createMuxWindowBody = z.strictObject({
   name: z.string().optional(),
   force: z.boolean().optional(),
   kind: z.unknown().optional(),
+  cwd: z.string().optional(),
   launch: z.unknown().optional(),
 });
 

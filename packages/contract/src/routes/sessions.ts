@@ -137,13 +137,13 @@ export const sessionRouteContract = {
   'POST /api/servers/:name/mux/focus': { summary: 'Show a window.', params: name, body: z.object({ ref: z.string() }), response: okSchema, errors },
   'POST /api/servers/:name/mux/workspaces': {
     summary: 'Make a workspace and its first window.', params: name,
-    body: z.object({ name: z.string(), windowName: z.string().optional(), force: z.boolean().optional(), kind: muxKindSchema.optional(), launch: launchSchema.optional() }),
+    body: z.object({ name: z.string(), windowName: z.string().optional(), force: z.boolean().optional(), kind: muxKindSchema.optional(), cwd: z.string().optional(), launch: launchSchema.optional() }),
     response: z.object({ ok: z.literal(true), workspaceName: z.string(), ...createdWindow }),
     errors: createErrors,
   },
   'POST /api/servers/:name/mux/workspaces/:workspace/windows': {
     summary: 'Make a window in a workspace.', params: workspace,
-    body: z.object({ name: z.string().optional(), force: z.boolean().optional(), kind: muxKindSchema.optional(), launch: launchSchema.optional() }).optional(),
+    body: z.object({ name: z.string().optional(), force: z.boolean().optional(), kind: muxKindSchema.optional(), cwd: z.string().optional(), launch: launchSchema.optional() }).optional(),
     response: z.object({ ok: z.literal(true), ...createdWindow }),
     errors: createErrors,
   },

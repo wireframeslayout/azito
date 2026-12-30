@@ -96,7 +96,8 @@ describe('a new terminal from "+"', () => {
     await finish();
     expect(state.created).toMatchObject([{ path: '/servers/alpha/mux/workspaces', body: { name: 'p1' } }]);
     expect(state.registered).toMatchObject([{ path: '/projects/1/windows', body: { server_name: 'alpha' } }]);
-    expect(state.keys).toMatchObject([{ path: '/windows/31/panes/1/send-keys', body: { keys: ['cd /work/one', 'Enter'] } }]);
+    expect(state.created[0].body.cwd).toBe('/work/one');
+    expect(state.keys).toEqual([]);
     expect(open).toHaveBeenCalledWith('terminal', { serverName: 'alpha', windowId: 31, pane: 1, projectId: 1 }, null, 'right');
   });
 
@@ -112,7 +113,7 @@ describe('a new terminal from "+"', () => {
     await submit();
     await finish();
     expect(state.created).toMatchObject([{ path: '/servers/beta/mux/workspaces', body: { name: 'p2' } }]);
-    expect(state.keys).toMatchObject([{ body: { keys: ['cd /work/two', 'Enter'] } }]);
+    expect(state.created[0].body.cwd).toBe('/work/two');
   });
 
   it('is made once however often it is pressed', async () => {

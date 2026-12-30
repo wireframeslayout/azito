@@ -43,8 +43,8 @@ export interface IMuxClient {
   /** Creates the workspace only (no window where the mux allows it: tmux needs one, misao does not), in the server's default mux. Throws on failure. */
   prepareWorkspace(server: ServerConfig, name: string, extraEnv?: Record<string, string>): Promise<void>;
   /** `kind` (routing driver only) picks the mux to create in; omitted = the server's default mux. A single driver ignores it. */
-  openWorkspace(server: ServerConfig, name: string, opts?: { command?: string; windowName?: string; exactName?: boolean; extraEnv?: Record<string, string>; kind?: MuxDriverKind; program?: PaneProgram }): Promise<{ ref: MuxRef; result: ExecResult; windowName?: string }>;
-  openWindow(server: ServerConfig, workspace: string, baseName?: string, opts?: { exactName?: boolean; extraEnv?: Record<string, string>; kind?: MuxDriverKind; program?: PaneProgram }): Promise<{ ref: MuxRef; result: ExecResult; windowName?: string }>;
+  openWorkspace(server: ServerConfig, name: string, opts?: { command?: string; windowName?: string; exactName?: boolean; extraEnv?: Record<string, string>; kind?: MuxDriverKind; program?: PaneProgram; cwd?: string }): Promise<{ ref: MuxRef; result: ExecResult; windowName?: string }>;
+  openWindow(server: ServerConfig, workspace: string, baseName?: string, opts?: { exactName?: boolean; extraEnv?: Record<string, string>; kind?: MuxDriverKind; program?: PaneProgram; cwd?: string }): Promise<{ ref: MuxRef; result: ExecResult; windowName?: string }>;
   closeWindow(server: ServerConfig, ref: MuxRef): Promise<ExecResult>;
   closeWorkspace(server: ServerConfig, workspace: string, opts?: { kind?: MuxDriverKind }): Promise<ExecResult>;
   renameWindowByRef(server: ServerConfig, ref: MuxRef, name: string): Promise<ExecResult>;

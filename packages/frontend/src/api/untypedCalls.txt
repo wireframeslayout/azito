@@ -14,7 +14,7 @@ components/terminal/EmptyWindowActions.tsx 1
 components/terminal/PaneUnavailableNotice.tsx 1
 components/tokenGate/claimPairingCode.ts 1
 components/workspace/TaskPanel.tsx 1
-hooks/useAddWindowModal.ts 2
+hooks/useAddWindowModal.ts 1
 hooks/useApi.ts 1
 hooks/useBlobUrl.ts 1
 hooks/useSupervisedLoadingOverlay.ts 1

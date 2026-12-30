@@ -120,6 +120,12 @@ const LINKED_SESSION_PREFIX = '_azito_';
 /** tmux reads an argument that ends with `;` as a command separator and drops the `;`; a `\;` ending keeps it. */
 const tmuxLiteralArg = (text: string): string => (text.endsWith(';') ? `${text.slice(0, -1)}\\;` : text);
 
+/** `-c` of new-session / new-window, with the folder's name passed to tmux as it is written. */
+function startDirectoryArgs(directory: string | undefined): string[] {
+  if (directory === undefined) return [];
+  return ['-c', directory.replace(/#/g, '##').replace(/;$/, '\\;')];
+}
+
 export class TmuxClient implements IMuxClient {
   readonly kind: MuxDriverKind = 'tmux';
   readonly caps: MuxCapabilities = {
@@ -256,11 +262,11 @@ export class TmuxClient implements IMuxClient {
    * they want; otherwise the generated `win--xxxx` shell is left behind as an
    * orphan nobody manages.
    */
-  async createSession(server: ServerConfig, sessionName: string, options?: { command?: string; windowName?: string; exactName?: boolean; extraEnv?: Record<string, string> }): Promise<{ result: ExecResult; windowName: string }> {
+  async createSession(server: ServerConfig, sessionName: string, options?: { command?: string; windowName?: string; exactName?: boolean; extraEnv?: Record<string, string>; cwd?: string }): Promise<{ result: ExecResult; windowName: string }> {
     const windowName = options?.exactName && options?.windowName
       ? options.windowName
       : generateWindowName(options?.windowName || 'win');
-    const args = ['new-session', '-d', '-s', sessionName, '-n', windowName, ...this.envArgs(server, options?.extraEnv)];
+    const args = ['new-session', '-d', '-s', sessionName, '-n', windowName, ...startDirectoryArgs(options?.cwd), ...this.envArgs(server, options?.extraEnv)];
     if (options?.command) args.push(options.command);
     const result = await this.runTmuxCommand(server, args);
     // Only on what was made: an agent answers a refusal (the name is taken) with its exit code, and the name is another window's.
@@ -272,7 +278,7 @@ export class TmuxClient implements IMuxClient {
     return { result, windowName };
   }
 
-  async createWindow(server: ServerConfig, sessionName: string, baseName?: string, options?: { exactName?: boolean; extraEnv?: Record<string, string> }): Promise<{ result: ExecResult; windowName: string }> {
+  async createWindow(server: ServerConfig, sessionName: string, baseName?: string, options?: { exactName?: boolean; extraEnv?: Record<string, string>; cwd?: string }): Promise<{ result: ExecResult; windowName: string }> {
     const windowName = options?.exactName && baseName ? baseName : generateWindowName(baseName || 'win');
     // `-t <session>:` (trailing colon) pins the target to the SESSION and lets
     // tmux pick the next free window index. A bare `-t <session>` is resolved
@@ -281,7 +287,7 @@ export class TmuxClient implements IMuxClient {
     // azito` try to create AT that window's index and fail with
     // "create window failed: index 1 in use" (observed on the server001 hub
     // when respawning a window while the RC hub ran in a window named azito-rc).
-    const args = ['new-window', '-t', `${sessionName}:`, '-n', windowName, ...this.envArgs(server, options?.extraEnv)];
+    const args = ['new-window', '-t', `${sessionName}:`, '-n', windowName, ...startDirectoryArgs(options?.cwd), ...this.envArgs(server, options?.extraEnv)];
     const result = await this.runTmuxCommand(server, args);
     if (result.code === 0) {
       await this.setPaneNumbering(server, sessionName, windowName);
@@ -682,13 +688,13 @@ export class TmuxClient implements IMuxClient {
     if (result.code !== 0) throw new Error(`Failed to create session: ${result.stderr}`);
   }
 
-  async openWorkspace(server: ServerConfig, name: string, opts?: { command?: string; windowName?: string; exactName?: boolean; extraEnv?: Record<string, string>; program?: PaneProgram }) {
+  async openWorkspace(server: ServerConfig, name: string, opts?: { command?: string; windowName?: string; exactName?: boolean; extraEnv?: Record<string, string>; program?: PaneProgram; cwd?: string }) {
     if (opts?.program) throw new MuxOperationUnsupportedError('tmux', 'a window started as a program');
     const { result, windowName } = await this.createSession(server, name, opts);
     return { ref: { kind: 'tmux' as const, workspace: name, window: windowName }, result };
   }
 
-  async openWindow(server: ServerConfig, workspace: string, baseName?: string, opts?: { exactName?: boolean; extraEnv?: Record<string, string>; program?: PaneProgram }) {
+  async openWindow(server: ServerConfig, workspace: string, baseName?: string, opts?: { exactName?: boolean; extraEnv?: Record<string, string>; program?: PaneProgram; cwd?: string }) {
     if (opts?.program) throw new MuxOperationUnsupportedError('tmux', 'a window started as a program');
     const { result, windowName } = await this.createWindow(server, workspace, baseName, opts);
     return { ref: { kind: 'tmux' as const, workspace, window: windowName }, result };

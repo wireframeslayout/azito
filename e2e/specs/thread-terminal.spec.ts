@@ -34,7 +34,8 @@ async function newScreen(page: Page, harness: Harness) {
 }
 
 async function project(harness: Harness) {
-  const dir = path.join(harness.rootDir, 'terminal-project');
+  // A folder name with spaces and symbols.
+  const dir = path.join(harness.rootDir, "作業 it's (1) & $x;");
   fs.mkdirSync(dir, { recursive: true });
   const projectId = await harness.createProject('terminal');
   await harness.api(`/projects/${projectId}/servers/local`, { method: 'PUT', body: JSON.stringify({ working_directory: dir }) });

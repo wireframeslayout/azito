@@ -82375,6 +82375,9 @@
                       "misao"
                     ]
                   },
+                  "cwd": {
+                    "type": "string"
+                  },
                   "launch": {
                     "type": "object",
                     "properties": {
@@ -82716,6 +82719,9 @@
                       "tmux",
                       "misao"
                     ]
+                  },
+                  "cwd": {
+                    "type": "string"
                   },
                   "launch": {
                     "type": "object",

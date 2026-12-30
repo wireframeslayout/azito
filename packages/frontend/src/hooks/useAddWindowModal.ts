@@ -318,7 +318,6 @@ export function useAddWindowModal(
       reportIncomplete([
         t('addWindow.created', where),
         t(refused ? 'addWindow.registerRefused' : 'addWindow.registerUnknown', { error: registration.reason }),
-        ...(!newWindowLaunch && awWorkDir.trim() ? [t('addWindow.skippedMove')] : []),
         ...(!newWindowLaunch && agentCmd ? [t('addWindow.skippedAgent')] : []),
         t(refused ? 'addWindow.nextImport' : 'addWindow.nextImportIfMissing'),
       ]);
@@ -328,36 +327,17 @@ export function useAddWindowModal(
     const extra = awAgent !== 'none'
       ? { windowType: 'agent' as const, workerType: awAgent === 'custom' ? 'generic' : awAgent, workerModel: awAgentModel || undefined, workingDirectory: awWorkDir.trim() || undefined }
       : undefined;
+    // Typed before the terminal is opened: what the person types there does not run into the agent's line.
+    if (!newWindowLaunch && agentCmd) {
+      // ウィンドウ作成後の launch-agent が 409 になった場合はウィンドウ自体は残し、
+      // retry では launch-agent のみ force 再送する（ウィンドウを二重作成しない）
+      await launchAgent(created.id, agentCmd, force, where);
+    }
     if (awTaskId != null) {
       await onTaskWindowAdded?.(awTaskId, awServer, target, label, true, { ...extra, ref: newRef });
     } else {
       const termRef: TerminalRef = { kind: 'windowId', serverName: awServer, windowId: created.id, pane: 1 };
       onConnect?.(termRef, numericProjectId);
-    }
-
-    if (newWindowLaunch) return;
-    if (awWorkDir.trim()) {
-      const path = created.id
-        ? `/windows/${created.id}/panes/1/send-keys`
-        : `/servers/${encodeURIComponent(awServer)}/mux/windows/${encodeURIComponent(newRef)}/panes/1/send-keys`;
-      const move = await outcomeOf(apiWithStatus(path, { method: 'POST', body: JSON.stringify({ keys: [`cd ${awWorkDir.trim()}`, 'Enter'] }) }));
-      if (move.kind !== 'ok') {
-        // The agent is not started: it could run in the wrong directory.
-        reportIncomplete([
-          t('addWindow.created', where),
-          t('addWindow.registered'),
-          t(move.kind === 'refused' ? 'addWindow.moveRefused' : 'addWindow.moveUnknown', { error: move.reason }),
-          ...(agentCmd ? [t('addWindow.skippedAgent')] : []),
-          t('addWindow.nextTerminal'),
-        ]);
-        return;
-      }
-      await new Promise((r) => setTimeout(r, 500));
-    }
-    if (agentCmd) {
-      // ウィンドウ作成後の launch-agent が 409 になった場合はウィンドウ自体は残し、
-      // retry では launch-agent のみ force 再送する（ウィンドウを二重作成しない）
-      await launchAgent(created.id, agentCmd, force, where);
     }
   }, [awServer, awLabel, awNewWindowName, awAgent, awAgentModel, awWorkDir, awTaskId, onTaskWindowAdded, onConnect, launchAgent, reportIncomplete, t]);
 
@@ -449,6 +429,8 @@ export function useAddWindowModal(
         const sessionName = awNewSession.trim();
         const beforeSessions = awSessionData[awServer] || [];
         const windowName = awNewWindowName.trim() || undefined;
+        // The window starts in the chosen folder. A `launch` names it itself.
+        const cwd = newWindowLaunch ? undefined : awWorkDir.trim() || undefined;
         // Only a session of the mux the window is created in counts (a same-named session of the other mux does not).
         const sessionExists = beforeSessions.some((s) => s.name === sessionName && sessionKindOf(s) === newKind);
         const serverPath = `/servers/${encodeURIComponent(awServer)}/mux/workspaces`;
@@ -461,8 +443,8 @@ export function useAddWindowModal(
             {
               method: 'POST',
               body: JSON.stringify(sessionExists
-                ? { name: windowName, kind: newKind, force, launch: newWindowLaunch }
-                : { name: sessionName, windowName, kind: newKind, force, launch: newWindowLaunch }),
+                ? { name: windowName, kind: newKind, force, cwd, launch: newWindowLaunch }
+                : { name: sessionName, windowName, kind: newKind, force, cwd, launch: newWindowLaunch }),
             },
           );
           status = answer.status;
