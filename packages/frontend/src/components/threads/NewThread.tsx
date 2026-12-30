@@ -14,7 +14,9 @@ import { useOpenThread } from '../frame/next/useOpenThread';
 import { loadDraft } from '../transcript/transcriptDrafts';
 import { revealUnusual } from '../../lib/unusualCharacters';
 import { Button, LoadingState, Notice, VisibleText } from '../ui';
-import { dropSentIssueTarget, keepPlace, keepProject, keptProjectId, NEW_THREAD_DRAFT as DRAFT_KEY, setIssueTarget, useIssueTarget } from './newThreadDraft';
+import {
+  dropSentIssueTarget, followIssueTarget, keepPlace, keepProject, keptProjectId, NEW_THREAD_DRAFT as DRAFT_KEY, removeIssueTarget, requestsReceived, useIssueTarget,
+} from './newThreadDraft';
 import { initialChoice, loadNewThreadChoice, saveNewThreadChoice, type NewThreadChoice } from './newThreadChoice';
 import ProjectChoice from './ProjectChoice';
 import '../chat/chat.css';
@@ -77,7 +79,7 @@ function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, on
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [choice, setChoice] = useState<Choice | null>(null);
-  const issue = useIssueTarget();
+  const { target: issue, request: issueRequest } = useIssueTarget();
   const root = useRef<HTMLDivElement>(null);
   /** The request is on its way: what goes with it cannot be taken away. */
   const [sending, setSending] = useState(false);
@@ -90,7 +92,7 @@ function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, on
   };
   // Taking the form back gives up the issue with it; what is written stays.
   const cancel = () => {
-    setIssueTarget(null);
+    removeIssueTarget();
     onCancel();
   };
   // Decided once: a project that goes away is not silently replaced by another.
@@ -99,7 +101,7 @@ function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, on
     if (first) setChoice(first);
   }
   /** The folder last asked for; `nth` makes the form anew, so that it takes it. */
-  const [asked, setAsked] = useState<{ nth: number; place?: { serverName: string; cwd?: string } }>({ nth: 0 });
+  const [asked, setAsked] = useState<{ nth: number; projectId?: number; place?: { serverName: string; cwd?: string } }>({ nth: 0 });
   useEffect(() => {
     if (projectId === undefined || !projectsLoaded) return;
     setChoice({ projectId, cross: false });
@@ -107,7 +109,7 @@ function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, on
     if (serverName === undefined) keepProject(projectId);
     else {
       keepPlace(projectId, serverName, cwd ?? '');
-      setAsked((previous) => ({ nth: previous.nth + 1, place: { serverName, cwd } }));
+      setAsked((previous) => ({ nth: previous.nth + 1, projectId, place: { serverName, cwd } }));
     }
     onPlaceTaken();
   }, [projectId, serverName, cwd, projectsLoaded]);
@@ -163,7 +165,10 @@ function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, on
   // The title of the issue is the title of the thread: the two come and go together.
   const reference = issue && { ...issue, title: boundedTitle(issue.title) };
 
+  /** How many requests had arrived when this was sent. */
+  let requestsAtSend = requestsReceived();
   const create = async (input: NewSession): Promise<Created> => {
+    requestsAtSend = requestsReceived();
     setSending(true);
     try {
       return await createThread(current.cross ? null : input.projectId, input, reference ? { title: reference.title, issueReference: reference } : {});
@@ -175,13 +180,22 @@ function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, on
   };
 
   const created = async (session: MadeConversation, title: string | null) => {
+    // Another new thread has been asked for since: the screen is that one's now.
+    const superseded = requestsReceived() !== requestsAtSend;
     // Not over the choice of what has been written for the next one since.
-    if (loadDraft(DRAFT_KEY) === '') saveNewThreadChoice(current);
-    if (issue) dropSentIssueTarget(issue);
+    if (!superseded && loadDraft(DRAFT_KEY) === '') saveNewThreadChoice(current);
+    if (issue) dropSentIssueTarget(issueRequest);
     // A conversation made with its thread is in it.
     const thread = { threadId: session.taskId!, sessionId: session.id };
-    const away = !mounted.current || !shown.current;
-    if (mounted.current) onMade(thread, title);
+    const away = superseded || !mounted.current || !shown.current;
+    if (mounted.current && !superseded) onMade(thread, title);
+    if (mounted.current && superseded) {
+      // The send has cleared what was kept of the draft: the folder asked for since is kept again, and the form is made anew.
+      setAsked((previous) => {
+        if (previous.place && previous.projectId !== undefined) keepPlace(previous.projectId, previous.place.serverName, previous.place.cwd ?? '');
+        return { ...previous, nth: previous.nth + 1 };
+      });
+    }
     if (!away) return;
     // No view of the conversation is drawn to send its first message.
     const sent = await sendWithoutView(session.id, tChat);
@@ -225,7 +239,7 @@ function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, on
                 <span>{t('newThread.issueReference')}: <VisibleText text={`${reference.ref ?? reference.url} · ${reference.title}`} /></span>
                 <Button type="button" size="sm" aria-label={t('newThread.removeIssueReference')} aria-disabled={sending || undefined} onClick={() => {
                   if (sending) return;
-                  setIssueTarget(null);
+                  removeIssueTarget();
                   // The button goes away: the keyboard goes to where one writes.
                   root.current?.querySelector('textarea')?.focus();
                 }}>{t('common:actions.remove')}</Button>
@@ -238,6 +252,7 @@ function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, on
         initialRefusal={initialRefusal}
         onCreated={(session, title) => void created(session, title)}
         onCancel={cancel}
+        onRemovedElsewhere={followIssueTarget}
       />
     </div>
   );

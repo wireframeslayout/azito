@@ -50,6 +50,12 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
   const [editing, setEditing] = useState<Repository | null>(null);
   const [issue, setIssue] = useState<{ number: number; title: string } | null>(null);
   const request = useRef(0);
+  const root = useRef<HTMLDivElement>(null);
+  // Only in this section (another tab may show the same), and once it can be seen.
+  const focusInside = (selector: string) => focusWhenUsable(() => {
+    const element = root.current?.querySelector<HTMLElement>(selector);
+    return element?.closest('[hidden]') ? null : element;
+  });
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
   const setDataRef = useRef(setData);
@@ -153,7 +159,7 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
   if (loading && !hasLoaded) return <LoadingState />;
 
   return (
-    <div className={`project-repositories${issue ? ' has-issue' : ''}`}>
+    <div ref={root} className={`project-repositories${issue ? ' has-issue' : ''}`}>
       <aside className="project-repositories-sidebar" aria-label={t('repo.repositories')}>
         {loadError && <Notice tone="danger" role="alert" action={<Button size="sm" onClick={() => void refresh()}>{t('common:actions.retry')}</Button>}>{loadError}</Notice>}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-2)' }}>
@@ -176,9 +182,9 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
       </aside>
       <main className="project-repositories-content">
         {selected && <div className="project-repositories-list" hidden={!!issue}>
-          <IssueListPanel key={`${selected.id}:${selected.url}:${selected.provider}:${selected.owner ?? ''}:${selected.repoName ?? ''}`} projectId={projectId} repository={{ id: selected.id, url: selected.url ?? '', name: selected.name ?? undefined, provider: selected.provider, owner: selected.owner ?? undefined, repoName: selected.repoName ?? undefined }} onOpenIssue={(item) => { setIssue({ number: item.number, title: item.title }); focusWhenUsable(() => document.querySelector<HTMLElement>('[data-issue-back]')); }} showImportAction={false} />
+          <IssueListPanel key={`${selected.id}:${selected.url}:${selected.provider}:${selected.owner ?? ''}:${selected.repoName ?? ''}`} projectId={projectId} repository={{ id: selected.id, url: selected.url ?? '', name: selected.name ?? undefined, provider: selected.provider, owner: selected.owner ?? undefined, repoName: selected.repoName ?? undefined }} onOpenIssue={(item) => { setIssue({ number: item.number, title: item.title }); focusInside('[data-issue-back]'); }} showImportAction={false} refreshKey={seen} />
         </div>}
-        {issue && selected && <IssueDetailPanel projectId={projectId} repoId={selected.id} owner={selected.owner ?? ''} repo={selected.repoName ?? ''} lookupKey={seen} issueNumber={issue.number} onBackToList={() => { setIssue(null); focusWhenUsable(() => document.querySelector<HTMLElement>(`[data-project-issue="${issue.number}"]`)); }} onStartThread={(item) => startIssue(selected, item)} onViewThread={(thread) => openThread({ threadId: thread.id, title: thread.title, focus: true })} />}
+        {issue && selected && <IssueDetailPanel projectId={projectId} repoId={selected.id} owner={selected.owner ?? ''} repo={selected.repoName ?? ''} refreshKey={seen} issueNumber={issue.number} onBackToList={() => { setIssue(null); focusInside(`[data-project-issue="${issue.number}"]`); }} onStartThread={(item) => startIssue(selected, item)} onViewThread={(thread) => openThread({ threadId: thread.id, title: thread.title, focus: true })} />}
         {!selected && <EmptyState title={t('repo.noRepositories')} />}
       </main>
       <AddRepositoryModal open={addOpen} projectId={projectId} onAdded={(repositoryId) => { setAddOpen(false); void refresh().then(() => select(repositoryId)); }} onClose={() => setAddOpen(false)} />

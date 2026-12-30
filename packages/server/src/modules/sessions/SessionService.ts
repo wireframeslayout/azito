@@ -393,7 +393,7 @@ export class SessionService {
     const { requestId, newThread, ...asked } = input;
     // What the sender chose: the settings may differ when it is sent again, the place may not.
     const createRequest = requestId === undefined ? undefined
-      : { id: requestId, asked: JSON.stringify([asked.projectId, asked.serverName, asked.cwd, asked.taskId, ...(newThread ? [newThread.projectId, newThread.title, newThread.issueReference] : [])]) };
+      : { id: requestId, asked: JSON.stringify([asked.projectId, asked.serverName, asked.cwd, asked.taskId, ...(newThread ? [newThread.projectId, newThread.title, ...(newThread.issueReference ? [newThread.issueReference] : [])] : [])]) };
     // Ahead of looking for the place: another one is refused as that, also when it does not exist.
     if (createRequest) this.madeBy(createRequest);
     const location = await this.deps.locations.resolve(input.projectId, input.serverName, input.cwd);

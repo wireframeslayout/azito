@@ -133,6 +133,15 @@ describe('POST /api/threads with a conversation', () => {
     expect(new SqliteThreadReferenceRepository(hub.db).list(made.json().id)).toMatchObject([{ kind: 'issue', target: { url } }]);
   });
 
+  it('keeps the request without an issue in the form an earlier version wrote, so that a send again is taken as the same', async () => {
+    const payload = { projectId: 1, conversation: conversation({ requestId: randomUUID() }) };
+    expect((await post(payload)).statusCode).toBe(201);
+    const { asked } = hub.db.prepare('SELECT create_request AS asked FROM sessions').get() as { asked: string };
+    // Project, server, folder, task, the thread's project and title.
+    expect(JSON.parse(asked)).toHaveLength(6);
+    expect((await post(payload)).statusCode).toBe(201);
+  });
+
   it('keeps a nonstandard GitLab work item URL as a URL reference', async () => {
     const url = 'https://gitlab.example.test/acme/repo/-/work_items/12';
     const made = await post({ projectId: 1, issueReference: { url, title: 'Work item' }, conversation: conversation({ requestId: randomUUID() }) });

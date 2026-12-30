@@ -20,13 +20,15 @@ type TabMode = 'issues' | 'pulls';
 
 export default function IssueListPanel({
   projectId, repository, onOpenIssue, onImportIssue, linkedTasksByRef, onOpenTask,
-  showImportAction = true,
+  showImportAction = true, refreshKey,
 }: {
   projectId: number;
   repository: Repository;
   onOpenIssue: (issue: RemoteIssue) => void;
   onImportIssue?: (issue: RemoteIssue) => void;
   showImportAction?: boolean;
+  /** A new value reads what is shown again, keeping the search, the pages read and the place in them. */
+  refreshKey?: number;
   linkedTasksByRef?: Map<string, { id: number; title: string }>;
   onOpenTask?: (taskId: number, title: string) => void;
 }) {
@@ -147,6 +149,56 @@ export default function IssueListPanel({
       loadPullRequests(1, state);
     }
   }, [repository.id, repository.url, repository.provider, repository.owner, repository.repoName, state, tabMode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const reread = useCallback(async () => {
+    // What is on its way brings the newest itself.
+    if (loading) return;
+    const id = ++request.current;
+    const read = async <T,>(answer: Promise<T>): Promise<T> => {
+      const body = await answer;
+      const failure = await failureOf(Promise.resolve(body));
+      if (failure) throw new Error(failure);
+      return body;
+    };
+    const query = `repo_id=${repository.id}`;
+    try {
+      if (tabMode === 'issues' && isSearchMode) {
+        const found = await read(callApiAt('GET /api/projects/:id/remote-issues/search', `/projects/${projectId}/remote-issues/search?${query}&q=${encodeURIComponent(appliedSearch)}`));
+        if (id === request.current) setIssues(found.issues || []);
+      } else {
+        const readIssues: RemoteIssue[] = [];
+        const readPulls: RemotePullRequest[] = [];
+        let more = false;
+        for (let next = 1; next <= page; next += 1) {
+          const paged = `${query}&state=${state}&page=${next}&per_page=20`;
+          if (tabMode === 'issues') {
+            const body = await read(callApiAt('GET /api/projects/:id/remote-issues', `/projects/${projectId}/remote-issues?${paged}`));
+            readIssues.push(...(body.issues || []));
+            more = body.hasMore ?? false;
+          } else {
+            const body = await read(callApiAt('GET /api/projects/:id/remote-pulls', `/projects/${projectId}/remote-pulls?${paged}`));
+            readPulls.push(...(body.pullRequests || []));
+            more = body.hasMore ?? false;
+          }
+          if (!more) break;
+        }
+        if (id !== request.current) return;
+        if (tabMode === 'issues') setIssues(readIssues);
+        else setPullRequests(readPulls);
+        setHasMore(more);
+      }
+      setLoadError(null);
+      setRetryPage(null);
+    } catch (err: unknown) {
+      if (id === request.current) setLoadError((err as Error).message);
+    }
+  }, [loading, projectId, repository.id, tabMode, isSearchMode, appliedSearch, page, state]);
+  const readAt = useRef(refreshKey);
+  useEffect(() => {
+    if (readAt.current === refreshKey) return;
+    readAt.current = refreshKey;
+    void reread();
+  }, [refreshKey, reread]);
 
   const handleSearchSubmit = useCallback(() => {
     if (tabMode === 'issues') {

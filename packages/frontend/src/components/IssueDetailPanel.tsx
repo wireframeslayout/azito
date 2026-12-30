@@ -11,7 +11,7 @@ interface RemoteIssue { number: number; title: string; body: string | null; stat
 
 export default function IssueDetailPanel({
   projectId, repoId, owner, repo, issueNumber, onImportAsTask, onBackToList, linkedTask, onOpenTask,
-  onStartThread, onViewThread, lookupKey,
+  onStartThread, onViewThread, refreshKey,
 }: {
   projectId: number;
   repoId: number;
@@ -22,8 +22,8 @@ export default function IssueDetailPanel({
   onStartThread?: (issue: RemoteIssue) => void;
   /** Absent where a thread cannot be opened: the threads of the issue are then not asked for. */
   onViewThread?: (thread: { id: number; title: string }) => void;
-  /** A new value asks for the threads of the issue again. */
-  lookupKey?: number;
+  /** A new value reads the issue and its threads again, keeping what is shown. */
+  refreshKey?: number;
   onBackToList?: () => void;
   linkedTask?: { id: number; title: string } | null;
   onOpenTask?: (taskId: number, title: string) => void;
@@ -36,20 +36,28 @@ export default function IssueDetailPanel({
   const request = useRef(0);
   const [retry, setRetry] = useState(0);
 
+  /** The issue that has been read: reading it again leaves it on the screen. */
+  const shownIssue = useRef('');
   useEffect(() => {
     const id = ++request.current;
-    setLoading(true);
+    const asked = `${projectId}:${repoId}:${issueNumber}`;
+    const again = shownIssue.current === asked;
+    if (!again) setLoading(true);
     setError(null);
     callApiAt('GET /api/projects/:id/remote-issues/:number', `/projects/${projectId}/remote-issues/${issueNumber}?repo_id=${repoId}`)
       .then(async (next) => { const failure = await failureOf(Promise.resolve(next)); if (failure) throw new Error(failure); return next; })
-      .then((next) => { if (id === request.current) setIssue(next); })
+      .then((next) => {
+        if (id !== request.current) return;
+        shownIssue.current = asked;
+        setIssue(next);
+      })
       .catch((err: Error) => {
         if (id !== request.current) return;
         setError(err.message);
-        setIssue(null);
+        if (!again) setIssue(null);
       })
       .finally(() => { if (id === request.current) setLoading(false); });
-  }, [projectId, repoId, issueNumber, retry]);
+  }, [projectId, repoId, issueNumber, retry, refreshKey]);
 
   const lookupUrl = onViewThread ? issue?.htmlUrl : undefined;
   useEffect(() => { setLinkedThreads([]); }, [lookupUrl]);
@@ -64,22 +72,33 @@ export default function IssueDetailPanel({
       })
       .catch(() => { if (active) setLinkedThreads([]); });
     return () => { active = false; };
-  }, [lookupUrl, lookupKey]);
+  }, [lookupUrl, refreshKey]);
 
-  if (loading) return <LoadingState message={t('issues.loading', { number: issueNumber })} />;
-  if (error || !issue) return <div style={{ padding: 'var(--space-4)' }}><Notice tone="danger" role="alert" action={<Button size="sm" onClick={() => setRetry((value) => value + 1)}>{t('common:actions.retry')}</Button>}>{t('issues.loadFailed', { error })}</Notice></div>;
+  // In every state: where the list is hidden behind the issue, this is the way back.
+  const back = onBackToList && (
+    <button data-issue-back onClick={onBackToList} title={t('issues.backToList')}
+      style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', color: 'var(--text-dim)', cursor: 'pointer', padding: '4px 10px', fontSize: 'var(--font-md)', display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, alignSelf: 'flex-start' }}>
+      &larr; {t('issues.title')}
+    </button>
+  );
+  const failed = error !== null && (
+    <Notice tone="danger" role="alert" action={<Button size="sm" onClick={() => setRetry((value) => value + 1)}>{t('common:actions.retry')}</Button>}>{t('issues.loadFailed', { error })}</Notice>
+  );
+  if (loading || !issue) {
+    return (
+      <div style={{ padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+        {back}
+        {loading ? <LoadingState message={t('issues.loading', { number: issueNumber })} /> : failed}
+      </div>
+    );
+  }
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
       {/* Header */}
       <div style={{ padding: '12px 24px', borderBottom: '1px solid var(--border)', background: 'var(--bg-card)', flexShrink: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
-          {onBackToList && (
-            <button data-issue-back onClick={onBackToList} title={t('issues.backToList')}
-              style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', color: 'var(--text-dim)', cursor: 'pointer', padding: '4px 10px', fontSize: 'var(--font-md)', display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-              &larr; {t('issues.title')}
-            </button>
-          )}
+          {back}
           <span style={{ fontSize: 'var(--font-lg)', fontWeight: 600, color: 'var(--text-dim)' }}>#{issue.number}</span>
           <span style={{ fontSize: 'var(--font-lg)', fontWeight: 600, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{issue.title}</span>
           <span className={issue.state === 'open' ? 'raised-surface' : undefined} style={{
@@ -136,6 +155,8 @@ export default function IssueDetailPanel({
           ))}
         </div>
       )}
+
+      {failed && <div style={{ padding: 'var(--space-3) var(--space-4) 0' }}>{failed}</div>}
 
       {/* Body */}
       <div style={{ flex: 1, overflowY: 'auto', padding: 24 }}>

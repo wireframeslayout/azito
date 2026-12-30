@@ -2,7 +2,7 @@
 // from an issue through a real hub and a scripted `claude`.
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { startChatHub, type ChatHub } from '../fixtures/chatHub';
 
 test.use({ serviceWorkers: 'block', actionTimeout: 15_000 });
@@ -41,7 +41,10 @@ const issueOf = (number: number, title: string, htmlUrl: string) => ({
 });
 
 /** The forge's side of a project's repository. */
-async function fakeForge(page: Page, projectId: number, issues = [issueOf(12, ISSUE, issueUrl(12))]): Promise<void> {
+async function fakeForge(page: Page | BrowserContext, projectId: number, issues = [issueOf(12, ISSUE, issueUrl(12))]): Promise<void> {
+  // Whatever is not faked below fails here and never reaches the hub, which would ask the real forge.
+  await page.route(`**/api/projects/${projectId}/remote-*`, (route) => route.fulfill({ status: 502, json: { error: 'not faked' } }));
+  await page.route(`**/api/projects/${projectId}/remote-*/**`, (route) => route.fulfill({ status: 502, json: { error: 'not faked' } }));
   await page.route(`**/api/projects/${projectId}/remote-issues?*`, (route) => route.fulfill({ json: { issues, hasMore: false } }));
   await page.route(`**/api/projects/${projectId}/remote-issues/*?*`, (route) => {
     const number = Number(new URL(route.request().url()).pathname.split('/').pop());
@@ -49,7 +52,7 @@ async function fakeForge(page: Page, projectId: number, issues = [issueOf(12, IS
   });
 }
 
-async function signIn(page: Page): Promise<void> {
+async function signIn(page: Page | BrowserContext): Promise<void> {
   await page.addInitScript(([token]) => {
     sessionStorage.setItem('azito_ui_token', token);
     localStorage.setItem('azito-language', 'ja');
@@ -286,8 +289,83 @@ test('on a 390px screen: lists that fail, scroll and are returned to', async ({ 
   await expect(page.getByText('Issue details')).toBeVisible();
   await page.locator('[data-issue-back]').click();
   await expect(search).toHaveValue('retain this filter');
+  // The keyboard is back on the row it left from.
+  await expect(page.locator('[data-project-issue="30"]')).toBeFocused();
   await page.locator('[data-project-issue="30"]').click();
+  await expect(page.locator('[data-issue-back]')).toBeFocused();
   await page.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
   await expect(reference(page)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('two tabs of the browser each send their own issue', async ({ context, page }) => {
+  const id = await project('repo-two-tabs');
+  await fakeForge(context, id, [issueOf(21, 'first of two', issueUrl(21)), issueOf(22, 'second of two', issueUrl(22))]);
+  await signIn(context);
+  const fromIssue = async (on: Page, number: number) => {
+    await openProject(on, 'repo-two-tabs');
+    await openIssue(on, number);
+    await on.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
+    await expect(reference(on)).toContainText(`acme/repo#${number}`);
+  };
+  const made = async (thread: Listed, number: number) => expect(await referencesOf(thread.id)).toMatchObject([{ kind: 'issue', target: { url: issueUrl(number) } }]);
+
+  // One writes; the other starts from another issue, then asks for a plain new thread.
+  await fromIssue(page, 21);
+  await box(page).fill('written in the first tab');
+  const other = await context.newPage();
+  await fromIssue(other, 22);
+  await expect(reference(page)).toContainText('acme/repo#21');
+  await sidebarNew(other).click();
+  await expect(reference(other)).toHaveCount(0);
+  await expect(reference(page)).toContainText('acme/repo#21');
+  await made(await send(page, await threads()), 21);
+
+  // While one sends, the other asks for the same issue: it keeps it once the send has gone through.
+  await sidebarNew(page).click();
+  await fromIssue(page, 21);
+  await box(page).fill('held on the way');
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/threads', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const answer = await route.fetch();
+    await released;
+    return route.fulfill({ response: answer });
+  });
+  await page.getByRole('button', { name: '開始' }).click();
+  await fromIssue(other, 21);
+  release();
+  await expect(page.getByRole('tab', { name: /first of two/ }).first()).toBeVisible();
+  await expect(box(other)).toHaveValue('');
+  await expect(reference(other)).toContainText('acme/repo#21');
+  await other.reload();
+  await expect(reference(other)).toContainText('acme/repo#21');
+});
+
+test('another issue asked for during a send keeps the screen', async ({ page }) => {
+  const id = await project('repo-during');
+  await fakeForge(page, id, [issueOf(31, 'sent one', issueUrl(31)), issueOf(32, 'next one', issueUrl(32))]);
+  await signIn(page);
+  await openProject(page, 'repo-during');
+  await openIssue(page, 31);
+  await page.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
+  await box(page).fill('on the way');
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/threads', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const answer = await route.fetch();
+    await released;
+    return route.fulfill({ response: answer });
+  });
+  await page.getByRole('button', { name: '開始' }).click();
+  await page.getByRole('tab', { name: 'repo-during' }).click();
+  await page.locator('[data-issue-back]').click();
+  await page.locator('[data-project-issue="32"]').click();
+  await page.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
+  release();
+  await expect(page.getByRole('status').filter({ hasText: 'スレッドを作りました' })).toBeVisible();
+  await expect(reference(page)).toContainText('acme/repo#32');
+  await expect(box(page)).toHaveValue('');
 });

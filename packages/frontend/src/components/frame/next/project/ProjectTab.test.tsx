@@ -238,10 +238,15 @@ describe('the sections of a project', () => {
     expect(mocks.openThread).toHaveBeenCalledWith(expect.objectContaining({ title: 'Existing thread', focus: true }));
     // Back in sight, the issue's threads are asked for again.
     const lookups = () => asked.filter((path) => path.startsWith('/threads/by-issue')).length;
+    const reads = (part: string) => asked.filter((path) => path.includes(part)).length;
     const before = lookups();
+    const lists = reads('/remote-issues?');
+    const details = reads('/remote-issues/12?');
     await section('Files');
     await section('Repositories');
     await waitFor(() => expect(lookups()).toBe(before + 1));
+    expect(reads('/remote-issues?')).toBe(lists + 1);
+    expect(reads('/remote-issues/12?')).toBe(details + 1);
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Start a thread from this issue' }, { timeout: 700 })); });
     expect(mocks.newThread).toHaveBeenCalledWith(expect.objectContaining({ projectId: 1, issueReference: { provider: 'github', ref: 'acme/repo#12', url: 'https://github.com/acme/repo/issues/12', title: 'A bug' } }));
   });
