@@ -62,6 +62,8 @@ export interface TabData {
   };
   /** The form for a new thread. `projectId`: the project it was asked for from, until the form has taken it. */
   'new-thread': { projectId?: number };
+  /** A browser on a server, with the page last looked at in it. */
+  browser: { serverName: string; groupId: string; pageId?: string };
 }
 
 export type TabKindName = keyof TabData;
@@ -76,6 +78,14 @@ export interface CloseConfirm {
   title: string;
   message: string;
   confirmLabel: string;
+}
+
+/** A second way to close, in the tab's menu: it also ends what the tab shows, for every other place too. */
+export interface TabEnd<D> {
+  label(t: TFunction): string;
+  confirm(t: TFunction): CloseConfirm;
+  /** What to tell the person where it could not be done; null when it was. */
+  run(data: D, t: TFunction): Promise<string | null>;
 }
 
 export interface TabBodyProps<D> {
@@ -125,6 +135,8 @@ export interface TabKind<D> {
   level: KindLevel;
   /** What to ask before closing; null to close without asking. */
   closeConfirm(state: { dirty: boolean; name: string; t: TFunction }): CloseConfirm | null;
+  /** For a kind whose content lives on after the tab is closed. */
+  end?: TabEnd<D>;
 }
 
 interface TabCommon {

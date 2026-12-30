@@ -5,15 +5,17 @@ import type { RowNote } from './actionStore';
 import type { Held } from './actionTypes';
 import type { Draft } from './answerDrafts';
 
-const REASON_CODES = new Set(['changed', 'already_answered', 'withdrawn', 'not_found', 'unreachable', 'failed', 'snapshot_mismatch']);
+const REASON_CODES = new Set(['changed', 'already_answered', 'withdrawn', 'not_found', 'unreachable', 'failed', 'snapshot_mismatch', 'already_done']);
 
 export function noteText(t: TFunction<'workspace'>, note: RowNote): string {
   return note.kind === 'refused' ? t('actions.note.refused', { reason: note.reason }) : t(`actions.note.${note.kind}`);
 }
 
 /** Why an answer came back. */
-export function returnedText(t: TFunction<'workspace'>, { reasonCode, reason }: Held): string {
-  const said = reasonCode && REASON_CODES.has(reasonCode) ? t(`actions.reason.${reasonCode}`) : reason ?? t('actions.reason.failed');
+export function returnedText(t: TFunction<'workspace'>, { reasonCode, reason, answer }: Held): string {
+  // A to-do is done, not answered.
+  const code = reasonCode === 'already_answered' && answer?.action === 'done' ? 'already_done' : reasonCode;
+  const said = code && REASON_CODES.has(code) ? t(`actions.reason.${code}`) : reason ?? t('actions.reason.failed');
   return t('actions.returned', { reason: said });
 }
 

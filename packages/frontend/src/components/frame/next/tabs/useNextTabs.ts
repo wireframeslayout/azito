@@ -9,6 +9,7 @@ import { useToast } from '../../../../hooks/useToast';
 import { useWorkspaceTargets } from '../../../../hooks/useWorkspaceTargets';
 import type { IconName } from '../../../ui/Icon';
 import { listNames, useReportUnsavedNames } from '../../unsavedWork';
+import { publishTabs, setServerAliases, withdrawTabs } from './openTabs';
 import { kindFor, TAB_KINDS } from './tabKinds';
 import { TAB_TITLE_IS_PRIVATE } from './tabKindsPrivacy';
 import { fits, type Size } from './paneView';
@@ -29,6 +30,8 @@ export interface TabItem {
   /** What would be lost with the tab, by name; empty when nothing. */
   unsaved: readonly string[];
   closable: boolean;
+  /** What the menu calls its second way to close; null without one. */
+  endLabel: string | null;
   /** Draws the content; null for a tab this version cannot read. */
   Body: ComponentType<TabBodyProps<KnownTab['data']>> | null;
 }
@@ -48,6 +51,8 @@ export interface NextTabs {
   replace: <K extends TabKindName>(key: string, kind: K, data: TabData[K], title?: string | null) => void;
   select: (key: string) => void;
   close: (key: string) => void;
+  /** Closes the tab and ends what it shows (`TabKind.end`), once asked. */
+  end: (key: string) => void;
   /** Reorders within the pane of the tab. */
   move: (key: string, toIndex: number) => void;
   /** To the pane on that side, or a new one. */
@@ -73,6 +78,8 @@ export interface NextTabs {
 /** What differs between the screen's tabs and the tabs inside one of them. */
 export interface TabSetConfig {
   rules: TabRules;
+  /** Where the set is saved, which also names it among the open ones (`openTabs`). */
+  storageKey: string;
   load: () => ReturnType<typeof loadTabs>;
   /** False when the browser did not take it. */
   save: (saved: Parameters<typeof saveTabs>[1]) => boolean;
@@ -87,6 +94,7 @@ export interface TabSet extends NextTabs {
 
 const UPPER_TABS: TabSetConfig = {
   rules: UPPER_RULES,
+  storageKey: TABS_KEY,
   load: () => loadTabs(TABS_KEY),
   save: (saved) => saveTabs(TABS_KEY, saved),
 };
@@ -117,6 +125,7 @@ function useRenamedServers(tabs: TabsState['tabs'], setState: (update: (current:
   useEffect(() => {
     if (!serversLoaded) return;
     const aliases = new Map(servers.flatMap((server) => (server.aliases ?? []).map((old) => [old, server.name] as const)));
+    setServerAliases(aliases);
     if (aliases.size > 0) setState((current) => renameServers(current, aliases));
   }, [servers, serversLoaded, tabs, setState]);
 }
@@ -149,11 +158,15 @@ const SIDE_OF: Record<Exclude<OpenPlace, 'here'>, Side> = { right: 'right', down
 export function useTabSet(config: TabSetConfig): TabSet {
   const { t } = useTranslation('workspace');
   const confirm = useConfirm();
+  const { showToast } = useToast();
   const chats = useChatSessions();
   const { threads } = useThreads();
   const readOnly = useIsReadOnly();
   const [state, setState] = usePersistedTabs(config);
   useRenamedServers(state.tabs, setState);
+  const { storageKey } = config;
+  useEffect(() => publishTabs(storageKey, state.tabs), [storageKey, state.tabs]);
+  useEffect(() => () => withdrawTabs(storageKey), [storageKey]);
   useForgottenTitles(readOnly, state.tabs, setState);
   // Null: what is unsaved goes by the tab's own title.
   const [dirty, putDirty] = useKeyMap<readonly string[] | null>();
@@ -184,12 +197,12 @@ export function useTabSet(config: TabSetConfig): TabSet {
       unsaved: dirty.has(tab.key) ? dirty.get(tab.key) ?? [title] : [],
     });
     if (tab.status === 'unknown') {
-      return { ...describe(tab.title ?? t('workspace:frame.next.tabs.unknownTitle')), closable: true, icon: { name: 'warning' }, Body: null };
+      return { ...describe(tab.title ?? t('workspace:frame.next.tabs.unknownTitle')), closable: true, endLabel: null, icon: { name: 'warning' }, Body: null };
     }
     const kind = kindFor(tab);
     // Not even before it is taken out.
     const title = kind.title(tab.data, readOnly && TAB_TITLE_IS_PRIVATE[tab.kind] ? null : tab.title, { t, chats, threads });
-    return { ...describe(title), closable: kind.closable, icon: kind.icon(tab.data, title), Body: kind.Body };
+    return { ...describe(title), closable: kind.closable, endLabel: readOnly ? null : kind.end?.label(t) ?? null, icon: kind.icon(tab.data, title), Body: kind.Body };
   });
 
   const itemsRef = useRef(items);
@@ -250,25 +263,41 @@ export function useTabSet(config: TabSetConfig): TabSet {
   const resize = useCallback((splitPath: string, ratio: number) => setState((current) => resizeSplit(current, splitPath, ratio)), [setState]);
   const setTitle = useCallback((key: string, title: string) => setState((current) => setTabTitle(current, key, title)), [setState]);
   const setData = useCallback((key: string, data: TabData[TabKindName]) => setState((current) => setTabData(current, key, data)), [setState]);
+  const remove = useCallback((key: string) => {
+    setState((current) => closeTab(current, key));
+    setDirty(key, false);
+  }, [setDirty, setState]);
   const close = useCallback((key: string) => {
     const item = itemsRef.current.find((i) => i.key === key);
     if (!item?.closable || asking.current) return;
-    const remove = () => {
-      setState((current) => closeTab(current, key));
-      setDirty(key, false);
-    };
     const question = item.tab.status === 'ok'
       ? kindFor(item.tab).closeConfirm({ dirty: item.dirty, name: item.dirty ? listNames(item.unsaved, t) : item.title, t })
       : null;
     if (!question) {
-      remove();
+      remove(key);
       return;
     }
     asking.current = true;
     void confirm({ ...question, danger: true })
-      .then((ok) => { if (ok) remove(); })
+      .then((ok) => { if (ok) remove(key); })
       .finally(() => { asking.current = false; });
-  }, [confirm, setDirty, setState, t]);
+  }, [confirm, remove, t]);
+  const end = useCallback((key: string) => {
+    const tab = itemsRef.current.find((i) => i.key === key)?.tab;
+    if (tab?.status !== 'ok' || asking.current) return;
+    const ending = kindFor(tab).end;
+    if (!ending) return;
+    // What the tab showed when this was pressed, whatever becomes of the tab while the question stands.
+    const { data } = tab;
+    asking.current = true;
+    void confirm({ ...ending.confirm(t), danger: true })
+      .then((ok) => {
+        if (!ok) return;
+        remove(key);
+        void ending.run(data, t).then((failure) => { if (failure !== null) showToast(failure, { error: true }); });
+      })
+      .finally(() => { asking.current = false; });
+  }, [confirm, remove, showToast, t]);
 
   // The selected tab of the pane last touched counts as watched (its conversation is not announced); one that cannot be
   // shown does not.
@@ -277,7 +306,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
   const watchedId = shown?.status === 'ok' && !failed.has(shown.key) ? watched.get(shown.key) ?? kindFor(shown).watchedId(shown.data) : null;
 
   return {
-    items, layout: state.layout, dirs: config.rules.dirs, activeId, watchedId, open: open as OpenTab<OpenPlace>, canOpen, replace, select, close, move,
+    items, layout: state.layout, dirs: config.rules.dirs, activeId, watchedId, open: open as OpenTab<OpenPlace>, canOpen, replace, select, close, end, move,
     moveTo, canMove, moveToPane: toPane, split, canSplit, measured, merge, focusPane, resize, setTitle, setData, setDirty, setWatched, setFailed,
   };
 }

@@ -1,11 +1,11 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import ContextMenu, { useContextMenu, type ContextMenuItem } from '../ContextMenu';
 import type { OpenPlace, OpenTab } from '../frame/next/tabs/tabTypes';
 import { ActionSheet } from '../ui/ActionSheet';
 import { Icon } from '../ui/Icon';
-import type { PlusItem } from './plusItems';
+import type { PlusItem, PlusPickerProps } from './plusItems';
 import type { ThreadDetail } from './threadTypes';
 
 const PLACES: readonly OpenPlace[] = ['here', 'right', 'down'];
@@ -30,6 +30,7 @@ export default function PlusMenu({ items, thread, open, canOpen, isNarrow, onPre
   const { menu, showAt, hide } = useContextMenu();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [chosen, setChosen] = useState<OpenPlace>('here');
+  const [picking, setPicking] = useState<{ Picker: ComponentType<PlusPickerProps>; place: OpenPlace } | null>(null);
   const label = t('thread.addTab');
 
   const blocked = (place: OpenPlace): string | undefined => {
@@ -42,7 +43,10 @@ export default function PlusMenu({ items, thread, open, canOpen, isNarrow, onPre
   const rows = (at: OpenPlace): ContextMenuItem[] => items.map((item) => ({
     label: t(item.labelKey),
     icon: <Icon name={item.icon} size={16} />,
-    onClick: () => item.run({ thread, open, place: at }),
+    onClick: () => {
+      if ('Picker' in item) setPicking({ Picker: item.Picker, place: at });
+      else item.run({ thread, open, place: at });
+    },
   }));
 
   const toggle = () => {
@@ -107,6 +111,7 @@ export default function PlusMenu({ items, thread, open, canOpen, isNarrow, onPre
       </button>
       {/* Made at every render, so that the rows open where is chosen now. */}
       {menu && <ContextMenu menu={{ ...menu, items: rows(place), header: label, footer: places }} onClose={hide} />}
+      {picking && <picking.Picker thread={thread} open={open} place={picking.place} onClose={() => setPicking(null)} />}
       {isMobile && <ActionSheet open={sheetOpen} onClose={() => setSheetOpen(false)} title={label} items={rows('here')} />}
     </>
   );

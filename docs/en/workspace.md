@@ -148,13 +148,14 @@ What a thread uses (issues, pull requests, files, storage, wiki pages, threads, 
 
 What waits for you to decide (confirmations and to-dos, questions and permissions of conversations, wiki proposals) stands in one tab. "Actions" in the left column of the new screen opens all of it; "Actions of this thread" in a thread's menu opens what is of that thread and its subthreads. A read-only device cannot see it.
 
-- Switch with "Confirm N" and "To-do N" at the top. A to-do can be read in the detail (there is no way to mark it done yet).
+- Switch with "Confirm N", "To-do N" and "Closed" at the top. A [to-do](#to-dos) is read in the detail and marked as done there. [Closed](#closed) lists the confirmations and to-dos that are over.
 - Items are grouped by thread. A subthread's are in its parent's group, with its title in the row. Wiki proposals form one group. Groups can be folded.
 - One item per row. The leftmost choice is the suggested one. Choosing sends nothing; pressing the chosen one again takes the choice away.
 - Pressing a title, or `Enter`, opens the [detail](#the-detail).
 - When what a button does changes while it is being pressed, nothing is chosen or sent, and it says "It changed. Choose again."
 - Notices about the list appear above the bottom bar. Only the names of what could not be read appear above the list, without moving the rows.
 - What cannot be undone, and what has no choices for a list, offers "Open". It is answered in the detail.
+- "Undo" of a row and of the detail takes no press for half a second after the answer is sent off, so that a double press does not take it back.
 - "Send N" at the bottom sends what was chosen. For 5 seconds each can be taken back with "Undo" in its row or "Undo N" at the bottom. The hub sends them even if you close the tab meanwhile. They go one at a time: a row waiting its turn says "Waiting to be sent", and the same "Undo" takes it out of the line.
 - A choice made before the content changed is not sent. An answer that came back shows why and what you chose, with "Send again" and "Dismiss".
 - Choices not sent yet are kept in this browser, over a reload too.
@@ -179,6 +180,7 @@ The area under a thread's heading can be split into tabs. The first is "Chat" (t
 - "+" opens the "Add a tab" menu. Under it, "Open in" chooses "Current tab" (the pane whose "+" was pressed), "Right" or "Below"; a side where nothing can be split is not offered. At 768px and under it is a sheet from the bottom, and the tab opens in that pane.
 - "Files" and "Storage" open the same kind of tab (only what it starts with differs): a list on the left, the chosen file on the right. See "Files and storage inside a thread" below.
 - "Side chat" starts another conversation in the same thread. A thread has one start tab; on sending, the conversation's tab takes its place. If the start tab was closed meanwhile, the toast's "Open" opens the conversation.
+- "Browser" opens a browser of a server of the thread's project in a tab (for a thread without a project, of the projects its subthreads and conversations work in). Choose one that is already open (an agent's too) or a new page; with one usable server and none open, it opens at once. Closing the tab ("×" or Delete) does not close the browser on the server: it only stops saying the browser is in use, and the server closes it after about 5 minutes unless another screen, device or agent is using it (until then it can be opened again from the list; an agent server lists none). To close it at once, choose "Close the browser too" in the tab's menu (right-click, long press or Shift+F10). You are asked first, and it stops for everyone else using it. One browser is shown in only one place on the screen; the others offer "Show here". A tab that is hidden, or behind a global page such as Settings, disconnects and connects again when shown (what was being typed in the URL bar is kept, its history is not).
 - What is written, with the project, server, folder and permissions chosen for it, stays in this browser until it is sent. A form opened anew while the send is under way waits for it, so nothing is made twice. A text left unsent in the form of a thread with no conversation moves into the side chat when that is opened.
 - An archived thread and a read-only device have no "+".
 - Where the screen is narrow, there is a tab row and the thread has one conversation, the conversation row is left out.
@@ -224,6 +226,24 @@ Reads one item and answers it there. From 900px of panel width it stands beside 
 - A confirmation shows its body, what stops without an answer, the reason and the quotes. **A quote was copied by an agent; the hub has not compared it with the source.** Pictures are not loaded and stand as written, and characters that are invisible or change the reading order are shown as their codes.
 - Questions and permissions of conversations, wiki proposals, plan approvals and questions, execution approvals, and confirmations and questions of workflow runs are answered here too.
 - "Send" sends this one item. It can be taken back for 5 seconds, as in the list.
+
+### To-dos
+
+Work the agent cannot do, such as sending an email or preparing an account. Press a row to open its detail: the steps, what stops without it, and the reasons and quotes. With none, it says "Nothing to do".
+
+- Each code block has a "Copy" button. What is copied is the text as it was written (tabs, spaces and line ends stay, inside lists too). A block that holds invisible characters says so beside the button (they are copied too). Where copying is not possible, the text is selected and you are told.
+- The boxes of the steps (`- [ ]`) are your own memo. They are kept in this browser only (numbers, not the words), are sent neither to the hub nor to the agent, and are no condition of "Mark as done". They are cleared when the content changes.
+- "Mark as done" takes an optional word. One at a time; there is no way to mark several. A row or a key cannot mark a to-do as done.
+- It can be taken back for 5 seconds. Then it is delivered to the agent of the conversation that asked. A to-do that did not come from a conversation is only recorded.
+- A to-do that cannot be undone is opened and read before it can be marked. If the content changes while the button is pressed, nothing is sent.
+- "Ask a question" opens the conversation the to-do came from. It is not shown where there is none or it is archived.
+
+### Closed
+
+The confirmations and to-dos that are over, withdrawn ones too: the 100 answered last, newest first. In a thread's list, those of the thread and its sub-threads. Questions of conversations, wiki proposals and run approvals are not listed.
+
+- Each says when, what was answered, whether it reached the agent and, if not, why. A conversation in use in the CLI says it is waiting for that.
+- "Delivered" is said only where it is known that the conversation took it. Otherwise it says it could not be confirmed, with a button that opens the conversation.
 
 ### Notes with an answer
 

@@ -1,6 +1,7 @@
 import type { KeyboardEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { longPressStyle, useLongPress } from '../../../../hooks/useLongPress';
+import { pressValue, usePressGuard } from '../../../../hooks/usePressGuard';
 import { useTabStripScrolling } from '../../../../hooks/useTabStripScrolling';
 import { Icon } from '../../../ui/Icon';
 import { panelDomId, tabDomId } from './domIds';
@@ -37,6 +38,8 @@ export default function NextTabBar({
   const { t } = useTranslation('workspace');
   const { attachRef, elRef } = useTabStripScrolling(activeId);
   const longPress = useLongPress();
+  // A row moves as a page gets its title, or a tab goes: a "×" is taken only if the press began on it.
+  const guard = usePressGuard(() => {});
   const focusTab = (key: string) => elRef.current?.querySelector<HTMLElement>(`[id="${tabDomId(scope, key)}"]`)?.focus();
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
@@ -67,7 +70,7 @@ export default function NextTabBar({
 
   return (
     <div className="next-tabbar" onFocus={onFocus}>
-      <div className="next-tabs" role="tablist" aria-label={label} ref={attachRef}>
+      <div className="next-tabs" role="tablist" aria-label={label} ref={attachRef} {...guard.handlers}>
         {items.map((item, index) => {
           const active = item.key === activeId;
           return (
@@ -117,6 +120,7 @@ export default function NextTabBar({
                   className="next-tab-close icon-btn"
                   aria-label={t('frame.next.tabs.close', { name: item.title })}
                   tabIndex={active ? 0 : -1}
+                  data-press={pressValue('close', item.key)}
                   onClick={() => onClose(item.key)}
                 >
                   <Icon name="close" size={14} />

@@ -251,6 +251,26 @@ describe('lists', () => {
     expect(service.list({ threadId: loose, state: 'closed' })).toEqual([]);
   });
 
+  it('puts what was closed last first, however long ago it was made', () => {
+    const old = service.withdraw(make().id, 'no');
+    const newer = service.withdraw(make().id, 'no');
+    db.prepare("UPDATE actions SET updated_at = datetime('now', '-1 day') WHERE id = ?").run(newer.id);
+    expect(ids(service.list({ state: 'closed' }))).toEqual([old.id, newer.id]);
+    const first = make();
+    answerWith(first.id);
+    db.prepare("UPDATE actions SET answered_at = datetime('now', '+1 day') WHERE id = ?").run(first.id);
+    expect(ids(service.list({ state: 'closed' }))[0]).toBe(first.id);
+  });
+
+  it('has the closed ones of a thread with those of its sub-threads, and of a sub-thread its own', () => {
+    const sub = threads.create({ title: 'under it', projectId: 1, parentId: thread }).id;
+    const own = service.withdraw(make().id, 'no');
+    const under = service.withdraw(make({}, sub).id, 'no');
+    service.withdraw(make({}, loose).id, 'no');
+    expect(ids(service.list({ threadId: thread, state: 'closed' }))).toEqual([under.id, own.id]);
+    expect(ids(service.list({ threadId: sub, state: 'closed' }))).toEqual([under.id]);
+  });
+
   it('loses the actions of a deleted thread', () => {
     make();
     db.prepare('DELETE FROM tasks WHERE id = ?').run(thread);

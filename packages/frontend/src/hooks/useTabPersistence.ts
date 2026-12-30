@@ -4,7 +4,7 @@ import { stripPaneSuffix, type HostPathApi } from '@azito/shared';
 import { api } from '../api/client';
 import { applyRetargetTabs } from '../lib/retargetTab';
 import { dirtyTabsReplacedByOpen, tabsKeptByOpen } from '../lib/dirtyTabsReplacedByOpen';
-import { closeBrowserGroup } from '../lib/browserGroup';
+import { browserTabKey, closeBrowserGroup, newBrowserGroupId } from '../lib/browserGroup';
 import { fileDisplayName, fileTabPath } from '../lib/serverPath';
 import { normalizeFileTabs } from '../lib/fileTabMigration';
 import { composeTabMigrations, type TabMigrationStep } from '../lib/savedTabMigration';
@@ -713,7 +713,7 @@ export function useTabPersistence(storageKey?: string, options?: TabPersistenceO
 
   const openBrowser = useCallback((serverName: string, existingGroupId?: string) => {
     if (existingGroupId) {
-      const existingTabId = `browser:${serverName}/${existingGroupId}`;
+      const existingTabId = browserTabKey(serverName, existingGroupId);
       if (tabsRef.current.some((t) => t.id === existingTabId)) {
         setActiveTabId(existingTabId);
         return;
@@ -721,8 +721,8 @@ export function useTabPersistence(storageKey?: string, options?: TabPersistenceO
       openTab({ id: existingTabId, type: 'browser', label: t('tab.labels.browser', { server: serverName }), browserData: { serverName, pageId: existingGroupId } });
       return;
     }
-    const pageId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    const tabId = `browser:${serverName}/${pageId}`;
+    const pageId = newBrowserGroupId();
+    const tabId = browserTabKey(serverName, pageId);
     openTab({ id: tabId, type: 'browser', label: t('tab.labels.browser', { server: serverName }), browserData: { serverName, pageId } });
   }, [openTab, setActiveTabId, t]);
 

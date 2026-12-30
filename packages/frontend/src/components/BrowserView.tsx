@@ -141,6 +141,10 @@ interface BrowserViewProps {
    * It fires again on the next (re)connect.
    */
   onPageReady?: () => void;
+  /** What was being typed in the URL bar when this browser was last taken down; restored on mount. */
+  urlDraft?: string;
+  /** Told what stands typed and unsent in the URL bar; undefined when there is nothing of that. */
+  onUrlDraftChange?: (draft: string | undefined) => void;
 }
 
 // {type:'tabs'} からのラベル生成。ページタイトルがあればそれを優先し、無ければ
@@ -163,7 +167,7 @@ function tabTooltip(url: string | null, newTabLabel: string): string {
   return url || newTabLabel;
 }
 
-export default function BrowserView({ serverName, groupId, initialTabId, onActiveTabChange, onActiveTabMeta, onPageReady }: BrowserViewProps) {
+export default function BrowserView({ serverName, groupId, initialTabId, onActiveTabChange, onActiveTabMeta, onPageReady, urlDraft, onUrlDraftChange }: BrowserViewProps) {
   const { t } = useTranslation('browser');
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hiddenInputRef = useRef<HTMLInputElement>(null);
@@ -239,6 +243,14 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
   const urlEditingRef = useRef(false);
   const urlEditedRef = useRef(false);
   const latestUrlRef = useRef('');
+  const onUrlDraftChangeRef = useRef(onUrlDraftChange);
+  onUrlDraftChangeRef.current = onUrlDraftChange;
+  // The draft given at mount belongs to the tab shown then; another tab shown drops it.
+  const restoredDraftRef = useRef(urlDraft === undefined ? null : { tabId: activeTabId, text: urlDraft });
+  const holdDraft = useCallback((draft: string | undefined) => {
+    urlEditedRef.current = draft !== undefined;
+    onUrlDraftChangeRef.current?.(draft);
+  }, []);
 
   // Read inside ws.onmessage via a ref rather than a WS-reset effect dependency,
   // so an identity change on this optional callback (a caller that doesn't
@@ -256,8 +268,10 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
   // タブが替わったときの初期化: 前のタブの表示状態をすべて捨てる。
   // 接続そのもの（ソケット・再接続の予定・接続の状態）は useBrowserSocket が同じ識別子で張り替える。
   useEffect(() => {
-    setUrl('');
-    urlEditedRef.current = false;
+    if (restoredDraftRef.current?.tabId !== activeTabId) restoredDraftRef.current = null;
+    const restored = restoredDraftRef.current?.text;
+    setUrl(restored ?? '');
+    holdDraft(restored);
     latestUrlRef.current = '';
     setFrameDimensions({ cssW: 1024, cssH: 720 });
     frameDimensionsRef.current = { cssW: 1024, cssH: 720 };
@@ -704,7 +718,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
     if (!sent) return;
     // Navigation is confirmed: let subsequent {type:'url'} events (e.g. redirects)
     // sync the URL bar again, even if the input is still focused.
-    urlEditedRef.current = false;
+    holdDraft(undefined);
     setUrl(navigateUrl);
     // Hide the start page immediately, optimistically — don't wait for the
     // server's {type:'url'} round-trip.
@@ -722,27 +736,27 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
       handleNavigate();
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      urlEditedRef.current = false;
+      holdDraft(undefined);
       setUrl(latestUrlRef.current);
     }
   }, [handleNavigate]);
 
   const handleUrlChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    urlEditedRef.current = true;
+    holdDraft(e.target.value);
     setUrl(e.target.value);
   }, []);
 
   const handleUrlFocus = useCallback(() => {
     urlEditingRef.current = true;
     // Keep a draft that differs from the confirmed URL so a reconnect does not overwrite it.
-    if (url === latestUrlRef.current) urlEditedRef.current = false;
+    if (url === latestUrlRef.current) holdDraft(undefined);
   }, [url]);
 
   const handleUrlBlur = useCallback((e: React.FocusEvent<HTMLInputElement>) => {
     urlEditingRef.current = false;
     // Leaving the field empty gives up the draft and shows the current page again.
     if (!urlEditedRef.current || e.currentTarget.value.trim() === '') {
-      urlEditedRef.current = false;
+      holdDraft(undefined);
       setUrl(latestUrlRef.current);
     }
   }, []);

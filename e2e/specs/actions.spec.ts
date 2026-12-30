@@ -30,6 +30,8 @@ test('choose eight, send them, take two back: six are answered in the ledger', a
 
   for (let n = 1; n <= 8; n += 1) await row(n).getByRole('button', { name: new RegExp(`進める ${n}$`) }).click();
   await app.getByRole('button', { name: '8 件を送信' }).click();
+  // A row takes no undo right after its answer is sent off: that would be the second of a double press.
+  await app.waitForTimeout(600);
   await row(1).getByRole('button', { name: '取り消す' }).click();
   await row(2).getByRole('button', { name: '取り消す' }).click();
   await expect(row(1).getByRole('button', { name: /進める 1$/ })).toHaveAttribute('aria-pressed', 'true');
@@ -230,6 +232,7 @@ test('what cannot be undone is opened before it is answered, a proposal to the w
   await detail.getByRole('button', { name: '開く' }).click();
   await detail.getByRole('radio', { name: /消す/ }).click();
   await detail.getByRole('button', { name: '送る' }).click();
+  await app.waitForTimeout(600);
   await detail.getByRole('button', { name: '取り消す' }).click();
   await expect(detail.getByRole('button', { name: '送る' })).toBeVisible();
   expect((await harness.api<{ state: string }>(`/actions/${id}`)).state).toBe('open');

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from 'i18next';
 import '../../i18n';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
+import { CANCEL_ARM_MS } from './useSendAnswers';
 import ActionRow from './ActionRow';
 import ActionsTab from './ActionsTab';
 import { DRAFTS_KEY, loadDraftsOnOpen } from './answerDrafts';
@@ -250,6 +251,7 @@ describe('answering', () => {
     await mount();
     await choose('Yes 1');
     await press('Send 1');
+    await wait(CANCEL_ARM_MS);
     await press('Undo', row('Question 1'));
     expect(screen.getByRole('button', { name: /Yes 1$/ })).toHaveAttribute('aria-pressed', 'true');
     await press('Send 1');
@@ -294,6 +296,7 @@ describe('answering', () => {
     await press('Send 1');
     expect(hub.posts[1].id).not.toBe(hub.posts[0].id);
     expect(row('Question 1')).toHaveTextContent('Previous answer:');
+    await wait(CANCEL_ARM_MS);
     await press('Undo', row('Question 1'));
     expect(screen.getByRole('button', { name: /No 1$/ })).toHaveAttribute('aria-pressed', 'true');
   });
@@ -657,6 +660,7 @@ describe('taking back while the reply to the send is on its way', () => {
 
   it.each([['row', 'Undo'], ['bar', 'Undo 1']])('takes it back from the %s, and the late reply does not bring it back', async (_where, name) => {
     const reply = await sendAndWait();
+    await wait(CANCEL_ARM_MS);
     await press(name);
     expect(hub.cancels).toHaveLength(1);
     await act(async () => { reply(); });
@@ -745,6 +749,7 @@ describe('answers that wait their turn', () => {
 
   it('takes one out of the line from its row: it is never sent', async () => {
     const reply = await sendThree();
+    await wait(CANCEL_ARM_MS);
     await press('Undo', row('Question 2'));
     expect(screen.getByRole('button', { name: /Yes 2$/ })).toHaveAttribute('aria-pressed', 'true');
     await reply();
@@ -764,6 +769,7 @@ describe('answers that wait their turn', () => {
     hub.replyGate = new Promise<void>(() => {});
     await press('Send 2');
     expect(hub.held.map((held) => held.itemId)).toEqual(['2', '1']);
+    await wait(CANCEL_ARM_MS);
     await press('Undo', row('Question 2'));
     expect(hub.cancels).toEqual([hub.posts[0].id]);
     expect(hub.held.map((held) => held.itemId)).toEqual(['1']);
@@ -779,6 +785,7 @@ describe('answers that wait their turn', () => {
     await choose('Yes 1');
     hub.replyGate = new Promise<void>(() => {});
     await press('Send 2');
+    await wait(CANCEL_ARM_MS);
     await press('Undo', row('Question 2'));
     expect(row('Question 2')).not.toHaveTextContent('Waiting to be sent');
     expect(row('Question 2')).not.toHaveTextContent('No such held answer');
@@ -799,6 +806,7 @@ describe('answers that wait their turn', () => {
 
   it('keeps the row\'s undo the same button when the hub shows the answer during a press', async () => {
     const reply = await sendThree();
+    await wait(CANCEL_ARM_MS);
     const release = press_('touch', () => within(row('Question 1')).getByRole('button', { name: 'Undo' }));
     await notify();
     expect(row('Question 1')).toHaveTextContent('Sending in');

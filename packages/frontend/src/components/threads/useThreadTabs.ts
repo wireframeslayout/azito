@@ -13,7 +13,7 @@ export type ThreadTabHost = Pick<TabBodyProps<TabData['thread']>, 'open' | 'setD
 function threadConfig(threadId: number): TabSetConfig {
   const rules = threadRules(threadId);
   const key = threadTabsKey(threadId);
-  return { rules, load: () => loadTabs(key, rules), save: (saved) => saveTabs(key, saved) };
+  return { rules, storageKey: key, load: () => loadTabs(key, rules), save: (saved) => saveTabs(key, saved) };
 }
 
 /** The element id of the content of a tab inside a thread. */
