@@ -1,7 +1,8 @@
 .actions-split { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .actions-list { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .actions-list[hidden] { display: none; }
-.actions-split[data-wide] .actions-list { flex: 0 0 44%; max-width: 560px; }
+/* Never narrower than a row needs to stay on one line (the container query of actions.css). */
+.actions-split[data-wide] .actions-list { flex: 0 0 clamp(560px, 48%, 720px); }
 
 .action-detail { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-card); font-size: var(--font-md); line-height: var(--leading-body); overflow-wrap: anywhere; }
 .action-detail.is-empty { align-items: center; justify-content: center; padding: var(--space-4); color: var(--text-dim); text-align: center; }

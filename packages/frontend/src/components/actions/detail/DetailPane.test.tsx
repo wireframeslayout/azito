@@ -240,7 +240,7 @@ describe('what is opened', () => {
     await mount();
     await open('Question 1');
     await choose(/Yes 1/);
-    await type(/Note for/, 'careful');
+    await type('Note in the detail', 'careful');
     expect(sendable()).toBe(true);
     hub.items = [irreversible(1, { rev: '2' })];
     hub.details.set('1', actionDetail(hub.items[0], { detail: 'another body' }));
@@ -248,7 +248,7 @@ describe('what is opened', () => {
     expect(detail()).toHaveTextContent('The content changed');
     expect(detail()).toHaveTextContent('Body');
     expect(within(detail()).getByRole('radio', { name: /Yes 1/ })).toHaveAttribute('aria-checked', 'true');
-    expect(within(detail()).getByRole('textbox', { name: /Note for/ })).toHaveValue('careful');
+    expect(within(detail()).getByRole('textbox', { name: 'Note in the detail' })).toHaveValue('careful');
     expect(sendable()).toBe(false);
     await pressSend();
     expect(hub.posts).toEqual([]);
@@ -358,7 +358,7 @@ describe('what stays', () => {
     hub.items = [confirmation(1)];
     await mount();
     await open('Question 1');
-    await type(/Note for/, 'what I meant');
+    await type('Note in the detail', 'what I meant');
     hub.items = [];
     await notify();
     expect(detail()).toHaveTextContent('Answered elsewhere');

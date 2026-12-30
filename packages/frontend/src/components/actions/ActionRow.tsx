@@ -224,7 +224,7 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
       {/* Not under the cover: the field, and the place of the caret, stay while the answer is on its way. */}
       {commentShown && (
         <RowComment
-          title={row.title}
+          label={t('actions.comment.label', { title: row.title })}
           value={comment ?? ''}
           readOnly={!editable}
           hint={noteOnly ? t('actions.comment.only') : null}

@@ -176,7 +176,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
             {!unanswerable && kind?.Answer && props && <kind.Answer {...props} />}
             {!unanswerable && item.commentable !== null && (
               <RowComment
-                title={item.title}
+                label={t('actions.detail.note')}
                 value={draft?.comment ?? ''}
                 readOnly={waiting !== undefined || busy}
                 hint={noteOnly ? t('actions.comment.only') : null}

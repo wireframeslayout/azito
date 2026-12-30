@@ -126,13 +126,13 @@ The button left of "⋯" in a thread's header shows what the thread made, what i
 
 What waits for you to decide (confirmations and to-dos, questions and permissions of conversations, wiki proposals) stands in one tab. "Actions" in the left column of the new screen opens all of it; "Actions of this thread" in a thread's menu opens what is of that thread and its subthreads. A read-only device cannot see it.
 
-- Switch with "Confirm N" and "To-do N" at the top. To-dos are listed by title only for now.
+- Switch with "Confirm N" and "To-do N" at the top. A to-do can be read in the detail (there is no way to mark it done yet).
 - Items are grouped by thread. A subthread's are in its parent's group, with its title in the row. Wiki proposals form one group. Groups can be folded.
 - One item per row. The leftmost choice is the suggested one. Choosing sends nothing; pressing the chosen one again takes the choice away.
-- Pressing a title shows the whole of the title and choices, and why an answer came back.
+- Pressing a title, or `Enter`, opens the [detail](#the-detail).
 - When what a button does changes while it is being pressed, nothing is chosen or sent, and it says "It changed. Choose again."
 - Notices about the list appear above the bottom bar. Only the names of what could not be read appear above the list, without moving the rows.
-- What cannot be undone, and what has no choices for a list, offers "Open". In this version it is answered on the current screen.
+- What cannot be undone, and what has no choices for a list, offers "Open". It is answered in the detail.
 - "Send N" at the bottom sends what was chosen. For 5 seconds each can be taken back with "Undo" in its row or "Undo N" at the bottom. The hub sends them even if you close the tab meanwhile. They go one at a time: a row waiting its turn says "Waiting to be sent", and the same "Undo" takes it out of the line.
 - A choice made before the content changed is not sent. An answer that came back shows why and what you chose, with "Send again" and "Dismiss".
 - Choices not sent yet are kept in this browser, over a reload too.
@@ -159,6 +159,17 @@ The area under a thread's heading can be split into tabs. The first is "Chat" (t
 - Tabs, panes, selections and dividers are saved in this browser for each thread: the 50 threads opened last (and those with a tab open now). Closing a thread's tab keeps them.
 - An unsaved edit in a tab inside marks the thread's tab. Closing that tab or switching screens names what would be lost.
 - When the content is narrow they are shown in one row, as above.
+
+### The detail
+
+Reads one item and answers it there. From 900px of panel width it stands beside the list; narrower, it takes the place of the list, and "Back to the list" (`Esc`) returns to the row.
+
+- Beside the list, the detail follows the row you are on. **Being shown is not being opened.** What cannot be undone, and what is answered only once opened, cannot be answered until you press "Open" or `Enter` and the content has been read. This is not saved: after a reload it is opened again.
+- When the content changes after it was opened, the changed fields are named and it is no longer opened. What you chose and wrote stays, but nothing is sent until you choose again. An item that is opened first is read once more just before it is sent.
+- At the top: the thread, the number of the conversation that asked (press it to open), and when it was asked.
+- A confirmation shows its body, what stops without an answer, the reason and the quotes. **A quote was copied by an agent; the hub has not compared it with the source.** Pictures from outside are not loaded by themselves, and characters that are invisible or change the reading order are shown as their codes.
+- Questions and permissions of conversations, wiki proposals, plan approvals and questions, execution approvals, and confirmations and questions of workflow runs are answered here too.
+- "Send" sends this one item. It can be taken back for 5 seconds, as in the list.
 
 ### Notes with an answer
 
