@@ -20,6 +20,8 @@ export interface TabData {
   conversations: { threadId: number };
   /** The archived threads. */
   'thread-archive': Record<string, never>;
+  /** What a thread uses, and its note, inside its own tabs only. */
+  references: { threadId: number };
   /** What a thread made, used, changed and did, inside its own tabs only. */
   activity: { threadId: number };
   /** The form for a new thread. `projectId`: the project it was asked for from, until the form has taken it. */

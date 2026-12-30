@@ -44,7 +44,8 @@ vi.mock('../../../hooks/useNotificationChannel', async () => {
 });
 vi.mock('../../../hooks/useChatSessions', () => ({ useChatSessions: () => [] }));
 vi.mock('../../../hooks/useAgentActivity', () => ({ useAgentActivity: () => ({ entries: new Map(), finishedEntries: [] }) }));
-vi.mock('../../../hooks/useWorkspaceCatalog', () => ({ useWorkspaceCatalog: () => ({ allProjects: [{ id: 1, name: 'alpha' }] }) }));
+vi.mock('../../../hooks/useWorkspaceCatalog', () => ({ useWorkspaceCatalog: () => ({ allProjects: [{ id: 1, name: 'alpha' }], allTasks: [] }) }));
+vi.mock('../../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openTerminal: vi.fn() }) }));
 vi.mock('../../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ onOpenTask: mocks.openTask }) }));
 vi.mock('../../../hooks/useServerPath', () => ({ useServerPathApi: () => () => null }));
 vi.mock('../../../hooks/useIsMobile', () => ({ useIsMobile: () => mocks.mobile }));
@@ -147,7 +148,7 @@ describe('the activity panel', () => {
     answers.artifacts = ok({
       artifacts: [{
         kind: 'reference', threadId: 612, at: '2027-01-01T00:00:00Z',
-        reference: { id: 3, threadId: 612, kind: 'storage', title: '', target: { projectId: 1, key: 'docs/plan.md' }, createdAt: '2027-01-01 00:00:00' },
+        reference: { id: 3, threadId: 612, kind: 'storage', title: '', target: { projectId: 1, key: 'projects/1/docs/plan.md' }, createdAt: '2027-01-01 00:00:00' },
       }, { kind: 'note', threadId: 612, version: 2, at: '2027-01-01T00:00:00Z' }],
       total: 2,
     });
@@ -464,7 +465,7 @@ describe('reading again', () => {
 });
 
 describe('the focus after opening', () => {
-  const stored = { kind: 'storage', id: 3, threadId: 612, title: 'plan', target: { projectId: 1, key: 'plan.md' }, createdAt: '2027-01-01 00:00:00' };
+  const stored = { kind: 'storage', id: 3, threadId: 612, title: 'plan', target: { projectId: 1, key: 'projects/1/plan.md' }, createdAt: '2027-01-01 00:00:00' };
 
   it('goes to the content of the tab that was opened', async () => {
     answers.artifacts = ok({ artifacts: [{ kind: 'reference', threadId: 612, at: '2027-01-01T00:00:00Z', reference: stored }], total: 1 });

@@ -11,6 +11,7 @@ import ReadScopeGate from '../../../ReadScopeGate';
 import ThreadArchive from '../../../threads/ThreadArchive';
 import StorageFilePreview from '../../../StorageFilePreview';
 import ActivityTab from '../../../threads/activity/ActivityTab';
+import ReferencesTab from '../../../threads/references/ReferencesTab';
 import { ThreadChatContext } from '../../../threads/threadChatContext';
 import NewThread from '../../../threads/NewThread';
 import ThreadView from '../../../threads/ThreadView';
@@ -86,6 +87,15 @@ function ActivityBody({ isVisible }: TabBodyProps<TabData['activity']>) {
   return <ActivityTab isVisible={isVisible} />;
 }
 
+function ReferencesBody({ isVisible, setDirty }: TabBodyProps<TabData['references']>) {
+  return (
+    <ReadScopeGate>
+      <ReferencesTab isVisible={isVisible} setDirty={(dirty) => setDirty(dirty)} />
+    </ReadScopeGate>
+  );
+}
+
+const referencesId = (data: TabData['references']): string => `references:${data.threadId}`;
 const activityId = (data: TabData['activity']): string => `activity:${data.threadId}`;
 const conversationsId = (data: TabData['conversations']): string => `conversations:${data.threadId}`;
 const threadName = (data: TabData['thread'], { threads }: TabTitleContext): string | null =>
@@ -295,6 +305,19 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     closeConfirm: () => null,
     closable: true,
     level: 'screen',
+  },
+  references: {
+    parse: shape<TabData['references']>({ threadId: count }),
+    idOf: referencesId,
+    watchedId: referencesId,
+    threadOf: () => null,
+    renameServer: (data) => data,
+    title: (_data, _savedTitle, { t }) => t('workspace:threadReferences.title'),
+    icon: () => ({ name: 'link' }),
+    Body: ReferencesBody,
+    closeConfirm: confirmDirtyClose,
+    closable: true,
+    level: 'thread',
   },
   activity: {
     parse: shape<TabData['activity']>({ threadId: count }),

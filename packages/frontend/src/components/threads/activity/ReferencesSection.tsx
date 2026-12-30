@@ -4,6 +4,7 @@ import { Button } from '../../ui';
 import ActivityRow from './ActivityRow';
 import { useActivityRows, type RowSpec } from './activityRows';
 import ActivitySection from './ActivitySection';
+import { openFrom } from './openFrom';
 import type { ActivityHost } from './threadActivityContext';
 import { useSteadyRows } from './steadyRows';
 import { useActivityNotices, useSectionRead } from './useThreadActivity';
@@ -42,6 +43,10 @@ export default function ReferencesSection({ host, isVisible, onOpened }: Section
     .filter((row): row is RowSpec => row !== null)
     .sort((a, b) => timeOf(b.at) - timeOf(a.at));
   const count = read ? specs.length : null;
+  const openAll = () => {
+    const data = { threadId: host.threadId };
+    openFrom(onOpened, () => host.open('references', data), host.panelId('references', data));
+  };
   return (
     <ActivitySection
       name="references"
@@ -58,10 +63,9 @@ export default function ReferencesSection({ host, isVisible, onOpened }: Section
       emptyText={count === 0 ? t('threadActivity.noReferences') : null}
     >
       <ul className="activity-list">{specs.slice(0, SHOWN).map((row) => <ActivityRow key={row.key} row={row} />)}</ul>
-      {specs.length > 0 && (
+      {read && (
         <div className="activity-more">
-          <Button size="sm" variant="ghost" disabled>{t('threadActivity.showAll')}</Button>
-          <span className="activity-row-reason">{t('threadActivity.reason.references')}</span>
+          <Button size="sm" variant="ghost" onClick={openAll}>{t('threadActivity.showAll')}</Button>
         </div>
       )}
     </ActivitySection>

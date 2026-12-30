@@ -1,0 +1,101 @@
+import type { ThreadReference } from '@azito/contract';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { callApiWithStatus } from '../../../api/contractClient';
+import { useChatSessions } from '../../../hooks/useChatSessions';
+import { useCrossProjectNavigation } from '../../../hooks/useCrossProjectNavigation';
+import { useServerPathApi } from '../../../hooks/useServerPath';
+import { useWorkspaceCatalog } from '../../../hooks/useWorkspaceCatalog';
+import { fileTabPath } from '../../../lib/serverPath';
+import type { ChatSession } from '../../chat/sessionTypes';
+import { useOpenThread } from '../../frame/next/useOpenThread';
+import { openFrom } from '../activity/openFrom';
+import type { ActivityHost } from '../activity/threadActivityContext';
+import { isWebUrl, openReference, type ReferenceOpening, type RowTarget } from './referenceKinds';
+
+type Archived = ChatSession[] | 'failed';
+
+/** The archived conversations, read only when a number is asked for that no open conversation or window has. */
+function useArchivedChats() {
+  const asked = useRef(new Set<number>());
+  asked.current.clear();
+  const readFor = useRef('');
+  const [archived, setArchived] = useState<Archived | null>(null);
+  // After every draw: the numbers not found are known only once the rows have been made.
+  useEffect(() => {
+    const numbers = [...asked.current].sort().join(',');
+    if (numbers === '' || numbers === readFor.current) return;
+    readFor.current = numbers;
+    void callApiWithStatus('GET /api/sessions', { query: { archived: 'true' } }).then(
+      ({ status, body }) => setArchived(status === 200 ? body as ChatSession[] : 'failed'),
+      () => setArchived('failed'),
+    );
+  });
+  return { archived, ask: (number: number) => { asked.current.add(number); } };
+}
+
+/** What pressing a reference does here. `onOpened` follows whatever is opened inside AZITO. */
+export function useReferenceTargets(host: ActivityHost, onOpened: () => void): (reference: ThreadReference) => RowTarget {
+  const { t } = useTranslation('workspace');
+  const chats = useChatSessions();
+  const { allProjects, allTasks } = useWorkspaceCatalog();
+  const { openTerminal } = useCrossProjectNavigation();
+  const openThread = useOpenThread();
+  const serverPathApi = useServerPathApi();
+  const { archived, ask } = useArchivedChats();
+
+  const opening = (open: () => void, panelId?: string): RowTarget => ({ run: () => openFrom(onOpened, open, panelId) });
+  const reason = (name: string): RowTarget => ({ reason: t(`threadActivity.reason.${name}`) });
+
+  const chat = ({ id, projectId, title }: ChatSession): RowTarget => {
+    if (host.detail.data?.conversationList.some((c) => c.id === id)) {
+      return opening(() => host.selectConversation(id), host.panelId('conversations', { threadId: host.threadId }));
+    }
+    const data = { projectId, sessionId: id };
+    return opening(() => host.open('chat', data, title), host.panelId('chat', data));
+  };
+
+  const terminal = (number: number): RowTarget => {
+    const owners = [
+      ...allProjects.map((project) => ({ projectId: project.id, windows: project.windows })),
+      ...allTasks.map((task) => ({ projectId: task.projectId ?? undefined, windows: task.windows })),
+    ];
+    for (const { projectId, windows } of owners) {
+      const found = windows?.find((w) => w.id === number);
+      if (found) return opening(() => openTerminal({ serverName: found.serverName, target: found.tmuxTarget, windowId: found.id }, projectId));
+    }
+    return null;
+  };
+
+  const windowNumber = (number: number): RowTarget => {
+    const open = chats.find((c) => c.number === number);
+    if (open) return chat(open);
+    const window = terminal(number);
+    if (window) return window;
+    // A window that was moved into a chat is that conversation.
+    const moved = chats.find((c) => c.formerNumbers.includes(number));
+    if (moved) return chat(moved);
+    ask(number);
+    if (archived === null) return reason('loading');
+    if (archived === 'failed') return reason('conversations');
+    const put = archived.find((c) => c.number === number || c.formerNumbers.includes(number));
+    return put ? chat(put) : reason('window');
+  };
+
+  const on: ReferenceOpening = {
+    web: (url) => (url !== null && isWebUrl(url) ? { href: url } : reason('url')),
+    file: ({ projectId, serverName, path }) => {
+      const api = serverPathApi(serverName);
+      // The server's OS is not known yet.
+      if (!api) return reason('server');
+      const data = { serverName, path: fileTabPath(api, path), projectId };
+      return opening(() => host.open('file', data, path.split(/[\\/]/).pop()), host.panelId('file', data));
+    },
+    storageFile: (data) => opening(() => host.open('storage-file', data, data.originalName), host.panelId('storage-file', data)),
+    thread: (threadId, title) => opening(() => openThread({ threadId, title: title || null, focus: true })),
+    window: windowNumber,
+    reason,
+  };
+
+  return (reference) => openReference(reference, on);
+}
