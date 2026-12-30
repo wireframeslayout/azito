@@ -12,7 +12,7 @@ import { useIsolatedTmux } from '../../test/isolatedTmux';
 
 const SERVER = { name: 'local', type: 'local', defaultMux: 'tmux', muxRuntime: 'system' } as ServerConfig;
 // Folder names with spaces and symbols.
-const NAMES = ['with space', '日本語', "it's", 'say "hi"', '$HOME', 'a;b', 'ends;', 'ends\\;', 'a & b', '(1)', '#{session_name}', '#(touch ran)', 'C#'];
+const NAMES = ['with space', '日本語', "it's", 'say "hi"', '$HOME', 'a;b', 'ends;', 'ends\\;', 'a & b', '(1)', '#{session_name}', '#(touch ran)', 'C#', '#[fg=red]', 'a#[b', '##[x', '##{x}', 'a##', '#'];
 
 describe('a window made in a folder', () => {
   useIsolatedTmux();

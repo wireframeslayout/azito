@@ -120,10 +120,10 @@ const LINKED_SESSION_PREFIX = '_azito_';
 /** tmux reads an argument that ends with `;` as a command separator and drops the `;`; a `\;` ending keeps it. */
 const tmuxLiteralArg = (text: string): string => (text.endsWith(';') ? `${text.slice(0, -1)}\\;` : text);
 
-/** `-c` of new-session / new-window, with the folder's name passed to tmux as it is written. */
+/** `-c` of new-session / new-window, with the folder's name passed to tmux as it is written: `##` is `#` to it, except before `[`. */
 function startDirectoryArgs(directory: string | undefined): string[] {
   if (directory === undefined) return [];
-  return ['-c', directory.replace(/#/g, '##').replace(/;$/, '\\;')];
+  return ['-c', directory.replace(/#+(?!#|\[)/g, (hashes) => hashes + hashes).replace(/;$/, '\\;')];
 }
 
 export class TmuxClient implements IMuxClient {
