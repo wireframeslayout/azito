@@ -31,18 +31,25 @@ interface FieldsProps {
 export function ModelEffortFields({ value, onChange }: FieldsProps) {
   const { t } = useTranslation('chat');
   const { agents } = useAgentDefinitions('worker');
-  const effortId = useId();
   return (
     <>
       <FormField label={t('model')}>
         <ModelSelect placeholder={t('default')} models={agents.find((agent) => agent.type === 'claude')?.models ?? []} value={value.model} onChange={(model) => onChange({ ...value, model })} />
       </FormField>
-      <FormField label={t('effort')} htmlFor={effortId}>
-        <FormSelect id={effortId} value={value.effort} onChange={(e) => onChange({ ...value, effort: e.target.value as Effort | '' })}>
-          <option value="">{t('default')}</option>
-          {EFFORTS.map((effort) => <option key={effort} value={effort}>{effort}</option>)}
-        </FormSelect>
-      </FormField>
+      <EffortField value={value.effort} onChange={(effort) => onChange({ ...value, effort })} />
     </>
+  );
+}
+
+export function EffortField({ value, onChange }: { value: Effort | ''; onChange: (value: Effort | '') => void }) {
+  const { t } = useTranslation('chat');
+  const effortId = useId();
+  return (
+    <FormField label={t('effort')} htmlFor={effortId}>
+      <FormSelect id={effortId} value={value} onChange={(e) => onChange(e.target.value as Effort | '')}>
+        <option value="">{t('default')}</option>
+        {EFFORTS.map((effort) => <option key={effort} value={effort}>{effort}</option>)}
+      </FormSelect>
+    </FormField>
   );
 }
