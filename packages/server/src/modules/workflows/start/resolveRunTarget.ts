@@ -16,7 +16,7 @@ import { checkWorkspace, type Workspace, type WorkspaceDeps } from './checkWorks
 import { problem, type StartProblem } from './problems';
 
 /** Why no conversation of the project can start in its folder on the server (the folder, the user's trust), or null. */
-export type ProjectFolderRefusal = (projectId: number, serverName: string) => Promise<{ code: string; message: string } | null>;
+export type ProjectFolderRefusal = (projectId: number, serverName: string) => Promise<{ code: string; message: string; path?: string } | null>;
 
 export interface RunTargetDeps extends WorkspaceDeps {
   projectRepo: IProjectRepository;
@@ -71,7 +71,7 @@ export async function resolveRunTarget(task: ThreadTask, request: WorkflowRunReq
     let folderOk = false;
     if (usable) {
       const refusal = await deps.folderRefusal(projectId, usable.name);
-      if (refusal) problems.push(problem(refusal.code, refusal.message));
+      if (refusal) problems.push({ stepId: null, ...refusal });
       else folderOk = true;
     }
     const allowedRoot = projectServer?.workingDirectory ?? null;
@@ -92,7 +92,7 @@ export async function resolveRunTarget(task: ThreadTask, request: WorkflowRunReq
     baseBranch = await resolveAndDetectBaseBranch(asked, projectServer, project, transport, workingDir);
     if (baseBranch === null && usable) problems.push(problem('no_base_branch', 'There is no branch to work from'));
 
-    if (folderOk && usable && baseBranch !== null && problems.length === 0) {
+    if (request.workspace !== undefined && folderOk && usable && baseBranch !== null && problems.length === 0) {
       try {
         workspace = await checkWorkspace({
           mode: request.workspace,
@@ -139,7 +139,7 @@ export async function resolveRunTarget(task: ThreadTask, request: WorkflowRunReq
       },
       task: {
         title: task.title,
-        description: request.request,
+        description: request.request ?? '',
         workingDirectory,
         skipPr: request.skipPr ?? task.skipPr,
         selfReviewMaxAttempts: task.selfReviewMaxAttempts,

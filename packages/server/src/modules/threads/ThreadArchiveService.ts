@@ -1,3 +1,4 @@
+import type { KeptReason } from '../git/keptReason';
 import { isOperatorEquivalent, type Principal } from '../../shared/auth/Principal';
 import { ThreadError, type NewThread, type Thread } from './Thread';
 import type { SqliteThreadRepository } from './SqliteThreadRepository';
@@ -16,7 +17,7 @@ export interface ThreadRunCloser {
    * Stops the run and cleans up its window, worktree and temporary files, then marks the thread archived. Resolves with
    * the worktree it left where it is, if it left one.
    */
-  close(threadId: number, principal: Principal): Promise<{ path: string; reason: string } | void>;
+  close(threadId: number, principal: Principal): Promise<KeptPath | void>;
   /**
    * Marks the latest run open again, without creating a run, window or worktree. A run of the other execution system keeps
    * its state: it is not gone on with, and only the thread's mark comes off.
@@ -37,11 +38,10 @@ export interface ThreadConversationCloser {
   reopened(threadId: number): void;
 }
 
-export interface KeptThreadWorktree {
-  threadId: number;
-  path: string;
-  reason: string;
-}
+/** A worktree left where it is, as the answer of an archive lists it. */
+export type KeptPath = KeptReason & { path: string };
+
+export type KeptThreadWorktree = KeptPath & { threadId: number };
 
 export interface ArchiveOptions {
   /** The person was told what conversations are at work and agreed that they are stopped. */

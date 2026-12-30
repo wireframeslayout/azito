@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { activeConversationSchema, archiveThreadBodySchema, apiErrorSchema, okSchema, runEngineErrorCodeSchema, startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema, projectClosingErrorCodeSchema } from '../common';
+import { keptWorktreeSchema } from '../keptWorktree';
 import type { RouteDefinition } from '../route';
 import { windowSchema } from './shapes';
 
@@ -161,7 +162,7 @@ export const taskRouteContract = {
   },
   'DELETE /api/tasks/:id': {
     summary: 'Delete a task, its window and its worktree. 409 while a workflow run has not stopped, or its worktree holds what would be lost.',
-    params: id, response: okSchema, errors: { ...notFound, 409: apiErrorSchema.extend({ code: z.string() }) },
+    params: id, response: okSchema, errors: { ...notFound, 409: apiErrorSchema.extend({ code: z.string(), worktree: keptWorktreeSchema.optional() }) },
     /** After `worktree_unverifiable`: delete the task and leave whatever is at the worktree's place. */
     query: z.object({ forgetWorktree: z.enum(['true']).optional() }),
   },

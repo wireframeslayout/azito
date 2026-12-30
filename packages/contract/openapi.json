@@ -6541,6 +6541,47 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "worktree": {
+                      "type": "object",
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "not_on_branch",
+                            "uncommitted_changes",
+                            "ignored_files",
+                            "unseen_changes",
+                            "nested_worktree",
+                            "nested_repository",
+                            "in_use",
+                            "git_refused",
+                            "changes_unreadable",
+                            "index_unreadable",
+                            "server_missing",
+                            "unconfirmed",
+                            "check_failed"
+                          ]
+                        },
+                        "detail": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "reason",
+                        "code",
+                        "detail"
+                      ]
                     }
                   },
                   "required": [
@@ -56803,6 +56844,445 @@
         }
       }
     },
+    "/api/threads/{id}/workflow-runs/{runId}": {
+      "get": {
+        "summary": "Where each step of a workflow run stands.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "runId": {
+                      "type": "number"
+                    },
+                    "number": {
+                      "type": "number"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "stopping": {
+                      "type": "boolean"
+                    },
+                    "unstopped": {
+                      "type": "boolean"
+                    },
+                    "held": {
+                      "type": "boolean"
+                    },
+                    "workflowLabel": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "request": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "worktreePath": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "branch": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "startedAt": {
+                      "type": "string"
+                    },
+                    "endedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "agent",
+                              "evaluate"
+                            ]
+                          },
+                          "after": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "when": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          },
+                          "question": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "pending",
+                              "running",
+                              "confirm",
+                              "done",
+                              "failed",
+                              "skipped",
+                              "stopped"
+                            ]
+                          },
+                          "attempt": {
+                            "type": "number"
+                          },
+                          "waitingItem": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "source": {
+                                    "type": "string",
+                                    "enum": [
+                                      "run_step",
+                                      "session_request"
+                                    ]
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "source",
+                                  "id"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "partners": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "rowId": {
+                                  "type": "number"
+                                },
+                                "name": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "state": {
+                                  "type": "string",
+                                  "enum": [
+                                    "running",
+                                    "confirm",
+                                    "done",
+                                    "failed",
+                                    "cancelled"
+                                  ]
+                                },
+                                "reason": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "summary": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "choice": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "sessionId": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "sessionNumber": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "rowId",
+                                "name",
+                                "state",
+                                "reason",
+                                "summary",
+                                "choice",
+                                "sessionId",
+                                "sessionNumber"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "kind",
+                          "after",
+                          "status",
+                          "attempt",
+                          "waitingItem",
+                          "partners"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "runId",
+                    "number",
+                    "status",
+                    "active",
+                    "stopping",
+                    "unstopped",
+                    "held",
+                    "workflowLabel",
+                    "request",
+                    "worktreePath",
+                    "branch",
+                    "startedAt",
+                    "endedAt",
+                    "steps"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "Invalid request"
+                        },
+                        "code": {
+                          "type": "string",
+                          "const": "invalid_request"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "issues"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "Invalid request"
+                        },
+                        "code": {
+                          "type": "string",
+                          "const": "invalid_request"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "issues"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/transcripts": {
       "get": {
         "summary": "The conversations on the hub's machine, newest first.",
@@ -98647,22 +99127,48 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "threadId": {
-                            "type": "integer",
-                            "exclusiveMinimum": 0,
-                            "maximum": 9007199254740991
-                          },
                           "path": {
                             "type": "string"
                           },
                           "reason": {
                             "type": "string"
+                          },
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "not_on_branch",
+                              "uncommitted_changes",
+                              "ignored_files",
+                              "unseen_changes",
+                              "nested_worktree",
+                              "nested_repository",
+                              "in_use",
+                              "git_refused",
+                              "changes_unreadable",
+                              "index_unreadable",
+                              "server_missing",
+                              "unconfirmed",
+                              "check_failed"
+                            ]
+                          },
+                          "detail": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "threadId": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
                           }
                         },
                         "required": [
-                          "threadId",
                           "path",
-                          "reason"
+                          "reason",
+                          "code",
+                          "detail",
+                          "threadId"
                         ]
                       }
                     }
@@ -102270,6 +102776,35 @@
                             "repository"
                           ]
                         },
+                        "previousWorktree": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "path": {
+                                  "type": "string"
+                                },
+                                "branch": {
+                                  "type": "string"
+                                },
+                                "serverName": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "path",
+                                "branch",
+                                "serverName"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "externalText": {
                           "anyOf": [
                             {
@@ -102308,6 +102843,9 @@
                               },
                               "message": {
                                 "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -102323,6 +102861,7 @@
                         "workflow",
                         "steps",
                         "target",
+                        "previousWorktree",
                         "externalText",
                         "problems"
                       ]
@@ -102693,9 +103232,7 @@
                 },
                 "required": [
                   "workflow",
-                  "defaultProfile",
-                  "workspace",
-                  "request"
+                  "defaultProfile"
                 ],
                 "additionalProperties": false
               }
@@ -103012,6 +103549,35 @@
                         "repository"
                       ]
                     },
+                    "previousWorktree": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string"
+                            },
+                            "branch": {
+                              "type": "string"
+                            },
+                            "serverName": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "branch",
+                            "serverName"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "externalText": {
                       "anyOf": [
                         {
@@ -103050,6 +103616,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -103065,6 +103634,7 @@
                     "workflow",
                     "steps",
                     "target",
+                    "previousWorktree",
                     "externalText",
                     "problems"
                   ]

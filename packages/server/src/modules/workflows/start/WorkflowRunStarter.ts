@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import type { WorkflowRunPreview, WorkflowRunRequest, WorkflowRunStart } from '@azito/contract';
+import type { WorkflowRunPreview, WorkflowRunProgress, WorkflowRunRequest, WorkflowRunStart } from '@azito/contract';
 import type { RunRef, RunSummary } from '../../runs/Run';
 import { RunEngineUnsupportedError } from '../../runs/runEngine';
 import type { SqliteRunRepository } from '../../runs/SqliteRunRepository';
@@ -13,7 +13,9 @@ import type { ThreadGate } from '../../threads/ThreadGate';
 import { buildRunSnapshot } from '../snapshot/buildRunSnapshot';
 import { canonicalJson, hashRunSnapshot } from '../snapshot/fingerprint';
 import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
+import { runProgressView } from '../steps/runProgressView';
 import { unsupportedStep } from '../steps/runtime/unsupportedStep';
+import type { SqliteRunStepRepository } from '../steps/SqliteRunStepRepository';
 import type { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
 import { stepKindOf } from '../steps/stepKinds';
 import type { StepRunner } from '../steps/StepRunner';
@@ -27,8 +29,9 @@ export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, Sna
   threads: Pick<SqliteThreadRepository, 'find'>;
   tasks: Pick<ITaskRepository, 'findThreadTask'>;
   runs: SqliteRunRepository;
-  store: Pick<SqliteStepsRunStore, 'isActive'>;
-  runner: Pick<StepRunner, 'kickoff' | 'stopAndSettle' | 'unstopped'>;
+  store: Pick<SqliteStepsRunStore, 'isActive' | 'snapshot' | 'questions'>;
+  rows: Pick<SqliteRunStepRepository, 'listWaiting' | 'stopPending'>;
+  runner: Pick<StepRunner, 'kickoff' | 'stopAndSettle' | 'unstopped' | 'isStopping'>;
   gate: Pick<ThreadGate, 'withActive' | 'assertProjectOpen'>;
   resourceGuard: Pick<ResourceGuard, 'check'>;
   /** Whether a Unit execution of the task is under way, which its run may not say yet. */
@@ -52,7 +55,7 @@ interface Built {
 /** Problems of the thread itself, which a start answers as such and not as a changed preview. */
 const THREAD_PROBLEMS: ReadonlyMap<string, number> = new Map([['thread_archived', 409], ['project_required', 400], ['run_active', 409], ['steps_still_running', 409]]);
 
-/** Starts and stops the workflow runs of threads. */
+/** Starts, stops and reads the workflow runs of threads. */
 export class WorkflowRunStarter {
   constructor(private readonly deps: WorkflowRunStarterDeps) {}
 
@@ -111,12 +114,35 @@ export class WorkflowRunStarter {
     });
   }
 
+  progress(threadId: number, runId: number): WorkflowRunProgress {
+    this.require(threadId);
+    const run = this.requireStepsRun(threadId, runId);
+    const summary = this.summary(run);
+    const snapshot = this.deps.store.snapshot(run);
+    const rows = this.deps.rows.listWaiting([runId]);
+    const active = this.deps.store.isActive(run);
+    const stopping = this.deps.runner.isStopping(run);
+    return {
+      runId,
+      number: summary.number,
+      status: summary.status,
+      active,
+      stopping,
+      unstopped: !stopping && this.deps.rows.stopPending(runId).length > 0,
+      held: snapshot === null,
+      workflowLabel: snapshot?.workflow.label ?? null,
+      request: snapshot?.target.task.description ?? null,
+      worktreePath: summary.worktreePath,
+      branch: summary.worktreeBranch,
+      startedAt: summary.startedAt,
+      endedAt: summary.endedAt,
+      steps: snapshot ? runProgressView(snapshot.steps, rows, this.deps.store.questions(run), active) : [],
+    };
+  }
+
   async stop(threadId: number, runId: number): Promise<void> {
     this.require(threadId);
-    const run = { taskId: threadId, runId };
-    const engine = this.deps.runs.engineOf(run);
-    if (engine === null) throw new WorkflowRunError(404, 'run_not_found', `Thread ${threadId} has no run ${runId}`);
-    if (engine !== 'steps') throw new RunEngineUnsupportedError(threadId, engine);
+    const run = this.requireStepsRun(threadId, runId);
     const left = await this.deps.runner.stopAndSettle(run);
     if (left.length > 0) throw new WorkflowRunError(409, 'steps_still_running', `Not all of the run has stopped: ${left.join('; ')}`);
     if (this.deps.store.isActive(run)) throw new WorkflowRunError(503, 'hub_stopping', 'The hub is stopping: the run was not stopped');
@@ -127,6 +153,14 @@ export class WorkflowRunStarter {
     const task = this.deps.tasks.findThreadTask(threadId);
     if (!thread || !task) throw new ThreadError('thread_not_found', `Thread ${threadId} does not exist`);
     return { thread, task };
+  }
+
+  private requireStepsRun(threadId: number, runId: number): RunRef {
+    const run = { taskId: threadId, runId };
+    const engine = this.deps.runs.engineOf(run);
+    if (engine === null) throw new WorkflowRunError(404, 'run_not_found', `Thread ${threadId} has no run ${runId}`);
+    if (engine !== 'steps') throw new RunEngineUnsupportedError(threadId, engine);
+    return run;
   }
 
   private summary(run: RunRef): RunSummary {
@@ -158,6 +192,9 @@ export class WorkflowRunStarter {
       { workflowName: request.workflow, projectId: task.projectId, defaultProfile: request.defaultProfile, target }, sources,
     );
     const problems = [...this.threadProblems(thread), ...resolved.problems];
+    // Without both there is no fingerprint: what would run is not yet what was asked for.
+    if (request.workspace === undefined) problems.push(problem('workspace_required', 'Choose whether to go on in the worktree of the run before'));
+    if (request.request === undefined) problems.push(problem('request_required', 'Write what the run is to do'));
     if (task.inputTrust === 'untrusted' && task.projectId !== null && target.server.name !== null
       && resolveInputPolicy(this.deps.projectServerRepo.find(task.projectId, target.server.name)) === 'deny') {
       problems.push(problem('input_policy_deny', 'This server does not take text written by someone outside'));
@@ -177,6 +214,7 @@ export class WorkflowRunStarter {
         workflow: loaded ? { name: loaded.workflow.name, label: loaded.workflow.label, layer: loaded.layer } : null,
         steps: loaded ? stepViews(loaded, request.defaultProfile, sources) : [],
         target: targetView(target, resolved.uncommittedFiles),
+        previousWorktree: this.deps.runs.lastWorktree(thread.id),
         externalText: target.task.external ?? null,
         problems,
       },

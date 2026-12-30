@@ -4,7 +4,7 @@ import { EFFORTS, EXECUTION_HARNESSES, PERMISSION_MODES } from '../executionSett
 import type { RouteDefinition } from '../route';
 import { runSchema } from './runs';
 
-// Starting and stopping a workflow run on a thread. An operator-only route (`access.ts`): the person who starts a run
+// Starting, stopping and following a workflow run on a thread. An operator-only route (`access.ts`): the person who starts a run
 // has chosen what was shown, which is the run's approval.
 
 const idText = z.string().regex(/^[1-9][0-9]*$/);
@@ -14,17 +14,21 @@ const previewBodySchema = z.object({
   workflow: z.string().min(1).max(100),
   /** The execution profile of the steps that name none. */
   defaultProfile: z.string().min(1).max(100),
-  /** `new`: the run makes its own worktree. `continue`: it goes on in the worktree and branch of the run before. */
-  workspace: z.enum(['new', 'continue']),
+  /**
+   * `new`: the run makes its own worktree. `continue`: it goes on in the worktree and branch of the run before.
+   * Left out, the preview says what else it can, without a fingerprint.
+   */
+  workspace: z.enum(['new', 'continue']).optional(),
   serverName: z.string().min(1).max(100).optional(),
   baseBranch: branch.optional(),
   workBranch: branch.optional(),
   workingDirectory: z.string().min(1).max(4096).optional(),
   skipPr: z.boolean().optional(),
-  request: z.string().trim().min(1).max(100_000),
+  /** Left out, as `workspace`. */
+  request: z.string().trim().min(1).max(100_000).optional(),
 }).strict();
 
-const startBodySchema = previewBodySchema.extend({
+const startBodySchema = previewBodySchema.required({ workspace: true, request: true }).extend({
   /** What the preview showed. */
   fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
   /** The same ID again answers with the run it started. */
@@ -74,11 +78,67 @@ export const workflowRunPreviewSchema = z.object({
       provider: z.string(), url: z.string().nullable(), owner: z.string().nullable(), repoName: z.string().nullable(),
     }).nullable(),
   }),
+  /** The worktree an earlier run of the thread left, which `continue` would go on in. */
+  previousWorktree: z.object({ path: z.string(), branch: z.string(), serverName: z.string().nullable() }).nullable(),
   /** Set when someone outside wrote the thread's text: all of it. */
   externalText: z.object({ title: z.string(), description: z.string() }).nullable(),
-  problems: z.array(z.object({ stepId: z.string().nullable(), code: z.string(), message: z.string() })),
+  problems: z.array(z.object({
+    stepId: z.string().nullable(),
+    code: z.string(),
+    message: z.string(),
+    /** `trust_required`: the folder the person is asked about. */
+    path: z.string().optional(),
+  })),
 });
 
+const stepProgressSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  kind: z.enum(['agent', 'evaluate']),
+  after: z.array(z.string()),
+  when: z.record(z.string(), z.string()).optional(),
+  question: z.string().optional(),
+  /** `confirm`: a person is awaited. `stopped`: called off with the run. */
+  status: z.enum(['pending', 'running', 'confirm', 'done', 'failed', 'skipped', 'stopped']),
+  /** 0 while nothing has been asked. */
+  attempt: z.number(),
+  /** The item of the list of actions that awaits the person. */
+  waitingItem: z.object({ source: z.enum(['run_step', 'session_request']), id: z.string() }).nullable(),
+  partners: z.array(z.object({
+    rowId: z.number(),
+    /** Null for a step with one partner. */
+    name: z.string().nullable(),
+    state: z.enum(['running', 'confirm', 'done', 'failed', 'cancelled']),
+    reason: z.string().nullable(),
+    summary: z.string().nullable(),
+    choice: z.string().nullable(),
+    sessionId: z.number().nullable(),
+    sessionNumber: z.number().nullable(),
+  })),
+});
+
+export const workflowRunProgressSchema = z.object({
+  runId: z.number(),
+  number: z.number(),
+  status: z.string(),
+  /** It may still move on. */
+  active: z.boolean(),
+  /** A stop is under way. */
+  stopping: z.boolean(),
+  /** A partner of the run is not known to have stopped. */
+  unstopped: z.boolean(),
+  /** What the run was started with cannot be read, so nothing moves it on and its steps cannot be listed. */
+  held: z.boolean(),
+  workflowLabel: z.string().nullable(),
+  request: z.string().nullable(),
+  worktreePath: z.string().nullable(),
+  branch: z.string().nullable(),
+  startedAt: z.string(),
+  endedAt: z.string().nullable(),
+  steps: z.array(stepProgressSchema),
+});
+
+export type WorkflowRunProgress = z.infer<typeof workflowRunProgressSchema>;
 export type WorkflowRunRequest = z.infer<typeof previewBodySchema>;
 export type WorkflowRunStart = z.infer<typeof startBodySchema>;
 export type WorkflowRunPreview = z.infer<typeof workflowRunPreviewSchema>;
@@ -110,6 +170,13 @@ export const workflowRunRouteContract = {
         resources: z.record(z.string(), z.unknown()).optional(),
       }),
     },
+    validateInput: true,
+  },
+  'GET /api/threads/:id/workflow-runs/:runId': {
+    summary: 'Where each step of a workflow run stands.',
+    params: z.object({ id: idText, runId: idText }),
+    response: workflowRunProgressSchema,
+    errors: { 400: invalidRequestSchema, 404: errorSchema, 409: errorSchema },
     validateInput: true,
   },
   'POST /api/threads/:id/workflow-runs/:runId/stop': {

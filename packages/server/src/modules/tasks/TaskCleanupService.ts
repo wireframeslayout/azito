@@ -8,6 +8,7 @@ import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { recordedTempFilePaths, recordedTempFilePathsOnHost } from './recordedTempFiles';
 import type { IServerRepository, ServerConfig } from '../servers/Server';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
+import { keptFor, type KeptReason } from '../git/keptReason';
 import { putBackAside } from '../git/waitUntilFree';
 import type { WorktreeServiceFactory } from '../git/WorktreeServiceFactory';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
@@ -85,9 +86,8 @@ async function realpathIfExists(files: IFileOps, filePath: string): Promise<stri
 }
 
 /** A workflow run's worktree a cleanup left where it is, and why. */
-export interface KeptWorktree {
+export interface KeptWorktree extends KeptReason {
   path: string;
-  reason: string;
   /** Its place cannot be looked at (the server is not registered): a person may delete the task without it. */
   unverifiable: boolean;
 }
@@ -248,9 +248,9 @@ export class TaskCleanupService {
 
   /** Removes the worktree only when nothing in it would be lost; its branch stays. Null when it is gone. */
   private async removeStepsWorktree(task: Task, { path: worktreePath, branch, plannedBranch, serverName }: NonNullable<StepsHold['worktree']>): Promise<KeptWorktree | null> {
-    const keep = (reason: string, unverifiable = false): KeptWorktree => ({ path: worktreePath, reason, unverifiable });
+    const keep = (why: KeptReason, unverifiable = false): KeptWorktree => ({ path: worktreePath, ...why, unverifiable });
     const server = this.deps.serverRepo.findByName(serverName);
-    if (!server) return keep(`its place cannot be checked: server ${serverName} is not registered`, true);
+    if (!server) return keep(keptFor('server_missing', `its place cannot be checked: server ${serverName} is not registered`, serverName), true);
     try {
       const transport = this.deps.transportFactory.getTransport(server);
       // Not taken for gone while it lies under the name of a check that was cut off.
@@ -260,7 +260,7 @@ export class TaskCleanupService {
       const { platform } = transport.files();
       const api = hostPathFor(platform);
       const worktrees = api.dirname(worktreePath);
-      const unconfirmed = 'it was never confirmed as this task\'s worktree';
+      const unconfirmed = keptFor('unconfirmed', 'it was never confirmed as this task\'s worktree');
       if (taskIdOfWorktreePath(platform, worktreePath) !== task.id || api.basename(worktrees) !== '.worktrees') return keep(unconfirmed);
       const service = this.deps.worktreeServiceFactory.create(transport);
       if (branch === null) {
@@ -271,7 +271,8 @@ export class TaskCleanupService {
       const reason = await service.removeIfClean(api.dirname(worktrees), worktreePath);
       return reason === null ? null : keep(reason);
     } catch (e) {
-      return keep((e as Error).message);
+      const { message } = e as Error;
+      return keep(keptFor('check_failed', message, message));
     }
   }
 }

@@ -57,6 +57,7 @@ import { windowRouteContract } from './routes/windows';
 import { threadNoteRouteContract } from './routes/threadNotes';
 export { threadNoteBodySchema, threadNoteWriteSchema } from './routes/threadNotes';
 
+export { KEPT_WORKTREE_CODES, type KeptWorktreeCode, type KeptWorktreeView } from './keptWorktree';
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
 export { buildOpenApi, renderOpenApi } from './openapi';
 export { notificationEventSchema, type NotificationEventMessage } from './events';
@@ -75,7 +76,7 @@ export type { AddReferenceBody, ThreadReference, UpdateReferenceBody } from './r
 export type { ThreadActivityEvent } from './routes/threadActivity';
 export type { ThreadArtifact } from './routes/threadArtifacts';
 export type { ChangePlace } from './routes/threadChanges';
-export type { WorkflowRunPreview, WorkflowRunRequest, WorkflowRunStart } from './routes/workflowRuns';
+export type { WorkflowRunPreview, WorkflowRunProgress, WorkflowRunRequest, WorkflowRunStart } from './routes/workflowRuns';
 
 /** Raised when a change breaks an existing client (adding routes or fields does not). */
 export const API_VERSION = 1;

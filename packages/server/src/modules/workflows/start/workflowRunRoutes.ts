@@ -37,6 +37,10 @@ const workflowRunRoutes: FastifyPluginCallback<WorkflowRunRouteOptions> = (fasti
     return { run };
   }), options);
 
+  registerRoute(fastify, 'GET /api/threads/:id/workflow-runs/:runId', async (request, reply) => (
+    answer(reply, async () => starter.progress(Number(request.params.id), Number(request.params.runId)))
+  ), options);
+
   registerRoute(fastify, 'POST /api/threads/:id/workflow-runs/:runId/stop', async (request, reply) => answer(reply, async () => {
     await starter.stop(Number(request.params.id), Number(request.params.runId));
     return { ok: true as const };

@@ -38,6 +38,7 @@ GET /api/threads/:id/note preHandler=1
 GET /api/threads/:id/note/versions preHandler=1
 GET /api/threads/:id/note/versions/:version preHandler=1
 GET /api/threads/:id/references preHandler=1
+GET /api/threads/:id/workflow-runs/:runId preHandler=1
 GET /api/waiting-items preHandler=1
 GET /api/waiting-items/:source/:itemId preHandler=1
 GET /api/wiki/history preHandler=1

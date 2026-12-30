@@ -84,6 +84,7 @@ export const routeAccess = {
   'GET /api/threads/:id/changes': operatorAlways,
   'GET /api/threads/:id/activity': operatorAlways,
   'POST /api/threads/:id/workflow-runs': operatorAlways,
+  'GET /api/threads/:id/workflow-runs/:runId': operatorAlways,
   'POST /api/threads/:id/workflow-runs/preview': operatorAlways,
   'POST /api/threads/:id/workflow-runs/:runId/stop': operatorAlways,
   'POST /api/sessions': operatorAlways,

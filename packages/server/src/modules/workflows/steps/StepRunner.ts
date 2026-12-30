@@ -313,6 +313,11 @@ export class StepRunner {
     return stopped;
   }
 
+  /** Whether a stop of the run is under way. */
+  isStopping(run: RunRef): boolean {
+    return this.stops.has(run.runId);
+  }
+
   /** As `stop`, once more after what was still being asked of a partner has been answered, or a while has passed. */
   async stopAndSettle(run: RunRef): Promise<string[]> {
     const left = await this.stop(run);
