@@ -10,21 +10,24 @@ const WAIT_STATUSES: ReadonlySet<string> = new Set<WaitStatus>(['phase_review', 
 // A line with a `reason` tells of a wait that was already there.
 const BEGINS_A_WAIT = "type = 'status_change' AND json_valid(content) AND json_extract(content, '$.reason') IS NULL";
 
-/** The latest wait of each status of these runs, keyed `<run>:<status>`, in one read. */
-export function waitNumbers(db: SqliteDatabase, runIds: number[]): ReadonlyMap<string, number> {
-  if (runIds.length === 0) return new Map();
+// The table has no index: from its newest line, a wait that goes on now is found soon.
+const latestWait = (owner: 'run_id' | 'task_id', id: string, status: string): string => `
+  SELECT id FROM execution_log WHERE ${owner} = ${id} AND ${BEGINS_A_WAIT} AND json_extract(content, '$.status') = ${status}
+  ORDER BY id DESC LIMIT 1`;
+
+/** The number of the wait each of these runs is in, by run, in one query. */
+export function waitNumbers(db: SqliteDatabase, waits: Array<{ runId: number; status: WaitStatus }>): ReadonlyMap<number, number> {
+  if (waits.length === 0) return new Map();
   const rows = db.prepare(`
-    SELECT run_id AS runId, json_extract(content, '$.status') AS status, MAX(id) AS waitNo FROM execution_log
-    WHERE run_id IN (SELECT value FROM json_each(?)) AND ${BEGINS_A_WAIT} GROUP BY run_id, status
-  `).all(JSON.stringify(runIds)) as Array<{ runId: number; status: string; waitNo: number }>;
-  return new Map(rows.map((row) => [`${row.runId}:${row.status}`, row.waitNo]));
+    SELECT value ->> 'runId' AS runId, (${latestWait('run_id', "wait.value ->> 'runId'", "wait.value ->> 'status'")}) AS waitNo
+    FROM json_each(?) AS wait
+  `).all(JSON.stringify(waits)) as Array<{ runId: number; waitNo: number | null }>;
+  return new Map(rows.flatMap((row) => (row.waitNo === null ? [] : [[row.runId, row.waitNo]])));
 }
 
 /** The wait a notice of this status of a task tells of; undefined where the status is no wait, or none is recorded. */
 export function waitNumberOfTask(db: SqliteDatabase, taskId: number, status: string): number | undefined {
   if (!WAIT_STATUSES.has(status)) return undefined;
-  const { waitNo } = db.prepare(`
-    SELECT MAX(id) AS waitNo FROM execution_log WHERE task_id = ? AND ${BEGINS_A_WAIT} AND json_extract(content, '$.status') = ?
-  `).get(taskId, status) as { waitNo: number | null };
-  return waitNo ?? undefined;
+  const row = db.prepare(latestWait('task_id', '?', '?')).get(taskId, status) as { id: number } | undefined;
+  return row?.id;
 }

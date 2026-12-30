@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
 import { runDecisionSource } from '../held-answers/sources/runDecisionSource';
 import { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
-import { waitNumberOfTask } from './waitNumber';
+import { waitNumberOfTask, waitNumbers } from './waitNumber';
 
 let db: SqliteDatabase;
 let taskId: number;
@@ -51,6 +51,16 @@ describe('the number of a wait', () => {
     const first = waitNumberOfTask(db, taskId, 'pending_approval');
     log({ status: 'pending_approval', operation: 'execute', reason: 'execution_pending_approval' });
     expect(waitNumberOfTask(db, taskId, 'pending_approval')).toBe(first);
+  });
+
+  it('reads the record from its newest line: a long one costs the hub no pause', () => {
+    db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000)
+      INSERT INTO execution_log (task_id, unit_id, type, content, run_id) SELECT ?, 1, 'status_change', '{"status":"running"}', ? FROM n`).run(taskId, runId);
+    log({ status: 'phase_review' });
+    const from = performance.now();
+    for (let i = 0; i < 200; i++) expect(waitNumbers(db, [{ runId, status: 'phase_review' }]).get(runId)).toBe(waitNumberOfTask(db, taskId, 'phase_review'));
+    // 200 reads of the whole record would take many seconds.
+    expect(performance.now() - from).toBeLessThan(2000);
   });
 
   it('is none where nothing was recorded, and for a status that is no wait', () => {

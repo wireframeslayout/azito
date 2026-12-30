@@ -159,7 +159,8 @@ const ASKING_KINDS: ReadonlySet<AppNotificationKind> = new Set(['qa', 'plan_appr
  * デデュープ判定。
  * - agent系: kind + serverName + target をキーに、直近5分以内の同一通知（既読/未読問わず）
  *   があれば重複。走査は直近 AGENT_DEDUPE_SCAN_LIMIT 件で十分。
- * - 求め（質問・計画・実行の承認）: 同じ求めの番号（requestId / waitNo）の通知があれば重複（二重に届いた）。
+ * - 求め（質問・計画・実行の承認）: 同じ求めの番号（requestId / waitNo）の通知が直近5分以内にあれば重複（二重に届いた）。
+ *   それより前のものは比べない。データベースを控えから戻すと、別の求めが同じ番号になるため。
  *   番号の無いものは、ほかと見分けられないので必ず知らせる。
  * - その他の task系: 同一 taskId+kind の通知が直近（配列先頭）に未読で存在する場合のみ重複。
  */
@@ -174,7 +175,9 @@ function isDuplicate(notifications: AppNotification[], candidate: AppNotificatio
   }
   if (ASKING_KINDS.has(candidate.kind)) {
     const key = noticeKey(candidate);
-    return key !== null && notifications.some((n) => n.kind === candidate.kind && noticeKey(n) === key);
+    return key !== null && notifications.some((n) => (
+      n.kind === candidate.kind && noticeKey(n) === key && n.createdAt >= candidate.createdAt - AGENT_DEDUPE_WINDOW_MS
+    ));
   }
   if (candidate.taskId === undefined) return false;
   const latest = notifications[0];

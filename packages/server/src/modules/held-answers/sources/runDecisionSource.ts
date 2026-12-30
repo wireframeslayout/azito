@@ -11,7 +11,7 @@ import type { IExecutionLogRepository } from '../../tasks/ExecutionLog';
 import { decidePlan } from '../../tasks/execution/PlanDecision';
 import { answerQuestions } from '../../tasks/execution/QuestionAnswer';
 import { readQuestionJson, type ReadableQuestion } from '../../tasks/execution/QuestionJson';
-import { waitNumbers } from '../../tasks/waitNumber';
+import { waitNumbers, type WaitStatus } from '../../tasks/waitNumber';
 import { SourceRefusal, type AnswerChoice, type AnswerSource, type SourceItem } from '../AnswerSource';
 
 export type RunDecisionAnswer =
@@ -91,9 +91,12 @@ export function runDecisionSource(deps: RunDecisionSourceDeps): AnswerSource<Run
     `).get(n) as Row | undefined;
     return row ?? null;
   };
-  const itemOf = (row: Row, numbers: ReadonlyMap<string, number>): SourceItem => {
+  const numbersOf = (rows: Row[]) => waitNumbers(deps.db, rows.map((row): { runId: number; status: WaitStatus } => (
+    { runId: row.runId, status: row.status === 'phase_review' ? 'phase_review' : 'waiting_for_human' }
+  )));
+  const itemOf = (row: Row, numbers: ReadonlyMap<number, number>): SourceItem => {
     const isPlan = row.status === 'phase_review';
-    const waitNo = numbers.get(`${row.runId}:${isPlan ? 'phase_review' : 'waiting_for_human'}`);
+    const waitNo = numbers.get(row.runId);
     const parsed = readQuestionJson(row.pendingQuestions);
     const first = parsed.value?.[0]?.text;
     return {
@@ -115,12 +118,12 @@ export function runDecisionSource(deps: RunDecisionSourceDeps): AnswerSource<Run
   return {
     list: () => {
       const rows = query().filter((row) => row.latest === 1 && row.archivedAt === null);
-      const numbers = waitNumbers(deps.db, rows.map((row) => row.runId));
+      const numbers = numbersOf(rows);
       return rows.map((row) => itemOf(row, numbers));
     },
     read: (itemId) => {
       const row = find(itemId);
-      return row?.engine === 'legacy' ? itemOf(row, waitNumbers(deps.db, [row.runId])) : null;
+      return row?.engine === 'legacy' ? itemOf(row, numbersOf([row])) : null;
     },
     detail: async (itemId) => {
       const row = find(itemId);

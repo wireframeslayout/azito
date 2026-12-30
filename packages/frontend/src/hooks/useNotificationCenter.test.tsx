@@ -97,6 +97,18 @@ it('tells of every request whose wait has no number, as a step of a workflow', (
   expect([told('phase_review'), told('phase_review'), told('waiting_for_human'), told('waiting_for_human')]).toEqual([1, 2, 3, 4]);
 });
 
+it('tells of a wait whose number an old notice has: a database put back gives numbers again', () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
+  try {
+    const tell = screenOf();
+    expect(tell('phase_review', 21)).toBe(1);
+    now.mockReturnValue(1_800_000_000_000 + 6 * 60_000);
+    expect(tell('phase_review', 21)).toBe(2);
+  } finally {
+    now.mockRestore();
+  }
+});
+
 it('keeps one notice of a wait that is told twice, also after it was read', () => {
   const told = screenOf();
   expect([told('pending_approval', 21), told('pending_approval', 21)]).toEqual([1, 1]);
