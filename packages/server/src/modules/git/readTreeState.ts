@@ -1,12 +1,20 @@
-import type { IFileOps } from '../../shared/fs/fileOps';
-import { pathApiFor } from '../../shared/os/hostPath';
+import { createHash } from 'node:crypto';
+import type { FileStat, IFileOps } from '../../shared/fs/fileOps';
+import { isHostPathContained, pathApiFor } from '../../shared/os/hostPath';
 import type { CommandResult } from '../../shared/exec/commandSpec';
-import { findDirtySubmodules, type ProtectedGit, type SubmoduleSearch } from './dirtySubmodules';
+import { submodulePaths, type ProtectedGit } from './dirtySubmodules';
+import { normalizeGitPath } from './gitPath';
+import { unquoteGitPath, type GitName } from './unquoteGitPath';
 
 /** More changed and new files than this are not looked through: the state counts as unreadable. */
 export const MAX_TREE_ENTRIES = 10_000;
-/** The arguments of one `hash-object` stay under what the command line of Windows holds. */
-const HASH_ARGS_LENGTH = 8_000;
+/** Submodules and nested repositories that are looked into. */
+const MAX_REPOSITORIES = 50;
+/** A larger file is told apart by its size and times, not read. */
+const MAX_HASHED_BYTES = 64 * 1024 * 1024;
+/** Git writes a name it cannot print as it is in quotes, so that no byte of it is lost on the way. */
+const QUOTED = ['-c', 'core.quotepath=true'];
+const FLAGS_ENTRY = '（assume-unchanged / skip-worktree の印）';
 
 /** Where a working tree stands. Holds names and fingerprints, never the content of a file. */
 export interface TreeState {
@@ -14,7 +22,10 @@ export interface TreeState {
   head: string | null;
   /** Null: detached HEAD. */
   branch: string | null;
-  /** By path from the top, what differs from HEAD or is new: what git says of it and a fingerprint of what is there. */
+  /**
+   * By path from the top, what differs from HEAD or is new: what git says of it and a fingerprint of what is there. Also
+   * what is inside each submodule and nested repository, under its folder.
+   */
   files: Record<string, string>;
 }
 
@@ -24,11 +35,31 @@ export interface TreeChanges {
   head: { from: string | null; to: string | null } | null;
 }
 
-export interface TreeReader extends ProtectedGit {
+export interface TreeGit extends ProtectedGit {
+  /** As `git`, with `stdin` written to the command. */
+  input(stdin: string, ...args: string[]): Promise<CommandResult>;
+}
+
+export interface TreeReader {
   ops: IFileOps;
   /** The top of the working tree. */
   root: string;
-  gitFor: SubmoduleSearch['gitFor'];
+  gitFor(dirPath: string): TreeGit;
+  /** Throws when the read ran out of its time or was called off. */
+  checkTime(): void;
+}
+
+/** What the reads of one working tree and the repositories inside it come to. */
+interface Walk {
+  files: Record<string, string>;
+  entries: number;
+  repositories: number;
+}
+
+interface Listed {
+  name: GitName;
+  /** What git says of the path. */
+  said: string;
 }
 
 async function output(command: Promise<CommandResult>, what: string): Promise<string> {
@@ -43,83 +74,146 @@ async function optional(command: Promise<CommandResult>, what: string): Promise<
   return result.exitCode === 1 ? null : (await output(Promise.resolve(result), what)).trim();
 }
 
+const lines = (stdout: string): string[] => stdout.split('\n').filter((line) => line !== '');
+
 /** How many space-separated fields stand before the path in an entry of `status --porcelain=v2`. */
 const FIELDS_BEFORE_PATH: Record<string, number> = { '1': 8, u: 10, '?': 1 };
 
-/** The path of each entry, with what git says of it (XY, modes, the object in the index). */
-function parseStatusV2(stdout: string): Array<[string, string]> {
-  return stdout.split('\0').filter((entry) => entry !== '').map((entry) => {
-    const fields = entry.split(' ');
-    const before = FIELDS_BEFORE_PATH[fields[0]];
-    if (before === undefined || fields.length <= before) throw new Error('git status answered in an unexpected form');
-    return [fields.slice(before).join(' '), fields.slice(0, before).join(' ')];
-  });
+function parseStatusLine(line: string): Listed {
+  const fields = line.split(' ');
+  const before = FIELDS_BEFORE_PATH[fields[0]];
+  if (before === undefined || fields.length <= before) throw new Error('git status answered in an unexpected form');
+  return { name: unquoteGitPath(fields.slice(before).join(' ')), said: fields.slice(0, before).join(' ') };
 }
 
-function chunksOf(paths: readonly string[]): string[][] {
-  const chunks: string[][] = [];
-  let length = HASH_ARGS_LENGTH;
-  for (const path of paths) {
-    if (length + path.length >= HASH_ARGS_LENGTH) {
-      chunks.push([]);
-      length = 0;
-    }
-    chunks.at(-1)!.push(path);
-    length += path.length + 3;
-  }
-  return chunks;
+/** `ls-files -v`: a lower-case tag is `assume-unchanged`, `S` (or `s`) is `skip-worktree`. */
+const isFlagged = (line: string): boolean => line[0] === 'S' || line[0] !== line[0].toUpperCase();
+
+/** Git says of a tracked file that is gone that its mode in the working tree is 0. */
+const isGone = (said: string): boolean => said.startsWith('1 ') && said.split(' ')[5] === '000000';
+
+const pathIn = (ops: IFileOps, dirPath: string, name: string): string => (
+  pathApiFor(ops.platform).join(dirPath, ...name.split('/').filter((part) => part !== ''))
+);
+
+function withoutContent(stat: FileStat): string {
+  if (stat.ctimeMs === undefined) throw new Error('The host does not say when a large file was changed');
+  return `large ${stat.size} ${stat.mtimeMs} ${stat.ctimeMs}`;
 }
 
-/** Fingerprints of what is at each path. No filter runs and nothing is written to the repository; a link is not followed. */
-async function fingerprints({ git, ops, root }: TreeReader, paths: readonly string[]): Promise<Map<string, string>> {
-  const api = pathApiFor(ops.platform);
+/**
+ * Fingerprints of what is at each path. No filter runs and nothing is written to the repository; a link is not followed. A
+ * name that is not UTF-8 cannot be looked at here: git reads it by its quoted form.
+ */
+async function fingerprints(reader: TreeReader, git: TreeGit, dirPath: string, listed: readonly Listed[]): Promise<Map<string, string>> {
+  const { ops } = reader;
   const found = new Map<string, string>();
-  const regular: string[] = [];
-  for (const path of paths) {
-    // A name that is not UTF-8 lost bytes on the way here: what is there cannot be looked at.
-    if (path.includes('\uFFFD')) throw new Error('A file name is not valid UTF-8');
-    const target = api.join(root, ...path.split('/').filter((part) => part !== ''));
+  const hashed: Array<{ name: GitName; mode: string }> = [];
+  for (const { name, said } of listed) {
+    reader.checkTime();
+    if (name.bytesOnly) {
+      if (isGone(said)) found.set(name.text, 'absent');
+      else hashed.push({ name, mode: '' });
+      continue;
+    }
+    const target = pathIn(ops, dirPath, name.text);
     const stat = await ops.stat(target, { followLinks: false });
-    if (stat === null) found.set(path, 'absent');
-    else if (stat.kind === 'file') regular.push(path);
-    else if (stat.kind === 'symlink') found.set(path, `link ${await ops.realpath(target).catch(() => 'broken')}`);
-    else found.set(path, stat.kind);
+    // The mode of a new file is in nothing git says of it.
+    const mode = said.startsWith('?') && stat?.kind === 'file' && (stat.mode & 0o111) !== 0 ? ' executable' : '';
+    if (stat === null) found.set(name.text, 'absent');
+    else if (stat.kind === 'symlink') found.set(name.text, `link ${await ops.readlink(target)}`);
+    else if (stat.kind !== 'file') found.set(name.text, stat.kind);
+    else if (stat.size > MAX_HASHED_BYTES) found.set(name.text, `${withoutContent(stat)}${mode}`);
+    else hashed.push({ name, mode });
   }
-  for (const chunk of chunksOf(regular)) {
-    const hashes = (await output(git('hash-object', '--no-filters', '--', ...chunk), 'git hash-object')).split('\n');
-    chunk.forEach((path, i) => found.set(path, hashes[i].trim()));
-  }
+  if (hashed.length === 0) return found;
+  const hashes = lines(await output(
+    git.input(hashed.map(({ name }) => `${name.written}\n`).join(''), 'hash-object', '--no-filters', '--stdin-paths'), 'git hash-object',
+  ));
+  if (hashes.length !== hashed.length) throw new Error('git hash-object answered in an unexpected form');
+  hashed.forEach(({ name, mode }, i) => found.set(name.text, `${hashes[i].trim()}${mode}`));
   return found;
 }
 
-export async function readTreeState(reader: TreeReader): Promise<TreeState> {
-  const { git, loadFilterOverrides, ops, root, gitFor } = reader;
-  await loadFilterOverrides();
-  const head = await optional(git('rev-parse', '--verify', '--quiet', 'HEAD'), 'git rev-parse');
-  const branch = await optional(git('symbolic-ref', '--quiet', '--short', 'HEAD'), 'git symbolic-ref');
-  const status = await output(
-    // `status.showStash` would add a header line to the entries.
-    git('status', '--porcelain=v2', '-z', '-uall', '--no-renames', '--no-show-stash', '--ignore-submodules=dirty'), 'git status',
-  );
-  const entries = parseStatusV2(status);
-  if (entries.length > MAX_TREE_ENTRIES) {
-    throw new Error(`${entries.length} files are changed or new; ${MAX_TREE_ENTRIES} at most are compared`);
+/** The files git was told not to look at, those that are there, and what stands for the list of all of them. */
+async function flaggedFiles(reader: TreeReader, git: TreeGit, dirPath: string): Promise<{ present: Listed[]; digest: string | null }> {
+  const flagged = lines(await output(git.git(...QUOTED, 'ls-files', '-v'), 'git ls-files')).filter(isFlagged);
+  const present: Listed[] = [];
+  for (const line of flagged) {
+    reader.checkTime();
+    const name = unquoteGitPath(line.slice(2));
+    // A sparse checkout flags what it left out: only what is there is read.
+    if (!name.bytesOnly && await reader.ops.stat(pathIn(reader.ops, dirPath, name.text), { followLinks: false }) !== null) {
+      present.push({ name, said: line[0] });
+    }
   }
-  const content = await fingerprints(reader, entries.map(([path]) => path));
-  const files: Record<string, string> = Object.fromEntries(entries.map(([path, said]) => [path, `${said} ${content.get(path)}`]));
-  const submodules = await findDirtySubmodules({ ops, dirPath: root, gitFor });
-  if (!submodules.complete) throw new Error('Not every submodule could be looked into');
-  for (const [path, commit] of submodules.heads) files[path] = `${files[path] ?? ''} dirty ${commit}`;
-  return { head, branch, files };
+  return { present, digest: flagged.length === 0 ? null : createHash('sha256').update(flagged.join('\n')).digest('hex') };
+}
+
+/** Whether the folder is the top of a repository of its own; a submodule that was not checked out is none. */
+async function isRepository(reader: TreeReader, dirPath: string): Promise<boolean> {
+  const { ops, root } = reader;
+  if (await ops.stat(pathApiFor(ops.platform).join(dirPath, '.git'), { followLinks: false }) === null) return false;
+  const real = await ops.realpath(dirPath);
+  if (!isHostPathContained(ops.platform, { target: real, allowedRoot: await ops.realpath(root) })) {
+    throw new Error('A repository inside the working tree leads out of it');
+  }
+  const top = await output(reader.gitFor(dirPath).git('rev-parse', '--show-toplevel'), 'git rev-parse');
+  if (await ops.realpath(normalizeGitPath(ops.platform, top.trim())) !== real) throw new Error('A repository inside the working tree cannot be read');
+  return true;
+}
+
+/** Reads the repository at `dirPath` and those inside it into `walk`, each path behind `prefix`. */
+async function readRepository(reader: TreeReader, walk: Walk, dirPath: string, prefix: string): Promise<{ head: string | null; branch: string | null }> {
+  const git = reader.gitFor(dirPath);
+  await git.loadFilterOverrides();
+  const head = await optional(git.git('rev-parse', '--verify', '--quiet', 'HEAD'), 'git rev-parse');
+  const branch = await optional(git.git('symbolic-ref', '--quiet', '--short', 'HEAD'), 'git symbolic-ref');
+  // `status.showStash` would add a header line to the entries.
+  const status = await output(
+    git.git(...QUOTED, 'status', '--porcelain=v2', '-uall', '--no-renames', '--no-show-stash', '--ignore-submodules=dirty'), 'git status',
+  );
+  const flagged = await flaggedFiles(reader, git, dirPath);
+  const listed = new Map<string, Listed>(lines(status).map(parseStatusLine).map((entry) => [entry.name.text, entry]));
+  for (const { name, said } of flagged.present) {
+    const known = listed.get(name.text);
+    listed.set(name.text, { name, said: known ? `${known.said} ${said}` : said });
+  }
+  walk.entries += listed.size;
+  if (walk.entries > MAX_TREE_ENTRIES) {
+    throw new Error(`${walk.entries} files are changed or new; ${MAX_TREE_ENTRIES} at most are compared`);
+  }
+  const content = await fingerprints(reader, git, dirPath, [...listed.values()]);
+  for (const { name, said } of listed.values()) walk.files[`${prefix}${name.text.replace(/\/$/, '')}`] = `${said} ${content.get(name.text)}`;
+  if (flagged.digest !== null) walk.files[`${prefix}${FLAGS_ENTRY}`] = flagged.digest;
+
+  const modules = await submodulePaths(git.git, pathApiFor(reader.ops.platform).join(dirPath, '.gitmodules'));
+  const folders = [...content].filter(([, what]) => what === 'directory').map(([name]) => name.replace(/\/$/, ''));
+  for (const folder of new Set([...folders, ...modules])) {
+    reader.checkTime();
+    const child = pathIn(reader.ops, dirPath, folder);
+    if ((await reader.ops.stat(child, { followLinks: false }))?.kind !== 'directory' || !await isRepository(reader, child)) continue;
+    if (++walk.repositories > MAX_REPOSITORIES) throw new Error(`More than ${MAX_REPOSITORIES} repositories are inside the working tree`);
+    const inner = await readRepository(reader, walk, child, `${prefix}${folder}/`);
+    walk.files[`${prefix}${folder}`] = `${walk.files[`${prefix}${folder}`] ?? ''} repo ${inner.head} ${inner.branch}`;
+  }
+  return { head, branch };
+}
+
+export async function readTreeState(reader: TreeReader): Promise<TreeState> {
+  const walk: Walk = { files: {}, entries: 0, repositories: 0 };
+  const { head, branch } = await readRepository(reader, walk, reader.root, '');
+  return { head, branch, files: walk.files };
 }
 
 /** The names of what a move of HEAD changed, so that what was edited and committed is named too. */
-async function committedBetween({ git }: TreeReader, from: string | null, to: string | null): Promise<string[]> {
+async function committedBetween(reader: TreeReader, from: string | null, to: string | null): Promise<string[]> {
   if (from === to || to === null) return [];
+  const { git } = reader.gitFor(reader.root);
   const listed = from === null
-    ? git('ls-tree', '-r', '-z', '--name-only', to)
-    : git('diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', from, to, '--');
-  return (await output(listed, 'git diff')).split('\0').filter((path) => path !== '');
+    ? git(...QUOTED, 'ls-tree', '-r', '--name-only', to)
+    : git(...QUOTED, 'diff', '--name-only', '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', from, to, '--');
+  return lines(await output(listed, 'git diff')).map((line) => unquoteGitPath(line).text);
 }
 
 /** What differs from `before`; null when nothing does. */

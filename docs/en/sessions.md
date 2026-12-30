@@ -169,17 +169,37 @@ A **confirmation** is the end of a step the definition marks `confirm = true`, o
 
 Before and after a step with `writes = false` (evaluations included), the worktree's HEAD, branch, changes to tracked files and new files are compared. If they differ, the step stops for a confirmation. The reason starts with 「書かないステップがファイルを変えた」 ("a step that does not write changed files") and names the files (ten at most).
 
-**This does not prevent writing: it notices it and stops.** The Claude Code of such a step is not given the tools that write files (`Edit`, `Write`, `NotebookEdit`), but keeps `Bash`, which tests and builds need, so it can still write through it. Writes outside the worktree and network use are not looked at.
+**This does not prevent writing: it notices it and stops.** The Claude Code of such a step is not given the tools that write files (`Edit`, `Write`, `NotebookEdit`), but keeps `Bash`, which tests and builds need, so it can still write through it. It is there to find the changes ordinary work makes, not ones hidden on purpose (see "Not found" below). Writes outside the worktree and network use are not looked at.
 
-- Approving lets the run go on with the change (where the row that stopped is itself a failed step with `on_fail`, it goes forward, not back). Sending it back runs the step again. Nothing is reverted.
+##### What it is compared with
+
+- **Approving** lets the run go on with the change, and the next read-only step takes the state anew (where the row that stopped is itself a failed step with `on_fail`, it goes forward, not back).
+- **Sending it back** runs the step again, compared with the state from before the change. If the change is left, it stops again; if it was taken back, it goes on. Nothing is reverted.
+- Where the run goes on without asking a person, the same state is handed to the next read-only step, so what a process left behind writes later shows up there. Once a step that writes starts, the state is taken anew.
+- Where a person is asked (`confirm = true`, a failure and so on), the state is taken anew, as the person looking may fix things.
 - Read-only steps running beside each other are compared once, when the last of them ends. Which one made the change cannot be told; the confirmation is on the step that ended last.
 - What a person changed in the same worktree shows up here too.
+
+##### What is looked at
+
 - Ignored paths (`.gitignore` and the like) do not count. A repository that leaves output that is not ignored (test results, say) stops every time.
+- A new file: its content and whether it is executable. A symlink: the text of the link. A file over 64 MB: its size, modification time and ctime instead of its content.
+- Inside submodules and untracked nested repositories, the same rules as around them (HEAD, branch, `status`; ignored files do not count).
+- Files marked `assume-unchanged` or `skip-worktree`: the content of those that are in the worktree, and the list of marks (a mark alone stops nothing).
 - No program of the repository's settings (filters, fsmonitor, hooks) is started by the comparison.
-- When it cannot be read (git failed, timed out, more than 10,000 changed or new files, a submodule that cannot be looked into), the step stops with "could not compare". When it cannot be read beforehand, the step is not started.
-- Not found: changes inside a nested repository (an untracked folder) that was there already, further edits inside a submodule that was dirty already, another move of a submodule that was already at a commit other than the index's, files marked `assume-unchanged`.
+- When it cannot be read (git failed, more than 60 seconds in all, more than 10,000 changed or new files, more than 50 repositories inside or one that cannot be read), the step stops with "could not compare". When it cannot be read beforehand, the step is not started. Stopping the run calls off a comparison under way.
 - The state taken beforehand is kept in the hub's database (names and fingerprints of content only), so it survives a restart of the hub.
 - With `conversation = "run"`, a following step that writes gets the tools back in the same conversation (`claude` is started again). A person who later talks to a read-only step's conversation in the chat still has no writing tools ("Open in CLI" does not carry the restriction).
+
+##### Not found
+
+- What is hidden by `.git/info/exclude`, `core.excludesFile` or a newly placed `.gitignore` (`*`).
+- What a change of settings such as `core.fileMode`, `core.trustctime` or `core.worktree` puts out of sight.
+- What `git replace` replaces.
+- What is in a submodule after its `.git` was removed (the removal itself shows up as a change).
+- Changes made while a person's decision is awaited.
+- Changes inside `.git` (hooks, config). Their fingerprints are not compared: installing dependencies or `git push -u` changes them in ordinary work, and they are shared with other tasks of the same repository.
+- What is inside a nested repository whose folder name is not UTF-8.
 
 #### A step's conversation cannot answer
 

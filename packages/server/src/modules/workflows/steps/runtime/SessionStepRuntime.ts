@@ -79,8 +79,8 @@ export class SessionStepRuntime implements StepRuntime {
     this.deps.watcher.watch(stepRowId, row.sessionId);
   }
 
-  treeChanges(run: RunRef, stepRowId: number): Promise<string | null> {
-    return this.deps.guard.compare(run, stepRowId);
+  treeChanges(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<string | null> {
+    return this.deps.guard.compare(run, stepRowId, calledOff);
   }
 
   inspect(stepRowId: number): StepRecoveryFacts {

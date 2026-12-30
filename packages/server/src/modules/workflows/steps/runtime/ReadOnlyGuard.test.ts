@@ -47,12 +47,12 @@ describe('ReadOnlyGuard', () => {
   it('takes the worktree once for partners that ask together', async () => {
     await Promise.all([guard.capture(run, 'local', '/w'), guard.capture(run, 'local', '/w')]);
     expect(read).toBe(1);
-    expect(JSON.parse(stored()!)).toMatchObject({ serverName: 'local', cwd: '/w', state: { files: { 1: 'x' } } });
+    expect(JSON.parse(stored()!)).toMatchObject({ serverName: 'local', cwd: '/w', state: { files: { 1: 'x' } }, flagged: [] });
   });
 
   it('says nothing when nothing changed', async () => {
     await guard.capture(run, 'local', '/w');
-    expect(await guard.compare(run, 1)).toBeNull();
+    expect(await guard.compare(run, 1, new AbortController().signal)).toBeNull();
     expect(warnings).toEqual([]);
   });
 
@@ -60,7 +60,7 @@ describe('ReadOnlyGuard', () => {
     await guard.capture(run, 'local', '/w');
     const files = Array.from({ length: 12 }, (_, i) => `f${i}.ts`);
     changes = async () => ({ files, branch: null, head: null });
-    expect(await guard.compare(run, 1)).toBe(
+    expect(await guard.compare(run, 1, new AbortController().signal)).toBe(
       `書かないステップがファイルを変えた: ${files.slice(0, 10).join(', ')} ほか 2 件。人が同じ作業ツリーを触ったときも、ここに出ます。`,
     );
     expect(warnings).toEqual([`[steps] run ${run.runId}: the worktree changed during a read-only step (12 files)`]);
@@ -69,7 +69,7 @@ describe('ReadOnlyGuard', () => {
   it('writes out what would break a line or turn a name around', async () => {
     await guard.capture(run, 'local', '/w');
     changes = async () => ({ files: ['a\nb\u202etxt'], branch: { from: 'main', to: null }, head: { from: 'a'.repeat(40), to: 'b'.repeat(40) } });
-    expect(await guard.compare(run, 1)).toBe(
+    expect(await guard.compare(run, 1, new AbortController().signal)).toBe(
       '書かないステップがファイルを変えた: a<U+000A>b<U+202E>txt。ブランチが main から なし に変わりました。'
       + 'コミットが aaaaaaa から bbbbbbb に変わりました。人が同じ作業ツリーを触ったときも、ここに出ます。',
     );
@@ -78,7 +78,7 @@ describe('ReadOnlyGuard', () => {
   it('says why it could not compare, and refuses to start what it could not take', async () => {
     await guard.capture(run, 'local', '/w');
     changes = async () => { throw new Error('git status failed'); };
-    expect(await guard.compare(run, 1)).toBe('書かないステップの前後を比べられなかった: git status failed');
+    expect(await guard.compare(run, 1, new AbortController().signal)).toBe('書かないステップの前後を比べられなかった: git status failed');
 
     const broken = new ReadOnlyGuard({
       db,
@@ -92,8 +92,8 @@ describe('ReadOnlyGuard', () => {
   });
 
   it('with nothing taken, stops a row that was handed over and no other', async () => {
-    expect(await guard.compare(run, 1)).toContain('始める前の状態がありません');
+    expect(await guard.compare(run, 1, new AbortController().signal)).toContain('始める前の状態がありません');
     commandId = null;
-    expect(await guard.compare(run, 1)).toBeNull();
+    expect(await guard.compare(run, 1, new AbortController().signal)).toBeNull();
   });
 });

@@ -39,7 +39,7 @@ export class FakeStepRuntime implements StepRuntime {
     if (this.failCancel) throw this.failCancel;
   }
 
-  async treeChanges(_run: RunRef, stepRowId: number): Promise<string | null> {
+  async treeChanges(_run: RunRef, stepRowId: number, _calledOff: AbortSignal): Promise<string | null> {
     this.compared.push(stepRowId);
     return this.changes(stepRowId);
   }

@@ -98,9 +98,9 @@ export interface StepRuntime {
   inspect(stepRowId: number): StepRecoveryFacts;
   /**
    * What became of the worktree since the read-only steps that end with this row began, in words for a person; null when
-   * nothing did. Does not reject: a worktree that cannot be compared is said so.
+   * nothing did. Does not reject: a worktree that cannot be compared is said so. `calledOff` ends the reading.
    */
-  treeChanges(run: RunRef, stepRowId: number): Promise<string | null>;
+  treeChanges(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<string | null>;
   /**
    * Takes a row up after a restart of the hub: hands over its answer, or sends its message if the conversation does not
    * have it, and watches it. A rejection's message is recorded, under the same rule as `start`.

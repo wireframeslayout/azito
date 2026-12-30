@@ -3,8 +3,8 @@ import { KeyedMutex } from '../../../../shared/keyedMutex';
 import type { GitDiffService } from '../../../git/GitDiffService';
 import type { TreeChanges, TreeState } from '../../../git/readTreeState';
 import type { RunRef } from '../../../runs/Run';
-import { writeStepsRun } from '../../../runs/runWrite';
 import type { IServerRepository, ServerConfig } from '../../../servers/Server';
+import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { SqliteStepSessionRepository } from './SqliteStepSessionRepository';
 
 export interface ReadOnlyGuardDeps {
@@ -13,13 +13,6 @@ export interface ReadOnlyGuardDeps {
   git: Pick<GitDiffService, 'getTreeState' | 'getTreeChanges'>;
   serverRepo: Pick<IServerRepository, 'findByName'>;
   warn(message: string): void;
-}
-
-/** `runs.read_only_baseline`: the worktree as it was before the read-only steps that run now. */
-interface Baseline {
-  serverName: string;
-  cwd: string;
-  state: TreeState;
 }
 
 const NAMES_SHOWN = 10;
@@ -56,34 +49,35 @@ const unreadable = (err: unknown): string => (
 /** Keeps the worktree of a run as it was before its read-only steps, and says what became of it. */
 export class ReadOnlyGuard {
   private locks = new KeyedMutex();
+  private store: SqliteStepsRunStore;
 
-  constructor(private deps: ReadOnlyGuardDeps) {}
+  constructor(private deps: ReadOnlyGuardDeps) {
+    this.store = new SqliteStepsRunStore(deps.db);
+  }
 
   /** Partners beside each other ask at once: the first takes it, before any of them is handed its message. */
   async capture(run: RunRef, serverName: string, cwd: string): Promise<void> {
     await this.locks.withLock(String(run.runId), async () => {
-      if (this.baseline(run) !== null) return;
+      if (this.store.readOnlyBaseline(run) !== null) return;
       let state: TreeState;
       try {
         state = await this.deps.git.getTreeState(this.server(serverName), cwd);
       } catch (err) {
         throw new Error(unreadable(err));
       }
-      const baseline: Baseline = { serverName, cwd, state };
-      writeStepsRun(this.deps.db, run, () => this.deps.db.prepare('UPDATE runs SET read_only_baseline = ? WHERE id = ?')
-        .run(JSON.stringify(baseline), run.runId));
+      this.store.setReadOnlyBaseline(run, { serverName, cwd, state, flagged: [] });
     });
   }
 
-  async compare(run: RunRef, stepRowId: number): Promise<string | null> {
+  async compare(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<string | null> {
     try {
-      const baseline = this.baseline(run);
+      const baseline = this.store.readOnlyBaseline(run);
       if (baseline === null) {
         // Nothing was handed to a conversation for this row, so it changed nothing.
         if ((this.deps.rows.get(stepRowId)?.commandId ?? null) === null) return null;
         return unreadable(new Error('始める前の状態がありません'));
       }
-      const changes = await this.deps.git.getTreeChanges(this.server(baseline.serverName), baseline.cwd, baseline.state);
+      const changes = await this.deps.git.getTreeChanges(this.server(baseline.serverName), baseline.cwd, baseline.state, calledOff);
       if (changes === null) return null;
       // The names are for the person who decides; the log gets how many.
       this.deps.warn(`[steps] run ${run.runId}: the worktree changed during a read-only step (${changes.files.length} files)`);
@@ -91,12 +85,6 @@ export class ReadOnlyGuard {
     } catch (err) {
       return unreadable(err);
     }
-  }
-
-  private baseline(run: RunRef): Baseline | null {
-    const { baseline } = this.deps.db.prepare('SELECT read_only_baseline AS baseline FROM runs WHERE id = ?')
-      .get(run.runId) as { baseline: string | null };
-    return baseline === null ? null : JSON.parse(baseline) as Baseline;
   }
 
   private server(name: string): ServerConfig {

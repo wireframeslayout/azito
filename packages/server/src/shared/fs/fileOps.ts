@@ -82,6 +82,8 @@ export interface IFileOps {
   commitUpload(staging: string, target: string, options: CommitUploadOptions): Promise<{ mtimeMs: number; size: number }>;
   /** The sha256 (hex) of a regular file, read as a stream on the host (no size limit). `size` lets a remote call wait long enough. */
   hashFile(path: string, size?: number): Promise<string>;
+  /** The text of a symbolic link, as it is written: not resolved. */
+  readlink(path: string): Promise<string>;
   /** The real path of an existing entry (symbolic links and junctions followed, notation made the filesystem's own). A leading `~` is the host's home directory. */
   realpath(path: string): Promise<string>;
 }
@@ -194,6 +196,8 @@ export interface FileStat {
   kind: EntryKind;
   size: number;
   mtimeMs: number;
+  /** When the content or the attributes were last changed (`ctime`); absent from a host reached by shell commands or an older agent. */
+  ctimeMs?: number;
   /** Permission bits (`mode & 0o7777`). */
   mode: number;
   /** Only when asked for (`withAge`): milliseconds since the last modification, by the host's clock. */

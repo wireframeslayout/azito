@@ -28,6 +28,7 @@ import { FakeStepRuntime } from '../testing/fakeStepRuntime';
 import { evaluate, step } from '../testing/snapshotSteps';
 import { WaitingSteps } from '../waitingSteps';
 import { SqliteStepSessionRepository } from './SqliteStepSessionRepository';
+import { StepWorkspace } from './StepWorkspace';
 import { StepReports, type StepReportInput } from './StepReports';
 
 let fixture: Fixture;
@@ -822,6 +823,49 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       expect(rowOf('a')!.reason).toContain('書かないステップがファイルを変えた');
       expect(rowOf('a')!.reason).toContain(named);
       expect(runStatus(run)).toBe('phase_review');
+    });
+
+    it('is stopped again when what it changed is left after it was sent back, and goes on when it was taken back', async () => {
+      await start();
+      const run = await runActing((cwd) => fs.writeFileSync(path.join(cwd, 'kept.txt'), 'two\n'));
+      const sendBack = async (row: Row): Promise<void> => {
+        await execution.runner.confirm(run, { stepId: 'a', attempt: row.attempt, rowIds: [row.id] }, { type: 'reject', comment: 'undo' });
+      };
+      await stateIs('a', 'confirm');
+      const first = rowOf('a')!;
+      fs.rmSync(flag('a'));
+      await sendBack(first);
+      const second = await handedOver('a', 0, 2);
+      report(second);
+      release('a');
+      await until(() => rowOf('a')!.attempt === 2 && rowOf('a')!.state === 'confirm', 'the second look');
+      expect(rowOf('a')!.reason).toContain('kept.txt');
+
+      fs.rmSync(flag('a'));
+      await sendBack(rowOf('a')!);
+      const third = await handedOver('a', 0, 3);
+      fs.writeFileSync(path.join(cwdOf(third.sessionId!), 'kept.txt'), 'one\n');
+      report(third);
+      release('a');
+      await until(() => runStatus(run) === 'review', 'the run to end');
+    });
+
+    it('finds what was written after one step ended and before the next began', async () => {
+      await start();
+      const prepare = StepWorkspace.prototype.prepare;
+      vi.spyOn(StepWorkspace.prototype, 'prepare').mockImplementation(async function (this: StepWorkspace, asked) {
+        const place = await prepare.call(this, asked);
+        if (asked.stepId === 'b') fs.writeFileSync(path.join(place.cwd, 'kept.txt'), 'by a process left behind\n');
+        return place;
+      });
+      const run = makeRun([step('a'), step('b', ['a'])], { a: `hold:${flag('a')}`, b: `hold:${flag('b')}` });
+      await execution.runner.begin(run);
+      report(await handedOver('a'));
+      release('a');
+      report(await handedOver('b'));
+      release('b');
+      await stateIs('b', 'confirm');
+      expect(rowOf('b')!.reason).toContain('kept.txt');
     });
 
     it('goes on when only ignored output was made', async () => {

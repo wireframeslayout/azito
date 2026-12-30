@@ -898,7 +898,9 @@ describe('StepRunner: a read-only step that changed files', () => {
   const CHANGED = '書かないステップがファイルを変えた: a.ts';
   const changed = (): void => { runtime.changes = async () => CHANGED; };
   const baseline = (run: RunRef) => (db.prepare('SELECT read_only_baseline AS b FROM runs WHERE id = ?').get(run.runId) as { b: string | null }).b;
-  const take = (run: RunRef) => db.prepare("UPDATE runs SET read_only_baseline = '{}' WHERE id = ?").run(run.runId);
+  const TAKEN = { serverName: 'local', cwd: '/w', state: { head: null, branch: 'main', files: {} }, flagged: [] };
+  const take = (run: RunRef) => db.prepare('UPDATE runs SET read_only_baseline = ? WHERE id = ?').run(JSON.stringify(TAKEN), run.runId);
+  const flagged = (run: RunRef): number[] | null => (baseline(run) === null ? null : (JSON.parse(baseline(run)!) as { flagged: number[] }).flagged);
 
   it('waits for a person, who lets the run go on with the change', async () => {
     const run = makeRun([step('a'), step('b', ['a'])]);
@@ -909,20 +911,76 @@ describe('StepRunner: a read-only step that changed files', () => {
     expect(rows()[0]).toMatchObject({ state: 'confirm', reason: CHANGED, summary: 'ok' });
     expect(runRow(run).status).toBe('phase_review');
     expect(runtime.asked()).toEqual(['a#1.0']);
-    expect(baseline(run)).toBeNull();
+    expect(flagged(run)).toEqual([idOf('a')]);
 
     await runner.confirm(run, shown('a', 1), { type: 'approve' });
+    expect(baseline(run)).toBeNull();
     expect(runtime.asked()).toEqual(['a#1.0', 'b#1.0']);
     expect(rows()[0]).toMatchObject({ state: 'done', reason: CHANGED });
   });
 
-  it('is asked again when the person sends it back', async () => {
-    const run = makeRun([step('a')]);
+  it('is compared with the same state again when the person sends it back', async () => {
+    const run = makeRun([step('a'), step('b', ['a'])]);
     await runner.begin(run);
+    take(run);
     changed();
     await runner.onEnd(idOf('a'), done);
     await runner.confirm(run, shown('a', 1), { type: 'reject', comment: 'undo' });
     expect(runtime.asked()).toEqual(['a#1.0', 'a#2.0']);
+    expect(flagged(run)).toHaveLength(1);
+
+    // Put back: nothing differs, and the run goes on.
+    runtime.changes = async () => null;
+    await runner.onEnd(idOf('a'), done);
+    expect(flagged(run)).toEqual([]);
+    expect(runtime.asked()).toEqual(['a#1.0', 'a#2.0', 'b#1.0']);
+  });
+
+  it('keeps the state for the next step where nobody was asked, and takes it anew after a person decided', async () => {
+    const run = makeRun([step('a'), step('b', ['a'], { confirm: true }), step('c', ['b'])]);
+    await runner.begin(run);
+    take(run);
+    await runner.onEnd(idOf('a'), done);
+    expect(baseline(run)).not.toBeNull();
+    await runner.onEnd(idOf('b'), done);
+    await runner.confirm(run, shown('b', 1), { type: 'approve' });
+    expect(baseline(run)).toBeNull();
+  });
+
+  it('takes it anew once a step that writes starts', async () => {
+    const run = makeRun([step('a', [], { confirm: true }), step('b', ['a'], { writes: true })]);
+    await runner.begin(run);
+    await runner.onEnd(idOf('a'), done);
+    take(run);
+    await runner.confirm(run, shown('a', 1), { type: 'approve' });
+    expect(baseline(run)).toBeNull();
+  });
+
+  it('keeps the state while another row than the one that found the change is approved', async () => {
+    const run = makeRun([step('a', [], { confirm: true }), step('b')]);
+    await runner.begin(run);
+    take(run);
+    await runner.onEnd(idOf('a'), done);
+    changed();
+    await runner.onEnd(idOf('b'), done);
+    await runner.confirm(run, shown('a', 1), { type: 'approve' });
+    expect(flagged(run)).toEqual([idOf('b')]);
+  });
+
+  it('is stopped without waiting for a comparison under way, and nothing follows from the end', async () => {
+    const run = makeRun([step('a'), step('b', ['a'])]);
+    await runner.begin(run);
+    let signal: AbortSignal | null = null;
+    runtime.changes = () => new Promise(() => undefined);
+    const spy = vi.spyOn(runtime, 'treeChanges');
+    spy.mockImplementation((_run, _row, calledOff) => { signal = calledOff; return new Promise(() => undefined); });
+    const ended = runner.onEnd(idOf('a'), done);
+    await vi.waitFor(() => expect(signal).not.toBeNull());
+    await runner.stop(run);
+    await ended;
+    expect(signal!.aborted).toBe(true);
+    expect(states()).toEqual(['a#1.0:cancelled']);
+    expect(runtime.asked()).toEqual(['a#1.0']);
   });
 
   it('does not go back on a failure before a person has decided', async () => {
@@ -951,7 +1009,7 @@ describe('StepRunner: a read-only step that changed files', () => {
     changed();
     await runner.onEnd(idOf('a', 0), done);
     expect(runtime.compared).toEqual([]);
-    expect(baseline(run)).toBe('{}');
+    expect(flagged(run)).toEqual([]);
     await runner.onEnd(idOf('a', 1), done);
     expect(runtime.compared).toEqual([idOf('a', 1)]);
     expect(states()).toEqual(['a#1.0:done', 'a#1.1:confirm']);
