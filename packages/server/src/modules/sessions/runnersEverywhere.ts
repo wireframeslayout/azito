@@ -14,7 +14,7 @@ import { idsToLookFor } from './unseenHandback';
 
 export interface AgentHostsDeps {
   sessions: Pick<SqliteSessionRepository, 'identity' | 'openIdentities' | 'conversationIds'>;
-  serverRepo: IServerRepository;
+  serverRepo: Pick<IServerRepository, 'findAll' | 'findByName'>;
   transportFactory: TransportFactory;
   hubId: string;
   records: AgentRecords;
