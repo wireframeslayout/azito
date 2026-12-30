@@ -210,8 +210,8 @@ test('what cannot be undone is opened before it is answered, a proposal to the w
   const { proposalId } = await harness.api<{ proposalId: number }>('/wiki/proposals', {
     method: 'POST',
     body: JSON.stringify({
-      scope: { type: 'project', projectId }, pageId: 'detail-words', title: '言葉づかいの決まり', kind: 'rule', source: '利用者の指示',
-      body: '返事は日本語にする。', conflict: 'none', autoApply: false, provenance: { by: 'agent', source: 'chat' },
+      scope: { type: 'project', projectId }, pageId: 'from-detail', title: '詳細から反映するページ', kind: 'fact', source: 'e2e',
+      body: '詳細の欄から反映した。', conflict: 'none', autoApply: false, provenance: { by: 'agent', source: 'chat' },
     }),
   });
   const outside: string[] = [];
@@ -237,7 +237,7 @@ test('what cannot be undone is opened before it is answered, a proposal to the w
   await expect.poll(async () => (await harness.api<{ state: string }>(`/actions/${id}`)).state, { timeout: 20_000 }).not.toBe('open');
   expect(outside).toEqual([]);
 
-  await row('言葉づかいの決まり').getByRole('button', { name: '言葉づかいの決まり' }).click();
+  await row('詳細から反映するページ').getByRole('button', { name: '詳細から反映するページ' }).click();
   await detail.getByRole('button', { name: '反映' }).click();
   await detail.getByRole('button', { name: '送る' }).click();
   await expect.poll(async () => (await harness.api<{ status: string }>(`/wiki/proposals/${proposalId}`)).status, { timeout: 20_000 }).toBe('applied');
