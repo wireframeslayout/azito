@@ -572,6 +572,8 @@ export class StepRunner {
       // Nothing is awaited between this look and the call: a row stopped before it is not asked.
       if (this.closed || this.rows.get(start.stepRowId)?.state !== 'running') return;
       await this.handOver(run, start.stepRowId, 'start_failed', () => this.runtime.start(start), null);
+      // The conversation and the worktree are written while it is asked: the screens are told.
+      if (!this.closed) this.changed(run, null);
     } finally {
       this.handing.delete(start.stepRowId);
     }

@@ -1,0 +1,85 @@
+// A workflow from the screen of a thread on a phone: started, followed and stopped by touch, through a real hub with a
+// scripted `claude` (fixtures/chatHub.ts).
+import { execFileSync } from 'node:child_process';
+import { test, expect, type Page } from '@playwright/test';
+import { startChatHub, type ChatHub } from '../fixtures/chatHub';
+
+test.use({ serviceWorkers: 'block', actionTimeout: 15_000, viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
+
+let hub: ChatHub;
+let threadId: number;
+const post = <T,>(url: string, body: object) => hub.harness.api<T>(url, { method: 'POST', body: JSON.stringify(body) });
+
+test.beforeAll(async () => {
+  hub = await startChatHub();
+  const git = (...args: string[]) => execFileSync('git', ['-C', hub.projectDir, ...args]);
+  git('init', '-b', 'main');
+  git('-c', 'user.name=e2e', '-c', 'user.email=e2e@example.invalid', 'commit', '--allow-empty', '-m', 'first');
+  await post('/sessions/trust', { projectId: hub.projectId, serverName: 'local', path: hub.projectDir });
+  await post('/execution-profiles', { name: 'std', label: '標準', harness: 'claude', model: null, effort: null, permissionMode: 'bypassPermissions', extraArgs: [] });
+  threadId = (await post<{ id: number }>('/threads', { title: '一覧を絞り込む', projectId: hub.projectId })).id;
+});
+test.afterAll(async () => { await hub.stop(); });
+
+async function openThread(page: Page): Promise<void> {
+  await page.addInitScript(([token, id]) => {
+    sessionStorage.setItem('azito_ui_token', token);
+    localStorage.setItem('azito-language', 'ja');
+    localStorage.setItem('azito.workspaceFrame', 'next');
+    const tab = { id: `thread:${id}`, kind: 'thread', title: null, openerId: null, data: { threadId: Number(id) } };
+    localStorage.setItem('azito.frame.next.tabs', JSON.stringify({ v: 1, tabs: [tab], activeId: tab.id }));
+  }, [hub.harness.uiToken, String(threadId)] as const);
+  await page.goto(hub.harness.baseUrl);
+}
+
+const dialog = (page: Page) => page.getByRole('dialog', { name: 'ワークフローを始める' });
+async function openDialog(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'スレッドのメニュー' }).tap();
+  await page.getByRole('menuitem', { name: 'ワークフローを始める' }).or(page.getByRole('button', { name: 'ワークフローを始める' })).tap();
+  await expect(dialog(page)).toBeVisible();
+}
+
+test('starts a workflow, keeps a pressed row in place while the run changes, and stops it', async ({ page }) => {
+  await openThread(page);
+  await openDialog(page);
+  await page.evaluate(() => history.back());
+  await expect(dialog(page)).toBeHidden();
+
+  await openDialog(page);
+  await dialog(page).getByRole('textbox', { name: '依頼文' }).fill('一覧を日付で絞り込みたい');
+  await expect(dialog(page).getByText('計画', { exact: true })).toBeVisible();
+  // Nothing runs off to the side.
+  expect(await dialog(page).evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await dialog(page).getByRole('button', { name: '始める', exact: true }).tap();
+  await expect(dialog(page)).toBeHidden();
+  const conversation = page.getByRole('button', { name: /^会話 W-/ });
+  // The worktree is made before the conversation is.
+  await expect(conversation).toHaveCount(1, { timeout: 60_000 });
+
+  // From here on each read has one more partner above the real one, as when the rows of a step grow.
+  await page.route(/\/workflow-runs\/\d+$/, async (route) => {
+    const response = await route.fetch();
+    const run = await response.json() as { steps: Array<{ partners: Array<Record<string, unknown>> }> };
+    const [first] = run.steps[0].partners;
+    run.steps[0].partners.unshift({ ...first, rowId: 999_999, sessionId: 999_999, sessionNumber: 999 });
+    await route.fulfill({ response, json: run });
+  });
+  const touch = await page.context().newCDPSession(page);
+  await conversation.scrollIntoViewIfNeeded();
+  const box = (await conversation.boundingBox())!;
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  const read = page.waitForResponse((res) => /\/workflow-runs\/\d+$/.test(res.url()));
+  await hub.harness.api(`/threads/${threadId}`, { method: 'PATCH', body: JSON.stringify({ title: '一覧を絞り込む（改）' }) });
+  await read;
+  await expect(page.getByRole('button', { name: '会話 W-999' })).toHaveCount(0);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  // The conversation that was pressed is the one that opens.
+  await expect(page.getByRole('tab', { name: /ワークフロー/ })).toHaveAttribute('aria-selected', 'false');
+  await page.getByRole('tab', { name: /ワークフロー/ }).tap();
+  await page.unroute(/\/workflow-runs\/\d+$/);
+
+  await page.getByRole('button', { name: '止める', exact: true }).tap();
+  await page.getByRole('alertdialog').getByRole('button', { name: '止める' }).tap();
+  await expect(page.getByText('終わりました（止めたか、失敗しました）')).toBeVisible();
+});
