@@ -33,6 +33,11 @@
 @media (max-width: 768px) and (max-height: 420px) {
   .thread-header, .thread-conversations { padding-block: 0; }
 }
+/* Twice the size on a phone: the name takes a line of its own, above the buttons that would leave it no width. */
+@media (max-width: 280px) {
+  .thread-header { flex-wrap: wrap; justify-content: flex-end; }
+  .thread-header .thread-title { flex-basis: 100%; }
+}
 @media (prefers-reduced-motion: reduce) { .thread-conversation, .thread-plus-place-option { transition: none; } }
 .thread-subchat { flex: 1; min-height: 0; }
 /* Only the tabs inside a thread are under `.thread-view`: their narrow panes, not the screen's. */

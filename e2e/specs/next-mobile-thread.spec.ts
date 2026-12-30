@@ -223,3 +223,131 @@ test('goes back and forward through the tabs on a wide screen, and adds one entr
   await expect(page).not.toHaveURL(/\/projects$/);
   await selected('広い画面のふたつめ');
 });
+
+/** A thread with one conversation that has answered, opened from the list on a phone. */
+async function threadWithReply(browser: Browser, title: string) {
+  await trust();
+  const { id } = await thread(title);
+  const opened = await phone(browser);
+  await opened.page.goto(hub.harness.baseUrl);
+  await row(opened.page, title).tap();
+  await opened.page.getByRole('textbox', { name: '最初の発言' }).filter({ visible: true }).fill('こんにちは');
+  await opened.page.getByRole('button', { name: '開始' }).tap();
+  await expect(done(opened.page)).toHaveCount(1);
+  return { ...opened, id };
+}
+
+test('goes back to the list and forward to the end through the tabs added from "+" and chosen in the list of tabs', async ({ browser }) => {
+  const { context, page } = await threadWithReply(browser, '行き来の仕事');
+  await addTab(page, 'Git');
+  await expect(page.locator('.git-body').filter({ visible: true })).toBeVisible();
+  await addTab(page, '差分');
+  await expect(page.locator('.git-diff').filter({ visible: true })).toBeVisible();
+
+  const steps = [await seen(page)];
+  while (steps.at(-1) !== 'list') {
+    await back(page);
+    await expect.poll(() => seen(page)).not.toBe(steps.at(-1));
+    steps.push(await seen(page));
+  }
+  expect(steps).toHaveLength(4);
+  for (const expected of steps.slice(0, -1).reverse()) {
+    await forward(page);
+    await expect.poll(() => seen(page)).toBe(expected);
+  }
+
+  // Chosen in the list of tabs inside: one "back" is the tab before, with no list left over it.
+  const before = await seen(page);
+  await page.locator('.thread-view .next-tabbar-actions').filter({ visible: true }).getByRole('button', { name: 'タブの一覧' }).tap();
+  const sheet = page.getByRole('dialog', { name: '開いているタブ' });
+  await sheet.getByRole('button', { name: 'チャット', exact: true }).tap();
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(() => seen(page)).toBe('チャット');
+  await back(page);
+  await expect.poll(() => seen(page)).toBe(before);
+  await expect(sheet).toHaveCount(0);
+
+  // A tab moved in the list: the keyboard stays on it, and its place is told.
+  await page.locator('.thread-view .next-tabbar-actions').filter({ visible: true }).getByRole('button', { name: 'タブの一覧' }).tap();
+  await sheet.getByRole('button', { name: 'チャット の並べ替え' }).tap();
+  await page.getByRole('menuitem', { name: '後ろへ動かす' }).tap();
+  await expect(sheet.getByRole('button', { name: 'チャット の並べ替え' })).toBeFocused();
+  await expect(sheet.getByRole('status')).toContainText('3 件中 2 番目');
+  await shot(page, 'tab-list-moved');
+  await context.close();
+});
+
+test('keeps the header and the input on the screen when the keyboard comes at once, and at twice the size', async ({ browser }) => {
+  const { context, page } = await threadWithReply(browser, 'キーボードの仕事');
+  for (const [width, full, above, lines] of [[390, 780, 460, 1], [320, 640, 340, 5]]) {
+    await page.setViewportSize({ width, height: full });
+    await composer(page).tap();
+    await composer(page).fill(Array.from({ length: lines }, (_, i) => `行 ${i}`).join('\n'));
+    await page.setViewportSize({ width, height: above });
+    await expect.poll(async () => (await header(page).boundingBox())!.y).toBeGreaterThanOrEqual(0);
+    await expect(composer(page)).toBeInViewport({ ratio: 1 });
+    await expect(send(page)).toBeInViewport({ ratio: 1 });
+    await shot(page, `keyboard-at-once-${width}`);
+  }
+  await page.setViewportSize({ width: 195, height: 390 });
+  await expect.poll(async () => (await composer(page).boundingBox())!.width).toBeGreaterThan(100);
+  await expect(send(page)).toBeInViewport({ ratio: 1 });
+  expect((await header(page).locator('.thread-name').boundingBox())!.width).toBeGreaterThan(50);
+  expect(await overflows(page)).toBe(false);
+  await shot(page, 'twice-the-size');
+
+  await page.setViewportSize(PHONE);
+  await header(page).getByRole('button', { name: 'スレッドのメニュー' }).tap();
+  await expect(page.getByRole('menuitem', { name: /^この会話: W-\d+/ })).toBeVisible();
+  // The last of the menu is reached too.
+  await page.getByRole('menuitem', { name: 'この会話をアーカイブ' }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole('menuitem', { name: 'この会話をアーカイブ' })).toBeInViewport({ ratio: 1 });
+  await shot(page, 'conversation-number');
+  await page.keyboard.press('Escape');
+
+  await addTab(page, 'ブラウザ');
+  const bar = page.locator('.browser-url-bar').filter({ visible: true });
+  for (const name of ['移動', 'そのほかの操作']) await expect(bar.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+  await shot(page, 'browser-390');
+  await context.close();
+});
+
+test('goes back from a thread of a project, and from one started at an issue', async ({ browser }) => {
+  const issue = {
+    number: 7, title: '見本のイシュー', body: '本文', state: 'open', labels: [], user: { login: 'someone', avatarUrl: '' },
+    createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', htmlUrl: 'https://github.com/example/demo/issues/7',
+  };
+  await post(`/projects/${hub.projectId}/repositories`, { url: 'https://github.com/example/demo', provider: 'github', owner: 'example', repo_name: 'demo' });
+  await thread('前からある仕事');
+  const { context, page } = await phone(browser);
+  await page.route('**/api/projects/*/remote-issues?*', (route) => route.fulfill({ json: { issues: [issue], hasMore: false } }));
+  await page.route('**/api/projects/*/remote-issues/7?*', (route) => route.fulfill({ json: issue }));
+  await page.goto(hub.harness.baseUrl);
+  await bottom(page).getByRole('button', { name: 'プロジェクト' }).tap();
+  await page.getByRole('button').filter({ has: page.getByText('chat', { exact: true }) }).tap();
+  const section = (name: string) => page.getByRole('tab', { name, exact: true });
+  const threadsSection = page.locator('.project-tab').filter({ visible: true });
+
+  await section('スレッド').tap();
+  await threadsSection.getByRole('treeitem', { name: /前からある仕事/ }).tap();
+  const heading = header(page).getByRole('heading', { name: /前からある仕事/ });
+  await expect(heading).toBeVisible();
+  await back(page);
+  await expect(heading).toHaveCount(0);
+  await expect(section('スレッド')).toHaveAttribute('aria-selected', 'true');
+  await forward(page);
+  await expect(heading).toBeVisible();
+  await back(page);
+
+  await section('リポジトリ').tap();
+  await page.locator('[data-project-issue="7"]').filter({ visible: true }).tap();
+  await page.getByRole('button', { name: 'このイシューでスレッドを始める' }).tap();
+  const first = page.getByRole('textbox', { name: '最初の発言' }).filter({ visible: true });
+  await expect(first).toBeVisible();
+  await back(page);
+  await expect(first).toHaveCount(0);
+  await expect(section('リポジトリ')).toHaveAttribute('aria-selected', 'true');
+  await forward(page);
+  await expect(first).toBeVisible();
+  await context.close();
+});

@@ -293,6 +293,19 @@
   box-sizing: border-box;
 }
 
+/* The browser's address bar. The new screen's narrow form puts what has no room behind "…" (below). */
+.browser-url-input { min-width: 0; }
+.browser-url-extra { display: contents; }
+.browser-url-more { display: none; }
+@media (max-width: 768px) {
+  .next-frame .browser-url-bar { flex-wrap: wrap; }
+  /* Narrower than this it takes a line of its own. */
+  .next-frame .browser-url-input { min-width: calc(var(--space-6) * 4); }
+  .next-frame .browser-url-extra { display: none; }
+  .next-frame .browser-url-more { display: inline-flex; }
+  .next-frame .browser-url-more-button { display: inline-flex; align-items: center; justify-content: center; min-width: var(--touch-target); min-height: var(--touch-target); padding: 0; border: none; background: none; color: var(--text-dim); cursor: pointer; }
+}
+
 /* A line of a diff that does not fit is cut; the new screen's narrow form scrolls it instead (gitTab.css). */
 .diff-code { overflow: hidden; text-overflow: ellipsis; }
 
@@ -1335,7 +1348,7 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
   .azt-settings-row:hover, .hf-card:hover, .chat-request-code, .option-row-choice.is-operable:hover,
   input:hover, input:focus, select:hover, select:focus, textarea:hover, textarea:focus,
   button.chat-new-chip:hover, button.chat-new-chip[aria-expanded="true"], .chat-new-choice:hover, .chat-new-choice select option, .chat-new-choice.is-warning,
-  .chat-status-button:hover, .media-chip:hover:not(:disabled), .thread-tool:hover:not(:disabled), .thread-tool[aria-expanded="true"], .thread-send, .thread-send:hover:not(:disabled),
+  .chat-status-button:hover, .chat-status-rest:hover, .chat-status-rest:active, .media-chip:hover:not(:disabled), .thread-tool:hover:not(:disabled), .thread-tool[aria-expanded="true"], .thread-send, .thread-send:hover:not(:disabled),
   .btn, .icon-btn:hover, .file-pick-btn:hover, .file-pick-btn:active, .kbd-key, .toolbar-btn[aria-expanded="true"],
   .toolbar-text-btn[aria-expanded="true"], .notification-bell-btn:hover, .notification-row:hover,
   .attachment-chip.is-failed, .attachment-retry:hover, .attachment-retry:active, .attachment-tile .reference-remove,
