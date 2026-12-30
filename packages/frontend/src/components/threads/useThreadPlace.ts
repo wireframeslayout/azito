@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { RouteResponse } from '@azito/contract';
 import { callApiWithStatusAt } from '../../api/contractClient';
 import { useChatSessions, useChatSessionsRead } from '../../hooks/useChatSessions';
@@ -20,7 +20,7 @@ export interface Place {
 type ProjectServer = RouteResponse<'GET /api/projects/:id/servers'>[number];
 
 /** Whose place it is: a thread may choose any project, a project's screen only its own. */
-export type PlaceOwner = { kind: 'thread'; thread: ThreadDetail } | { kind: 'project'; projectId: number };
+export type PlaceOwner = { kind: 'thread'; thread: ThreadDetail } | { kind: 'project'; projectId: number; isVisible: boolean };
 
 export interface ThreadPlace {
   /** The projects the owner is at work in. */
@@ -48,6 +48,14 @@ export function useThreadPlace(owner: PlaceOwner, place: Place | undefined, onRe
   const rows = useLoaded<ProjectServer[]>(String(projectId), async () => (projectId === undefined
     ? { status: 200, body: [] }
     : callApiWithStatusAt('GET /api/projects/:id/servers', `/projects/${projectId}/servers`)));
+
+  // A project's screen is left for its settings, where folders are registered: its servers are read again once it is seen again.
+  const isSeen = owner.kind === 'project' && owner.isVisible;
+  const wasSeen = useRef(isSeen);
+  useEffect(() => {
+    if (isSeen && !wasSeen.current) rows.refresh();
+    wasSeen.current = isSeen;
+  }, [isSeen]);
 
   const listed = catalog.allProjects.some((p) => p.id === projectId);
   const detached = place !== undefined && !place.outside && !ownerProjectIds.includes(place.projectId);

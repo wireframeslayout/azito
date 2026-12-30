@@ -20,7 +20,7 @@ function Git({ data, isVisible, open, setData, onSettings }: ProjectSectionProps
   const { serverName, path } = data.git ?? {};
   return (
     <GitView
-      owner={{ kind: 'project', projectId }}
+      owner={{ kind: 'project', projectId, isVisible }}
       saved={{ projectId, serverName, path }}
       isVisible={isVisible}
       onPlace={async (next) => () => setData({ git: { serverName: next.serverName, path: next.root } })}

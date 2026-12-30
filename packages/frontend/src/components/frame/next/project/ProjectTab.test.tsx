@@ -211,6 +211,18 @@ describe('what leads on from a section', () => {
     expect(screen.getByText('the settings')).toBeInTheDocument();
   });
 
+  it.each([['Files', 'a.txt'], ['Git', 'against-base.ts']])('shows %s once a working folder has been registered there', async (name, shown) => {
+    workingDirectory = null;
+    mount({ projectId: 1, section: name === 'Git' ? 'git' : 'files' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Open settings' }));
+    workingDirectory = '/work';
+    const reads = () => asked.filter((path) => path === '/projects/1/servers').length;
+    const before = reads();
+    await section(name);
+    expect(await screen.findByText(shown)).toBeInTheDocument();
+    expect(reads()).toBeGreaterThan(before);
+  });
+
   it('opens the archive from the threads', () => {
     mount({ projectId: 1, section: 'threads' });
     fireEvent.click(screen.getByRole('button', { name: 'View archive' }));
