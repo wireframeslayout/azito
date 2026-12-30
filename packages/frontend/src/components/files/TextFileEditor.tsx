@@ -13,10 +13,10 @@ import { ViewerBar } from '../preview/ViewerBar';
 import type { ViewerFile } from '../preview/viewerTypes';
 import type { FilesBackend, TextUnavailable } from './backend/FilesBackend';
 import { useTextFileDocument } from './useTextFileDocument';
+import { readMarkdownViewMode, writeMarkdownViewMode, type MarkdownViewMode as Mode } from './markdownViewMode';
 
 const CodeEditorView = lazy(() => import('../editor/CodeEditorView'));
 const EditorStatusBar = lazy(() => import('../editor/EditorStatusBar'));
-type Mode = 'source' | 'preview' | 'split';
 
 interface TextFileEditorProps {
   backend: FilesBackend;
@@ -32,10 +32,7 @@ export function TextFileEditor({ backend, path, file, initialLine, onDirtyChange
   const confirm = useConfirm();
   const keyboardVisible = useVirtualKeyboard();
   const insertRef = useRef<((text: string) => void) | null>(null);
-  const [mode, setMode] = useState<Mode>(() => {
-    const value = localStorage.getItem('azito-md-view-mode');
-    return value === 'source' || value === 'split' || value === 'preview' ? value : 'preview';
-  });
+  const [mode, setMode] = useState<Mode>(() => readMarkdownViewMode() ?? 'preview');
   const [vim, setVim] = useState(() => !mobile && localStorage.getItem('azito-editor-vim-mode') === 'true');
   const [vimDisplay, setVimDisplay] = useState('');
   const [cursor, setCursor] = useState({ line: initialLine ?? 1, col: 1 });
@@ -49,7 +46,7 @@ export function TextFileEditor({ backend, path, file, initialLine, onDirtyChange
     ...(!mobile ? [{ value: 'split' as const, label: t('explorer.splitView') }] : []),
     { value: 'preview', label: t('explorer.previewView') },
   ];
-  const selectMode = (value: Mode) => { setMode(value); localStorage.setItem('azito-md-view-mode', value); };
+  const selectMode = (value: Mode) => { setMode(value); writeMarkdownViewMode(value); };
   const showDiff = () => setDiff(doc.conflict?.kind === 'text' ? lineDiff(doc.conflict.content, doc.content) : null);
   const unavailableText = (value: TextUnavailable): string => t(`editor.unavailable.${value.code}`);
   const canSave = doc.dirty && !doc.saving && doc.conflict === undefined;

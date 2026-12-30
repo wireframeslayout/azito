@@ -3,7 +3,7 @@ import type { FilesBackend, FileReadResult, TextUnavailable } from './backend/Fi
 
 type TextResult = Extract<FileReadResult, { kind: 'text' }>;
 
-export function useTextFileDocument(backend: FilesBackend, path: string, onDirtyChange?: (dirty: boolean) => void) {
+export function useTextFileDocument(backend: Pick<FilesBackend, 'source' | 'read' | 'save'>, path: string, onDirtyChange?: (dirty: boolean) => void) {
   const [document, setDocument] = useState<TextResult | null>(null);
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(true);

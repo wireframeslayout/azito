@@ -125,13 +125,24 @@ The button left of "⋯" in a thread's header shows what the thread made, what i
 
 ### References and note (the new screen)
 
-What a thread uses (issues, pull requests, files, storage, wiki pages, threads, windows and URLs) in the order it was added, with the note below. There is one tab per thread. The note can only be read here.
+What a thread uses (issues, pull requests, files, storage, wiki pages, threads, windows and URLs) in the order it was added, with the note below. There is one tab per thread.
 
 - Pressing a row opens what it points at. One that cannot be opened is not pressable and says why (there is no screen for a wiki page yet).
 - "Add reference" takes a URL (issues and pull requests are told apart), `#number` (a thread), `W-number`, a wiki page or a thread. The same target is not added twice. What was not sent stays until the page is reloaded.
 - The menu of a row renames it, marks it as made here or takes the mark off, and removes it after asking. The issue and run pull requests that were added automatically cannot be removed.
 - An archived thread can only be read.
 - Rows do not move while one is pressed, a mouse is over the list, a menu is open or the keyboard is on the list. One removed elsewhere keeps its place and cannot be pressed.
+
+#### Writing the note
+
+- "Edit" writes it in place, with "Write", "Preview" and "Side by side" (where the pane is wide).
+- Save with "Save" or Ctrl+S (Cmd+S on a Mac). Nothing is saved on its own, and each save is one version. The limit is 100,000 characters; the number left is shown from 5,000 down.
+- While something is unsaved the tab is marked, and you are asked before closing the tab, leaving the page, changing the screen or stopping the edit.
+- When another device or a chat saved first, yours is not saved. Compare the two and choose "Save mine" or "Load theirs". "Save mine" replaces only the version you were shown.
+- An update while you are writing leaves your text and says so. With nothing unsaved, the new note is taken.
+- "Earlier versions" lists what is kept (the latest 20, and the last one a person wrote) with who and when. Press one to compare it with the current note. "Restore this version" only puts it into the field; you save it.
+- An archived thread cannot be edited (its versions can be read). If a thread is archived or removed while you write, your text stays: use "Copy text".
+- Tab indents. Press Esc, then Tab, to leave the field.
 
 ## Actions (new screen)
 
