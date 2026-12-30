@@ -1,6 +1,7 @@
 import { fetchBlob } from '../../../api/client';
 import { unavailableFrom, type FileEntry, type FileReadResult, type FileSaveResult, type FilesBackend } from './FilesBackend';
 import { decodeBase64, encodeBase64 } from './binaryCodec';
+import { reportFileSaved } from '../../../lib/fileSaved';
 import { reportOutsideRefusal } from '../../../lib/outsideRefusal';
 import { callApiWithStatusAt, contractPathAt } from '../../../api/contractClient';
 
@@ -41,12 +42,13 @@ export class ServerFilesBackend implements FilesBackend {
     if (status === 409 || body.error === 'conflict') {
       try { return { kind: 'conflict', latest: await this.read(path) }; } catch {
         // No time of change to tell and nothing to read: there is no file.
-        return { kind: 'conflict', latest: null, gone: body.currentMtime === null };
+        return { kind: 'conflict', latest: null, gone: body.currentMtime === null ? 'recreatable' : undefined };
       }
     }
     reportOutsideRefusal(this.serverName, path, body.error);
     if (status >= 400 || body.error) throw new Error(body.error || 'Failed to save file');
     if (typeof body.mtime !== 'number' || typeof body.hash !== 'string') throw new Error('Invalid save response');
+    reportFileSaved(this.serverName, path);
     return { kind: 'saved', version: JSON.stringify({ mtime: body.mtime, hash: body.hash }) };
   }
 
@@ -71,11 +73,12 @@ export class ServerFilesBackend implements FilesBackend {
     const base = JSON.parse(version) as { mtime: number; hash: string };
     const { status, body } = await (callApiWithStatusAt('PUT /api/servers/:name/files/binary', `${this.root}/binary`, { body: { path, projectId: this.projectId, content: encodeBase64(bytes), force, ...(force ? {} : { baseMtime: base.mtime, baseHash: base.hash }) } }) as Answer);
     if (status === 409) {
-      const gone = body.currentMtime === null && await this.readBinary(path).then(() => false, () => true);
-      return { kind: 'conflict' as const, gone };
+      const isGone = body.currentMtime === null && await this.readBinary(path).then(() => false, () => true);
+      return { kind: 'conflict' as const, gone: isGone ? 'recreatable' as const : undefined };
     }
     reportOutsideRefusal(this.serverName, path, body.error);
     if (status >= 400 || typeof body.mtime !== 'number' || typeof body.hash !== 'string') throw new Error(body.error || 'Invalid save response');
+    reportFileSaved(this.serverName, path);
     return { kind: 'saved' as const, version: JSON.stringify({ mtime: body.mtime, hash: body.hash }) };
   }
   async mediaUrl(path: string): Promise<string> {

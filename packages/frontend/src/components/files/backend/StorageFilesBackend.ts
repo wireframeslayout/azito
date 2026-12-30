@@ -85,16 +85,34 @@ export class StorageFilesBackend implements FilesBackend {
   }
   async save(path: string, content: string, version: string, force: boolean): Promise<FileSaveResult> {
     const { status, body } = await (callApiWithStatusAt('PUT /api/projects/:id/storage/content', `${this.root}/content`, { body: { key: this.key(path), content, baseEtag: force ? undefined : version, force } }) as Answer<StorageResponse>);
+    // Deleted before an overwrite: the storage makes no object at a key that has none.
+    if (status === 404 && body.code === 'not_found') return { kind: 'conflict', latest: null, gone: 'lost' };
     if (status === 409 && body.error === 'conflict') {
       if (typeof body.content === 'string' && typeof body.etag === 'string') return { kind: 'conflict', latest: { kind: 'text', content: body.content, version: body.etag, language: 'text' } };
       const latest = body.latest ?? null;
       // A latest version the host could not offer as text carries its reason; an unexplained one is reported as unreadable.
       if (latest?.error !== undefined) return { kind: 'conflict', latest: unavailableFrom(latest.code, latest.error) };
-      return { kind: 'conflict', latest: latest ? this.toRead(latest) : null };
+      return latest ? { kind: 'conflict', latest: this.toRead(latest) } : this.latestOf(path);
     }
     if (status >= 400 || body.error) throw new Error(body.error || 'Failed to save file');
     if (typeof body.etag !== 'string') throw new Error('Invalid save response');
     return { kind: 'saved', version: body.etag };
+  }
+  /** A conflict that came without the latest content: read once more, to tell a file that is gone. */
+  private async latestOf(path: string): Promise<FileSaveResult> {
+    const unread: FileSaveResult = { kind: 'conflict', latest: null };
+    // The save was refused either way: a read that fails leaves it a conflict whose latest content is unknown.
+    try {
+      const { status, body } = await (callApiWithStatusAt('GET /api/projects/:id/storage/content', `${this.root}/content?key=${encodeURIComponent(this.key(path))}`) as Answer<StorageResponse>);
+      if (status === 404 && body.code === 'not_found') return { ...unread, gone: 'lost' };
+      return status < 400 ? { kind: 'conflict', latest: this.toRead(body) } : unread;
+    } catch { return unread; }
+  }
+  private async isLost(path: string): Promise<boolean> {
+    try {
+      const { status, body } = await (callApiWithStatusAt('GET /api/projects/:id/storage/object', `${this.root}/object?key=${encodeURIComponent(this.key(path))}`) as Answer<StorageResponse>);
+      return status === 404 && body.code === 'not_found';
+    } catch { return false; }
   }
   /** The answer of a change: a refusal is thrown with its status and code. */
   private async settle(change: Answer<StorageResponse>): Promise<void> {
@@ -147,7 +165,10 @@ export class StorageFilesBackend implements FilesBackend {
   }
   async saveBinary(path: string, bytes: Uint8Array, version: string, force: boolean) {
     const { status, body } = await (callApiWithStatusAt('PUT /api/projects/:id/storage/object', `${this.root}/object`, { body: { key: this.key(path), content: encodeBase64(bytes), baseEtag: force ? undefined : version, force } }) as Answer<StorageResponse>);
-    if (status === 409) return { kind: 'conflict' as const };
+    if (status === 404 && body.code === 'not_found') return { kind: 'conflict' as const, gone: 'lost' as const };
+    if (status === 409) {
+      return { kind: 'conflict' as const, gone: await this.isLost(path) ? 'lost' as const : undefined };
+    }
     if (status >= 400 || typeof body.etag !== 'string') throw new Error(body.error || 'Invalid save response');
     return { kind: 'saved' as const, version: body.etag };
   }

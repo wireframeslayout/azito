@@ -61,16 +61,18 @@ export function useThreadPlace(thread: ThreadDetail, place: Place | undefined, o
     // What arrives is looked at; the callback is made anew at every render.
   }, [place, chatsRead, chats, thread]);
 
-  const first = servers.find((row) => row.workingDirectory);
+  const server = servers.find((row) => row.serverName === place?.serverName);
+  // A folder that is not said (none chosen yet, or taken out of what a read device keeps): the server's working directory.
+  const fill = place?.serverName === undefined ? servers.find((row) => row.workingDirectory) : server;
   useEffect(() => {
-    if (place && !place.serverName && first) onResolve({ ...place, serverName: first.serverName, root: first.workingDirectory! });
-  }, [place, first?.serverName, first?.workingDirectory]);
+    if (place && place.root === undefined && fill?.workingDirectory) onResolve({ ...place, serverName: fill.serverName, root: fill.workingDirectory });
+  }, [place, fill?.serverName, fill?.workingDirectory]);
 
   return {
     threadProjectIds,
     project,
     servers,
-    server: servers.find((row) => row.serverName === place?.serverName),
+    server,
     error: catalog.error?.message ?? rows.error?.error ?? null,
     retry: () => {
       void catalog.refresh();

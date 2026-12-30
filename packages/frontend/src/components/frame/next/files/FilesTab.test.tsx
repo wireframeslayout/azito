@@ -275,6 +275,21 @@ describe('where a files tab starts', () => {
     expect(data.place?.projectId).toBe(2);
   });
 
+  it('fills the folder of a saved place that lost it', async () => {
+    // What a read key leaves of a saved tab: the server, without the folder.
+    mount({ place: { projectId: 1, serverName: 'other' } });
+    await waitFor(() => expect(listed()).toEqual(['a.txt', 'c.txt']));
+    expect(data.place).toEqual({ projectId: 1, serverName: 'other', root: '/work' });
+  });
+
+  it('says the server of such a place is not there, and offers another', async () => {
+    mount({ place: { projectId: 1, serverName: 'removed' } });
+    expect(await screen.findByText('This project has no server “removed”')).toBeInTheDocument();
+    expect(data.place).toEqual({ projectId: 1, serverName: 'removed' });
+    await chooseServer('local');
+    await waitFor(() => expect(listed()).toEqual(['a.txt', 'b.txt']));
+  });
+
   it('asks for nothing on a read device', async () => {
     mocks.readOnly = true;
     mount({ place: AT_WORK, path: '/work/a.txt' });
@@ -405,6 +420,7 @@ describe('a file deleted or renamed in the list', () => {
     expect(screen.queryByRole('button', { name: 'Overwrite' })).not.toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Recreate and save' })); });
     expect(disks.local.get('/work/a.txt')).toBe('mine');
+    expect(screen.queryByText('This file was deleted from the list. Your edit is kept.')).not.toBeInTheDocument();
   });
 
   it('opens the new name of a renamed file', async () => {
@@ -537,6 +553,22 @@ describe('a folder that cannot be listed', () => {
     expect(await screen.findByText('This folder cannot be opened')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Choose a place again' })).toBeInTheDocument();
     expect(editor()).toHaveValue('mine');
+  });
+});
+
+describe('a working tree removed while it is listed', () => {
+  it('says why and offers another place over what was listed, keeping the edit', async () => {
+    await openA();
+    type('mine');
+    override = (call) => (call.key === 'GET /api/servers/:name/files' ? { status: 404, body: { error: 'Directory not found' } } : undefined);
+    await act(async () => { fireEvent.click(screen.getByTitle('Refresh')); });
+    expect(await screen.findByText('This folder cannot be opened')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Choose a place again' })).toBeInTheDocument();
+    expect(screen.getByText('Directory not found')).toBeInTheDocument();
+    expect(editor()).toHaveValue('mine');
+    override = null;
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+    await waitFor(() => expect(screen.queryByText('This folder cannot be opened')).not.toBeInTheDocument());
   });
 });
 

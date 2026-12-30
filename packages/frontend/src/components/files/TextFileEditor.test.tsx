@@ -50,6 +50,25 @@ describe('TextFileEditor', () => {
     expect(screen.getByText('+ local')).toBeTruthy();
     expect((editor as HTMLTextAreaElement).value).toBe('local');
   });
+  it('says a stored file that is gone cannot be made again, and offers to copy the text', async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const backend: FilesBackend = {
+      source: 'storage',
+      read: vi.fn(async () => ({ kind: 'text' as const, content: 'base', version: 'v1', language: 'text' })),
+      save: vi.fn(async () => ({ kind: 'conflict' as const, latest: null, gone: 'lost' as const })),
+      list: vi.fn(), create: vi.fn(), rename: vi.fn(), delete: vi.fn(), download: vi.fn(),
+    };
+    render(<TextFileEditor backend={backend} path="file" file={testViewerFile('file')} />);
+    fireEvent.change(await screen.findByRole('textbox', { name: 'editor' }), { target: { value: 'local' } });
+    fireEvent.click(screen.getByRole('button', { name: 'editor.save' }));
+    expect((await screen.findAllByText('editor.goneLost')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'editor.overwrite' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'editor.recreate' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'editor.copyText' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('local'));
+    vi.unstubAllGlobals();
+  });
   it('ignores Ctrl+S while the file is unchanged or a conflict is unresolved', async () => {
     const backend: FilesBackend = {
       source: 'test',

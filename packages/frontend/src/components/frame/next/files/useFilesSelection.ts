@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConfirm } from '../../../../hooks/useConfirm';
+import { savedFiles, type SavedFile } from '../../../../lib/fileSaved';
 import { changeOf, type FileChange } from '../../../files/fileChange';
 import type { Place } from '../../../threads/useThreadPlace';
 import type { TabBodyProps, TabData } from '../tabs/tabTypes';
@@ -45,6 +46,17 @@ export function useFilesSelection({ data, setData, setDirty }: Pick<TabBodyProps
     movedTo.current = file;
     setRenamedState(file);
   };
+
+  // Saved again, the deleted file is there again.
+  useEffect(() => {
+    const listen = (event: Event) => {
+      const { detail } = event as CustomEvent<SavedFile>;
+      const { source, place, path } = current.current;
+      if (source === 'folder' && detail.serverName === place?.serverName && detail.path === path) setGone(undefined);
+    };
+    savedFiles.addEventListener('saved', listen);
+    return () => savedFiles.removeEventListener('saved', listen);
+  }, []);
 
   const update = (patch: Partial<Data>) => {
     current.current = { ...current.current, ...patch };

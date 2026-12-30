@@ -63,7 +63,7 @@ function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRef
   const [ownPath, setSelectedPath] = useState<string | null>(null);
   const selectedPath = givenPath === undefined ? ownPath : givenPath;
   const backend = useMemo(() => new ServerFilesBackend(serverName, projectId), [serverName, projectId]);
-  const { tree, loading, error, loadRoot, toggleDir, expandDir, refreshDir, syncDirs, getSiblingNames } = useFileTree(backend, rootPath);
+  const { tree, loading, error, rootError, loadRoot, toggleDir, expandDir, refreshDir, syncDirs, getSiblingNames } = useFileTree(backend, rootPath);
   const { menu: contextMenu, show: showContextMenu, showAt: showContextMenuAt, hide: hideContextMenu } = useContextMenu();
   const bindLongPress = useLongPress();
   const bindAreaLongPress = useLongPress();
@@ -172,7 +172,6 @@ function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRef
     onRefreshRef?.(loadRoot);
   }, [onRefreshRef, loadRoot]);
 
-  const rootError = !loading && tree.length === 0 ? error : null;
   useEffect(() => {
     onRootError?.(rootError);
     // The callback may be made anew at every render; the reason is what changes.
