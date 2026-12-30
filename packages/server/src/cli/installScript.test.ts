@@ -566,6 +566,47 @@ chmod +x "$destination/node"
   });
 
   describe('remove_stale_staging', () => {
+    const cleanUp = (): ReturnType<typeof bash> => bash(`set -eu\n${extractFunction('owned_by_me')}${extractFunction('process_is_gone')}`
+      + `${extractFunction('remove_stale_staging')}PREFIX="${path.join(dir, 'prefix')}"\nremove_stale_staging`);
+    const staging = (name: string): string => {
+      const folder = path.join(dir, 'prefix', 'hub', name);
+      fs.mkdirSync(folder, { recursive: true });
+      return folder;
+    };
+
+    // PID 1 is another user's: signalling it is refused, which is not the same as there being no such process.
+    it.runIf(process.platform !== 'win32' && process.getuid?.() !== 0)('keeps what belongs to a process it may not signal, seen by ps or not', () => {
+      const folder = staging('.staging-v1.2.3-1');
+      expect(cleanUp().status).toBe(0);
+      expect(fs.existsSync(folder)).toBe(true);
+      scriptStub(path.join(bin, 'ps'), `[ "$2" != 1 ]`);
+      expect(cleanUp().status).toBe(0);
+      expect(fs.existsSync(folder)).toBe(true);
+    });
+
+    it.runIf(process.platform !== 'win32')('keeps everything where ps cannot say what runs', () => {
+      const folder = staging(`.staging-v1.2.3-${spawnSync('true').pid}`);
+      scriptStub(path.join(bin, 'ps'), 'exit 1');
+      expect(cleanUp().status).toBe(0);
+      expect(fs.existsSync(folder)).toBe(true);
+    });
+
+    it.runIf(process.platform !== 'win32')("keeps another user's folder", () => {
+      const folder = staging(`.staging-v1.2.3-${spawnSync('true').pid}`);
+      const result = bash(`set -eu\nowned_by_me() { return 1; }\n${extractFunction('process_is_gone')}${extractFunction('remove_stale_staging')}`
+        + `PREFIX="${path.join(dir, 'prefix')}"\nremove_stale_staging`);
+      expect(result.status).toBe(0);
+      expect(fs.existsSync(folder)).toBe(true);
+    });
+
+    it.runIf(process.platform !== 'win32')('warns and goes on when a folder cannot be removed', () => {
+      staging(`.staging-v1.2.3-${spawnSync('true').pid}`);
+      scriptStub(path.join(bin, 'rm'), 'exit 1');
+      const result = cleanUp();
+      expect(result.status).toBe(0);
+      expect(result.stderr).toContain('WARNING: could not remove');
+    });
+
     it.runIf(process.platform !== 'win32')('removes what an ended install left, and nothing that runs, is a link or is named otherwise', () => {
       const hub = path.join(dir, 'prefix', 'hub');
       const ended = spawnSync('true').pid;
@@ -580,10 +621,36 @@ chmod +x "$destination/node"
       fs.mkdirSync(elsewhere);
       fs.writeFileSync(path.join(elsewhere, 'file'), 'x');
       fs.symlinkSync(elsewhere, path.join(hub, `.staging-v9.9.9-${ended}`));
-      const result = bash(`set -eu\n${extractFunction('remove_stale_staging')}PREFIX="${path.join(dir, 'prefix')}"\nremove_stale_staging`);
+      const result = cleanUp();
       expect(result.status).toBe(0);
       expect(fs.readdirSync(hub).sort()).toEqual([...kept, `.staging-v9.9.9-${ended}`].sort());
       expect(fs.existsSync(path.join(elsewhere, 'file'))).toBe(true);
+    });
+  });
+
+  describe('the health check of the service', () => {
+    const run = (env: Record<string, string>, envFile?: string): { out: string; seconds: number; checked: string[] } => {
+      const { home, prefix, callsFile } = prepareInstaller('empty');
+      prepareCompleteInstall(home, prefix, 'v9.9.9', envFile);
+      const asked = path.join(dir, 'asked.log');
+      scriptStub(path.join(bin, 'curl'), `echo "\${!#}" >> "${asked}"; [ -e "${callsFile}.started" ]`);
+      const began = Date.now();
+      const result = runFullInstaller(home, prefix, { service: true, env });
+      return { out: String(result.stdout), seconds: (Date.now() - began) / 1000, checked: fs.readFileSync(asked, 'utf-8').trim().split('\n') };
+    };
+
+    it.runIf(process.platform === 'linux')('asks a service that ran already once, without waiting for it', { timeout: 30_000 }, () => {
+      const { out, seconds } = run({ AZITO_SYSTEMCTL_ACTIVE: 'yes', AZITO_SYSTEMCTL_ENABLED: 'yes' });
+      expect(seconds).toBeLessThan(10);
+      expect(out).not.toContain('Waiting for the hub');
+      expect(out).toContain('did not answer');
+    });
+
+    it.runIf(process.platform === 'linux')('says it waits, and asks where the settings have the hub listen', { timeout: 30_000 }, () => {
+      const { out, checked } = run({}, 'AZITO_BIND="100.64.0.7" # tailnet\nPORT=4001\n');
+      expect(out).toContain('Waiting for the hub to start (up to 60 seconds)');
+      expect(out).toContain('AZITO is running at http://100.64.0.7:4001/');
+      expect(new Set(checked)).toEqual(new Set(['http://100.64.0.7:4001/']));
     });
   });
 
