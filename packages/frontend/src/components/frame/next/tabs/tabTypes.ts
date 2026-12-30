@@ -22,6 +22,8 @@ export interface TabData {
   'new-chat': { threadId: number };
   /** The archived threads. */
   'thread-archive': Record<string, never>;
+  /** What a thread made, used, changed and did, inside its own tabs only. */
+  activity: { threadId: number };
   /** The form for a new thread. `projectId`: the project it was asked for from, until the form has taken it. */
   'new-thread': { projectId?: number };
 }

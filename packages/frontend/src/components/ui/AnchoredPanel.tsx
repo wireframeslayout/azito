@@ -34,6 +34,24 @@ function panelPlace(anchor: HTMLElement, maxWidth: number): CSSProperties {
   return { top, left, width, maxHeight: window.innerHeight - top - EDGE };
 }
 
+/** Once the click of the press has been handled: back to the anchor when the focus is on nothing. */
+function focusAfterPress(anchorRef: RefObject<HTMLElement | null>): void {
+  const stop = () => {
+    window.removeEventListener('pointerup', lifted, true);
+    window.removeEventListener('pointercancel', stop, true);
+  };
+  const lifted = () => {
+    stop();
+    // The click follows the lift in the same task.
+    setTimeout(() => {
+      const focused = document.activeElement;
+      if (!focused || focused === document.body) anchorRef.current?.focus({ preventScroll: true });
+    });
+  };
+  window.addEventListener('pointerup', lifted, true);
+  window.addEventListener('pointercancel', stop, true);
+}
+
 /** A panel under a button, or a sheet on a phone. Tab stays inside; Escape, a press outside and a resize close it. */
 export function AnchoredPanel({ anchorRef, open, onClose, label, width, className, bodyClassName, initialFocus, children }: AnchoredPanelProps) {
   const mobile = useIsMobile();
@@ -52,6 +70,8 @@ export function AnchoredPanel({ anchorRef, open, onClose, label, width, classNam
   };
   const dismissRef = useRef(dismiss);
   dismissRef.current = dismiss;
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useHotkey({ action: 'local:overlay-close', spec: parseKeySpec('Escape'), scope: 'overlay', overlayId: id, handler: (event) => { if (shouldCloseOnKey(event)) dismiss(); } }, panelOpen);
 
   useEffect(() => {
@@ -63,7 +83,10 @@ export function AnchoredPanel({ anchorRef, open, onClose, label, width, classNam
     if (!panelOpen || !isTop) return;
     const outside = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (!panel.current?.contains(target) && !anchorRef.current?.contains(target)) dismissRef.current();
+      if (panel.current?.contains(target) || anchorRef.current?.contains(target)) return;
+      // Not yet: the press moves the focus to what is pressed, or to nothing.
+      closeRef.current();
+      focusAfterPress(anchorRef);
     };
     const trap = (event: KeyboardEvent) => { if (panel.current) cycleFocus(event, panel.current); };
     const resized = () => dismissRef.current();

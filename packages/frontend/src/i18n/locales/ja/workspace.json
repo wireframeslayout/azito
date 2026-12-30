@@ -757,5 +757,93 @@
     "open": "開く",
     "notSent": "スレッドを作りましたが、まだ送れていません。開くと送り直せます。",
     "failed": "スレッドを作れませんでした: {{reason}}"
+  },
+  "threadActivity": {
+    "title": "アクティビティ",
+    "pinRight": "右に固定",
+    "openTab": "タブで開く",
+    "retry": "もう一度",
+    "loadFailed": "読み込めませんでした",
+    "showAll": "すべて表示",
+    "refreshing": "読み直しています",
+    "loadOlder": "続きを読む",
+    "none": "なし",
+    "noReferences": "チャットに追加した URL やファイルが表示されます",
+    "noChanges": "変更はありません",
+    "latestOnly": "新しい {{count}} 件を表示しています",
+    "noteOf": "メモ（#{{id}}）",
+    "wikiPending": "Wiki の提案（未反映）",
+    "files_one": "{{count}} ファイル",
+    "files_other": "{{count}} ファイル",
+    "uncommitted": "未コミット",
+    "omitted_one": "ほかに {{count}} か所あります",
+    "omitted_other": "ほかに {{count}} か所あります",
+    "slowChanges": "数えるのに時間がかかっています（10 秒を超えました）",
+    "untracked": "新しい未追跡のファイルがあるため、差分のタブでは件数と合いません",
+    "problem": {
+      "gone": "作業ツリーが片付いているため、差分を開けません",
+      "unreachable": "接続できません",
+      "not_git": "Git の管理下ではありません",
+      "base_missing": "マージ先のブランチがありません",
+      "git_missing": "Git が見つかりません",
+      "timeout": "時間内に数えられませんでした",
+      "failed": "数えられませんでした"
+    },
+    "working": "動作中",
+    "waiting": "確認待ち",
+    "currentRun": "実行",
+    "run": "実行 #{{number}}",
+    "section": {
+      "artifacts": "成果物",
+      "references": "参照とメモ",
+      "changes": "変更ファイル",
+      "running": "実行中",
+      "history": "履歴"
+    },
+    "kind": {
+      "issue": "イシュー",
+      "pull_request": "プルリクエスト",
+      "file": "ファイル",
+      "storage": "ストレージ",
+      "wiki": "Wiki",
+      "thread": "スレッド",
+      "window": "ウィンドウ",
+      "url": "URL",
+      "note": "メモ"
+    },
+    "reason": {
+      "note": "メモを開く画面は準備中です",
+      "wiki": "Wiki を開く画面は準備中です",
+      "window": "ウィンドウはここからは開けません",
+      "url": "開ける URL がありません",
+      "conversation": "この会話は開けません",
+      "run": "実行は開けません",
+      "server": "サーバーの情報を読み込み中です",
+      "references": "参照とメモのタブは準備中です"
+    },
+    "turn": {
+      "completed": "返事が終わりました",
+      "interrupted": "返事を止めました",
+      "broken": "返事が途切れました",
+      "failed": "返事が失敗しました"
+    },
+    "event": {
+      "conversation_started": "会話を始めました",
+      "conversation_archived": "会話をしまいました",
+      "question_answered": "質問に答えました",
+      "run_started": "実行を始めました",
+      "run_ended": "実行が終わりました",
+      "step_ended": "ステップが終わりました",
+      "action_created": "確認・ToDo を出しました",
+      "action_answered": "答えました",
+      "action_done": "済ませました",
+      "action_withdrawn": "取り下げました",
+      "reference_added": "参照を追加しました",
+      "note_updated": "メモを更新しました",
+      "wiki_proposed": "Wiki を提案しました",
+      "wiki_applied": "Wiki に反映しました",
+      "subthread_created": "サブスレッドを作りました",
+      "thread_archived": "スレッドをしまいました"
+    }
   }
 }

@@ -10,6 +10,7 @@ import FileTabContent from '../../../files/FileTabContent';
 import ReadScopeGate from '../../../ReadScopeGate';
 import ThreadArchive from '../../../threads/ThreadArchive';
 import StorageFilePreview from '../../../StorageFilePreview';
+import ActivityTab from '../../../threads/activity/ActivityTab';
 import { threadTabScope } from '../../../threads/domIds';
 import SubchatStart from '../../../threads/SubchatStart';
 import { ThreadContext } from '../../../threads/threadChatContext';
@@ -102,6 +103,11 @@ function NewChatBody({ data, isVisible, close, replace }: TabBodyProps<TabData['
   );
 }
 
+function ActivityBody({ isVisible }: TabBodyProps<TabData['activity']>) {
+  return <ActivityTab isVisible={isVisible} />;
+}
+
+const activityId = (data: TabData['activity']): string => `activity:${data.threadId}`;
 const conversationsId = (data: TabData['conversations']): string => `conversations:${data.threadId}`;
 const threadName = (data: TabData['thread'], { threads }: TabTitleContext): string | null =>
   threads.find((thread) => thread.id === data.threadId)?.title ?? null;
@@ -324,6 +330,19 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     closeConfirm: () => null,
     closable: true,
     level: 'screen',
+  },
+  activity: {
+    parse: shape<TabData['activity']>({ threadId: count }),
+    idOf: activityId,
+    watchedId: activityId,
+    threadOf: () => null,
+    renameServer: (data) => data,
+    title: (_data, _savedTitle, { t }) => t('workspace:threadActivity.title'),
+    icon: () => ({ name: 'history' }),
+    Body: ActivityBody,
+    closeConfirm: () => null,
+    closable: true,
+    level: 'thread',
   },
   'new-thread': {
     parse: shape<TabData['new-thread']>({ projectId: optional(count) }),
