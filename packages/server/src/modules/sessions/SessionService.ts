@@ -11,7 +11,7 @@ import { addToThread } from './addToThread';
 import type { ConversationTools } from './ConversationTools';
 import { titleFromMessage, titleSourceOf } from './conversationTitle';
 import type { AppliedSettings } from './appliedSettings';
-import { NEW_CONVERSATION_HARNESS, conversationHarness, findConversationHarness } from './harness/conversationHarnesses';
+import { NEW_CONVERSATION_HARNESS, conversationHarness, findConversationHarness, hasTerminal } from './harness/conversationHarnesses';
 import { SessionError, type CommandState, type Effort, type ForkSource, type LastResult, type PermissionMode, type Session, type SessionTurn, type TurnKind, type TurnState } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { removeStopped } from './removeStopped';
@@ -58,6 +58,8 @@ export interface ForkedFrom {
 
 export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'cliRecordOffset' | 'seenConversations' | 'windowState' | 'titleSource' | 'forkedFromSessionId' | 'forkSource' | 'forStep' | 'lastResult' | 'schedulesLeft'> {
   forkedFrom: ForkedFrom | null;
+  /** Whether it can be opened in a CLI window: its harness has one in this version. */
+  hasTerminal: boolean;
   /** Numbers of windows that name this conversation too (it was taken from them). */
   formerNumbers: number[];
   /** Windows it was the last chat to be open in (by the order the chats were made). */
@@ -714,10 +716,23 @@ export class SessionService {
   /** A claude whose runner is gone cannot be told to stop: it is ended. */
   private async endOrphan(session: Session): Promise<boolean> {
     if (!(await this.deps.host.isRunning(session.id))) return false;
-    if (!(await this.deps.host.endOrphans(session.id))) await this.deps.runners.assertNoOtherProcess(session.id);
+    const ended = await this.deps.host.endOrphans(session.id).catch((err: unknown) => this.sayWhatIsLeft(session.id, err));
+    if (!ended) await this.deps.runners.assertNoOtherProcess(session.id);
     await this.deps.runners.waitUntilGone(session.id);
     await this.deps.delivery.catchUp(session);
     return true;
+  }
+
+  /**
+   * An agent put back to a version without the harness ends nothing of it. What is left is named, so that it can be ended
+   * by hand (the conversation can be archived then).
+   */
+  private async sayWhatIsLeft(sessionId: number, err: unknown): Promise<never> {
+    if (!(err instanceof SessionError) || err.code !== 'harness_unsupported') throw err;
+    const running = await this.deps.host.whatRuns(sessionId);
+    if (!running) throw err;
+    throw new SessionError(409, 'harness_processes_left', `${err.message}. ${running.reason}. End it by hand: the conversation can then be archived`,
+      { reason: running.reason });
   }
 
   private require(id: number): Session {
@@ -767,6 +782,6 @@ export class SessionService {
         const runner = this.deps.runners.get(session.id);
     const applied = runner ? conversationHarness(session.harness).settings.applied(runner.launchSignature) : null;
     const latest = this.deps.turns.latest(session.id);
-    return { ...shown, forkedFrom: this.forkedFrom(forkedFromSessionId, forkSource), formerNumbers: this.deps.sessions.forwardedWindowsOf(session.id), leftWindows: this.deps.sessions.leftWindowsOf(session.id), activity, background, schedules, schedulesUnknown, applied, lastTurn: latest?.state ?? null, lastTurnId: latest?.id ?? null, lastTurnEndedAt: latest?.endedAt ?? null };
+    return { ...shown, hasTerminal: hasTerminal(session.harness), forkedFrom: this.forkedFrom(forkedFromSessionId, forkSource), formerNumbers: this.deps.sessions.forwardedWindowsOf(session.id), leftWindows: this.deps.sessions.leftWindowsOf(session.id), activity, background, schedules, schedulesUnknown, applied, lastTurn: latest?.state ?? null, lastTurnId: latest?.id ?? null, lastTurnEndedAt: latest?.endedAt ?? null };
   }
 }

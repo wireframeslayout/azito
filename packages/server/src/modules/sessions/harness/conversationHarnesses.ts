@@ -21,6 +21,11 @@ export function conversationHarness(name: string): ConversationHarness {
   throw new SessionError(409, 'harness_unsupported', `This version cannot run conversations of the harness "${name}"`);
 }
 
+/** Whether this version can open a conversation of the harness in a terminal. */
+export function hasTerminal(name: string): boolean {
+  return findConversationHarness(name)?.terminal !== undefined;
+}
+
 /** For what opens a conversation in a terminal, or takes it back from one. */
 export function terminalOf(name: string): HarnessTerminal {
   const harness = conversationHarness(name);
