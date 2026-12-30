@@ -14,8 +14,8 @@ it('treats every unfinished message behind the first as waiting, and shows it on
   expect(withoutWaiting(entries, waiting).map((e) => e.uuid)).toEqual(['old', 'w']);
 });
 
-it('does not count a notice from another conversation as a waiting message', () => {
-  const notice = turn(0, 'running', 'from another chat', 'notice');
+it.each(['notice', 'answer'] as const)('does not count a turn of the kind %s as a waiting message', (kind) => {
+  const notice = turn(0, 'running', 'from another chat', kind);
   expect(waitingTurns([notice, turn(1, 'running', 'work')]).map((t) => t.id)).toEqual([]);
   expect(waitingTurns([notice, turn(1, 'running', 'work'), turn(2, 'accepted', 'next')]).map((t) => t.id)).toEqual([2]);
 });

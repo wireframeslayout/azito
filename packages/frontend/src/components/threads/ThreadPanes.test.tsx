@@ -92,6 +92,7 @@ beforeEach(async () => {
   mocks.gone = false;
   Element.prototype.scrollIntoView = () => {};
   vi.stubGlobal('CSS', { escape: (value: string) => value });
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, left: 0, top: 0, width: 1000, height: 600, right: 1000, bottom: 600 } as DOMRect);
   vi.mocked(callApiWithStatus).mockImplementation(async (_route, request) => (mocks.gone

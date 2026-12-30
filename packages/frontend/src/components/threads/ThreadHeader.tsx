@@ -1,5 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Badge } from '../ui';
+import ActivityButton from './activity/ActivityButton';
+import type { ActivityHost } from './activity/threadActivityContext';
 import ThreadMenu from './ThreadMenu';
 import type { ThreadDetail } from './threadTypes';
 import type { ThreadArchive } from './useThreadArchive';
@@ -9,9 +11,12 @@ interface ThreadHeaderProps {
   shown: number | null;
   archive: ThreadArchive;
   onChanged: () => void;
+  activity: ActivityHost;
+  /** Whether the thread's tab is seen. */
+  isVisible: boolean;
 }
 
-export default function ThreadHeader({ thread, shown, archive, onChanged }: ThreadHeaderProps) {
+export default function ThreadHeader({ thread, shown, archive, onChanged, activity, isVisible }: ThreadHeaderProps) {
   const { t } = useTranslation('workspace');
   return (
     <header className="thread-header">
@@ -20,6 +25,7 @@ export default function ThreadHeader({ thread, shown, archive, onChanged }: Thre
         <span className="thread-name">{thread.title}</span>
       </h2>
       {thread.archivedAt !== null && <Badge>{t('thread.archived')}</Badge>}
+      <ActivityButton key={thread.id} host={activity} isVisible={isVisible} />
       <ThreadMenu thread={thread} shown={shown} archive={archive} onChanged={onChanged} />
     </header>
   );

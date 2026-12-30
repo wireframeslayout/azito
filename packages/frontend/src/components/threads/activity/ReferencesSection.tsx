@@ -1,0 +1,69 @@
+import type { RouteResponse, ThreadReference } from '@azito/contract';
+import { callApiWithStatus } from '../../../api/contractClient';
+import { Button } from '../../ui';
+import ActivityRow from './ActivityRow';
+import { useActivityRows, type RowSpec } from './activityRows';
+import ActivitySection from './ActivitySection';
+import type { ActivityHost } from './threadActivityContext';
+import { useSteadyRows } from './steadyRows';
+import { useActivityNotices, useSectionRead } from './useThreadActivity';
+
+const SHOWN = 2;
+
+/** `datetime('now')` writes UTC without saying so; the note's time is ISO 8601 already. */
+const timeOf = (at: string): number => Date.parse(at.includes('T') ? at : `${at.replace(' ', 'T')}Z`);
+
+interface SectionProps {
+  host: ActivityHost;
+  isVisible: boolean;
+  onOpened: () => void;
+}
+
+export default function ReferencesSection({ host, isVisible, onOpened }: SectionProps) {
+  const rows = useActivityRows(host, onOpened);
+  const { t } = rows;
+  const id = String(host.threadId);
+  const references = useSectionRead<ThreadReference[]>(id, isVisible,
+    () => callApiWithStatus('GET /api/threads/:id/references', { params: { id } }), { poll: true });
+  const note = useSectionRead<RouteResponse<'GET /api/threads/:id/note'>>(id, isVisible,
+    () => callApiWithStatus('GET /api/threads/:id/note', { params: { id } }), { poll: true });
+  useActivityNotices(host, ['references'], references.request);
+  useActivityNotices(host, ['note'], note.request);
+  const shownReferences = useSteadyRows(references.data);
+  const shownNote = useSteadyRows(note.data);
+
+  const list = shownReferences.shown;
+  const memo = shownNote.shown;
+  const read = list && memo;
+  const written = memo && memo.body.trim() !== '' && memo.updatedAt !== null
+    ? rows.note({ version: memo.version, updatedAt: memo.updatedAt }, host.threadId)
+    : null;
+  const specs = [...(list ?? []).map(rows.reference), written]
+    .filter((row): row is RowSpec => row !== null)
+    .sort((a, b) => timeOf(b.at) - timeOf(a.at));
+  const count = read ? specs.length : null;
+  return (
+    <ActivitySection
+      name="references"
+      title={t('threadActivity.section.references')}
+      count={count}
+      loading={!read}
+      error={references.error?.error ?? note.error?.error ?? null}
+      onRetry={() => {
+        shownReferences.release();
+        shownNote.release();
+        references.refresh();
+        note.refresh();
+      }}
+      emptyText={count === 0 ? t('threadActivity.noReferences') : null}
+    >
+      <ul className="activity-list">{specs.slice(0, SHOWN).map((row) => <ActivityRow key={row.key} row={row} />)}</ul>
+      {specs.length > 0 && (
+        <div className="activity-more">
+          <Button size="sm" variant="ghost" disabled>{t('threadActivity.showAll')}</Button>
+          <span className="activity-row-reason">{t('threadActivity.reason.references')}</span>
+        </div>
+      )}
+    </ActivitySection>
+  );
+}

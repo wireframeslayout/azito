@@ -589,3 +589,25 @@ test('shows a message between two chats as a row in both, also at the narrowest 
   expect(Math.abs(await middle('.tool-run-chevron') - await middle('.message-row-title'))).toBeLessThan(4);
   expect(await middle('.message-state') - await middle('.message-row-title')).toBeGreaterThan(8);
 });
+
+test('gives the answer of a confirmation back to the chat that asked, which goes on', async ({ page }) => {
+  test.setTimeout(90_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  const created = await hub.harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  await open(page, created.id);
+  await say(page, 'こんにちは');
+  await expect(page.getByText('done', { exact: true })).toHaveCount(1);
+  const { session } = await hub.harness.api<{ session: { harnessSessionId: string } }>(`/sessions/${created.id}`);
+  const asked = await hub.mcpTool(session.harnessSessionId, 'ask_confirm', {
+    title: 'Which way', irreversible: false, evidence: [{ type: 'reason', text: 'why' }], options: [{ id: 'a', label: 'Left' }, { id: 'b', label: 'Right' }],
+  });
+  const { id } = JSON.parse(asked.text) as { id: string };
+  const action = (await hub.harness.api<{ id: number; requestId: string; rev: number }[]>('/actions?state=open')).find((item) => item.requestId === id)!;
+  await hub.harness.api('/held-answers', {
+    method: 'POST',
+    body: JSON.stringify({ id: randomUUID(), source: 'action', itemId: String(action.id), rev: String(action.rev), answer: { action: 'choose', optionId: 'b' } }),
+  });
+  // Sent 5 seconds later; the chat then goes on with it.
+  await expect(page.getByText(`[AZITO] 確認への答え（id: ${id}）`)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('done', { exact: true })).toHaveCount(2);
+});

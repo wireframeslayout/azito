@@ -76,6 +76,7 @@ export function openDb(fixture: Fixture): ReturnType<typeof openDatabase> {
 
 export interface HarnessOptions {
   composeReferences?: SessionsDeps['composeReferences'];
+  answerContinued?: SessionsDeps['answerContinued'];
   timing?: Partial<RunnerTiming>;
   /** Start runners that end themselves at the point named in the fixture's `crash-runner` file. */
   crashableRunner?: boolean;
@@ -198,6 +199,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     threads: new ThreadConversations(db),
     threadChanged: options.threadChanged ?? (() => {}),
     composeReferences: options.composeReferences ?? ((text) => ({ text })),
+    answerContinued: options.answerContinued ?? (() => {}),
     notify: () => {},
     tools: options.tools?.(db) ?? NO_TOOLS,
     claudeEnv: options.claudeEnv ?? (() => ({})),

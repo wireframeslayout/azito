@@ -98,6 +98,7 @@ const click = (element: Element) => act(async () => { fireEvent.click(element); 
 const notified = (run: () => void) => act(async () => { run(); await vi.advanceTimersByTimeAsync(RELOAD_DELAY_MS); });
 
 beforeEach(async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.useFakeTimers({ shouldAdvanceTime: true });
   Element.prototype.scrollIntoView = () => {};
@@ -110,6 +111,15 @@ beforeEach(async () => {
   for (const mock of [mocks.openTask, mocks.openChat, mocks.openThread, mocks.toast, mocks.copy, onTitle, onClose, onSelect]) mock.mockClear();
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+it('has the activity of the thread in its header, and none of it for a device that only reads', async () => {
+  const view = await mount();
+  expect(screen.getByRole('button', { name: 'Activity' })).toHaveAttribute('aria-expanded', 'false');
+  view.unmount();
+  mocks.readOnly = true;
+  await mount();
+  expect(screen.queryByRole('button', { name: 'Activity' })).toBeNull();
+});
 
 it('shows the main conversation, writes it to the tab, and names the tab after the thread', async () => {
   await mount();
