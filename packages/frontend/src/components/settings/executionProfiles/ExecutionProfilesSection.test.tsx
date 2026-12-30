@@ -242,6 +242,35 @@ describe('dialog', () => {
     expect(sent()[0].body).toEqual({ id: 1, rev: 1, harness: 'codex', model: null });
   });
 
+  it('does not save the model from before while the typed name is empty or cannot be used', async () => {
+    hub(() => [profile()]);
+    mount();
+    await open();
+    fireEvent.change(list('Model'), { target: { value: '__custom__' } });
+    expect(button('Save')).toBeDisabled();
+    type('Custom model ID', 'a b');
+    expect(button('Save')).toBeDisabled();
+    type('Custom model ID', 'claude-x-1');
+    expect(button('Save')).toBeEnabled();
+  });
+
+  it('keeps a model typed for the newly chosen harness through a stale save', async () => {
+    const { sent } = await (async () => {
+      let first = true;
+      const current = profile({ rev: 2, label: 'Theirs' });
+      const served = hub(() => [profile()], () => (first ? (first = false, [409, { error: 'changed', code: 'stale', current }]) : [200, current]));
+      mount();
+      await open();
+      fireEvent.change(list('Harness'), { target: { value: 'codex' } });
+      fireEvent.change(list('Model'), { target: { value: '__custom__' } });
+      type('Custom model ID', 'my-codex');
+      await press('Save');
+      return served;
+    })();
+    await press('Save mine');
+    expect(sent()[1].body).toEqual({ id: 1, rev: 2, harness: 'codex', model: 'my-codex' });
+  });
+
   it('takes a typed model name when the list cannot be read', async () => {
     const { sent } = hub(() => [profile()], () => [200, profile()], [500, { error: 'no agents' }]);
     mount();

@@ -28,6 +28,8 @@ export interface ProfileFormOptions {
   profile: ExecutionProfile | null;
   initial: ProfileDraft;
   modelsOf: (harness: string) => readonly { id: string }[];
+  /** The list of models could not be read: the name is typed by hand, with no list to say whether it can be used. */
+  modelTyped: boolean;
   reload: () => Promise<ExecutionProfile[] | null>;
   onSaved: () => void;
 }
@@ -43,7 +45,7 @@ interface Refusal {
 const targetOf = ({ id, rev, name }: ExecutionProfile): Target => ({ id, rev, name });
 
 /** What is entered in the dialog, and how each answer of the hub to saving it is taken. */
-export function useProfileForm({ profile, initial, modelsOf, reload, onSaved }: ProfileFormOptions) {
+export function useProfileForm({ profile, initial, modelsOf, modelTyped, reload, onSaved }: ProfileFormOptions) {
   const { t } = useTranslation('settings');
   const { showToast } = useToast();
   const [target, setTarget] = useState<Target | null>(() => (profile ? targetOf(profile) : null));
@@ -59,7 +61,8 @@ export function useProfileForm({ profile, initial, modelsOf, reload, onSaved }: 
   const [answers, setAnswers] = useState(0);
 
   const dirty = dropped !== null || differingFields(base, draft).length > 0;
-  const modelValid = draft.model === '' ? selectValid : isValidModelId(draft.model.trim());
+  // The list says no while a custom name is empty or wrong, though the value is still the model from before.
+  const modelValid = (modelTyped || selectValid) && (draft.model === '' || isValidModelId(draft.model.trim()));
   const blocked = dropped !== null || !modelValid;
 
   const change = (patch: Partial<ProfileDraft>) => {
@@ -84,8 +87,8 @@ export function useProfileForm({ profile, initial, modelsOf, reload, onSaved }: 
     if (differingFields(next, normalized(draft)).length === 0) return succeed(t('executionProfiles.savedAlready'));
     const merged = rebase(base, draft, next);
     // A model chosen for one harness can meet another one here.
-    const mixed = merged.harness !== draft.harness || merged.harness !== next.harness;
-    const choice = mixed ? modelFor(merged.model, modelsOf(merged.harness)) : { model: merged.model, dropped: null };
+    const chosenFor = differingFields(base, draft).includes('model') ? draft.harness : next.harness;
+    const choice = chosenFor === merged.harness ? { model: merged.model, dropped: null } : modelFor(merged.model, modelsOf(merged.harness));
     setTarget(targetOf(current));
     setBase(next);
     setDraft({ ...merged, model: choice.model });

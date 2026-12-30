@@ -7,7 +7,7 @@ import ExecutionProfileFields, { type Definitions } from './ExecutionProfileFiel
 import StaleComparison from './StaleComparison';
 import { useProfileForm, type ProfileFormOptions } from './useProfileForm';
 
-interface ExecutionProfileDialogProps extends Omit<ProfileFormOptions, 'modelsOf'> {
+interface ExecutionProfileDialogProps extends Omit<ProfileFormOptions, 'modelsOf' | 'modelTyped'> {
   definitions: Definitions;
   onClose: () => void;
 }
@@ -15,14 +15,20 @@ interface ExecutionProfileDialogProps extends Omit<ProfileFormOptions, 'modelsOf
 export default function ExecutionProfileDialog({ definitions, onClose, ...options }: ExecutionProfileDialogProps) {
   const { t } = useTranslation(['settings', 'common']);
   const confirm = useConfirm();
-  const form = useProfileForm({ ...options, modelsOf: (harness) => definitions.agents.find((agent) => agent.type === harness)?.models ?? [] });
+  const form = useProfileForm({
+    ...options,
+    modelsOf: (harness) => definitions.agents.find((agent) => agent.type === harness)?.models ?? [],
+    modelTyped: definitions.error !== null,
+  });
   const { status, saving } = form;
   const body = useRef<HTMLDivElement>(null);
 
   // What the hub said may be above or below what is in view in a dialog that scrolls.
   useEffect(() => {
     if (form.answers === 0) return;
-    body.current?.querySelector('[role="alert"], [data-outcome]')?.scrollIntoView?.({ block: status.kind === 'stale' ? 'start' : 'nearest' });
+    // In this order: another notice may stand above what has just been said.
+    const said = ['[data-outcome]', '[aria-invalid="true"]', '[role="alert"]'].map((s) => body.current?.querySelector(s)).find(Boolean);
+    said?.scrollIntoView?.({ block: status.kind === 'stale' ? 'start' : 'nearest' });
   }, [form.answers]);
 
   const close = async () => {
@@ -61,7 +67,7 @@ export default function ExecutionProfileDialog({ definitions, onClose, ...option
           onModel={form.chooseModel}
           onModelValidity={form.setModelValid}
         />
-        <div aria-live="polite" data-outcome={status.kind === 'unknown' || status.kind === 'gone' ? true : undefined}>
+        <div aria-live="polite" data-outcome={status.kind === 'unknown' || status.kind === 'gone' || (status.kind === 'editing' && status.message) ? true : undefined}>
           {status.kind === 'editing' && status.message && <Notice tone="danger" role="alert">{status.message}</Notice>}
           {status.kind === 'unknown' && (
             <Notice tone="warning" sub={status.message}
