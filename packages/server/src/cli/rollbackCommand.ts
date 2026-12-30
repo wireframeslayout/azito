@@ -37,11 +37,12 @@ import { resolveWindowsHub, runOnWindows, type ServiceCommandContext } from '../
 import { processesOf } from '../modules/sessions/harness/conversationHarnesses';
 import { runRollback, unfinishedRollback, type RollbackHost } from '../modules/system/generation/rollback';
 import { clearRollbackState, readRollbackState, writeRollbackState } from '../modules/system/generation/rollbackState';
+import { rollbackDatabaseNote, undeliveredAnswerCount } from './rollbackExplanation';
 
 const USAGE = `Usage: azito rollback [--to <version>] [--accept-unreachable <server>]... [--yes]
 
-Stops the hub and puts an earlier installed version back. That version uses its own database, as it was at the upgrade:
-what was written after the upgrade is not shown there (it is kept). Without --yes nothing is done.
+Stops the hub and puts an earlier installed version back. What is visible after rollback depends on whether that version
+uses the same database file. Without --yes nothing is done.
 --accept-unreachable <server>: go on without checking a server that cannot be reached (repeat for each).`;
 
 const STOP_WAIT_MS = 30_000;
@@ -172,6 +173,11 @@ function createRollbackHost(host: HostEnv, guard: SecretFileGuard, context: Serv
     isInstalled,
     installedVersions: () => fs.readdirSync(hubDir).filter((name) => isReleaseTag(name) && isInstalled(name)).sort(),
     usesSameDatabase: (a, b) => generationOfInstalled(path.join(hubDir, a)) === generationOfInstalled(path.join(hubDir, b)),
+    completionNote: (from, to) => {
+      let same: boolean | undefined;
+      try { same = generationOfInstalled(path.join(hubDir, from)) === generationOfInstalled(path.join(hubDir, to)); } catch { same = undefined; }
+      return rollbackDatabaseNote(same, undeliveredAnswerCount(generationDbPath(paths.db, CURRENT_GENERATION)), to);
+    },
     databaseProblem: (version, read) => targetDatabaseProblem(paths.db, path.join(hubDir, version), read),
     activeWork: () => activeWork(paths, host, guard, accepted),
     stopRunners: () => stopIdleRunners(paths, host, guard, accepted),
@@ -218,7 +224,23 @@ function parseArgs(argv: string[]): { to: string | undefined; yes: boolean; acce
 export async function rollbackCommand(argv: string[], host: HostEnv, guard: SecretFileGuard, context: ServiceCommandContext): Promise<void> {
   const args = parseArgs(argv);
   if (!args?.yes) {
-    console.log(USAGE);
+    let note = '';
+    if (args?.to && context.bundleRoot) {
+      try {
+        const { hubDir } = resolveHubInstallPaths({ platform: host.platform, bundleRoot: context.bundleRoot });
+        const current = versionPointer(host, hubDir).currentVersion();
+        const targetDir = path.join(hubDir, args.to);
+        const same = fs.existsSync(path.join(targetDir, 'azito-hub.cjs'))
+          ? generationOfInstalled(path.join(hubDir, current)) === generationOfInstalled(targetDir)
+          : undefined;
+        note = rollbackDatabaseNote(same, undeliveredAnswerCount(generationDbPath(resolveDataDir(guard).db, CURRENT_GENERATION)), args.to);
+      } catch {
+        note = rollbackDatabaseNote(undefined, undeliveredAnswerCount(generationDbPath(resolveDataDir(guard).db, CURRENT_GENERATION)), args.to);
+      }
+    } else {
+      note = rollbackDatabaseNote(undefined, undeliveredAnswerCount(generationDbPath(resolveDataDir(guard).db, CURRENT_GENERATION)));
+    }
+    console.log(`${USAGE}\n${note}`);
     process.exitCode = 1;
     return;
   }
