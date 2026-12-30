@@ -12,7 +12,7 @@ interface AddRepositoryModalProps {
   open: boolean;
   projectId: number;
   /** 登録が完了したとき。呼び出し側が一覧を再取得する。モーダルはここで自分を閉じる。 */
-  onAdded: () => void;
+  onAdded: (repositoryId: number) => void;
   onClose: () => void;
 }
 
@@ -50,12 +50,16 @@ export function AddRepositoryModal({ open, projectId, onAdded, onClose }: AddRep
       return;
     }
     setSaving(true);
-    const failure = await failureOf(callApiAt('POST /api/projects/:id/repositories', `/projects/${projectId}/repositories`, { body: result.payload }));
+    const request = callApiAt('POST /api/projects/:id/repositories', `/projects/${projectId}/repositories`, { body: result.payload });
+    const outcome = await request.then(
+      async (body) => ({ body, failure: await failureOf(Promise.resolve(body)) }),
+      async (error: unknown) => ({ body: null, failure: await failureOf(Promise.reject(error)) }),
+    );
     setSaving(false);
-    if (failure) return showToast(t('common:errors.saveFailed', { error: failure }));
+    if (outcome.failure) return showToast(t('common:errors.saveFailed', { error: outcome.failure }));
     setValues(EMPTY_REPOSITORY_FORM);
     setError(null);
-    onAdded();
+    if (outcome.body) onAdded(outcome.body.id);
   }, [values, projectId, onAdded, showToast, t]);
 
   return (
@@ -107,11 +111,11 @@ export function EditRepositoryModal({ open, projectId, repository, onSaved, onCl
   const identityChanged = urlChanged || (resolved.ok && (resolved.payload.provider !== repository.provider || values.owner.trim() !== (repository.owner ?? '') || values.repoName.trim() !== (repository.repoName ?? '')));
   const submit = useCallback(async () => {
     const result = buildRepositoryCreatePayload(values);
-    if (!result.ok) { if (urlChanged) setError(result.error); return; }
+    if (!result.ok && urlChanged) { setError(result.error); return; }
     setSaving(true);
     const failure = await failureOf(callApiAt('PUT /api/projects/:id/repositories/:rid', `/projects/${projectId}/repositories/${repository.id}`, { body: {
-      ...(urlChanged ? { url: result.payload.url } : {}), name: values.displayName.trim(), token: values.token.trim() || undefined,
-      provider: result.payload.provider, owner: values.owner.trim(), repo_name: values.repoName.trim(), clear_token: clearToken,
+      ...(urlChanged && result.ok ? { url: result.payload.url } : {}), name: values.displayName.trim(), token: values.token.trim() || undefined,
+      ...(result.ok ? { provider: result.payload.provider, owner: values.owner.trim(), repo_name: values.repoName.trim() } : {}), clear_token: clearToken,
     } }));
     setSaving(false);
     if (failure) return showToast(t('common:errors.saveFailed', { error: failure }));

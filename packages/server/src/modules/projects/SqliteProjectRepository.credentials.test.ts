@@ -64,6 +64,13 @@ describe('SqliteProjectRepository.findRepositoryCredentialsByIds', () => {
     expect(repo.findRepositoryById(1)).toMatchObject({ url: 'https://github.com/acme/renamed', name: 'Renamed', token: 'ghp_secret' });
   });
 
+  it('rolls back metadata when updating its credential fails', () => {
+    insertRepo(1, seal('ghp_secret'));
+    db.exec("CREATE TRIGGER reject_token BEFORE UPDATE OF token ON project_repositories BEGIN SELECT RAISE(ABORT, 'token refused'); END;");
+    expect(() => repo.updateRepository(1, 1, { name: 'Renamed', url: 'https://gitlab.com/acme/widgets', token: 'new-secret' })).toThrow('token refused');
+    expect(repo.findRepositoryById(1)).toMatchObject({ name: 'widgets', url: 'https://github.com/acme/widgets.git', token: 'ghp_secret' });
+  });
+
   it('leaves an embedded credentialed URL untouched when only visible metadata is edited', () => {
     const secretUrl = 'https://user:token@github.com/acme/widgets.git';
     insertRepo(1, null, secretUrl);

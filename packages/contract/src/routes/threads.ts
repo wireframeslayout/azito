@@ -7,6 +7,8 @@ import { taskStatusSchema } from './tasks';
 const positiveIdText = z.string().regex(/^[1-9][0-9]*$/).refine((value) => Number.isSafeInteger(Number(value)));
 const idParam = z.object({ id: positiveIdText });
 const titleSchema = z.string().trim().min(1).max(200);
+export const issueReferenceSchema = z.object({ provider: z.enum(['github', 'gitlab']).optional(), ref: z.string().min(1).max(200).optional(), url: z.string().url().max(2048).optional(), title: z.string().max(200) })
+  .refine((value) => !!value.url || (!!value.provider && !!value.ref));
 const filterId = z.union([
   positiveIdText,
   z.literal('none'),
@@ -96,8 +98,7 @@ export const threadRouteContract = {
     summary: 'Create a thread, with its first conversation (`conversationId`) when `conversation` is given: both or neither. '
       + 'Without a title, the thread is named after that conversation.',
     body: z.object({ title: titleSchema.optional(), projectId: z.number().int().positive().nullable(), conversation: conversationBodySchema.optional(),
-      issueReference: z.object({ provider: z.enum(['github', 'gitlab']).optional(), ref: z.string().min(1).max(200).optional(), url: z.string().url().max(2048).optional(), title: z.string().max(200) })
-        .refine((value) => !!value.url || (!!value.provider && !!value.ref)).optional() })
+      issueReference: issueReferenceSchema.optional() })
       .refine((body) => body.title !== undefined || body.conversation !== undefined, { message: 'title or conversation is required' })
       .refine((body) => body.issueReference === undefined || body.conversation !== undefined, { message: 'issueReference requires a conversation' }),
     status: 201,

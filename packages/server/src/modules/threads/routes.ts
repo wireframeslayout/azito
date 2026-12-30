@@ -114,7 +114,7 @@ const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { thre
     threads: referenceRepo.findIssueThreads(request.query.provider, request.query.ref, request.query.url),
   })), options);
 
-  const createWithConversation = async (projectId: number | null, title: string | null, conversation: ConversationBody, issueReference?: Extract<import('@azito/contract').AddReferenceBody, { kind: 'issue' }>) => {
+  const createWithConversation = async (projectId: number | null, title: string | null, conversation: ConversationBody, issueReference?: import('@azito/contract').AddReferenceBody) => {
     const input = conversationInput(conversation, firstProjectOf(projectId, conversation.projectId), null);
     const session = await sessionService.create({ ...input, newThread: { projectId, title, issueReference } });
     return { threadId: session.taskId!, conversationId: session.id };
@@ -123,7 +123,9 @@ const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { thre
   registerRoute(fastify, 'POST /api/threads', async (request, reply) => answer(reply, async () => {
     const { title, projectId, conversation, issueReference } = request.body;
     const { threadId, conversationId } = conversation
-      ? await createWithConversation(projectId, title?.trim() ?? null, conversation, issueReference ? { kind: 'issue', target: issueReference.url ? { url: issueReference.url } : { provider: issueReference.provider!, ref: issueReference.ref! }, title: issueReference.title } : undefined)
+      ? await createWithConversation(projectId, title?.trim() ?? null, conversation, issueReference ? issueReference.url
+        ? { kind: 'url', target: { url: issueReference.url }, title: issueReference.title }
+        : { kind: 'issue', target: { provider: issueReference.provider!, ref: issueReference.ref! }, title: issueReference.title } : undefined)
       // The contract asks for a title when there is no conversation.
       : { threadId: (await threadArchiveService.create({ title: title!.trim(), projectId })).id, conversationId: null };
     const detail = threadViews.detail(threadId);

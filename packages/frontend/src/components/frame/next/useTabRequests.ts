@@ -77,7 +77,7 @@ export function useTabRequests(open: OpenTab): void {
     if (newThread) {
       latest.current += 1;
       navigate(taken, { replace: true, state: {} });
-      open('new-thread', newThread);
+      open('new-thread', { ...newThread, requestNonce: latest.current, clearIssueReference: newThread.issueReference === undefined });
       // Also when the tab was there already. One being drawn takes the focus by itself once its text box is there.
       focusWhenUsable(() => document.getElementById(panelDomId('', NEW_THREAD_TAB))?.querySelector('textarea'));
       return;

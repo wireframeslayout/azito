@@ -10,6 +10,12 @@ const rows = (state: TabsState) => listPanes(state.layout.root).map((pane) => [p
 const opened = () => openTab(openTab(openTab(emptyState(), chat(1)), form), chat(2));
 
 describe('putting the thread where its form was', () => {
+  it('replaces an issue target with an explicit targetless request', () => {
+    const initial = openTab(emptyState(), { key: 'new-thread', kind: 'new-thread', data: { issueReference: { provider: 'github', ref: 'acme/repo#2', title: 'old' } }, title: null });
+    const reopened = openTab(initial, { key: 'new-thread', kind: 'new-thread', data: { requestNonce: 2 }, title: null });
+    const tab = reopened.tabs.find((candidate) => candidate.key === 'new-thread');
+    expect(tab?.status === 'ok' && tab.kind === 'new-thread' ? tab.data : null).toEqual({ requestNonce: 2 });
+  });
   it('keeps the place and the selection', () => {
     const state = replaceTab(selectTab(opened(), 'new-thread'), 'new-thread', thread);
     expect(rows(state)).toEqual([[['chat:1', 'thread:7', 'chat:2'], 'thread:7']]);

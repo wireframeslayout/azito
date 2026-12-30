@@ -4,7 +4,7 @@ import { SettingsContent, useProjectSettings } from './ProjectSettings';
 import RepoSidebar from './RepoSidebar';
 import UnitFormView from './UnitFormView';
 import ProviderSection from './settings/ProviderSection';
-import { AddRepositoryModal } from './settings/RepositoryModals';
+import { AddRepositoryModal, EditRepositoryModal } from './settings/RepositoryModals';
 import { HotkeyProvider } from '../hooks/useHotkeys';
 
 const mocks = vi.hoisted(() => ({
@@ -110,6 +110,26 @@ it('the add-repository dialog stays open and keeps the URL', async () => {
   failureShown();
   expect(onAdded).not.toHaveBeenCalled();
   expect(url.value).toBe('https://github.com/o/r.git');
+});
+
+it('passes the reused repository id from the manual add dialog', async () => {
+  mocks.api.mockResolvedValue({ id: 42, reused: true });
+  const onAdded = vi.fn();
+  render(<HotkeyProvider><AddRepositoryModal open projectId={1} onAdded={onAdded} onClose={vi.fn()} /></HotkeyProvider>);
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'https://github.com/o/r.git' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'common:actions.add' })); });
+  expect(onAdded).toHaveBeenCalledWith(42);
+});
+
+it('saves metadata for an unchanged legacy git URL without trying to validate or replace it', async () => {
+  mocks.api.mockResolvedValue({ ok: true });
+  const onSaved = vi.fn();
+  render(<HotkeyProvider><EditRepositoryModal open projectId={1} repository={{ id: 8, url: 'git://example.test/o/r', name: 'old', provider: 'other', owner: null, repoName: null }} onSaved={onSaved} onClose={vi.fn()} /></HotkeyProvider>);
+  fireEvent.change(screen.getByPlaceholderText('repo.displayNamePlaceholder'), { target: { value: 'friendly name' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'common:actions.save' })); });
+  expect(mocks.api).toHaveBeenCalledWith('/projects/1/repositories/8', { method: 'PUT', body: JSON.stringify({ name: 'friendly name', clear_token: false }) });
+  expect(JSON.parse(mocks.api.mock.calls.at(-1)?.[1].body as string)).not.toHaveProperty('url');
+  expect(onSaved).toHaveBeenCalledOnce();
 });
 
 it('removing a repository from the sidebar reports the refusal', async () => {

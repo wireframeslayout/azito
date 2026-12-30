@@ -100,7 +100,14 @@ export function openTab(state: TabsState, tab: NewTab): TabsState {
     const { root, paneId } = openInTree(state.layout.root, tab.key, state.layout.focusedPaneId);
     return arrange([...state.tabs, added], root, paneId);
   }
-  return selectTab(setTabData(state, tab.key, definedFields(tab.data) as KnownTab['data']), tab.key);
+  const existing = state.tabs.find((candidate) => candidate.key === tab.key);
+  if (tab.kind === 'new-thread' && existing?.status === 'ok' && existing.kind === 'new-thread') {
+    const replaced = { ...existing, data: tab.data } as KnownTab;
+    return selectTab({ ...state, tabs: state.tabs.map((candidate) => candidate === existing ? replaced : candidate) }, tab.key);
+  }
+  const previousData = existing?.status === 'ok' ? existing.data : {};
+  const data = { ...previousData, ...definedFields(tab.data) } as KnownTab['data'];
+  return selectTab(setTabData(state, tab.key, data), tab.key);
 }
 
 /** As `openTab`, but a new tab goes to the pane on that side of the one last touched, made when there is none. */

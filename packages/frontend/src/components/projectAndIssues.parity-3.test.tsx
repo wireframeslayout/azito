@@ -106,6 +106,36 @@ const issue = { number: 12, title: 'broken thing', state: 'open', labels: [], us
 const repo = { id: 3, owner: 'o', repoName: 'r', provider: 'github' };
 
 describe('issues', () => {
+  it('shows a returned API error for issue and detail requests without rendering their success fields', async () => {
+    mocks.api.mockResolvedValue({ error: 'provider rejected token' });
+    const list = render(<IssueListPanel projectId={1} repository={repo as never} onOpenIssue={vi.fn()} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('provider rejected token');
+    list.unmount();
+    mocks.api.mockResolvedValue({ error: 'upstream unavailable' });
+    render(<IssueDetailPanel projectId={1} repoId={3} issueNumber={12} owner="o" repo="r" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('issues.loadFailed');
+    expect(screen.getByRole('button', { name: 'common:actions.retry' })).toBeInTheDocument();
+  });
+
+  it('shows a returned continuation error at the bottom and keeps load more available', async () => {
+    mocks.api.mockImplementation(async (path: string) => path.includes('page=1') ? { issues: [issue], hasMore: true } : { error: 'provider rejected token' });
+    render(<IssueListPanel projectId={1} repository={repo as never} onOpenIssue={vi.fn()} />);
+    await screen.findByText('broken thing');
+    await click(screen.getByRole('button', { name: 'issues.loadMore' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('provider rejected token');
+    expect(screen.getByRole('button', { name: 'issues.loadMore' })).toBeInTheDocument();
+    await click(screen.getByRole('button', { name: 'common:actions.retry' }));
+    expect(mocks.api).toHaveBeenCalledWith(expect.stringContaining('page=2'));
+  });
+
+  it('silently hides linked-thread buttons when lookup returns an API error body', async () => {
+    mocks.api.mockImplementation(async (path: string) => path.includes('/threads/by-issue') ? { error: 'upstream unavailable' } : issue);
+    render(<IssueDetailPanel projectId={1} repoId={3} issueNumber={12} owner="o" repo="r" onViewThread={vi.fn()} />);
+    await screen.findByText('broken thing');
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: /issues.viewThread/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
   it('P0779: 一覧の行のボタンでイシューからタスクを作り、作成済みなら開く', async () => {
     mocks.api.mockResolvedValue({ issues: [issue], hasMore: false, items: [issue] });
     mocks.api.mockImplementation(async (path: string) => (path.includes('remote-issues') ? { issues: [issue], hasMore: false } : []));

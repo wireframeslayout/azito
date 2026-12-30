@@ -211,12 +211,16 @@ function NewThreadBody({ data, isVisible, close, replace, setData }: TabBodyProp
   return (
     <ReadScopeGate>
       <NewThread
+        requestNonce={data.requestNonce}
+        clearIssueReference={data.clearIssueReference}
         projectId={data.projectId}
         serverName={data.serverName}
         cwd={data.cwd}
         issueReference={data.issueReference}
         isVisible={isVisible}
         onPlaceTaken={() => setData({ projectId: undefined, serverName: undefined, cwd: undefined })}
+        onReferenceTaken={() => setData({ issueReference: undefined, clearIssueReference: false })}
+        onReferenceRemoved={() => setData({ issueReference: undefined, clearIssueReference: true })}
         onMade={(thread, title) => {
           // The keyboard goes with the tab when it was in the form (a send leaves it on nothing).
           const focused = document.activeElement;
@@ -472,7 +476,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     level: 'thread',
   },
   'new-thread': {
-    parse: shape<TabData['new-thread']>({ projectId: optional(count), serverName: optional(text), cwd: optional(text), issueReference: optional(issueReference) }),
+    parse: shape<TabData['new-thread']>({ requestNonce: optional(count), clearIssueReference: optional(flag), projectId: optional(count), serverName: optional(text), cwd: optional(text), issueReference: optional(issueReference) }),
     idOf: () => NEW_THREAD_TAB,
     watchedId: () => NEW_THREAD_TAB,
     threadOf: () => null,

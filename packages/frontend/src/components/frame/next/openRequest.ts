@@ -38,12 +38,16 @@ export interface TabRequest {
 }
 
 export interface NewThreadRequest {
+  /** Each accepted request replaces the new-thread draft's issue target, including with no target. */
+  requestNonce?: number;
   /** The project it is asked for from. */
   projectId?: number;
   /** The folder it is asked for from: a server of that project, and a folder there. */
   serverName?: string;
   cwd?: string;
   issueReference?: { provider?: 'github' | 'gitlab'; ref?: string; url?: string; title: string };
+  /** Explicitly targetless request, distinct from a reload of the saved issue draft. */
+  clearIssueReference?: boolean;
 }
 
 interface LocationState {

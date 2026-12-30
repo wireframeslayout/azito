@@ -124,6 +124,15 @@ describe('POST /api/threads with a conversation', () => {
     expect(hub.db.prepare('SELECT COUNT(*) AS n FROM thread_references').get()).toEqual({ n: 1 });
   });
 
+  it('keeps a nonstandard GitLab work item URL as a URL reference', async () => {
+    const url = 'https://gitlab.example.test/acme/repo/-/work_items/12';
+    const made = await post({ projectId: 1, issueReference: { url, title: 'Work item' }, conversation: conversation({ requestId: randomUUID() }) });
+    expect(made.statusCode).toBe(201);
+    expect(new SqliteThreadReferenceRepository(hub.db).list(made.json().id)).toMatchObject([
+      { kind: 'url', target: { url }, title: 'Work item', automatic: false },
+    ]);
+  });
+
   it('names the conversation the request made, also once another is the first of the thread', async () => {
     const payload = { projectId: 1, conversation: conversation({ requestId: randomUUID(), permissionMode: 'bypassPermissions' }) };
     const first = (await post(payload)).json();

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { callApiAt } from '../../../../api/contractClient';
+import { callApiAt, callApiWithStatusAt } from '../../../../api/contractClient';
+import type { RouteResponse } from '@azito/contract';
 import { useConfirm } from '../../../../hooks/useConfirm';
 import { useToast } from '../../../../hooks/useToast';
 import { failureOf } from '../../../../lib/failureReason';
+import { okBody } from '../git/gitOverview';
 import { useOpenNewThread } from '../useOpenNewThread';
-import { useOpenThread } from '../useOpenThread';
 import ReadScopeGate from '../../../ReadScopeGate';
 import { repoDisplayName } from '../../../../lib/gitProvider';
 import { repositoryUrlForForm } from '../../../../lib/repositoryForm';
@@ -32,11 +33,11 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
   const { showToast } = useToast();
   const confirm = useConfirm();
   const openNewThread = useOpenNewThread();
-  const openThread = useOpenThread();
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [servers, setServers] = useState<Array<{ serverName: string; workingDirectory: string | null }>>([]);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
+  const hasLoadedRef = useRef(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [discovery, setDiscovery] = useState<Record<string, Discovery>>({});
   const [addOpen, setAddOpen] = useState(false);
@@ -54,6 +55,7 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
 
   useEffect(() => {
     setHasLoaded(false);
+    hasLoadedRef.current = false;
     setLoading(true);
     setIssue(null);
     setDiscovery({});
@@ -61,24 +63,25 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
 
   const refresh = useCallback(async () => {
     const id = ++request.current;
-    if (!hasLoaded) setLoading(true);
+    if (!hasLoadedRef.current) setLoading(true);
     setLoadError(null);
     try {
       const [project, projectServers] = await Promise.all([
-        callApiAt('GET /api/projects/:id', `/projects/${projectId}`),
-        callApiAt('GET /api/projects/:id/servers', `/projects/${projectId}/servers`),
+        okBody<RouteResponse<'GET /api/projects/:id'>>(callApiWithStatusAt('GET /api/projects/:id', `/projects/${projectId}`)),
+        okBody<RouteResponse<'GET /api/projects/:id/servers'>>(callApiWithStatusAt('GET /api/projects/:id/servers', `/projects/${projectId}/servers`)),
       ]);
       if (id !== request.current) return;
       setRepositories(project.repositories);
       setServers(projectServers.map((server) => ({ serverName: server.serverName, workingDirectory: server.workingDirectory })));
       setDataRef.current({ repositories: { repositoryId: project.repositories.some((repo) => repo.id === selectedRepository.current) ? selectedRepository.current : project.repositories[0]?.id } });
       setHasLoaded(true);
+      hasLoadedRef.current = true;
     } catch (error) {
       if (id === request.current) setLoadError((error as Error).message);
     } finally {
       if (id === request.current) setLoading(false);
     }
-  }, [projectId, hasLoaded]);
+  }, [projectId]);
 
   useEffect(() => { if (isVisible) void refresh(); }, [isVisible, refresh]);
 
@@ -86,6 +89,8 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
     setDiscovery((current) => ({ ...current, [serverName]: { loading: true, candidates: current[serverName]?.candidates ?? [] } }));
     try {
       const response = await callApiAt('GET /api/projects/:id/servers/:serverName/discover-repositories', `/projects/${projectId}/servers/${encodeURIComponent(serverName)}/discover-repositories`);
+      const failure = await failureOf(Promise.resolve(response));
+      if (failure) throw new Error(failure);
       if (projectIdRef.current !== projectId) return;
       const candidates = response.repositories.flatMap((folder) => folder.remotes.filter((remote) => !remote.alreadyRegistered).map((remote) => ({ serverName, relativePath: folder.relativePath, remote })));
       setDiscovery((current) => ({ ...current, [serverName]: { loading: false, candidates } }));
@@ -106,6 +111,8 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
       const result = await callApiAt('POST /api/projects/:id/repositories', `/projects/${projectId}/repositories`, { body: {
         url: remote.url, provider: remote.provider, owner: remote.owner ?? undefined, repo_name: remote.repoName ?? undefined,
       } });
+      const failure = await failureOf(Promise.resolve(result));
+      if (failure) throw new Error(failure);
       await refresh();
       setData({ repositories: { repositoryId: result.id } });
       await discover(candidate.serverName);
@@ -128,11 +135,14 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
     const owner = selectedRepo.owner;
     const repoName = selectedRepo.repoName;
     const provider = selectedRepo.provider;
-    if (!owner || !repoName || (provider !== 'github' && provider !== 'gitlab')) {
+    if (!selectedIssue.htmlUrl) {
       showToast(t('issues.loadFailed', { error: t('repo.repository') }));
       return;
     }
-    openNewThread({ projectId, issueReference: { provider, ref: `${owner}/${repoName}#${selectedIssue.number}`, url: selectedIssue.htmlUrl, title: selectedIssue.title } });
+    openNewThread({ projectId, issueReference: {
+      url: selectedIssue.htmlUrl, title: selectedIssue.title,
+      ...(owner && repoName && (provider === 'github' || provider === 'gitlab') ? { provider, ref: `${owner}/${repoName}#${selectedIssue.number}` } : {}),
+    } });
   };
 
   if (loading && !hasLoaded) return <LoadingState />;
@@ -160,11 +170,13 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
         </section>
       </aside>
       <main className="project-repositories-content">
-        {issue && selected ? <IssueDetailPanel projectId={projectId} repoId={selected.id} owner={selected.owner ?? ''} repo={selected.repoName ?? ''} issueProvider={selected.provider === 'github' || selected.provider === 'gitlab' ? selected.provider : undefined} issueNumber={issue.number} onBackToList={() => { setIssue(null); focusWhenUsable(() => document.querySelector<HTMLElement>(`[data-project-issue="${issue.number}"]`)); }} onStartThread={(item) => startIssue(selected, item)} onViewThread={(thread) => openThread({ threadId: thread.id, title: thread.title, focus: true })} />
-          : selected ? <IssueListPanel projectId={projectId} repository={{ id: selected.id, url: selected.url ?? '', name: selected.name ?? undefined, provider: selected.provider, owner: selected.owner ?? undefined, repoName: selected.repoName ?? undefined }} onOpenIssue={(item) => { setIssue({ number: item.number, title: item.title }); focusWhenUsable(() => document.querySelector<HTMLElement>('[data-issue-back]')); }} showImportAction={false} />
-            : <EmptyState title={t('repo.noRepositories')} />}
+        {selected && <div hidden={!!issue}>
+          <IssueListPanel key={`${selected.id}:${selected.url}:${selected.provider}:${selected.owner ?? ''}:${selected.repoName ?? ''}`} projectId={projectId} repository={{ id: selected.id, url: selected.url ?? '', name: selected.name ?? undefined, provider: selected.provider, owner: selected.owner ?? undefined, repoName: selected.repoName ?? undefined }} onOpenIssue={(item) => { setIssue({ number: item.number, title: item.title }); focusWhenUsable(() => document.querySelector<HTMLElement>('[data-issue-back]')); }} showImportAction={false} />
+        </div>}
+        {issue && selected && <IssueDetailPanel projectId={projectId} repoId={selected.id} owner={selected.owner ?? ''} repo={selected.repoName ?? ''} issueProvider={selected.provider === 'github' || selected.provider === 'gitlab' ? selected.provider : undefined} issueNumber={issue.number} onBackToList={() => { setIssue(null); focusWhenUsable(() => document.querySelector<HTMLElement>(`[data-project-issue="${issue.number}"]`)); }} onStartThread={(item) => startIssue(selected, item)} />}
+        {!selected && <EmptyState title={t('repo.noRepositories')} />}
       </main>
-      <AddRepositoryModal open={addOpen} projectId={projectId} onAdded={() => { setAddOpen(false); void refresh(); }} onClose={() => setAddOpen(false)} />
+      <AddRepositoryModal open={addOpen} projectId={projectId} onAdded={(repositoryId) => { setAddOpen(false); void refresh().then(() => setData({ repositories: { repositoryId } })); }} onClose={() => setAddOpen(false)} />
       {editing && <EditRepositoryModal open projectId={projectId} repository={editing} onSaved={() => { setEditing(null); void refresh(); }} onClose={() => setEditing(null)} />}
     </div>
   );

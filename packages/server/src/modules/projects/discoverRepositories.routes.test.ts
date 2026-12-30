@@ -408,7 +408,8 @@ describe('GET discover-repositories', () => {
 
 describe('PUT repository validation and credential changes', () => {
   async function route(project: ReturnType<ProjectsRouteOptions['projectRepo']['findById']>) {
-    const opts = makeOpts({ projectRepo: { ...makeOpts().projectRepo, findById: vi.fn(() => project) } });
+    const projectRepo = makeOpts().projectRepo;
+    const opts = makeOpts({ projectRepo: { ...projectRepo, findById: vi.fn(() => project) } });
     const app = Fastify();
     app.addHook('onRequest', async (request) => { request.principal = OPERATOR_PRINCIPAL; });
     await app.register(projectsRoutes, opts);
@@ -421,10 +422,10 @@ describe('PUT repository validation and credential changes', () => {
     const { app, opts } = await route(project);
     const renamed = await app.inject({ method: 'PUT', url: '/api/projects/10/repositories/42', payload: { name: 'Friendly' } });
     expect(renamed.statusCode).toBe(200);
-    expect(opts.projectRepo.updateRepositoryToken).not.toHaveBeenCalled();
+    expect(opts.projectRepo.updateRepository).toHaveBeenNthCalledWith(1, 42, 10, { url: undefined, name: 'Friendly', provider: undefined, owner: undefined, repoName: undefined });
     const changed = await app.inject({ method: 'PUT', url: '/api/projects/10/repositories/42', payload: { url: 'https://gitlab.com/acme/two' } });
     expect(changed.statusCode).toBe(200);
-    expect(opts.projectRepo.updateRepositoryToken).toHaveBeenCalledWith(42, null);
+    expect(opts.projectRepo.updateRepository).toHaveBeenNthCalledWith(2, 42, 10, { url: 'https://gitlab.com/acme/two', name: undefined, provider: undefined, owner: undefined, repoName: undefined, token: null });
   });
 
   it('stores an explicitly replaced credential without returning it', async () => {
@@ -433,7 +434,15 @@ describe('PUT repository validation and credential changes', () => {
     const changed = await app.inject({ method: 'PUT', url: '/api/projects/10/repositories/42', payload: { token: 'replacement-secret' } });
     expect(changed.statusCode).toBe(200);
     expect(changed.body).not.toContain('replacement-secret');
-    expect(opts.projectRepo.updateRepositoryToken).toHaveBeenCalledWith(42, 'replacement-secret');
+    expect(opts.projectRepo.updateRepository).toHaveBeenCalledWith(42, 10, { url: undefined, name: undefined, provider: undefined, owner: undefined, repoName: undefined, token: 'replacement-secret' });
+  });
+
+  it('treats empty metadata and SQL null as the same repository identity for name-only updates', async () => {
+    const project = { id: 10, name: 'P', slug: 'p', description: null, repositoryUrl: null, defaultBranch: 'main', sidekickPrompt: null, icon: null, color: null, defaultUnitId: 20, servers: [], repositories: [{ id: 42, url: 'git://example.test/group/repo', name: null, provider: 'other' as const, owner: null, repoName: null, hasToken: true }], windows: [], createdAt: '', updatedAt: '' };
+    const { app, opts } = await route(project);
+    const changed = await app.inject({ method: 'PUT', url: '/api/projects/10/repositories/42', payload: { name: 'Friendly', owner: '', repo_name: '' } });
+    expect(changed.statusCode).toBe(200);
+    expect(opts.projectRepo.updateRepository).toHaveBeenCalledWith(42, 10, { url: undefined, name: 'Friendly', provider: undefined, owner: '', repoName: '' });
   });
 
   it.each([{ provider: 'evil' }, { url: 'file:///etc/passwd' }, { name: 5 }, {}, { url: 5 }])('rejects malformed edit payload %j', async (payload) => {
@@ -462,7 +471,7 @@ describe('PUT repository metadata', () => {
     await app.register(projectsRoutes, opts);
     const response = await app.inject({ method: 'PUT', url: '/api/projects/10/repositories/23', payload: { name: 'Renamed' } });
     expect(response.statusCode).toBe(200);
-    expect(updateRepository).toHaveBeenCalledWith(23, 10, { url: undefined, name: 'Renamed', provider: undefined, owner: undefined, repoName: undefined });
+    expect(opts.projectRepo.updateRepository).toHaveBeenCalledWith(23, 10, { url: undefined, name: 'Renamed', provider: undefined, owner: undefined, repoName: undefined });
     await app.close();
   });
 });

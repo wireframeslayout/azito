@@ -322,14 +322,15 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
     const previous = project.repositories.find((repo) => repo.id === rid)!;
     const nextUrl = body.url?.trim() ?? previous.url;
     const nextProvider = body.provider ?? previous.provider;
+    const identityPartChanged = (next: string | undefined, current: string | null) => next !== undefined && next.trim() !== (current ?? '').trim();
     const remoteChanged = normalizeRemoteUrl(nextUrl) !== normalizeRemoteUrl(previous.url) || nextProvider !== previous.provider
-      || (body.owner !== undefined && body.owner !== previous.owner) || (body.repo_name !== undefined && body.repo_name !== previous.repoName);
-    projectRepo.updateRepository(rid, id, {
+      || identityPartChanged(body.owner, previous.owner) || identityPartChanged(body.repo_name, previous.repoName);
+    const metadata = {
       url: body.url?.trim(), name: body.name, provider: body.provider,
       owner: body.owner, repoName: body.repo_name,
-    });
-    if (remoteChanged || body.clear_token) projectRepo.updateRepositoryToken(rid, body.token?.trim() || null);
-    else if (body.token?.trim()) projectRepo.updateRepositoryToken(rid, body.token.trim());
+    };
+    const token = remoteChanged || body.clear_token ? body.token?.trim() || null : body.token?.trim() || undefined;
+    projectRepo.updateRepository(rid, id, { ...metadata, ...(token !== undefined ? { token } : {}) });
     return { ok: true as const };
   }, { preHandler: requireOperator('projects.repositories.update') });
 

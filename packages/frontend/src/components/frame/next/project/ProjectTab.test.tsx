@@ -66,6 +66,7 @@ let listing: Record<string, { name: string; type: 'file' | 'directory' }[]>;
 let workingDirectory: string | null = '/work';
 let projectRepositories: Array<{ id: number; url: string; name: string; provider: string; owner: string; repoName: string; hasToken: boolean }> = [];
 let otherProjectRepositories: typeof projectRepositories = [];
+let discoveredFirst: { name: string; url: string; provider: string; owner: string; repoName: string; alreadyRegistered: boolean }[] = [];
 let updateTabData: (next: Partial<TabData['project']>) => void = () => {};
 
 function answer(path: string): Answer {
@@ -75,8 +76,12 @@ function answer(path: string): Answer {
   if (url.pathname === '/projects/2/servers') return { status: 200, body: [{ serverName, workingDirectory, distributionRepositoryId: null }] };
   if (url.pathname === '/projects/1') return { status: 200, body: { id: 1, defaultBranch: 'main', repositories: projectRepositories } };
   if (url.pathname === '/projects/2') return { status: 200, body: { id: 2, defaultBranch: 'main', repositories: otherProjectRepositories } };
-  if (url.pathname === '/projects/1/servers/local/discover-repositories') return { status: 200, body: { repositories: [] } };
+  if (url.pathname === '/projects/1/servers/local/discover-repositories') return { status: 200, body: { repositories: [{ relativePath: '.', absolutePath: '/work', remotes: discoveredFirst }] } };
   if (url.pathname === '/projects/2/servers/local/discover-repositories') return { status: 200, body: { repositories: [{ relativePath: '.', absolutePath: '/other', remotes: [{ name: 'origin', url: 'https://github.com/new/repository', provider: 'github', owner: 'new', repoName: 'repository', alreadyRegistered: false }] }] } };
+  if (url.pathname === '/projects/1/repositories' && path.startsWith('/projects/1/repositories')) {
+    projectRepositories = [{ id: 42, url: 'https://github.com/new/repository', name: 'new/repository', provider: 'github', owner: 'new', repoName: 'repository', hasToken: false }];
+    return { status: 200, body: { ok: true, id: 42, reused: true } };
+  }
   if (url.pathname === '/projects/1/remote-issues') return { status: 200, body: { issues: [{ number: 12, title: 'A bug', body: null, state: 'open', labels: [], user: { login: 'alice', avatarUrl: '' }, createdAt: '2026-01-01', updatedAt: '2026-01-01', htmlUrl: 'https://github.com/acme/repo/issues/12' }], hasMore: false } };
   if (url.pathname === '/projects/1/remote-issues/12') return { status: 200, body: { number: 12, title: 'A bug', body: 'unsafe? <script>bad()</script>', state: 'closed', labels: [], user: { login: 'alice', avatarUrl: '' }, createdAt: '2026-01-01', updatedAt: '2026-01-01', htmlUrl: 'https://github.com/acme/repo/issues/12' } };
   if (url.pathname === '/threads/by-issue') return { status: 200, body: { threads: [{ id: 42, title: 'Existing thread', archived: false }] } };
@@ -145,12 +150,27 @@ beforeEach(async () => {
   listing = { '/work': [{ name: 'a.txt', type: 'file' }] };
   projectRepositories = [];
   otherProjectRepositories = [];
+  discoveredFirst = [];
   updateTabData = () => {};
   vi.mocked(callApiWithStatusAt).mockImplementation((async (_key: string, path: string) => answer(path)) as never);
   vi.mocked(callApiAt).mockImplementation((async (_key: string, path: string) => answer(path).body) as never);
 });
 
 describe('the sections of a project', () => {
+  it('reads project and server data once on the first repository open', async () => {
+    mount({ projectId: 1, section: 'repositories' });
+    await waitFor(() => expect(asked).toContain('/projects/1/servers'));
+    await waitFor(() => expect(asked.filter((path) => path === '/projects/1' || path === '/projects/1/servers')).toHaveLength(2));
+    expect(asked.filter((path) => path === '/projects/1' || path === '/projects/1/servers')).toEqual(['/projects/1', '/projects/1/servers']);
+  });
+
+  it('selects a discovered repository when registration reuses its existing row', async () => {
+    discoveredFirst = [{ name: 'origin', url: 'https://github.com/new/repository', provider: 'github', owner: 'new', repoName: 'repository', alreadyRegistered: false }];
+    mount({ projectId: 1, section: 'repositories' });
+    await screen.findByRole('button', { name: 'new/repository' });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'new/repository' })); });
+    await waitFor(() => expect(data.repositories?.repositoryId).toBe(42));
+  });
   it('starts with the files of the first working folder, and keeps the chosen one', async () => {
     mount();
     await openFile();
@@ -214,8 +234,7 @@ describe('the sections of a project', () => {
     await act(async () => { fireEvent.click(screen.getByText('A bug', { selector: '.row-hover span' })); });
     await screen.findByText('unsafe?', {}, { timeout: 700 });
     expect(document.querySelector('script')).toBeNull();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open thread: Existing thread' })); });
-    expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 42, title: 'Existing thread', focus: true });
+    expect(screen.queryByRole('button', { name: 'Open thread: Existing thread' })).not.toBeInTheDocument();
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Start a thread from this issue' }, { timeout: 700 })); });
     expect(mocks.newThread).toHaveBeenCalledWith(expect.objectContaining({ projectId: 1, issueReference: { provider: 'github', ref: 'acme/repo#12', url: 'https://github.com/acme/repo/issues/12', title: 'A bug' } }));
   });

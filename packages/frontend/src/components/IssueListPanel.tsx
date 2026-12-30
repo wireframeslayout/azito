@@ -10,6 +10,7 @@ import { useHeldStill } from '../hooks/useHeldStill';
 import { useKeptPlaces } from '../hooks/useKeptPlaces';
 import { pressValue, usePressGuard } from '../hooks/usePressGuard';
 import { isWebUrl } from './threads/references/referenceKinds';
+import { failureOf } from '../lib/failureReason';
 
 interface Repository { id: number; url: string; name?: string; provider?: string; owner?: string; repoName?: string; }
 interface RemoteIssue { number: number; title: string; body: string | null; state: string; labels: { name: string; color: string }[]; user: { login: string; avatarUrl: string }; createdAt: string; htmlUrl: string; }
@@ -42,12 +43,14 @@ export default function IssueListPanel({
   const [appliedSearch, setAppliedSearch] = useState('');
   const [pendingSearch, setPendingSearch] = useState('');
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [retryPage, setRetryPage] = useState<number | null>(null);
   const request = useRef(0);
   const { still, handlers: heldHandlers } = useHeldStill();
   const guard = usePressGuard(() => {});
-  const issueGroups = useKeptPlaces([{ id: 'issues', rows: issues.map((issue) => ({ key: String(issue.number), gone: !!pendingSearch && pendingSearch !== appliedSearch, issue })) }], still, `${projectId}:${repository.id}:${tabMode}:${state}:${pendingSearch || appliedSearch}`);
+  const repositoryIdentity = `${repository.id}:${repository.url}:${repository.provider ?? ''}:${repository.owner ?? ''}:${repository.repoName ?? ''}`;
+  const issueGroups = useKeptPlaces([{ id: 'issues', rows: issues.map((issue) => ({ key: String(issue.number), gone: !!pendingSearch && pendingSearch !== appliedSearch, issue })) }], still, `${projectId}:${repositoryIdentity}:${tabMode}:${state}:${pendingSearch || appliedSearch}`);
   const shownIssues = issueGroups[0]?.rows ?? [];
-  const pullGroups = useKeptPlaces([{ id: 'pulls', rows: pullRequests.map((pullRequest) => ({ key: String(pullRequest.number), gone: false, pullRequest })) }], still, `${projectId}:${repository.id}:${tabMode}:${state}:${pendingSearch || appliedSearch}`);
+  const pullGroups = useKeptPlaces([{ id: 'pulls', rows: pullRequests.map((pullRequest) => ({ key: String(pullRequest.number), gone: false, pullRequest })) }], still, `${projectId}:${repositoryIdentity}:${tabMode}:${state}:${pendingSearch || appliedSearch}`);
   const shownPullRequests = pullGroups[0]?.rows ?? [];
   const matchingPullRequests = shownPullRequests.filter(({ pullRequest }) => {
     const query = search.trim().toLowerCase();
@@ -62,6 +65,8 @@ export default function IssueListPanel({
     try {
       const freshParam = fresh ? '&fresh=1' : '';
       const res = await callApiAt('GET /api/projects/:id/remote-issues', `/projects/${projectId}/remote-issues?repo_id=${repository.id}&state=${s}&page=${p}&per_page=20${freshParam}`);
+      const failure = await failureOf(Promise.resolve(res));
+      if (failure) throw new Error(failure);
       const items = res.issues || [];
       if (id !== request.current) return;
       setIssues((prev) => p === 1 ? items : [...prev, ...items]);
@@ -70,8 +75,9 @@ export default function IssueListPanel({
       setIsSearchMode(false);
       setAppliedSearch('');
       setPendingSearch('');
+      setRetryPage(null);
     } catch (err: unknown) {
-      if (id === request.current) setLoadError((err as Error).message);
+      if (id === request.current) { setLoadError((err as Error).message); setRetryPage(p > 1 ? p : null); }
     } finally {
       if (id === request.current) setLoading(false);
     }
@@ -84,6 +90,8 @@ export default function IssueListPanel({
     try {
       const freshParam = fresh ? '&fresh=1' : '';
       const res = await callApiAt('GET /api/projects/:id/remote-pulls', `/projects/${projectId}/remote-pulls?repo_id=${repository.id}&state=${s}&page=${p}&per_page=20${freshParam}`);
+      const failure = await failureOf(Promise.resolve(res));
+      if (failure) throw new Error(failure);
       const items = res.pullRequests || [];
       if (id !== request.current) return;
       setPullRequests((prev) => p === 1 ? items : [...prev, ...items]);
@@ -92,8 +100,9 @@ export default function IssueListPanel({
       setIsSearchMode(false);
       setAppliedSearch('');
       setPendingSearch('');
+      setRetryPage(null);
     } catch (err: unknown) {
-      if (id === request.current) setLoadError((err as Error).message);
+      if (id === request.current) { setLoadError((err as Error).message); setRetryPage(p > 1 ? p : null); }
     } finally {
       if (id === request.current) setLoading(false);
     }
@@ -107,12 +116,15 @@ export default function IssueListPanel({
     setLoadError(null);
     try {
       const res = await callApiAt('GET /api/projects/:id/remote-issues/search', `/projects/${projectId}/remote-issues/search?repo_id=${repository.id}&q=${encodeURIComponent(query.trim())}`);
+      const failure = await failureOf(Promise.resolve(res));
+      if (failure) throw new Error(failure);
       if (id !== request.current) return;
       setIssues(res.issues || []);
       setHasMore(false);
       setIsSearchMode(true);
       setAppliedSearch(query.trim().toLowerCase());
       setPendingSearch('');
+      setRetryPage(null);
     } catch (err: unknown) {
       if (id === request.current) setLoadError((err as Error).message);
     } finally {
@@ -126,6 +138,8 @@ export default function IssueListPanel({
     setSearch('');
     setPage(1);
     setIsSearchMode(false);
+    setLoadError(null);
+    setRetryPage(null);
     if (tabMode === 'issues') {
       loadIssues(1, state);
     } else {
@@ -158,9 +172,10 @@ export default function IssueListPanel({
     }
   }, [tabMode, state, loadIssues, loadPullRequests]);
   const handleRetry = useCallback(() => {
-    if (tabMode === 'issues' && search.trim()) void doSearch(search);
+    if (retryPage !== null) void (tabMode === 'issues' ? loadIssues(retryPage, state) : loadPullRequests(retryPage, state));
+    else if (tabMode === 'issues' && search.trim()) void doSearch(search);
     else handleRefresh();
-  }, [tabMode, search, doSearch, handleRefresh]);
+  }, [tabMode, search, doSearch, handleRefresh, retryPage, loadIssues, loadPullRequests, state]);
 
 
   const tabStyle = (active: boolean): React.CSSProperties => ({
@@ -236,7 +251,7 @@ export default function IssueListPanel({
 
       {/* List */}
       <div {...heldHandlers} {...guard.handlers} style={{ flex: 1, overflowY: 'auto' }}>
-        {loadError && <div style={{ padding: 'var(--space-3)' }}><Notice tone="danger" role="alert" action={<button type="button" onClick={handleRetry}>{t('common:actions.retry')}</button>}>{loadError}</Notice></div>}
+        {loadError && retryPage === null && <div style={{ padding: 'var(--space-3)' }}><Notice tone="danger" role="alert" action={<button type="button" onClick={handleRetry}>{t('common:actions.retry')}</button>}>{loadError}</Notice></div>}
         {tabMode === 'issues' ? (
           <>
             {issues.length === 0 && !loading && (
@@ -309,7 +324,7 @@ export default function IssueListPanel({
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 'var(--font-base)', fontWeight: 500, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>#{pr.number}</span>
-                    <span style={{ color: 'inherit', textDecoration: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pr.title}</span>
+                    <span style={{ color: 'var(--text)', textDecoration: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pr.title}</span>
                     {prStateBadge(pr.state, pr.draft)}
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: 'var(--font-sm)' }}>
@@ -330,6 +345,7 @@ export default function IssueListPanel({
             ))}
           </>
         )}
+        {loadError && retryPage !== null && <div style={{ padding: 'var(--space-3)' }}><Notice tone="danger" role="alert" action={<button type="button" onClick={handleRetry}>{t('common:actions.retry')}</button>}>{loadError}</Notice></div>}
         {loading && <LoadingState />}
         {hasMore && !loading && (
           <button onClick={handleLoadMore}

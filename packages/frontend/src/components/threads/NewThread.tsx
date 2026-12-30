@@ -24,6 +24,8 @@ import './newThread.css';
 type Choice = Omit<NewThreadChoice, 'projectId'> & { projectId: number | null };
 
 interface NewThreadProps {
+  requestNonce?: number;
+  clearIssueReference?: boolean;
   /** A project the form was asked for from, and a folder of one of its servers: chosen once, then `onPlaceTaken`. */
   projectId?: number;
   serverName?: string;
@@ -31,6 +33,8 @@ interface NewThreadProps {
   issueReference?: { provider?: 'github' | 'gitlab'; ref?: string; url?: string; title: string };
   isVisible: boolean;
   onPlaceTaken: () => void;
+  onReferenceTaken?: () => void;
+  onReferenceRemoved?: () => void;
   /** The thread and its conversation are made; not called once the form is gone. */
   onMade: (thread: { threadId: number; sessionId: number }, title: string | null) => void;
   onCancel: () => void;
@@ -38,7 +42,14 @@ interface NewThreadProps {
 
 /** The key of what is written in the form. */
 const DRAFT_KEY = 'new-thread';
-const boundedTitle = (value: string) => [...revealUnusual(value.trim())].slice(0, 200).join('') || 'Issue';
+const boundedTitle = (value: string) => {
+  let result = '';
+  for (const character of revealUnusual(value.trim())) {
+    if (result.length + character.length > 200) break;
+    result += character;
+  }
+  return result || 'Issue';
+};
 
 /**
  * What is chosen to begin with. A text keeps the project it was written for: when that one is gone, none is chosen
@@ -62,7 +73,7 @@ export default function NewThread(props: NewThreadProps) {
   );
 }
 
-function NewThreadForm({ projectId, serverName, cwd, issueReference: requestedReference, isVisible, onPlaceTaken, onMade, onCancel, wording, initialRefusal }: NewThreadProps & { wording: EarlierSendWording; initialRefusal: SessionRefusal | null }) {
+function NewThreadForm({ requestNonce, clearIssueReference, projectId, serverName, cwd, issueReference: requestedReference, isVisible, onPlaceTaken, onReferenceTaken, onReferenceRemoved, onMade, onCancel, wording, initialRefusal }: NewThreadProps & { wording: EarlierSendWording; initialRefusal: SessionRefusal | null }) {
   const { t } = useTranslation(['workspace', 'chat', 'common']);
   const { allProjects, projectsLoaded, error, refresh } = useWorkspaceCatalog();
   const { recentIds } = useProjectRail();
@@ -72,23 +83,34 @@ function NewThreadForm({ projectId, serverName, cwd, issueReference: requestedRe
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [choice, setChoice] = useState<Choice | null>(null);
-  const savedIssue = loadDraftChoices(DRAFT_KEY)?.issueReference;
-  const [issueReference, setIssueReference] = useState(requestedReference ?? savedIssue);
-  const [threadTitle, setThreadTitle] = useState(requestedReference?.title ?? savedIssue?.title);
+  const savedDraft = loadDraftChoices(DRAFT_KEY);
+  const savedIssue = savedDraft?.issueReference;
+  const [issueReference, setIssueReference] = useState(clearIssueReference ? undefined : requestedReference ?? savedIssue);
+  const [threadTitle, setThreadTitle] = useState(clearIssueReference ? undefined : requestedReference?.title ?? savedDraft?.title ?? savedIssue?.title);
   const lastReference = useRef(requestedReference);
+  const lastRequestNonce = useRef(requestNonce);
+  const initialReferencePersisted = useRef(false);
   useEffect(() => {
-    if (requestedReference === lastReference.current) return;
+    const newRequest = requestNonce !== undefined && requestNonce !== lastRequestNonce.current;
+    const changedReference = requestedReference !== undefined && requestedReference !== lastReference.current;
+    const explicitInitialClear = clearIssueReference && !initialReferencePersisted.current;
+    if (!newRequest && !changedReference && !explicitInitialClear && (!requestedReference || initialReferencePersisted.current)) return;
+    initialReferencePersisted.current = true;
+    lastRequestNonce.current = requestNonce;
     lastReference.current = requestedReference;
     setIssueReference(requestedReference);
     setThreadTitle(requestedReference?.title);
     const kept = loadDraftChoices(DRAFT_KEY);
-    if (kept) saveDraftChoices(DRAFT_KEY, { ...kept, issueReference: requestedReference });
-  }, [requestedReference]);
+    saveDraftChoices(DRAFT_KEY, { projectId: kept?.projectId ?? projectId ?? 1, serverName: kept?.serverName ?? '', cwd: kept?.cwd ?? '',
+      settings: kept?.settings, message: kept?.message ?? loadDraft(DRAFT_KEY), issueReference: requestedReference, title: requestedReference?.title });
+    if (requestedReference) onReferenceTaken?.();
+  }, [requestNonce, clearIssueReference, requestedReference, onReferenceTaken, projectId]);
   useEffect(() => {
     if (!issueReference || !choice?.projectId) return;
     const kept = loadDraftChoices(DRAFT_KEY);
-    saveDraftChoices(DRAFT_KEY, { projectId: choice.projectId, serverName: kept?.serverName ?? '', cwd: kept?.cwd ?? '', settings: kept?.settings, issueReference });
-  }, [issueReference, choice?.projectId]);
+    saveDraftChoices(DRAFT_KEY, { projectId: choice.projectId, serverName: kept?.serverName ?? '', cwd: kept?.cwd ?? '', settings: kept?.settings,
+      message: kept?.message ?? loadDraft(DRAFT_KEY), issueReference, title: threadTitle });
+  }, [issueReference, threadTitle, choice?.projectId]);
   // Kept as soon as it is chosen: a form opened anew for what was written must not go to another project.
   const choose = (next: NewThreadChoice) => {
     setChoice(next);
@@ -98,7 +120,8 @@ function NewThreadForm({ projectId, serverName, cwd, issueReference: requestedRe
     const kept = loadDraftChoices(DRAFT_KEY);
     // The server and the folder are that project's: they stay where only the kind of thread changed.
     if (kept?.projectId === next.projectId) return;
-    saveDraftChoices(DRAFT_KEY, { projectId: next.projectId, serverName: '', cwd: '', settings: kept?.settings });
+    saveDraftChoices(DRAFT_KEY, { ...kept, projectId: next.projectId, serverName: '', cwd: '', settings: kept?.settings,
+      message: kept?.message ?? loadDraft(DRAFT_KEY) });
   };
   // Decided once: a project that goes away is not silently replaced by another.
   if (!choice && projectsLoaded) {
@@ -112,7 +135,9 @@ function NewThreadForm({ projectId, serverName, cwd, issueReference: requestedRe
     setChoice({ projectId, cross: false });
     if (serverName !== undefined) {
       // Only the place changes: what is written and chosen for the agent stays.
-      saveDraftChoices(DRAFT_KEY, { projectId, serverName, cwd: cwd ?? '', settings: loadDraftChoices(DRAFT_KEY)?.settings });
+      const kept = loadDraftChoices(DRAFT_KEY);
+      saveDraftChoices(DRAFT_KEY, { ...kept, projectId, serverName, cwd: cwd ?? '', settings: kept?.settings,
+        message: kept?.message ?? loadDraft(DRAFT_KEY) });
       setAsked((previous) => ({ nth: previous.nth + 1, place: { serverName, cwd } }));
     }
     onPlaceTaken();
@@ -223,8 +248,13 @@ function NewThreadForm({ projectId, serverName, cwd, issueReference: requestedRe
           <>
             {issueReference && (
               <div className="new-thread-run" aria-label={t('newThread.issueReference')}>
-                <span>{t('newThread.issueReference')}: {issueReference.ref} · {issueReference.title}</span>
-                <Button type="button" size="sm" onClick={() => { setIssueReference(undefined); setThreadTitle(undefined); const kept = loadDraftChoices(DRAFT_KEY); if (kept) saveDraftChoices(DRAFT_KEY, { ...kept, issueReference: undefined }); }}>{t('common:actions.remove')}</Button>
+                <span>{t('newThread.issueReference')}: {issueReference.ref ?? issueReference.url} · {issueReference.title}</span>
+                <Button type="button" size="sm" onClick={() => {
+                  setIssueReference(undefined); setThreadTitle(undefined);
+                  const kept = loadDraftChoices(DRAFT_KEY);
+                  if (kept) saveDraftChoices(DRAFT_KEY, { ...kept, issueReference: undefined, title: undefined });
+                  onReferenceRemoved?.();
+                }}>{t('common:actions.remove')}</Button>
               </div>
             )}
             {place}

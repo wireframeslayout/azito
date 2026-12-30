@@ -5,6 +5,7 @@ import { isWebUrl } from './threads/references/referenceKinds';
 import { timeAgo } from '../utils/time';
 import MarkdownRenderer from './MarkdownRenderer';
 import { Button, LoadingState, Notice } from './ui';
+import { failureOf } from '../lib/failureReason';
 
 interface RemoteIssue { number: number; title: string; body: string | null; state: string; labels: { name: string; color: string }[]; user: { login: string; avatarUrl: string }; createdAt: string; updatedAt: string; htmlUrl: string; }
 
@@ -30,8 +31,6 @@ export default function IssueDetailPanel({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [linkedThreads, setLinkedThreads] = useState<Array<{ id: number; title: string; archived: boolean }>>([]);
-  const [threadLookupError, setThreadLookupError] = useState<string | null>(null);
-  const [threadLookupRetry, setThreadLookupRetry] = useState(0);
   const request = useRef(0);
   const [retry, setRetry] = useState(0);
 
@@ -40,6 +39,7 @@ export default function IssueDetailPanel({
     setLoading(true);
     setError(null);
     callApiAt('GET /api/projects/:id/remote-issues/:number', `/projects/${projectId}/remote-issues/${issueNumber}?repo_id=${repoId}`)
+      .then(async (next) => { const failure = await failureOf(Promise.resolve(next)); if (failure) throw new Error(failure); return next; })
       .then((next) => { if (id === request.current) setIssue(next); })
       .catch((err: Error) => {
         if (id !== request.current) return;
@@ -53,14 +53,16 @@ export default function IssueDetailPanel({
     if (!issue) return;
     let active = true;
     setLinkedThreads([]);
-    setThreadLookupError(null);
     const lookupUrl = issue?.htmlUrl;
     if (!lookupUrl) return;
     callApiAt('GET /api/threads/by-issue', `/threads/by-issue?url=${encodeURIComponent(lookupUrl)}`)
-      .then((response) => { if (active) setLinkedThreads(response.threads); })
-      .catch((error: Error) => { if (active) setThreadLookupError(error.message); });
+      .then(async (response) => {
+        const failure = await failureOf(Promise.resolve(response));
+        if (active) setLinkedThreads(failure ? [] : response.threads);
+      })
+      .catch(() => { if (active) setLinkedThreads([]); });
     return () => { active = false; };
-  }, [issueProvider, owner, repo, issueNumber, threadLookupRetry, issue?.htmlUrl]);
+  }, [issueProvider, owner, repo, issueNumber, issue?.htmlUrl]);
 
   if (loading) return <LoadingState message={t('issues.loading', { number: issueNumber })} />;
   if (error || !issue) return <div style={{ padding: 'var(--space-4)' }}><Notice tone="danger" role="alert" action={<Button size="sm" onClick={() => setRetry((value) => value + 1)}>{t('common:actions.retry')}</Button>}>{t('issues.loadFailed', { error })}</Notice></div>;
@@ -69,7 +71,6 @@ export default function IssueDetailPanel({
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
       {/* Header */}
       <div style={{ padding: '12px 24px', borderBottom: '1px solid var(--border)', background: 'var(--bg-card)', flexShrink: 0 }}>
-        {threadLookupError && <Notice tone="danger" role="alert" action={<Button size="sm" onClick={() => setThreadLookupRetry((value) => value + 1)}>{t('common:actions.retry')}</Button>}>{threadLookupError}</Notice>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
           {onBackToList && (
             <button data-issue-back onClick={onBackToList} title={t('issues.backToList')}

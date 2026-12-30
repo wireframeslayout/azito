@@ -144,9 +144,66 @@ describe('the form of a new thread', () => {
     write('start from this issue');
     await start();
     const sentTitle = sent[0].body.title ?? '';
-    expect([...sentTitle].length).toBe(200);
+    expect(sentTitle.length).toBeLessThanOrEqual(200);
     expect(sentTitle).not.toContain('\u200b');
     expect(sentTitle).toContain('⟨U+200B⟩');
+  });
+
+  it('keeps the issue reference with the written text when the form closes and opens again', async () => {
+    hub();
+    const reference = { provider: 'github' as const, ref: 'acme/repo#23', url: 'https://github.com/acme/repo/issues/23', title: 'Keep me linked' };
+    const first = show({ issueReference: reference });
+    write('draft that belongs to this issue');
+    first.unmount();
+
+    show();
+    expect(box()).toHaveValue('draft that belongs to this issue');
+    expect(screen.getByText(/acme\/repo#23/)).toBeInTheDocument();
+    await start();
+    expect(sent[0].body.issueReference).toEqual(reference);
+  });
+
+  it('clears a saved issue target for a new targetless request while keeping its message', async () => {
+    hub();
+    localStorage.setItem('azito.transcript.draftChoices.new-thread', JSON.stringify({
+      projectId: 1, serverName: 'local', cwd: '/p', message: 'keep my message',
+      issueReference: { provider: 'github', ref: 'acme/repo#26', title: 'Old issue' }, title: 'Old issue',
+    }));
+    show({ requestNonce: 3, clearIssueReference: true });
+    expect(box()).toHaveValue('keep my message');
+    expect(screen.queryByText(/acme\/repo#26/)).not.toBeInTheDocument();
+    await start();
+    expect(sent[0].body.issueReference).toBeUndefined();
+  });
+
+  it('keeps a removed issue reference removed through a lost answer, reload, and retry', async () => {
+    hub(lost);
+    const first = show({ issueReference: { provider: 'github', ref: 'acme/repo#24', title: 'Remove me' } });
+    fireEvent.click(screen.getByRole('button', { name: 'common:actions.remove' }));
+    write('no issue reference now');
+    await start();
+    expect(sent[0].body.issueReference).toBeUndefined();
+    first.unmount();
+
+    hub();
+    show();
+    expect(box()).toHaveValue('no issue reference now');
+    expect(screen.queryByText(/acme\/repo#24/)).not.toBeInTheDocument();
+    await start();
+    expect(sent[1].body.issueReference).toBeUndefined();
+    expect(sent[1].body.conversation.requestId).toBe(sent[0].body.conversation.requestId);
+  });
+
+  it('keeps an emoji title within the contract UTF-16 limit', async () => {
+    hub();
+    const title = '😀'.repeat(140);
+    const reference = { provider: 'github' as const, ref: 'acme/repo#25', title };
+    show({ issueReference: reference });
+    write('start');
+    await start();
+    expect(sent[0].body.issueReference?.title.length).toBeLessThanOrEqual(200);
+    const { issueReferenceSchema } = await import('../../../../contract/src/routes/threads');
+    expect(issueReferenceSchema.safeParse(sent[0].body.issueReference).success).toBe(true);
   });
 
   it.each([
