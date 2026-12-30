@@ -57030,7 +57030,8 @@
                               "done",
                               "failed",
                               "skipped",
-                              "stopped"
+                              "stopped",
+                              "not_run"
                             ]
                           },
                           "attempt": {
@@ -102948,7 +102949,7 @@
                               "message": {
                                 "type": "string"
                               },
-                              "path": {
+                              "detail": {
                                 "type": "string"
                               }
                             },
@@ -103721,7 +103722,7 @@
                           "message": {
                             "type": "string"
                           },
-                          "path": {
+                          "detail": {
                             "type": "string"
                           }
                         },

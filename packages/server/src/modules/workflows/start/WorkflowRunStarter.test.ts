@@ -270,10 +270,24 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     await starter.stop(threadId, run.id);
     const stopped = starter.progress(threadId, run.id);
     expect(stopped).toMatchObject({ active: false, unstopped: false });
-    expect(stopped.steps.map((step) => [step.status, step.waitingItem])).toEqual([['stopped', null], ['pending', null], ['pending', null]]);
+    expect(stopped.steps.map((step) => [step.status, step.waitingItem])).toEqual([['stopped', null], ['not_run', null], ['not_run', null]]);
     const next = await starter.preview(threadId, asked({ workspace: 'continue' }));
     expect(next.previousWorktree).toMatchObject({ path: worktreeOf(run.id), serverName: 'local' });
     expect(() => starter.progress(newThread(), run.id)).toThrowError(expect.objectContaining({ code: 'run_not_found' }));
+  });
+
+  it('tells the screens when a stop is over, also one that was not seen through', async () => {
+    const threadId = newThread();
+    const run = await begin(threadId);
+    await handedOver(run.id, 'plan');
+    const failing = vi.spyOn(execution.runner, 'stopAndSettle').mockResolvedValue(['step "plan" (W-1): still at work']);
+    announced.length = 0;
+    await expect(starter.stop(threadId, run.id)).rejects.toMatchObject({ code: 'steps_still_running' });
+    expect(announced).toContainEqual([threadId, null]);
+    failing.mockRestore();
+    announced.length = 0;
+    await starter.stop(threadId, run.id);
+    expect(announced).toContainEqual([threadId, null]);
   });
 
   it('answers over HTTP to the operator only, and says nothing of another thread\'s run or a Unit run', async () => {

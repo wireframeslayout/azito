@@ -33,7 +33,7 @@ function statusOf({ status, rows }: StepProgress, waiting: boolean, active: bool
     case 'failed':
     case 'exhausted': return 'failed';
     case 'waiting': return 'confirm';
-    default: return 'pending';
+    default: return active ? 'pending' : 'not_run';
   }
 }
 

@@ -16,7 +16,7 @@ async function answer<T>(reply: FastifyReply, work: () => Promise<T>): Promise<T
     if (err instanceof WorkflowRunError) {
       return reply.status(err.status).send({ error: err.message, code: err.code, ...(err.preview && { preview: err.preview }) });
     }
-    if (err instanceof ResourceExhaustedError) return reply.status(409).send({ error: 'insufficient_resources', resources: err.status });
+    if (err instanceof ResourceExhaustedError) return reply.status(409).send({ error: 'insufficient_resources', code: 'insufficient_resources', resources: err.status });
     if (err instanceof ThreadError) {
       return reply.status(err.code === 'thread_not_found' ? 404 : 409).send({ error: err.message, code: err.code });
     }

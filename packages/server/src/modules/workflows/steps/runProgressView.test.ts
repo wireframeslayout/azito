@@ -63,6 +63,6 @@ describe('runProgressView', () => {
   it('shows what a stop called off as stopped, and awaits nobody', () => {
     const steps = [step('plan'), step('build', ['plan'])];
     const view = runProgressView(steps, [row('plan', 'cancelled', { reason: 'stopped_by_user' })], [], false);
-    expect(view.map((s) => [s.status, s.waitingItem])).toEqual([['stopped', null], ['pending', null]]);
+    expect(view.map((s) => [s.status, s.waitingItem])).toEqual([['stopped', null], ['not_run', null]]);
   });
 });

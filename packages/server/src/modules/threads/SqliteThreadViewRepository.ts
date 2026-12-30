@@ -85,8 +85,6 @@ function threadView(row: ThreadDbRow): ThreadViewRow {
   };
 }
 
-const RUN_STATUS = `(SELECT r.status FROM runs r WHERE r.id = ${currentRunSql('t.id')})`;
-
 const openActionCount = (kind: ActionKind) =>
   `(SELECT COUNT(*) FROM actions a WHERE a.thread_id = t.id AND a.state = 'open' AND a.kind = '${kind}')`;
 
@@ -97,10 +95,10 @@ const THREAD_SELECT = `
     (SELECT COUNT(*) FROM tasks child WHERE child.parent_id = t.id AND child.archived_at IS NULL) AS open_subthreads,
     ${openActionCount('confirm')} AS open_confirms,
     ${openActionCount('todo')} AS open_todos,
-    ${currentRunSql('t.id')} AS run_id,
-    ${RUN_STATUS} AS run_status,
-    (SELECT r.engine FROM runs r WHERE r.id = ${currentRunSql('t.id')}) AS run_engine
-  FROM tasks t`;
+    run.id AS run_id,
+    run.status AS run_status,
+    run.engine AS run_engine
+  FROM tasks t LEFT JOIN runs run ON run.id = ${currentRunSql('t.id')}`;
 
 export class SqliteThreadViewRepository {
   constructor(private readonly db: SqliteDatabase) {}

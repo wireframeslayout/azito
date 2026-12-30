@@ -40,7 +40,7 @@ export let gate: ThreadGate;
 export let runs: SqliteRunRepository;
 export let threads: SqliteThreadRepository;
 export let profiles: SqliteExecutionProfileRepository;
-export let announced: Array<[number, string]>;
+export let announced: Array<[number, string | null]>;
 export let executing: Set<number>;
 
 export const git = (cwd: string, ...args: string[]): string => execFileSync(
@@ -162,7 +162,7 @@ export function attach(): void {
     gate,
     resourceGuard: { check: async () => { await duringResourceCheck(); return { ok: true, skipped: null } as never; } },
     isExecuting: (taskId) => executing.has(taskId),
-    announce: (threadId, status) => { if (status) announced.push([threadId, status]); },
+    announce: (threadId, status) => announced.push([threadId, status]),
     projectRepo: new SqliteProjectRepository(db, new SqliteWindowRepository(db)),
     projectServerRepo,
     serverRepo: harness.serverRepo,

@@ -86,8 +86,8 @@ export const workflowRunPreviewSchema = z.object({
     stepId: z.string().nullable(),
     code: z.string(),
     message: z.string(),
-    /** `trust_required`: the folder the person is asked about. */
-    path: z.string().optional(),
+    /** The folder, branch or name the reason is about; the folder to be trusted for `trust_required`. */
+    detail: z.string().optional(),
   })),
 });
 
@@ -98,8 +98,8 @@ const stepProgressSchema = z.object({
   after: z.array(z.string()),
   when: z.record(z.string(), z.string()).optional(),
   question: z.string().optional(),
-  /** `confirm`: a person is awaited. `stopped`: called off with the run. */
-  status: z.enum(['pending', 'running', 'confirm', 'done', 'failed', 'skipped', 'stopped']),
+  /** `confirm`: a person is awaited. `stopped`: called off with the run. `not_run`: the run ended before it was asked. */
+  status: z.enum(['pending', 'running', 'confirm', 'done', 'failed', 'skipped', 'stopped', 'not_run']),
   /** 0 while nothing has been asked. */
   attempt: z.number(),
   /** The item of the list of actions that awaits the person. */

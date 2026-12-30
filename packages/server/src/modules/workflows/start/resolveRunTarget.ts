@@ -16,7 +16,7 @@ import { checkWorkspace, type Workspace, type WorkspaceDeps } from './checkWorks
 import { problem, type StartProblem } from './problems';
 
 /** Why no conversation of the project can start in its folder on the server (the folder, the user's trust), or null. */
-export type ProjectFolderRefusal = (projectId: number, serverName: string) => Promise<{ code: string; message: string; path?: string } | null>;
+export type ProjectFolderRefusal = (projectId: number, serverName: string) => Promise<{ code: string; message: string; detail?: string } | null>;
 
 export interface RunTargetDeps extends WorkspaceDeps {
   projectRepo: IProjectRepository;
@@ -40,7 +40,7 @@ function branchProblems(request: WorkflowRunRequest): StartProblem[] {
   return [request.baseBranch, request.workBranch].flatMap((branch) => {
     if (branch === undefined) return [];
     const reason = branch.startsWith('-') ? 'a branch name cannot start with "-"' : rejectQualifiedBranchInput(branch);
-    return reason === null ? [] : [problem('invalid_branch', `${branch}: ${reason}`)];
+    return reason === null ? [] : [problem('invalid_branch', `${branch}: ${reason}`, branch)];
   });
 }
 
@@ -63,9 +63,9 @@ export async function resolveRunTarget(task: ThreadTask, request: WorkflowRunReq
 
   if (projectId !== null) {
     if (serverName === null) problems.push(problem('server_required', 'Name the server to run on'));
-    else if (!server) problems.push(problem('server_not_found', `Server not found: ${serverName}`));
-    else if (server.isolationIntent) problems.push(problem('isolated_server', 'Workflows do not run on an isolated server'));
-    else if (server.type !== 'local') problems.push(problem('server_unsupported', 'Workflows run on the hub\'s own server only'));
+    else if (!server) problems.push(problem('server_not_found', `Server not found: ${serverName}`, serverName));
+    else if (server.isolationIntent) problems.push(problem('isolated_server', 'Workflows do not run on an isolated server', serverName));
+    else if (server.type !== 'local') problems.push(problem('server_unsupported', 'Workflows run on the hub\'s own server only', serverName));
 
     const usable = server && !server.isolationIntent && server.type === 'local' ? server : null;
     let folderOk = false;
@@ -84,7 +84,7 @@ export async function resolveRunTarget(task: ThreadTask, request: WorkflowRunReq
         await assertDirectoryContained(deps.transportFactory.getFileOps(usable), { target: workingDirectory, allowedRoot: allowedRoot! }, 'The folder');
       } catch (err) {
         folderOk = false;
-        problems.push(problem('outside_project', messageOf(err)));
+        problems.push(problem('outside_project', messageOf(err), workingDirectory));
       }
     }
     const asked = { baseBranch: request.baseBranch ?? task.baseBranch };
@@ -105,7 +105,7 @@ export async function resolveRunTarget(task: ThreadTask, request: WorkflowRunReq
           previous: deps.runs.lastWorktree(task.id),
         }, deps);
       } catch (err) {
-        workspace = { continues: null, problems: [problem('worktree_unavailable', messageOf(err))] };
+        workspace = { continues: null, problems: [problem('worktree_unavailable', messageOf(err), messageOf(err))] };
       }
     }
   }

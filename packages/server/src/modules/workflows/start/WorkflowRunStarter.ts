@@ -21,7 +21,7 @@ import { stepKindOf } from '../steps/stepKinds';
 import type { StepRunner } from '../steps/StepRunner';
 import type { AnnounceRun } from './announceRun';
 import { stepViews, targetView } from './previewView';
-import { problem, type StartProblem } from './problems';
+import { conversationsNamed, problem, type StartProblem } from './problems';
 import { resolveRunTarget, type RunTargetDeps } from './resolveRunTarget';
 import { snapshotSources, type SnapshotSourceDeps } from './snapshotSources';
 
@@ -143,9 +143,14 @@ export class WorkflowRunStarter {
   async stop(threadId: number, runId: number): Promise<void> {
     this.require(threadId);
     const run = this.requireStepsRun(threadId, runId);
-    const left = await this.deps.runner.stopAndSettle(run);
-    if (left.length > 0) throw new WorkflowRunError(409, 'steps_still_running', `Not all of the run has stopped: ${left.join('; ')}`);
-    if (this.deps.store.isActive(run)) throw new WorkflowRunError(503, 'hub_stopping', 'The hub is stopping: the run was not stopped');
+    try {
+      const left = await this.deps.runner.stopAndSettle(run);
+      if (left.length > 0) throw new WorkflowRunError(409, 'steps_still_running', `Not all of the run has stopped: ${left.join('; ')}`);
+      if (this.deps.store.isActive(run)) throw new WorkflowRunError(503, 'hub_stopping', 'The hub is stopping: the run was not stopped');
+    } finally {
+      // Other screens show that it is being stopped until they are told.
+      this.deps.announce(threadId, null);
+    }
   }
 
   private require(threadId: number): { thread: Thread; task: ThreadTask } {
@@ -180,7 +185,7 @@ export class WorkflowRunStarter {
     }
     // Also after a restart of the hub: a run that was stopped may still have a partner at work in its folder.
     const left = this.deps.runner.unstopped(thread.id);
-    if (left.length > 0) problems.push(problem('steps_still_running', `Not known to have stopped: ${left.join('; ')}. Stop that run again`));
+    if (left.length > 0) problems.push(problem('steps_still_running', `Not known to have stopped: ${left.join('; ')}. Stop that run again`, conversationsNamed(left)));
     return problems;
   }
 
@@ -197,10 +202,10 @@ export class WorkflowRunStarter {
     if (request.request === undefined) problems.push(problem('request_required', 'Write what the run is to do'));
     if (task.inputTrust === 'untrusted' && task.projectId !== null && target.server.name !== null
       && resolveInputPolicy(this.deps.projectServerRepo.find(task.projectId, target.server.name)) === 'deny') {
-      problems.push(problem('input_policy_deny', 'This server does not take text written by someone outside'));
+      problems.push(problem('input_policy_deny', 'This server does not take text written by someone outside', target.server.name));
     }
     if (result.ok) problems.push(...unsupportedProblems(result.snapshot, task.id, problems));
-    else problems.push(...result.problems.map(({ stepId, code, message }) => ({ stepId, code, message })));
+    else problems.push(...result.problems.map(({ stepId, code, name, message }) => ({ stepId, code, message, detail: name })));
 
     const lookup = sources.workflow(request.workflow, task.projectId);
     const loaded = lookup.kind === 'found' ? lookup.loaded : null;
@@ -234,7 +239,7 @@ function unsupportedProblems(snapshot: WorkflowRunSnapshot, taskId: number, know
         snapshot, step, taskId, row: { id: 0, runId: 0, attempt: 1, lane, profile }, comment: null, previous: [], retry: [],
       }));
       if (!unsupported || (serverRefused && unsupported.code === 'server_unsupported')) return;
-      found.set(`${step.id}\0${unsupported.message}`, problem(unsupported.code, unsupported.message, step.id));
+      found.set(`${step.id}\0${unsupported.message}`, problem(unsupported.code, unsupported.message, unsupported.detail, step.id));
     });
   }
   return [...found.values()];
