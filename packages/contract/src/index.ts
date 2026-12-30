@@ -57,7 +57,7 @@ import { windowRouteContract } from './routes/windows';
 import { threadNoteRouteContract } from './routes/threadNotes';
 export { threadNoteBodySchema, threadNoteWriteSchema } from './routes/threadNotes';
 
-export { KEPT_WORKTREE_CODES, type KeptWorktreeCode, type KeptWorktreeView } from './keptWorktree';
+export type { KeptWorktreeCode, KeptWorktreeView } from './keptWorktree';
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
 export { buildOpenApi, renderOpenApi } from './openapi';
 export { notificationEventSchema, type NotificationEventMessage } from './events';

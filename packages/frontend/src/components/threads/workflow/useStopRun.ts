@@ -7,7 +7,7 @@ import { refusalOf } from '../../chat/sessionErrors';
 import { problemText } from './problemText';
 
 /** The hub answers once the conversations have stopped, which may take about a minute. */
-export const STOP_TIMEOUT_MS = 90_000;
+const STOP_TIMEOUT_MS = 90_000;
 
 /** The runs a stop is being waited for. Kept outside React: it goes on when the screen is left. */
 const stopping = new Map<number, number>();

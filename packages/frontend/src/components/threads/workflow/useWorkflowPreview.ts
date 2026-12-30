@@ -8,7 +8,7 @@ import type { SessionRefusal } from '../../chat/sessionErrors';
 /** A preview runs git: the words of the request are waited for. */
 export const TYPING_PAUSE_MS = 800;
 /** The least time between two reads that notices ask for. */
-export const NOTICE_GAP_MS = 1_000;
+const NOTICE_GAP_MS = 1_000;
 
 export interface WorkflowPreview {
   /** The last one read; it may be of choices made before. */
