@@ -25,7 +25,7 @@ function refusalOf(err: unknown): SourceRefusal {
 
 /** A to-do is only ever done; a confirmation offers its options, the recommended one first. */
 function choicesOf({ kind, options, recommended }: Action): AnswerChoice[] {
-  if (kind === 'todo') return [{ id: 'done', label: '済み', recommended: false, answer: { action: 'done' } }];
+  if (kind === 'todo') return [{ id: 'done', label: '済み', labelKey: 'done', recommended: false, answer: { action: 'done' } }];
   return [...options]
     .sort((a, b) => Number(b.id === recommended) - Number(a.id === recommended))
     .map(({ id, label }) => ({ id, label, recommended: id === recommended, answer: { action: 'choose', optionId: id } }));

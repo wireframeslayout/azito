@@ -613,6 +613,22 @@
     "open": "Open",
     "noAnswerScreen": "This version has no screen to answer it yet.",
     "stepTitle": "Confirm “{{name}}”",
+    "planTitle": "Plan approval ({{name}})",
+    "planTitleBare": "Plan approval",
+    "executionTitle": "Run approval: {{name}}",
+    "executionTitleBare": "Run approval",
+    "phase": {
+      "planning": "Planning",
+      "implementing": "Implementing",
+      "reviewing": "Reviewing",
+      "testing": "Testing",
+      "pushing": "Pushing"
+    },
+    "choice": {
+      "apply": "Apply",
+      "reject": "Reject",
+      "done": "Done"
+    },
     "answerElsewhere": "In this version, answer it on the current screen.",
     "sendingIn": "Sending in {{seconds}}s",
     "sendingNow": "Sending…",

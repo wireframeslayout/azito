@@ -613,6 +613,22 @@
     "open": "開く",
     "noAnswerScreen": "この版の画面からは、まだ答えられません",
     "stepTitle": "「{{name}}」の確認",
+    "planTitle": "計画の承認（{{name}}）",
+    "planTitleBare": "計画の承認",
+    "executionTitle": "実行の承認: {{name}}",
+    "executionTitleBare": "実行の承認",
+    "phase": {
+      "planning": "計画",
+      "implementing": "実装",
+      "reviewing": "レビュー",
+      "testing": "テスト",
+      "pushing": "プッシュ"
+    },
+    "choice": {
+      "apply": "反映",
+      "reject": "見送り",
+      "done": "済み"
+    },
     "answerElsewhere": "この版では、いまの画面で答えてください",
     "sendingIn": "送信します（あと {{seconds}} 秒）",
     "sendingNow": "送信しています…",

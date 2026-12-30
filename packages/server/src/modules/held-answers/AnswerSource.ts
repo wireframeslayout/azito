@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import type { titleKeySchema } from '@azito/contract';
+import type { choiceLabelKeySchema, titleKeySchema } from '@azito/contract';
 import type { Principal } from '../../shared/auth/Principal';
 
 export type SourceKind = 'action' | 'session_request' | 'wiki_proposal' | 'run_decision' | 'execution_approval' | 'run_step';
@@ -8,6 +8,8 @@ export type SourceKind = 'action' | 'session_request' | 'wiki_proposal' | 'run_d
 export interface AnswerChoice {
   id: string;
   label: string;
+  /** Set when `label` is a fixed name, which the screen words by this key. */
+  labelKey?: z.infer<typeof choiceLabelKeySchema>;
   recommended: boolean;
   answer: Record<string, unknown>;
 }

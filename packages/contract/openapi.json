@@ -15470,6 +15470,14 @@
                               "label": {
                                 "type": "string"
                               },
+                              "labelKey": {
+                                "type": "string",
+                                "enum": [
+                                  "apply",
+                                  "reject",
+                                  "done"
+                                ]
+                              },
                               "recommended": {
                                 "type": "boolean"
                               },
@@ -61162,6 +61170,14 @@
                                 "label": {
                                   "type": "string"
                                 },
+                                "labelKey": {
+                                  "type": "string",
+                                  "enum": [
+                                    "apply",
+                                    "reject",
+                                    "done"
+                                  ]
+                                },
                                 "recommended": {
                                   "type": "boolean"
                                 },
@@ -61583,6 +61599,14 @@
                                   },
                                   "label": {
                                     "type": "string"
+                                  },
+                                  "labelKey": {
+                                    "type": "string",
+                                    "enum": [
+                                      "apply",
+                                      "reject",
+                                      "done"
+                                    ]
                                   },
                                   "recommended": {
                                     "type": "boolean"
@@ -62052,6 +62076,14 @@
                                   "label": {
                                     "type": "string"
                                   },
+                                  "labelKey": {
+                                    "type": "string",
+                                    "enum": [
+                                      "apply",
+                                      "reject",
+                                      "done"
+                                    ]
+                                  },
                                   "recommended": {
                                     "type": "boolean"
                                   },
@@ -62426,6 +62458,14 @@
                                   },
                                   "label": {
                                     "type": "string"
+                                  },
+                                  "labelKey": {
+                                    "type": "string",
+                                    "enum": [
+                                      "apply",
+                                      "reject",
+                                      "done"
+                                    ]
                                   },
                                   "recommended": {
                                     "type": "boolean"
@@ -62878,6 +62918,14 @@
                                   "label": {
                                     "type": "string"
                                   },
+                                  "labelKey": {
+                                    "type": "string",
+                                    "enum": [
+                                      "apply",
+                                      "reject",
+                                      "done"
+                                    ]
+                                  },
                                   "recommended": {
                                     "type": "boolean"
                                   },
@@ -63160,6 +63208,14 @@
                                   },
                                   "label": {
                                     "type": "string"
+                                  },
+                                  "labelKey": {
+                                    "type": "string",
+                                    "enum": [
+                                      "apply",
+                                      "reject",
+                                      "done"
+                                    ]
                                   },
                                   "recommended": {
                                     "type": "boolean"
@@ -63638,6 +63694,14 @@
                                   },
                                   "label": {
                                     "type": "string"
+                                  },
+                                  "labelKey": {
+                                    "type": "string",
+                                    "enum": [
+                                      "apply",
+                                      "reject",
+                                      "done"
+                                    ]
                                   },
                                   "recommended": {
                                     "type": "boolean"

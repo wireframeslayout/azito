@@ -130,7 +130,22 @@ describe('the list', () => {
   it('shows an execution approval as something to open, not to answer from the list', async () => {
     hub.items = [confirmation(1, { source: 'execution_approval', title: 'imported', titleKey: 'execution', openFirst: true, irreversible: true, choices: [] })];
     await mount();
-    expect(within(row('imported')).getAllByRole('button').map((button) => button.textContent)).toEqual(['imported', 'Open']);
+    const title = 'Run approval: imported';
+    expect(within(row(title)).getAllByRole('button').map((button) => button.textContent)).toEqual([title, 'Open']);
+  });
+
+  it('words the fixed choices and titles in the language of the screen, also after it is switched', async () => {
+    hub.items = [confirmation(1, {
+      title: 'planning', titleKey: 'plan',
+      choices: [{ id: 'done', label: '済み', labelKey: 'done', recommended: false, answer: { action: 'done' } }],
+    })];
+    await mount();
+    await press('Done', row('Plan approval (Planning)'));
+    expect(row('Plan approval (Planning)')).toHaveTextContent('Chosen: Done');
+    await act(async () => { await i18n.changeLanguage('ja'); });
+    const translated = row('計画の承認（計画）');
+    expect(within(translated).getByRole('button', { name: '済み' })).toHaveAttribute('aria-pressed', 'true');
+    expect(translated).toHaveTextContent('選択: 済み');
   });
 
   it('counts a closed group and its chosen rows', async () => {

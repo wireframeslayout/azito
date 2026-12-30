@@ -15,6 +15,12 @@ describe('a draft', () => {
     expect(sentAnswer(withComment(undefined, item, 'why')!)).toEqual({ action: 'comment', comment: 'why' });
   });
 
+  it('keeps the key its choice is worded by', () => {
+    const worded = { ...yes, labelKey: 'done' as const };
+    expect(withChoice(undefined, item, worded, undefined)).toMatchObject({ labelKey: 'done' });
+    expect(draftOfAnswer({ ...item, choices: [worded] }, '1', worded.answer)).toMatchObject({ labelKey: 'done' });
+  });
+
   it('takes a new ID once what it says changed', () => {
     const sent = { ...withChoice(undefined, item, yes, undefined)!, holdId: 'id', accepted: true };
     expect(withChoice(sent, item, yes, undefined)).toMatchObject({ holdId: 'id', accepted: true });

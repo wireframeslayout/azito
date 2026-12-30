@@ -2,6 +2,7 @@ import type { KeyboardEvent } from 'react';
 import { isEditableTarget } from '../../lib/hotkeys/editable';
 import { hasOpenOverlay } from '../ui/overlayLogic';
 import type { ActionStore } from './actionStore';
+import { choiceLabel } from './actionTypes';
 import { canChoose, canResend, chosenDraft, type ListKind, type Row } from './listModel';
 import { moveRow } from './rowFocus';
 import { rowIntent } from './rowKeys';
@@ -40,7 +41,7 @@ function pick({ rows, mode, store }: ListKeys, key: string, index: number): void
   const chosen = chosenDraft(drafts[key], answer);
   const takenAway = chosen?.rev === item.rev && chosen.choiceId === choice.id;
   store.choose(item, takenAway ? null : choice.id);
-  store.announce(takenAway ? 'unpicked' : 'picked', 1, undefined, choice.label);
+  store.announce(takenAway ? 'unpicked' : 'picked', 1, undefined, choiceLabel(choice));
 }
 
 /** The keys of the list, taken by its container. Enter and N belong to the row, which has what they open. */
