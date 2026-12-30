@@ -2,6 +2,8 @@ import { callApiWithStatus } from '../../../api/contractClient';
 import type { ActionStore } from '../actionStore';
 import { itemKey, type DetailRead } from '../actionTypes';
 import { withTimeout } from '../useSendAnswers';
+import type { Draft } from '../answerDrafts';
+import { realigned } from '../draftAnswer';
 import { kindOf } from './detailKinds';
 
 /** Reads one item into the store. False when it could not be read; the store holds why. */
@@ -22,7 +24,13 @@ export async function readDetail(store: ActionStore, key: string): Promise<boole
       return false;
     }
     const read = body as DetailRead;
-    store.setDetail(key, seq, read, kindOf(read.item.source)?.contentOf(read.detail) ?? {});
+    const kind = kindOf(read.item.source);
+    const last = store.getState().details[key]?.read;
+    const realign = kind?.questions && ((draft: Draft) => realigned(
+      draft, read.item, kind.parts!(read.detail, read.item), last ? kind.parts!(last.detail, last.item) : undefined,
+      kind.questions!, kind.used!,
+    ));
+    store.setDetail(key, seq, read, kind?.contentOf(read.detail) ?? {}, read.item.open ? realign : undefined);
     // The list is behind what was just read.
     const listed = store.getState().list?.items.find((item) => itemKey(item) === key);
     if (listed && listed.rev !== read.item.rev) store.reread();

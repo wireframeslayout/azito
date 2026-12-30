@@ -31,5 +31,5 @@ function wordsOf(value: unknown): string[] {
 /** All the words of a draft, to be copied once it can no longer be sent. */
 export function writtenText(draft: Draft | undefined): string {
   if (!draft) return '';
-  return [draft.comment, ...wordsOf(draft.answer)].filter((words) => words !== undefined && words.trim() !== '').join('\n');
+  return [...(draft.earlier ?? []).map(({ text }) => text), draft.comment, ...wordsOf(draft.answer)].filter((words) => words !== undefined && words.trim() !== '').join('\n');
 }

@@ -4,7 +4,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Checklist, CodeCopy } from '../../markdownActions';
-import { hasUnshownText } from '../../markdownHtml';
 import MarkdownRenderer from '../../MarkdownRenderer';
 import { Button, VisibleText } from '../../ui';
 import SourceText from './SourceText';
@@ -15,24 +14,25 @@ interface AgentTextProps {
   checklist?: Checklist;
 }
 
-function AgentMarkdown(props: AgentTextProps) {
+function AgentMarkdown(props: AgentTextProps & { onUnshown: (unshown: boolean) => void }) {
   const { t, i18n } = useTranslation('workspace');
   return <MarkdownRenderer key={i18n.language} {...props} quoted remoteImageLabel={(url) => t('actions.detail.loadImage', { url })} />;
 }
 
 /** Says where the drawn text leaves something of the written one out. */
-function Unshown({ content }: { content: string }) {
+function Unshown() {
   const { t } = useTranslation('workspace');
-  return hasUnshownText(content) ? <p className="action-unshown">{t('actions.detail.unshown')}</p> : null;
+  return <p className="action-unshown">{t('actions.detail.unshown')}</p>;
 }
 
 /** Text somebody else wrote, drawn, with the way to read it as it was written. */
 export function AgentText(props: AgentTextProps) {
+  const [unshown, setUnshown] = useState(false);
   const { content } = props;
   return (
     <>
-      <Unshown content={content} />
-      <AgentMarkdown {...props} />
+      {unshown && <Unshown />}
+      <AgentMarkdown {...props} onUnshown={setUnshown} />
       <SourceText text={content} />
     </>
   );
@@ -51,6 +51,7 @@ interface QuoteCardProps {
 export default function QuoteCard({ label, content, source, when, url }: QuoteCardProps) {
   const { t } = useTranslation('workspace');
   const [full, setFull] = useState(false);
+  const [unshown, setUnshown] = useState(false);
   const [cut, setCut] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   const bodyId = useId();
@@ -75,9 +76,9 @@ export default function QuoteCard({ label, content, source, when, url }: QuoteCa
           </span>
         )}
       </figcaption>
-      <Unshown content={content} />
+      {unshown && <Unshown />}
       <div ref={body} id={bodyId} className={full ? 'action-quote-body' : 'action-quote-body is-clamped'}>
-        <AgentMarkdown content={content} />
+        <AgentMarkdown content={content} onUnshown={setUnshown} />
       </div>
       {cut && (
         <Button size="sm" variant="ghost" aria-expanded={full} aria-controls={bodyId} onClick={() => setFull((value) => !value)}>

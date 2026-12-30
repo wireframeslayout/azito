@@ -4,13 +4,12 @@ import { useTranslation } from 'react-i18next';
 import { revealUnusual } from '../../../../lib/unusualCharacters';
 import { FormTextarea, VisibleText } from '../../../ui';
 import type { WaitingItem } from '../../actionTypes';
-import KeptText from '../KeptText';
 import { AgentText } from '../QuoteCard';
 import RadioChoices from '../RadioChoices';
-import { defineKind, signature, written, type DetailProps } from '../kindTypes';
+import { contentKey, defineKind, written, type DetailProps } from '../kindTypes';
 
 type Detail = Extract<RouteResponse<'GET /api/waiting-items/:source/:itemId'>['detail'], { questionsReadable: boolean }>;
-type Value = { index: number; value: string | number; earlier?: string };
+type Value = { index: number; value: string | number };
 type Decision = { action: 'approve' | 'revise' | 'reject'; comment?: string };
 type DecisionDraft = Decision | { action: 'answer'; answers: Value[] };
 
@@ -20,40 +19,36 @@ const askedCount = (detail: Detail) => (detail.questions ? detail.questions.leng
 const answersOf = (draft: DecisionDraft | null): Value[] => (draft?.action === 'answer' ? draft.answers : []);
 
 const partsOf = (detail: Detail, item: WaitingItem): Record<string, string> => {
-  if (item.kind === 'confirm') return { decision: signature(item.rev, detail.plan) };
-  if (!detail.questions) return { q0: signature(item.rev) };
-  return Object.fromEntries(detail.questions.map(({ text, type, options }, index) => [`q${index}`, signature(text, type, options)]));
+  // The `rev` of a plan is the hub's own name of its whole text.
+  if (item.kind === 'confirm') return { decision: contentKey(item.rev) };
+  if (!detail.questions) return { q0: contentKey(null, item.rev) };
+  return Object.fromEntries(detail.questions.map(({ text, type, options }, index) => [`q${index}`, contentKey(text, type, options ?? null)]));
 };
 
 const isAnswered = ({ value }: Value) => typeof value === 'number' || written(value) !== undefined;
 
-function Question({ number, text, options, answer, holds, onChange, disabled, press }: {
+function Question({ number, text, options, value, onChange, disabled, press }: {
   number: number;
   text: string;
   options?: string[];
-  answer: Value | undefined;
-  holds: boolean;
-  onChange: (value: string | number, earlier: string | undefined) => void;
+  value: string | number | undefined;
+  onChange: (value: string | number) => void;
   disabled: boolean;
   press: (what: string) => string;
 }) {
   const id = useId();
-  const value = holds ? answer?.value : undefined;
-  // Words given to a question that reads otherwise now are set aside before anything is written over them.
-  const earlier = !holds && typeof answer?.value === 'string' && answer.value.trim() !== '' ? answer.value : answer?.earlier;
   return (
     <section className="action-section" aria-labelledby={id}>
       <h4 id={id}>{number > 0 && `${number}. `}<VisibleText text={text} /></h4>
       {options ? (
         <RadioChoices ariaLabel={revealUnusual(text, true)} press={press} choices={options.map((label, index) => ({ value: String(index), label }))}
-          value={typeof value === 'number' ? String(value) : null} onSelect={(chosen) => onChange(Number(chosen), earlier)} disabled={disabled}
+          value={typeof value === 'number' ? String(value) : null} onSelect={(chosen) => onChange(Number(chosen))} disabled={disabled}
         />
       ) : (
         <FormTextarea rows={3} aria-labelledby={id} value={typeof value === 'string' ? value : ''} disabled={disabled}
-          onChange={(e) => onChange(e.target.value, earlier)}
+          onChange={(e) => onChange(e.target.value)}
         />
       )}
-      <KeptText text={earlier} />
     </section>
   );
 }
@@ -62,12 +57,11 @@ function Content({ item, detail, draft, setDraft, holds, press, disabled }: Deta
   const { t } = useTranslation('workspace');
   const answers = answersOf(draft);
   const question = (index: number, number: number, text: string, options?: string[]) => (
-    <Question key={index} number={number} text={text} options={options} answer={answers.find((answer) => answer.index === index)}
-      holds={holds(`q${index}`)} disabled={disabled} press={press}
-      onChange={(value, earlier) => setDraft({
+    <Question key={index} number={number} text={text} options={options} disabled={disabled} press={press}
+      value={holds(`q${index}`) ? answers.find((answer) => answer.index === index)?.value : undefined}
+      onChange={(value) => setDraft({
         action: 'answer',
-        answers: [...answers.filter((answer) => answer.index !== index), { index, value, ...(earlier && { earlier }) }]
-          .sort((a, b) => a.index - b.index),
+        answers: [...answers.filter((answer) => answer.index !== index), { index, value }].sort((a, b) => a.index - b.index),
       }, [`q${index}`])}
     />
   );
@@ -114,6 +108,16 @@ export const runDecisionKind = defineKind<Detail, DecisionDraft>({
   Answer,
   parts: partsOf,
   used: (draft) => (draft.action === 'answer' ? draft.answers.filter(isAnswered).map(({ index }) => `q${index}`) : ['decision']),
+  questions: {
+    entries: (draft) => answersOf(draft).filter(isAnswered).map(({ index, value }) => ({
+      part: `q${index}`, value, words: typeof value === 'string' ? value : undefined,
+    })),
+    rebuild: (draft, placed) => (draft.action !== 'answer' ? draft : {
+      action: 'answer',
+      answers: [...placed].map(([part, value]) => ({ index: Number(part.slice(1)), value: value as Value['value'] }))
+        .sort((a, b) => a.index - b.index),
+    }),
+  },
   missing: (detail, draft, item) => {
     if (item.kind === 'confirm') {
       if (!draft || draft.action === 'answer') return 'choose';

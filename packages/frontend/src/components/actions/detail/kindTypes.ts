@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import type { Answer, WaitingItem } from '../actionTypes';
+import type { AnswersByQuestion } from '../draftAnswer';
 
 export interface DetailProps<D, A extends Answer = Answer> {
   item: WaitingItem;
@@ -38,6 +39,8 @@ export interface DetailKind<D, A extends Answer = Answer> {
   parts?: (detail: D, item: WaitingItem) => Record<string, string>;
   /** The parts the answer as written holds something for. */
   used?: (draft: A) => string[];
+  /** For answers that are words to questions: they follow their question, or are set aside when it is gone. */
+  questions?: AnswersByQuestion<A>;
   /** Set when this screen cannot answer the item at all. */
   unanswerable?: (item: WaitingItem, detail: D) => 'noAnswerScreen' | 'held' | null;
 }
@@ -52,9 +55,8 @@ export function defineKind<D, A extends Answer>(kind: DetailKind<D, A>): AnyDeta
 /** Text without the spaces around it; undefined where nothing is left. */
 export const written = (text: string | undefined): string | undefined => text?.trim() || undefined;
 
-/** A short name of a content, to tell whether it is still the same one. */
-export function signature(...content: unknown[]): string {
-  let hash = 5381;
-  for (const char of JSON.stringify(content)) hash = ((hash << 5) + hash + char.codePointAt(0)!) >>> 0;
-  return hash.toString(36);
-}
+/**
+ * A content, as it is compared: the whole of it, so that no two read alike. For a question the first piece is its words, which
+ * is what an answer kept for it is told by.
+ */
+export const contentKey = (...content: unknown[]): string => JSON.stringify(content);

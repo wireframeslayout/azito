@@ -5,6 +5,7 @@ import { loadOnClick, sanitizeQuoted, sanitizeWithoutRemote } from './remoteMedi
 import { revealUnusual } from '../lib/unusualCharacters';
 import { randomUuid } from '../lib/uuid';
 import { addCopyButtons, addTaskBoxes, type Checklist, type CodeCopy } from './markdownActions';
+import { leavesTextOut } from './unshownText';
 
 interface MarkdownRendererProps {
   content: string;
@@ -14,13 +15,15 @@ interface MarkdownRendererProps {
   remoteImageLabel?: (url: string) => string;
   /** With `remoteImageLabel`, for text somebody is about to act on: see `sanitizeQuoted`. */
   quoted?: boolean;
+  /** With `quoted`: told after each drawing whether some of the text is not on screen. */
+  onUnshown?: (unshown: boolean) => void;
   /** A button beside each code block. Its words are read when the text is drawn. */
   codeCopy?: CodeCopy;
   /** The boxes of `- [ ]` can be ticked. */
   checklist?: Checklist;
 }
 
-export default function MarkdownRenderer({ content, className, style, remoteImageLabel, quoted, codeCopy, checklist }: MarkdownRendererProps) {
+export default function MarkdownRenderer({ content, className, style, remoteImageLabel, quoted, onUnshown, codeCopy, checklist }: MarkdownRendererProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const boxes = useRef<{ input: HTMLInputElement; written: boolean }[]>([]);
   // What the controls added to the text call, as it is now.
@@ -43,6 +46,7 @@ export default function MarkdownRenderer({ content, className, style, remoteImag
         pre.textContent = quoted ? revealUnusual(source) : source;
         el.replaceWith(pre);
       });
+      if (quoted) onUnshown?.(leavesTextOut(content, containerRef.current.textContent!));
     } else if (mermaidBlocks.length > 0) {
       import('mermaid').then(({ default: mermaid }) => {
         mermaid.initialize({ startOnLoad: false, theme: 'dark', securityLevel: 'strict' });

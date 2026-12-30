@@ -45,6 +45,9 @@
 .action-unshown { margin: 0; color: color-mix(in srgb, var(--warning) 55%, var(--text)); font-size: var(--font-xs); }
 .action-detail .md-link-dest, .action-detail .md-raw { color: var(--text-dim); }
 .action-detail .md-raw { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* What runs off to the right is not seen to be there: code wraps too. */
+.action-detail .md-content pre, .action-detail .md-content pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.action-detail .md-code-lang { color: var(--text-dim); font-family: var(--font-mono); font-size: var(--font-xs); overflow-wrap: anywhere; }
 
 /* What the screen adds to the steps of a to-do. */
 .action-detail .md-copy { margin: var(--space-2) 0; }

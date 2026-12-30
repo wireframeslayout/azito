@@ -13,6 +13,11 @@ export function sanitizeWithoutRemote(html: string, label: (url: string) => stri
   return DOMPurify.sanitize(withoutImages(html, label), { FORBID_TAGS, FORBID_ATTR });
 }
 
+const writtenOf = (element: Element): string | null => {
+  const written = element.getAttribute('data-to');
+  return written === null ? null : decodeURIComponent(written);
+};
+
 function withoutImages(html: string, label: (url: string) => string, withAlt = false): string {
   // The content of a template belongs to a document without a browsing context: nothing in it is fetched (HTML, "template
   // contents"). e2e/specs/wiki-remote.spec.ts counts the requests in a real browser.
@@ -29,7 +34,9 @@ function withoutImages(html: string, label: (url: string) => string, withAlt = f
     button.dataset.url = url;
     button.dataset.alt = image.getAttribute('alt') ?? '';
     const alt = image.getAttribute('alt') ?? '';
-    button.textContent = withAlt && alt ? `${label(url)} — ${alt}` : label(url);
+    const written = writtenOf(image) ?? url;
+    // In the order they were written: what stands for the image, then its address.
+    button.textContent = withAlt && alt ? `${alt} — ${label(written)}` : label(written);
     image.replaceWith(button);
   });
   return template.innerHTML;
@@ -40,7 +47,7 @@ const QUOTED_TAGS = [
   'p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'a',
   'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'button',
 ];
-const QUOTED_ATTR = ['href', 'class', 'align', 'start', 'type', 'data-url', 'data-alt', 'data-idx'];
+const QUOTED_ATTR = ['href', 'class', 'align', 'start', 'type', 'data-url', 'data-alt', 'data-idx', 'data-to'];
 /** The classes the renderer itself writes; any other could make the text look like a part of the screen. */
 const OWN_CLASS = /^(md-|language-|mermaid-placeholder$)/;
 
@@ -66,10 +73,13 @@ export function sanitizeQuoted(html: string, label: (url: string) => string): st
     link.setAttribute('target', '_blank');
     link.setAttribute('rel', 'noopener noreferrer');
     const href = link.getAttribute('href');
-    if (!href || saysWhere(link.textContent!, href)) return;
+    const written = writtenOf(link);
+    link.removeAttribute('data-to');
+    // Where the address is one the sanitizer drops, it is all the more to be read.
+    if (written === null || written === link.textContent || (href !== null && saysWhere(link.textContent!, href))) return;
     const destination = document.createElement('span');
     destination.className = 'md-link-dest';
-    destination.textContent = ` (${href})`;
+    destination.textContent = ` (${written})`;
     link.append(destination);
   });
   const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT);

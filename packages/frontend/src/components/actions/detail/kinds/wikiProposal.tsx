@@ -2,7 +2,7 @@ import type { RouteResponse } from '@azito/contract';
 import { useTranslation } from 'react-i18next';
 import { ProposalReview, type Confirmations } from '../../../settings/wiki/ProposalReview';
 import { ChoiceButtons, VisibleText } from '../../../ui';
-import { defineKind, signature, type DetailProps } from '../kindTypes';
+import { contentKey, defineKind, type DetailProps } from '../kindTypes';
 
 type Proposal = RouteResponse<'GET /api/wiki/proposals/:id'>;
 type WikiDraft = { [K in keyof Confirmations]: Confirmations[K] } & { action?: 'apply' | 'reject' };
@@ -62,7 +62,7 @@ export const wikiProposalKind = defineKind<Proposal, WikiDraft>({
     return unconfirmed ? 'confirmChecks' : null;
   },
   contentOf,
-  parts: (detail, item) => ({ decision: signature(item.rev, contentOf(detail)) }),
+  parts: (detail, item) => ({ decision: contentKey(item.rev, contentOf(detail)) }),
   used: (draft) => (draft.action ? ['decision'] : []),
   finalize: (draft) => (draft.action === 'reject' ? { action: 'reject' } : draft),
 });

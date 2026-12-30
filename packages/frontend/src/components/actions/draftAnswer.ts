@@ -8,7 +8,7 @@
 //   on what is shown now. Another tab of the browser does neither for the field being written in here.
 
 import { sameAnswer, type Answer, type Choice, type WaitingItem } from './actionTypes';
-import type { Draft } from './answerDrafts';
+import type { Draft, Earlier } from './answerDrafts';
 
 /** As many characters as the hub takes. */
 export const COMMENT_MAX = 10_000;
@@ -55,12 +55,16 @@ export function isBlankNote(draft: Draft): boolean {
 
 /** A draft a page that opens has no use for. An erased note is one: without it, the note that came back would show again. */
 export function saysNothing(draft: Draft): boolean {
-  return isBlankNote(draft) && !draft.erased;
+  return isBlankNote(draft) && !draft.erased && !draft.earlier;
 }
 
-/** What stays when the answer a draft was is done away with: its note. */
+/** The words set aside, which stay whatever becomes of the answer. */
+const setAside = ({ earlier, earlierDropped }: Draft) => ({ ...(earlier && { earlier }), ...(earlierDropped && { earlierDropped }) });
+
+/** What stays when the answer a draft was is done away with: its note, and the words set aside. */
 export function noteLeft(draft: Draft): Draft | null {
-  return hasComment(draft.comment) ? noteOnly(draft.rev, draft.comment) : null;
+  if (!hasComment(draft.comment) && !draft.earlier) return null;
+  return { ...noteOnly(draft.rev, draft.comment ?? ''), ...setAside(draft) };
 }
 
 /**
@@ -68,7 +72,7 @@ export function noteLeft(draft: Draft): Draft | null {
  * would show again.
  */
 export function onceLeft(draft: Draft, hasReturned: boolean): Draft | null {
-  if (!isBlankNote(draft)) return draft;
+  if (!isBlankNote(draft) || draft.earlier) return draft;
   return hasReturned ? { ...draft, erased: true } : null;
 }
 
@@ -87,7 +91,7 @@ export function withChoice(draft: Draft | undefined, item: WaitingItem, choice: 
   const same = draft && draft.rev === item.rev && sameAnswer(draft.answer, choice.answer) && draft.holdId !== returnedId;
   return {
     rev: item.rev, choiceId: choice.id, answer: choice.answer, label: choice.label, labelKey: choice.labelKey, comment: draft?.comment,
-    holdId: same ? draft.holdId : null, accepted: same ? draft.accepted : false, returned: false,
+    holdId: same ? draft.holdId : null, accepted: same ? draft.accepted : false, returned: false, ...(draft && setAside(draft)),
   };
 }
 
@@ -144,7 +148,7 @@ export function withAnswer(
   if (!answer) {
     if (!draft) return null;
     // Over an answer that came back, an empty draft is kept, or what came back would show again.
-    return returnedId === undefined ? noteLeft(draft) : { ...noteOnly(draft.rev, draft.comment ?? ''), erased: true };
+    return returnedId === undefined ? noteLeft(draft) : { ...noteOnly(draft.rev, draft.comment ?? ''), ...setAside(draft), erased: true };
   }
   // As it is read back from the browser: a key with no value is not kept there, and would read as another answer.
   const kept = Object.fromEntries(Object.entries(answer).filter(([, value]) => value !== undefined));
@@ -159,7 +163,65 @@ export function withAnswer(
   const choice = rev ? item.choices.find((candidate) => sameAnswer(candidate.answer, kept)) : undefined;
   return {
     rev, choiceId: choice?.id ?? WRITTEN, answer: kept, label: choice?.label ?? '', labelKey: choice?.labelKey,
-    comment: draft?.comment, ...(on && { on }), ...unsent,
+    comment: draft?.comment, ...(on && { on }), ...(draft && setAside(draft)), ...unsent,
+  };
+}
+
+/** How the answers of a kind stand by question. */
+export interface AnswersByQuestion<A extends Answer = Answer> {
+  /** The answers that say something: the part each stands at, and the words written in it. */
+  entries: (answer: A) => { part: string; value: unknown; words?: string }[];
+  /** The answer with each entry at the part `placed` gives it, for the questions `parts` names. */
+  rebuild: (answer: A, placed: Map<string, unknown>, parts: Record<string, string>) => A;
+}
+
+/** As many sets of words as are kept of questions that are gone. */
+export const EARLIER_MAX = 10;
+
+function questionOf(content: string | undefined): string | undefined {
+  const [first] = content === undefined ? [] : JSON.parse(content) as unknown[];
+  return typeof first === 'string' ? first : undefined;
+}
+
+/** The words added as the newest, the same words once; the oldest go when there are too many. */
+function keptWords(draft: Draft, words: Earlier[]): Pick<Draft, 'earlier' | 'earlierDropped'> {
+  const all = words.reduce((kept, next) => [...kept.filter((before) => before.text !== next.text), next], draft.earlier ?? []);
+  if (all.length === 0) return {};
+  return { earlier: all.slice(-EARLIER_MAX), ...((draft.earlierDropped || all.length > EARLIER_MAX) && { earlierDropped: true as const }) };
+}
+
+/**
+ * The draft as it stands for the questions asked now (`parts`): an answer goes with its question, also to another place, and
+ * the words of one that is not asked any more are set aside. `before`: what was asked at the last read, for a draft that does
+ * not say. The same draft where nothing is to be moved.
+ */
+export function realigned(
+  draft: Draft, item: WaitingItem, parts: Record<string, string>, before: Record<string, string> | undefined,
+  questions: AnswersByQuestion, used: (answer: Answer) => string[],
+): Draft {
+  if (!draft.answer || (!draft.on && draft.rev === item.rev)) return draft;
+  const on = draft.on ?? before ?? {};
+  const entries = questions.entries(draft.answer);
+  const placed = new Map<string, unknown>();
+  const stays = entries.filter((entry) => on[entry.part] !== undefined && on[entry.part] === parts[entry.part]);
+  for (const entry of stays) placed.set(entry.part, entry.value);
+  const bound = Object.fromEntries(Object.entries(on).filter(([part, content]) => parts[part] === content));
+  const gone: Earlier[] = [];
+  for (const entry of entries.filter((candidate) => !stays.includes(candidate))) {
+    const moved = Object.keys(parts).find((part) => !placed.has(part) && on[entry.part] !== undefined && parts[part] === on[entry.part]);
+    if (moved !== undefined) {
+      placed.set(moved, entry.value);
+      bound[moved] = parts[moved];
+    } else if (entry.words?.trim()) gone.push({ question: questionOf(on[entry.part]), text: entry.words });
+  }
+  if (stays.length === entries.length && draft.rev === item.rev) return draft;
+  const answer = questions.rebuild(draft.answer, placed, parts);
+  const rev = used(answer).every((part) => bound[part] === parts[part]) ? item.rev : '';
+  const choice = rev ? item.choices.find((candidate) => sameAnswer(candidate.answer, answer)) : undefined;
+  if (rev === draft.rev && gone.length === 0 && sameAnswer(answer, draft.answer)) return draft;
+  return {
+    ...draft, rev, answer, on: bound, choiceId: choice?.id ?? WRITTEN, label: choice?.label ?? '', labelKey: choice?.labelKey,
+    ...keptWords(draft, gone), ...unsent,
   };
 }
 
