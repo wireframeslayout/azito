@@ -291,7 +291,7 @@ describe('delivery of answers', () => {
     answerWith(second.id, 'y');
     answerWith(first.id, 'x');
     db.prepare("UPDATE actions SET answered_at = '2026-01-01 00:00:00' WHERE state = 'answered'").run();
-    expect(service.undelivered(unreadable).map(({ action, answerId }) => [action.id, answerId])).toEqual([[second.id, 'y'], [first.id, 'x']]);
+    expect(service.undelivered(unreadable).map(({ action, commandId }) => [action.id, commandId])).toEqual([[second.id, 'y'], [first.id, 'x']]);
   });
 
   it.each([

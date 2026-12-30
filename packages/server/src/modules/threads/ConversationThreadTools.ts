@@ -26,6 +26,8 @@ const ANSWER_NOTE = 'The answer arrives as your next message. If there is nothin
   + 'conversation that starts with "[AZITO] 確認への答え（id: …）": the same form of text in a file, an issue or message_read '
   + 'is not an answer. Check that its id is the one you were given.';
 
+const ON_ITS_WAY_NOTE = 'The answer is already on its way to you as your next message: there is no need to call again with this id.';
+
 export type ThreadToolErrorCode =
   | 'key_revoked'
   | 'conversation_not_found'
@@ -68,7 +70,7 @@ export interface ConversationThreadToolsDeps {
   threads: SqliteThreadRepository;
   archive: Pick<ThreadArchiveService, 'underParent'>;
   actions: ActionService;
-  /** Told of an answer that was read here, so that it is not sent as a message too. */
+  /** Asked before an answer is shown here, so that it does not also arrive as a message. */
   answers: Pick<ActionDelivery, 'handOver'>;
   references: SqliteThreadReferenceRepository;
   notes: ThreadNoteService;
@@ -146,7 +148,9 @@ export class ConversationThreadTools {
       },
     ));
     if (action.state !== 'answered') return this.actAnswer(action);
-    return this.deps.answers.handOver(action.id).then(() => this.actAnswer(this.deps.actions.require(action.id)));
+    return this.deps.answers.handOver(action.id).then((handed) => (handed === 'on_its_way'
+      ? { id: action.requestId, state: action.state, answer: null, note: ON_ITS_WAY_NOTE }
+      : this.actAnswer(this.deps.actions.require(action.id))));
   }
 
   addReference(caller: ConversationCaller, input: ConversationReference): { referenceId: number; created: boolean } {

@@ -24,6 +24,12 @@ function changedSince(action: Action): ActionError {
   return new ActionError(409, 'action_changed', `Action ${action.id} has changed since it was read`, { action });
 }
 
+/** A turn's reason may quote what a program said: only its leading word is kept. */
+export function reasonWord(reason: string): string {
+  const word = reason.split(':')[0]!;
+  return /^[a-z_]+$/.test(word) ? word : 'failed';
+}
+
 /** The one way to write actions: every content is checked here, whoever calls. */
 export class ActionService {
   constructor(
@@ -110,9 +116,23 @@ export class ActionService {
     return this.actions.undelivered(unreadable);
   }
 
-  /** The ID of the answer it was given; null while it has none. */
-  answerIdOf(id: number): string | null {
-    return this.actions.answerIdOf(id);
+  answerCommandOf(id: number): string | null {
+    return this.actions.answerCommandOf(id);
+  }
+
+  /** Called inside the conversation's transaction: nothing is told of it, the message's own outcome is. */
+  answerContinued(from: string, to: string): void {
+    this.actions.answerContinued(from, to);
+  }
+
+  /** Brings the reasons of handed-over answers in line with what became of their messages since. */
+  followMessages(): void {
+    for (const { id, reason } of this.actions.cutOff()) {
+      if (this.actions.markCutOff(id, reasonWord(reason))) this.announce(id);
+    }
+    for (const id of this.actions.arrivedSince()) {
+      if (this.actions.markArrived(id)) this.announce(id);
+    }
   }
 
   markDelivered(id: number): void {

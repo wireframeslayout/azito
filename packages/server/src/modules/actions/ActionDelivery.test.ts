@@ -36,7 +36,9 @@ const warn = (message: string) => { logged.push(message); };
 
 /** The hub's parts over the fixture's database, wired as the app wires them. The delivery is not started. */
 async function startHub(options: HarnessOptions = {}, override: Partial<ActionDeliveryDeps> = {}): Promise<void> {
-  hub = await startHarness(fixture, { terminal: (db, gate) => terminal.build(db, gate), warn, ...options });
+  hub = await startHarness(fixture, {
+    terminal: (db, gate) => terminal.build(db, gate), warn, answerContinued: (from, to) => actions.answerContinued(from, to), ...options,
+  });
   actions = new ActionService(new SqliteActionRepository(hub.db), new SqliteThreadRepository(hub.db), () => { void delivery.kick(); });
   delivery = new ActionDelivery({
     actions,
@@ -147,6 +149,7 @@ describe('handing an answer to the conversation that asked', () => {
     await hub.sessions.service.answer(session, hub.sessions.requests.list(session).at(-1)!.id, { action: 'allow', scope: 'once' }, null);
     await done(action);
     expect(now(action)).toMatchObject(delivered);
+    await settled();
     expect(deliveries(fixture, answerId)).toBe(1);
   });
 
@@ -182,6 +185,7 @@ describe('handing an answer to the conversation that asked', () => {
     hub.db.prepare('UPDATE sessions SET archived_at = NULL WHERE id = ?').run(session);
     await done(action);
     expect(now(action)).toMatchObject(delivered);
+    await settled();
     expect(deliveries(fixture, answerId)).toBe(1);
   });
 
@@ -201,6 +205,7 @@ describe('handing an answer to the conversation that asked', () => {
     await hub.sessions.service.resolve(session, turns().at(-1)!.id, { action: 'end' });
     await done(action);
     expect(now(action)).toMatchObject(delivered);
+    await settled();
     expect(deliveries(fixture, answerId)).toBe(1);
   });
 
@@ -250,6 +255,7 @@ describe('handing an answer to the conversation that asked', () => {
     expect(deliveries(fixture, answerId)).toBe(0);
     blocked = false;
     await done(action);
+    await settled();
     expect(deliveries(fixture, answerId)).toBe(1);
   });
 
@@ -302,6 +308,7 @@ describe('a hub that ends on the way', () => {
     await restartHub();
     delivery.start();
     await done(action);
+    await settled();
     expect(deliveries(fixture, answerId)).toBe(1);
   });
 
@@ -332,6 +339,7 @@ describe('a hub that ends on the way', () => {
     delivery.start();
     await done(action);
     expect(now(action)).toMatchObject(delivered);
+    await settled();
     expect(deliveries(fixture, answerId)).toBe(1);
   });
 
@@ -373,6 +381,69 @@ describe('an answer read with the tool', () => {
     await done(action);
     await settled();
     expect(deliveries(fixture, answerId)).toBe(1);
+  });
+});
+
+describe('an answer written down as a message the conversation is still to get', () => {
+  beforeEach(() => talk());
+
+  function written(action: Action, answerId: string): SqliteTurnRepository {
+    const turnRepo = new SqliteTurnRepository(hub.db);
+    const { generation } = hub.sessions.service.detail(session).session;
+    const text = answerText(now(action));
+    turnRepo.record({ id: answerId, sessionId: session, generation, kind: 'user', body: text, written: text, turnKind: 'answer' });
+    return turnRepo;
+  }
+
+  it('is not shown by the tool too, and arrives once', async () => {
+    const action = ask();
+    const answerId = give(action);
+    written(action, answerId);
+    expect(await delivery.handOver(action.id)).toBe('on_its_way');
+    expect(now(action)).toMatchObject({ state: 'answered', deliveredAt: null });
+    await restartHub();
+    delivery.start();
+    await done(action);
+    await settled();
+    expect(await delivery.handOver(action.id)).toBe('read');
+    expect(deliveries(fixture, answerId)).toBe(1);
+  });
+
+  it('is shown by the tool once it is known that the message will not arrive', async () => {
+    const action = ask();
+    const answerId = give(action);
+    written(action, answerId).finish(answerId, 'failed', 'archived');
+    expect(await delivery.handOver(action.id)).toBe('read');
+    expect(now(action)).toMatchObject(lost('archived'));
+  });
+
+  it.each([
+    ['before the hub marked it delivered', false],
+    ['after it was marked delivered', true],
+  ])('cut off before its turn %s: says so, and goes on as an answer', async (_name, marked) => {
+    const action = ask();
+    const answerId = give(action);
+    const turnRepo = written(action, answerId);
+    turnRepo.markReceived(answerId);
+    if (marked) {
+      delivery.start();
+      await done(action);
+      expect(now(action)).toMatchObject(delivered);
+    }
+    turnRepo.finish(answerId, 'broken', 'claude_exited: SECRET output');
+    delivery.start();
+    await delivery.kick();
+    await until(() => now(action).deliveryReason !== null, 'the reason');
+    expect(now(action)).toMatchObject({ state: 'done', deliveredAt: expect.any(String), deliveryReason: 'claude_exited' });
+
+    const continued = randomUUID();
+    await hub.sessions.service.resolve(session, turns().at(-1)!.id, { action: 'continue', id: continued });
+    await until(() => now(action).deliveryReason === null, 'the reason to go');
+    await settled();
+    expect(now(action)).toMatchObject(delivered);
+    const handed = fakeLog(fixture).find((entry) => entry.user === continued)!.text as string;
+    expect(handed.startsWith(`${answerText(now(action))}\n\nThe work on this message was cut off.`)).toBe(true);
+    expect(turns().at(-1)).toMatchObject({ commandId: continued, kind: 'answer' });
   });
 });
 

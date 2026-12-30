@@ -4,7 +4,8 @@ import { OPEN_ACTION_LIMIT, SUBTHREAD_LIMIT } from '../threads/ConversationThrea
 import { ChatNoticeCarrier } from '../messages/ChatNoticeCarrier';
 import { Conversations } from '../messages/Conversations';
 import { SqliteMessageRepository } from '../messages/SqliteMessageRepository';
-import { fakeLog } from '../sessions/testing/sessionHarness';
+import { SqliteTurnRepository } from '../sessions/SqliteTurnRepository';
+import { deliveries, fakeLog, until } from '../sessions/testing/sessionHarness';
 import { createMcpHarness, rpc, type McpHarness } from './testing/mcpHarness';
 import { READ_CHUNK_CHARS } from '../../shared/textParts';
 
@@ -377,6 +378,22 @@ describe('an answer and the tools', () => {
     expect(read).toEqual({ id: asked.id, state: 'done', answer: { action: 'choose', optionId: 'b' } });
     expect(harness.actions.require(actionId)).toMatchObject({ deliveredAt: expect.any(String), deliveryReason: null });
     expect(harness.sessions.service.detail(id).turns).toHaveLength(1);
+  });
+
+  it('is not in the reply of the tool while it is on its way as a message', async () => {
+    const { id, key } = await harness.running();
+    const asked = JSON.parse((await tool(key, 'ask_confirm', confirm())).text) as { id: string };
+    const actionId = db.prepare('SELECT id FROM actions').pluck().get() as number;
+    harness.actions.answer(actionId, { rev: 1, answer: { action: 'choose', optionId: 'b' }, answerId: 'answer-2' });
+    // Written down, and the connection ended before claude had it.
+    const { generation } = harness.sessions.service.detail(id).session;
+    new SqliteTurnRepository(db).record({ id: 'answer-2', sessionId: id, generation, kind: 'user', body: 'the answer', written: 'the answer', turnKind: 'answer' });
+    const read = JSON.parse((await tool(key, 'ask_confirm', confirm({ id: asked.id }))).text);
+    expect(read).toEqual({ id: asked.id, state: 'answered', answer: null, note: expect.stringContaining('on its way') });
+    await harness.sessions.service.catchUp(id);
+    await until(harness.turnsDone(id, 2), 'the answer');
+    expect(deliveries(harness.fixture, 'answer-2')).toBe(1);
+    expect(JSON.parse((await tool(key, 'ask_confirm', confirm({ id: asked.id }))).text)).toMatchObject({ state: 'done', answer: { optionId: 'b' } });
   });
 
   it('cannot be written by another conversation: its message arrives as the one line of a notice', async () => {

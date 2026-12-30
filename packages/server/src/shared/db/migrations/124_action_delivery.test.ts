@@ -15,7 +15,7 @@ const columnsOf = (table: string) => (db.pragma(`table_info(${table})`) as Array
 describe('migration 124: delivery of answers', () => {
   it('adds its columns', () => {
     db = openDatabase(':memory:');
-    expect(columnsOf('actions')).toEqual(expect.arrayContaining(['delivery_reason', 'answer_seq']));
+    expect(columnsOf('actions')).toEqual(expect.arrayContaining(['delivery_reason', 'answer_seq', 'delivery_command_id']));
   });
 
   it('applies to a database that took the later migrations before it existed, and keeps its rows', () => {

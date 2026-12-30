@@ -144,16 +144,18 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 会話が出した確認・ToDo（`actions.session_id` があるもの）は、答えると `answered` になり、ハブが会話に渡して `done`（`delivered_at`）にする（`modules/actions/ActionDelivery.ts`）。文は `answerText.ts`、発言の種類は `kind: 'answer'`、発言の ID は預けた答えの ID（`actions.answer_id`）。画面と会話の名前の扱いは [chat.md](chat.md)。
 
 - **1 回だけ**: その ID の発言がもう記録されていれば送らず、その回の結果を読む。届いたか分からない発言（`delivery_unknown`）は送り直さない。受け取り済みの発言への返事が失敗した（使用量の上限など）ときは、渡ったとする
-- **順番**: 会話ごとに、答えた順（`answered_at`、同じ秒は `answer_seq`）に 1 件ずつ。ある会話が待っていても、ほかの会話は進む
-- **いつ**: 答えた直後、会話に変化があったとき、30 秒ごと。待ちになった会話は 5 秒以上あけて再び試す。更新のあとの確認が済むまでと巻き戻しの途中は何もしない
-- **道具で読んだとき**: `ask_confirm` / `add_todo` が `answered` のものを返すとき、発言がまだ記録されていなければ `done` にして送らない
+- **`deliveredAt` は、実行役が発言を受け取った時刻**（道具で読んだときは、読んだ時刻）。受け取ったあと、答えの回が始まる前に切れたときは、`done` のまま `deliveryReason` に理由が付く。会話の画面で「続ける」を選ぶと、答えの文を先頭にして（途切れたことの説明は後ろ）渡し直し、届いたら理由が消える
+- **順番**: 会話ごとに、答えた順（`answered_at`、同じ秒は `answer_seq`）に 1 件ずつ。ある会話が待っていても、ほかの会話は進む。文にできない答えや、発言を記録できないまま説明のつかない失敗が 5 回続いた答えは、理由を残して `done` にして、後ろへ進む（記録できたかが分からない間は、あきらめない）
+- **いつ**: 答えた直後、会話に変化があったとき（すぐ）、30 秒ごと。待ちになった会話は 5 秒後に再び試し、同じ理由が続くと間を倍にする（最長 5 分）。更新のあとの確認が済むまでと巻き戻しの途中は何もしない
+- **道具で読んだとき**: `ask_confirm` / `add_todo` が `answered` のものを返すとき、発言がまだ記録されていなければ `done` にして送らない。発言が記録済みで未受領のときは、返事に答えを入れず、`answered` のまま「次の発言として送っている途中」と返す。渡らないと決まれば読める。なお、道具の返事が届く前に会話が止められると、`done` になった答えが会話に残らないことがある（`ask_confirm` で読み直せる）
 
 `GET /api/actions` の `deliveryReason` は、決まった言葉だけ（題・答え・エラーの本文は入らない）。
 
 | 状態 | 主な `deliveryReason` |
 |---|---|
 | `answered`（待っている） | `waiting_input`（許可・質問の返事待ち）、`needs_resolution`、`server_unreachable`、`in_terminal`、`archived`、`not_delivered_yet`、`earlier_pending`、`settings_pending` |
-| `done` で `deliveredAt` が無い（渡せなかった） | `conversation_gone`、`delivery_unknown`、`archived` や `not_sent_after_break`（記録のあと、`claude` に届く前に切られた。自動では送り直さない。`ask_confirm` で読める）、`harness_unsupported` |
+| `done` で `deliveredAt` が無い（渡せなかった） | `conversation_gone`、`delivery_unknown`、`archived` や `not_sent_after_break`（記録のあと、`claude` に届く前に切られた。自動では送り直さない。`ask_confirm` で読める）、`harness_unsupported`、`unwritable_answer`、`send_failed` |
+| `done` で `deliveredAt` がある（受け取ったあと、回が始まる前に切れた） | `claude_exited`、`runner_lost` |
 
 ### 決めてもらうことの一覧
 

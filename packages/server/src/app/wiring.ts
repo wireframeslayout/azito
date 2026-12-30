@@ -1230,6 +1230,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     threads: repos.threadConversations,
     threadChanged: (threadId) => infra.notificationBus.emit({ type: 'thread:updated', payload: { threadId } }),
     composeReferences: (text, sessionId) => composeReferences(text, { sessionId }),
+    answerContinued: (from, to) => actionService.answerContinued(from, to),
     notify: (sessionId) => infra.notificationBus.emit({ type: 'agent-session:updated', payload: { sessionId } }),
     tools: mcp.tools,
     waiting: (event) => infra.notificationBus.emit({ type: 'agent-session:waiting', payload: event }),
