@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ActionStore } from './actionStore';
 import type { Draft } from './answerDrafts';
+import { sameContent } from './draftAnswer';
 import type { Row } from './listModel';
 import { recommendTargets } from './recommend';
 
@@ -31,7 +32,9 @@ export function useRecommend(store: ActionStore, rows: Row[], view: string) {
 
   const undo = () => {
     for (const { key, draft } of result?.picked ?? []) {
-      if (store.getState().drafts[key] === draft) store.setDraft(key, null);
+      if (store.getState().drafts[key] !== draft) continue;
+      // Over what is kept: another tab may have written on it without this one being told.
+      store.editDraft(key, (current) => (current && !sameContent(current, draft) ? current : null));
     }
     setResult(null);
   };

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { pressValue } from '../../hooks/usePressGuard';
 import { Button, ChoiceButtons, VisibleText } from '../ui';
 import type { ActionStore, RowNote } from './actionStore';
-import { hasComment, splitAnswer } from './draftAnswer';
+import { hasComment, isBlankNote, splitAnswer } from './draftAnswer';
 import HeldStatus from './HeldStatus';
 import { canChoose, canComment, canResend, chosenDraft, type ListKind, type Row } from './listModel';
 import type { RowText } from './OpenItemDialog';
@@ -66,6 +66,8 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
   const unread = useActionState(store, (state) => item !== null && (state.list?.unavailable.includes(item.source) ?? false));
   const current = useIsCurrentRow(cursor, key);
   const [noteOpen, setNoteOpen] = useState(false);
+  /** The user just opened the field: it takes the focus once. */
+  const wantsFocus = useRef(false);
   const titleId = useId();
   const stateId = useId();
 
@@ -74,7 +76,8 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
   /** Lined up or gone out, and the hub has not shown it yet. */
   const queued = waiting === undefined ? sendingId : undefined;
   const chosen = chosenDraft(draft, held);
-  const outdated = mode === 'confirm' && item !== null && chosen !== undefined && chosen.rev !== item.rev && !waiting && !queued;
+  const outdated = mode === 'confirm' && item !== null && chosen !== undefined && !isBlankNote(chosen) && chosen.rev !== item.rev
+    && !waiting && !queued;
   const answerLabel = useAnswerLabel(row, held, returned && draft?.holdId === returned.id ? draft.label : undefined);
   const resendable = canResend(item, draft, held);
   // Also `busy`: what is pressed next is disabled until the request is over.
@@ -108,18 +111,26 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
   // Where this browser kept nothing of an answer that came back, its note is the hub's.
   const comment = draft ? draft.comment : returned && splitAnswer(returned.answer!).comment;
   const commentShown = !gone && item !== null && item.commentable !== null && (Boolean(comment) || (noteOpen && editable));
-  const noteOnly = chosen !== undefined && chosen.choiceId === null && hasComment(chosen.comment) && !outdated;
+  const noteOnly = item?.commentable === 'alone' && chosen !== undefined && chosen.choiceId === null && hasComment(chosen.comment) && !outdated;
+  // An empty field that went away is not open any more: it must not come back and take the focus.
+  if (noteOpen && !editable && !comment) setNoteOpen(false);
+  useLayoutEffect(() => {
+    if (!wantsFocus.current) return;
+    wantsFocus.current = false;
+    focus.ref.current!.querySelector('textarea')?.focus();
+  }, [noteOpen]);
 
   const openComment = () => {
     const field = focus.ref.current!.querySelector('textarea');
     if (field) field.focus();
-    else if (editable && !busy) setNoteOpen(true);
+    else if (editable && !busy) {
+      wantsFocus.current = true;
+      setNoteOpen(true);
+    }
   };
   const leaveComment = () => {
     focus.ref.current!.focus();
-    if (hasComment(comment)) return;
-    setNoteOpen(false);
-    if (editable && draft?.comment !== undefined) store.writeComment(item!, '');
+    if (!hasComment(comment)) setNoteOpen(false);
   };
   const onKeyDown = (event: React.KeyboardEvent<HTMLLIElement>) => {
     if (rowOfKey(event) !== event.currentTarget) return;
@@ -231,14 +242,12 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
           title={row.title}
           value={comment ?? ''}
           readOnly={!editable}
-          autoFocus={noteOpen}
           hint={noteOnly ? t('actions.comment.only') : null}
-          onRebind={writable && outdated && chosen.choiceId === null
-            ? () => store.setDraft(key, { ...chosen, rev: item.rev, holdId: null, accepted: false, returned: false })
-            : undefined}
+          onRebind={writable && outdated && chosen.choiceId === null ? () => store.rebindComment(item) : undefined}
           onChange={(text) => store.writeComment(item, text)}
           // A field being written in stays, however much of it is erased.
           onFocus={() => setNoteOpen(true)}
+          onLeft={() => store.leaveComment(item)}
           onLeave={leaveComment}
         />
       )}

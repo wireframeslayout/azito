@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { draftOfAnswer, sentAnswer, splitAnswer, withChoice, withComment } from './draftAnswer';
+import { draftOfAnswer, noteLeft, onceLeft, sentAnswer, splitAnswer, withChoice, withComment } from './draftAnswer';
 import { confirmation } from './testing';
 
 const item = confirmation(1);
@@ -28,15 +28,29 @@ describe('a draft', () => {
     expect(withChoice(begun, later, yes, undefined)).toMatchObject({ rev: '2', comment: 'w' });
   });
 
-  it('is nothing once neither a choice nor a note is left', () => {
-    expect(withComment(withComment(undefined, item, 'w')!, item, '')).toBeNull();
+  it('is nothing once neither a choice nor a note is left, an emptied note once its field is left', () => {
+    const emptied = withComment(withComment(undefined, item, 'w')!, item, '')!;
+    expect(emptied).toMatchObject({ rev: '1', comment: '' });
+    expect(onceLeft(emptied, false)).toBeNull();
+    // Over an answer that came back it stays, so that the note of that answer does not show again.
+    expect(onceLeft(emptied, true)).toBe(emptied);
     expect(withChoice(withChoice(undefined, item, yes, undefined)!, item, null, undefined)).toBeNull();
     expect(withComment(undefined, item, '')).toBeNull();
+  });
+
+  it('leaves its note when the answer is done away with', () => {
+    const chosen = withChoice(undefined, item, yes, undefined)!;
+    expect(noteLeft(chosen)).toBeNull();
+    expect(noteLeft({ ...chosen, comment: 'why', holdId: 'id' })).toMatchObject({ choiceId: null, comment: 'why', rev: '1', holdId: null });
+    // Taking the choice away is no new look at what is asked.
+    expect(withChoice({ ...chosen, comment: 'why' }, confirmation(1, { rev: '2' }), null, undefined)).toMatchObject({ rev: '1' });
   });
 
   it('is made again from an answer the hub gave back', () => {
     expect(splitAnswer({ action: 'comment', comment: 'c' })).toEqual({ choice: null, comment: 'c' });
     expect(draftOfAnswer(item, '1', { ...yes.answer, comment: 'c' })).toMatchObject({ choiceId: 'yes', comment: 'c' });
     expect(draftOfAnswer(item, '1', { action: 'choose', optionId: 'other' })).toBeNull();
+    // The choice is gone from the item: the note and the rev of the answer stay.
+    expect(draftOfAnswer(item, '9', { action: 'choose', optionId: 'other', comment: 'c' })).toMatchObject({ choiceId: null, comment: 'c', rev: '9' });
   });
 });

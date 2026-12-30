@@ -1158,6 +1158,179 @@ describe('a note that is taken apart again', () => {
   });
 });
 
+describe('what was written is not lost, and not moved to something else', () => {
+  const back = (over: object = {}) => ({
+    id: 'back', source: 'action' as const, itemId: '1', rev: '1', state: 'returned' as const, title: 'Question 1', remainingMs: 0,
+    reasonCode: 'unreachable', reason: 'x', answer: { action: 'choose', optionId: 'no', comment: 'kept' }, ...over,
+  });
+  const saved = () => JSON.parse(localStorage.getItem(DRAFTS_KEY) ?? '{"items":{}}').items;
+  const writeElsewhere = (items: object) => localStorage.setItem(DRAFTS_KEY, JSON.stringify({ v: 1, items }));
+  const told = () => act(() => { window.dispatchEvent(new StorageEvent('storage', { key: DRAFTS_KEY })); });
+  const openNote = async (title: string) => {
+    await press(`Add a note to “${title}”`);
+    expect(field(title)).toHaveFocus();
+  };
+
+  it.each<[string, () => Promise<void>]>([
+    ['its answer came back', async () => {
+      await choose('Yes 1');
+      await press('Send 1');
+      await openNote('Question 2');
+      hub.held = [{ ...hub.held[0], state: 'returned', remainingMs: 0, reasonCode: 'unreachable', reason: 'x', answer: { action: 'choose', optionId: 'yes' } }];
+      await notify();
+    }],
+    ['its answer was taken back elsewhere', async () => {
+      hub.held = [{ id: 'other', source: 'action', itemId: '1', rev: '1', state: 'held', title: 'Question 1', remainingMs: 5000, reasonCode: null, reason: null, answer: null }];
+      await notify();
+      await openNote('Question 2');
+      hub.held = [];
+      await notify();
+    }],
+  ])('keeps the focus in the field being written in when %s', async (_name, happen) => {
+    hub.items = [confirmation(1), confirmation(2)];
+    await mount();
+    await openNote('Question 1');
+    await happen();
+    expect(field('Question 2')).toHaveFocus();
+  });
+
+  it('keeps a note over its thread being archived and restored, asking once', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    await openNote('Question 1');
+    type('Question 1', 'long thought');
+    act(() => { field('Question 1').blur(); });
+    hub.unlisted = hub.items;
+    hub.items = [];
+    await notify();
+    await notify();
+    expect(hub.itemReads).toBe(1);
+    expect(screen.queryByText(/answered elsewhere/)).toBeNull();
+    hub.items = hub.unlisted;
+    hub.unlisted = [];
+    await notify();
+    expect(field('Question 1')).toHaveValue('long thought');
+  });
+
+  it('drops a note once the hub says its item is closed, and says so', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    await openNote('Question 1');
+    type('Question 1', 'too late');
+    hub.unlisted = [confirmation(1, { open: false })];
+    hub.items = [];
+    await notify();
+    expect(saved()).toEqual({});
+    expect(screen.getByText('1 item you had chosen for was answered elsewhere.')).toBeInTheDocument();
+  });
+
+  it('keeps what another tab of the browser wrote, though this one was not told', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    await choose('Yes 1');
+    writeElsewhere({ 'action:1': { ...saved()['action:1'], comment: 'from the other tab' } });
+    await choose('No 1');
+    expect(saved()['action:1']).toMatchObject({ choiceId: 'no', comment: 'from the other tab' });
+    writeElsewhere({ 'action:1': { ...saved()['action:1'], choiceId: 'yes', answer: confirmation(1).choices[0].answer, label: 'Yes 1' } });
+    type('Question 1', 'typed here');
+    expect(saved()['action:1']).toMatchObject({ choiceId: 'yes', comment: 'typed here' });
+  });
+
+  it('reads again, when told, the rows that are not being written in', async () => {
+    hub.items = [confirmation(1), confirmation(2)];
+    await mount();
+    await openNote('Question 1');
+    type('Question 1', 'mine');
+    const other = { rev: '1', choiceId: null, answer: null, label: '', holdId: null, accepted: false, returned: false };
+    writeElsewhere({ 'action:1': { ...other, comment: 'theirs' }, 'action:2': { ...other, comment: 'second' } });
+    told();
+    expect(field('Question 1')).toHaveValue('mine');
+    expect(field('Question 2')).toHaveValue('second');
+  });
+
+  it('sends what was pressed for though another tab writes while it waits its turn', async () => {
+    let answer!: () => void;
+    hub.items = [confirmation(1), confirmation(2)];
+    hub.replyGate = new Promise((resolve) => { answer = resolve; });
+    await mount();
+    await choose('Yes 1');
+    await choose('Yes 2');
+    await press('Send 2');
+    writeElsewhere({});
+    told();
+    await act(async () => { answer(); });
+    await settle();
+    expect(hub.posts.map((post) => [post.itemId, typeof post.id])).toEqual([['1', 'string'], ['2', 'string']]);
+  });
+
+  it('does not take back with the recommended choices what another tab wrote on one', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    await press('Choose the rest as suggested');
+    writeElsewhere({ 'action:1': { ...saved()['action:1'], comment: 'theirs' } });
+    await press('Undo choosing');
+    expect(saved()['action:1']).toMatchObject({ comment: 'theirs' });
+  });
+
+  it('does not send what another tab changed and this one has not shown', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    await choose('Yes 1');
+    writeElsewhere({ 'action:1': { ...saved()['action:1'], comment: 'unseen' } });
+    await press('Send 1');
+    expect(hub.posts).toEqual([]);
+    expect(field('Question 1')).toHaveValue('unseen');
+  });
+
+  it('keeps the note and its rev when what an answer that came back chose is gone', async () => {
+    hub.items = [confirmation(1, { rev: '2', choices: [confirmation(1).choices[0]] })];
+    hub.held = [back()];
+    await mount();
+    act(() => { field('Question 1').focus(); });
+    type('Question 1', 'kept and more');
+    expect(saved()['action:1']).toMatchObject({ comment: 'kept and more', rev: '1' });
+    await choose('Yes 1');
+    expect(saved()['action:1']).toMatchObject({ choiceId: 'yes', comment: 'kept and more', rev: '2' });
+  });
+
+  it('keeps the note when the returned answer is put away', async () => {
+    hub.items = [confirmation(1, { rev: '2' })];
+    hub.held = [back()];
+    await mount();
+    await choose('Yes 1');
+    await choose('Yes 1');
+    await press('Dismiss', row('Question 1'));
+    expect(field('Question 1')).toHaveValue('kept');
+  });
+
+  it('stays on the content it was begun on while the field is emptied and written again', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    await openNote('Question 1');
+    type('Question 1', 'first');
+    hub.items = [confirmation(1, { rev: '2' })];
+    await notify();
+    type('Question 1', '');
+    type('Question 1', 'second');
+    expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(saved()['action:1']).toMatchObject({ rev: '1', comment: 'second' });
+    type('Question 1', '');
+    act(() => { field('Question 1').blur(); });
+    expect(saved()).toEqual({});
+  });
+
+  it.each(['Undo choosing', 'Close'])('keeps the focus on the list after %s', async (name) => {
+    hub.items = [confirmation(1), confirmation(2)];
+    await mount();
+    focusRow('Question 2');
+    await press('Choose the rest as suggested');
+    const button = screen.getByRole('button', { name });
+    act(() => { button.focus(); });
+    await press(name);
+    expect(row('Question 2')).toHaveFocus();
+  });
+});
+
 describe('choosing the rest as recommended', () => {
   const recommend = () => press('Choose the rest as suggested');
   const noRecommendation = (id: number) => confirmation(id, {

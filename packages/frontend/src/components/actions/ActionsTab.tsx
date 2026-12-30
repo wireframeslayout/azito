@@ -122,6 +122,12 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
   const shown = useKeptPlaces(groups, still || selected.length > 0 || pending.length > 0, `${mode}:${threadId}`);
 
   const recommend = useRecommend(store, rows, `${mode}:${threadId}`);
+  const recommendButton = useRef<HTMLButtonElement>(null);
+  /** The notice goes away with the button that was pressed: the keyboard goes to the row it is on. */
+  const backToList = () => {
+    const row = scroll.current!.querySelector<HTMLElement>(`ul:not([hidden]) > li[data-row="${cursor.get()}"]`);
+    (row ?? recommendButton.current)?.focus();
+  };
   const onKeyDown = useListKeys({ rows, mode, selected, store, answers });
   // The rows the arrows go through, as they are drawn now.
   const order = shown.filter((group) => !closed.has(group.id)).flatMap((group) => group.rows.map((row) => row.key));
@@ -161,7 +167,7 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
         {mode === 'confirm' && (
           <div className="action-recommend">
             <span id={cautionId} className="action-recommend-caution">{t('actions.recommend.caution')}</span>
-            <Button size="sm" aria-describedby={cautionId} aria-disabled={recommend.available === 0 || undefined} onClick={recommend.apply}>
+            <Button ref={recommendButton} size="sm" aria-describedby={cautionId} aria-disabled={recommend.available === 0 || undefined} onClick={recommend.apply}>
               {t('actions.recommend.button')}
             </Button>
           </div>
@@ -180,7 +186,9 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
             />
           ))}
         </div>
-        <ActionListNotices store={store} recommended={recommend.result} onUndo={recommend.undo} onClose={recommend.close} />
+        <ActionListNotices store={store} recommended={recommend.result} onUndo={() => { recommend.undo(); backToList(); }}
+          onClose={() => { recommend.close(); backToList(); }}
+        />
         {mode === 'confirm' && <SendBar store={store} answers={answers} selected={selected} held={pending} guard={guard} />}
       </div>
       {opened && <OpenItemDialog text={opened} onClose={() => setOpened(null)} />}

@@ -4,7 +4,7 @@ import { callApiWithStatus } from '../../api/contractClient';
 import { randomUuid } from '../../lib/uuid';
 import type { ActionStore } from './actionStore';
 import { itemKey, type HeldAnswer } from './actionTypes';
-import { draftOfAnswer, hasComment, sentAnswer } from './draftAnswer';
+import { draftOfAnswer, isBlankNote, noteLeft, sameContent, sentAnswer } from './draftAnswer';
 import { canResend, isSelected } from './listModel';
 
 /** After this a request counts as not answered: it is sent again with the same ID, which the hub takes once. */
@@ -56,21 +56,20 @@ async function hold(store: ActionStore, key: string): Promise<Outcome> {
   }
   // Taken back before this reply came: what it says is no longer so.
   if (store.takenBack.has(holdId)) return 'takenBack';
-  const current = store.getState().drafts[key];
   if (response.status === 200 || response.status === 201) {
     const answer = response.body as HeldAnswer;
     // The ID was used and taken back: the next send takes a new one.
     if (answer.state === 'cancelled' || answer.state === 'closed') {
-      if (current) store.setDraft(key, { ...current, holdId: null, accepted: false });
+      store.editSent(key, holdId, (current) => ({ ...current, holdId: null, accepted: false }));
       store.setNote(key, { kind: 'unreachable' });
       return 'failed';
     }
     if (answer.state === 'sent') {
       // Given already (a reply that was lost): nothing of it is left to keep.
-      store.setDraft(key, null);
+      store.editSent(key, holdId, () => null);
       store.reread();
     } else {
-      if (current) store.setDraft(key, { ...current, accepted: true });
+      store.editSent(key, holdId, (current) => ({ ...current, accepted: true }));
       store.setHeld(key, answer);
     }
     // The ID was used before, and that answer has come back since: nothing is being sent.
@@ -90,8 +89,16 @@ async function hold(store: ActionStore, key: string): Promise<Outcome> {
  * and it can be taken back by that ID whether it has gone or not. Null when the item has no chosen answer.
  */
 function lineUp(store: ActionStore, key: string): string | null {
-  const draft = store.getState().drafts[key];
-  if (!draft) return null;
+  const shown = store.getState().drafts[key];
+  if (!shown) return null;
+  const draft = store.kept(key);
+  // Another tab of the browser changed it, and this one has not shown it: what was not looked at is not sent.
+  if (!draft || !sameContent(draft, shown)) {
+    store.adopt(key);
+    store.setNote(key, { kind: 'pressedChanged' });
+    store.announce('pressedChanged', 1);
+    return null;
+  }
   const holdId = draft.holdId ?? randomUuid();
   if (draft.holdId === null) store.neverSent.add(holdId);
   store.setDraft(key, { ...draft, holdId, accepted: false, returned: false });
@@ -140,20 +147,20 @@ async function takeBack(store: ActionStore, key: string, id: string): Promise<bo
       response = await askToCancel(id);
     }
     const { status, body } = response;
-    const draft = store.getState().drafts[key];
     // The hub does not have it and nothing is on its way there: it was only waiting its turn.
     const onlyInLine = status === 404 && !sending && store.getState().sending[key] === id;
     if (status === 200 || onlyInLine) {
       store.takenBack.add(id);
       if (store.getState().sending[key] === id) store.setSending(key, null);
-      if (draft?.holdId === id) store.setDraft(key, { ...draft, holdId: null, accepted: false });
+      store.editSent(key, id, (current) => ({ ...current, holdId: null, accepted: false }));
       store.setNote(key, null);
       store.setHeld(key, null);
       return true;
     }
     const { code, reason } = refusal(body, status);
     if (code === 'already_sending') {
-      if (draft?.holdId === id) store.setDraft(key, null);
+      // Its note stays until the hub says it was given.
+      store.editSent(key, id, (current) => (current.comment ? current : null));
       if (store.getState().held[key]?.state !== 'returned') store.setNote(key, { kind: 'alreadySent' });
     } else store.setNote(key, { kind: 'refused', reason });
     store.reread();
@@ -198,9 +205,10 @@ async function dismiss(store: ActionStore, key: string): Promise<void> {
       'POST /api/held-answers/:id/dismiss', { params: { id: answer.id } }, { signal },
     ));
     if (status === 200) {
+      store.editSent(key, answer.id, noteLeft);
+      // A note erased over this answer says nothing without it.
       const draft = store.getState().drafts[key];
-      // Also a note that was erased over this answer: it says nothing without it.
-      if (draft && (draft.holdId === answer.id || (draft.choiceId === null && !hasComment(draft.comment)))) store.setDraft(key, null);
+      if (draft && isBlankNote(draft)) store.setDraft(key, null);
       store.setNote(key, null);
       store.setHeld(key, null);
     } else {
@@ -220,6 +228,9 @@ async function resend(store: ActionStore, key: string): Promise<void> {
   const answer = held[key];
   const item = list?.items.find((candidate) => itemKey(candidate) === key);
   if (!item || !canResend(item, drafts[key], answer)) return;
+  const current = store.kept(key);
+  // Written on in another tab of the browser since: that is shown, and not written over.
+  if (current && current.holdId !== answer.id) return store.adopt(key);
   store.setDraft(key, draftOfAnswer(item, answer.rev, answer.answer!));
   await send(store, [key]);
 }

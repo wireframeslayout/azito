@@ -58,6 +58,21 @@ export function loadDrafts(storage: () => DraftStorage): Drafts {
   }
 }
 
+/** As it would be read back, so that one made here and one read from the browser compare equal. */
+const asSaved = (draft: Draft): string => JSON.stringify(Object.entries(draft).filter(([, value]) => value !== undefined).sort());
+
+/**
+ * What another tab saved, taken over what is here. A row that is `held` keeps what it has here, and one that says the same stays
+ * the same object: what was chosen as recommended is told apart by it.
+ */
+export function mergeSaved(here: Drafts, saved: Drafts, held: (key: string) => boolean): Drafts {
+  const merged = { ...saved };
+  for (const [key, draft] of Object.entries(here)) {
+    if (held(key) || (saved[key] && asSaved(saved[key]) === asSaved(draft))) merged[key] = draft;
+  }
+  return merged;
+}
+
 /**
  * Writes the change of one item over what is saved now, so that another tab of the browser keeps its own choices. False when the
  * browser does not take it.

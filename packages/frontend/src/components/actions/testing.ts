@@ -18,6 +18,10 @@ export interface HoldBody { id: string; source: HeldAnswer['source']; itemId: st
 
 export class FakeHub {
   items: WaitingItem[] = [];
+  /** Still there when asked for by ID, though the list leaves them out: what is in an archived thread. */
+  unlisted: WaitingItem[] = [];
+  /** How often one item was asked for. */
+  itemReads = 0;
   held: HeldAnswer[] = [];
   unavailable: WaitingList['unavailable'] = [];
   total: number | null = null;
@@ -51,7 +55,8 @@ export class FakeHub {
     }
     if (route === 'POST /api/held-answers') return this.hold(input!.body as HoldBody);
     if (route === 'GET /api/waiting-items/:source/:itemId') {
-      const item = this.items.find((candidate) => candidate.itemId === input!.params!.itemId);
+      this.itemReads += 1;
+      const item = [...this.items, ...this.unlisted].find((candidate) => candidate.itemId === input!.params!.itemId);
       return item ? { status: 200, body: { item, detail: {} } } : { status: 404, body: { error: 'none', code: 'not_found' } };
     }
     const held = this.held.find((candidate) => candidate.id === input!.params!.id)!;

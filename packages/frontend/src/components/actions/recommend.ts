@@ -3,6 +3,7 @@
 
 import type { ActionState } from './actionStore';
 import type { Choice, WaitingItem } from './actionTypes';
+import { isBlankNote } from './draftAnswer';
 import { canChoose, type Row } from './listModel';
 
 export interface Recommended {
@@ -26,7 +27,7 @@ export function recommendTargets(rows: Row[], { drafts, held, sending, acting }:
     }
     const choice = item.choices.find((candidate) => candidate.recommended);
     // What was written already, also on other content, is the user's to look at again.
-    if (choice && !item.irreversible && !drafts[key]) targets.push({ key, item, choice });
+    if (choice && !item.irreversible && (!drafts[key] || isBlankNote(drafts[key]))) targets.push({ key, item, choice });
   }
   return { targets, toOpen };
 }

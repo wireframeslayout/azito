@@ -139,6 +139,7 @@ The area under a thread's heading can be split into tabs. The first is "Chat" (t
 - On a confirmation that an agent registered, press **Note** or `N` to open a field of up to 10,000 characters. The note goes with the choice you send. You can also send the note without a choice; such a row counts as chosen.
 - Other kinds of items, and items that have to be opened first, have no field.
 - A note you are writing stays when you move between rows, switch tabs or panes, or reload. The note of an answer you took back, or that came back, stays too.
+- A note is deleted only when you leave its field empty, when its answer has been delivered, or when the item is closed. It survives archiving and restoring the thread, and working on the same item in another tab of the browser.
 - A note sent by itself is not sent if the item changed after you began it. Check the item and press **Keep the note for what it says now**.
 
 ### Choose the rest as suggested

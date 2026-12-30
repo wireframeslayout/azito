@@ -1,9 +1,12 @@
 // What the actions screens share: the list as last read, the chosen answers, and what became of sending them. One store for all
 // its tabs and the sidebar, outside React, so that choosing in one row redraws that row only.
 
-import { itemKey, withDeadline, type Held, type HeldAnswer, type WaitingItem, type WaitingRead } from './actionTypes';
-import { loadDrafts, saveDraft, type Draft, type Drafts } from './answerDrafts';
-import { blankNote, draftOfAnswer, withChoice, withComment } from './draftAnswer';
+import { itemKey, sameAnswer, withDeadline, type Held, type HeldAnswer, type WaitingItem, type WaitingRead } from './actionTypes';
+import { loadDrafts, mergeSaved, saveDraft, type Draft, type Drafts } from './answerDrafts';
+import { isClosed } from './askClosed';
+import {
+  draftOfAnswer, hasComment, isBlankNote, noteLeft, onceLeft, reboundTo, sameContent, withChoice, withComment,
+} from './draftAnswer';
 
 /** Why an answer of a row was not sent, or could not be taken back. */
 export type RowNote =
@@ -82,6 +85,10 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
   let overrides: Record<string, Override> = {};
   let reread: () => number = () => 0;
   const listeners = new Set<() => void>();
+  /** The browser did not take a write: what it has is behind what is here. */
+  let unsaved = false;
+  /** Items with a note that left the list and were asked about. */
+  const asked = new Set<string>();
 
   const update = (change: Partial<ActionState>) => {
     state = { ...state, ...change };
@@ -90,11 +97,23 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
 
   const setDraft = (key: string, draft: Draft | null) => {
     const saved = saveDraft(storage, key, draft);
+    unsaved ||= !saved;
     update({
       drafts: draft ? { ...state.drafts, [key]: draft } : without(state.drafts, key),
       ...(!saved && { saveFailed: true }),
     });
   };
+
+  /** The draft as it is now, whichever tab of the browser wrote it last. */
+  const kept = (key: string): Draft | undefined => (unsaved ? state.drafts[key] : loadDrafts(storage)[key]);
+
+  /** Every change to a draft goes over what is kept now, so that what another tab wrote is carried along. */
+  const editDraft = (key: string, edit: (current: Draft | undefined) => Draft | null) => setDraft(key, edit(kept(key)));
+
+  /** The change for the answer sent under `holdId`, and none where the draft has become another since. */
+  const editSent = (key: string, holdId: string | null, edit: (current: Draft) => Draft | null) => (
+    editDraft(key, (current) => (current && current.holdId === holdId ? edit(current) : current ?? null))
+  );
 
   const announce = (key: Announcement['key'], count: number, failed?: number, name?: string) => {
     update({ announcement: { seq: (state.announcement?.seq ?? 0) + 1, key, count, failed, name } });
@@ -106,6 +125,34 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
 
   const returnedOf = (key: string): Held | undefined => (state.held[key]?.state === 'returned' ? state.held[key] : undefined);
 
+  const tellElsewhere = (count: number) => {
+    if (count === 0) return;
+    update({ elsewhere: state.elsewhere + count });
+    announce('elsewhere', count);
+  };
+
+  /** Drops the draft of an item that is closed; 1 where somebody else answered it. */
+  const close = (key: string): number => {
+    const draft = state.drafts[key];
+    if (!draft) return 0;
+    update({ outcomes: { ...state.outcomes, [key]: draft.accepted ? 'sent' : 'elsewhere' } });
+    setDraft(key, null);
+    return draft.accepted || isBlankNote(draft) ? 0 : 1;
+  };
+
+  /** Asked once for each time the item leaves the list: archived, it is not listed and still waits. */
+  const askWhetherClosed = (key: string) => {
+    if (asked.has(key)) return;
+    asked.add(key);
+    isClosed(key).then(
+      (closed) => {
+        if (closed && !state.list?.items.some((item) => itemKey(item) === key)) tellElsewhere(close(key));
+      },
+      // Not answered: asked again after the next read.
+      () => { asked.delete(key); },
+    );
+  };
+
   /** Brings the chosen answers up to what a list says. */
   const reconcile = (list: WaitingRead, held: Record<string, Held>) => {
     const listed = new Set(list.items.map(itemKey));
@@ -114,30 +161,29 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     let elsewhere = 0;
     for (const [key, draft] of Object.entries(state.drafts)) {
       const answer = held[key];
+      if (listed.has(key)) asked.delete(key);
       if (answer && answer.id === draft.holdId) {
         const returned = answer.state === 'returned';
-        if (!draft.accepted || draft.returned !== returned) setDraft(key, { ...draft, accepted: true, returned });
+        if (!draft.accepted || draft.returned !== returned) editSent(key, answer.id, (current) => ({ ...current, accepted: true, returned }));
         // The reply was lost, and the hub has the answer after all.
         if (state.notes[key]?.kind === 'unreachable') update({ notes: without(state.notes, key) });
       } else if (!answer && draft.returned) {
-        setDraft(key, null);
+        // Put away in another place.
+        editSent(key, draft.holdId, noteLeft);
       } else if (listed.has(key)) {
         // Taken, and neither waiting nor returned any more while the item still is: it was taken back elsewhere.
-        if (draft.accepted && !answer) setDraft(key, { ...draft, holdId: null, accepted: false });
+        if (draft.accepted && !answer) editSent(key, draft.holdId, (current) => ({ ...current, holdId: null, accepted: false }));
       } else if (!answer && complete && !list.unavailable.some((source) => key.startsWith(`${source}:`))) {
-        if (!draft.accepted) elsewhere += 1;
-        update({ outcomes: { ...state.outcomes, [key]: draft.accepted ? 'sent' : 'elsewhere' } });
-        setDraft(key, null);
+        if (hasComment(draft.comment)) askWhetherClosed(key);
+        else elsewhere += close(key);
       }
     }
-    if (elsewhere === 0) return;
-    update({ elsewhere: state.elsewhere + elsewhere });
-    announce('elsewhere', elsewhere);
+    tellElsewhere(elsewhere);
   };
 
   /** What is written on from: what is kept, else the answer that came back where this browser kept none of it. */
-  const draftOn = (item: WaitingItem, returned: Held | undefined): Draft | undefined => (
-    state.drafts[itemKey(item)] ?? (returned && draftOfAnswer(item, returned.rev, returned.answer!)) ?? undefined
+  const writtenOn = (current: Draft | undefined, item: WaitingItem, returned: Held | undefined): Draft | undefined => (
+    current ?? (returned && draftOfAnswer(item, returned.rev, returned.answer!)) ?? undefined
   );
 
   return {
@@ -149,19 +195,51 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     setDraft,
     announce,
 
+    editDraft,
+    editSent,
+    kept,
+    /** Shows what is kept in place of what is here, without writing. */
+    adopt: (key: string) => {
+      const draft = kept(key);
+      update({ drafts: draft ? { ...state.drafts, [key]: draft } : without(state.drafts, key) });
+    },
+    /**
+     * Another tab of the browser wrote. The row being written in keeps what is in its field, and one that is being sent keeps
+     * what it was sent with.
+     */
+    reload: (writing: string | undefined) => {
+      if (unsaved) return;
+      update({ drafts: mergeSaved(state.drafts, loadDrafts(storage), (key) => key === writing || key in state.sending) });
+    },
+
     /** Chooses on the item as the row shows it; `choiceId` null takes the choice away. */
     choose: (item: WaitingItem, choiceId: string | null) => {
       const key = itemKey(item);
       const choice = item.choices.find((candidate) => candidate.id === choiceId) ?? null;
       const returned = returnedOf(key);
       setNote(key, null);
-      setDraft(key, withChoice(draftOn(item, returned), item, choice, returned?.id));
+      editDraft(key, (current) => withChoice(writtenOn(current, item, returned), item, choice, returned?.id));
     },
 
     writeComment: (item: WaitingItem, text: string) => {
       const key = itemKey(item);
       const returned = returnedOf(key);
-      setDraft(key, withComment(draftOn(item, returned), item, text) ?? (returned ? blankNote(returned.rev) : null));
+      editDraft(key, (current) => withComment(writtenOn(current, item, returned), item, text));
+    },
+
+    /** The note's field was left. */
+    leaveComment: (item: WaitingItem) => {
+      const key = itemKey(item);
+      const draft = state.drafts[key];
+      if (draft && isBlankNote(draft)) {
+        const returned = returnedOf(key) !== undefined;
+        editDraft(key, (current) => (current ? onceLeft(current, returned) : null));
+      }
+    },
+
+    /** Ties the note to what the item says now. */
+    rebindComment: (item: WaitingItem) => {
+      editDraft(itemKey(item), (current) => (current ? reboundTo(current, item.rev) : null));
     },
 
     /** A reader takes over: its reads are numbered from the start. */
@@ -195,11 +273,14 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
 
     /** The hub told that a held answer changed. */
     heldChanged: (id: string, answerState: HeldAnswer['state']) => {
-      const entry = Object.entries(state.drafts).find(([, draft]) => draft.holdId === id);
-      if (!entry) return;
-      const [key, draft] = entry;
-      if (answerState === 'sent') setDraft(key, { ...draft, accepted: true });
-      if (answerState === 'cancelled') setDraft(key, { ...draft, holdId: null, accepted: false });
+      const key = Object.keys(state.drafts).find((candidate) => state.drafts[candidate].holdId === id);
+      if (!key) return;
+      if (answerState === 'cancelled') editSent(key, id, (current) => ({ ...current, holdId: null, accepted: false }));
+      // Given: nothing of it is left to keep.
+      if (answerState === 'sent') {
+        update({ outcomes: { ...state.outcomes, [key]: 'sent' } });
+        editSent(key, id, () => null);
+      }
     },
 
     setNote,
