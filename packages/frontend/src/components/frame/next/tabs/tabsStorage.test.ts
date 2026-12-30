@@ -18,6 +18,7 @@ const SAMPLES: { [K in TabKindName]: TabData[K] } = {
   actions: { threadId: 612 },
   conversations: { threadId: 612 },
   'new-thread': { projectId: 1 },
+  'new-chat': { threadId: 612 },
 };
 /** Kinds whose data may be empty. */
 const ALL_OPTIONAL: TabKindName[] = ['actions', 'new-thread'];
@@ -37,7 +38,8 @@ describe('the table of kinds', () => {
     // Read back where the kind may be.
     const loaded = loadTabs(TABS_KEY, kindFor({ kind }).level === 'thread' ? threadRules(612) : undefined).state;
     expect(activeKey(loaded)).toBe(idOf(kind));
-    expect(loaded.tabs).toMatchObject([{ status: 'ok', kind, data: SAMPLES[kind], title: 'T' }, { key: 'chat:9', openerId: idOf(kind) }]);
+    // The rules of a thread add its conversations tab to what was saved without one.
+    expect(loaded.tabs.filter((tab) => kind === 'conversations' || tab.key !== 'conversations:612')).toMatchObject([{ status: 'ok', kind, data: SAMPLES[kind], title: 'T' }, { key: 'chat:9', openerId: idOf(kind) }]);
   });
 
   it.each(KINDS)('reads no %s data with a missing field, a wrong type, or null', (kind) => {

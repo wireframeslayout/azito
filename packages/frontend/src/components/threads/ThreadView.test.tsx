@@ -101,6 +101,7 @@ beforeEach(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.useFakeTimers({ shouldAdvanceTime: true });
   Element.prototype.scrollIntoView = () => {};
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
   vi.stubGlobal('CSS', { escape: (value: string) => value });
   await i18n.changeLanguage('en');
   answer = { status: 200, body: thread() };

@@ -1372,6 +1372,7 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 .menu-item-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-item-shortcut { flex-shrink: 0; margin-left: var(--space-4); color: var(--text-dim); font: var(--font-sm) var(--font-mono); }
 .menu-item-check { display: inline-flex; flex-shrink: 0; color: var(--accent); }
+.menu-header { padding: var(--space-2) 14px var(--space-1); color: var(--text-dim); font-size: var(--font-sm); font-weight: 600; }
 .menu-separator { height: 1px; margin: var(--space-1) 0; background: var(--hairline); }
 /* The footer takes the width of the items and never widens the menu. */
 .menu-footer {

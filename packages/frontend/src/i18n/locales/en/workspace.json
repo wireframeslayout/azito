@@ -529,7 +529,16 @@
     "makeMain": "Open this conversation first",
     "mainChosen": "This conversation now opens first",
     "mainFailed": "The first conversation could not be changed: {{reason}}",
-    "addConversation": "Add a conversation",
+    "addTab": "Add a tab",
+    "subchat": "Side chat",
+    "subchatMade": "Side chat started",
+    "subchatNotSent": "The side chat was made, but your message has not been sent yet. Open it to send it again.",
+    "place": {
+      "label": "Open in",
+      "here": "Current tab",
+      "right": "Right",
+      "down": "Below"
+    },
     "archive": "Archive",
     "restore": "Restore",
     "archiving": "Archiving…",

@@ -529,7 +529,16 @@
     "makeMain": "この会話を最初に開く",
     "mainChosen": "この会話を最初に開くようにしました",
     "mainFailed": "最初に開く会話を変えられませんでした: {{reason}}",
-    "addConversation": "会話を足す",
+    "addTab": "タブを追加",
+    "subchat": "サブチャット",
+    "subchatMade": "サブチャットを作りました",
+    "subchatNotSent": "サブチャットを作りましたが、まだ送れていません。開くと送り直せます。",
+    "place": {
+      "label": "表示位置",
+      "here": "現在のタブ",
+      "right": "右",
+      "down": "下"
+    },
     "archive": "アーカイブする",
     "restore": "元に戻す",
     "archiving": "アーカイブしています…",
