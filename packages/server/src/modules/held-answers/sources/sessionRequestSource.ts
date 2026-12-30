@@ -72,6 +72,7 @@ export function sessionRequestSource({ requests, service, sessions, warn }: Sess
     kind: 'confirm',
     openFirst: request.kind === 'permission',
     choices: choicesOf(request),
+    commentable: null,
     sessionId: request.sessionId,
   });
 

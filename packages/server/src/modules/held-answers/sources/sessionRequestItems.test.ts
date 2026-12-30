@@ -45,7 +45,7 @@ describe('a request as an item', () => {
   it('offers the options of a single question with one choice, each as an answer the check takes', () => {
     const id = askOf(question());
     const item = source.read(id)!;
-    expect(item).toMatchObject({ kind: 'confirm', openFirst: false, irreversible: false, sessionId, title: 'Color' });
+    expect(item).toMatchObject({ kind: 'confirm', openFirst: false, irreversible: false, sessionId, title: 'Color', commentable: null });
     expect(item.choices.map((choice) => [choice.label, choice.recommended])).toEqual([['Blue', false], ['Red', false]]);
     for (const choice of item.choices) {
       expect(() => source.check(id, answerSchema.parse(choice.answer) as Answer)).not.toThrow();

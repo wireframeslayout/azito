@@ -191,7 +191,7 @@ describe('the execution approvals that wait', () => {
     const resolve = vi.spyOn(deps.projectSecretRepo, 'findByProject');
     const [item] = waiting.list().items;
     expect(item).toMatchObject({
-      source: 'execution_approval', itemId: String(runId), titleKey: 'execution', kind: 'confirm', irreversible: true, openFirst: true, choices: [], open: true,
+      source: 'execution_approval', itemId: String(runId), titleKey: 'execution', kind: 'confirm', irreversible: true, openFirst: true, choices: [], commentable: null, open: true,
     });
     expect(item.title).toHaveLength(100);
     expect(item.title.startsWith('line one line two x')).toBe(true);
