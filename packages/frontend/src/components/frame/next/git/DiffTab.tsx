@@ -72,7 +72,7 @@ function ThreadDiff({ thread, threadId, ...props }: DiffProps & { thread: Thread
   const { t } = useTranslation('workspace');
   const serverPathApi = useServerPathApi();
   const { data } = props;
-  const { place, context, isSettled, failure, retry, choose } = useGitPlace(thread, data, async (next) => {
+  const { place, context, isSettled, failure, retry, choose } = useGitPlace({ kind: 'thread', thread }, data, async (next) => {
     const { projectId, serverName, root, outside } = next;
     const { base } = await readMergeBase(threadId, projectId, serverName, root, serverPathApi(serverName)!);
     // A commit and a file are of the place that is left.

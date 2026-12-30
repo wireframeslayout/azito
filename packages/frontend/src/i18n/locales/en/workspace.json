@@ -1063,6 +1063,9 @@
     "server": "Server",
     "serverMissing": "{{server}} (not found)"
   },
+  "projectTab": {
+    "toSettings": "Open settings"
+  },
   "threadFiles": {
     "folder": "Files",
     "storage": "Storage",
@@ -1120,6 +1123,7 @@
     "files": "Changed files",
     "commits": "Commits",
     "uncommittedOnly": "Only uncommitted changes are listed",
+    "baseMissing": "The default branch {{branch}} was not found, so only uncommitted changes are shown",
     "noChanges": "No changes",
     "noDifference": "No difference from {{base}}",
     "untracked": "New (untracked)",

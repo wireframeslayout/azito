@@ -1,10 +1,11 @@
-import { useContext, useRef } from 'react';
+import { useContext, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePressedTarget } from '../../../../hooks/usePressedTarget';
 import { useServerPathApi } from '../../../../hooks/useServerPath';
 import ReadScopeGate from '../../../ReadScopeGate';
 import { usePlaceProblem } from '../../../threads/PlaceProblem';
 import { ThreadContext } from '../../../threads/threadChatContext';
+import type { PlaceOwner } from '../../../threads/useThreadPlace';
 import { Button, LoadingState, Notice } from '../../../ui';
 import { Icon } from '../../../ui/Icon';
 import { threadTabScope } from '../../../threads/domIds';
@@ -13,11 +14,11 @@ import { focusWhenUsable } from '../tabs/focusWhenUsable';
 import { diffTabId, gitTabId } from './gitTabIds';
 import type { TabBodyProps, TabData } from '../tabs/tabTypes';
 import GitPlaceHead from './GitPlaceHead';
-import { isWebUrl, WORKTREE_PROBLEMS } from './gitOverview';
+import { isWebUrl, isWorktreePlace, WORKTREE_PROBLEMS } from './gitOverview';
 import GitSections, { BranchFact, type DiffRequest } from './GitSections';
 import { moveTab } from './moveTab';
 import { useGitOverview } from './useGitOverview';
-import { useGitPlace } from './useGitPlace';
+import { useGitPlace, type FolderPlace, type SavedPlace } from './useGitPlace';
 import { useServersNotice } from './useServersNotice';
 import './gitTab.css';
 
@@ -26,45 +27,84 @@ type GitProps = TabBodyProps<TabData['git']>;
 export default function GitTab(props: GitProps) {
   return (
     <ReadScopeGate>
-      <Git {...props} />
+      <ThreadGit {...props} />
     </ReadScopeGate>
   );
 }
 
-function Git({ data, isVisible, open, setData, replace }: GitProps) {
-  const { t } = useTranslation('workspace');
-  const threadContext = useContext(ThreadContext);
-  if (!threadContext) throw new Error('A git tab outside a thread');
+function ThreadGit({ data, isVisible, open, setData, replace }: GitProps) {
+  const context = useContext(ThreadContext);
+  if (!context) throw new Error('A git tab outside a thread');
   const { threadId } = data;
-  const { place, context, isSettled, choose } = useGitPlace(threadContext.thread, data, async (next) => () => {
-    moveTab('git', gitTabId, { data, setData, replace }, threadId,
-      { threadId, projectId: next.projectId, serverName: next.serverName, path: next.root, outside: next.outside });
-  });
+  return (
+    <GitView
+      owner={{ kind: 'thread', thread: context.thread }}
+      saved={data}
+      isVisible={isVisible}
+      onPlace={async (next) => () => {
+        moveTab('git', gitTabId, { data, setData, replace }, threadId,
+          { threadId, projectId: next.projectId, serverName: next.serverName, path: next.root, outside: next.outside });
+      }}
+      onOpenDiff={({ baseBranch, commit, request }) => {
+        const { projectId, serverName, path, outside } = data;
+        const next: TabData['diff'] = { threadId, projectId, serverName, path, outside, baseBranch, commit, request };
+        open('diff', next);
+        // The row that had the keyboard is put away with this tab.
+        focusWhenUsable(() => document.getElementById(panelDomId(threadTabScope(threadId), diffTabId(next))));
+      }}
+    />
+  );
+}
+
+/** What of a saved place a diff is opened of. */
+export interface DiffOpening {
+  baseBranch?: string;
+  commit?: string;
+  request: NonNullable<TabData['diff']['request']>;
+  /** A working tree beside the project's working folder. */
+  worktree: boolean;
+}
+
+interface GitViewProps {
+  owner: PlaceOwner;
+  saved: SavedPlace;
+  isVisible: boolean;
+  /** Asks what is needed of a new place, and answers with what keeps it. */
+  onPlace: (place: FolderPlace) => Promise<() => void>;
+  onOpenDiff: (diff: DiffOpening) => void;
+  /** Added to the actions of a place that can be shown. */
+  renderExtra?: () => ReactNode;
+  /** Where a folder that is missing can be registered. */
+  onSettings?: () => void;
+}
+
+/** The branch, pull request, changes and commits of a folder, of a thread or of a project. */
+export function GitView({ owner, saved, isVisible, onPlace, onOpenDiff, renderExtra, onSettings }: GitViewProps) {
+  const { t } = useTranslation('workspace');
+  const { place, context, isSettled, choose } = useGitPlace(owner, saved, onPlace);
   const serverPathApi = useServerPathApi();
   const folder = useRef<HTMLDivElement>(null);
   const pressed = usePressedTarget();
-  const problem = usePlaceProblem(place, context, true);
+  const problem = usePlaceProblem(place, context, true, onSettings);
   const serversNotice = useServersNotice();
-  const api = isSettled ? serverPathApi(data.serverName!) : null;
+  const api = isSettled ? serverPathApi(saved.serverName!) : null;
   const overview = useGitOverview(
-    isSettled && !problem && api ? { threadId, projectId: data.projectId!, serverName: data.serverName!, path: data.path!, api } : null,
+    owner,
+    isSettled && !problem && api ? { owner, projectId: saved.projectId!, serverName: saved.serverName!, path: saved.path!, api } : null,
     isVisible,
   );
   const treeProblem = WORKTREE_PROBLEMS[(overview.error as { code?: string } | null)?.code ?? ''];
   const shown = isSettled && !problem && !treeProblem ? overview.data : null;
 
   const openDiff = ({ file, commit }: DiffRequest) => {
-    const { projectId, serverName, path, outside } = data;
-    // An untracked file is in the diff of the uncommitted changes only.
-    const baseBranch = file?.untracked ? undefined : shown!.base ?? undefined;
-    const next: TabData['diff'] = {
-      threadId, projectId, serverName, path, outside, baseBranch, commit,
+    onOpenDiff({
+      // An untracked file is in the diff of the uncommitted changes only.
+      baseBranch: file?.untracked ? undefined : shown!.base ?? undefined,
+      commit,
       // A tab that is already open reads what is there now, at the file asked for or none.
       request: { at: Date.now(), ...(file && { file: file.file, ...(file.untracked && { untracked: true }) }) },
-    };
-    open('diff', next);
-    // The row that had the keyboard is put away with this tab.
-    focusWhenUsable(() => document.getElementById(panelDomId(threadTabScope(threadId), diffTabId(next))));
+      worktree: isWorktreePlace(context.server, saved.path!, api!),
+    });
   };
   const pull = shown?.pull.kind === 'found' ? shown.pull.pull : null;
 
@@ -80,6 +120,7 @@ function Git({ data, isVisible, open, setData, replace }: GitProps) {
           <Icon name="external-link" size={14} />
         </a>
       )}
+      {renderExtra?.()}
     </>
   );
 
