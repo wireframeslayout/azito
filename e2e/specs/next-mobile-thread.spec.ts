@@ -1,0 +1,225 @@
+// The new screen inside a thread on a phone: the rows above a conversation, what "back" goes through, writing above the
+// keyboard, answering a permission, the tabs inside at 390px, 320px and on the side; and "back" on a wide screen.
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { test, expect, type Browser, type Page } from '@playwright/test';
+import { startChatHub, type ChatHub } from '../fixtures/chatHub';
+
+test.use({ serviceWorkers: 'block', actionTimeout: 15_000 });
+
+const PHONE = { width: 390, height: 780 };
+const ABOVE_KEYBOARD = 420;
+
+let hub: ChatHub;
+test.beforeAll(async () => {
+  hub = await startChatHub();
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: hub.projectDir });
+  const lines = (word: string) => Array.from({ length: 40 }, (_, i) => `${word} ${i} ${'long '.repeat(30)}`).join('\n') + '\n';
+  git('init', '-q', '-b', 'main');
+  writeFileSync(path.join(hub.projectDir, 'memo.txt'), lines('a'));
+  git('add', '.');
+  git('commit', '-q', '-m', 'first');
+  writeFileSync(path.join(hub.projectDir, 'memo.txt'), lines('b'));
+});
+test.afterAll(async () => { await hub.stop(); });
+
+const post = <T,>(url: string, body: object) => hub.harness.api<T>(url, { method: 'POST', body: JSON.stringify(body) });
+const thread = (title: string) => post<{ id: number }>('/threads', { title, projectId: hub.projectId });
+const trust = () => post('/sessions/trust', { projectId: hub.projectId, serverName: 'local', path: hub.projectDir });
+const bottom = (page: Page) => page.getByRole('navigation', { name: '下のメニュー' });
+const list = (page: Page) => page.getByRole('region', { name: 'スレッドの一覧' });
+const row = (page: Page, name: string) => list(page).getByRole('treeitem', { name: new RegExp(name) });
+const header = (page: Page) => page.locator('.thread-header').filter({ visible: true });
+const plus = (page: Page) => page.getByRole('button', { name: 'タブを追加' }).filter({ visible: true });
+const composer = (page: Page) => page.locator('.thread-textarea').filter({ visible: true });
+const send = (page: Page) => page.getByRole('button', { name: /^送信/ }).filter({ visible: true });
+const done = (page: Page) => page.getByText('done', { exact: true }).filter({ visible: true });
+const overflows = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+const back = (page: Page) => page.evaluate(() => history.back());
+const forward = (page: Page) => page.evaluate(() => history.forward());
+/** What is in front: the list, or the selected tab inside the thread (the conversation where that has no row). */
+const seen = (page: Page) => page.evaluate(() => {
+  const visible = (element: Element) => (element as HTMLElement).checkVisibility({ visibilityProperty: true });
+  if (document.querySelector('.next-mobile-list.is-shown')) return 'list';
+  const tab = [...document.querySelectorAll('.thread-view .next-tab-select[aria-selected="true"]')].find(visible);
+  return tab?.textContent ?? 'conversation';
+});
+const shot = async (page: Page, name: string) => {
+  if (!process.env.SHOTS_DIR) return;
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(process.env.SHOTS_DIR, `${name}.png`) });
+};
+
+const LIGHT = JSON.stringify({ version: 1, global: { presetId: 'custom', name: 'light', palette: { background: '#ffffff', foreground: '#1f2328' }, background: { scope: 'app' } }, customThemes: {}, projectOverrides: {} });
+
+async function signedIn(page: Page, theme?: string) {
+  await page.addInitScript(([token, saved]) => {
+    sessionStorage.setItem('azito_ui_token', token!);
+    localStorage.setItem('azito-language', 'ja');
+    localStorage.setItem('azito.workspaceFrame', 'next');
+    if (saved) localStorage.setItem('azito-terminal-theme', saved);
+  }, [hub.harness.uiToken, theme ?? null]);
+}
+
+async function phone(browser: Browser, theme?: string, viewport = PHONE) {
+  const context = await browser.newContext({ viewport, hasTouch: true, isMobile: true, serviceWorkers: 'block', locale: 'ja-JP' });
+  const page = await context.newPage();
+  await signedIn(page, theme);
+  return { context, page };
+}
+
+const keyboard = (page: Page, open: boolean) => page.evaluate((height) => {
+  Object.defineProperty(window.visualViewport!, 'height', { configurable: true, get: () => height });
+  window.visualViewport!.dispatchEvent(new Event('resize'));
+}, open ? ABOVE_KEYBOARD : page.viewportSize()!.height);
+
+const bottomOf = async (locator: ReturnType<Page['locator']>) => {
+  const box = (await locator.boundingBox())!;
+  return box.y + box.height;
+};
+
+/** The height of the conversation's text, which is to keep its share of the screen. */
+const logHeight = async (page: Page) => (await page.locator('.transcript-scroll').filter({ visible: true }).boundingBox())!.height;
+
+async function addTab(page: Page, name: string) {
+  await plus(page).first().tap();
+  await page.getByRole('dialog', { name: 'タブを追加' }).getByRole('button', { name, exact: true }).tap();
+}
+
+for (const [look, theme] of [['dark', undefined], ['light', LIGHT]] as const) {
+  test(`writes, answers and goes back to the list on a phone (${look})`, async ({ browser }) => {
+    test.setTimeout(180_000);
+    await trust();
+    const title = `${look}の仕事`;
+    await thread(title);
+    const { context, page } = await phone(browser, theme);
+    await page.goto(hub.harness.baseUrl);
+    await row(page, title).tap();
+
+    await page.getByRole('combobox', { name: '許可' }).selectOption({ label: '確認する' });
+    await page.getByRole('textbox', { name: '最初の発言' }).filter({ visible: true }).fill('こんにちは、狭い画面で一行に二十文字より多く読めることを確かめます');
+    await page.getByRole('button', { name: '開始' }).tap();
+    await expect(done(page)).toHaveCount(1);
+
+    // One conversation and nothing else: the thread's heading is the one row, with "+" in it.
+    await expect(header(page).getByRole('button', { name: 'タブを追加' })).toBeVisible();
+    await expect(page.locator('.chat-header').filter({ visible: true })).toHaveCount(0);
+    await expect(page.getByRole('tablist').filter({ visible: true })).toHaveCount(0);
+    const bubble = page.locator('.thread-bubble').filter({ visible: true }).first();
+    expect(await bubble.evaluate((element) => parseFloat(getComputedStyle(element.querySelector('.md-content') ?? element).fontSize))).toBeGreaterThanOrEqual(15);
+    await header(page).getByRole('button', { name: 'スレッドのメニュー' }).tap();
+    await expect(page.getByRole('menuitem', { name: '設定' })).toBeVisible();
+    await back(page);
+    await expect(page.getByRole('menuitem', { name: '設定' })).toHaveCount(0);
+
+    // What is written and the button that sends it are above the keyboard.
+    await composer(page).tap();
+    await composer(page).fill('permit:ls');
+    await keyboard(page, true);
+    await expect(bottom(page)).toBeHidden();
+    await expect.poll(() => bottomOf(composer(page))).toBeLessThanOrEqual(ABOVE_KEYBOARD);
+    await expect.poll(() => bottomOf(send(page))).toBeLessThanOrEqual(ABOVE_KEYBOARD);
+    await shot(page, `${look}-390-keyboard`);
+    await send(page).tap();
+    await keyboard(page, false);
+    const allow = page.getByRole('button', { name: '1 回だけ' });
+    await expect(allow).toBeVisible();
+    for (const button of [allow, page.getByRole('button', { name: '断る' })]) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await overflows(page)).toBe(false);
+    await shot(page, `${look}-390-permission`);
+    await allow.tap();
+    await expect(page.getByText('answered: allow').filter({ visible: true })).toHaveCount(1);
+    await shot(page, `${look}-390-conversation`);
+
+    for (const viewport of [{ width: 320, height: 640 }, { width: 667, height: 375 }]) {
+      await page.setViewportSize(viewport);
+      await expect(send(page)).toBeInViewport({ ratio: 1 });
+      expect(await overflows(page)).toBe(false);
+      await shot(page, `${look}-${viewport.width}-conversation`);
+    }
+    // On its side the conversation keeps half of the height.
+    expect(await logHeight(page)).toBeGreaterThanOrEqual(375 / 2);
+    await page.setViewportSize(PHONE);
+
+    // A press begun on one button of the heading is not taken by another.
+    await plus(page).first().dispatchEvent('pointerdown', { pointerId: 7, isPrimary: true });
+    await header(page).getByRole('button', { name: 'スレッドのメニュー' }).dispatchEvent('click');
+    await expect(page.getByRole('menuitem')).toHaveCount(0);
+
+    await addTab(page, 'ファイル');
+    await page.locator('.files-list .row-hover', { hasText: 'memo.txt' }).filter({ visible: true }).tap();
+    await expect(page.locator('.cm-content').filter({ visible: true })).toContainText('b 0');
+    await expect.poll(() => overflows(page)).toBe(false);
+    await shot(page, `${look}-390-files`);
+    await addTab(page, 'Git');
+    const changed = page.locator('.git-body').filter({ visible: true }).getByRole('button', { name: 'memo.txt' });
+    await expect(changed).toBeVisible();
+    await shot(page, `${look}-390-git`);
+    await changed.tap();
+    await expect(page.locator('.git-diff').filter({ visible: true })).toContainText('b 0');
+    await expect.poll(() => overflows(page)).toBe(false);
+    // A long line scrolls inside its hunk, the screen does not.
+    const hunk = page.locator('.git-diff .diff-hunk').filter({ visible: true }).first();
+    expect(await hunk.evaluate((element) => { element.scrollLeft = 200; return element.scrollLeft; })).toBe(200);
+    await hunk.evaluate((element) => { element.scrollLeft = 0; });
+    await shot(page, `${look}-390-diff`);
+
+    // Each "back" changes what is seen, down to the list.
+    const steps = [await seen(page)];
+    for (let i = 0; i < 8 && steps.at(-1) !== 'list'; i++) {
+      await back(page);
+      await expect.poll(() => seen(page)).not.toBe(steps.at(-1));
+      steps.push(await seen(page));
+    }
+    expect(steps.at(-1)).toBe('list');
+    expect(steps).toHaveLength(5);
+    await forward(page);
+    await expect.poll(() => seen(page)).not.toBe('list');
+
+    await page.getByRole('button', { name: 'アクティビティ', exact: true }).filter({ visible: true }).tap();
+    await expect(page.locator('[data-section="references"]').filter({ visible: true })).toBeVisible();
+    expect(await overflows(page)).toBe(false);
+    await shot(page, `${look}-390-activity`);
+    await page.locator('[data-section="references"]').filter({ visible: true }).getByRole('button', { name: 'すべて表示' }).tap();
+    await expect(page.locator('.references-tab').filter({ visible: true })).toBeVisible();
+    expect(await overflows(page)).toBe(false);
+    await shot(page, `${look}-390-references`);
+    await addTab(page, 'ターミナル');
+    await page.getByRole('dialog').getByRole('button', { name: '作成して追加' }).tap();
+    await expect(page.locator('.xterm-screen').filter({ visible: true })).toBeVisible();
+    expect(await overflows(page)).toBe(false);
+    await shot(page, `${look}-390-terminal`);
+    await context.close();
+  });
+}
+
+test('goes back and forward through the tabs on a wide screen, and adds one entry to leave for a whole page', async ({ page }) => {
+  await signedIn(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await thread('広い画面のひとつめ');
+  await thread('広い画面のふたつめ');
+  await page.goto(hub.harness.baseUrl);
+  const sidebar = page.getByRole('complementary');
+  const selected = (name: string) => expect(page.getByRole('tab', { name: new RegExp(name) })).toHaveAttribute('aria-selected', 'true');
+  const length = () => page.evaluate(() => (history.state as { idx: number }).idx);
+  await sidebar.getByRole('treeitem', { name: /広い画面のひとつめ/ }).click();
+  await selected('広い画面のひとつめ');
+  await sidebar.getByRole('treeitem', { name: /広い画面のふたつめ/ }).click();
+  await selected('広い画面のふたつめ');
+  const at = await length();
+  await sidebar.getByRole('treeitem', { name: /広い画面のふたつめ/ }).click();
+  await expect.poll(length).toBe(at);
+
+  await back(page);
+  await selected('広い画面のひとつめ');
+  await forward(page);
+  await selected('広い画面のふたつめ');
+
+  await sidebar.getByRole('link', { name: 'プロジェクト' }).or(sidebar.getByRole('button', { name: 'プロジェクト', exact: true })).first().click();
+  await expect(page).toHaveURL(/\/projects$/);
+  await expect.poll(length).toBe(at + 1);
+  await back(page);
+  await expect(page).not.toHaveURL(/\/projects$/);
+  await selected('広い画面のふたつめ');
+});

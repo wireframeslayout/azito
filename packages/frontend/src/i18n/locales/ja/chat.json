@@ -52,6 +52,7 @@
   "status": {
     "unreachable": "{{server}} につながりません",
     "changeSettings": "モデルと設定を変える: {{value}}",
+    "more": "サーバーとブランチ",
     "label": "このチャットの設定",
     "fromNextStart": "次の起動から: {{value}}",
     "checking": "確認中"

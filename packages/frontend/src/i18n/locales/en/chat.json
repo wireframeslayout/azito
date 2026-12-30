@@ -52,6 +52,7 @@
   "status": {
     "unreachable": "Cannot reach {{server}}",
     "changeSettings": "Change the model and settings: {{value}}",
+    "more": "Server and branch",
     "label": "Settings of this chat",
     "fromNextStart": "From the next start: {{value}}",
     "checking": "Checking"

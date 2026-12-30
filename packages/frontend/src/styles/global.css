@@ -151,6 +151,8 @@
   --font-sm: 12px;
   --font-md: 13px;
   --font-base: 14px;
+  /* What a conversation is read in on a phone. */
+  --font-reading: 15px;
   --font-lg: 16px;
   --font-xl: 22px;
 }
@@ -289,6 +291,9 @@
   padding: 0;
   box-sizing: border-box;
 }
+
+/* A line of a diff that does not fit is cut; the new screen's narrow form scrolls it instead (gitTab.css). */
+.diff-code { overflow: hidden; text-overflow: ellipsis; }
 
 /* Prevent double-tap zoom while keeping pinch zoom */
 html {

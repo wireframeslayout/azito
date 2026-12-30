@@ -53,6 +53,11 @@ button.chat-new-chip:focus-visible, .chat-new-choice:focus-within { outline: 2px
 .chat-new-place { display: contents; }
 .chat-new-cancel { margin-left: auto; background: transparent; color: var(--text-dim); }
 @media (max-width: 768px) {
+  /* A select is 16px where a finger presses it (or iOS zooms in): the chips beside it are written the same. */
+  .next-frame .chat-new-chip { font-size: var(--font-lg); }
+  /* A card or a notice takes the width it has, and its buttons a finger's height. */
+  .next-frame .chat-request { width: 100%; }
+  .next-frame .chat-session .btn, .next-frame .chat-request input { min-height: var(--touch-target); }
   .chat-new { padding-top: 0; }
   .chat-new-settings { row-gap: var(--space-5); }
   .chat-new-choice select { height: var(--touch-target); margin: calc((var(--space-6) - var(--touch-target)) / 2) 0; }
@@ -79,10 +84,12 @@ button.chat-new-chip:focus-visible, .chat-new-choice:focus-within { outline: 2px
 .chat-schedules ul:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .chat-schedules li { flex-wrap: wrap; font-size: var(--font-sm); }
 .chat-schedules li > :first-child { flex: 1 1 12em; min-width: 0; }
+.chat-status-row { display: flex; align-items: center; gap: var(--space-1); min-width: 0; container-type: inline-size; }
+.chat-status-more { display: none; }
 .chat-status {
-  position: relative; font-family: var(--font-prose);
+  flex: 1; min-width: 0; position: relative; font-family: var(--font-prose);
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); min-height: var(--space-6); margin: var(--space-1) 0 0;
-  font-size: var(--font-sm); color: var(--text-dim); container-type: inline-size;
+  font-size: var(--font-sm); color: var(--text-dim);
 }
 .chat-status div { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .chat-status dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -96,11 +103,23 @@ button.chat-new-chip:focus-visible, .chat-new-choice:focus-within { outline: 2px
   border: none; border-radius: var(--radius-sm); color: var(--text); font: inherit; cursor: pointer;
 }
 .chat-status-button:hover { background: var(--bg-hover); }
-.chat-status-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.chat-status-button:focus-visible, .chat-status-rest:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Narrow: the server is in the folder's title and the settings; the folder keeps its end. */
 @container (max-width: 420px) {
   .chat-status .chat-status-server { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .chat-status .chat-status-folder dd { max-width: calc(var(--space-5) * 7); }
+}
+/* The new screen on a phone: what is left out of the line is behind "…", and what can be pressed is as tall as a finger. */
+@media (max-width: 768px) {
+  .next-frame .chat-status-button, .next-frame .chat-status-rest { justify-content: center; min-width: var(--touch-target); min-height: var(--touch-target); }
+  /* The badge's own size is inline. */
+  .next-frame .chat-status-permission dd > span { font-size: var(--font-sm) !important; }
+  @container (max-width: 420px) {
+    .next-frame .chat-status .chat-status-branch { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .next-frame .chat-status-more { display: block; }
+    .next-frame .chat-status-rest { display: inline-flex; align-items: center; padding: 0; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--text); cursor: pointer; }
+    .next-frame .chat-status-rest:hover, .next-frame .chat-status-rest:active { background: var(--bg-hover); }
+  }
 }
 .chat-mark { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--text-dim); }
 .chat-mark.is-idle { width: 6px; height: 6px; opacity: 0.4; }
