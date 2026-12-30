@@ -4,6 +4,7 @@ import { useIsReadOnly } from '../../hooks/useAuthSelf';
 import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
 import { useWorkspaceTargets } from '../../hooks/useWorkspaceTargets';
 import ReadScopeGate from '../ReadScopeGate';
+import { ThreadActivityContext, type ActivityHost } from './activity/threadActivityContext';
 import { Button, EmptyState, LoadingState, Notice } from '../ui';
 import ConversationLayers from './ConversationLayers';
 import ConversationTabs from './ConversationTabs';
@@ -155,9 +156,27 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
     </div>
   );
 
+  const activity: ActivityHost = {
+    threadId,
+    detail,
+    open: tabs.open,
+    canOpen: tabs.canOpen,
+    selectConversation: (id) => {
+      select(id);
+      tabs.select(`conversations:${threadId}`);
+    },
+  };
+
   return (
     <div className="thread-view">
-      <ThreadHeader thread={data} shown={selected ?? null} archive={archive} onChanged={refresh} />
+      <ThreadHeader
+        thread={data}
+        shown={selected ?? null}
+        archive={archive}
+        onChanged={refresh}
+        activity={activity}
+        isVisible={isVisible}
+      />
       <ThreadFailureNotice archive={archive} parent={data.parent} />
       {error && (
         <div className="thread-notice">
@@ -166,7 +185,9 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
             : <Notice tone="danger" role="alert" sub={error.error} action={retry}>{t('thread.loadFailed')}</Notice>}
         </div>
       )}
-      <ThreadPanes threadId={threadId} tabs={tabs} isVisible={isVisible} renderChat={chat} />
+      <ThreadActivityContext.Provider value={activity}>
+        <ThreadPanes threadId={threadId} tabs={tabs} isVisible={isVisible} renderChat={chat} />
+      </ThreadActivityContext.Provider>
     </div>
   );
 }

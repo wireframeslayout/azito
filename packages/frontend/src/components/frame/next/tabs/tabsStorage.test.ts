@@ -17,6 +17,7 @@ const SAMPLES: { [K in TabKindName]: TabData[K] } = {
   diff: { serverName: 'local', path: '/work', baseBranch: 'main', projectId: 1 },
   actions: { threadId: 612 },
   conversations: { threadId: 612 },
+  activity: { threadId: 612 },
   'new-thread': { projectId: 1 },
 };
 /** Kinds whose data may be empty. */
@@ -35,9 +36,12 @@ describe('the table of kinds', () => {
     const state = openTab(openTab(EMPTY, { key: idOf(kind), kind, data: SAMPLES[kind], title: 'T' } as never), { key: 'chat:9', kind: 'chat', data: { projectId: 1, sessionId: 9 }, title: null });
     saveTabs(TABS_KEY, { state: selectTab(state, idOf(kind)), envelope: {} });
     // Read back where the kind may be.
-    const loaded = loadTabs(TABS_KEY, kindFor({ kind }).level === 'thread' ? threadRules(612) : undefined).state;
+    const rules = kindFor({ kind }).level === 'thread' ? threadRules(612) : undefined;
+    const loaded = loadTabs(TABS_KEY, rules).state;
     expect(activeKey(loaded)).toBe(idOf(kind));
-    expect(loaded.tabs).toMatchObject([{ status: 'ok', kind, data: SAMPLES[kind], title: 'T' }, { key: 'chat:9', openerId: idOf(kind) }]);
+    // A thread's own tabs always have the conversations, in front of what was saved without them.
+    const added = rules && kind !== 'conversations' ? [{ kind: 'conversations' }] : [];
+    expect(loaded.tabs).toMatchObject([...added, { status: 'ok', kind, data: SAMPLES[kind], title: 'T' }, { key: 'chat:9', openerId: idOf(kind) }]);
   });
 
   it.each(KINDS)('reads no %s data with a missing field, a wrong type, or null', (kind) => {

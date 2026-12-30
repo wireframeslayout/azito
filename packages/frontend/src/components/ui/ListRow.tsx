@@ -52,6 +52,8 @@ interface ListRowProps {
   disabled?: boolean;
   ariaLabel?: string;
   style?: CSSProperties;
+  /** On the list item, for what is drawn over the whole row. */
+  className?: string;
 }
 
 const ICON_TONES: Record<'default' | 'accent' | 'plain', CSSProperties> = {
@@ -76,7 +78,7 @@ const rowInnerSmStyle: CSSProperties = {
   gap: 8,
 };
 
-export function ListRow({ icon, iconTone = 'default', title, description, chips, rightActions, selected, accentColor, size = 'md', onClick, href, showChevron, disabled, ariaLabel, style }: ListRowProps) {
+export function ListRow({ icon, iconTone = 'default', title, description, chips, rightActions, selected, accentColor, size = 'md', onClick, href, showChevron, disabled, ariaLabel, style, className: itemClassName }: ListRowProps) {
   const isSm = size === 'sm';
   const isMobile = useIsMobile();
   const iconSize = isSm ? 24 : 30;
@@ -201,7 +203,7 @@ export function ListRow({ icon, iconTone = 'default', title, description, chips,
   );
 
   return (
-    <li style={style}>
+    <li style={style} className={itemClassName}>
       {href ? (
         <a href={href} target="_blank" rel="noopener noreferrer" className={className} aria-label={ariaLabel}
           style={{ ...baseStyle, color: 'inherit', textDecoration: 'none' }}>
