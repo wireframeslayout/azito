@@ -250,9 +250,19 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 - 同じスレッドに、動いているか待っている実行（新旧どちらも）、または停止の後片付け中の実行があるときは断る。
 - 書いた直後にハブが止まっても、起動のあとに続きから始まる。
 - スレッドをしまうと、会話を閉じる前に実行を止める。
-- 止めた・終わった `steps` の実行の作業ツリーがある間は、そのスレッドで Unit の実行を始められない（409 `steps_worktree_kept`。作り直すとコミットしていない変更が消えるため）。作業ツリーを移すか消してから、もう一度実行する。
+- 枝の名前は `git check-ref-format --branch` の決まりで確かめる（`invalid_branch`）。
 
 始められない理由の主なもの: `thread_archived`・`project_required`・`run_active`・`trust_required`・`outside_project`・`no_base_branch`・`worktree_exists`（`new` で場所がふさがっている）・`branch_exists` / `branch_in_use`・`no_previous_worktree` / `worktree_missing` / `worktree_other_server` / `branch_changed`（`continue`）・`server_unsupported`・`isolated_server`・`harness_unsupported`・`extra_args_unsupported`・`unknown_variables`・`input_policy_deny`。
+
+#### ワークフローが残したものの扱い
+
+- `steps` の実行が作った（続けて使った）作業ツリーは、**コミットしていない変更（未追跡のファイルを含む）があるか、確かめられない間は、消さない・作り直さない**。ブランチに乗っていない（detached）ときも残す。枝は、どの場合も自動では消さない。
+  - スレッドをしまう（サブスレッドを含む）: 変更が無ければ作業ツリーだけを片付ける。残したものは、返事の `keptWorktrees` に理由つきで入る。戻したあと `continue` で続けられる。
+  - タスクを消す: 変更があれば 409 `worktree_has_changes` で、タスクも消さない。
+  - Unit の実行（実行・承認・続きの指示・やり直し・復元）: 作業ツリーがある間は 409 `steps_worktree_kept`。作業ツリーを片付けたあとも、Unit の実行は前の実行の場所と枝を引き継がず、ワークフローが使った枝を作り直さない。
+- 止まったと確かめられない会話がある間は「動いている」とみなす。`stop` は 409 `steps_still_running` と残っているものを返し、もう一度の `stop` で止め直す。その間は、新しい実行（新旧どちらも）・タスクやプロジェクトの削除・しまう操作を断る。ハブを再起動しても同じ。
+- ステップを会話に渡す前に、作業ツリーの場所・リポジトリ・枝が始めた時のままかを毎回確かめる。違えば渡さず、確認として理由を出す。**同じ実行のステップが枝を替えた場合も同じ**で、次のステップは人の確認で止まる。
+- 同じ枝を 2 つの実行に使わせない（`git worktree add --force` は使わない）。後から来た方は、最初のステップの確認に `branch_in_use` が出る。
 
 ## 裏の作業
 

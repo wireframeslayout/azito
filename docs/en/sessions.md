@@ -250,9 +250,19 @@ The API that makes a `steps` run on a thread. Operator only (conversation keys, 
 - A thread with a run of either kind at work or waiting, or one still being stopped, is refused.
 - A hub that stops right after writing the run goes on with it after the start.
 - Archiving a thread stops its run before closing its conversations.
-- While the worktree of a stopped or ended `steps` run is there, no Unit execution starts on that thread (409 `steps_worktree_kept`: making it again would lose what is not committed). Move or remove the worktree, then run again.
+- A branch name is checked by the rule of `git check-ref-format --branch` (`invalid_branch`).
 
 Main reasons it cannot start: `thread_archived`, `project_required`, `run_active`, `trust_required`, `outside_project`, `no_base_branch`, `worktree_exists` (the place is taken, `new`), `branch_exists` / `branch_in_use`, `no_previous_worktree` / `worktree_missing` / `worktree_other_server` / `branch_changed` (`continue`), `server_unsupported`, `isolated_server`, `harness_unsupported`, `extra_args_unsupported`, `unknown_variables`, `input_policy_deny`.
+
+#### What a workflow run leaves
+
+- The worktree a `steps` run made (or went on in) is **not removed or made again while it holds changes that are not committed (untracked files included), or while that cannot be told**. It is also kept when it is on no branch. A branch is never removed automatically.
+  - Archiving a thread (subthreads too): a clean worktree alone is removed. What is kept is listed with its reason in `keptWorktrees` of the answer; after restoring the thread, go on in it with `continue`.
+  - Deleting a task: with changes it answers 409 `worktree_has_changes` and the task stays.
+  - A Unit execution (execute, approval, follow-up, retry, restore): 409 `steps_worktree_kept` while the worktree is there. After it is gone, a Unit run takes over neither the place nor the branch, and does not make a workflow branch again.
+- A conversation that is not seen to have stopped counts as at work. `stop` answers 409 `steps_still_running` with what is left, and another `stop` asks again. Meanwhile new runs of either kind, deleting the task or project and archiving are refused, also after a restart of the hub.
+- Before anything is said to a step's conversation, the worktree's place, repository and branch are checked to be those of the start. If not, nothing is said and the reason waits for a person. **The same holds when a step of the run itself changed the branch**: the next step stops for a person.
+- One branch is never given to two runs (`git worktree add --force` is not used). The later one shows `branch_in_use` at its first step.
 
 ## Background work
 
