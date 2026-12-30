@@ -81,6 +81,8 @@ function Form({ projectId, onCreated, onCancel, draftKey, create = createSession
   const { agents } = useAgentDefinitions('worker');
   const [refusal, setRefusal] = useState<SessionRefusal | null>(initialRefusal);
   const [busy, setBusy] = useState(false);
+  /** A place was chosen here: what the form was asked for from no longer says where it starts. */
+  const [placeChosen, setPlaceChosen] = useState(false);
   // What was chosen for another project is not of this one. What was written stays.
   const [chosenFor, setChosenFor] = useState(projectId);
   if (chosenFor !== projectId) {
@@ -88,6 +90,7 @@ function Form({ projectId, onCreated, onCancel, draftKey, create = createSession
     setSelectedServer('');
     setCwd('');
     setRefusal(null);
+    setPlaceChosen(true);
   }
   const start = useStartFolders(projectId, selectedServer);
   const ready = !start.loading && !start.error && start.servers.length > 0;
@@ -122,7 +125,6 @@ function Form({ projectId, onCreated, onCancel, draftKey, create = createSession
   const selected = ready ? start.folders.find((folder) => folder.cwd === cwd) ?? start.folders[0] : undefined;
   const selectedCwd = selected?.cwd;
   // Asked for from a folder a conversation cannot start in: another is offered, and that is said until one is chosen.
-  const [placeChosen, setPlaceChosen] = useState(false);
   const askedRow = start.servers.find((row) => row.serverName === askedPlace?.serverName);
   const askedMissed = !!askedPlace && !placeChosen && ready && !start.foldersLoading && start.folders.length > 0
     && (!askedRow || (askedPlace.cwd !== undefined && askedPlace.cwd !== askedRow.workingDirectory

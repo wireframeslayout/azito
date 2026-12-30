@@ -179,8 +179,11 @@ describe('the sections of a project', () => {
     view.again();
     expect(screen.getByRole('alert')).toHaveTextContent('This project was not found');
     expect(editor.value).toBe('written');
+    expect(screen.queryByRole('button', { name: 'Start a thread here' })).not.toBeInTheDocument();
     await section('Settings');
     expect(screen.queryByText('the settings')).not.toBeInTheDocument();
+    // Said once: by the section's own place, without the notice above it too.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await section('Files');
     expect(editor.value).toBe('written');
   });

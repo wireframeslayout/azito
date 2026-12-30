@@ -422,4 +422,10 @@ describe('a form asked for from a folder', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'folder' }), { target: { value: '/p' } });
     expect(screen.queryByText('askedFolderMissing')).not.toBeInTheDocument();
   });
+
+  it('says nothing of that folder once another project is chosen', () => {
+    show({ projectId: 1, serverName: 'local', cwd: '/elsewhere' });
+    fireEvent.change(project(), { target: { value: '2' } });
+    expect(screen.queryByText('askedFolderMissing')).not.toBeInTheDocument();
+  });
 });

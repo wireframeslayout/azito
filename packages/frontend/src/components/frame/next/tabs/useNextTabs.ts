@@ -178,17 +178,21 @@ export function useTabSet(config: TabSetConfig): TabSet {
   const setFailed = useCallback((key: string, hasFailed: boolean) => putFailed(key, hasFailed || undefined), [putFailed]);
   const setWatched = useCallback((key: string, id: string | null) => putWatched(key, id ?? undefined), [putWatched]);
 
-  // A tab not drawn yet hears of a new name only from the list, which an archived thread leaves.
-  useEffect(() => {
+  // A tab not drawn yet hears of a new name only from a list, which an archived thread or a deleted project leaves.
+  const followNames = (list: 'threads' | 'projects') => {
     if (readOnly) return;
     setState((current) => current.tabs.reduce((next, tab) => {
       if (tab.status !== 'ok') return next;
-      const name = kindFor(tab).listedName?.(tab.data, { t, chats, threads, projects }) ?? null;
+      const { listed } = kindFor(tab);
+      const name = listed?.in === list ? listed.name(tab.data, { t, chats, threads, projects }) : null;
       return name === null ? next : setTabTitle(next, tab.key, name);
     }, current));
-    // Only when the list is read anew: what a tab has drawn since may be newer than the list.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [threads, projects, readOnly]);
+  };
+  // Each only when its own list is read anew: what a tab has drawn since may be newer than the list.
+  /* eslint-disable react-hooks/exhaustive-deps */
+  useEffect(() => followNames('threads'), [threads, readOnly]);
+  useEffect(() => followNames('projects'), [projects, readOnly]);
+  /* eslint-enable react-hooks/exhaustive-deps */
 
   const items: TabItem[] = state.tabs.map((tab) => {
     const describe = (title: string) => ({

@@ -150,7 +150,7 @@ export interface TabKind<D> {
   renameServer(data: D, currentName: (name: string) => string): D;
   title(data: D, savedTitle: string | null, context: TabTitleContext): string;
   /** The name a list gives it now, to be saved too: the list may stop naming it. Null when none does. */
-  listedName?(data: D, context: TabTitleContext): string | null;
+  listed?: { in: 'threads' | 'projects'; name(data: D, context: TabTitleContext): string | null };
   icon(data: D, title: string): { name: IconName; color?: string };
   Body: ComponentType<TabBodyProps<D>>;
   closable: boolean;

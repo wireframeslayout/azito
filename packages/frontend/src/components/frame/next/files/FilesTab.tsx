@@ -141,7 +141,7 @@ function ListColumn({ data, context, selection, open, onOpen, onSettings }: {
 type FilesViewProps<D extends FilesData> = Pick<TabBodyProps<D>, 'data' | 'setData' | 'setDirty'> & {
   owner: PlaceOwner;
   open: FilesProps['open'];
-  /** Added at the end of the head. */
+  /** Added at the end of the head, while the project is there. */
   headExtra?: ReactNode;
   /** Where a folder that is missing can be registered. */
   onSettings?: () => void;
@@ -205,7 +205,7 @@ export function FilesView<D extends FilesData>({ owner, data, open, setData, set
             void selection.changeSource(source).then((changed) => { if (changed) setNarrowShows('list'); });
           }}
         />
-        {headExtra && <div className="files-extra">{headExtra}</div>}
+        {headExtra && place.project === 'ok' && <div className="files-extra">{headExtra}</div>}
       </div>
       {reason !== null && (
         <Notice

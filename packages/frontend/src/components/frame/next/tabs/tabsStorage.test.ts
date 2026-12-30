@@ -231,7 +231,7 @@ describe('where the kinds are told apart', () => {
 });
 
 describe('the tab of a project', () => {
-  const { parse, idOf, renameServer, title, listedName } = kindFor({ kind: 'project' });
+  const { parse, idOf, renameServer, title, listed } = kindFor({ kind: 'project' });
   const context = { t: ((key: string) => key) as never, chats: [], threads: [], projects: [{ id: 1, name: 'alpha' }] };
 
   it('is one for each project and one for all of them', () => {
@@ -259,8 +259,8 @@ describe('the tab of a project', () => {
 
   it('is named by the project, then by what was saved once it is gone', () => {
     expect(title({ projectId: 1 } as never, 'old', context)).toBe('alpha');
-    expect(listedName!({ projectId: 1 } as never, context)).toBe('alpha');
+    expect(listed!.name({ projectId: 1 } as never, context)).toBe('alpha');
     expect(title({ projectId: 9 } as never, 'old', context)).toBe('old');
-    expect(listedName!({ projectId: 9 } as never, context)).toBeNull();
+    expect(listed!.name({ projectId: 9 } as never, context)).toBeNull();
   });
 });

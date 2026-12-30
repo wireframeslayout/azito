@@ -275,7 +275,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     threadOf: (data) => data.threadId,
     renameServer: (data) => data,
     // A thread of a conversation that has no name yet has an empty title.
-    listedName: threadName,
+    listed: { in: 'threads', name: threadName },
     title: (data, savedTitle, context) => (threadName(data, context) ?? savedTitle) || `#${data.threadId}`,
     icon: () => ({ name: 'transcript' }),
     Body: ThreadBody,
@@ -478,7 +478,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
       }),
       ...(data.git && { git: renameServerField(data.git, currentName) }),
     }),
-    listedName: projectName,
+    listed: { in: 'projects', name: projectName },
     title: (data, savedTitle, context) => (data.projectId === undefined
       ? context.t('workspace:projectTab.all')
       : projectName(data, context) ?? savedTitle ?? `#${data.projectId}`),

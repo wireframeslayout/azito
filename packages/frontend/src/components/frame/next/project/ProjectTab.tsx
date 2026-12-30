@@ -18,6 +18,7 @@ export default function ProjectTab({ data, isVisible, open, setData, setDirty }:
   const [drawn, setDrawn] = useState<ReadonlySet<ProjectSectionId>>(() => new Set());
   if (!gone && !drawn.has(selected.id)) setDrawn(new Set(drawn).add(selected.id));
   const choose = (section: ProjectSectionId) => setData({ section });
+  const isKept = (section: (typeof sections)[number]) => drawn.has(section.id) && (!gone || section.keepsWhenGone);
 
   return (
     <div className="project-tab">
@@ -31,12 +32,11 @@ export default function ProjectTab({ data, isVisible, open, setData, setDirty }:
           />
         </div>
       )}
-      {gone && <Notice tone="warning" role="alert" style={{ margin: 'var(--space-2)', flexShrink: 0 }}>{t('projectTab.notFound')}</Notice>}
+      {gone && isKept(selected) && <Notice tone="warning" role="alert" style={{ margin: 'var(--space-2)', flexShrink: 0 }}>{t('projectTab.notFound')}</Notice>}
       <div className="project-body">
         {sections.map((section) => {
           const isShown = section === selected;
-          const keeps = drawn.has(section.id) && (!gone || section.keepsWhenGone);
-          if (!keeps) return isShown && gone ? <EmptyState key={section.id} title={t('projectTab.notFound')} /> : null;
+          if (!isKept(section)) return isShown && gone ? <EmptyState key={section.id} title={t('projectTab.notFound')} /> : null;
           const { Body } = section;
           return (
             <div key={section.id} className={isShown ? 'project-section' : 'project-section is-away'} inert={!isShown}>

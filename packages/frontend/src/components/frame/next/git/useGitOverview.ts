@@ -91,12 +91,12 @@ async function readProjectChanges(server: string, place: Record<string, string>,
 async function readOverview(target: GitTarget, fresh: boolean, onBranch: (branch: GitOverview['branch']) => void): Promise<GitOverview> {
   const { owner, projectId, serverName, path, api } = target;
   const server = encodeURIComponent(serverName);
-  const readProject = () => okBody<Project>(callApiWithStatusAt('GET /api/projects/:id', `/projects/${projectId}`));
-  const projectRead = readProject();
   const { row, threadBase } = owner.kind === 'thread'
     ? await readMergeBase(owner.thread.id, projectId, serverName, path, api).then((found) => ({ row: found.row, threadBase: found.base }))
     : { row: await readServerRow(projectId, serverName), threadBase: null };
   const place: Record<string, string> = isWorktreePlace(row, path, api) ? { path, worktree: '1' } : { path };
+  // Started only now: what is under way has to be waited for below, or its failure would be nobody's.
+  const projectRead = okBody<Project>(callApiWithStatusAt('GET /api/projects/:id', `/projects/${projectId}`));
   const changes = owner.kind === 'thread'
     ? readDiff(server, place, threadBase ? againstBase(threadBase) : UNCOMMITTED).then((diff): Changes => ({ base: threadBase, missingBase: null, diff }))
     : projectRead.then((project) => readProjectChanges(server, place, project.defaultBranch));
