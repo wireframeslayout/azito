@@ -162,4 +162,9 @@ describe('markdownLinkColor', () => {
     expect(css).toMatch(/\.md-content a \{ color: var\(--md-link\); text-decoration: none; \}/);
     expect(css).toMatch(/\.md-content a:hover \{ text-decoration: underline; \}/);
   });
+
+  it('uses the rendered app surface when a light palette only styles the terminal', () => {
+    const accent = '#0055aa';
+    expect(markdownLinkColor('#0d1117', '#e6edf3', accent)).toBe(`rgb(${rgb(accent).join(', ')})`);
+  });
 });

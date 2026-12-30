@@ -186,7 +186,7 @@ export function TerminalThemeProvider({ children }: { children: React.ReactNode 
     const floatingText = floatingTextColor(surface.getPropertyValue('--surface-base'), surface.getPropertyValue('--surface-fg'), accent);
     if (floatingText) root.style.setProperty('--floating-text', floatingText);
     else root.style.removeProperty('--floating-text');
-    const linkColor = markdownLinkColor(resolvedTheme.palette.background, resolvedTheme.palette.foreground, accent);
+    const linkColor = markdownLinkColor(surface.getPropertyValue('--surface-base'), surface.getPropertyValue('--surface-fg'), accent);
     if (linkColor) root.style.setProperty('--md-link', linkColor);
     else root.style.removeProperty('--md-link');
     return () => {
