@@ -8,7 +8,7 @@ import { workerStartsAsProgram } from '../../shared/os/hostFeature';
 import { HostProfileError } from '../../shared/os/hostProfile';
 import { programFor } from '../agents/workerProgram';
 import type { PaneProgram } from '../tmux/IMuxClient';
-import { changeDirectoryLine } from '../../shared/os/changeDirectoryLine';
+import { changeDirectoryLine, resolveShellDirectory } from '../../shared/os/changeDirectoryLine';
 import { DuplicateAgentSessionError } from './DuplicateAgentSessionError';
 import type { RespawnConversation, RespawnLaunchTarget } from '../agents/SessionStrategy';
 import type { ConversationProbe } from './ConversationProbe';
@@ -1315,7 +1315,7 @@ export class WindowRespawnService {
    */
   private async resolveAllCwds(
     server: ServerConfig,
-    win: { workingDirectory: string | null; paneLayout: PaneLayout | null },
+    win: { workingDirectory: string | null; paneLayout: PaneLayout | null; workerType: string | null },
     allowedRoot: string | null,
   ): Promise<{ paneCwds: Map<number, string>; singleCwd: string | null }> {
     if (win.paneLayout) {
@@ -1329,7 +1329,10 @@ export class WindowRespawnService {
       }
       return { paneCwds, singleCwd: null };
     }
-    if (win.workingDirectory) {
+    // A window without an agent whose folder has gone since (a worktree taken away) is made again, where a window starts.
+    const isGone = !!win.workingDirectory && !win.workerType && !!allowedRoot
+      && !(await this.transportFactory.getFileOps(server).stat(await resolveShellDirectory(() => this.transportFactory.getFileOps(server), win.workingDirectory)));
+    if (win.workingDirectory && !isGone) {
       const singleCwd = await this.resolveContainedCwd(server, win.workingDirectory, allowedRoot, 'window working directory');
       return { paneCwds: new Map(), singleCwd };
     }

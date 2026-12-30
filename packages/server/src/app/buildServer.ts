@@ -49,6 +49,7 @@ import usageRoutes from '../modules/usage/routes';
 import webhookRoutes from '../modules/notifications/webhooks';
 import agentSignalRoutes from '../modules/tasks/turns/agentSignalRoutes';
 import windowsRoutes from '../modules/windows/routes';
+import { plainWindowFolder } from '../modules/windows/plainWindowFolder';
 import windowAttachmentRoutes from '../modules/windows/windowAttachmentRoutes';
 import windowFileRoutes from '../modules/windows/windowFileRoutes';
 import { WindowAttachmentService } from '../modules/windows/WindowAttachmentService';
@@ -663,6 +664,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(windowsRoutes, {
     windowRepo, projectRepo, taskRepo, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory,
     respawnService: windowRespawnService, sleepService: windowSleepService,
+    plainWindowFolder: (projectId, server, directory) =>
+      plainWindowFolder(transportFactory.getFileOps(server), projectServerRepo.find(projectId, server.name)?.workingDirectory || null, directory),
     sessionStrategyFactory, sessionCaptureService, supervisorRegistry,
     windowActivityStatusService, notificationBus, resourceGuard, harnessPrefix, invalidateSessionCache,
     uiToken: wiring.uiToken, buildSecondaryWindowEnv, serverIsolationMutex,

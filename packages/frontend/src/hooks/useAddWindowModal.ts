@@ -313,8 +313,9 @@ export function useAddWindowModal(
       windowBody['window_type'] = 'agent';
       windowBody['worker_type'] = awAgent === 'custom' ? 'generic' : awAgent;
       windowBody['worker_model'] = awAgentModel || undefined;
-      windowBody['working_directory'] = awWorkDir.trim() || undefined;
     }
+    // Also without an agent: making the window again starts it there.
+    windowBody['working_directory'] = awWorkDir.trim() || undefined;
     const registration = await outcomeOf(callApiWithStatusAt('POST /api/projects/:id/windows', `/projects/${effectiveProjectId}/windows`, { body: windowBody as RouteBody<'POST /api/projects/:id/windows'> }) as Promise<unknown> as Promise<{ status: number; body: { ok: boolean; id: number } }>);
     if (registration.kind !== 'ok') {
       // Every later step addresses the registered window, so none of them runs.

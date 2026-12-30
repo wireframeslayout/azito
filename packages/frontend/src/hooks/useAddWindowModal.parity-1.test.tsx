@@ -84,7 +84,7 @@ it('P0243: 追加できたら窓を登録して、すぐそのタブを開く', 
   const view = await opened();
   await submit(view);
   const [, options] = mocks.api.mock.calls.find(([p]) => p === '/projects/1/windows')!;
-  expect(JSON.parse(options.body)).toEqual({ server_name: 'local', tmux_target: 's:w', ref: 'r', label: '' });
+  expect(JSON.parse(options.body)).toEqual({ server_name: 'local', tmux_target: 's:w', ref: 'r', label: '', working_directory: '/srv/app' });
   expect(connect).toHaveBeenCalledWith({ kind: 'windowId', serverName: 'local', windowId: 5, pane: 1 }, 1);
   expect(view.result.current.addWindowOpen).toBe(false);
 });

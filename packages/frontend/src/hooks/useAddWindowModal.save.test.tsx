@@ -193,6 +193,15 @@ it('attaches a task window to its task before the agent is started in it', async
   expect(order).toEqual(['attach', 'launch']);
 });
 
+it('registers the folder of a window without an agent too, so that it is made again there', async () => {
+  failingAt('none');
+  const view = await opened();
+  act(() => { view.result.current.setAwNewSession('new'); view.result.current.setAwWorkDir('/srv/app'); });
+  await act(async () => { await view.result.current.handleAddWindow(); });
+  const [, options] = mocks.api.mock.calls.find(([p]) => p === '/projects/1/windows') as [string, { body: string }];
+  expect(JSON.parse(options.body).working_directory).toBe('/srv/app');
+});
+
 /** The real callee: it answers a failure, it does not throw one. */
 const attachReal = (taskId: number, serverName: string, tmuxTarget: string, label: string, _activate: boolean, extra?: TaskWindowExtra) =>
   attachTaskWindow(taskId, serverName, tmuxTarget, label, extra);
