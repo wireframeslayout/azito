@@ -100,6 +100,8 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
   const takesFocusRef = useRef(takesFocus);
   takesFocusRef.current = takesFocus;
   const hadFocusRef = useRef(false);
+  /** Asked before something is put in by hand: false while the connection still holds input, which is then left out. */
+  const putInRef = useRef<() => boolean>(() => true);
   const termRef = useRef<any>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const fitRef = useRef<any>(null);
@@ -120,7 +122,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
   xtermThemeRef.current = xtermTheme;
 
   const sendSpecialKey = useCallback((key: string) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
+    if (putInRef.current() && wsRef.current?.readyState === WebSocket.OPEN) {
       const seq = SPECIAL_KEY_MAP[key];
       if (seq) wsRef.current.send(seq);
     }
@@ -163,8 +165,18 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
     const noteTyped = (event: KeyboardEvent) => {
       if (!answered && (event.key.length === 1 || event.key === 'Enter' || event.key === 'Backspace' || event.key === 'Process')) typedEarly = true;
     };
-    if (holdsInput) document.addEventListener('keydown', noteTyped, true);
+    // An on-screen keyboard names no key in `keydown`: what it puts in is told by `beforeinput`.
+    const noteInput = () => { if (!answered) typedEarly = true; };
+    if (holdsInput) {
+      document.addEventListener('keydown', noteTyped, true);
+      document.addEventListener('beforeinput', noteInput, true);
+    }
     const takesInput = () => !holdsInput || answered;
+    putInRef.current = () => {
+      if (takesInput()) return true;
+      typedEarly = true;
+      return false;
+    };
     async function init() {
       const [{ Terminal }, { FitAddon }, { WebLinksAddon }] = await Promise.all([
         import('@xterm/xterm'),
@@ -192,7 +204,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
         event.preventDefault();
         event.stopPropagation();
         terminal.focus();
-        if (takesInput() && wsRef.current?.readyState === WebSocket.OPEN) {
+        if (putInRef.current() && wsRef.current?.readyState === WebSocket.OPEN) {
           wsRef.current.send(text);
         }
       };
@@ -425,6 +437,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
         document.removeEventListener('paste', documentPasteHandler, true);
       }
       document.removeEventListener('keydown', noteTyped, true);
+      document.removeEventListener('beforeinput', noteInput, true);
       if (resizeHandler) {
         window.removeEventListener('resize', resizeHandler);
       }

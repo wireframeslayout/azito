@@ -243,6 +243,19 @@ describe('the keyboard', () => {
     expect(terminalTextarea(0)).not.toHaveFocus();
   });
 
+  it.each([
+    ['a paste', (textarea: Element) => fireEvent.paste(textarea, { clipboardData: { getData: () => 'rm' } })],
+    // An on-screen keyboard names no key in `keydown`.
+    ['an on-screen keyboard', (textarea: Element) => fireEvent(textarea, new InputEvent('beforeinput', { bubbles: true, data: 'r' }))],
+  ])('counts %s before the terminal was connected as typing', async (_name, put) => {
+    await atTheTerminal();
+    terminalTextarea(0).focus();
+    await act(async () => { put(terminalTextarea(0)); });
+    await answered();
+    expect(sent()).toEqual([]);
+    expect(terminalTextarea(0)).not.toHaveFocus();
+  });
+
   it('goes to the terminal that was asked for with "Show here"', async () => {
     await mount([{ data: byNumber(1), isVisible: true }, { data: byNumber(2), isVisible: true }]);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Show here' })); });

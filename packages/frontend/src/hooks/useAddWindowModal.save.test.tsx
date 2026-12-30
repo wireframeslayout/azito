@@ -177,6 +177,21 @@ it('opens the terminal only after the agent has been sent to it', async () => {
   expect(connect).toHaveBeenCalledTimes(1);
 });
 
+it('attaches a task window to its task before the agent is started in it', async () => {
+  failingAt('none');
+  const order: string[] = [];
+  const usual = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation((path: string) => {
+    if (path.endsWith('/launch-agent')) order.push('launch');
+    return usual(path);
+  });
+  const attach = vi.fn(async () => { order.push('attach'); });
+  const view = renderHook(() => useAddWindowModal('1', { slug: 'demo' } as never, [{ name: 'local' }] as never, [], refresh, undefined, connect, attach));
+  await act(async () => { await view.result.current.openAddWindow(true, undefined, 9); });
+  await sendNew(view);
+  expect(order).toEqual(['attach', 'launch']);
+});
+
 it('does not create a second window while the first one is being sent', async () => {
   let answer: (body: unknown) => void = () => {};
   mocks.api.mockImplementation((path: string) => (path.includes('/mux/workspaces') ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve({ ok: true, id: 5 })));

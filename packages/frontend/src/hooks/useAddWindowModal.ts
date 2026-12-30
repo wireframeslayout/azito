@@ -327,15 +327,18 @@ export function useAddWindowModal(
     const extra = awAgent !== 'none'
       ? { windowType: 'agent' as const, workerType: awAgent === 'custom' ? 'generic' : awAgent, workerModel: awAgentModel || undefined, workingDirectory: awWorkDir.trim() || undefined }
       : undefined;
-    // Typed before the terminal is opened: what the person types there does not run into the agent's line.
-    if (!newWindowLaunch && agentCmd) {
+    const startAgent = async (): Promise<void> => {
       // ウィンドウ作成後の launch-agent が 409 になった場合はウィンドウ自体は残し、
       // retry では launch-agent のみ force 再送する（ウィンドウを二重作成しない）
-      await launchAgent(created.id, agentCmd, force, where);
-    }
+      if (!newWindowLaunch && agentCmd) await launchAgent(created.id, agentCmd, force, where);
+    };
     if (awTaskId != null) {
+      // Attached first: the hub starts an agent of a task's window under that task's rules (what is blocked for it).
       await onTaskWindowAdded?.(awTaskId, awServer, target, label, true, { ...extra, ref: newRef });
+      await startAgent();
     } else {
+      // Started before the terminal is opened: what the person types there does not run into the agent's line.
+      await startAgent();
       const termRef: TerminalRef = { kind: 'windowId', serverName: awServer, windowId: created.id, pane: 1 };
       onConnect?.(termRef, numericProjectId);
     }
