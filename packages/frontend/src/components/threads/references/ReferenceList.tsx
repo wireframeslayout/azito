@@ -5,6 +5,7 @@ import { useHeldStill } from '../../../hooks/useHeldStill';
 import { useKeptPlaces } from '../../../hooks/useKeptPlaces';
 import { pressValue, usePressGuard } from '../../../hooks/usePressGuard';
 import { OWN_GUARD } from '../../../hooks/usePressedTarget';
+import { lastInputModality } from '../../../lib/inputModality';
 import { formatRelativeTime } from '../../../utils/time';
 import type { ContextMenuItem } from '../../ContextMenu';
 import { MenuButton, VisibleText } from '../../ui';
@@ -81,7 +82,10 @@ export default function ReferenceList({ references, query, removed, target, acti
   };
 
   return (
-    <div {...{ [OWN_GUARD]: true }} {...hold} onPointerDownCapture={(event) => { hold.onPointerDownCapture(); guard.handlers.onPointerDownCapture(event); }}
+    <div {...{ [OWN_GUARD]: true }} {...hold}
+      // Only a keyboard holds the list by its focus: after a click the focus stays on a row, and would hold it for good.
+      onFocus={() => { if (lastInputModality() === 'keyboard') hold.onFocus(); }}
+      onPointerDownCapture={(event) => { hold.onPointerDownCapture(); guard.handlers.onPointerDownCapture(event); }}
       onPointerCancelCapture={guard.handlers.onPointerCancelCapture} onKeyDownCapture={guard.handlers.onKeyDownCapture}
       onClickCapture={guard.handlers.onClickCapture}
     >

@@ -60,8 +60,10 @@ export default function ReferencesSection({ host, isVisible, onOpened }: Section
         references.refresh();
         note.refresh();
       }}
-      emptyText={count === 0 ? t('threadActivity.noReferences') : null}
+      // Said below instead: the way to the tab, where one is added, stays when there is none.
+      emptyText={null}
     >
+      {count === 0 && <p className="activity-empty">{t('threadActivity.noReferences')}</p>}
       <ul className="activity-list">{specs.slice(0, SHOWN).map((row) => <ActivityRow key={row.key} row={row} />)}</ul>
       {read && (
         <div className="activity-more">

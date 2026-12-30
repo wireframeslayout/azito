@@ -42,6 +42,8 @@ function References({ host, isVisible, setDirty }: ReferencesTabProps & { host: 
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState<ThreadReference | null>(null);
   const [highlight, setHighlight] = useState<number | null>(null);
+  /** The place of a row that was just removed: the keyboard goes to what took it. */
+  const [emptied, setEmptied] = useState<{ at: number } | null>(null);
   /** Said in the live region; `seq` says the same words again. */
   const [said, setSaid] = useState<{ text: string; failed: boolean; seq: number } | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -61,6 +63,15 @@ function References({ host, isVisible, setDirty }: ReferencesTabProps & { host: 
     // Once the dialog has gone and the row is there.
     requestAnimationFrame(() => focusWhenUsable(() => buttonOf(highlight)));
   }, [highlight]);
+
+  useEffect(() => {
+    if (!emptied) return;
+    // Drawn without the row by now. Back to the button that adds when there is no row left.
+    focusWhenUsable(() => {
+      const rest = menuButtons();
+      return rest[Math.min(emptied.at, rest.length - 1)]?.querySelector('button') ?? addButton.current;
+    });
+  }, [emptied]);
 
   const actions: ReferenceActions = {
     rename: setRenaming,
@@ -85,11 +96,7 @@ function References({ host, isVisible, setDirty }: ReferencesTabProps & { host: 
           return;
         }
         say(t('threadReferences.removed'));
-        // The row the keyboard was on is gone: to the one that took its place, or back to the button that adds.
-        requestAnimationFrame(() => focusWhenUsable(() => {
-          const rest = menuButtons();
-          return rest[Math.min(at, rest.length - 1)]?.querySelector('button') ?? addButton.current;
-        }));
+        setEmptied({ at });
       });
     },
   };

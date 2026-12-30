@@ -5,8 +5,7 @@
 .references-subtitle { margin: 0; font-size: var(--font-base); }
 .references-inner .filter-field { margin: 0; }
 .references-list { list-style: none; margin: 0; padding: 0; }
-/* Rows out of sight are not laid out: a thread may hold 500. */
-.reference-row { border-radius: var(--radius-md); content-visibility: auto; contain-intrinsic-size: auto 56px; }
+.reference-row { border-radius: var(--radius-md); }
 .reference-row.is-gone { opacity: 0.5; }
 .reference-title { display: block; white-space: normal; overflow-wrap: anywhere; }
 .reference-meta { display: block; overflow: hidden; text-overflow: ellipsis; }

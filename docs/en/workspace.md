@@ -120,7 +120,18 @@ The button left of "⋯" in a thread's header shows what the thread made, what i
 - "Pin to the right" ("Open as a tab" where the panes cannot be split) puts the same into a tab inside the thread. There the history is split by day and older entries can be loaded.
 - Rows do not move while one is pressed or a mouse is over the panel (what waited is shown once it rests for 3 seconds).
 - Changed files are counted per place. Pressing a place opens its diff tab; a cleaned-up worktree, a place that cannot be reached, and a comparison with the base that has untracked files are not pressable and say why.
-- A note, a wiki page and a window have no screen to open them in yet, so their rows cannot be pressed.
+- The rows of a note and of a wiki page cannot be pressed in the activity.
+- "Show all" under "References and note" opens the tab below.
+
+### References and note (the new screen)
+
+What a thread uses (issues, pull requests, files, storage, wiki pages, threads, windows and URLs) in the order it was added, with the note below. There is one tab per thread. The note can only be read here.
+
+- Pressing a row opens what it points at. One that cannot be opened is not pressable and says why (there is no screen for a wiki page yet).
+- "Add reference" takes a URL (issues and pull requests are told apart), `#number` (a thread), `W-number`, a wiki page or a thread. The same target is not added twice. What was not sent stays until the page is reloaded.
+- The menu of a row renames it, marks it as made here or takes the mark off, and removes it after asking. The issue and run pull requests that were added automatically cannot be removed.
+- An archived thread can only be read.
+- Rows do not move while one is pressed, a mouse is over the list or a menu is open. One removed elsewhere keeps its place and cannot be pressed.
 
 ## Actions (new screen)
 

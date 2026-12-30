@@ -303,6 +303,12 @@ describe('the activity panel', () => {
     expect([requests('artifacts'), requests('references'), requests('activity'), requests('changes')]).toEqual([1, 1, 1, 0]);
   });
 
+  it('opens the tab of references from "Show all", also when there is none', async () => {
+    await mount();
+    fireEvent.click(within(section('References and note')).getByRole('button', { name: 'Show all' }));
+    expect(open).toHaveBeenCalledWith('references', { threadId: 612 });
+  });
+
   it('counts no note that was emptied', async () => {
     answers.note = ok({ body: '', version: 3, updatedBy: { kind: 'operator' }, updatedAt: '2027-01-01T00:00:00Z' });
     await mount();

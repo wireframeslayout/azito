@@ -90,7 +90,7 @@ function ActivityBody({ isVisible }: TabBodyProps<TabData['activity']>) {
 function ReferencesBody({ isVisible, setDirty }: TabBodyProps<TabData['references']>) {
   return (
     <ReadScopeGate>
-      <ReferencesTab isVisible={isVisible} setDirty={(dirty) => setDirty(dirty)} />
+      <ReferencesTab isVisible={isVisible} setDirty={setDirty} />
     </ReadScopeGate>
   );
 }
