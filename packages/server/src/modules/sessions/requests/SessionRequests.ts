@@ -101,8 +101,8 @@ export class SessionRequests {
   }
 
   /** What a permission request is about, told beside the tool's name; null for a question, or when nothing says it. */
-  subjectOf({ sessionId, kind, input }: PendingRequest): string | null {
-    return kind === 'permission' && input ? this.rulesShownFor(sessionId)?.subjectOf(input) ?? null : null;
+  subjectOf({ kind, input }: PendingRequest, harness: string): string | null {
+    return kind === 'permission' && input ? findConversationHarness(harness)?.requests.subjectOf(input) ?? null : null;
   }
 
   find(id: number): PendingRequest | null {
