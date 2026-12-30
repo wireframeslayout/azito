@@ -54,9 +54,11 @@ export interface ForkedFrom {
   conversationId: string;
   /** Not seen yet to have gone on from the reply: the file may not hold what was taken over. */
   pending: boolean;
+  /** False: an earlier version started it as an empty conversation. */
+  carried: boolean;
 }
 
-export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'cliRecordOffset' | 'seenConversations' | 'windowState' | 'titleSource' | 'forkedFromSessionId' | 'forkSource' | 'forStep' | 'lastResult' | 'schedulesLeft'> {
+export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'cliRecordOffset' | 'seenConversations' | 'windowState' | 'titleSource' | 'forkedFromSessionId' | 'forkSource' | 'forStep' | 'noFileTools' | 'lastResult' | 'schedulesLeft'> {
   forkedFrom: ForkedFrom | null;
   /** Whether it can be opened in a CLI window: its harness has one in this version. */
   hasTerminal: boolean;
@@ -94,7 +96,7 @@ export interface CreateSessionInput {
   effort: Effort | null;
   permissionMode: PermissionMode;
   /** For a workflow step, under this name. */
-  step?: { title: string };
+  step?: { title: string; writes: boolean };
   /** With `taskId` null: the thread to make along with the conversation. */
   newThread?: NewConversationThread;
   /** The sender's ID: the same one makes one conversation. */
@@ -140,6 +142,8 @@ export interface SessionServiceDeps {
   threadChanged(threadId: number): void;
   /** The message with what its `@W-` references name added, or why it cannot be sent. */
   composeReferences(text: string, sessionId: number): ComposedMessage;
+  /** A cut-off answer of a confirmation goes on as the message `to`; called in the transaction that writes it down. */
+  answerContinued(from: string, to: string): void;
   isUnreachable(sessionId: number): boolean;
   changed(sessionId: number): void;
   warn(message: string): void;
@@ -166,10 +170,13 @@ async function answeredBy(deadline: number, work: Promise<unknown>): Promise<boo
   }
 }
 
-const continuation = (text: string): string => (
-  'The work on my previous message was cut off. Check the conversation and the working tree for what was already done, '
-  + `do not repeat it, and carry on. My previous message was:\n\n${text}`
-);
+const CUT_OFF = 'Check the conversation and the working tree for what was already done, do not repeat it, and carry on.';
+const ANSWER_CUT_OFF = `\n\nThe work on this message was cut off. ${CUT_OFF}`;
+
+const continuation = (text: string): string => `The work on my previous message was cut off. ${CUT_OFF} My previous message was:\n\n${text}`;
+
+/** An answer is told apart by how its text begins: what says it was cut off comes after it, once. */
+const answerContinuation = (text: string): string => (text.endsWith(ANSWER_CUT_OFF) ? text : `${text}${ANSWER_CUT_OFF}`);
 
 export class SessionService {
   constructor(private readonly deps: SessionServiceDeps) {}
@@ -549,6 +556,11 @@ export class SessionService {
     return { stopped: receipt.outcome === 'delivered' };
   }
 
+  /** Whether a step's conversation is given the tools that write files, from the next start of `claude` on. */
+  setStepFileTools(sessionId: number, writes: boolean): void {
+    this.deps.sessions.setNoFileTools(sessionId, !writes);
+  }
+
   /** Settings take effect at the next start of `claude`: an idle one is ended now, a working or scheduled one before a message. */
   update(sessionId: number, change: Partial<SessionSettings>): Promise<SessionView> {
     return this.deps.delivery.exclusive(sessionId, async () => this.applySettings(this.requireOpen(sessionId), change));
@@ -609,8 +621,9 @@ export class SessionService {
       await this.assertSendable(session);
       this.deps.turns.transaction(() => {
         this.deps.turns.resolve(turnId, 'continued');
-        const next = continuation(text);
+        const next = turn.kind === 'answer' ? answerContinuation(text) : continuation(text);
         this.record(session, choice.id, next, turn.kind, next);
+        if (turn.kind === 'answer') this.deps.answerContinued(turn.commandId, choice.id);
       });
       await this.deps.delivery.deliver(session, choice.id);
       return { turn: this.deps.turns.turnOfCommand(choice.id)! };
@@ -765,6 +778,7 @@ export class SessionService {
       sourceConversationId: fork.harnessSessionId,
       conversationId: fork.target,
       pending: !fork.verified,
+      carried: !fork.notCarried,
     };
   }
 
@@ -778,7 +792,7 @@ export class SessionService {
       running: selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0,
       background: background.length > 0,
     });
-    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, titleSource: _titleSource, cliRecordOffset: _cliRecordOffset, forkedFromSessionId, forkSource, forStep: _forStep, lastResult: _lastResult, schedulesLeft: _schedulesLeft, ...shown } = session;
+    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, titleSource: _titleSource, cliRecordOffset: _cliRecordOffset, forkedFromSessionId, forkSource, forStep: _forStep, noFileTools: _noFileTools, lastResult: _lastResult, schedulesLeft: _schedulesLeft, ...shown } = session;
         const runner = this.deps.runners.get(session.id);
     const applied = runner ? conversationHarness(session.harness).settings.applied(runner.launchSignature) : null;
     const latest = this.deps.turns.latest(session.id);

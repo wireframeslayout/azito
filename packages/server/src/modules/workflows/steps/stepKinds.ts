@@ -92,6 +92,11 @@ export function stepKindOf(step: SnapshotStep): StepKind | null {
   return isWorkflowStepKind(name) ? STEP_KINDS[name] : null;
 }
 
+/** Whether the step is to change files. An evaluation never is. */
+export function writesFiles(step: SnapshotStep): boolean {
+  return step.kind !== 'evaluate' && step.writes;
+}
+
 /** How many partners a step asks. A step of a kind nothing can carry out is held on one row. */
 export function lanesOf(step: SnapshotStep): number {
   return stepKindOf(step)?.partners(step).length ?? 1;

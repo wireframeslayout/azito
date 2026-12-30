@@ -87,6 +87,7 @@ export const fileOpRequestSchema = z.discriminatedUnion('op', [
     timeBudgetMs: z.number().int().positive().max(MAX_WALK_TIME_BUDGET_MS),
   }),
   z.object({ op: z.literal('realpath'), path: filePath }),
+  z.object({ op: z.literal('readlink'), path: filePath }),
   z.object({ op: z.literal('writeUploadChunk'), path: filePath, offset: z.number().int().nonnegative(), dataBase64: z.string(), ownerOnly: z.boolean().optional() }),
   z.object({
     op: z.literal('commitUpload'),
@@ -100,7 +101,7 @@ export const fileOpRequestSchema = z.discriminatedUnion('op', [
 export type FileOpRequest = z.infer<typeof fileOpRequestSchema>;
 
 const entryKind = z.enum(['file', 'directory', 'symlink', 'other']);
-const fileStatSchema = z.object({ kind: entryKind, size: z.number(), mtimeMs: z.number(), mode: z.number(), ageMs: z.number().optional() });
+const fileStatSchema = z.object({ kind: entryKind, size: z.number(), mtimeMs: z.number(), ctimeMs: z.number().optional(), mode: z.number(), ageMs: z.number().optional() });
 const errorCode = z.enum(['NOT_FOUND', 'NOT_A_DIRECTORY', 'NOT_A_FILE', 'ALREADY_EXISTS', 'PERMISSION_DENIED', 'TOO_LARGE', 'CONFLICT', 'SYMLINK_REFUSED', 'INVALID_PATH', 'NO_SPACE', 'RESTORE_FAILED', 'UNSUPPORTED', 'FAILED']);
 
 /** The body of a response: the result, or the {@link FileOpsError} the operation ended with (HTTP 200 for both; a bad request is 400). */
@@ -136,6 +137,7 @@ const resultSchemas = {
     timedOut: z.boolean(),
   }),
   realpath: z.string(),
+  readlink: z.string(),
   writeUploadChunk: z.null(),
   commitUpload: z.object({ mtimeMs: z.number(), size: z.number() }),
   hashFile: z.string(),
@@ -173,6 +175,7 @@ async function perform(ops: IFileOps, request: FileOpRequest, signal: AbortSigna
       return ops.searchContent(path, { query, caseSensitive, wholeWord, regex, include, exclude, maxHits, timeBudgetMs });
     }
     case 'realpath': return ops.realpath(request.path);
+    case 'readlink': return ops.readlink(request.path);
     case 'writeUploadChunk': {
       const data = Buffer.from(request.dataBase64, 'base64');
       if (data.length > MAX_FILE_OPS_BYTES) throw new FileOpsError('TOO_LARGE', `Content too large (${data.length} bytes, limit ${MAX_FILE_OPS_BYTES})`, { size: data.length });
@@ -254,6 +257,10 @@ export class RemoteFileOps implements IFileOps {
 
   searchContent(root: string, options: ContentSearchOptions): Promise<ContentSearchResult> {
     return this.call('searchContent', { op: 'searchContent', path: root, ...options });
+  }
+
+  readlink(path: string): Promise<string> {
+    return this.call('readlink', { op: 'readlink', path });
   }
 
   realpath(path: string): Promise<string> {

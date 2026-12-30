@@ -36,6 +36,7 @@ beforeEach(() => {
     references: new SqliteThreadReferenceRepository(db),
     notes: new ThreadNoteService(new SqliteThreadNoteRepository(db), bus),
     notificationBus: bus,
+    answers: { handOver: async () => { throw new Error('not used'); } },
   });
 });
 

@@ -31,6 +31,8 @@ interface RootSwitcherProps {
   selectedPath: string | null;
   onSelect: (path: string | null) => void;
   onWorktreeChange?: (worktree: WorktreeItem | null) => void;
+  /** Says the folder's own name for a selected folder that is no worktree. */
+  nameUnlisted?: boolean;
 }
 
 /** Waits for the server's OS (the selected worktree is matched by path), then shows the switcher. */
@@ -40,7 +42,7 @@ export function RootSwitcher(props: RootSwitcherProps) {
   return <RootSwitcherReady {...props} pathApi={pathApi} />;
 }
 
-function RootSwitcherReady({ serverName, projectId, selectedPath, onSelect, onWorktreeChange, pathApi }: RootSwitcherProps & { pathApi: HostPathApi }) {
+function RootSwitcherReady({ serverName, projectId, selectedPath, onSelect, onWorktreeChange, nameUnlisted, pathApi }: RootSwitcherProps & { pathApi: HostPathApi }) {
   const { t } = useTranslation('files');
   const [open, setOpen] = useState(false);
   const [worktrees, setWorktrees] = useState<WorktreeItem[]>([]);
@@ -48,10 +50,10 @@ function RootSwitcherReady({ serverName, projectId, selectedPath, onSelect, onWo
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const [highlightIdx, setHighlightIdx] = useState(0);
-  const [currentWorktree, setCurrentWorktree] = useState<WorktreeItem | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const onWorktreeChangeRef = useRef(onWorktreeChange);
   onWorktreeChangeRef.current = onWorktreeChange;
 
@@ -65,7 +67,6 @@ function RootSwitcherReady({ serverName, projectId, selectedPath, onSelect, onWo
       const items = 'worktrees' in data ? data.worktrees : [];
       setWorktrees(items);
       const current = selectedPath === null ? (items.find((w) => w.isMain) ?? null) : findByPath(pathApi, items, selectedPath);
-      setCurrentWorktree(current);
       onWorktreeChangeRef.current?.(current);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -117,8 +118,9 @@ function RootSwitcherReady({ serverName, projectId, selectedPath, onSelect, onWo
   };
 
   const handleSelect = useCallback((worktree: WorktreeItem) => {
+    // Before what may ask a question: that gives the focus back to where it was.
+    buttonRef.current?.focus();
     onSelect(worktree.isMain ? null : worktree.path);
-    setCurrentWorktree(worktree);
     onWorktreeChangeRef.current?.(worktree);
     setOpen(false);
   }, [onSelect]);
@@ -146,16 +148,21 @@ function RootSwitcherReady({ serverName, projectId, selectedPath, onSelect, onWo
     } else if (e.key === 'Escape') {
       e.preventDefault();
       setOpen(false);
+      buttonRef.current?.focus();
     }
   }, [filtered, highlightIdx, handleSelect]);
 
-  const name = currentWorktree ? getWorktreeName(currentWorktree, pathApi) : '…';
+  // Derived: a choice the owner does not take leaves the name as it was.
+  const currentWorktree = selectedPath === null ? (worktrees.find((w) => w.isMain) ?? null) : findByPath(pathApi, worktrees, selectedPath);
+  const unlisted = nameUnlisted && !loading && selectedPath !== null ? pathApi.basename(selectedPath) : '…';
+  const name = currentWorktree ? getWorktreeName(currentWorktree, pathApi) : unlisted;
   const isRunning = currentWorktree?.taskStatus != null && RUNNING_STATUSES.has(currentWorktree.taskStatus);
 
   return (
     <div ref={containerRef} style={{ position: 'relative', flexShrink: 0 }}>
       {/* Switcher row */}
       <button
+        ref={buttonRef}
         type="button"
         onClick={handleOpen}
         aria-expanded={open}

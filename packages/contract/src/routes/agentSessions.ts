@@ -63,6 +63,8 @@ export const sessionSchema = z.object({
     conversationId: z.string(),
     /** Not yet seen to have gone on from that reply: its file may not hold what was taken over. */
     pending: z.boolean(),
+    /** False: an earlier version started it as an empty conversation, so nothing was taken over. */
+    carried: z.boolean(),
   }).nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -96,8 +98,8 @@ const turnSchema = z.object({
   sessionId: z.number(),
   /** The ID the sender gave the message. */
   commandId: z.string(),
-  /** `typed`: a message a person sent. `notice`: a notice delivered from another conversation. */
-  kind: z.enum(['typed', 'notice', 'step']),
+  /** `typed`: a message a person sent. `notice`: a notice from another conversation. `answer`: of a confirmation or to-do. */
+  kind: z.enum(['typed', 'notice', 'step', 'answer']),
   state: z.enum(['accepted', 'running', 'completed', 'interrupted', 'broken', 'failed']),
   reason: z.string().nullable(),
   resolution: z.enum(['continued', 'ended']).nullable(),

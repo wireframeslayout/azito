@@ -107,6 +107,7 @@ export interface SessionsDeps {
   /** A thread's row changed with one of its conversations. */
   threadChanged(threadId: number): void;
   composeReferences: SessionServiceDeps['composeReferences'];
+  answerContinued: SessionServiceDeps['answerContinued'];
   notify(sessionId: number): void;
   tools: ConversationTools;
   claudeEnv(server: ServerConfig): Record<string, string>;
@@ -241,7 +242,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     if (agentServerOf(agentHosts, id)) reconnections.add(id);
   };
   const service = new SessionService({
-    sessions, turns, requests, runners, delivery, host, locations, searchLocations, tools: deps.tools, configDir: deps.configDir, threads: deps.threads, threadChanged: deps.threadChanged, composeReferences: deps.composeReferences, changed, warn: deps.warn,
+    sessions, turns, requests, runners, delivery, host, locations, searchLocations, tools: deps.tools, configDir: deps.configDir, threads: deps.threads, threadChanged: deps.threadChanged, composeReferences: deps.composeReferences, answerContinued: deps.answerContinued, changed, warn: deps.warn,
     isUnreachable: (id) => reconnections.isUnreachable(id),
   });
   // What is being picked up now: waited for before the hub closes its database.
@@ -443,9 +444,9 @@ function createRunnerHosts(
           if (err instanceof HubStoppingError) throw err;
           return []; // one that cannot be listed starts nothing either
         });
-        for (const id of stored) if (!agents.sessions.find(id)) machines.set(id, server.name);
+        for (const id of stored) if (!agents.sessions.identity(id)) machines.set(id, server.name);
       }
-      const gone = [...machines].filter(([id]) => !agents.sessions.find(id)).map(([id]) => id);
+      const gone = [...machines].filter(([id]) => !agents.sessions.identity(id)).map(([id]) => id);
       return [...remoteSessionIds(agents), ...gone];
     },
   });

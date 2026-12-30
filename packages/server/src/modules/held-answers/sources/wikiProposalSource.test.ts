@@ -84,7 +84,7 @@ describe('the proposals as a source', () => {
       source: 'wiki_proposal', itemId: id, kind: 'confirm', open: true, rev: '1', irreversible: false, openFirst: false,
       title: 'Page', projectId: 1, threadId: null, sessionId: null,
     });
-    expect(item.choices.map((choice) => [choice.id, choice.label])).toEqual([['apply', '反映'], ['reject', '見送り']]);
+    expect(item.choices.map((choice) => [choice.id, choice.label, choice.labelKey])).toEqual([['apply', '反映', 'apply'], ['reject', '見送り', 'reject']]);
     expect(item.commentable).toBeNull();
     for (const choice of item.choices) {
       expect(() => source.check(id, wikiProposalAnswerSchema.parse(choice.answer))).not.toThrow();

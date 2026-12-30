@@ -50,6 +50,29 @@ it('closes at a press outside, not at one inside or on the anchor', () => {
   expect(dialog).not.toBeInTheDocument();
 });
 
+it('gives the focus back after a press outside on what takes none', async () => {
+  open();
+  const outside = screen.getByText('outside');
+  fireEvent.pointerDown(outside);
+  // What the browser does with a press on nothing that takes the focus.
+  (document.activeElement as HTMLElement).blur();
+  fireEvent.pointerUp(outside);
+  fireEvent.click(outside);
+  await waitFor(() => expect(anchor()).toHaveFocus());
+});
+
+it('leaves the focus on what a press outside went to', async () => {
+  open();
+  const other = document.createElement('button');
+  document.body.append(other);
+  fireEvent.pointerDown(other);
+  other.focus();
+  fireEvent.pointerUp(other);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(other).toHaveFocus();
+  other.remove();
+});
+
 it('keeps Tab inside', () => {
   open();
   fireEvent.keyDown(screen.getByRole('button', { name: 'two' }), { key: 'Tab' });

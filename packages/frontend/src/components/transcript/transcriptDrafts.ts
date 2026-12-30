@@ -33,6 +33,15 @@ export function saveDraft(sessionId: string, text: string): boolean {
   }
 }
 
+/** Told what the draft held when another tab of the browser removes it. Returns how to stop. */
+export function onDraftRemovedElsewhere(sessionId: string, listener: (removed: string) => void): () => void {
+  const heard = (event: StorageEvent) => {
+    if (event.key === draftKey(sessionId) && event.newValue === null && event.oldValue !== null) listener(event.oldValue);
+  };
+  window.addEventListener('storage', heard);
+  return () => window.removeEventListener('storage', heard);
+}
+
 /** 送信成功時などに下書きを明示的に破棄する。 */
 export function clearDraft(sessionId: string): boolean {
   return saveDraft(sessionId, '');

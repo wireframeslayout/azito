@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { pressValue } from '../../hooks/usePressGuard';
 import type { HostPathApi } from '@azito/shared';
 import { Badge } from '../ui/Badge';
 import type { WorktreeItem } from './RootSwitcher';
@@ -32,6 +33,7 @@ export function WorktreePickerItem({ item, pathApi, isSelected, isHighlighted, o
       className={[isHighlighted ? 'raised-surface' : isSelected ? 'raised-surface' : undefined, 'raised-hover'].filter(Boolean).join(' ')}
       role="option"
       aria-selected={isSelected}
+      data-press={pressValue('worktree', item.path)}
       onClick={onClick}
       style={{
         padding: '6px 10px',

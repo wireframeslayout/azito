@@ -1,3 +1,5 @@
+import type { TreeState } from '../../git/readTreeState';
+import type { RunRef } from '../../runs/Run';
 import type { WorkflowConversation, WorkflowVerifyKind } from '../Workflow';
 import type { RunTarget, SnapshotProfile, SnapshotSkill } from '../snapshot/RunSnapshotContent';
 
@@ -95,6 +97,13 @@ export interface StepRuntime {
    */
   cancel(stepRowId: number): Promise<void>;
   inspect(stepRowId: number): StepRecoveryFacts;
+  /**
+   * What became of the worktree since the read-only steps that end with this row began, in words for a person; null when
+   * nothing did. Does not reject: a worktree that cannot be compared is said so. `calledOff` ends the reading.
+   */
+  treeChanges(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<string | null>;
+  /** The worktree of the run's read-only steps as it is now; null when it cannot be read. Does not reject. */
+  treeNow(run: RunRef, calledOff: AbortSignal): Promise<TreeState | null>;
   /**
    * Takes a row up after a restart of the hub: hands over its answer, or sends its message if the conversation does not
    * have it, and watches it. A rejection's message is recorded, under the same rule as `start`.

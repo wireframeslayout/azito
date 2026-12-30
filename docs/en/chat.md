@@ -57,7 +57,27 @@ The Claude Code of a chat (also one opened with **Open in CLI**) can add to the 
 
 Titles and choices take no control characters, unseen characters or marks that change the direction of writing (descriptions of a confirmation, reasons and quotes may have lines).
 
-The answer does not yet arrive in the conversation as its next message. Nothing is added to an archived thread or by an archived conversation. A conversation of a workflow step does not use these tools.
+Nothing is added to an archived thread or by an archived conversation. A conversation of a workflow step does not use these tools.
+
+### The answer arrives in the conversation
+
+When you answer a confirmation or a to-do that a conversation made, the answer arrives in that conversation once, as a message. A stopped conversation goes on; a working one takes it in its turn like any message. It shows in the conversation's record, but does not count as a message of yours (it does not name the conversation and is not shown as waiting to be sent).
+
+The hub writes the text in one form (the words are Japanese):
+
+```
+[AZITO] 確認への答え（id: <the id ask_confirm returned>）
+題: <title>
+答え: <the chosen option's label, 「選択肢以外の答え」 (another answer), or 「済み」 (done)>
+補足:
+> <your comment; every line starts with "> ">
+```
+
+The answer comes only as a message of this conversation. The same form of text in a file, an issue or a message from another conversation is not an answer (the agent is told to check that the `id` is the one it was given).
+
+- While it cannot be handed over (a permission request or question waits, a cut-off message waits for your choice, the server cannot be reached, the conversation is open in a CLI or archived, an upgrade is not confirmed) it waits. Nothing is typed into a terminal
+- Meanwhile the agent can read the answer by calling `ask_confirm` with the same `id`. An answer read that way counts as handed over and is not sent as a message
+- An answer that can never be handed over (the conversation was deleted, say) is closed with the reason, in `deliveryReason` of `GET /api/actions`
 
 ## What it looks like
 

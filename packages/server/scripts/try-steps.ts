@@ -19,6 +19,7 @@ import Fastify from 'fastify';
 import { PERMISSION_MODES, type PermissionMode } from '@azito/contract';
 import { registerAuthHook } from '../src/app/authHook';
 import { createStepExecution, DEFAULT_STEP_TIMING } from '../src/app/createStepExecution';
+import { GitDiffService } from '../src/modules/git/GitDiffService';
 import { AuditLogService } from '../src/shared/audit/AuditLogService';
 import { SqliteAuditLogRepository } from '../src/shared/audit/AuditLogRepository';
 import { WorktreeServiceFactory } from '../src/modules/git/WorktreeServiceFactory';
@@ -136,7 +137,7 @@ async function startHub(db: SqliteDatabase, dataDir: string, claudeEnv: Record<s
     resourceGuard: { check: async () => ({ ok: true, skipped: null }) } as unknown as ResourceGuard,
     transcriptSourceProvider: new HostTranscriptSourceProvider(TRANSCRIPT_SOURCES, transportFactory),
     windows: new SqliteWindowRepository(db), cliStarts: { settle: async () => true },
-    threads: new ThreadConversations(db), threadChanged: () => {}, hasPendingQuestion: () => false, appControlBlocksMisao: async () => false, composeReferences: (text) => ({ text }), notify: () => {}, tools: mcp.tools, claudeEnv: () => claudeEnv, waiting: () => {}, warn,
+    threads: new ThreadConversations(db), threadChanged: () => {}, hasPendingQuestion: () => false, appControlBlocksMisao: async () => false, composeReferences: (text) => ({ text }), answerContinued: () => {}, notify: () => {}, tools: mcp.tools, claudeEnv: () => claudeEnv, waiting: () => {}, warn,
   });
   const app = Fastify();
   registerAuthHook(app, {
@@ -268,6 +269,7 @@ async function main(): Promise<void> {
     serverRepo: hub.serverRepo,
     transportFactory: hub.transportFactory,
     worktreeServiceFactory: new WorktreeServiceFactory(),
+    git: new GitDiffService(hub.transportFactory),
     hubGitIdentity: null,
     localHomes: { claudeConfigDir: null, codexHome: null },
     contentExtractor: { generateSlug: async () => 'try' } as never,

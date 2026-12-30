@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import i18n from '../../i18n';
 import { callApiWithStatus } from '../../api/contractClient';
 import type { NotificationHandlers } from '../../hooks/useNotificationChannel';
@@ -76,15 +77,17 @@ const onSelect = vi.fn();
 function Tab({ first, visible = true }: { first?: number; visible?: boolean }) {
   const [sessionId, setSessionId] = useState(first);
   return (
-    <HotkeyProvider>
-      <button type="button" onClick={() => setSessionId(9)}>ask for 9</button>
-      <output>{sessionId ?? 'none'}</output>
-      <ThreadView
-        open={() => {}} setDirty={() => {}} setWatched={() => {}}
-        threadId={612} sessionId={sessionId} isVisible={visible} onTitle={onTitle} onClose={onClose}
-        onSelectSession={(id) => { onSelect(id); setSessionId(id); }}
-      />
-    </HotkeyProvider>
+    <MemoryRouter>
+      <HotkeyProvider>
+        <button type="button" onClick={() => setSessionId(9)}>ask for 9</button>
+        <output>{sessionId ?? 'none'}</output>
+        <ThreadView
+          open={() => {}} setDirty={() => {}} setWatched={() => {}}
+          threadId={612} sessionId={sessionId} isVisible={visible} onTitle={onTitle} onClose={onClose}
+          onSelectSession={(id) => { onSelect(id); setSessionId(id); }}
+        />
+      </HotkeyProvider>
+    </MemoryRouter>
   );
 }
 const mount = async (first?: number) => {
@@ -98,9 +101,11 @@ const click = (element: Element) => act(async () => { fireEvent.click(element); 
 const notified = (run: () => void) => act(async () => { run(); await vi.advanceTimersByTimeAsync(RELOAD_DELAY_MS); });
 
 beforeEach(async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.useFakeTimers({ shouldAdvanceTime: true });
   Element.prototype.scrollIntoView = () => {};
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
   vi.stubGlobal('CSS', { escape: (value: string) => value });
   await i18n.changeLanguage('en');
   answer = { status: 200, body: thread() };
@@ -110,6 +115,15 @@ beforeEach(async () => {
   for (const mock of [mocks.openTask, mocks.openChat, mocks.openThread, mocks.toast, mocks.copy, onTitle, onClose, onSelect]) mock.mockClear();
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+it('has the activity of the thread in its header, and none of it for a device that only reads', async () => {
+  const view = await mount();
+  expect(screen.getByRole('button', { name: 'Activity' })).toHaveAttribute('aria-expanded', 'false');
+  view.unmount();
+  mocks.readOnly = true;
+  await mount();
+  expect(screen.queryByRole('button', { name: 'Activity' })).toBeNull();
+});
 
 it('shows the main conversation, writes it to the tab, and names the tab after the thread', async () => {
   await mount();

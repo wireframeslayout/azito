@@ -1,5 +1,6 @@
 import { postFormWithProgress } from '../../../api/client';
 import { callApiWithStatusAt, contractPathAt } from '../../../api/contractClient';
+import { reportOutsideRefusal } from '../../../lib/outsideRefusal';
 
 export type ConflictMode = 'fail' | 'keepBoth' | 'overwrite';
 
@@ -33,20 +34,22 @@ export interface UploadPlace { serverName: string; projectId: number; destinatio
 const MAX_CHECKED_PATHS = 10_000;
 const root = (serverName: string): `/servers/${string}/files/upload` => `/servers/${encodeURIComponent(serverName)}/files/upload`;
 
-function unwrap<T>({ status, body }: { status: number; body: T & { error?: string; code?: string } }): T {
+function unwrap<T>({ status, body }: { status: number; body: T & { error?: string; code?: string } }, { serverName, destination }: UploadPlace): T {
+  if (status >= 400) reportOutsideRefusal(serverName, destination, body.error);
   if (status >= 400) throw new UploadRefused(body.code, body.error ?? `HTTP ${status}`);
   return body;
 }
 
 type Refusable<T> = Promise<{ status: number; body: T & { error?: string; code?: string } }>;
 
-export async function checkUpload({ serverName, projectId, destination }: UploadPlace, paths: string[]): Promise<UploadCheck> {
+export async function checkUpload(place: UploadPlace, paths: string[]): Promise<UploadCheck> {
+  const { serverName, projectId, destination } = place;
   const result: UploadCheck = { maxFileSize: 0, conflicts: [], rejected: [] };
   // Asked at least once, so that a host that cannot take an upload says so even for empty folders.
   for (let start = 0; start === 0 || start < paths.length; start += MAX_CHECKED_PATHS) {
     const part = unwrap(await (callApiWithStatusAt('POST /api/servers/:name/files/upload/check', `${root(serverName)}/check`, {
       body: { projectId, destination, paths: paths.slice(start, start + MAX_CHECKED_PATHS) },
-    }) as Refusable<UploadCheck>));
+    }) as Refusable<UploadCheck>), place);
     result.maxFileSize = part.maxFileSize;
     result.conflicts.push(...part.conflicts);
     result.rejected.push(...part.rejected);
@@ -54,15 +57,17 @@ export async function checkUpload({ serverName, projectId, destination }: Upload
   return result;
 }
 
-export async function createUploadFolder({ serverName, projectId, destination }: UploadPlace, path: string): Promise<void> {
-  unwrap(await (callApiWithStatusAt('POST /api/servers/:name/files/upload/directory', `${root(serverName)}/directory`, { body: { projectId, destination, path } }) as Refusable<unknown>));
+export async function createUploadFolder(place: UploadPlace, path: string): Promise<void> {
+  const { serverName, projectId, destination } = place;
+  unwrap(await (callApiWithStatusAt('POST /api/servers/:name/files/upload/directory', `${root(serverName)}/directory`, { body: { projectId, destination, path } }) as Refusable<unknown>), place);
 }
 
 export async function sendUpload(
-  { serverName, projectId, destination }: UploadPlace,
+  place: UploadPlace,
   { path, file, conflict, expected }: { path: string; file: File; conflict: ConflictMode; expected?: UploadConflict },
   options: { onProgress: (fraction: number) => void; signal: AbortSignal },
 ): Promise<{ name: string }> {
+  const { serverName, projectId, destination } = place;
   const form = new FormData();
   // The fields go ahead of the file: the hub reads them before the body of the file.
   const fields: Record<string, string> = { projectId: String(projectId), destination, path, size: String(file.size), conflict };
@@ -73,5 +78,5 @@ export async function sendUpload(
   for (const [name, value] of Object.entries(fields)) form.append(name, value);
   form.append('file', file);
   const answer = await postFormWithProgress<{ file: { name: string }; error?: string; code?: string }>(contractPathAt('POST /api/servers/:name/files/upload', root(serverName)), form, options);
-  return unwrap(answer).file;
+  return unwrap(answer, place).file;
 }

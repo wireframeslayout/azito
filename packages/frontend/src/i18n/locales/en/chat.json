@@ -4,6 +4,11 @@
   "numberLabel": "Chat number",
   "new": "New chat",
   "newHeading": "What shall we work on?",
+  "earlierSend": {
+    "sending": "Sending…",
+    "hint": "A conversation is being made with what you sent before. Wait until it is done.",
+    "failed": "The conversation could not be started: {{reason}}"
+  },
   "modelDefault": "Default model",
   "start": "Start",
   "open": "Open",
@@ -294,6 +299,7 @@
     "fromReply": "From a reply of “{{name}}”",
     "sourceArchived": "The original conversation is archived.",
     "sourceDeleted": "The original conversation has been deleted.",
+    "notCarried": "The original conversation was not carried over: an earlier version started this fork as an empty conversation.",
     "historyFailed": "What was taken over could not be read.",
     "openSource": "Open the original",
     "madeBefore": "An earlier request of this dialog already made a chat with something else.",

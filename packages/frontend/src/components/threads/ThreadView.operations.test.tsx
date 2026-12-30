@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '../../i18n';
 import { callApiWithStatus } from '../../api/contractClient';
@@ -39,7 +40,7 @@ vi.mock('../chat/useStartFolders', () => ({
     refusal: null, loading: false, foldersLoading: false, error: null, refresh: vi.fn(),
   }),
 }));
-vi.mock('../../lib/chatOutbox', () => ({ enqueue: mocks.enqueue }));
+vi.mock('../../lib/chatOutbox', () => ({ enqueue: mocks.enqueue, sendQueued: () => {} }));
 vi.mock('../frame/next/useOpenThread', () => ({ useOpenThread: () => mocks.openThread }));
 vi.mock('../frame/next/useOpenActions', () => ({ useOpenActions: () => vi.fn() }));
 vi.mock('../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openChat: vi.fn() }) }));
@@ -66,9 +67,11 @@ const sent = (route: string) => vi.mocked(callApiWithStatus).mock.calls.filter((
 function Tab() {
   const [sessionId, setSessionId] = useState<number>();
   return (
-    <HotkeyProvider>
-      <ThreadView open={() => {}} setDirty={() => {}} setWatched={() => {}} threadId={612} sessionId={sessionId} isVisible onTitle={() => {}} onClose={() => {}} onSelectSession={setSessionId} />
-    </HotkeyProvider>
+    <MemoryRouter>
+      <HotkeyProvider>
+        <ThreadView open={() => {}} setDirty={() => {}} setWatched={() => {}} threadId={612} sessionId={sessionId} isVisible onTitle={() => {}} onClose={() => {}} onSelectSession={setSessionId} />
+      </HotkeyProvider>
+    </MemoryRouter>
   );
 }
 const mount = async () => {
@@ -80,13 +83,20 @@ const choose = async (item: string) => {
   await click(screen.getByRole('button', { name: 'Thread menu' }));
   await click(screen.getByRole('menuitem', { name: item }));
 };
+const addSubchat = async () => {
+  await click(screen.getByRole('button', { name: 'Add a tab' }));
+  await click(screen.getByRole('menuitem', { name: 'Side chat' }));
+};
+const innerTab = (name: string) => screen.getByRole('tab', { name });
 const written = () => screen.getByRole('textbox', { name: 'First message' });
 const write = (text: string) => act(async () => { fireEvent.change(written(), { target: { value: text } }); });
 const start = () => click(screen.getByRole('button', { name: 'Start' }));
 
 beforeEach(async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   Element.prototype.scrollIntoView = () => {};
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
   vi.stubGlobal('CSS', { escape: (value: string) => value });
   localStorage.clear();
   await i18n.changeLanguage('en');
@@ -183,7 +193,7 @@ it('offers the parent when it has to be restored first', async () => {
 it('adds nothing and renames nothing in an archived thread', async () => {
   current = thread({ archivedAt: 'x' });
   await mount();
-  expect(screen.queryByRole('button', { name: 'Add a conversation' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Add a tab' })).toBeNull();
   expect(screen.getByText('This thread is archived')).toBeInTheDocument();
   await click(screen.getByRole('button', { name: 'Thread menu' }));
   expect(screen.queryByRole('menuitem', { name: 'Rename' })).toBeNull();
@@ -205,11 +215,15 @@ it('offers a read-only device nothing that changes the thread', async () => {
 
 it('keeps what was written in the form across a visit to another conversation', async () => {
   await mount();
-  await click(screen.getByRole('button', { name: 'Add a conversation' }));
+  await addSubchat();
   await write('half');
-  expect(screen.getByRole('tab', { name: /Talk 1/ })).toHaveAttribute('aria-selected', 'false');
-  await click(screen.getByRole('tab', { name: /Talk 1/ }));
-  await click(screen.getByRole('button', { name: 'Add a conversation' }));
+  await click(innerTab('Chat'));
+  await click(screen.getByRole('tab', { name: /Talk 2/ }));
+  await click(innerTab('Side chat'));
+  expect(written()).toHaveValue('half');
+  // Also once the tab has been closed.
+  await click(screen.getByRole('button', { name: 'Close Side chat' }));
+  await addSubchat();
   expect(written()).toHaveValue('half');
 });
 
@@ -218,16 +232,24 @@ it('makes one conversation, and uses it again when its first message could not b
   answers['POST /api/threads/:id/conversations'] = [conversation, conversation];
   mocks.enqueue.mockReturnValueOnce(false);
   await mount();
-  await click(screen.getByRole('button', { name: 'Add a conversation' }));
+  await addSubchat();
   await write('go');
   await start();
+  await click(innerTab('Chat'));
   await click(screen.getByRole('tab', { name: /Talk 2/ }));
-  await click(screen.getByRole('button', { name: 'Add a conversation' }));
+  await click(innerTab('Side chat'));
   await start();
   // Asked again with the same ID, for which the hub gives the same conversation; the message keeps that ID too.
   const asked = sent('POST /api/threads/:id/conversations').map((args) => (args.body as { requestId: string }).requestId);
   expect(asked).toEqual([asked[0], asked[0]]);
   expect(mocks.enqueue.mock.calls).toEqual([[9, 'go', asked[0]], [9, 'go', asked[0]]]);
+});
+
+it('starts a side chat of a thread across projects in the project of the conversation made last', async () => {
+  current = thread({ projectId: null, conversationList: [chat(1), chat(2, { projectId: 2 })] });
+  await mount();
+  await addSubchat();
+  expect(screen.getByRole('combobox', { name: 'Project' })).toHaveValue('2');
 });
 
 it('asks a thread across projects for the project before anything is written', async () => {

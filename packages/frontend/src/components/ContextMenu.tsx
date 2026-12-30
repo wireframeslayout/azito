@@ -5,6 +5,10 @@ import { lastInputModality } from '../lib/inputModality';
 import { MenuItemContent } from './ui/MenuItemContent';
 
 export interface ContextMenuItem {
+  /** Keeps the item its own button when others come or go. */
+  key?: string;
+  /** The `data-press` of the item, for a menu inside a list that checks its presses. */
+  press?: string;
   label: string;
   icon?: string | ReactNode;
   danger?: boolean;
@@ -20,6 +24,8 @@ export interface ContextMenuItem {
 }
 
 export interface ContextMenuOptions {
+  /** A heading over the items, for the eye: `label` is what names the menu. */
+  header?: ReactNode;
   /** A line under the items, outside the scrolling part (what the menu is about). */
   footer?: ReactNode;
   /** Accessible name of the menu. */
@@ -142,11 +148,12 @@ export default function ContextMenu({ menu, onClose }: { menu: ContextMenuState;
     <div ref={ref} role="menu" aria-label={menu.label} tabIndex={-1} className="context-menu floating-surface"
       onKeyDown={handleKeyDown} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
       style={{ top: menu.y, left: menu.x }}>
+      {menu.header && <div className="menu-header" aria-hidden="true">{menu.header}</div>}
       <div className="context-menu-items" role="none">
         {menu.items.map((item, i) => item.separator
-          ? <div key={i} role="separator" className="menu-separator" />
+          ? <div key={item.key ?? i} role="separator" className="menu-separator" />
           : (
-            <button key={i} type="button" data-menu-item
+            <button key={item.key ?? i} type="button" data-menu-item data-press={item.press}
               role={item.selected === undefined ? 'menuitem' : item.checkable ? 'menuitemcheckbox' : 'menuitemradio'}
               aria-checked={item.selected}
               tabIndex={-1}

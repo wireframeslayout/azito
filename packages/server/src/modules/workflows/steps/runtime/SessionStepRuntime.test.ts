@@ -10,6 +10,7 @@ import { HeldAnswerService } from '../../../held-answers/HeldAnswerService';
 import { runStepSource } from '../../../held-answers/sources/runStepSource';
 import { SqliteHeldAnswerRepository } from '../../../held-answers/SqliteHeldAnswerRepository';
 import { FakeClock } from '../../../held-answers/testing/fakeClock';
+import { GitDiffService } from '../../../git/GitDiffService';
 import { WorktreeServiceFactory } from '../../../git/WorktreeServiceFactory';
 import type { IContentExtractor } from '../../../llm/ContentExtractor';
 import type { RunRef } from '../../../runs/Run';
@@ -27,6 +28,7 @@ import { FakeStepRuntime } from '../testing/fakeStepRuntime';
 import { evaluate, step } from '../testing/snapshotSteps';
 import { WaitingSteps } from '../waitingSteps';
 import { SqliteStepSessionRepository } from './SqliteStepSessionRepository';
+import { StepWorkspace } from './StepWorkspace';
 import { StepReports, type StepReportInput } from './StepReports';
 
 let fixture: Fixture;
@@ -61,6 +63,7 @@ function attachExecution(timing: { quietMs?: number; haltMs?: number } = {}): vo
     serverRepo: harness.serverRepo,
     transportFactory: harness.transportFactory,
     worktreeServiceFactory: new WorktreeServiceFactory(),
+    git: new GitDiffService(harness.transportFactory),
     hubGitIdentity: null,
     localHomes: { claudeConfigDir: null, codexHome: null },
     contentExtractor: { generateSlug: async () => 'slug' } as unknown as IContentExtractor,
@@ -187,7 +190,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     expect(harness.sessions.service.list({ archived: false })).toEqual([]);
     expect(harness.sessions.service.detail(a.sessionId!).turns.map((turn) => turn.kind)).toEqual(['step', 'step']);
     const [started] = fakeLog(fixture).filter((entry) => entry.start) as Array<{ start: string[] }>;
-    expect(started.start[started.start.indexOf('--disallowed-tools') + 1]).toBe('AskUserQuestion');
+    expect(started.start[started.start.indexOf('--disallowed-tools') + 1]).toBe('AskUserQuestion,Edit,Write,NotebookEdit');
     expect(warnings.filter((warning) => warning.includes('could not'))).toEqual([]);
   });
 
@@ -778,6 +781,158 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     expect(ofStep.uiHash).toBe('');
     expect(ofChat.uiHash).toBe(createHash('sha256').update('the-token').digest('hex'));
     release('a');
+  });
+
+  describe('a step that is not to change files', () => {
+    const inTree = (cwd: string, ...args: string[]): void => {
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd, stdio: 'ignore' });
+    };
+    const cwdOf = (sessionId: number): string =>
+      (harness.db.prepare('SELECT cwd FROM sessions WHERE id = ?').get(sessionId) as { cwd: string }).cwd;
+
+    beforeEach(() => {
+      fs.writeFileSync(path.join(fixture.project, '.gitignore'), 'build/\n');
+      fs.writeFileSync(path.join(fixture.project, 'kept.txt'), 'one\n');
+      git('add', '.gitignore', 'kept.txt');
+      git('commit', '-m', 'files');
+    });
+
+    /** Step a, held while `act` is done in its worktree, then reported done. */
+    async function runActing(act: (cwd: string) => void): Promise<RunRef> {
+      const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+      await execution.runner.begin(run);
+      const a = await handedOver('a');
+      act(cwdOf(a.sessionId!));
+      report(a);
+      release('a');
+      return run;
+    }
+
+    it.each([
+      ['edits a file', (cwd: string) => fs.writeFileSync(path.join(cwd, 'kept.txt'), 'two\n'), 'kept.txt'],
+      ['commits', (cwd: string) => {
+        fs.writeFileSync(path.join(cwd, 'added.txt'), 'x\n');
+        inTree(cwd, 'add', 'added.txt');
+        inTree(cwd, 'commit', '-m', 'by the step');
+      }, 'added.txt'],
+      ['switches the branch', (cwd: string) => inTree(cwd, 'checkout', '-b', 'elsewhere'), 'elsewhere'],
+    ])('stops for a person when it %s', async (_name, act, named) => {
+      await start();
+      const run = await runActing(act);
+      await stateIs('a', 'confirm');
+      expect(rowOf('a')!.reason).toContain('書かないステップがファイルを変えた');
+      expect(rowOf('a')!.reason).toContain(named);
+      expect(runStatus(run)).toBe('phase_review');
+    });
+
+    it('is stopped again when what it changed is left after it was sent back, and goes on when it was taken back', async () => {
+      await start();
+      // As git checked it out: with CRLF where `core.autocrlf` is on.
+      let original = '';
+      const run = await runActing((cwd) => {
+        original = fs.readFileSync(path.join(cwd, 'kept.txt'), 'utf8');
+        fs.writeFileSync(path.join(cwd, 'kept.txt'), 'two\n');
+      });
+      const sendBack = async (row: Row): Promise<void> => {
+        await execution.runner.confirm(run, { stepId: 'a', attempt: row.attempt, rowIds: [row.id] }, { type: 'reject', comment: 'undo' });
+      };
+      await stateIs('a', 'confirm');
+      const first = rowOf('a')!;
+      fs.rmSync(flag('a'));
+      await sendBack(first);
+      const second = await handedOver('a', 0, 2);
+      report(second);
+      release('a');
+      await until(() => rowOf('a')!.attempt === 2 && rowOf('a')!.state === 'confirm', 'the second look');
+      expect(rowOf('a')!.reason).toContain('kept.txt');
+
+      fs.rmSync(flag('a'));
+      await sendBack(rowOf('a')!);
+      const third = await handedOver('a', 0, 3);
+      fs.writeFileSync(path.join(cwdOf(third.sessionId!), 'kept.txt'), original);
+      report(third);
+      release('a');
+      await until(() => runStatus(run) === 'review', 'the run to end');
+    });
+
+    it('finds what was written after one step ended and before the next began', async () => {
+      await start();
+      const prepare = StepWorkspace.prototype.prepare;
+      vi.spyOn(StepWorkspace.prototype, 'prepare').mockImplementation(async function (this: StepWorkspace, asked) {
+        const place = await prepare.call(this, asked);
+        if (asked.stepId === 'b') fs.writeFileSync(path.join(place.cwd, 'kept.txt'), 'by a process left behind\n');
+        return place;
+      });
+      const run = makeRun([step('a'), step('b', ['a'])], { a: `hold:${flag('a')}`, b: `hold:${flag('b')}` });
+      await execution.runner.begin(run);
+      report(await handedOver('a'));
+      release('a');
+      report(await handedOver('b'));
+      release('b');
+      await stateIs('b', 'confirm');
+      expect(rowOf('b')!.reason).toContain('kept.txt');
+    });
+
+    it('goes on when only ignored output was made', async () => {
+      await start();
+      const run = await runActing((cwd) => {
+        fs.mkdirSync(path.join(cwd, 'build'));
+        fs.writeFileSync(path.join(cwd, 'build', 'out.js'), 'x\n');
+      });
+      await until(() => runStatus(run) === 'review', 'the run to end');
+      expect(rowOf('a')!.reason).toBeNull();
+    });
+
+    it('has what the worktree was before, also after the hub was started again', async () => {
+      await start();
+      const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+      await execution.runner.begin(run);
+      const a = await handedOver('a');
+      fs.writeFileSync(path.join(cwdOf(a.sessionId!), 'kept.txt'), 'two\n');
+      execution.close();
+      await harness.sessions.stop();
+      harness.db.close();
+      await start();
+      await execution.recover();
+      report(rowOf('a')!);
+      release('a');
+      await stateIs('a', 'confirm');
+      expect(rowOf('a')!.reason).toContain('kept.txt');
+    });
+
+    it('takes the tools that write files from the conversation for as long as its step does not write', async () => {
+      await start();
+      const run = makeRun(
+        [
+          step('a', [], { conversation: 'run', confirm: true }),
+          step('b', ['a'], { conversation: 'run', writes: true }),
+          step('c', ['b'], { conversation: 'run' }),
+        ],
+        { a: `hold:${flag('a')}`, b: `hold:${flag('b')}`, c: `hold:${flag('c')}` },
+      );
+      const disallowed = (): string => {
+        const { start: args } = (fakeLog(fixture).filter((entry) => entry.start) as Array<{ start: string[] }>).at(-1)!;
+        return args[args.indexOf('--disallowed-tools') + 1];
+      };
+      await execution.runner.begin(run);
+      const a = await handedOver('a');
+      expect(disallowed()).toBe('AskUserQuestion,Edit,Write,NotebookEdit');
+      report(a);
+      release('a');
+      await stateIs('a', 'confirm');
+      await execution.runner.confirm(run, { stepId: 'a', attempt: 1, rowIds: [a.id] }, { type: 'approve' });
+      const b = await handedOver('b');
+      expect(b.sessionId).toBe(a.sessionId);
+      expect(disallowed()).toBe('AskUserQuestion');
+      report(b);
+      release('b');
+      const c = await handedOver('c');
+      expect(c.sessionId).toBe(a.sessionId);
+      expect(disallowed()).toBe('AskUserQuestion,Edit,Write,NotebookEdit');
+      report(c);
+      release('c');
+      await until(() => runStatus(run) === 'review', 'the run to end');
+    });
   });
 
   describe('after a restart of the hub', () => {

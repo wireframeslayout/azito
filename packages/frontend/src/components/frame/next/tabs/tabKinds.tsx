@@ -10,9 +10,14 @@ import FileTabContent from '../../../files/FileTabContent';
 import ReadScopeGate from '../../../ReadScopeGate';
 import ThreadArchive from '../../../threads/ThreadArchive';
 import StorageFilePreview from '../../../StorageFilePreview';
-import { ThreadChatContext } from '../../../threads/threadChatContext';
+import ActivityTab from '../../../threads/activity/ActivityTab';
+import ReferencesTab from '../../../threads/references/ReferencesTab';
+import { threadTabScope } from '../../../threads/domIds';
+import SubchatStart from '../../../threads/SubchatStart';
+import { ThreadContext } from '../../../threads/threadChatContext';
 import NewThread from '../../../threads/NewThread';
 import ThreadView from '../../../threads/ThreadView';
+import FilesTab from '../files/FilesTab';
 import { panelDomId } from './domIds';
 import { focusWhenUsable } from './focusWhenUsable';
 import type { CloseConfirm, KnownTab, TabBodyProps, TabData, TabKind, TabKindName, TabTitleContext } from './tabTypes';
@@ -21,6 +26,12 @@ type Guard = (value: unknown) => boolean;
 const text: Guard = (value) => typeof value === 'string' && value !== '';
 const count: Guard = (value) => Number.isInteger(value) && (value as number) > 0;
 const optional = (guard: Guard): Guard => (value) => value === undefined || guard(value);
+const flag: Guard = (value) => typeof value === 'boolean';
+const source: Guard = (value) => value === 'folder' || value === 'storage';
+const place: Guard = (value) => {
+  const saved = asRecord(value);
+  return !!saved && count(saved.projectId) && optional(text)(saved.serverName) && optional(text)(saved.root) && optional(flag)(saved.outside);
+};
 
 export function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -76,11 +87,44 @@ function ThreadBody({ data, isVisible, open, close, setData, setTitle, setDirty,
 
 /** What the thread around the tabs draws: its tabs hold nothing of it themselves. */
 function ConversationsBody({ isVisible }: TabBodyProps<TabData['conversations']>) {
-  const render = useContext(ThreadChatContext);
-  if (!render) throw new Error('A conversations tab outside a thread');
-  return render(isVisible);
+  const context = useContext(ThreadContext);
+  if (!context) throw new Error('A conversations tab outside a thread');
+  return context.renderChat(isVisible);
 }
 
+const newChatId = (data: TabData['new-chat']): string => `new-chat:${data.threadId}`;
+
+function NewChatBody({ data, isVisible, close, replace }: TabBodyProps<TabData['new-chat']>) {
+  return (
+    <SubchatStart
+      isVisible={isVisible}
+      close={close}
+      onMade={(conversation, title, seen) => {
+        const scope = threadTabScope(data.threadId);
+        // The keyboard goes with the tab when it was in the form (a send leaves it on nothing).
+        const focused = document.activeElement;
+        const had = seen && (focused === document.body || !!document.getElementById(panelDomId(scope, newChatId(data)))?.contains(focused));
+        replace('chat', conversation, title);
+        if (had) focusWhenUsable(() => document.getElementById(panelDomId(scope, chatId(conversation))));
+      }}
+    />
+  );
+}
+
+function ActivityBody({ isVisible }: TabBodyProps<TabData['activity']>) {
+  return <ActivityTab isVisible={isVisible} />;
+}
+
+function ReferencesBody({ isVisible, setDirty }: TabBodyProps<TabData['references']>) {
+  return (
+    <ReadScopeGate>
+      <ReferencesTab isVisible={isVisible} setDirty={setDirty} />
+    </ReadScopeGate>
+  );
+}
+
+const referencesId = (data: TabData['references']): string => `references:${data.threadId}`;
+const activityId = (data: TabData['activity']): string => `activity:${data.threadId}`;
 const conversationsId = (data: TabData['conversations']): string => `conversations:${data.threadId}`;
 const threadName = (data: TabData['thread'], { threads }: TabTitleContext): string | null =>
   threads.find((thread) => thread.id === data.threadId)?.title ?? null;
@@ -168,6 +212,10 @@ function DiffBody({ data, open }: TabBodyProps<TabData['diff']>) {
     />
   );
 }
+
+const filesId = (data: TabData['files']): string => `files:${data.id}`;
+const filesName = (data: TabData['files']): string | undefined =>
+  (data.source === 'storage' ? data.storageName : data.path?.split(/[\\/]/).filter(Boolean).pop());
 
 /** Everything that differs between the kinds of tab. */
 export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
@@ -277,6 +325,20 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     closable: false,
     level: 'thread',
   },
+  'new-chat': {
+    parse: shape<TabData['new-chat']>({ threadId: count }),
+    idOf: newChatId,
+    watchedId: newChatId,
+    threadOf: () => null,
+    renameServer: (data) => data,
+    title: (_data, _savedTitle, { t }) => t('workspace:thread.subchat'),
+    icon: () => ({ name: 'transcript' }),
+    Body: NewChatBody,
+    // What was written is kept as a draft.
+    closeConfirm: () => null,
+    closable: true,
+    level: 'thread',
+  },
   'thread-archive': {
     parse: shape<TabData['thread-archive']>({}),
     idOf: () => THREAD_ARCHIVE_TAB,
@@ -289,6 +351,55 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     closeConfirm: () => null,
     closable: true,
     level: 'screen',
+  },
+  references: {
+    parse: shape<TabData['references']>({ threadId: count }),
+    idOf: referencesId,
+    watchedId: referencesId,
+    threadOf: () => null,
+    renameServer: (data) => data,
+    title: (_data, _savedTitle, { t }) => t('workspace:threadReferences.title'),
+    icon: () => ({ name: 'link' }),
+    Body: ReferencesBody,
+    closeConfirm: confirmDirtyClose,
+    closable: true,
+    level: 'thread',
+  },
+  activity: {
+    parse: shape<TabData['activity']>({ threadId: count }),
+    idOf: activityId,
+    watchedId: activityId,
+    threadOf: () => null,
+    renameServer: (data) => data,
+    title: (_data, _savedTitle, { t }) => t('workspace:threadActivity.title'),
+    icon: () => ({ name: 'history' }),
+    Body: ActivityBody,
+    closeConfirm: () => null,
+    closable: true,
+    level: 'thread',
+  },
+  files: {
+    parse: shape<TabData['files']>({
+      id: text, threadId: count, source, place: optional(place),
+      path: optional(text), storageKey: optional(text), storageName: optional(text), listHidden: optional(flag), listWidth: optional(count),
+    }),
+    idOf: filesId,
+    watchedId: filesId,
+    threadOf: () => null,
+    renameServer: (data, currentName) => (data.place?.serverName === undefined
+      ? data
+      : { ...data, place: { ...data.place, serverName: currentName(data.place.serverName) } }),
+    title: (data, _savedTitle, { t }) => filesName(data) ?? t(`workspace:threadFiles.${data.source}`),
+    icon: (data) => {
+      const name = filesName(data);
+      if (name === undefined) return { name: data.source === 'storage' ? 'storage' : 'folder-open' };
+      const { icon, color } = fileIconFor(name);
+      return { name: icon, color };
+    },
+    Body: FilesTab,
+    closeConfirm: confirmDirtyClose,
+    closable: true,
+    level: 'thread',
   },
   'new-thread': {
     parse: shape<TabData['new-thread']>({ projectId: optional(count) }),

@@ -402,7 +402,7 @@ describe('FileBrowseService with a host whose operations refuse', () => {
   /** File operations that all fail the same way: what the service makes of each refusal is what is under test. */
   function refusing(error: FileOpsError): IFileOps {
     const fail = async (): Promise<never> => { throw error; };
-    return { platform: 'linux', list: fail, stat: fail, read: fail, write: fail, create: fail, remove: fail, unlink: fail, rename: fail, replaceDirectory: fail, walk: fail, searchContent: fail, realpath: fail, writeUploadChunk: fail, commitUpload: fail, hashFile: fail };
+    return { platform: 'linux', list: fail, stat: fail, read: fail, write: fail, create: fail, remove: fail, unlink: fail, rename: fail, replaceDirectory: fail, walk: fail, searchContent: fail, readlink: fail, realpath: fail, writeUploadChunk: fail, commitUpload: fail, hashFile: fail };
   }
   const srv = { type: 'agent', name: 'a' } as unknown as ServerConfig;
 
@@ -454,6 +454,7 @@ describe('FileBrowseService on a host with Windows path rules', () => {
       writeUploadChunk: async () => { throw new Error('unused'); },
       commitUpload: async () => { throw new Error('unused'); },
       hashFile: async () => { throw new Error('unused'); },
+      readlink: async (p) => p,
       realpath: async (p) => p,
     };
     return { ops, seen };

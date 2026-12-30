@@ -174,6 +174,11 @@ export function enqueue(sessionId: number, text: string, id: string): boolean {
   return read(sessionId).some((item) => item.id === id) || add(sessionId, { id, text });
 }
 
+/** After `enqueue`: a view of the conversation that is out already has nothing else to tell it to send. */
+export function sendQueued(sessionId: number): void {
+  void pump(sessionId);
+}
+
 const settle = (box: Box, id: string, outcome: Submitted) => {
   box.waiters.get(id)?.(outcome);
   box.waiters.delete(id);

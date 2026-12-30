@@ -30,6 +30,8 @@ export interface ForkSource {
   target: string;
   /** The first turn was seen to have gone on from that reply. */
   verified: boolean;
+  /** An earlier version started it as an empty conversation: nothing was taken over, and nothing is left to check. */
+  notCarried?: true;
 }
 
 /**
@@ -44,6 +46,8 @@ export interface Session {
   number: number;
   /** Made for a workflow step: not in the lists of conversations, and opened by its number only. */
   forStep: boolean;
+  /** A step that is not to change files: its `claude` is not given the tools that write them. */
+  noFileTools: boolean;
   lastResult: LastResult | null;
   /** Its process was ended with schedules a resume brings back: no further workflow step goes on with it. */
   schedulesLeft: boolean;
@@ -126,13 +130,14 @@ export type TurnNotice =
   /** The agent was started for this message without the hub's tools (the wiki). */
   | { kind: 'tools_unavailable'; reason: 'hub_address_local' | 'hub_unreachable' | 'agent_outdated' | 'failed' };
 
-export type TurnKind = 'typed' | 'notice' | 'step';
+export type TurnKind = 'typed' | 'notice' | 'step' | 'answer';
 
 export interface SessionTurn {
   id: number;
   sessionId: number;
   commandId: string;
-  /** `typed`: a message a person sent. `notice`: a notice delivered from another conversation. `step`: what a workflow step asks. */
+  /** `typed`: a message a person sent. `notice`: a notice delivered from another conversation. `step`: what a workflow step asks.
+   * `answer`: the user's answer to a confirmation or to-do, put into words by the hub. */
   kind: TurnKind;
   state: TurnState;
   reason: string | null;

@@ -10342,6 +10342,12 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "deliveryReason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       }
                     },
                     "required": [
@@ -10365,7 +10371,8 @@
                       "createdAt",
                       "updatedAt",
                       "answeredAt",
-                      "deliveredAt"
+                      "deliveredAt",
+                      "deliveryReason"
                     ]
                   }
                 }
@@ -10700,6 +10707,12 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "deliveryReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -10723,7 +10736,8 @@
                     "createdAt",
                     "updatedAt",
                     "answeredAt",
-                    "deliveredAt"
+                    "deliveredAt",
+                    "deliveryReason"
                   ]
                 }
               }
@@ -11227,6 +11241,12 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "deliveryReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -11250,7 +11270,8 @@
                     "createdAt",
                     "updatedAt",
                     "answeredAt",
-                    "deliveredAt"
+                    "deliveredAt",
+                    "deliveryReason"
                   ]
                 }
               }
@@ -11612,6 +11633,12 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "deliveryReason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -11635,7 +11662,8 @@
                         "createdAt",
                         "updatedAt",
                         "answeredAt",
-                        "deliveredAt"
+                        "deliveredAt",
+                        "deliveryReason"
                       ]
                     },
                     "state": {
@@ -15441,6 +15469,14 @@
                               },
                               "label": {
                                 "type": "string"
+                              },
+                              "labelKey": {
+                                "type": "string",
+                                "enum": [
+                                  "apply",
+                                  "reject",
+                                  "done"
+                                ]
                               },
                               "recommended": {
                                 "type": "boolean"
@@ -32428,6 +32464,9 @@
                               },
                               "pending": {
                                 "type": "boolean"
+                              },
+                              "carried": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -32438,7 +32477,8 @@
                               "entryUuid",
                               "sourceConversationId",
                               "conversationId",
-                              "pending"
+                              "pending",
+                              "carried"
                             ]
                           },
                           {
@@ -33586,6 +33626,9 @@
                             },
                             "pending": {
                               "type": "boolean"
+                            },
+                            "carried": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -33596,7 +33639,8 @@
                             "entryUuid",
                             "sourceConversationId",
                             "conversationId",
-                            "pending"
+                            "pending",
+                            "carried"
                           ]
                         },
                         {
@@ -34697,6 +34741,9 @@
                                 },
                                 "pending": {
                                   "type": "boolean"
+                                },
+                                "carried": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -34707,7 +34754,8 @@
                                 "entryUuid",
                                 "sourceConversationId",
                                 "conversationId",
-                                "pending"
+                                "pending",
+                                "carried"
                               ]
                             },
                             {
@@ -34935,7 +34983,8 @@
                             "enum": [
                               "typed",
                               "notice",
-                              "step"
+                              "step",
+                              "answer"
                             ]
                           },
                           "state": {
@@ -36352,6 +36401,9 @@
                             },
                             "pending": {
                               "type": "boolean"
+                            },
+                            "carried": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -36362,7 +36414,8 @@
                             "entryUuid",
                             "sourceConversationId",
                             "conversationId",
-                            "pending"
+                            "pending",
+                            "carried"
                           ]
                         },
                         {
@@ -61133,6 +61186,14 @@
                                 "label": {
                                   "type": "string"
                                 },
+                                "labelKey": {
+                                  "type": "string",
+                                  "enum": [
+                                    "apply",
+                                    "reject",
+                                    "done"
+                                  ]
+                                },
                                 "recommended": {
                                   "type": "boolean"
                                 },
@@ -61555,6 +61616,14 @@
                                   "label": {
                                     "type": "string"
                                   },
+                                  "labelKey": {
+                                    "type": "string",
+                                    "enum": [
+                                      "apply",
+                                      "reject",
+                                      "done"
+                                    ]
+                                  },
                                   "recommended": {
                                     "type": "boolean"
                                   },
@@ -61915,6 +61984,12 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "deliveryReason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -61938,7 +62013,8 @@
                             "createdAt",
                             "updatedAt",
                             "answeredAt",
-                            "deliveredAt"
+                            "deliveredAt",
+                            "deliveryReason"
                           ]
                         }
                       },
@@ -62015,6 +62091,14 @@
                                   },
                                   "label": {
                                     "type": "string"
+                                  },
+                                  "labelKey": {
+                                    "type": "string",
+                                    "enum": [
+                                      "apply",
+                                      "reject",
+                                      "done"
+                                    ]
                                   },
                                   "recommended": {
                                     "type": "boolean"
@@ -62390,6 +62474,14 @@
                                   },
                                   "label": {
                                     "type": "string"
+                                  },
+                                  "labelKey": {
+                                    "type": "string",
+                                    "enum": [
+                                      "apply",
+                                      "reject",
+                                      "done"
+                                    ]
                                   },
                                   "recommended": {
                                     "type": "boolean"
@@ -62842,6 +62934,14 @@
                                   "label": {
                                     "type": "string"
                                   },
+                                  "labelKey": {
+                                    "type": "string",
+                                    "enum": [
+                                      "apply",
+                                      "reject",
+                                      "done"
+                                    ]
+                                  },
                                   "recommended": {
                                     "type": "boolean"
                                   },
@@ -63124,6 +63224,14 @@
                                   },
                                   "label": {
                                     "type": "string"
+                                  },
+                                  "labelKey": {
+                                    "type": "string",
+                                    "enum": [
+                                      "apply",
+                                      "reject",
+                                      "done"
+                                    ]
                                   },
                                   "recommended": {
                                     "type": "boolean"
@@ -63602,6 +63710,14 @@
                                   },
                                   "label": {
                                     "type": "string"
+                                  },
+                                  "labelKey": {
+                                    "type": "string",
+                                    "enum": [
+                                      "apply",
+                                      "reject",
+                                      "done"
+                                    ]
                                   },
                                   "recommended": {
                                     "type": "boolean"
@@ -69020,6 +69136,9 @@
                             },
                             "pending": {
                               "type": "boolean"
+                            },
+                            "carried": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -69030,7 +69149,8 @@
                             "entryUuid",
                             "sourceConversationId",
                             "conversationId",
-                            "pending"
+                            "pending",
+                            "carried"
                           ]
                         },
                         {
@@ -71901,6 +72021,12 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "deliveryReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -71924,7 +72050,8 @@
                     "createdAt",
                     "updatedAt",
                     "answeredAt",
-                    "deliveredAt"
+                    "deliveredAt",
+                    "deliveryReason"
                   ]
                 }
               }
@@ -72259,6 +72386,12 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "deliveryReason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -72282,7 +72415,8 @@
                         "createdAt",
                         "updatedAt",
                         "answeredAt",
-                        "deliveredAt"
+                        "deliveredAt",
+                        "deliveryReason"
                       ]
                     },
                     "state": {
@@ -86206,6 +86340,9 @@
                             },
                             "pending": {
                               "type": "boolean"
+                            },
+                            "carried": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -86216,7 +86353,8 @@
                             "entryUuid",
                             "sourceConversationId",
                             "conversationId",
-                            "pending"
+                            "pending",
+                            "carried"
                           ]
                         },
                         {
@@ -88111,6 +88249,9 @@
                             },
                             "pending": {
                               "type": "boolean"
+                            },
+                            "carried": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -88121,7 +88262,8 @@
                             "entryUuid",
                             "sourceConversationId",
                             "conversationId",
-                            "pending"
+                            "pending",
+                            "carried"
                           ]
                         },
                         {
@@ -91502,7 +91644,8 @@
                           "enum": [
                             "typed",
                             "notice",
-                            "step"
+                            "step",
+                            "answer"
                           ]
                         },
                         "state": {
@@ -92577,7 +92720,8 @@
                               "enum": [
                                 "typed",
                                 "notice",
-                                "step"
+                                "step",
+                                "answer"
                               ]
                             },
                             "state": {
@@ -97320,6 +97464,12 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "deliveryReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -97343,7 +97493,8 @@
                     "createdAt",
                     "updatedAt",
                     "answeredAt",
-                    "deliveredAt"
+                    "deliveredAt",
+                    "deliveryReason"
                   ]
                 }
               }
@@ -97587,6 +97738,12 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "deliveryReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -97610,7 +97767,8 @@
                     "createdAt",
                     "updatedAt",
                     "answeredAt",
-                    "deliveredAt"
+                    "deliveredAt",
+                    "deliveryReason"
                   ]
                 }
               }
@@ -98765,6 +98923,9 @@
                             },
                             "pending": {
                               "type": "boolean"
+                            },
+                            "carried": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -98775,7 +98936,8 @@
                             "entryUuid",
                             "sourceConversationId",
                             "conversationId",
-                            "pending"
+                            "pending",
+                            "carried"
                           ]
                         },
                         {

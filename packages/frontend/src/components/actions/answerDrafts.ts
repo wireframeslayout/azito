@@ -1,5 +1,7 @@
 // The answers that were chosen and not sent yet, kept in the browser. No React.
 
+import type { Choice } from './actionTypes';
+
 /** Holds text of what is asked: it goes with the token (see the keys a change to a read-only token removes). */
 export const DRAFTS_KEY = 'azito.actions.drafts';
 
@@ -12,6 +14,8 @@ export interface Draft {
   answer: Record<string, unknown> | null;
   /** The chosen choice's; empty without one. */
   label: string;
+  /** Kept so that the choice is worded in the language of the screen that shows it. */
+  labelKey?: Choice['labelKey'];
   comment?: string;
   /** The note of an answer that came back was erased: it is not shown again. */
   erased?: true;
@@ -33,6 +37,7 @@ function isDraft(value: unknown): value is Draft {
   const chosen = typeof draft.choiceId === 'string' && typeof draft.answer === 'object' && draft.answer !== null;
   const noteOnly = draft.choiceId === null && draft.answer === null && typeof draft.comment === 'string';
   return typeof draft.rev === 'string' && typeof draft.label === 'string' && (chosen || noteOnly)
+    && (draft.labelKey === undefined || typeof draft.labelKey === 'string')
     && (draft.comment === undefined || typeof draft.comment === 'string') && (draft.erased === undefined || draft.erased === true)
     && (draft.holdId === null || typeof draft.holdId === 'string') && typeof draft.accepted === 'boolean' && typeof draft.returned === 'boolean';
 }

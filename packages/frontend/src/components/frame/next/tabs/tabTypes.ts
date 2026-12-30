@@ -3,6 +3,7 @@ import type { TFunction } from 'i18next';
 import type { LayoutNode } from '../../../../hooks/paneLayoutTree';
 import type { ThreadSummary } from '../../../../hooks/useThreads';
 import type { ChatSession } from '../../../chat/sessionTypes';
+import type { Place } from '../../../threads/useThreadPlace';
 import type { IconName } from '../../../ui/Icon';
 
 /** What each kind of tab keeps. A kind added here does not type-check until the table has its entry. */
@@ -18,8 +19,30 @@ export interface TabData {
   actions: { threadId?: number };
   /** The conversations of a thread, inside its own tabs only. */
   conversations: { threadId: number };
+  /** The form for another conversation of a thread, inside its own tabs only. */
+  'new-chat': { threadId: number };
   /** The archived threads. */
   'thread-archive': Record<string, never>;
+  /** What a thread uses, and its note, inside its own tabs only. */
+  references: { threadId: number };
+  /** What a thread made, used, changed and did, inside its own tabs only. */
+  activity: { threadId: number };
+  /** The files of a folder or of the storage, inside a thread: the list and the chosen file. */
+  files: {
+    /** Made when opened: the tab stays the same tab whatever is chosen in it. */
+    id: string;
+    threadId: number;
+    source: 'folder' | 'storage';
+    /** Absent until the thread says where to start, or one is chosen. */
+    place?: Place;
+    /** The chosen file of the folder. */
+    path?: string;
+    /** The chosen file of the storage, and what it is called. */
+    storageKey?: string;
+    storageName?: string;
+    listHidden?: boolean;
+    listWidth?: number;
+  };
   /** The form for a new thread. `projectId`: the project it was asked for from, until the form has taken it. */
   'new-thread': { projectId?: number };
 }

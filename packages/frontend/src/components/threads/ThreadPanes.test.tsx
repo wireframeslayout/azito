@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from 'i18next';
 import '../../i18n';
@@ -61,7 +62,7 @@ function Screen({ covered = false }: { covered?: boolean }) {
   screenTabs = useNextTabs(covered);
   return <TabPanes tabs={screenTabs} />;
 }
-const view = (covered?: boolean) => <HotkeyProvider><ConfirmProvider><Screen covered={covered} /></ConfirmProvider></HotkeyProvider>;
+const view = (covered?: boolean) => <MemoryRouter><HotkeyProvider><ConfirmProvider><Screen covered={covered} /></ConfirmProvider></HotkeyProvider></MemoryRouter>;
 
 /** Threads 1 and 2 on the screen, the first with a file beside its conversations. */
 async function mount(inner: unknown[] = [file('a.md')]) {
@@ -91,7 +92,9 @@ beforeEach(async () => {
   mocks.listeners.clear();
   mocks.gone = false;
   Element.prototype.scrollIntoView = () => {};
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
   vi.stubGlobal('CSS', { escape: (value: string) => value });
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, left: 0, top: 0, width: 1000, height: 600, right: 1000, bottom: 600 } as DOMRect);
   vi.mocked(callApiWithStatus).mockImplementation(async (_route, request) => (mocks.gone

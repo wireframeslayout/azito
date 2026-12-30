@@ -67,8 +67,8 @@ describe('a message the record does not have yet', () => {
     expect(pending.sending).toBe(false);
   });
 
-  it('skips a notice from another conversation: it is not a message of the person', () => {
-    const notice = turn(1, 'a message from another chat', 'running', 'notice');
+  it.each(['notice', 'answer'] as const)('skips a turn of the kind %s: it is not a message of the person', (kind) => {
+    const notice = turn(1, 'a message from another chat', 'running', kind);
     expect(headTurn([notice])).toBeNull();
     expect(headTurn([notice, turn(2, 'typed behind it')])?.text).toBe('typed behind it');
     const turns = [notice, turn(2, 'first typed'), turn(3, 'second typed', 'accepted')];

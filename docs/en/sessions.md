@@ -82,13 +82,13 @@ Every conversation is in one thread (`taskId`; a thread is the same row as a tas
 
 `POST /api/sessions/:id/forks { requestId, entryUuid, title?, cwd? }` only makes the conversation's row and starts nothing (201; the same `requestId` makes one). `entryUuid` must be a reply that ended a turn in the record of the current conversation (`turnEnd`: `stop_reason` `end_turn` / `stop_sequence`). `cwd` is a folder of the same server where a conversation may start. `GET /api/sessions/:id/fork-preview` counts the uncommitted changes of the source's folder (`null` when they cannot be counted). `forkedFrom` (on the fork) and `forks` of `GET /api/sessions/:id` (on the source) link the two.
 
-The first start is `--resume <source> --resume-session-at <uuid> --fork-session --session-id <new>`. A file under the new ID is always resumed, so nothing is forked twice. Without the source's file the start is refused (`fork_source_missing`). After the first turn the hub checks that the new file holds `entryUuid` and that no line the source has after the reply (`user`, `assistant`, `tool`, `command` with the same `uuid`) was copied between it and this conversation's first message or command (lines up to the reply that are written again do not count). The source's record is read, from its end back to the reply, only when other lines stand before that message or command (and all of it when none of them was found and there is more); lines that neither conversation is known to have written (the reply to a background task's notice, say) are passed over. When the source cannot be told (no file, unreadable, or the reply is not in it) nothing is stopped and the fork stays unchecked (opening it in the CLI answers `fork_unchecked`). Where a line of the source was copied, the hub stops the conversation (`problem: fork_point_missing`) and marks its turn failed. It does the same when `entryUuid` is not in the new file, with `fork_incomplete` instead when no turn went through. A turn of a command only (`/compact`) is checked by the command's record. A fork not checked yet is not opened in a CLI (`fork_not_started`). `--resume-session-at` is not listed by `claude --help` and may be gone in another version.
+The first start is `--resume <source> --resume-session-at <uuid> --fork-session --session-id <new>`. A file under the new ID is always resumed, so nothing is forked twice. Without the source's file the start is refused (`fork_source_missing`). After the first turn the hub checks that the new file holds `entryUuid` and that no line the source has after the reply (`user`, `assistant`, `tool`, `command` with the same `uuid`) was copied between it and this conversation's first message or command (lines up to the reply that are written again do not count). The source's record is read, from its end back to the reply, only when other lines stand before that message or command (and all of it when none of them was found and there is more); lines that neither conversation is known to have written (the reply to a background task's notice, say) are passed over. When the source cannot be told (no file, unreadable, or the reply is not in it) nothing is stopped and the fork stays unchecked (opening it in the CLI answers `fork_unchecked`). Where a line of the source was copied, the hub stops the conversation (`problem: fork_point_missing`) and marks its turn failed. It does the same when `entryUuid` is not in the new file, with `fork_incomplete` instead when no turn went through. A turn of a command only (`/compact`) is checked by the command's record. One exception: when `entryUuid` is not in the new file and the first spoken line of the file is this conversation's own message or command, nothing was copied (an earlier version, which knows nothing of forks, started it as an empty conversation). It is not stopped: `forkedFrom.carried` is `false` and the screen says at the divider that the original conversation was not carried over. With any other line before it, the fork is stopped as above. What was typed in a CLI window of the earlier version is not on the hub's record and is not covered. A fork not checked yet is not opened in a CLI (`fork_not_started`). `--resume-session-at` is not listed by `claude --help` and may be gone in another version.
 
 A conversation whose thread is archived (such as one of an archived task) cannot be forked (409 `thread_archived`); restore the thread first.
 
 ## Going back to an earlier version (`azito rollback`)
 
-Refused while a conversation is in a turn or has background work. Idle runners are ended after the hub is stopped and before the version is switched; if one does not end, nothing is changed and the hub is started again.
+Refused while a conversation is in a turn or has background work. Idle runners are ended after the hub is stopped and before the version is switched; if one does not end, nothing is changed and the hub is started again. The check only reads the database, and works also when the upgraded hub has not started since (the chats an earlier version made have no number yet).
 
 ## Terminal windows
 
@@ -139,6 +139,24 @@ An answer can be left with the hub for 5 seconds, during which it can be taken b
 - Once sent, cancelled or put away, the answer and the title are removed from the database.
 - The notification is `held-answer:updated` (`id`, `source`, `itemId`, `state`).
 
+### Handing the answer of a confirmation or to-do to its conversation
+
+A confirmation or to-do made by a conversation (`actions.session_id` set) becomes `answered`; the hub then hands the answer to that conversation and makes it `done` (`delivered_at`) (`modules/actions/ActionDelivery.ts`). The text is made by `answerText.ts`, the message is of `kind: 'answer'`, and its ID is the ID of the held answer (`actions.answer_id`). What the screen does with it is in [chat.md](chat.md).
+
+- **Once**: where a message of that ID is already written down, nothing is sent and that turn's outcome is read. A message that may or may not have arrived (`delivery_unknown`) is not sent again. A failed reply to a received message (a usage limit, say) counts as delivered
+- **`deliveredAt` is when the runner took the message** (or when it was read with the tool). If it is then cut off before the answer's turn began, the action stays `done` and `deliveryReason` says why. **Continue** on the screen hands it over again with the answer's text first (what says it was cut off comes after), and the reason is removed once it arrives
+- **Order**: one at a time for each conversation, in the order answered (`answered_at`, then `answer_seq` within a second). A conversation that has to wait holds back no other. An answer that cannot be put into words, or that failed for no known reason, at least 5 times over at least 5 minutes, with no message written down, is closed with the reason and those behind it go on (never while whether it was written down cannot be told)
+- **When**: right after the answer, at once when the conversation changes, and every 30 seconds. A conversation that has to wait is tried again after 5 seconds, and the wait doubles while the reason stays the same (at most 5 minutes; 30 seconds for `too_many_conversations`, the limit of running conversations, and `open_elsewhere`). Nothing is done until an upgrade is confirmed, or during a rollback
+- **Read with the tool**: when `ask_confirm` / `add_todo` returns an `answered` one whose message is not written down, it becomes `done` and is not sent. Until the turn of the answer's message has begun (or ended), the reply holds no answer, also when the action is already `done`: it says the answer is on its way. After the turn began or was cut off, the tool reads it. If the conversation is stopped before the tool's reply reaches it, a `done` answer may be missing from the conversation (`ask_confirm` reads it again)
+
+`deliveryReason` of `GET /api/actions` is a fixed word only (never a title, an answer or an error's text).
+
+| State | Usual `deliveryReason` |
+|---|---|
+| `answered` (waiting) | `waiting_input` (a permission request or question waits), `needs_resolution`, `server_unreachable`, `in_terminal`, `archived`, `not_delivered_yet`, `earlier_pending`, `settings_pending` |
+| `done` without `deliveredAt` (never handed over) | `conversation_gone`, `delivery_unknown`, `archived` or `not_sent_after_break` (cut off after it was written down and before `claude` had it; not sent again by itself, `ask_confirm` reads it), `harness_unsupported`, `unwritable_answer`, `send_failed` |
+| `done` with `deliveredAt` (cut off after it was received, before its turn began) | `claude_exited`, `runner_lost` |
+
 ### The list of what waits for you
 
 Everything that waits for an answer in one list, wherever it is kept (the ledger, conversations, wiki proposals, task executions). Nothing is copied: each read asks every source. Operator only. Answers go through `POST /api/held-answers` above.
@@ -149,7 +167,7 @@ Everything that waits for an answer in one list, wherever it is kept (the ledger
 | `GET /api/waiting-items/:source/:itemId` | `{ item, detail }`: all that is needed to answer it. A closed one has `open: false`; 404 when there is none |
 
 - An execution approval is always `irreversible` and `openFirst`, with no `choices`. Its detail is what `GET /api/tasks/:id/execution-approval` answers, plus the whole follow-up (`pendingFollowUpBody`); secrets by name only. When the content cannot be put together, or it is closed, it is `{ error, code }` (it cannot be approved; it can be denied). `code` is `pending_operation_window_missing` (the window to start again is gone), `server_unreachable` (the server could not be asked), `manifest_unavailable` (any other reason) or `not_pending`; what a connection said goes to the hub's log only. When the cleanup after a denied restore does not finish, the returned answer says `cleanup_pending` (the denial is written; archiving again finishes it). The list does not put the content together.
-- An item carries the names of its thread (and parent) and project, `kind` (`confirm` / `todo`), `openFirst` and `choices`. `choices[].answer` can be sent as it is (the recommended one first); with none, open the item to answer it.
+- An item carries the names of its thread (and parent) and project, `kind` (`confirm` / `todo`), `openFirst` and `choices`. `choices[].answer` can be sent as it is (the recommended one first); with none, open the item to answer it. A fixed choice carries `labelKey` (`apply` / `reject` / `done`), which the screen words in its language; with no key, or one it does not know, it shows `label`.
 - The `apply` choice of a wiki proposal carries the confirmations it needs now (`acknowledgeSecrets` / `confirmUnseen`). A screen shows `secretFindings` and `unseenChanges` of the detail before letting `apply` be chosen.
 - `waiting-items:updated` (no content) is sent only when the list (source, ID, `rev`) changes.
 
@@ -164,6 +182,43 @@ A **confirmation** is the end of a step the definition marks `confirm = true`, o
 - If what was shown differs from what is there when it is sent, the answer is `returned` (`changed`); if nothing waits any more, `already_answered`.
 - The answer is `sent` once it is written; the next step is not waited for. If it cannot be started, a new confirmation says why.
 - A run whose snapshot cannot be trusted shows one item with the reason (`snapshot_mismatch`) and takes no answer: stop the run and start again.
+
+#### A step that does not write, and changed files
+
+Before and after a step with `writes = false` (evaluations included), the worktree's HEAD, branch, changes to tracked files and new files are compared. If they differ, the step stops for a confirmation. The reason starts with 「書かないステップがファイルを変えた」 ("a step that does not write changed files") and names the files (ten at most).
+
+**This does not prevent writing: it notices it and stops.** The Claude Code of such a step is not given the tools that write files (`Edit`, `Write`, `NotebookEdit`), but keeps `Bash`, which tests and builds need, so it can still write through it. It is there to find the changes ordinary work makes, not ones hidden on purpose (see "Not found" below). Writes outside the worktree and network use are not looked at.
+
+##### What it is compared with
+
+- **Approving** lets the run go on with the change, and the next read-only step takes the state anew (where the row that stopped is itself a failed step with `on_fail`, it goes forward, not back).
+- Approving a change while other read-only steps are running makes the state at that moment the baseline (what those steps changed until then is included). While another row that found the change still waits, the baseline is kept.
+- **Sending it back** runs the step again, compared with the state from before the change. If the change is left, it stops again; if it was taken back, it goes on. Nothing is reverted.
+- Where the run goes on without asking a person, the same state is handed to the next read-only step, so what a process left behind writes later shows up there. Once a step that writes starts, the state is taken anew.
+- Where a person is asked (`confirm = true`, a failure and so on), the state is taken anew, as the person looking may fix things.
+- Read-only steps running beside each other are compared once, when the last of them ends. Which one made the change cannot be told; the confirmation is on the step that ended last.
+- What a person changed in the same worktree shows up here too.
+
+##### What is looked at
+
+- Ignored paths (`.gitignore` and the like) do not count. A repository that leaves output that is not ignored (test results, say) stops every time.
+- A new file: its content and whether it is executable. A symlink: the text of the link. A file over 64 MB: its size, modification time and ctime instead of its content.
+- Inside submodules and untracked nested repositories, the same rules as around them (HEAD, branch, `status`; ignored files do not count). A clean submodule at the recorded commit and on no branch counts as one that is not checked out, so `git submodule update --init` stops nothing.
+- Files marked `assume-unchanged` or `skip-worktree`: the content of those that are in the worktree, and the list of marks (a mark alone stops nothing).
+- No program of the repository's settings (filters, fsmonitor, hooks) is started by the comparison.
+- When it cannot be read (git failed, more than 60 seconds in all, more than 10,000 changed or new files, more than 50 repositories inside or one that cannot be read), the step stops with "could not compare". When it cannot be read beforehand, the step is not started. Stopping the run calls off a comparison under way.
+- The state taken beforehand is kept in the hub's database (names and fingerprints of content only), so it survives a restart of the hub.
+- With `conversation = "run"`, a following step that writes gets the tools back in the same conversation (`claude` is started again). A person who later talks to a read-only step's conversation in the chat still has no writing tools ("Open in CLI" does not carry the restriction).
+
+##### Not found
+
+- What is hidden by `.git/info/exclude`, `core.excludesFile` or a newly placed `.gitignore` (`*`).
+- What a change of settings such as `core.fileMode`, `core.trustctime` or `core.worktree` puts out of sight.
+- What `git replace` replaces.
+- What is in a submodule after its `.git` was removed (the removal itself shows up only if it was on a branch or had changes inside).
+- Changes made while a person's decision is awaited.
+- Changes inside `.git` (hooks, config). Their fingerprints are not compared: installing dependencies or `git push -u` changes them in ordinary work, and they are shared with other tasks of the same repository.
+- What is inside a nested repository whose folder name is not UTF-8.
 
 #### A step's conversation cannot answer
 
@@ -194,6 +249,7 @@ The runner copies what `claude` has scheduled (`CronCreate`, `ScheduleWakeup`) f
 - A firing is told by the `command_lifecycle` line of the turn it begins (`state: started`, `wakeup_source`): `loop_wakeup` removes the wakeup, `schedule_wakeup` one one-off per line: the earliest of those due (from 2 minutes before), and none that is not yet due while a recurring one is. For an older `claude` without the line it is guessed from the `init` of a turn it started by itself.
 - A runner with something scheduled is not ended for being idle or to make a place. `shutdown` with `ifIdle` does not refuse for schedules (a settings change and a rollback can end it).
 - The list is written to `schedules.json` in the conversation's folder and read by a runner that resumes the same conversation ID. What a new start loses is noted as `schedules_lost`. A file that cannot be read is noted as `schedules_unreadable`, is not taken as "nothing", and keeps the runner for 24 hours from its last activity.
+- The list also says which runner wrote it (`instance`). When another runner has run since (after going back to an earlier version, which writes no `schedules.json`, and using the chat there), it starts as unknown, even when empty: its entries are still shown, but until a `CronList` they do not keep the runner (a list without `instance` differs, below). Launches that started nothing do not count. A list without `instance` (written by v0.15.0-rc.1) is judged by whether a runner started after the file was last written (every runner writes the list as it starts, so otherwise the last one wrote it). A clock that was put back looks the same, so this only shows the list as unknown: its entries still keep the runner (a deleted one may go on holding a place until `claude` lists what it has).
 - While there is a schedule that would be lost, changed settings do not start `claude` again: the message goes with the current ones (except for a stricter permission mode).
 - A change of the permission mode is sent to the running `claude` (`set_permission_mode`) through the runner (`permission_mode` in `welcome.features`) and applies at once. When it cannot (an older runner, `error`, no answer in 10 seconds), a change to no prompts waits as above and any other starts `claude` again as soon as it is free.
 - Before a process is ended for a new start, it is checked that a start is possible. A start that then fails puts a `schedules_stopped` notice.
@@ -203,7 +259,7 @@ The runner copies what `claude` has scheduled (`CronCreate`, `ScheduleWakeup`) f
 - A `schedules.json` that cannot be written does not stop the conversation: it is tried again, noted once as `schedules_unsaved`, and the old file is removed.
 - Archiving and **Open in CLI** are refused with `schedules_active` while something is scheduled (or it is not known), and pass with `endSchedules: true`. The refusal for background work (`background_running`) comes first.
 - When a CLI window cannot be made because of the mux, the answer is `app_control_blocked` (Windows application control refuses misao; for the hub's local server Windows is asked at the time of the failure) or `mux_unavailable` (anything else, also when it cannot be told).
-- Handing over to the CLI, the hub notes where the conversation's record ends (`sessions.cli_record_offset`). Taking it back, `sessions.schedules_unknown` is set when there is a `CronCreate` after that point (in the whole record, when it is another conversation now) or the record cannot be read (`scheduledInRecord.ts`). The next runner is told, and starts its list as unknown. The same mark is set when a conversation is handed over with something scheduled, so that it shows as unknown between the way back and the next start. The record is also looked at when the chat gets it back because its window could not be made a second time. Writing another conversation ID or configuration folder sets `cli_record_offset` to 0 in the same write.
+- Handing over to the CLI, the hub notes where the conversation's record ends (`sessions.cli_record_offset`). Taking it back, `sessions.schedules_unknown` is set when there is a `CronCreate` after that point (in the whole record, when it is another conversation now) or the record cannot be read (`scheduledInRecord.ts`). The next runner is told, and starts its list as unknown. The same mark is set when a conversation is handed over with something scheduled, so that it shows as unknown between the way back and the next start. The record is also looked at when the chat gets it back because its window could not be made a second time. Writing another conversation ID or configuration folder sets `cli_record_offset` to 0 in the same write. An earlier version changes the conversation without knowing that column, so the conversation the place is of is kept in `cli_record_conversation`: for another one, it counts as 0. A chat upgraded from v0.15.0-rc.1 while open in the CLI may be shown as unknown even if a schedule was only deleted there (no schedule is lost, and a list from `claude` clears it).
 - The mark is taken off on connecting to a runner that can be told of it (`schedules_unknown` in `welcome.features`). With a runner without that (an agent not updated yet) it stays, and a `schedules_uncounted` notice says so.
 - The schedules of a runner without `schedules_unknown` (one still running from an earlier version) are never taken to be none, whatever it lists: they are shown as "cannot be checked" (what it lists stays shown). Beyond the screen, such a conversation is not ended to make room, opening it in the CLI or archiving it asks first, and a fork takes the doubt over. Stopping runners to go back a version still reads what the runner itself says.
 - A runner or a `claude` that ends with something scheduled (or unknown) without the hub having asked sets the same mark. When the chat gets the conversation back because no CLI window could be opened, a `schedules_stopped` notice is added too.

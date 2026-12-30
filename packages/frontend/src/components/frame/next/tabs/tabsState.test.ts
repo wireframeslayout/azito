@@ -132,6 +132,14 @@ describe('the tabs in two panes', () => {
     expect(activeKey(renamed)).toBe('file:new:/a');
   });
 
+  it('gives what a tab keeps the new name of its server, where the id does not name it', () => {
+    const data = { id: 'a', threadId: 1, source: 'folder', place: { projectId: 1, serverName: 'old', root: '/w' }, path: '/w/a' } as const;
+    const state = open({ key: 'files:a', kind: 'files', data, title: null });
+    const renamed = renameServers(state, new Map([['old', 'new']]));
+    expect(renamed.tabs[0]).toMatchObject({ key: 'files:a', data: { place: { serverName: 'new' }, path: '/w/a' } });
+    expect(renameServers(renamed, new Map([['old', 'new']]))).toBe(renamed);
+  });
+
   it('holds every tab in exactly one pane through any run of operations', () => {
     // A fixed seed: a failure comes back the same.
     let seed = 7;

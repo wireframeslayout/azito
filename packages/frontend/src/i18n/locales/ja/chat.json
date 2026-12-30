@@ -4,6 +4,11 @@
   "numberLabel": "チャットの番号",
   "new": "新しいチャット",
   "newHeading": "何を進めますか",
+  "earlierSend": {
+    "sending": "送信中…",
+    "hint": "前に送った文で、会話を作っています。終わるまでお待ちください。",
+    "failed": "会話を始められませんでした: {{reason}}"
+  },
   "modelDefault": "既定のモデル",
   "start": "開始",
   "open": "進行中",
@@ -294,6 +299,7 @@
     "fromReply": "「{{name}}」の返事から",
     "sourceArchived": "元の会話はアーカイブされています。",
     "sourceDeleted": "元の会話は削除されています。",
+    "notCarried": "元の会話は引き継がれていません。前の版がこのフォークを空の会話として始めました。",
     "historyFailed": "引き継いだ会話を読めませんでした。",
     "openSource": "元の会話へ",
     "madeBefore": "このダイアログの前の要求で、別の内容のチャットが作られています。",
