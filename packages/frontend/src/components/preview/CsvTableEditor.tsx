@@ -13,6 +13,9 @@ import { useCsvTable } from './useCsvTable';
 import { ViewerFrame, ViewerLoading, ViewerUnavailable } from './ViewerStates';
 import type { ViewerFile } from './viewerTypes';
 import { CopyTextButton } from '../files/CopyTextButton';
+import { lineEndingLabel } from '../files/lineEndingLabel';
+import { useConfirmUnifiedEnding } from '../files/useConfirmUnifiedEnding';
+import { toLF } from '../../utils/lineEndings';
 
 interface Props { backend: BinaryFilesBackend; path: string; file: ViewerFile; onDirtyChange?: (dirty: boolean) => void }
 const PAGE_SIZE = 100;
@@ -21,15 +24,17 @@ const DELIMITERS = [',', '\t', ';', '|'];
 export function CsvTableEditor({ backend, path, file, onDirtyChange }: Props) {
   const { t } = useTranslation('files');
   const confirm = useConfirm();
+  const mayWrite = useConfirmUnifiedEnding();
   const context = useContextMenu();
   const document = useBinaryFileDocument(backend, path, onDirtyChange);
   const [mode, setMode] = useState<'table' | 'text'>('table');
   const [requestedPage, setPage] = useState(0);
   const [selected, setSelected] = useState({ row: 0, column: 0 });
   const [restoreCount, setRestoreCount] = useState(0);
-  const { table, parseError, invalidUtf8, parsing, canSave, update, editText } = useCsvTable(document, path, restoreCount);
+  const { table, parseError, invalidUtf8, parsing, canSave, update, editText, savedText } = useCsvTable(document, path, restoreCount);
 
-  const save = (force = false) => { if (canSave.current) void document.save(force); };
+  const text = () => toLF(new TextDecoder().decode(document.bytes ?? new Uint8Array()));
+  const save = (force = false) => { if (canSave.current) mayWrite(savedText(), text(), () => void document.save(force)); };
   const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
@@ -80,6 +85,7 @@ export function CsvTableEditor({ backend, path, file, onDirtyChange }: Props) {
   const details = [
     { label: t('viewer.info.format'), value: /\.tsv$/i.test(path) ? 'TSV' : 'CSV' },
     { label: t('viewer.info.encoding'), value: table.bom ? t('office.utf8Bom') : 'UTF-8' },
+    { label: t('viewer.info.lineEnding'), value: lineEndingLabel(savedText(), t) },
     { label: t('viewer.info.lines'), value: t('editor.lineCount', { count: table.rows.length }) },
   ];
 
@@ -97,7 +103,7 @@ export function CsvTableEditor({ backend, path, file, onDirtyChange }: Props) {
         </div>}>{t(document.gone === 'lost' ? 'editor.goneLost' : document.gone ? 'editor.gone' : 'office.conflict')}</Notice>}
         {document.bytes?.length === 0 && <p role="status" className="viewer-note">{t('office.empty')}</p>}
         {mode === 'text'
-          ? <textarea className="csv-text" aria-label={t('office.textView')} value={new TextDecoder().decode(document.bytes ?? new Uint8Array())} readOnly={locked} spellCheck={false} onChange={(event) => editText(event.target.value)} />
+          ? <textarea className="csv-text" aria-label={t('office.textView')} value={text()} readOnly={locked} spellCheck={false} onChange={(event) => editText(event.target.value)} />
           : <div className="csv-scroll"><DataGrid rows={table.rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)} rowOffset={page * PAGE_SIZE} columns={columns} disabled={locked} onSelect={(row, column) => setSelected({ row, column })} onChange={(row, column, value) => void update(setCell(table, row, column, value))} onCellMenu={openCellMenu} /></div>}
         {mode === 'table' && pages > 1 && <nav className="viewer-pager" aria-label={t('office.pages')}>
           <Button size="sm" variant="ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>{t('office.previous')}</Button>

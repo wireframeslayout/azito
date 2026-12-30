@@ -18,5 +18,6 @@ export function useBinaryFileDocument(backend: BinaryFilesBackend, path: string,
   }), [backend]);
   const document = useTextFileDocument(adapter, path, onDirtyChange);
   const bytes = useMemo(() => document.document ? decodeBase64(document.content) : null, [document.document, document.content]);
-  return { ...document, bytes, changeBytes: (value: Uint8Array) => document.change(encodeBase64(value)) };
+  const savedBytes = useMemo(() => document.document ? decodeBase64(document.document.content) : null, [document.document]);
+  return { ...document, bytes, savedBytes, changeBytes: (value: Uint8Array) => document.change(encodeBase64(value)) };
 }

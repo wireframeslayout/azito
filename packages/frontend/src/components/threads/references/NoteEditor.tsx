@@ -4,6 +4,7 @@ import { useConfirm } from '../../../hooks/useConfirm';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { useVirtualKeyboard } from '../../../hooks/useVirtualKeyboard';
 import { lineDiff } from '../../../utils/lineDiff';
+import { toLF } from '../../../utils/lineEndings';
 import { LineDiffView } from '../../files/LineDiffView';
 import { MarkdownKeyRow } from '../../files/MarkdownKeyRow';
 import { readMarkdownViewMode, writeMarkdownViewMode, type MarkdownViewMode } from '../../files/markdownViewMode';
@@ -116,7 +117,7 @@ export default function NoteEditor({ threadId, latest, archived, gone, restore, 
     readFor.current = latest!.version;
     void readNewer();
   }, [newer, doc.dirty, composing, restore, latest, doc.refresh]);
-  const changedElsewhere = newer && doc.dirty && latest!.body !== doc.content;
+  const changedElsewhere = newer && doc.dirty && toLF(latest!.body) !== doc.content;
 
   const asked = useRef(0);
   useEffect(() => {
@@ -130,7 +131,7 @@ export default function NoteEditor({ threadId, latest, archived, gone, restore, 
       setRestores((count) => count + 1);
       onRestoreDone();
     };
-    if (!doc.dirty || doc.content === restore.body) {
+    if (!doc.dirty || doc.content === toLF(restore.body)) {
       put();
       return;
     }

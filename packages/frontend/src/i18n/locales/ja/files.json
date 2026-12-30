@@ -146,7 +146,14 @@
     "restore": "元に戻す",
     "restoreConfirm": "変更を破棄して最後に保存した内容に戻しますか？",
     "lineCount_one": "{{count}} 行",
-    "lineCount_other": "{{count}} 行"
+    "lineCount_other": "{{count}} 行",
+    "mixedLineEndings": "混在",
+    "allLineEndings": "全部の行の改行が {{before}} → {{after}} に変わります",
+    "unifyEndings": {
+      "title": "改行を {{ending}} にそろえて保存しますか",
+      "message": "改行が混ざったファイルを大きく書き換えたため、行ごとの改行を引き継げません。保存すると、全部の行が {{ending}} になります。",
+      "confirm": "そろえて保存"
+    }
   },
   "office": {
     "textView": "テキスト",
@@ -291,7 +298,8 @@
       "encoding": "文字コード",
       "lines": "行数",
       "loading": "読み込み中…",
-      "unknown": "不明"
+      "unknown": "不明",
+      "lineEnding": "改行"
     }
   }
 }

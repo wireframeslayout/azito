@@ -172,3 +172,36 @@ it('keeps the focus in the bar when saving removes the save button', async () =>
   await waitFor(() => expect(screen.queryByRole('button', { name: 'office.save' })).toBeNull());
   expect(screen.getByRole('button', { name: 'viewer.more' })).toHaveFocus();
 });
+
+it.each([
+  ['CRLF', 'a,b\r\nc,d\r\n', 'a,b\nX,d\n', 'a,b\r\nX,d\r\n'],
+  ['mixed', 'a,b\r\nc,d\ne,f\r\n', 'a,b\nc,d\nX,f\n', 'a,b\r\nc,d\nX,f\r\n'],
+])('keeps the line endings of a %s file edited as text', async (_name, opened, written, saved) => {
+  const saveBinary = vi.fn(async (_path: string, _bytes: Uint8Array) => ({ kind: 'saved' as const, version: 'v2' }));
+  const backend = { source: 'test', readBinary: async () => ({ bytes: new TextEncoder().encode(opened), version: 'v1' }), saveBinary } as unknown as BinaryFilesBackend;
+  render(<CsvTableEditor backend={backend} path="a.csv" file={testViewerFile('a.csv')} />);
+  await screen.findByLabelText('1, 1');
+  fireEvent.click(screen.getByRole('tab', { name: 'office.textView' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'office.textView' }), { target: { value: written } });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'office.save' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'office.save' }));
+  await waitFor(() => expect(saveBinary).toHaveBeenCalled());
+  expect(new TextDecoder().decode(saveBinary.mock.calls[0][1])).toBe(saved);
+});
+
+it('keeps each line\'s ending when a cell of a mixed file is edited, and nothing is unsaved once it is undone', async () => {
+  const saveBinary = vi.fn(async (_path: string, _bytes: Uint8Array) => ({ kind: 'saved' as const, version: 'v2' }));
+  const backend = { source: 'test', readBinary: async () => ({ bytes: new TextEncoder().encode('a,b\r\nc,d\ne,f'), version: 'v1' }), saveBinary } as unknown as BinaryFilesBackend;
+  render(<CsvTableEditor backend={backend} path="a.csv" file={testViewerFile('a.csv')} />);
+  const cell = await screen.findByLabelText('2, 1');
+  expect(screen.getByLabelText('2, 2')).toHaveValue('d');
+  fireEvent.change(cell, { target: { value: 'X' } });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'office.save' })).toBeEnabled());
+  fireEvent.change(cell, { target: { value: 'c' } });
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'office.save' })).toBeNull());
+  fireEvent.change(cell, { target: { value: 'X' } });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'office.save' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'office.save' }));
+  await waitFor(() => expect(saveBinary).toHaveBeenCalled());
+  expect(new TextDecoder().decode(saveBinary.mock.calls[0][1])).toBe('a,b\r\nX,d\ne,f');
+});

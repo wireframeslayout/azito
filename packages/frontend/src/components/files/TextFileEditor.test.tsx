@@ -7,7 +7,8 @@ import { testViewerFile } from '../preview/testViewerFile';
 
 vi.mock('react-i18next', async (importOriginal) => ({ ...(await importOriginal<typeof import('react-i18next')>()), useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 vi.mock('../ui/Overlay', () => ({ Overlay: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
-vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
+const confirm = vi.hoisted(() => vi.fn(async (_options: unknown) => true));
+vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => confirm }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 const mobile = vi.hoisted(() => ({ value: false }));
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => mobile.value }));
@@ -125,4 +126,46 @@ describe('TextFileEditor', () => {
     await waitFor(() => expect(backend.save).toHaveBeenCalledTimes(1));
   });
 
+});
+
+describe('TextFileEditor and line endings', () => {
+  const conflicting = (opened: string, latest: string) => ({
+    source: 'eol',
+    read: vi.fn(async () => ({ kind: 'text' as const, content: opened, version: 'v1', language: 'text' })),
+    save: vi.fn(async () => ({ kind: 'conflict' as const, latest: { kind: 'text' as const, content: latest, version: 'v2', language: 'text' } })),
+    list: vi.fn(), create: vi.fn(), rename: vi.fn(), delete: vi.fn(), download: vi.fn(),
+  });
+  const saveAndCompare = async (backend: FilesBackend, written: string) => {
+    render(<TextFileEditor backend={backend} path="file" file={testViewerFile('file')} />);
+    fireEvent.change(await screen.findByRole('textbox', { name: 'editor' }), { target: { value: written } });
+    fireEvent.click(screen.getByRole('button', { name: 'editor.save' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'editor.diff' }));
+  };
+
+  it('says once that every line\'s ending changes, without listing the lines', async () => {
+    const backend = conflicting('a\r\nb\r\n', 'a\nmine\n');
+    await saveAndCompare(backend, 'a\nmine\n');
+    expect(screen.getByText('editor.allLineEndings')).toBeTruthy();
+    expect(screen.queryByText('editor.latest')).toBeNull();
+    expect(backend.save).toHaveBeenCalledWith('file', 'a\r\nmine\r\n', 'v1', false);
+  });
+  it('marks the lines whose ending alone differs', async () => {
+    await saveAndCompare(conflicting('a\r\nb\nc', 'a\nb\nc'), 'a\nb\nC');
+    expect(screen.queryByText('editor.allLineEndings')).toBeNull();
+    expect(screen.getByText('LF')).toBeTruthy();
+    expect(screen.getByText('CRLF')).toBeTruthy();
+  });
+  it('asks before a mixed file is saved with one ending', async () => {
+    const lines = Array.from({ length: 8_000 }, (_, index) => `line ${index}`);
+    const backend = conflicting(lines.map((line, index) => line + (index % 3 ? '\r\n' : '\n')).join(''), '');
+    render(<TextFileEditor backend={backend} path="file" file={testViewerFile('file')} />);
+    const editor = await screen.findByRole('textbox', { name: 'editor' });
+    fireEvent.change(editor, { target: { value: [...lines].reverse().join('\n') } });
+    confirm.mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: 'editor.save' }));
+    await waitFor(() => expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'editor.unifyEndings.title' })));
+    expect(backend.save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'editor.save' }));
+    await waitFor(() => expect(backend.save).toHaveBeenCalledTimes(1));
+  });
 });
