@@ -328,7 +328,7 @@ describe('StepRunner', () => {
 
   it('cancels again a request stopped while it was being handed over', async () => {
     const run = makeRun([step('a')]);
-    runtime.onStart = () => runner.stop(run);
+    runtime.onStart = async () => { await runner.stop(run); };
     await runner.begin(run);
     expect(runtime.cancels).toEqual([idOf('a'), idOf('a')]);
   });
@@ -393,7 +393,7 @@ describe('StepRunner', () => {
 
   it.each(['resolves', 'rejects'])('cancels a request stopped while being handed over, when start %s', async (how) => {
     const run = makeRun([step('a')]);
-    runtime.onStart = () => runner.stop(run);
+    runtime.onStart = async () => { await runner.stop(run); };
     if (how === 'rejects') runtime.failStart = () => new Error('late failure');
     await runner.begin(run);
     expect(runtime.cancels).toEqual([idOf('a'), idOf('a')]);
@@ -482,6 +482,20 @@ describe('StepRunner', () => {
     expect(runtime.cancels).toEqual([idOf('a')]);
   });
 
+  it('does not go on past a partner it could not call off, until that succeeds', async () => {
+    const run = makeRun([step('a'), step('b', ['a'])]);
+    runtime.failStart = (start) => (start.stepId === 'a' ? new Error('no terminal') : null);
+    runtime.failCancel = new Error('unreachable');
+    await runner.begin(run);
+
+    await expect(runner.confirm(run, shown('a', 1), { type: 'approve' })).rejects.toMatchObject({ code: 'partner_still_running' });
+    expect(states()).toEqual(['a#1.0:confirm']);
+
+    runtime.failCancel = null;
+    await runner.confirm(run, shown('a', 1), { type: 'approve' });
+    expect(states()).toEqual(['a#1.0:done', 'b#1.0:running']);
+  });
+
   it('keeps a result whose words an earlier report already held', async () => {
     const run = makeRun([step('a')]);
     await runner.begin(run);
@@ -495,7 +509,7 @@ describe('StepRunner', () => {
     await runner.begin(run);
     const id = idOf('a');
     await runner.onEnd(id, question('q1'));
-    runtime.onAnswer = () => runner.stop(run);
+    runtime.onAnswer = async () => { await runner.stop(run); };
     runtime.failAnswer = failure;
     await runner.answer(id, 'q1', 'x');
     expect(runtime.cancels).toEqual([id, id]);

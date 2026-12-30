@@ -90,7 +90,11 @@ export interface RunTarget {
     workingDirectory: string | null;
     skipPr: boolean;
     selfReviewMaxAttempts: number | null;
+    /** What someone outside wrote on the thread, as the person who started the run was shown it. Absent for a trusted one. */
+    external?: { title: string; description: string };
   };
+  /** The worktree of an earlier run this one goes on in. Absent when the run makes its own. */
+  continues?: { path: string; branch: string };
   project: {
     sidekickPrompt: string | null;
   };

@@ -3,6 +3,9 @@ import { z } from 'zod';
 /** Refusals about a thread's archive state: parent archived, thread archived while waiting, or active subthreads or open conversations on archive. */
 export const threadArchiveErrorCodeSchema = z.enum(['parent_archived', 'thread_archived', 'has_active_subthreads', 'has_open_conversations']);
 
+/** A start in a project that is being deleted. */
+export const projectClosingErrorCodeSchema = z.literal('project_closing');
+
 export const archiveThreadBodySchema = z.object({
   /** Stop the conversations that are at work (refused with `conversations_active` otherwise). */
   endConversations: z.boolean().optional(),

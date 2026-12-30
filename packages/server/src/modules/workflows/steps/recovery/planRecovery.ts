@@ -16,6 +16,8 @@ export interface RecoveryInput {
   inspect(rowId: number): StepRecoveryFacts;
   /** Something is being asked about the row now. */
   isHanding(rowId: number): boolean;
+  /** Rows whose partner is not known to have stopped. */
+  stopPending: readonly number[];
 }
 
 export interface RecoveryPlan {
@@ -26,10 +28,16 @@ export interface RecoveryPlan {
 }
 
 /** What a restart of the hub leaves to be done for one run. Writes nothing. */
-export function planRecovery({ run, rows, active, snapshot, questions, inspect, isHanding }: RecoveryInput): RecoveryPlan {
+export function planRecovery({ run, rows, active, snapshot, questions, inspect, isHanding, stopPending }: RecoveryInput): RecoveryPlan {
   const plan: RecoveryPlan = { restarts: [], resumes: [], giveUps: [], stops: [] };
   for (const row of rows) {
-    if (isHanding(row.id) || (row.state !== 'cancelled' && !(active && row.state === 'running'))) continue;
+    if (isHanding(row.id)) continue;
+    // A stop that was not seen through is asked again, whatever has become of the row; a running one has its own say below.
+    if (stopPending.includes(row.id) && row.state !== 'running') {
+      plan.stops.push(row.id);
+      continue;
+    }
+    if (row.state !== 'cancelled' && !(active && row.state === 'running')) continue;
     const questionId = questions.find((question) => question.stepRowId === row.id)?.questionId ?? null;
     const decision = decideStepRecovery({ row, facts: inspect(row.id), questionId, snapshotTrusted: snapshot !== null });
     switch (decision.type) {

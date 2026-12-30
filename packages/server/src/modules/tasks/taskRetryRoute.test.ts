@@ -112,6 +112,7 @@ function makeOpts(
       task.tmuxWindow = null;
       return true;
     }),
+    stepsHold: vi.fn(() => null),
     updateStatusIfWindowMatches: vi.fn((id: number, expectedWindowName: string, status: TaskStatus) => {
       if (id !== task.id || task.tmuxWindow !== expectedWindowName) return false;
       task.status = status;
@@ -229,6 +230,7 @@ function makeOpts(
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
     threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
+    stopStepRuns: async () => [],
     threadGate: {} as TasksRouteOptions['threadGate'],
     threadConversations: { adoptLoose: () => 0 },
   };

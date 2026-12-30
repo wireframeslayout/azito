@@ -1,6 +1,8 @@
 import type { SqliteDatabase } from '../shared/db/Database';
 import type { GitDiffService } from '../modules/git/GitDiffService';
+import type { RunRef } from '../modules/runs/Run';
 import type { ITaskRepository } from '../modules/tasks/Task';
+import type { TaskStatus } from '../modules/tasks/TaskStatus';
 import type { StepToolServices } from '../modules/mcp/stepTools';
 import type { Sessions } from '../modules/sessions/createSessions';
 import type { StepReports } from '../modules/workflows/steps/runtime/StepReports';
@@ -38,8 +40,8 @@ export interface StepExecutionDeps extends Omit<StepWorkspaceDeps, 'taskRepo'> {
   timing: StepExecutionTiming;
   /** How the worktree of a read-only step is read before and after it. */
   git: Pick<GitDiffService, 'getTreeState' | 'getTreeChanges'>;
-  /** Told when what waits for a person may be different. */
-  changed: () => void;
+  /** Told when what waits for a person may be different, and of a run's status when it moved. */
+  changed: (run: RunRef, moved: TaskStatus | null) => void;
 }
 
 export interface StepExecution {

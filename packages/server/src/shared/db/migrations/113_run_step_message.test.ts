@@ -25,8 +25,8 @@ describe('113_run_step_message', () => {
     db.prepare("INSERT INTO tasks (project_id, title) VALUES (1, 't')").run();
     db.prepare("INSERT INTO runs (task_id, number, status) VALUES (1, 1, 'review')").run();
     const before = db.prepare('SELECT * FROM runs').all() as Array<Record<string, unknown>>;
-    applyMigrations(db, {});
-    expect(db.prepare('SELECT * FROM runs').all()).toEqual(before.map((row) => ({ ...row, worktree_planned_branch: null, decision_answer_id: null, approval_round: 0, read_only_baseline: null })));
+    applyMigrations(db, {}, 114);
+    expect(db.prepare('SELECT * FROM runs').all()).toEqual(before.map((row) => ({ ...row, worktree_planned_branch: null })));
     db.close();
   });
 });

@@ -721,7 +721,7 @@ export default function TaskPanel({
       }
       const failure = taskMutationFailure(status, body);
       if (!failure) return 'done';
-      if (failure.kind === 'conversations_active') return failure;
+      if (failure.kind === 'conversations_active' || failure.kind === 'worktree_unverifiable') return failure;
       reportTaskMutationFailure(failure);
       return failure.kind === 'conversations_left' ? failure : 'failed';
     } catch (e) {
@@ -734,7 +734,13 @@ export default function TaskPanel({
   const handleDelete = useCallback(async () => {
     const ok = await confirm({ title: t('actions.deleteTask'), message: t('actions.deleteConfirm'), danger: true });
     if (!ok) return;
-    if ((await requestTaskMutation(`/tasks/${taskId}`, 'DELETE')) !== 'done') return;
+    let result = await requestTaskMutation(`/tasks/${taskId}`, 'DELETE');
+    if (typeof result === 'object' && result.kind === 'worktree_unverifiable') {
+      const forget = await confirm({ title: t('actions.deleteTask'), message: t('actions.deleteForgetWorktree', { reason: result.message }), danger: true });
+      if (!forget) return;
+      result = await requestTaskMutation(`/tasks/${taskId}?forgetWorktree=true`, 'DELETE');
+    }
+    if (result !== 'done') return;
     if (onDelete) onDelete(taskId);
     onRefresh();
   }, [taskId, onDelete, onRefresh, confirm, requestTaskMutation]);

@@ -84,7 +84,10 @@ export const projectRouteContract = {
     response: okSchema,
     errors: { 400: apiErrorSchema, 404: apiErrorSchema, 500: apiErrorSchema },
   },
-  'DELETE /api/projects/:id': { summary: 'Delete a project.', params: id, response: okSchema, errors: { 404: apiErrorSchema } },
+  'DELETE /api/projects/:id': {
+    summary: 'Delete a project. 409 while a workflow run of one of its threads has not stopped.',
+    params: id, response: okSchema, errors: { 404: apiErrorSchema, 409: apiErrorSchema.extend({ code: z.string() }) },
+  },
   'POST /api/projects/:id/repositories': {
     summary: 'Register a repository; the row of the same remote is reused (`reused`).',
     params: id,

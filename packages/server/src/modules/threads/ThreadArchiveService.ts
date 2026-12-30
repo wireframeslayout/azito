@@ -7,8 +7,16 @@ import type { ThreadGate } from './ThreadGate';
 export interface ThreadRunCloser {
   /** Throws when a run of the thread cannot have its window closed here and now; changes nothing. */
   assertCloseable(threadId: number): void;
-  /** Stops the run and cleans up its window, worktree and temporary files, then marks the thread archived. */
-  close(threadId: number, principal: Principal): Promise<void>;
+  /**
+   * Stops a workflow run of the thread. Asked before its conversations are closed: a step that saw its conversation end
+   * would start the next one.
+   */
+  stopSteps(threadId: number): Promise<string[]>;
+  /**
+   * Stops the run and cleans up its window, worktree and temporary files, then marks the thread archived. Resolves with
+   * the worktree it left where it is, if it left one.
+   */
+  close(threadId: number, principal: Principal): Promise<{ path: string; reason: string } | void>;
   /**
    * Marks the latest run open again, without creating a run, window or worktree. A run of the other execution system keeps
    * its state: it is not gone on with, and only the thread's mark comes off.
@@ -27,6 +35,12 @@ export interface ThreadConversationCloser {
   close(threadId: number, options: ArchiveOptions): Promise<void>;
   /** The thread is active again: tells the screens about its conversations. */
   reopened(threadId: number): void;
+}
+
+export interface KeptThreadWorktree {
+  threadId: number;
+  path: string;
+  reason: string;
 }
 
 export interface ArchiveOptions {
@@ -82,7 +96,9 @@ export class ThreadArchiveService {
     this.conversations.reopened(threadId);
   }
 
-  async archive(id: number, principal: Principal, options: ArchiveOptions): Promise<void> {
+  /** Resolves with the worktrees it left where they are. */
+  async archive(id: number, principal: Principal, options: ArchiveOptions): Promise<KeptThreadWorktree[]> {
+    const kept: KeptThreadWorktree[] = [];
     await this.gate.withThreadLock(id, async () => {
       const thread = this.threads.find(id);
       if (!thread) return;
@@ -90,15 +106,16 @@ export class ThreadArchiveService {
       if (thread.archivedAt !== null) {
         // What was left active under an archived thread is tidied up when it is archived again.
         if (thread.parentId === null) {
-          await this.archiveRemainingChildren(thread.id, principal, options);
+          await this.archiveRemainingChildren(thread.id, principal, options, kept);
           await this.closeArchivedChildren(thread.id, options);
         }
         await this.closeLeftovers(thread.id, thread.id, options);
         return;
       }
-      if (thread.parentId === null) await this.archiveRoot(thread, principal, options);
-      else await this.archiveChild(thread, principal, options);
+      if (thread.parentId === null) await this.archiveRoot(thread, principal, options, kept);
+      else await this.archiveChild(thread, principal, options, kept);
     });
+    return kept;
   }
 
   async unarchive(id: number): Promise<void> {
@@ -138,12 +155,28 @@ export class ThreadArchiveService {
   }
 
   /**
+   * The workflow run is called off first, so that no next step starts; what could not be stopped is asked again once the
+   * conversations are put away, which takes back one a person has in a terminal.
+   */
+  private async closeConversations(threadId: number, options: ArchiveOptions): Promise<void> {
+    await this.runs.stopSteps(threadId);
+    await this.conversations.close(threadId, options);
+    const left = await this.runs.stopSteps(threadId);
+    if (left.length > 0) throw new ThreadError('steps_still_running', `Thread ${threadId} has a workflow run that has not stopped: ${left.join('; ')}`);
+  }
+
+  private async closeRun(threadId: number, principal: Principal, kept: KeptThreadWorktree[]): Promise<void> {
+    const left = await this.runs.close(threadId, principal);
+    if (left) kept.push({ threadId, ...left });
+  }
+
+  /**
    * `askedId`: the thread the person is archiving. One whose run marked it archived before the conversations (its own or a
    * subthread's) could all be stopped says so, not that it is active.
    */
   private async closeLeftovers(threadId: number, askedId: number, options: ArchiveOptions): Promise<void> {
     try {
-      await this.conversations.close(threadId, options);
+      await this.closeConversations(threadId, options);
     } catch (err) {
       const asked = this.threads.find(askedId);
       if (!asked || asked.archivedAt === null) throw err;
@@ -166,25 +199,25 @@ export class ThreadArchiveService {
     }
   }
 
-  private async archiveRoot(root: Thread, principal: Principal, options: ArchiveOptions): Promise<void> {
+  private async archiveRoot(root: Thread, principal: Principal, options: ArchiveOptions, kept: KeptThreadWorktree[]): Promise<void> {
     const initial = this.threads.list({ parentId: root.id, archived: false });
     this.runs.assertCloseable(root.id);
     for (const child of initial) this.runs.assertCloseable(child.id);
-    for (const child of initial) await this.archiveWithParent(child, principal, options);
-    await this.archiveRemainingChildren(root.id, principal, options);
+    for (const child of initial) await this.archiveWithParent(child, principal, options, kept);
+    await this.archiveRemainingChildren(root.id, principal, options, kept);
     await this.closeArchivedChildren(root.id, options);
-    await this.conversations.close(root.id, options);
+    await this.closeConversations(root.id, options);
 
     const current = this.threads.find(root.id);
     if (!current || current.archivedAt !== null) return;
     this.threads.setArchivedWithParent(root.id, false);
-    await this.runs.close(root.id, principal);
+    await this.closeRun(root.id, principal, kept);
     if (!this.threads.find(root.id)) return;
     await this.markWhenClosed(root.id, false, root.id, options);
-    await this.archiveRemainingChildren(root.id, principal, options);
+    await this.archiveRemainingChildren(root.id, principal, options, kept);
   }
 
-  private async archiveRemainingChildren(rootId: number, principal: Principal, options: ArchiveOptions): Promise<void> {
+  private async archiveRemainingChildren(rootId: number, principal: Principal, options: ArchiveOptions, kept: KeptThreadWorktree[]): Promise<void> {
     for (;;) {
       if (!this.threads.find(rootId)) return;
       const active = this.threads.list({ parentId: rootId, archived: false });
@@ -193,11 +226,11 @@ export class ThreadArchiveService {
         if (!this.threads.find(child.id)) continue;
         this.runs.assertCloseable(child.id);
       }
-      for (const child of active) await this.archiveWithParent(child, principal, options);
+      for (const child of active) await this.archiveWithParent(child, principal, options, kept);
     }
   }
 
-  private async archiveWithParent(child: Thread, principal: Principal, options: ArchiveOptions): Promise<void> {
+  private async archiveWithParent(child: Thread, principal: Principal, options: ArchiveOptions, kept: KeptThreadWorktree[]): Promise<void> {
     if (!this.threads.find(child.id)) return;
     try {
       this.threads.setArchivedWithParent(child.id, true);
@@ -205,16 +238,16 @@ export class ThreadArchiveService {
       if (isThreadNotFound(err)) return;
       throw err;
     }
-    await this.conversations.close(child.id, options);
+    await this.closeConversations(child.id, options);
     try {
-      await this.runs.close(child.id, principal);
+      await this.closeRun(child.id, principal, kept);
     } catch (err) {
       if (!isThreadNotFound(err)) throw err;
     }
     await this.markWhenClosed(child.id, true, child.parentId!, options);
   }
 
-  private async archiveChild(child: Thread, principal: Principal, options: ArchiveOptions): Promise<void> {
+  private async archiveChild(child: Thread, principal: Principal, options: ArchiveOptions, kept: KeptThreadWorktree[]): Promise<void> {
     if (!this.threads.find(child.id)) return;
     try {
       this.runs.assertCloseable(child.id);
@@ -228,9 +261,9 @@ export class ThreadArchiveService {
       if (isThreadNotFound(err)) return;
       throw err;
     }
-    await this.conversations.close(child.id, options);
+    await this.closeConversations(child.id, options);
     try {
-      await this.runs.close(child.id, principal);
+      await this.closeRun(child.id, principal, kept);
     } catch (err) {
       if (!isThreadNotFound(err)) throw err;
     }

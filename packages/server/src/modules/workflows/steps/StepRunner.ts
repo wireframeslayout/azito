@@ -1,5 +1,6 @@
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import type { TreeState } from '../../git/readTreeState';
+import type { TaskStatus } from '../../tasks/TaskStatus';
 import { KeyedMutex } from '../../../shared/keyedMutex';
 import type { RunRef } from '../../runs/Run';
 import { writeStepsRun } from '../../runs/runWrite';
@@ -31,6 +32,9 @@ export interface ConfirmTarget {
   rev?: string;
 }
 
+/** How long a stop waits for what is still being asked of a partner before it says what is left. */
+const ASKED_WAIT_MS = 30_000;
+
 type FinalEnd = Exclude<StepEnd, { outcome: 'question' }>;
 
 function changeFor(end: FinalEnd, row: StepRow, snapshot: WorkflowRunSnapshot | null): StepRowChange {
@@ -61,6 +65,10 @@ const CALLED_OFF = 'called_off';
 
 const isReadOnly = (snapshot: WorkflowRunSnapshot, stepId: string): boolean => !writesFiles(snapshot.steps.find((step) => step.id === stepId)!);
 
+const describeRow = (stepId: string, sessionNumber: number | null, why: string): string => (
+  `step "${stepId}"${sessionNumber === null ? '' : ` (W-${sessionNumber})`}: ${why}`
+);
+
 const joined = (parts: ReadonlyArray<string | null>): string | null => parts.filter((part) => part !== null).join('; ') || null;
 
 function messageOf(err: unknown): string {
@@ -81,9 +89,16 @@ export class StepRunner {
   /** By run: the comparison of the worktree under way, which a stop does not wait for. */
   private looks = new Map<number, AbortController>();
   private stopping = new Set<number>();
+  /** By run: the stop under way, which another call for it waits for too. */
+  private stops = new Map<number, Promise<string[]>>();
+  /** By row: what is being asked of its partner now. */
+  private asks = new Map<number, Promise<void>>();
 
-  /** `changed` is told after anything is written: what waits for a person may be different. */
-  constructor(private db: SqliteDatabase, private runtime: StepRuntime, private changed: () => void) {
+  /**
+   * `changed` is told after anything is written: what waits for a person may be different. `moved` is the run's status when
+   * the write changed it, else null.
+   */
+  constructor(private db: SqliteDatabase, private runtime: StepRuntime, private changed: (run: RunRef, moved: TaskStatus | null) => void) {
     this.rows = new SqliteRunStepRepository(db);
     this.store = new SqliteStepsRunStore(db);
   }
@@ -91,6 +106,12 @@ export class StepRunner {
   /** Starts what can be started. Calling it again asks nothing twice. */
   async begin(run: RunRef): Promise<void> {
     await this.turn(run, () => this.advance(run));
+  }
+
+  /** As `begin`, but resolves once the rows are written: what is asked of the partners is not waited for. */
+  async kickoff(run: RunRef): Promise<void> {
+    const starts = await this.locked(run, () => this.advance(run));
+    for (const start of starts ?? []) this.launch(this.request(run, start), start.stepRowId);
   }
 
   /**
@@ -109,6 +130,7 @@ export class StepRunner {
         questions: this.store.questions(run),
         inspect: (rowId) => this.runtime.inspect(rowId),
         isHanding: (rowId) => this.handing.has(rowId),
+        stopPending: this.rows.stopPending(run.runId),
       });
       return [...plan.restarts, ...(active ? this.advance(run) : [])];
     }) ?? [];
@@ -178,6 +200,11 @@ export class StepRunner {
   private async decision(
     run: RunRef, target: ConfirmTarget, decision: ConfirmDecision, answerId: string | null,
   ): Promise<() => StepStart[]> {
+    for (const id of this.rows.stopPending(run.runId).filter((pending) => target.rowIds.includes(pending))) {
+      const why = await this.cancel(id);
+      // Going on would put the next step beside a partner that may still be at work in the same folder.
+      if (why !== null) throw new StepRequestOutdatedError('partner_still_running', `The partner of step "${target.stepId}" has not stopped: ${why}`);
+    }
     const flagged = this.store.readOnlyBaseline(run)?.flagged ?? [];
     const snapshot = this.store.snapshot(run);
     const retake = decision.type === 'approve' && target.rowIds.some((id) => flagged.includes(id))
@@ -274,9 +301,71 @@ export class StepRunner {
     });
   }
 
-  /** A run a later one has replaced, or that is no longer going on, only has its partners called off. */
-  async stop(run: RunRef): Promise<void> {
-    const asked: number[] = [];
+  /**
+   * A run a later one has replaced, or that is no longer going on, only has its partners called off. Resolves with what
+   * of the run is not known to have stopped: empty when all of it is. Calling it again asks those once more.
+   */
+  stop(run: RunRef): Promise<string[]> {
+    const under = this.stops.get(run.runId);
+    if (under) return under;
+    const stopped = this.stopNow(run).finally(() => this.stops.delete(run.runId));
+    this.stops.set(run.runId, stopped);
+    return stopped;
+  }
+
+  /** As `stop`, once more after what was still being asked of a partner has been answered, or a while has passed. */
+  async stopAndSettle(run: RunRef): Promise<string[]> {
+    const left = await this.stop(run);
+    const asked = this.rows.list(run.runId).flatMap((row) => this.asks.get(row.id) ?? []);
+    if (left.length === 0 || asked.length === 0) return left;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([Promise.allSettled(asked), new Promise((resolve) => { timer = setTimeout(resolve, ASKED_WAIT_MS); })]);
+    clearTimeout(timer);
+    return this.stop(run);
+  }
+
+  /** Stops every run of the task; resolves with what is not known to have stopped. */
+  async stopTask(taskId: number): Promise<string[]> {
+    const left = await Promise.all(this.store.runsOf(taskId).map((run) => this.stopAndSettle(run)));
+    return left.flat();
+  }
+
+  /**
+   * As `stopTask`, before the task's worktree is removed: once all has stopped, its partners' idle processes are ended.
+   * One that does not end keeps the folder, which the removal then says.
+   */
+  async stopAndLetGo(taskId: number): Promise<string[]> {
+    const left = await this.stopTask(taskId);
+    if (left.length > 0) return left;
+    for (const run of this.store.runsOf(taskId)) {
+      for (const row of this.rows.list(run.runId)) {
+        await this.runtime.release(row.id).catch((err) => console.warn(`[steps] step row ${row.id} was not let go of: ${messageOf(err)}`));
+      }
+    }
+    return left;
+  }
+
+  atWorkOn(serverName: string): boolean {
+    return this.store.atWorkOn(serverName);
+  }
+
+  /** As `stopTask`, for every task of a project. */
+  async stopProject(projectId: number): Promise<string[]> {
+    const left = await Promise.all(this.store.tasksOfProject(projectId).map((taskId) => this.stopTask(taskId)));
+    return left.flat();
+  }
+
+  /**
+   * What of the task's runs may still be at work: a stop that was not seen through, which a restart of the hub does not
+   * forget, or a conversation of a called-off step that is at that step's work now.
+   */
+  unstopped(taskId: number): string[] {
+    return this.store.calledOffRows(taskId)
+      .filter((row) => row.pending === 1 || this.runtime.inspect(row.rowId).busy)
+      .map((row) => describeRow(row.stepId, row.sessionNumber, 'not known to have stopped'));
+  }
+
+  private async stopNow(run: RunRef): Promise<string[]> {
     this.stopping.add(run.runId);
     this.looks.get(run.runId)?.abort();
     await this.turn(run, () => {
@@ -285,7 +374,8 @@ export class StepRunner {
         if (row.state !== 'running' && !(active && row.state === 'confirm')) continue;
         const reason = row.reason === null ? 'stopped_by_user' : `stopped_by_user; ${row.reason}`;
         this.rows.update(row.id, { state: 'cancelled', reason });
-        if (row.state === 'running') asked.push(row.id);
+        // With the row, so that a hub that goes away before the partner has stopped does not take it to have.
+        if (row.state === 'running') this.rows.setStopPending(row.id, true);
       }
       if (active) {
         this.store.setQuestions(run, []);
@@ -293,7 +383,12 @@ export class StepRunner {
       }
       return [];
     }).finally(() => this.stopping.delete(run.runId));
-    await Promise.all(asked.map((id) => this.cancel(id)));
+    const left = await Promise.all(this.rows.stopPending(run.runId).map(async (id) => {
+      const why = await this.cancel(id);
+      const row = this.rows.get(id);
+      return why === null || !row ? null : describeRow(row.stepId, this.store.sessionNumberOfRow(id), why);
+    }));
+    return left.filter((said) => said !== null);
   }
 
   private runOfRow(stepRowId: number): RunRef {
@@ -325,10 +420,12 @@ export class StepRunner {
       if (this.closed) return null;
       const write = await look();
       if (this.closed) return null;
+      const before = this.store.status(run);
       const starts = writeStepsRun(this.db, run, write);
+      const after = this.store.status(run);
       // Taken before the lock is let go of: a recovery that follows does not ask them again.
       for (const start of starts) this.handing.add(start.stepRowId);
-      this.changed();
+      this.changed(run, after === before ? null : after);
       return starts;
     });
   }
@@ -478,10 +575,14 @@ export class StepRunner {
   /** `delivering` is the question whose answer is on record as being handed over with this, or null. */
   private async handOver(run: RunRef, stepRowId: number, label: string, ask: () => Promise<void>, delivering: string | null): Promise<void> {
     let failure: string | null = null;
+    const asking = ask();
+    this.asks.set(stepRowId, asking);
     try {
-      await ask();
+      await asking;
     } catch (err) {
       failure = `${label}: ${messageOf(err)}`;
+    } finally {
+      if (this.asks.get(stepRowId) === asking) this.asks.delete(stepRowId);
     }
     if (this.closed) return;
     if (failure === null && delivering !== null && this.rows.get(stepRowId)) {
@@ -532,15 +633,28 @@ export class StepRunner {
     });
   }
 
-  /** The message of a failed cancel, or null. */
+  /**
+   * Calls the partner of a row off. Null when it is seen to have stopped; else why not, and the row keeps saying that
+   * its partner may be at work.
+   */
   private async cancel(stepRowId: number): Promise<string | null> {
-    if (this.closed) return null;
+    if (this.closed) return 'the hub is stopping';
+    let why: string | null = null;
     try {
       await this.runtime.cancel(stepRowId);
-      return null;
+      // What is still being asked may start something after this; it is called off again when that has been answered.
+      if (this.asks.has(stepRowId)) why = 'it is still being asked to start';
     } catch (err) {
       console.warn(`[steps] step row ${stepRowId} could not be cancelled: ${messageOf(err)}`);
-      return messageOf(err);
+      why = messageOf(err);
     }
+    if (!this.closed) this.setStopPending(stepRowId, why !== null);
+    return why;
+  }
+
+  private setStopPending(stepRowId: number, pending: boolean): void {
+    // Gone with its task meanwhile: there is nothing left to say it on.
+    const row = this.rows.get(stepRowId);
+    if (row) writeStepsRun(this.db, this.store.refOf(row.runId), () => this.rows.setStopPending(stepRowId, pending));
   }
 }

@@ -96,6 +96,8 @@ export interface StepRuntime {
    * which would send the run back. A rejection's message may be recorded, under the same rule as `start`.
    */
   cancel(stepRowId: number): Promise<void>;
+  /** Ends what the row's partner keeps running while it does nothing, so that the worktree can be removed. */
+  release(stepRowId: number): Promise<void>;
   inspect(stepRowId: number): StepRecoveryFacts;
   /**
    * What became of the worktree since the read-only steps that end with this row began, in words for a person; null when

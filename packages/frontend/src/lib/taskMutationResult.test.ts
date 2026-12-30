@@ -25,6 +25,7 @@ describe('conversations of a task being archived', () => {
   it('tells what is at work apart from other refusals, and an archive that left conversations', () => {
     expect(taskMutationFailure(409, { error: 'at work', code: 'conversations_active', conversations })).toEqual({ kind: 'conversations_active', conversations });
     expect(taskMutationFailure(409, { error: 'left', code: 'conversations_left' })).toEqual({ kind: 'conversations_left', message: 'left' });
+    expect(taskMutationFailure(409, { error: 'gone', code: 'worktree_unverifiable' })).toEqual({ kind: 'worktree_unverifiable', message: 'gone' });
   });
 
   it('lists each with its number, name and what it does', () => {

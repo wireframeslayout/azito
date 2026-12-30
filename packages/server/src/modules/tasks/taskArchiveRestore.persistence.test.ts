@@ -69,6 +69,7 @@ function makeCleanup(): TaskCleanupService {
     muxDriverRegistry: { resolve: vi.fn(() => ({ closeWindow: vi.fn(async () => ({ stdout: '', stderr: '', code: 0 })) })) } as unknown as TaskCleanupDeps['muxDriverRegistry'],
     windowRepo,
     logRepo: logRepo as unknown as IExecutionLogRepository,
+    taskRepo: { stepsHold: () => null },
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
   };
   return new TaskCleanupService(deps);
@@ -76,6 +77,7 @@ function makeCleanup(): TaskCleanupService {
 
 function makeArchiveService(cleanup: TaskCleanupService = makeCleanup()): ThreadArchiveService {
   const closer = new TaskThreadRunCloser({
+    stopStepRuns: async () => [],
     taskRepo,
     taskCleanupService: cleanup,
     executeTaskUseCase: { stopByTaskId: vi.fn(() => false), events } as unknown as ExecuteTaskUseCase,

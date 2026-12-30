@@ -6,6 +6,7 @@ import { randomBytes } from 'crypto';
 import type { ITaskRepository, Task, TaskRunUpdate } from '../Task';
 import type { RunRef } from '../../runs/Run';
 import { assertLegacyContinuation, assertLegacyStart, RunEngineUnsupportedError } from '../../runs/runEngine';
+import { assertUnitMayWork } from '../../runs/stepsWork';
 import { NON_TERMINAL_TASK_STATUSES, type TaskStatus } from '../TaskStatus';
 import { failedInRun } from '../../runs/failedInRun';
 import type { IUnitRepository, Unit } from '../../units/Unit';
@@ -44,7 +45,7 @@ import { programFor } from '../../agents/workerProgram';
 import type { PaneProgram } from '../../tmux/IMuxClient';
 import { resolveEnvelopeHost } from './AzitoctlPath';
 import type { LocalAgentHomes } from '../../agents/agentHomes';
-import { createTaskWorktree, TaskWorktreeError, type TaskWorktreeDeps } from './TaskWorktreeSetup';
+import { createTaskWorktree, unitWorktreeRules, TaskWorktreeError, type TaskWorktreeDeps } from './TaskWorktreeSetup';
 import { planNewWorkerLaunch, planResumeWorkerLaunch, planResumeWorkerLaunchDaemonAware, type ResumeWorkerLaunchPlan } from './WorkerLaunchPlan';
 import type { DaemonSessionChecker } from '../../agents/claude/DaemonSessionChecker';
 import type { ThreadGate } from '../../threads/ThreadGate';
@@ -984,6 +985,17 @@ export class ExecuteTaskUseCase {
     if (this.taskRepo.isReplaced(run)) throw new RunReplacedError(run.taskId, run.runId);
   }
 
+  /** Nothing is awaited for a task without workflow runs. */
+  private assertStepsLetWork(taskId: number): Promise<void> | undefined {
+    const hold = this.taskRepo.stepsHold(taskId);
+    return hold ? assertUnitMayWork(taskId, hold, { serverRepo: this.serverRepo, transportFactory: this.transportFactory }) : undefined;
+  }
+
+  /** Whether an execution of the task is under way. */
+  isExecuting(taskId: number): boolean {
+    return this.hasRunningExecution(taskId);
+  }
+
   private async runExecution(unitId: number, taskId: number, attempt: ExecutionAttempt, options?: { force?: boolean }): Promise<void> {
     const unitForRun = this.unitRepo.findById(unitId);
     if (!unitForRun) throw new Error('Unit not found');
@@ -991,6 +1003,7 @@ export class ExecuteTaskUseCase {
     const task = this.taskRepo.findById(taskId);
     if (!task) throw new TaskNotFoundError();
     assertLegacyStart(task);
+    await this.assertStepsLetWork(taskId);
     // An execution refused before it starts makes no run of its own for a legacy task: what it records goes on the run the
     // task shows. A finished steps run is not written to: the refusal goes on the new legacy run this execution would have
     // started (a block that waits for an approval also waits on that run, see the gate).
@@ -1279,7 +1292,7 @@ export class ExecuteTaskUseCase {
                 if (workingDir) {
                   const configuredBranch = resolveBaseBranch(task, lockedProjectServer, lockedProject);
                   prepared.worktree = await createTaskWorktree(this.worktreeDeps, {
-                    server: fs, run: prepared.run!, task, unitId, workerType: unit.workerType, workingDir, allowedRoot,
+                    server: fs, run: prepared.run!, task, unitId, workerType: unit.workerType, workingDir, allowedRoot, rules: unitWorktreeRules(this.taskRepo.stepsHold(task.id)),
                     baseBranch: configuredBranch ? canonicalizeBaseBranch(configuredBranch) : detectedBaseBranch!, distStatus: null, slug: worktreeSlug,
                   }, async () => {});
                 }
@@ -1507,7 +1520,7 @@ export class ExecuteTaskUseCase {
     } else if (workingDir) {
       this.assertNotReplaced(run);
       const wt = await createTaskWorktree(this.worktreeDeps, {
-        server, run, task, unitId, workerType: unit.workerType, workingDir, allowedRoot, baseBranch, distStatus, slug: null,
+        server, run, task, unitId, workerType: unit.workerType, workingDir, allowedRoot, baseBranch, distStatus, slug: null, rules: unitWorktreeRules(this.taskRepo.stepsHold(task.id)),
       }, async ({ reason }) => {
         // The window (and its token generation) exists already: it is rolled back with the worktree step's failure. A rejected path
         // also clears the worktree fields the task never got permission to keep.
@@ -1852,6 +1865,7 @@ export class ExecuteTaskUseCase {
     if (!task) throw new TaskNotFoundError();
     // Before the run is fixed and anything is written: a run of the new execution system is not touched.
     assertLegacyContinuation(task);
+    await this.assertStepsLetWork(taskId);
     // A follow-up continues the run whose worker is there; everything below is written there, whatever starts meanwhile.
     const run: RunRef = opts?.expected ? opts.expected.run : this.taskRepo.continueRun(taskId);
     if (attempt) {
@@ -2571,6 +2585,7 @@ export class ExecuteTaskUseCase {
     const taskAtStart = this.taskRepo.findByRun(run);
     if (!taskAtStart) throw new TaskNotFoundError();
     assertLegacyContinuation(taskAtStart);
+    await this.assertStepsLetWork(run.taskId);
 
     const { serverName, muxWorkspace, unit } = this.resolveExecutionEnv(taskAtStart, unitId, () => run, {
       preserveStatusOnFailure: Boolean(opts?.expected),

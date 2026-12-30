@@ -30,6 +30,7 @@ function makeOpts(servers: ServerConfig[]): ServersRouteOptions {
   muxDriverRegistry.register('tmux', { kind: 'tmux', caps: TMUX_CAPS } as unknown as IMuxClient);
   return {
     serverRepo,
+    hasStepRunsAtWork: () => false,
     serverAliasRepo: { resolve: (name: string) => name, findAll: () => [] },
     agentHostRecorder: { recordIfUnknown: vi.fn(async () => null), record: vi.fn(async () => null), forget: vi.fn() } as unknown as ServersRouteOptions['agentHostRecorder'],
     tmux: {} as ServersRouteOptions['tmux'],

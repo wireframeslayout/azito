@@ -9,7 +9,7 @@ export interface StepStartInput<S extends SnapshotStep = SnapshotStep> {
   step: S;
   taskId: number;
   /** The row just recorded for this request. */
-  row: StepRow;
+  row: Pick<StepRow, 'id' | 'runId' | 'attempt' | 'lane' | 'profile'>;
   comment: string | null;
   previous: PreviousResult[];
   retry: RetryCause[];

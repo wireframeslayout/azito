@@ -62,6 +62,16 @@ export class SqliteRunStepRepository {
     `).all(JSON.stringify(runIds)) as WaitingStepRow[];
   }
 
+  /** The rows of the run whose partner is not known to have stopped. */
+  stopPending(runId: number): number[] {
+    return (this.db.prepare('SELECT id FROM run_steps WHERE run_id = ? AND stop_pending = 1 ORDER BY id').all(runId) as Array<{ id: number }>)
+      .map((row) => row.id);
+  }
+
+  setStopPending(id: number, pending: boolean): void {
+    this.db.prepare('UPDATE run_steps SET stop_pending = ? WHERE id = ?').run(pending ? 1 : 0, id);
+  }
+
   get(id: number): StepRow | null {
     return (this.db.prepare(`SELECT ${COLUMNS} FROM run_steps WHERE id = ?`).get(id) as StepRow | undefined) ?? null;
   }

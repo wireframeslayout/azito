@@ -13,6 +13,7 @@ import type { UnitTypeLoader } from '../../sidekicks/UnitTypeLoader';
 import { resolvePhaseSidekick, resolveEnabledPhases } from '../../sidekicks/resolvePhaseSidekick';
 import { resolveUnitId, resolveTaskServerName, resolveBaseBranch, canonicalizeBaseBranch } from './TaskExecutionEnv';
 import { resolveRecordedDistributionRepositoryEntry, resolveExecutionRepositoryEntry, isDistributionRequired, isDistributionRequiredForContinuation } from './DistributionHelper';
+import { describeRepository, hashSecretNameSet } from './targetDigests';
 
 /**
  * Which repository source `resolveExecutionManifest()` is allowed to read
@@ -611,27 +612,6 @@ export function hashSidekickPackageTree(dir: string, body: string): string {
     hash.update(relPath);
     hash.update('\0');
     hash.update(content);
-    hash.update('\0');
-  }
-  return hash.digest('hex');
-}
-
-/**
- * Deterministic digest of a SET of project secret names (Issue #328
- * tenth-round review) — order-independent by construction: callers must
- * pass names already sorted (resolveExecutionManifest below does this), and
- * this function does not re-sort them itself so a caller mistake is visible
- * rather than silently masked. NUL-delimited between entries for the same
- * "no delimiter an attacker could use to make one name's suffix collide
- * with the next name's prefix" reason hashSidekickPackageTree's own doc
- * comment gives — secret names are project-admin-authored (not literally
- * attacker-controlled the way a task title is), but the same cheap
- * unambiguous encoding applies regardless.
- */
-export function hashSecretNameSet(sortedNames: string[]): string {
-  const hash = createHash('sha256');
-  for (const name of sortedNames) {
-    hash.update(name);
     hash.update('\0');
   }
   return hash.digest('hex');
@@ -1306,12 +1286,7 @@ export function resolveExecutionManifest(
               const resolution = resolveRecordedDistributionRepositoryEntry(task.distributionRepositoryId ?? null, serverConfig, projectServer, project);
               return resolution.ok ? resolution.entry : null;
             })();
-      if (!repo) return null;
-      const repoWithToken = deps.projectRepo.findRepositoryById(repo.id);
-      const tokenDigest = repoWithToken?.token
-        ? createHash('sha256').update(repoWithToken.token).digest('hex')
-        : 'no_token';
-      return { id: repo.id, provider: repo.provider, url: repo.url, owner: repo.owner, repoName: repo.repoName, tokenDigest };
+      return repo ? describeRepository(repo, deps.projectRepo) : null;
     })(),
     secrets: {
       namesDigest: hashSecretNameSet(secretNames),
