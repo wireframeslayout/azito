@@ -205,6 +205,7 @@ export class GitLabClient implements IGitProviderClient {
       labels: (raw.labels || []).map((l: string) => ({ name: l, color: '' })),
       htmlUrl: raw.web_url || `${baseUrl}/${owner}/${repo}/-/merge_requests/${raw.iid}`,
       headBranch: raw.source_branch || '',
+      fromFork: raw.source_project_id && raw.target_project_id ? raw.source_project_id !== raw.target_project_id : null,
       baseBranch: raw.target_branch || '',
       draft: raw.draft || raw.work_in_progress || false,
       createdAt: raw.created_at,

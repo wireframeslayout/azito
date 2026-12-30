@@ -203,4 +203,4 @@ npm run dev
 
 Copyright (c) 2026 Junzo Matsunoo (wireframeslayout)
 
-コントリビューションには CLA（Contributor License Agreement）への同意が必要です。詳細は [CONTRIBUTING.md](./CONTRIBUTING.md) を参照してください。
+不具合の報告とご提案は、イシューで歓迎します。外部からのプルリクエストは受け付けていません。詳細は [CONTRIBUTING.md](./CONTRIBUTING.md) を参照してください。

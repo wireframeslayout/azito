@@ -1,6 +1,6 @@
 # AZITO Individual Contributor License Agreement
 
-Thank you for your interest in contributing to AZITO. This Contributor License Agreement ("Agreement") is between you and **Junzo Matsunoo (wireframeslayout)**, the AZITO project maintainer ("the Maintainer"). It clarifies the intellectual property rights in your contributions and protects you, the Maintainer, and users of the project. It does not change your rights to use your own contributions for any other purpose.
+Thank you for your interest in contributing to AZITO. This Contributor License Agreement ("Agreement") is between you and **Junzo Matsunoo (wireframeslayout)**, the AZITO project maintainer. "The Maintainer" means Junzo Matsunoo and any successor or assign, including any legal entity to which the rights in AZITO are transferred. It clarifies the intellectual property rights in your contributions and protects you, the Maintainer, and users of the project. It does not change your rights to use your own contributions for any other purpose.
 
 *This document is adapted from the Apache Software Foundation Individual Contributor License Agreement.*
 
@@ -12,6 +12,8 @@ Thank you for your interest in contributing to AZITO. This Contributor License A
 ## 2. Copyright License
 
 You grant the Maintainer and recipients of software distributed by the Maintainer a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense, and distribute your Contributions and such derivative works.
+
+You understand and agree that the Maintainer may distribute your Contributions, alone or as part of AZITO or other works, under the GNU Affero General Public License and also under other license terms, including commercial and proprietary terms, and may authorize others to do so. The version of AZITO that contains your Contribution and was published under the GNU Affero General Public License remains available under that license.
 
 ## 3. Patent License
 

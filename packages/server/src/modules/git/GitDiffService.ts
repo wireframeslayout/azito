@@ -1,13 +1,13 @@
 import type { ServerConfig } from '../servers/Server';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import { parseUnifiedDiff, type FileDiff } from './DiffParser';
-import { stripTerminalArtifacts } from '../../shared/utils/stripTerminalArtifacts';
 import { FileOpsError } from '../../shared/fs/fileOps';
 import { pathApiFor } from '../../shared/os/hostPath';
 import type { CommandResult } from '../../shared/exec/commandSpec';
 import type { IServerTransport } from '../servers/transport/ServerTransport';
 import { runGit } from './runGit';
-import { resolveGitPath, type GitTransport } from './gitPath';
+import { normalizeGitPath, resolveGitPath, type GitTransport } from './gitPath';
+import { parseWorktreePorcelain } from './parseWorktreePorcelain';
 import { parseNumstat, parseStatus } from './parseStat';
 import { FILTER_CONFIG_PATTERN, filterOverrideArgs } from './filterOverrides';
 import { findDirtySubmodules, sortFiles, withDirtySubmodules, type ProtectedGit, type ReadGit } from './dirtySubmodules';
@@ -34,6 +34,9 @@ const TREE_MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 const READ_GIT_CONFIG = [
   '--no-optional-locks',
   ...['core.quotepath=false', 'diff.relative=false', 'diff.autoRefreshIndex=false', 'core.fsmonitor=false', 'protocol.allow=never',
+    // What the parsers read must not depend on how the user likes it shown.
+    'diff.noprefix=false', 'diff.mnemonicPrefix=false', 'diff.srcPrefix=a/', 'diff.dstPrefix=b/', 'diff.renames=true', 'diff.orderFile=/dev/null',
+    'color.ui=false', 'color.diff=false', 'log.showRoot=true', 'i18n.logOutputEncoding=utf-8',
     ...['file', 'ssh', 'http', 'https', 'git', 'ext'].map((protocol) => `protocol.${protocol}.allow=never`),
   ].flatMap((setting) => ['-c', setting]),
 ];
@@ -78,6 +81,25 @@ export interface GitCommit {
 export interface GetDiffOptions {
   scope?: DiffScope;
   includeUncommitted?: boolean;
+  /** With `scope: 'base'` and the working tree: the files git does not track yet too. */
+  untracked?: boolean;
+  /** The folder is beside the project's working folder: a working tree, or a folder of one. */
+  worktree?: boolean;
+}
+
+const WORKTREE_PROBLEMS = {
+  /** The folder is gone, or git lists it as a working tree and it is one no longer. */
+  worktree_gone: 'The working tree was removed',
+  /** A folder under the repository that holds nothing git tracks: what is left of a removed tree, or a new folder. */
+  worktree_unverified: 'Nothing git tracks is in this folder',
+};
+
+/** A place that was said to be a working tree, or a folder of one, and cannot be read as that. */
+export class WorktreeError extends Error {
+  constructor(readonly code: keyof typeof WORKTREE_PROBLEMS) {
+    super(WORKTREE_PROBLEMS[code]);
+    this.name = 'WorktreeError';
+  }
 }
 
 /** Throws with git's own message (or the exit code when it said nothing) when a git command exited non-zero. */
@@ -101,7 +123,7 @@ async function existingDirectory(transport: GitTransport & Pick<IServerTransport
 
 /** The checked-out branch name from `rev-parse --abbrev-ref HEAD`; 'HEAD' when git cannot say (detached, no commits). */
 function headBranchOf(result: CommandResult): string {
-  return result.exitCode === 0 ? stripTerminalArtifacts(result.stdout).trim() || 'HEAD' : 'HEAD';
+  return result.exitCode === 0 ? result.stdout.trim() || 'HEAD' : 'HEAD';
 }
 
 interface PorcelainState { staged: boolean; unstaged: boolean; untracked: boolean }
@@ -113,7 +135,7 @@ function parsePorcelainEntries(output: string): Map<string, PorcelainState> {
     if (item.length < 4) continue;
     const xy = item.slice(0, 2);
     const file = item.slice(3);
-    if (xy === '??') entries.set(file, { staged: false, unstaged: false, untracked: true });
+    if (xy === '??') entries.set(file, { staged: entries.get(file)?.staged ?? false, unstaged: false, untracked: true });
     else {
       entries.set(file, { staged: xy[0] !== ' ', unstaged: xy[1] !== ' ', untracked: false });
       if (/[RC]/.test(xy)) i++;
@@ -153,10 +175,59 @@ export class GitDiffService {
     };
   }
 
-  async getCommits(srv: ServerConfig, requestedDirPath: string, base?: string): Promise<GitCommit[]> {
+  /**
+   * How many entries of that working tree differ, those with changes inside a submodule included, read without starting the
+   * programs its configuration names. Null when some submodule could not be looked into.
+   */
+  async countChanges(srv: ServerConfig, dirPath: string): Promise<number | null> {
+    const transport = this.transportFactory.getTransport(srv);
+    const { git, loadFilterOverrides } = this.readGit(transport, dirPath, () => STAT_TIMEOUT_MS);
+    await loadFilterOverrides();
+    const status = await git('status', '--porcelain', '-z', '-unormal', '--ignore-submodules=dirty');
+    assertGitSucceeded(status, 'git status');
+    const { heads, complete } = await this.dirtySubmodules(transport, dirPath);
+    return complete ? new Set([...parsePorcelainEntries(status.stdout).keys(), ...heads.keys()]).size : null;
+  }
+
+  private dirtySubmodules(transport: ReturnType<TransportFactory['getTransport']>, dirPath: string) {
+    return findDirtySubmodules({ ops: transport.files(), dirPath, gitFor: (path, timeoutMs) => this.readGit(transport, path, timeoutMs) });
+  }
+
+  /**
+   * A place beside the project's working folder: the top of a working tree, or a folder of one that holds tracked files.
+   * Anything else under a repository is not read as that repository.
+   */
+  private async assertWorktreePlace(transport: ReturnType<TransportFactory['getTransport']>, requestedDirPath: string): Promise<void> {
+    const dirPath = await existingDirectory(transport, requestedDirPath);
+    if (dirPath === null) throw new WorktreeError('worktree_gone');
+    const { git } = this.readGit(transport, dirPath);
+    const prefixed = await git('rev-parse', '--show-prefix');
+    assertGitSucceeded(prefixed, 'git rev-parse');
+    const prefix = prefixed.stdout.replace(/\r?\n$/, '');
+    if (prefix === '') return;
+
+    const ops = transport.files();
+    const listed = await git('worktree', 'list', '--porcelain');
+    assertGitSucceeded(listed, 'git worktree list');
+    const real = await ops.realpath(dirPath);
+    const api = pathApiFor(ops.platform);
+    if (parseWorktreePorcelain(listed.stdout, ops.platform).some((entry) => api.relative(entry.path, real) === '')) {
+      throw new WorktreeError('worktree_gone');
+    }
+
+    const top = await git('rev-parse', '--show-toplevel');
+    assertGitSucceeded(top, 'git rev-parse');
+    const tracked = await this.readGit(transport, normalizeGitPath(ops.platform, top.stdout)).git('ls-files', '-s', '-z', '--', `:(literal)${prefix}`);
+    assertGitSucceeded(tracked, 'git ls-files');
+    // A working tree recorded by mistake is one entry of mode 160000: nothing of the folder itself is tracked by it.
+    if (!tracked.stdout.split('\0').some((entry) => entry !== '' && !entry.startsWith('160000 '))) throw new WorktreeError('worktree_unverified');
+  }
+
+  async getCommits(srv: ServerConfig, requestedDirPath: string, base?: string, { worktree }: { worktree?: boolean } = {}): Promise<GitCommit[]> {
     if (base && !SAFE_BRANCH_PATTERN.test(base)) throw new Error(`Invalid base branch: ${base}`);
     if (base) assertNotOptionLike(base, 'base branch');
     const transport = this.transportFactory.getTransport(srv);
+    if (worktree) await this.assertWorktreePlace(transport, requestedDirPath);
     const dirPath = await resolveGitPath(transport, requestedDirPath);
 
     const { git, loadFilterOverrides } = this.readGit(transport, dirPath);
@@ -168,8 +239,7 @@ export class GitDiffService {
     const result = await git('log', '--no-show-signature', '--submodule=short', `--pretty=format:${fmt}`, ...range);
     assertGitSucceeded(result, 'git log');
 
-    const raw = stripTerminalArtifacts(result.stdout);
-    return raw
+    return result.stdout
       .split(RECORD_SEP)
       .map((s) => s.trim())
       .filter(Boolean)
@@ -284,6 +354,7 @@ export class GitDiffService {
    */
   async getDiff(srv: ServerConfig, requestedDirPath: string, base: string, commit?: string, options?: GetDiffOptions): Promise<GitDiffResult> {
     const transport = this.transportFactory.getTransport(srv);
+    if (options?.worktree) await this.assertWorktreePlace(transport, requestedDirPath);
     const dirPath = await resolveGitPath(transport, requestedDirPath);
     const scope = options?.scope;
     if (scope === 'commit' && !commit) throw new Error('commit hash is required for commit scope');
@@ -306,7 +377,9 @@ export class GitDiffService {
     if (scope === 'base') {
       const includeUncommitted = options?.includeUncommitted !== false;
       const { result, includesWorktree } = await this.getBaseDiff(dirPath, base, includeUncommitted, git);
-      return includesWorktree ? this.addDirtySubmodules(transport, dirPath, result) : result;
+      if (!includesWorktree) return result;
+      const marked = await this.addDirtySubmodules(transport, dirPath, result);
+      return options?.untracked ? this.addUntracked(transport, dirPath, git, marked) : marked;
     }
 
     if (scope === 'commit') {
@@ -328,7 +401,7 @@ export class GitDiffService {
     const diffResult = await git('show', '--format=', '--unified=3', '--no-show-signature', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', commit);
     assertGitSucceeded(diffResult, 'git diff');
 
-    const rawDiff = stripTerminalArtifacts(diffResult.stdout);
+    const rawDiff = diffResult.stdout;
     const { files, truncated } = this.parseDiffWithTruncation(rawDiff);
     return { baseBranch: `${commit}^`, headBranch: commit.slice(0, 7), files, truncated };
   }
@@ -343,7 +416,7 @@ export class GitDiffService {
     const diffResult = await git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', diffRef);
     assertGitSucceeded(diffResult, 'git diff');
 
-    const rawDiff = stripTerminalArtifacts(diffResult.stdout);
+    const rawDiff = diffResult.stdout;
     const { files, truncated } = this.parseDiffWithTruncation(rawDiff);
     return { baseBranch: base || 'HEAD', headBranch, files, truncated };
   }
@@ -360,7 +433,7 @@ export class GitDiffService {
     // Parse the combined diff
     assertGitSucceeded(diffResult, 'git diff');
 
-    const rawDiff = stripTerminalArtifacts(diffResult.stdout);
+    const rawDiff = diffResult.stdout;
     let { files, truncated } = this.parseDiffWithTruncation(rawDiff);
 
     // Assign groups to tracked files
@@ -370,36 +443,47 @@ export class GitDiffService {
       return { ...f, group: state?.staged && !state.unstaged ? 'staged' : 'unstaged' };
     });
 
-    // Parse untracked files from porcelain status
-    const untrackedPaths = [...statusEntries].filter(([, state]) => state.untracked).map(([file]) => file);
-
-    // Synthesize diffs for untracked files (with limits)
-    if (untrackedPaths.length > MAX_UNTRACKED_FILES) {
-      truncated = true;
-    }
-
-    const pathsToProcess = untrackedPaths.slice(0, MAX_UNTRACKED_FILES);
-    const untrackedResults: (FileDiff | null)[] = [];
-    for (const filePath of pathsToProcess) {
-      untrackedResults.push(await this.synthesizeUntrackedDiff(transport, dirPath, filePath));
-    }
-
-    for (const uf of untrackedResults) {
-      if (uf) files.push(uf);
-      else truncated = true;
-    }
+    const untracked = await this.untrackedDiffs(transport, dirPath, git, statusEntries);
+    files.push(...untracked.files);
+    truncated ||= untracked.truncated;
 
     // Sort: staged first, then unstaged, then untracked
     return { baseBranch: 'HEAD', headBranch, files: sortFiles(files), truncated };
+  }
+
+  /** A diff of each untracked file, within the limits. Their paths are from the top of the repository, as git prints them. */
+  private async untrackedDiffs(
+    transport: ReturnType<TransportFactory['getTransport']>, dirPath: string, git: ReadGit, entries: Map<string, PorcelainState>,
+  ): Promise<{ files: FileDiff[]; truncated: boolean }> {
+    const paths = [...entries].filter(([, state]) => state.untracked).map(([file]) => file);
+    const files: FileDiff[] = [];
+    let truncated = paths.length > MAX_UNTRACKED_FILES;
+    if (paths.length === 0) return { files, truncated };
+    const top = await git('rev-parse', '--show-toplevel');
+    assertGitSucceeded(top, 'git rev-parse');
+    const root = normalizeGitPath(transport.files().platform, top.stdout);
+    for (const filePath of paths.slice(0, MAX_UNTRACKED_FILES)) {
+      const diff = await this.synthesizeUntrackedDiff(transport, root, filePath);
+      if (diff) files.push(diff);
+      else truncated = true;
+    }
+    return { files, truncated };
+  }
+
+  private async addUntracked(
+    transport: ReturnType<TransportFactory['getTransport']>, dirPath: string, git: ReadGit, result: GitDiffResult,
+  ): Promise<GitDiffResult> {
+    const status = await git('status', '--porcelain', '-z', '-uall', '--ignore-submodules=dirty');
+    assertGitSucceeded(status, 'git status');
+    const untracked = await this.untrackedDiffs(transport, dirPath, git, parsePorcelainEntries(status.stdout));
+    return { ...result, files: [...result.files, ...untracked.files], truncated: result.truncated || untracked.truncated };
   }
 
   /** For a diff against the working tree: the commands leave out what was changed inside a submodule. */
   private async addDirtySubmodules(
     transport: ReturnType<TransportFactory['getTransport']>, dirPath: string, result: GitDiffResult, group?: FileDiff['group'],
   ): Promise<GitDiffResult> {
-    const { heads, complete } = await findDirtySubmodules({
-      ops: transport.files(), dirPath, gitFor: (path, timeoutMs) => this.readGit(transport, path, timeoutMs),
-    });
+    const { heads, complete } = await this.dirtySubmodules(transport, dirPath);
     return { ...result, files: heads.size > 0 ? withDirtySubmodules(result.files, heads, group) : result.files, truncated: result.truncated || !complete };
   }
 
@@ -432,7 +516,7 @@ export class GitDiffService {
     }
 
     // Synthesize the diff from the content
-    const content = stripTerminalArtifacts(data.toString('utf-8'));
+    const content = data.toString('utf-8');
     const lines = content.split('\n');
     // Remove trailing empty line from final newline
     if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
@@ -482,7 +566,7 @@ export class GitDiffService {
       // Resolve merge-base and diff against working tree
       const mergeBaseResult = await git('merge-base', base, 'HEAD');
       assertGitSucceeded(mergeBaseResult, 'git merge-base');
-      diffRef = stripTerminalArtifacts(mergeBaseResult.stdout).trim();
+      diffRef = mergeBaseResult.stdout.trim();
     } else {
       diffRef = `${base}...HEAD`;
     }
@@ -490,7 +574,7 @@ export class GitDiffService {
     const diffResult = await git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', diffRef);
     assertGitSucceeded(diffResult, 'git diff');
 
-    const rawDiff = stripTerminalArtifacts(diffResult.stdout);
+    const rawDiff = diffResult.stdout;
     const { files, truncated } = this.parseDiffWithTruncation(rawDiff);
     return { result: { baseBranch: base, headBranch, files, truncated }, includesWorktree };
   }

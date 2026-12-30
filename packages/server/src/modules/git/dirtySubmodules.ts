@@ -16,7 +16,7 @@ const BUDGET_MS = 10_000;
 const CONCURRENCY = 4;
 
 export interface DirtySubmodules {
-  /** The checked-out commit of each submodule in which a tracked file was changed, by its path from the top of the repository. */
+  /** The checked-out commit of each submodule with a change or a new file inside, by its path from the top of the repository. */
   heads: Map<string, string>;
   /** False when some were not looked at (too many, too slow, unreadable). */
   complete: boolean;
@@ -78,7 +78,7 @@ export async function findDirtySubmodules({ ops, dirPath, gitFor, budgetMs = BUD
     if (![commonDir, realChild].some((allowedRoot) => isHostPathContained(ops.platform, { target: realGitDir, allowedRoot }))) return null;
     const head = (await output(git('rev-parse', 'HEAD'))).trim();
     await loadFilterOverrides();
-    return (await output(git('status', '--porcelain', '-uno', '--ignore-submodules=dirty'))) === '' ? null : head;
+    return (await output(git('status', '--porcelain', '-unormal', '--ignore-submodules=dirty'))) === '' ? null : head;
   };
 
   try {

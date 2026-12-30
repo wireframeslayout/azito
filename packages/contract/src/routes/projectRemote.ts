@@ -25,6 +25,7 @@ const pullSchema = z.object({
   labels,
   htmlUrl: z.string(),
   headBranch: z.string(),
+  fromFork: z.boolean().nullable(),
   baseBranch: z.string(),
   draft: z.boolean(),
   createdAt: z.string(),

@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FileDiff, DiffScope } from './types';
-import { STATUS_COLOR } from './types';
+import { diffEntryId, STATUS_COLOR } from './types';
 
 interface DiffFileListProps {
   files: FileDiff[];
@@ -88,17 +88,17 @@ export default function DiffFileList({ files, activeFile, onFileClick, onOpenFil
               </div>
             )}
             {group.files.map((f) => {
-              const isActive = activeFile === f.file;
+              const isActive = activeFile === diffEntryId(f);
               const statusLetter = f.group === 'untracked' ? 'U' : f.status;
               const statusColor = f.group === 'untracked' ? STATUS_COLOR.U : (STATUS_COLOR[f.status] || 'var(--text)');
 
               return (
                 <button
-                  key={f.file}
+                  key={diffEntryId(f)}
                   role="option"
                   aria-selected={isActive}
                   className={isActive ? 'raised-surface' : 'raised-hover'}
-                  onClick={() => onFileClick(f.file)}
+                  onClick={() => onFileClick(diffEntryId(f))}
                   style={{
                     display: 'flex',
                     alignItems: 'center',

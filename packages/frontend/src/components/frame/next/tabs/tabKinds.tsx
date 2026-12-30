@@ -1,11 +1,8 @@
 import type { TFunction } from 'i18next';
 import { useContext } from 'react';
 import ActionsTab from '../../../actions/ActionsTab';
-import { useServerPathApi } from '../../../../hooks/useServerPath';
 import { browserTabKey } from '../../../../lib/browserGroup';
-import { fileDisplayName, fileTabPath, joinRelative } from '../../../../lib/serverPath';
 import ChatTab from '../../../chat/ChatTab';
-import { DiffViewer } from '../../../diff';
 import { fileIconFor } from '../../../files/fileIconFor';
 import FileTabContent from '../../../files/FileTabContent';
 import ReadScopeGate from '../../../ReadScopeGate';
@@ -21,8 +18,11 @@ import ThreadView from '../../../threads/ThreadView';
 import BrowserTab from '../browser/BrowserTab';
 import { endBrowser } from '../browser/endBrowser';
 import FilesTab from '../files/FilesTab';
+import DiffTab from '../git/DiffTab';
+import GitTab from '../git/GitTab';
 import { panelDomId } from './domIds';
 import { focusWhenUsable } from './focusWhenUsable';
+import { diffTabId, gitTabId } from '../git/gitTabIds';
 import type { CloseConfirm, KnownTab, TabBodyProps, TabData, TabKind, TabKindName, TabTitleContext } from './tabTypes';
 
 type Guard = (value: unknown) => boolean;
@@ -135,7 +135,17 @@ const threadName = (data: TabData['thread'], { threads }: TabTitleContext): stri
 const chatId = (data: TabData['chat']): string => (data.sessionId === undefined ? `chat:list:${data.projectId}` : `chat:${data.sessionId}`);
 const threadTabId = (data: TabData['thread']): string => `thread:${data.threadId}`;
 const storageFileId = (data: TabData['storage-file']): string => `storage-file:${data.projectId}:${data.filename}`;
-const diffId = (data: TabData['diff']): string => `diff:${data.serverName}:${data.path}:${data.baseBranch || 'HEAD'}`;
+
+const diffRequest: Guard = (value) => {
+  const saved = asRecord(value);
+  return !!saved && count(saved.at) && optional(text)(saved.file) && optional(flag)(saved.untracked);
+};
+
+/** A diff is of a folder; only one of a thread may still be without it. */
+const parseDiff = shape<TabData['diff']>({
+  serverName: optional(text), path: optional(text), baseBranch: optional(text), projectId: optional(count),
+  threadId: optional(count), commit: optional(text), request: optional(diffRequest), outside: optional(flag),
+});
 
 /** The one tab there is for making a thread. */
 export const NEW_THREAD_TAB = 'new-thread';
@@ -176,8 +186,8 @@ function NewThreadBody({ data, isVisible, close, replace, setData }: TabBodyProp
   );
 }
 
-const renameServerField = <D extends { serverName: string }>(data: D, currentName: (name: string) => string): D =>
-  ({ ...data, serverName: currentName(data.serverName) });
+const renameServerField = <D extends { serverName?: string }>(data: D, currentName: (name: string) => string): D =>
+  (data.serverName === undefined ? data : { ...data, serverName: currentName(data.serverName) });
 
 const fileId = (data: TabData['file']): string => `file:${data.serverName}:${data.path}`;
 
@@ -197,23 +207,6 @@ function FileBody({ data, close, setDirty }: TabBodyProps<TabData['file']>) {
 
 function StorageFileBody({ data, setDirty }: TabBodyProps<TabData['storage-file']>) {
   return <StorageFilePreview projectId={data.projectId} filename={data.filename} originalName={data.originalName} onDirtyChange={setDirty} />;
-}
-
-function DiffBody({ data, open }: TabBodyProps<TabData['diff']>) {
-  const serverPathApi = useServerPathApi();
-  return (
-    <DiffViewer
-      serverName={data.serverName}
-      path={data.path}
-      baseBranch={data.baseBranch}
-      onOpenFile={(relativePath) => {
-        const api = serverPathApi(data.serverName);
-        if (!api) return; // the server's OS is not known yet
-        const path = fileTabPath(api, joinRelative(api, data.path, relativePath));
-        open('file', { serverName: data.serverName, path, projectId: data.projectId }, fileDisplayName(api, path));
-      }}
-    />
-  );
 }
 
 const browserId = (data: TabData['browser']): string => browserTabKey(data.serverName, data.groupId);
@@ -289,17 +282,36 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     level: 'any',
   },
   diff: {
-    parse: shape<TabData['diff']>({ serverName: text, path: text, baseBranch: optional(text), projectId: optional(count) }),
-    idOf: diffId,
-    watchedId: diffId,
+    parse: (value) => {
+      const data = parseDiff(value);
+      return data && (data.threadId !== undefined || (data.serverName !== undefined && data.path !== undefined)) ? data : null;
+    },
+    idOf: diffTabId,
+    watchedId: diffTabId,
     threadOf: () => null,
     renameServer: renameServerField,
-    title: (data, _savedTitle, { t }) => t('workspace:tab.labels.diff', { base: data.baseBranch || 'HEAD' }),
+    title: (data, _savedTitle, { t }) => t('workspace:tab.labels.diff', { base: data.commit?.slice(0, 7) ?? (data.baseBranch || 'HEAD') }),
     icon: () => ({ name: 'kanban' }),
-    Body: DiffBody,
+    Body: DiffTab,
     closeConfirm: confirmDirtyClose,
     closable: true,
     level: 'any',
+  },
+  git: {
+    parse: shape<TabData['git']>({ threadId: count, projectId: optional(count), serverName: optional(text), path: optional(text), outside: optional(flag) }),
+    idOf: gitTabId,
+    watchedId: gitTabId,
+    threadOf: () => null,
+    renameServer: renameServerField,
+    title: (data) => {
+      const folder = data.path?.split(/[\\/]/).filter(Boolean).pop();
+      return folder === undefined ? 'Git' : `Git: ${folder}`;
+    },
+    icon: () => ({ name: 'git-commit' }),
+    Body: GitTab,
+    closeConfirm: () => null,
+    closable: true,
+    level: 'thread',
   },
   actions: {
     parse: shape<TabData['actions']>({ threadId: optional(count) }),

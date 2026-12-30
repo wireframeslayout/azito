@@ -210,6 +210,7 @@ export class GitHubClient implements IGitProviderClient {
       })),
       htmlUrl: raw.html_url,
       headBranch: raw.head?.ref || '',
+      fromFork: raw.head?.repo && raw.base?.repo ? raw.head.repo.id !== raw.base.repo.id : null,
       baseBranch: raw.base?.ref || '',
       draft: raw.draft || false,
       createdAt: raw.created_at,

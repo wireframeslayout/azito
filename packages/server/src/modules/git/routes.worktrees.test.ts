@@ -7,12 +7,20 @@ import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { IServerRepository } from '../servers/Server';
 import type { ITaskRepository } from '../tasks/Task';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
-import { argvOfShellLine, argvOfSpec, failed, fakeRunTransport, ok } from '../../shared/exec/testing/commandTesting';
+import { failed, fakeRunTransport, ok } from '../../shared/exec/testing/commandTesting';
 
 const entry = (path: string, isMain = false): WorktreeEntry => ({ path, branch: 'b', head: 'abc', isMain, locked: false });
 
 async function build(entries: WorktreeEntry[], answer: (path: string) => ReturnType<typeof ok>): Promise<{ app: FastifyInstance; specs: ReturnType<typeof fakeRunTransport>['specs'] }> {
-  const transport = fakeRunTransport((spec) => answer(spec.args[1]));
+  const transport = fakeRunTransport((spec) => {
+    // No filter is configured and no submodule named.
+    if (spec.args.includes('config')) return failed(1, '');
+    const dir = spec.args[spec.args.indexOf('-C') + 1];
+    if (spec.args.includes('rev-parse')) return ok(dir);
+    if (spec.args.includes('ls-files')) return ok('');
+    return answer(dir);
+  });
+  Object.assign(transport, { files: () => ({ platform: 'linux', realpath: async (path: string) => path }) });
   const app = Fastify();
   await app.register(gitRoutes, {
     serverRepo: { findByName: () => ({ name: 's', type: 'local' }) } as unknown as IServerRepository,
@@ -31,7 +39,7 @@ describe('GET /api/servers/:name/git/worktrees', () => {
 
   it('counts changed files per worktree with git status run in each path, and null where git fails', async () => {
     const built = await build([entry('/repo', true), entry("/repo/.worktrees/it's"), entry('/repo/.worktrees/broken')], (path) => {
-      if (path === '/repo') return ok(' M a.ts\n?? b.ts\n');
+      if (path === '/repo') return ok(' M a.ts\0?? b.ts\0');
       if (path === '/repo/.worktrees/broken') return failed(128, 'fatal: not a git repository');
       return ok('');
     });
@@ -40,7 +48,11 @@ describe('GET /api/servers/:name/git/worktrees', () => {
     const res = await app.inject({ method: 'GET', url: '/api/servers/s/git/worktrees?project_id=1' });
     expect(res.statusCode).toBe(200);
     expect(res.json().worktrees.map((w: { changedCount: number | null }) => w.changedCount)).toEqual([2, 0, null]);
-    expect(built.specs[1]).toMatchObject({ file: 'git', args: ['-C', "/repo/.worktrees/it's", 'status', '--porcelain'], timeoutMs: 10000 });
+    const status = built.specs.find((spec) => spec.args.includes('status') && spec.args.includes("/repo/.worktrees/it's"))!;
+    expect(status).toMatchObject({ file: 'git', timeoutMs: 10000 });
+    // The protected read: no index refresh, no monitor program, not inside submodules.
+    expect(status.args).toEqual(expect.arrayContaining(['--no-optional-locks', 'core.fsmonitor=false']));
+    expect(status.args.slice(-5)).toEqual(['status', '--porcelain', '-z', '-unormal', '--ignore-submodules=dirty']);
   });
 
   // A stored working directory of the form ~/... (the shell used to expand it) must still list its worktrees on an agent.
@@ -49,8 +61,9 @@ describe('GET /api/servers/:name/git/worktrees', () => {
     const transport = {
       run: async (spec: { args: string[]; cwd?: string }) => {
         seen.push(spec);
-        if (spec.args[0] === 'worktree') return ok('worktree /home/u/ws/repo\nHEAD abc\nbranch refs/heads/main\n\nworktree /home/u/ws/repo/.worktrees/task-3\nHEAD def\nbranch refs/heads/task/3-x\n\n');
-        return ok(' M a.ts\n');
+        if (spec.args.includes('config')) return failed(1, '');
+        if (spec.args.includes('worktree')) return ok('worktree /home/u/ws/repo\nHEAD abc\nbranch refs/heads/main\n\nworktree /home/u/ws/repo/.worktrees/task-3\nHEAD def\nbranch refs/heads/task/3-x\n\n');
+        return ok(' M a.ts\0');
       },
       files: () => ({ realpath: async (p: string) => (p === '~/ws/repo' ? '/home/u/ws/repo' : p) }),
     };
@@ -73,12 +86,5 @@ describe('GET /api/servers/:name/git/worktrees', () => {
       ['/home/u/ws/repo/.worktrees/task-3', 1],
     ]);
     expect(seen[0]).toEqual(expect.objectContaining({ args: ['worktree', 'list', '--porcelain'], cwd: '/home/u/ws/repo' }));
-  });
-
-  it.skipIf(process.platform === 'win32')('runs the same argv as the old shell string', async () => {
-    const built = await build([entry("/repo/.worktrees/it's here")], () => ok(''));
-    app = built.app;
-    await app.inject({ method: 'GET', url: '/api/servers/s/git/worktrees?project_id=1' });
-    expect(argvOfSpec(built.specs[0])).toEqual(argvOfShellLine("git -C '/repo/.worktrees/it'\\''s here' status --porcelain"));
   });
 });

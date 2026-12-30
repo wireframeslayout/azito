@@ -14,7 +14,24 @@ export interface TabData {
   thread: { threadId: number; sessionId?: number };
   file: { serverName: string; path: string; projectId?: number; line?: number };
   'storage-file': { projectId: number; filename: string; originalName: string };
-  diff: { serverName: string; path: string; baseBranch?: string; projectId?: number };
+  /**
+   * The changes of a folder, or of one commit of it. One opened inside a thread says its thread, and is without a folder
+   * until the thread has said where to start.
+   */
+  diff: {
+    serverName?: string;
+    path?: string;
+    baseBranch?: string;
+    projectId?: number;
+    threadId?: number;
+    commit?: string;
+    /** What was last asked of the tab: a new `at` asks again, with the file to show if any. */
+    request?: { at: number; file?: string; untracked?: boolean };
+    /** The project was chosen among those that are not the thread's. */
+    outside?: boolean;
+  };
+  /** The branch, pull request, changes and commits of a folder, inside a thread's own tabs only. */
+  git: { threadId: number; projectId?: number; serverName?: string; path?: string; outside?: boolean };
   /** What waits to be decided: all of it, or what is of one thread and its sub-threads. */
   actions: { threadId?: number };
   /** The conversations of a thread, inside its own tabs only. */

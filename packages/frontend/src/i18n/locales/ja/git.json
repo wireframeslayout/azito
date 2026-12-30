@@ -44,6 +44,7 @@
     "fileCount_one": "{{count}} ファイル",
     "fileCount_other": "{{count}} ファイル",
     "truncated": "（切り詰め）",
+    "truncatedEmpty": "差分が大きいため、ここには出せません",
     "hideFileList": "ファイル一覧を隠す",
     "showFileList": "ファイル一覧を表示",
     "changedFiles": "変更ファイル",

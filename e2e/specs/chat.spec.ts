@@ -467,6 +467,8 @@ test('moves a conversation a user started in a terminal window into a chat by pr
   ].join('\n') + '\n');
   await harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId, serverName: 'local', path: projectDir }) });
   await harness.tmux(['new-session', '-d', '-s', 'e2e-user', '-n', 'mine', '-c', projectDir]);
+  // The list names a window by its pane's title once that is read: the same as the label, so that either shows.
+  await harness.tmux(['select-pane', '-t', 'e2e-user:mine', '-T', '移す窓']);
   await harness.tmux(['send-keys', '-t', 'e2e-user:mine', `claude --resume ${conversation}`, 'Enter']);
   await expect.poll(async () => (await harness.tmux(['capture-pane', '-p', '-t', 'e2e-user:mine'])).stdout).toContain('fake claude CLI');
   await harness.api(`/projects/${projectId}/windows`, { method: 'POST', body: JSON.stringify({ server_name: 'local', tmux_target: 'e2e-user:mine', label: '移す窓', window_type: 'agent', worker_type: 'claude' }) });

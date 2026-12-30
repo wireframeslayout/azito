@@ -48,5 +48,17 @@ export const PLUS_ITEMS: readonly PlusItem[] = [
     icon: 'storage',
     run: ({ thread, open, place }) => open('files', { id: randomUuid(), threadId: thread.id, source: 'storage' }, null, place),
   },
+  {
+    key: 'git',
+    labelKey: 'threadGit.git',
+    icon: 'git-commit',
+    run: ({ thread, open, place }) => open('git', { threadId: thread.id }, null, place),
+  },
+  {
+    key: 'diff',
+    labelKey: 'threadGit.diff',
+    icon: 'kanban',
+    run: ({ thread, open, place }) => open('diff', { threadId: thread.id }, null, place),
+  },
   { key: 'browser', labelKey: 'thread.browser', icon: 'browser', Picker: BrowserPicker },
 ];

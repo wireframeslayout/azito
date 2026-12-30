@@ -159,3 +159,15 @@ describe('GitLabClient.listAccessibleRepositories', () => {
     await expect(client.listAccessibleRepositories('bad-token')).rejects.toThrow(/401/);
   });
 });
+
+describe('GitLabClient: where the head of a pull request is', () => {
+  const client = new GitLabClient() as unknown as { toRemotePullRequest(raw: unknown, baseUrl: string, owner: string, repo: string): { fromFork: boolean | null } };
+
+  it.each([
+    [false, { source_project_id: 1, target_project_id: 1 }],
+    [true, { source_project_id: 2, target_project_id: 1 }],
+    [null, { source_project_id: null, target_project_id: 1 }],
+  ])('fromFork is %s', (expected, raw) => {
+    expect(client.toRemotePullRequest(raw, 'https://gitlab.com', 'o', 'r').fromFork).toBe(expected);
+  });
+});
