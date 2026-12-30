@@ -27,15 +27,18 @@ export interface TerminalRequests {
 const inTime = <T>(answer: Promise<T>): Promise<T | undefined> =>
   Promise.race([answer, new Promise<undefined>((resolve) => setTimeout(resolve, PENDING_TERMINAL_OPEN_TTL_MS))]);
 
-/** Asks the new screen for the tab of a terminal. `onUndecided`: which pane is meant cannot be told here. */
-export function useTerminalRequests(onUndecided: (request: TerminalRequest) => void): TerminalRequests {
+/**
+ * Asks the new screen for the tab of a terminal. `onHanded`: it has been asked, and has not taken it yet. `onUndecided`:
+ * which pane is meant cannot be told here.
+ */
+export function useTerminalRequests(onHanded: (request: TerminalRequest) => void, onUndecided: (request: TerminalRequest) => void): TerminalRequests {
   const navigate = useNavigate();
   const location = useLocation();
   const { servers, serversLoaded, refresh } = useServerStatuses();
   const readOnly = useIsReadOnly();
   const latest = useRef(0);
-  const current = useRef({ location, servers, serversLoaded, refresh, readOnly, onUndecided });
-  current.current = { location, servers, serversLoaded, refresh, readOnly, onUndecided };
+  const current = useRef({ location, servers, serversLoaded, refresh, readOnly, onHanded, onUndecided });
+  current.current = { location, servers, serversLoaded, refresh, readOnly, onHanded, onUndecided };
   useEffect(() => () => { latest.current += 1; }, []);
 
   const drop = useCallback(() => { latest.current += 1; }, []);
@@ -44,7 +47,7 @@ export function useTerminalRequests(onUndecided: (request: TerminalRequest) => v
     const { target, projectId } = request;
     const go = (ref: TerminalRef) => {
       const { pathname } = current.current.location;
-      target.onAccepted?.();
+      current.current.onHanded(request);
       navigate(isGlobalPagePath(pathname) ? paths.root() : pathname, {
         replace: request.replace,
         state: { openTab: { kind: 'terminal', data: terminalTabData(ref, projectId) } },

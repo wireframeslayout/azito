@@ -236,6 +236,20 @@ describe('a request to open a terminal', () => {
     notice();
   });
 
+  it('hands a request the new screen did not take to the current one, and only then says it was taken', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const router = await mount('/workspace/3');
+    await drawn();
+    const onAccepted = vi.fn();
+    mocks.broken = true;
+    await ask({ serverName: 'local', target: '', windowId: 4, onAccepted });
+    notice();
+    expect(onAccepted).not.toHaveBeenCalled();
+    await openInCurrent();
+    expect(router.state.location).toMatchObject({ pathname: '/workspace/3', search: '?windowId=4&server=local' });
+    expect(onAccepted).toHaveBeenCalledTimes(1);
+  });
+
   it('offers the current screen while the new one cannot be shown', async () => {
     mocks.broken = true;
     vi.spyOn(console, 'error').mockImplementation(() => {});

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useAgentActivity } from '../../../../hooks/useAgentActivity';
 import { useSplitPane } from '../../../../hooks/useSplitPane';
 import { useWorkspaceTargets } from '../../../../hooks/useWorkspaceTargets';
@@ -8,7 +9,7 @@ import { watchTerminal } from '../../../../lib/watchedTerminals';
 import { isAgentWindow } from '../../../../lib/windowViewMode';
 import ReadScopeGate from '../../../ReadScopeGate';
 import { TerminalContainer } from '../../../TerminalContainer';
-import { LoadingState } from '../../../ui';
+import { Button, EmptyState, LoadingState } from '../../../ui';
 import ExclusiveView from '../tabs/exclusiveView';
 import type { TabBodyProps, TabData } from '../tabs/tabTypes';
 import { terminalRefOfData, terminalTabData } from './terminalTabData';
@@ -71,6 +72,19 @@ function Shown({ terminalRef, terminalWindow: { sessions, row, project, allTasks
   );
 }
 
+function Unidentified({ onRetry }: { onRetry: () => void }) {
+  const { t } = useTranslation('workspace');
+  return (
+    <div role="status">
+      <EmptyState
+        title={t('frame.next.terminal.unidentified')}
+        description={t('frame.next.terminal.unidentifiedReason')}
+        action={<Button onClick={onRetry}>{t('frame.next.terminal.retry')}</Button>}
+      />
+    </div>
+  );
+}
+
 /** A terminal that is seen: it learns which window it is, then takes its turn at showing it. */
 function Seen(props: TabBodyProps<TabData['terminal']>) {
   const { data, setTitle } = props;
@@ -86,7 +100,13 @@ function Seen(props: TabBodyProps<TabData['terminal']>) {
     // The callback is made anew at every render; the name is what changes.
   }, [name]);
 
+  // A name whose number is not known may be the window another tab shows by number. Once known, it stays known: a window
+  // that goes away afterwards is told by the terminal itself.
+  const identified = useRef(false);
+  identified.current ||= terminalRef.kind === 'windowId' || !!terminalWindow.row || !!listed;
+
   if (!terminalWindow.ready) return <LoadingState />;
+  if (!identified.current) return <Unidentified onRetry={terminalWindow.refresh} />;
   return (
     <ExclusiveView viewKey={terminalViewKey(terminalRef, terminalWindow.sessions, terminalWindow.row)} isVisible>
       {() => <Shown {...props} terminalRef={terminalRef} terminalWindow={terminalWindow} />}

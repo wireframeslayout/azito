@@ -12,9 +12,11 @@ const state = vi.hoisted(() => ({
   log: [] as string[],
   live: 0,
   most: 0,
-  sockets: [] as { url: string; sent: string[]; readyState: number; onopen: (() => void) | null }[],
+  sockets: [] as { url: string; sent: string[]; readyState: number; onopen: (() => void) | null; onmessage: ((event: { data: string }) => void) | null }[],
   listing: [] as unknown[],
   readOnly: false,
+  unreadable: false,
+  typed: [] as ((data: string) => void)[],
   listed: vi.fn(),
   notice: null as null | ((name: string) => void),
 }));
@@ -28,8 +30,9 @@ vi.mock('@xterm/xterm', () => ({
     textarea = document.createElement('textarea');
     open(parent: HTMLElement) { parent.appendChild(this.textarea); }
     focus() { this.textarea.focus(); }
+    blur() { this.textarea.blur(); }
     get element() { return this.textarea; }
-    onData() { return { dispose() {} }; }
+    onData(typed: (data: string) => void) { state.typed.push(typed); return { dispose() {} }; }
     write() {}
     dispose() {}
     loadAddon() {}
@@ -49,6 +52,7 @@ vi.mock('../../../../api/wsUrl', () => ({
       sent: [] as string[],
       readyState: 1,
       onopen: null as (() => void) | null,
+      onmessage: null as ((event: { data: string }) => void) | null,
       send(data: string) { this.sent.push(data); },
       close() {
         if (this.readyState !== 1) return;
@@ -64,7 +68,11 @@ vi.mock('../../../../api/wsUrl', () => ({
 }));
 vi.mock('../../../../lib/fetchServerSessions', async (original) => ({
   ...await original<typeof import('../../../../lib/fetchServerSessions')>(),
-  fetchSessionListing: async (name: string) => { state.listed(name); return { sessions: state.listing, unavailable: [] }; },
+  fetchSessionListing: async (name: string) => {
+    state.listed(name);
+    if (state.unreadable) throw new Error('unreachable');
+    return { sessions: state.listing, unavailable: [] };
+  },
   fetchSessionsOrUndefined: async () => undefined,
 }));
 vi.mock('../../../../api/contractClient', () => ({ callApiWithStatus: async () => ({ status: 200, body: { id: 1, name: 'P', windows: [] } }), callApiAt: async () => ({}) }));
@@ -109,8 +117,15 @@ function Places({ places }: { places: Place[] }) {
 }
 
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
-const opened = () => act(async () => { // A socket that was closed never says it opened.
-  state.sockets.filter((s) => s.readyState === 1 && s.onopen).forEach((s) => s.onopen!()); });
+const openSockets = () => state.sockets.filter((s) => s.readyState === 1);
+// A socket that was closed never says it opened.
+const opened = () => act(async () => { openSockets().forEach((s) => s.onopen?.()); });
+/** The first output of the pane: from here on the hub takes what is typed. */
+const answered = () => act(async () => { openSockets().forEach((s) => s.onmessage?.({ data: '$ ' })); });
+const type = (data: string) => act(async () => {
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: data });
+  state.typed.at(-1)!(data);
+});
 async function mount(places: Place[]) {
   const view = render(<Places places={places} />);
   await settle();
@@ -121,7 +136,7 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   globalThis.window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as never;
-  Object.assign(state, { log: [], live: 0, most: 0, sockets: [], listing: window7, readOnly: false, notice: null });
+  Object.assign(state, { log: [], live: 0, most: 0, sockets: [], listing: window7, readOnly: false, unreadable: false, typed: [], notice: null });
   state.listed.mockClear();
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -150,23 +165,21 @@ describe('the sockets of a terminal', () => {
     expect(state.log).toEqual(['close w7.1', 'open w7.2']);
   });
 
-  it('closes the one before the next opens when the window turns out to be the same as another', async () => {
+  it.each([['cannot be read', true], ['does not list the name', false]])('keeps a tab by name waiting where the listing %s: it may be the window another shows', async (_name, unreadable) => {
+    state.unreadable = unreadable;
     state.listing = [];
     // One after the other: two terminals importing their modules at the very same time get the real ones here.
     const { update } = await mount([{ data: byNumber(), isVisible: true }, { data: byRef, isVisible: false }]);
     await update([{ data: byNumber(), isVisible: true }, { data: byRef, isVisible: true }]);
-    expect(state.live).toBe(2);
-    await opened();
-    // The person is typing into the one that will give way.
-    const typingAt = screen.getByTestId('panel-1').querySelector('textarea')!;
-    typingAt.focus();
-    state.listing = window7;
-    await act(async () => { state.notice!('local'); await new Promise((resolve) => setTimeout(resolve, 1100)); });
-    await update([{ data: byNumber(), isVisible: true }, { data: byRef, isVisible: true }]);
-    await opened();
+    expect(screen.getByText('Cannot check')).toBeInTheDocument();
     expect(state.live).toBe(1);
-    // What is typed on goes nowhere: not into the terminal that is left.
-    expect(document.body).toHaveFocus();
+
+    state.unreadable = false;
+    state.listing = window7;
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); await new Promise((resolve) => setTimeout(resolve, 1100)); });
+    expect(screen.queryByText('Cannot check')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show here' })).toBeInTheDocument();
+    expect(state.most).toBe(1);
   });
 
   it('asks for nothing and connects to nothing on a read-only device', async () => {
@@ -179,37 +192,64 @@ describe('the sockets of a terminal', () => {
 
 describe('the keyboard', () => {
   const terminalTextarea = (i: number) => screen.getByTestId(`panel-${i}`).querySelector('textarea')!;
+  const sent = () => state.sockets.flatMap((socket) => socket.sent).filter((data) => !data.startsWith('{'));
+  async function atTheTerminal() {
+    const view = await mount([{ data: byNumber(), isVisible: false }]);
+    screen.getByTestId('panel-0').focus();
+    await view.update([{ data: byNumber(), isVisible: true }]);
+    await opened();
+    return view;
+  }
 
   it('stays where the person is typing, however often the terminal connects', async () => {
     const { update } = await mount([{ data: byNumber(), isVisible: false }]);
     screen.getByRole('textbox', { name: 'chat' }).focus();
     await update([{ data: byNumber(), isVisible: true }]);
     await opened();
+    await answered();
     expect(screen.getByRole('textbox', { name: 'chat' })).toHaveFocus();
   });
 
   it('is not taken on a load, when the focus is nowhere', async () => {
     await mount([{ data: byNumber(), isVisible: true }]);
     await opened();
+    await answered();
     expect(document.body).toHaveFocus();
   });
 
-  it('goes to the terminal the person is at', async () => {
-    const { update } = await mount([{ data: byNumber(), isVisible: false }]);
-    screen.getByTestId('panel-0').focus();
-    await update([{ data: byNumber(), isVisible: true }]);
-    await opened();
+  it('goes to the terminal the person is at once it is connected, not before', async () => {
+    await atTheTerminal();
+    expect(screen.getByTestId('panel-0')).toHaveFocus();
+    await answered();
     expect(terminalTextarea(0)).toHaveFocus();
+    await type('a');
+    expect(sent()).toEqual(['a']);
   });
-});
 
-describe('the keyboard after "Show here"', () => {
-  it('goes to the terminal that was asked for', async () => {
+  it('sends nothing of what was typed before the terminal was connected, nor what follows it', async () => {
+    await atTheTerminal();
+    await type('r');
+    await answered();
+    expect(sent()).toEqual([]);
+    expect(terminalTextarea(0)).not.toHaveFocus();
+  });
+
+  it('lets go of a terminal that was pressed and typed into before it was connected', async () => {
+    await atTheTerminal();
+    terminalTextarea(0).focus();
+    await type('r');
+    expect(sent()).toEqual([]);
+    await answered();
+    expect(terminalTextarea(0)).not.toHaveFocus();
+  });
+
+  it('goes to the terminal that was asked for with "Show here"', async () => {
     await mount([{ data: byNumber(1), isVisible: true }, { data: byNumber(2), isVisible: true }]);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Show here' })); });
     await settle();
     await opened();
-    expect(screen.getByTestId('panel-1').querySelector('textarea')).toHaveFocus();
+    await answered();
+    expect(terminalTextarea(1)).toHaveFocus();
   });
 });
 

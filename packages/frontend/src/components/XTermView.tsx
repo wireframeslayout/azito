@@ -74,8 +74,10 @@ interface XTermViewProps {
   target: string;
   terminalRef?: TerminalRef;
   /**
-   * Asked at each connection whether the terminal may take the keyboard. Absent: it always does. A terminal that had the
-   * keyboard when it was taken down to connect again takes it back where nothing else has it.
+   * Asked at each connection whether the terminal may take the keyboard. Absent: it always does, as soon as the socket
+   * opens. Given: it does once the pane has answered, and nothing typed before that is sent; where something was, the
+   * terminal does not take the keyboard (and lets go of it), so that no part of a line arrives without its start. A
+   * terminal that had the keyboard when it was taken down to connect again takes it back where nothing else has it.
    */
   takesFocus?: (element: HTMLElement) => boolean;
   onDisconnect?: () => void;
@@ -154,6 +156,15 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
     let sizeCheckInterval: ReturnType<typeof setInterval> | undefined;
     let sizeCheckTimeout: ReturnType<typeof setTimeout> | undefined;
     let onDataDisposable: { dispose: () => void } | null = null;
+    // With `takesFocus`, what is typed goes to the pane only once it has answered: the hub drops what comes before that.
+    const holdsInput = !!takesFocusRef.current;
+    let answered = false;
+    let typedEarly = false;
+    const noteTyped = (event: KeyboardEvent) => {
+      if (!answered && (event.key.length === 1 || event.key === 'Enter' || event.key === 'Backspace' || event.key === 'Process')) typedEarly = true;
+    };
+    if (holdsInput) document.addEventListener('keydown', noteTyped, true);
+    const takesInput = () => !holdsInput || answered;
     async function init() {
       const [{ Terminal }, { FitAddon }, { WebLinksAddon }] = await Promise.all([
         import('@xterm/xterm'),
@@ -181,7 +192,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
         event.preventDefault();
         event.stopPropagation();
         terminal.focus();
-        if (wsRef.current?.readyState === WebSocket.OPEN) {
+        if (takesInput() && wsRef.current?.readyState === WebSocket.OPEN) {
           wsRef.current.send(text);
         }
       };
@@ -330,6 +341,18 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
           }
         }
 
+        function handOverKeyboard() {
+          answered = true;
+          const hadFocus = hadFocusRef.current && document.activeElement === document.body;
+          hadFocusRef.current = false;
+          if (typedEarly) {
+            typedEarly = false;
+            if (terminalContainer!.contains(document.activeElement)) terminal.blur();
+          } else if (hadFocus || takesFocusRef.current!(terminalContainer!)) {
+            terminal.focus();
+          }
+        }
+
         function attach(ws: WebSocket) {
           const extractOsc52 = createOsc52Extractor((text) => {
             writeClipboard(text, showClipboardError, tRef.current);
@@ -348,20 +371,23 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
           ws.onopen = () => {
             counter.onOpen(Date.now());
             firstDisconnect = true;
-            const mayFocus = !takesFocusRef.current || takesFocusRef.current(terminalContainer!)
-              || (hadFocusRef.current && document.activeElement === document.body);
-            hadFocusRef.current = false;
-            if (mayFocus) terminal.focus();
+            if (!holdsInput) terminal.focus();
             fitAddon.fit();
             ws.send(JSON.stringify({ type: 'resize', cols: terminal.cols, rows: terminal.rows }));
           };
           ws.onmessage = (e: MessageEvent) => {
-            if (firstMsg) { firstMsg = false; clearTimeout(connectDataTimerRef.current); loadingOverlay.markConnected(); }
+            if (firstMsg) {
+              firstMsg = false;
+              clearTimeout(connectDataTimerRef.current);
+              loadingOverlay.markConnected();
+              if (holdsInput) handOverKeyboard();
+            }
             const data = typeof e.data === 'string' ? e.data : '';
             extractOsc52(data);
             terminal.write(e.data);
           };
           ws.onclose = (e) => {
+            answered = false;
             clearTimeout(connectDataTimerRef.current);
             if (disposed) return;
             if (connectTimedOut && counter.isFirstAttempt()) return;
@@ -372,7 +398,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
             retryOrGiveUp();
           };
           ws.onerror = () => { /* close event follows */ };
-          onDataDisposable = terminal.onData((d: string) => { if (ws.readyState === WebSocket.OPEN) ws.send(d); });
+          onDataDisposable = terminal.onData((d: string) => { if (takesInput() && ws.readyState === WebSocket.OPEN) ws.send(d); });
         }
 
         connect();
@@ -398,6 +424,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
       if (documentPasteHandler) {
         document.removeEventListener('paste', documentPasteHandler, true);
       }
+      document.removeEventListener('keydown', noteTyped, true);
       if (resizeHandler) {
         window.removeEventListener('resize', resizeHandler);
       }

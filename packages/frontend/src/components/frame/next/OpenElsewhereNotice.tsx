@@ -7,8 +7,8 @@ import { useWorkspaceTargets } from '../../../hooks/useWorkspaceTargets';
 import ConfirmDialog from '../../ConfirmDialog';
 import { useFrame } from '../FrameProvider';
 import { useReadCurrentProjectId } from '../useReturnToCurrentFrame';
-import { chatRequestFromLocation, destinationFor, requestFromLocation, taskRequest, terminalRequest, terminalTargetFromLocation, threadRequestFromLocation, type OpenRequest } from './openRequest';
-import { useTerminalRequests } from './terminal/useTerminalRequests';
+import { chatRequestFromLocation, destinationFor, requestFromLocation, taskRequest, terminalRequest, terminalTargetFromLocation, tabRequestFromLocation, threadRequestFromLocation, type OpenRequest } from './openRequest';
+import { useTerminalRequests, type TerminalRequest } from './terminal/useTerminalRequests';
 
 /**
  * Takes what search, notifications and URLs ask to open. A chat and a terminal are the new screen's own, unless that
@@ -23,7 +23,22 @@ function useOpenRequests(newScreenFailed: boolean): [OpenRequest | null, () => v
   urlIdRef.current = projectIdOfPath(location.pathname);
   const failedRef = useRef(newScreenFailed);
   failedRef.current = newScreenFailed;
-  const terminals = useTerminalRequests(({ target, projectId }) => setRequest(terminalRequest(target, projectId?.toString())));
+  /** The terminal asked of the new screen that it has not taken yet; `seen`: the location has carried it. */
+  const handed = useRef<{ request: TerminalRequest; seen: boolean } | null>(null);
+  const notice = ({ target, projectId }: TerminalRequest) => setRequest(terminalRequest(target, projectId?.toString()));
+  const terminals = useTerminalRequests((asked) => { handed.current = { request: asked, seen: false }; }, notice);
+
+  // Kept until the new screen has taken it: one that cannot be shown after all leaves it to the current one.
+  useEffect(() => {
+    const pending = handed.current;
+    if (!pending) return;
+    const carried = tabRequestFromLocation(location.state)?.kind === 'terminal';
+    pending.seen ||= carried;
+    if (newScreenFailed) notice(pending.request);
+    else if (pending.seen && !carried) pending.request.target.onAccepted?.();
+    else return;
+    handed.current = null;
+  }, [location.state, newScreenFailed]);
 
   useEffect(() => {
     setOnOpenTask((taskId, projectId, onAccepted) => {
