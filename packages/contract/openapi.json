@@ -12526,6 +12526,34 @@
               }
             }
           },
+          "502": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "agent_outdated",
+                        "unreachable",
+                        "timeout",
+                        "failed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
           "default": {
             "description": "Error from a layer above the route (401, 403, 500, ...)",
             "content": {
@@ -73069,6 +73097,9 @@
                       ]
                     },
                     "cdpEndpoint": {
+                      "type": "string"
+                    },
+                    "cdpUnavailable": {
                       "type": "string"
                     }
                   },

@@ -1,6 +1,7 @@
 import type { RouteResponse } from '@azito/contract';
 import { callApiWithStatus } from '../../../api/contractClient';
 import type { FilesBackend, FileReadResult } from '../../files/backend/FilesBackend';
+import { toLF } from '../../../utils/lineEndings';
 import { noteErrorCodeOf, type NoteErrorCode } from './noteErrors';
 
 export type ThreadNote = RouteResponse<'GET /api/threads/:id/note'>;
@@ -10,7 +11,8 @@ export const NOTE_PATH = 'note';
 
 type ThreadNoteBackend = Pick<FilesBackend, 'source' | 'read' | 'save'>;
 
-export const asText = (note: ThreadNote): Extract<FileReadResult, { kind: 'text' }> => ({ kind: 'text', content: note.body, language: 'markdown', version: String(note.version) });
+/** A note is written with LF, whatever it came with. */
+export const asText = (note: ThreadNote): Extract<FileReadResult, { kind: 'text' }> => ({ kind: 'text', content: toLF(note.body), language: 'markdown', version: String(note.version) });
 
 /**
  * The note of one thread, as the text document editor reads and writes it. The thread is fixed when this is made: what was

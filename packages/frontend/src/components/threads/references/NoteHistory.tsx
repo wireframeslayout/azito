@@ -9,7 +9,7 @@ import { useLoaded } from '../../../hooks/useLoaded';
 import { pressValue, usePressGuard } from '../../../hooks/usePressGuard';
 import { OWN_GUARD } from '../../../hooks/usePressedTarget';
 import { lastInputModality } from '../../../lib/inputModality';
-import { lineDiff } from '../../../utils/lineDiff';
+import { lineDiff, wholeEndingChange } from '../../../utils/lineDiff';
 import { formatRelativeTime } from '../../../utils/time';
 import { LineDiffView } from '../../files/LineDiffView';
 import { Button, LoadingState, Notice, ResponsiveDialog, VisibleText } from '../../ui';
@@ -118,7 +118,7 @@ export default function NoteHistory({ threadId, current, canRestore, onRestore, 
       </ResponsiveDialog>
       {/* Beside the dialog, not in it: what is pressed in the comparison is not the dialog's to handle. */}
       {compared && (
-        <LineDiffView lines={lineDiff(compared.now.body, compared.version.body)} mobile={mobile} markUnusual
+        <LineDiffView lines={lineDiff(compared.now.body, compared.version.body)} endingChange={wholeEndingChange(compared.now.body, compared.version.body)} mobile={mobile} markUnusual
           title={(
             <>
               {t('threadReferences.note.history.diffTitle', { version: compared.version.version, current: compared.now.version })}
