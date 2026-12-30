@@ -5,7 +5,7 @@ import type { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
 import { ThreadError } from '../threads/Thread';
 import type { Unreadable } from '../../shared/readEach';
 import {
-  ActionError, type Action, type ActionAnswer, type ActionContent, type ActionEdit, type ActionOrigin, type NewAction, type OpenAction,
+  ActionError, type Action, type ActionAnswer, type ActionContent, type ActionEdit, type ActionOrigin, type NewAction, type OpenAction, type UndeliveredAnswer,
 } from './Action';
 import { assertAnswerFits, assertContent } from './actionRules';
 import type { SqliteActionRepository } from './SqliteActionRepository';
@@ -22,6 +22,12 @@ function assertOpen(action: Action): void {
 
 function changedSince(action: Action): ActionError {
   return new ActionError(409, 'action_changed', `Action ${action.id} has changed since it was read`, { action });
+}
+
+/** A turn's reason may quote what a program said: only its leading word is kept. */
+export function reasonWord(reason: string): string {
+  const word = reason.split(':')[0]!;
+  return /^[a-z_]+$/.test(word) ? word : 'failed';
 }
 
 /** The one way to write actions: every content is checked here, whoever calls. */
@@ -104,6 +110,44 @@ export class ActionService {
 
   countOpenOfSession(sessionId: number): number {
     return this.actions.countOpenOfSession(sessionId);
+  }
+
+  undelivered(unreadable: Unreadable): UndeliveredAnswer[] {
+    return this.actions.undelivered(unreadable);
+  }
+
+  answerCommandOf(id: number): string | null {
+    return this.actions.answerCommandOf(id);
+  }
+
+  /** Called inside the conversation's transaction: nothing is told of it, the message's own outcome is. */
+  answerContinued(from: string, to: string): void {
+    this.actions.answerContinued(from, to);
+  }
+
+  /** Brings the reasons of handed-over answers in line with what became of their messages since. */
+  followMessages(): void {
+    for (const answer of this.actions.followed()) {
+      // Cut off before its turn began: the conversation has not worked on it.
+      const cutOff = answer.turnState === 'broken' && answer.turnStartedAt === null;
+      if (cutOff) {
+        if (answer.deliveredAt !== null && answer.deliveryReason === null && this.actions.markCutOff(answer.id, reasonWord(answer.turnReason!))) this.announce(answer.id);
+      } else if (answer.continued && answer.deliveryReason !== null && answer.commandState === 'received') {
+        if (this.actions.markArrived(answer.id)) this.announce(answer.id);
+      }
+    }
+  }
+
+  markDelivered(id: number): void {
+    if (this.actions.markDelivered(id)) this.announce(id);
+  }
+
+  markUndeliverable(id: number, reason: string): void {
+    if (this.actions.markUndeliverable(id, reason)) this.announce(id);
+  }
+
+  setDeliveryReason(id: number, reason: string): void {
+    if (this.actions.setDeliveryReason(id, reason)) this.announce(id);
   }
 
   /** Only looks at the kind and the options; writes nothing. */

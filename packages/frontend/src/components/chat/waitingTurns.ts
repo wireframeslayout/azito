@@ -3,9 +3,12 @@ import type { SessionDetail } from './sessionTypes';
 
 type Turn = SessionDetail['turns'][number];
 
+/** A notice from another conversation and an answer the hub put into words are not messages the person sent. */
+export const isSentByPerson = (turn: Turn): boolean => turn.kind !== 'notice' && turn.kind !== 'answer';
+
 /** The messages behind the one being answered. */
 export function waitingTurns(turns: readonly Turn[]): Turn[] {
-  return turns.filter((turn) => turn.kind !== 'notice' && (turn.state === 'accepted' || turn.state === 'running')).slice(1);
+  return turns.filter((turn) => isSentByPerson(turn) && (turn.state === 'accepted' || turn.state === 'running')).slice(1);
 }
 
 /**

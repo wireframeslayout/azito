@@ -1,6 +1,6 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { readEach, type Unreadable } from '../../shared/readEach';
-import type { Action, ActionAnswer, ActionContent, ActionKind, ActionOrigin, ActionState, OpenAction } from './Action';
+import type { Action, ActionAnswer, ActionContent, ActionKind, ActionOrigin, ActionState, OpenAction, UndeliveredAnswer, FollowedAnswer } from './Action';
 
 export interface ActionRow {
   id: number;
@@ -24,6 +24,7 @@ export interface ActionRow {
   updated_at: string;
   answered_at: string | null;
   delivered_at: string | null;
+  delivery_reason: string | null;
 }
 
 const CLOSED_LIMIT = 100;
@@ -51,6 +52,7 @@ export function toAction(row: ActionRow): Action {
     updatedAt: row.updated_at,
     answeredAt: row.answered_at,
     deliveredAt: row.delivered_at,
+    deliveryReason: row.delivery_reason,
   };
 }
 
@@ -110,10 +112,85 @@ export class SqliteActionRepository {
       .prepare(
         `UPDATE actions
          SET state = CASE WHEN session_id IS NULL THEN 'done' ELSE 'answered' END,
-             answer = ?, answer_id = ?, answered_at = datetime('now'), updated_at = datetime('now')
+             answer = ?, answer_id = ?, answer_seq = (SELECT COALESCE(MAX(answer_seq), 0) + 1 FROM actions),
+             answered_at = datetime('now'), updated_at = datetime('now')
          WHERE id = ? AND state = 'open' AND rev = ?`,
       )
       .run(JSON.stringify(answer), answerId, id, rev);
+    return result.changes === 1;
+  }
+
+  /** The ID of the message that carries the answer: the answer's own, or of the one that went on with it. */
+  answerCommandOf(id: number): string | null {
+    const row = this.db.prepare('SELECT COALESCE(delivery_command_id, answer_id) AS command_id FROM actions WHERE id = ?').get(id) as { command_id: string | null } | undefined;
+    return row ? row.command_id : null;
+  }
+
+  /** The conversation goes on with a cut-off answer in a message of another ID. */
+  answerContinued(from: string, to: string): void {
+    this.db.prepare('UPDATE actions SET delivery_command_id = ? WHERE COALESCE(delivery_command_id, answer_id) = ?').run(to, from);
+  }
+
+  /**
+   * Handed-over answers whose message can still change what is noted of them: its turn is not over, or was over within
+   * the last day.
+   */
+  followed(): FollowedAnswer[] {
+    const rows = this.db
+      .prepare(
+        `SELECT a.id, a.delivered_at AS deliveredAt, a.delivery_reason AS deliveryReason, a.delivery_command_id IS NOT NULL AS continued,
+                t.state AS turnState, t.started_at AS turnStartedAt, t.reason AS turnReason, c.state AS commandState
+         FROM actions a JOIN session_turns t ON t.command_id = COALESCE(a.delivery_command_id, a.answer_id)
+         JOIN session_commands c ON c.id = t.command_id
+         WHERE a.state = 'done' AND (t.ended_at IS NULL OR t.ended_at >= datetime('now', '-1 day'))`,
+      )
+      .all() as Array<Omit<FollowedAnswer, 'continued'> & { continued: number }>;
+    return rows.map((row) => ({ ...row, continued: row.continued === 1 }));
+  }
+
+  markCutOff(id: number, reason: string): boolean {
+    const result = this.db
+      .prepare("UPDATE actions SET delivery_reason = ? WHERE id = ? AND state = 'done' AND delivery_reason IS NULL")
+      .run(reason, id);
+    return result.changes === 1;
+  }
+
+  markArrived(id: number): boolean {
+    const result = this.db
+      .prepare("UPDATE actions SET delivered_at = COALESCE(delivered_at, datetime('now')), delivery_reason = NULL WHERE id = ? AND delivery_reason IS NOT NULL")
+      .run(id);
+    return result.changes === 1;
+  }
+
+  /** Answers their conversations do not have yet, in the order they were given. */
+  undelivered(unreadable: Unreadable): UndeliveredAnswer[] {
+    const rows = this.db
+      .prepare("SELECT *, COALESCE(delivery_command_id, answer_id) AS command_id FROM actions WHERE state = 'answered' ORDER BY answered_at, answer_seq, id")
+      .all() as Array<ActionRow & { command_id: string }>;
+    return readEach(rows, (row) => ({ action: toAction(row), commandId: row.command_id }), unreadable);
+  }
+
+  // Nothing of the delivery writes `updated_at`: the thread's activity reads a later one of a `done` action as done by someone.
+  // False: the action was not waiting to be delivered (or, for the last, has that reason), and nothing is written.
+
+  markDelivered(id: number): boolean {
+    const result = this.db
+      .prepare("UPDATE actions SET state = 'done', delivered_at = datetime('now'), delivery_reason = NULL WHERE id = ? AND state = 'answered'")
+      .run(id);
+    return result.changes === 1;
+  }
+
+  markUndeliverable(id: number, reason: string): boolean {
+    const result = this.db
+      .prepare("UPDATE actions SET state = 'done', delivery_reason = ? WHERE id = ? AND state = 'answered'")
+      .run(reason, id);
+    return result.changes === 1;
+  }
+
+  setDeliveryReason(id: number, reason: string): boolean {
+    const result = this.db
+      .prepare("UPDATE actions SET delivery_reason = ? WHERE id = ? AND state = 'answered' AND delivery_reason IS NOT ?")
+      .run(reason, id, reason);
     return result.changes === 1;
   }
 
