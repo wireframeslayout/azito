@@ -216,6 +216,21 @@ When opening a file on a remote server in an external editor, AZITO automaticall
 - VS Code: `vscode://vscode-remote/ssh-remote+<host>/<parent-dir>`
 - Zed: `zed://ssh/<host>/<parent-dir>`
 
+## When the server's browser is closed
+
+The browser that runs on a server is closed once it is no longer used. It counts as used while:
+
+- someone watches it on a screen
+- a screen has a tab of it (the screen says so every minute)
+- the `holdSeconds` given to `open` has not run out
+- an agent operates it over CDP (`http://127.0.0.1:9222`)
+
+Over CDP, only **commands and the answers to them** count. An open connection by itself, events sent by the browser, and waiting on the client's side (`waitForTimeout` and the like) do not. A group of tabs is closed 5 minutes after it was last used. A browser nobody watches exits once no group has been left and no CDP command has gone through for 15 minutes.
+
+A single command that takes more than 5 minutes with nothing else going through (an `evaluate` waiting on a long promise, for example) can have its tab closed under it. Open it with a longer `holdSeconds` (up to 3600) to avoid that.
+
+When the CDP endpoint cannot be provided (another program holds port `9222`, for example), the browser still works from the screen. The answer of `open` then says why in `cdpUnavailable`, and it is tried again at the next open.
+
 ## Browser Runtime (Chromium)
 
 To use AZITO's CDP browser features (tab snapshots, agent operations, etc.), Chromium must be installed on the server.
