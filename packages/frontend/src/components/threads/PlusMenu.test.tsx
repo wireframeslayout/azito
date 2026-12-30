@@ -41,7 +41,7 @@ it('shows a heading and a row for every entry of the table', async () => {
   mount();
   await press();
   expect(within(screen.getByRole('menu', { name: 'Add a tab' })).getByText('Add a tab')).toBeInTheDocument();
-  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Side chat', 'Files', 'Storage', 'Git', 'Diff', 'Browser', 'Rename']);
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Side chat', 'Files', 'Storage', 'Git', 'Diff', 'Terminal', 'Browser', 'Rename']);
 });
 
 it('chooses where with the arrows alone, stays open for it, and opens there', async () => {

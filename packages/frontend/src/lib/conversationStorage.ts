@@ -129,10 +129,12 @@ function withoutFrameTabTitles(saved: string): string | null {
     if (typeof kind !== 'string' || !Object.prototype.hasOwnProperty.call(TAB_TITLE_IS_PRIVATE, kind)) return true;
     return TAB_TITLE_IS_PRIVATE[kind as keyof typeof TAB_TITLE_IS_PRIVATE];
   };
-  // A Git or diff tab is of a folder, which its id names too: none of it is kept.
-  const isOfAFolder = (tab: unknown): tab is Record<string, unknown> => isRecord(tab) && (tab.kind === 'git' || tab.kind === 'diff');
-  const gone = new Set<unknown>(value.tabs.filter(isOfAFolder).map((tab) => tab.id));
-  const tabs = value.tabs.filter((tab: unknown) => !isOfAFolder(tab)).map((tab: unknown) => {
+  // A Git or diff tab is of a folder, and a terminal opened by its ref of a window's name, which its id names too: none
+  // of it is kept.
+  const isNamed = (tab: unknown): tab is Record<string, unknown> => isRecord(tab)
+    && (tab.kind === 'git' || tab.kind === 'diff' || (tab.kind === 'terminal' && isRecord(tab.data) && tab.data.ref !== undefined));
+  const gone = new Set<unknown>(value.tabs.filter(isNamed).map((tab) => tab.id));
+  const tabs = value.tabs.filter((tab: unknown) => !isNamed(tab)).map((tab: unknown) => {
     if (!isRecord(tab)) return tab;
     if (tab.kind === 'files') return withoutPaths(tab);
     return isPrivate(tab.kind) ? { ...tab, title: null } : tab;

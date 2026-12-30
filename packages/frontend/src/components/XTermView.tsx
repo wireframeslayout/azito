@@ -1,6 +1,6 @@
 import { shouldHandleTerminalKey } from '../lib/hotkeys/terminalDispatch';
 import { useHotkeyDispatch } from '../hooks/useHotkeys';
-import { useCallback, useEffect, useImperativeHandle, useRef, forwardRef } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, forwardRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useTmuxTouchScroll } from '../hooks/useTmuxTouchScroll';
@@ -9,6 +9,7 @@ import { useSupervisedLoadingOverlay } from '../hooks/useSupervisedLoadingOverla
 import { refusedKey } from '../api/readScope';
 import { useToast } from '../hooks/useToast';
 import { Spinner } from './ui/Spinner';
+import { Chip } from './ui/Chip';
 import { useTerminalTheme } from '../hooks/useTerminalTheme';
 import { createOsc52Extractor } from '../utils/osc52';
 import { openSocket } from '../api/wsUrl';
@@ -43,6 +44,7 @@ const STABLE_CONNECTION_MS = 5000;
 // open は成立してもデータが永久に来ず、useSupervisedLoadingOverlay の「接続中…」スピナーが
 // 無期限に回り続ける。初回接続に限りこのタイムアウトで打ち切り、明示的なエラー状態へ遷移させる。
 const CONNECT_DATA_TIMEOUT_MS = 10000;
+const INPUT_HINT_MS = 4000;
 
 async function writeClipboard(
   text: string,
@@ -73,6 +75,13 @@ interface XTermViewProps {
   serverName: string;
   target: string;
   terminalRef?: TerminalRef;
+  /**
+   * Asked at each connection whether the terminal may take the keyboard. Absent: it always does, as soon as the socket
+   * opens. Given: it does once the pane has answered, and nothing typed before that is sent; where something was, the
+   * terminal does not take the keyboard (and lets go of it), so that no part of a line arrives without its start. A
+   * terminal that had the keyboard when it was taken down to connect again takes it back where nothing else has it.
+   */
+  takesFocus?: (element: HTMLElement) => boolean;
   onDisconnect?: () => void;
   onWindowNotFound?: () => void;
   /** The hub closed the socket because the pane cannot be attached (stopped pane, empty window); no reconnect is tried. */
@@ -81,7 +90,7 @@ interface XTermViewProps {
   onConnectTimeout?: () => void;
 }
 
-const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView({ serverName, target, terminalRef, onDisconnect, onWindowNotFound, onPaneUnavailable, onMaxRetriesReached, onConnectTimeout }, ref) {
+const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView({ serverName, target, terminalRef, takesFocus, onDisconnect, onWindowNotFound, onPaneUnavailable, onMaxRetriesReached, onConnectTimeout }, ref) {
   // The connect effect must re-run when the ref the connection is built from changes (e.g. a tmux-kind ref used before
   // sessions arrived becomes a windowId), even when `target` stays the same. A stable string key avoids object identity churn.
   const connectionKey = terminalConnectionKey(serverName, target, terminalRef);
@@ -90,6 +99,18 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
   const dispatchRef = useRef(dispatchFromTerminal);
   dispatchRef.current = dispatchFromTerminal;
   const containerRef = useRef<HTMLDivElement>(null);
+  const takesFocusRef = useRef(takesFocus);
+  takesFocusRef.current = takesFocus;
+  const hadFocusRef = useRef(false);
+  /** The keyboard was held back from the person at the terminal: what to do about it is said for a moment. */
+  const [isHeldBack, setHeldBack] = useState(false);
+  useEffect(() => {
+    if (!isHeldBack) return;
+    const timer = setTimeout(() => setHeldBack(false), INPUT_HINT_MS);
+    return () => clearTimeout(timer);
+  }, [isHeldBack]);
+  /** Asked before something is put in by hand: false while the connection still holds input, which is then left out. */
+  const putInRef = useRef<() => boolean>(() => true);
   const termRef = useRef<any>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const fitRef = useRef<any>(null);
@@ -110,7 +131,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
   xtermThemeRef.current = xtermTheme;
 
   const sendSpecialKey = useCallback((key: string) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
+    if (putInRef.current() && wsRef.current?.readyState === WebSocket.OPEN) {
       const seq = SPECIAL_KEY_MAP[key];
       if (seq) wsRef.current.send(seq);
     }
@@ -146,6 +167,25 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
     let sizeCheckInterval: ReturnType<typeof setInterval> | undefined;
     let sizeCheckTimeout: ReturnType<typeof setTimeout> | undefined;
     let onDataDisposable: { dispose: () => void } | null = null;
+    // With `takesFocus`, what is typed goes to the pane only once it has answered: the hub drops what comes before that.
+    const holdsInput = !!takesFocusRef.current;
+    let answered = false;
+    let typedEarly = false;
+    const noteTyped = (event: KeyboardEvent) => {
+      if (!answered && (event.key.length === 1 || event.key === 'Enter' || event.key === 'Backspace' || event.key === 'Process')) typedEarly = true;
+    };
+    // An on-screen keyboard names no key in `keydown`: what it puts in is told by `beforeinput`.
+    const noteInput = () => { if (!answered) typedEarly = true; };
+    if (holdsInput) {
+      document.addEventListener('keydown', noteTyped, true);
+      document.addEventListener('beforeinput', noteInput, true);
+    }
+    const takesInput = () => !holdsInput || answered;
+    putInRef.current = () => {
+      if (takesInput()) return true;
+      typedEarly = true;
+      return false;
+    };
     async function init() {
       const [{ Terminal }, { FitAddon }, { WebLinksAddon }] = await Promise.all([
         import('@xterm/xterm'),
@@ -173,7 +213,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
         event.preventDefault();
         event.stopPropagation();
         terminal.focus();
-        if (wsRef.current?.readyState === WebSocket.OPEN) {
+        if (putInRef.current() && wsRef.current?.readyState === WebSocket.OPEN) {
           wsRef.current.send(text);
         }
       };
@@ -322,6 +362,20 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
           }
         }
 
+        function handOverKeyboard() {
+          answered = true;
+          const hadFocus = hadFocusRef.current && document.activeElement === document.body;
+          hadFocusRef.current = false;
+          if (typedEarly) {
+            typedEarly = false;
+            const hasKeyboard = terminalContainer!.contains(document.activeElement);
+            setHeldBack(hasKeyboard || hadFocus || takesFocusRef.current!(terminalContainer!));
+            if (hasKeyboard) terminal.blur();
+          } else if (hadFocus || takesFocusRef.current!(terminalContainer!)) {
+            terminal.focus();
+          }
+        }
+
         function attach(ws: WebSocket) {
           const extractOsc52 = createOsc52Extractor((text) => {
             writeClipboard(text, showClipboardError, tRef.current);
@@ -340,17 +394,24 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
           ws.onopen = () => {
             counter.onOpen(Date.now());
             firstDisconnect = true;
-            terminal.focus();
+            if (!holdsInput) terminal.focus();
             fitAddon.fit();
             ws.send(JSON.stringify({ type: 'resize', cols: terminal.cols, rows: terminal.rows }));
           };
           ws.onmessage = (e: MessageEvent) => {
-            if (firstMsg) { firstMsg = false; clearTimeout(connectDataTimerRef.current); loadingOverlay.markConnected(); }
+            if (firstMsg) {
+              firstMsg = false;
+              clearTimeout(connectDataTimerRef.current);
+              loadingOverlay.markConnected();
+              if (holdsInput) handOverKeyboard();
+            }
             const data = typeof e.data === 'string' ? e.data : '';
             extractOsc52(data);
             terminal.write(e.data);
           };
           ws.onclose = (e) => {
+            answered = false;
+            setHeldBack(false);
             clearTimeout(connectDataTimerRef.current);
             if (disposed) return;
             if (connectTimedOut && counter.isFirstAttempt()) return;
@@ -361,7 +422,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
             retryOrGiveUp();
           };
           ws.onerror = () => { /* close event follows */ };
-          onDataDisposable = terminal.onData((d: string) => { if (ws.readyState === WebSocket.OPEN) ws.send(d); });
+          onDataDisposable = terminal.onData((d: string) => { if (takesInput() && ws.readyState === WebSocket.OPEN) ws.send(d); });
         }
 
         connect();
@@ -375,6 +436,8 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
     });
     return () => {
       disposed = true;
+      // Before the element goes: the keyboard it had goes with it.
+      hadFocusRef.current = !!terminalContainer?.contains(document.activeElement);
       cancelOpening?.();
       if (terminalContainer && focusHandler) {
         terminalContainer.removeEventListener('mousedown', focusHandler);
@@ -385,6 +448,8 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
       if (documentPasteHandler) {
         document.removeEventListener('paste', documentPasteHandler, true);
       }
+      document.removeEventListener('keydown', noteTyped, true);
+      document.removeEventListener('beforeinput', noteInput, true);
       if (resizeHandler) {
         window.removeEventListener('resize', resizeHandler);
       }
@@ -418,8 +483,14 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
       <TerminalBackdrop variant="terminal" />
       {/* The space around the rows is outside of what is measured: the fit addon counts the padding of the terminal's own parent as room for rows. */}
       <div style={{ flex: 1, minHeight: 0, padding: 4, position: 'relative', zIndex: 1 }}>
-        <div ref={containerRef} tabIndex={0} style={{ height: '100%', overflow: 'hidden', outline: 'none' }} />
+        <div ref={containerRef} tabIndex={0} onFocus={() => setHeldBack(false)} style={{ height: '100%', overflow: 'hidden', outline: 'none' }} />
       </div>
+      {takesFocus && (
+        // Over the terminal, and no obstacle to the press it asks for.
+        <div role="status" style={{ position: 'absolute', left: 0, right: 0, bottom: 'var(--space-3)', display: 'flex', justifyContent: 'center', pointerEvents: 'none', zIndex: 4 }}>
+          {isHeldBack && <Chip className="raised-surface" style={{ color: 'var(--text)', background: 'var(--bg-elevated)' }}>{t('terminal.pressToType')}</Chip>}
+        </div>
+      )}
       {loadingOverlay.mounted && (
         <div
           role="status"

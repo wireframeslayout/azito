@@ -96,6 +96,19 @@ export function chatRequestFromLocation(search: string, state: unknown, projectI
   return { projectId: Number(projectId), sessionId, title: null };
 }
 
+/** The terminal the location asks for, if that is what it asks for first. */
+export function terminalTargetFromLocation(search: string, state: unknown, projectId?: string): TerminalOpenTarget | null {
+  const asked = state as LocationState | null;
+  if (asked?.openChat || asked?.openTaskId || threadRequestFromLocation(search, state) || chatRequestFromLocation(search, state, projectId)) return null;
+  const params = new URLSearchParams(search);
+  const serverName = params.get('server');
+  if (params.get('task') || !serverName) return null;
+  const windowId = positiveId(params.get('windowId'));
+  if (windowId !== undefined) return { serverName, windowId, target: '' };
+  const target = params.get('target');
+  return target ? { serverName, target } : null;
+}
+
 /** What the location asks to open, in the order the current screen reads it. */
 export function requestFromLocation(search: string, state: unknown, projectId?: string): OpenRequest | null {
   const asked = state as LocationState | null;

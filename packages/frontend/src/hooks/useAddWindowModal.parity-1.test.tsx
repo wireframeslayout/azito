@@ -22,7 +22,7 @@ vi.mock('react-i18next', async (importOriginal) => {
 });
 
 const connect = vi.fn();
-const attach = vi.fn(async () => {});
+const attach = vi.fn(async (): Promise<{ ok: true; tmuxTarget: string } | { ok: false; reason: string }> => ({ ok: true, tmuxTarget: 's:w' }));
 const SERVERS = [{ name: 'local', defaultMux: 'tmux' }];
 const creations = () => mocks.api.mock.calls.filter(([p]) => String(p).includes('/mux/workspaces')).map(([, o]) => JSON.parse(o.body));
 let createAnswers: unknown[];
@@ -84,7 +84,7 @@ it('P0243: 追加できたら窓を登録して、すぐそのタブを開く', 
   const view = await opened();
   await submit(view);
   const [, options] = mocks.api.mock.calls.find(([p]) => p === '/projects/1/windows')!;
-  expect(JSON.parse(options.body)).toEqual({ server_name: 'local', tmux_target: 's:w', ref: 'r', label: '' });
+  expect(JSON.parse(options.body)).toEqual({ server_name: 'local', tmux_target: 's:w', ref: 'r', label: '', working_directory: '/srv/app' });
   expect(connect).toHaveBeenCalledWith({ kind: 'windowId', serverName: 'local', windowId: 5, pane: 1 }, 1);
   expect(view.result.current.addWindowOpen).toBe(false);
 });
@@ -104,13 +104,19 @@ it('P0245: タスクの画面から開くと、足した窓がそのタスクに
   await submit(await opened(9));
   expect(attach).toHaveBeenCalledWith(9, 'local', 's:w', '', true, { ref: 'r' });
   expect(connect).not.toHaveBeenCalled();
-  // Attaching a whole session: a rejected attachment is said in the dialog (a new window's is reported by the page's callback).
+  // Attaching a whole session: an attachment that fails, or is rejected, is said in the dialog.
   mocks.sessions.mockResolvedValue({ data: { local: [{ name: 's', kind: 'tmux', windows: [{ name: 'w', ref: 'r', index: 0, windowId: null, panes: [] }] }] }, offline: [] });
   attach.mockRejectedValueOnce(new Error('no'));
   const view = await opened(9);
   act(() => { view.result.current.setAwMode('session'); view.result.current.setAwSelectedSession('s'); });
   await submit(view);
   expect(view.result.current.awError).toBe('addWindow.taskWindowAddFailed');
+  attach.mockResolvedValueOnce({ ok: false, reason: 'no' });
+  const again = await opened(9);
+  act(() => { again.result.current.setAwMode('session'); again.result.current.setAwSelectedSession('s'); });
+  await submit(again);
+  expect(again.result.current.awError).toBe('addWindow.attachFailed');
+  expect(again.result.current.addWindowOpen).toBe(true);
 });
 
 it('P0246: クイック追加は先に画面を出し、モデル一覧は後から埋まる', async () => {

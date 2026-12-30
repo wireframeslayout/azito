@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { callApi } from '../api/contractClient';
 import type { AgentActivityPayload, WindowRenamedPayload } from '../types/notification';
 import { isSameWindowTarget, stripPaneSuffix } from '@azito/shared';
 import { isWatchedWindow } from '../lib/isWatched';
+import { isTerminalShown, subscribeWatchedTerminals, watchedTerminalsVersion } from '../lib/watchedTerminals';
 import { matchesRename, renameActivity } from '../lib/renameActivity';
 import { DEFAULT_FINISHED_RETENTION, loadFinishedRetention, saveFinishedRetention, type FinishedRetentionSettings } from '../lib/finishedRetentionSettings';
 import { useNotificationChannel } from './useNotificationChannel';
@@ -361,9 +362,11 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
     onConnected: fetchSnapshot,
   });
 
+  const shownTerminals = useSyncExternalStore(subscribeWatchedTerminals, watchedTerminalsVersion);
   const isWatched = useCallback((serverName: string, target: string, windowId?: number): boolean => {
-    return isWatchedWindow(browserFocused, activeTabId, focusedTarget, serverName, target, windowId);
-  }, [browserFocused, activeTabId, focusedTarget]);
+    return isWatchedWindow(browserFocused, activeTabId, focusedTarget, serverName, target, windowId)
+      || (browserFocused && isTerminalShown(serverName, target, windowId));
+  }, [browserFocused, activeTabId, focusedTarget, shownTerminals]);
   isWatchedRef.current = isWatched;
   const isChatTabWatched = useCallback((sessionId: number) => browserFocused && activeTabId === `chat:${sessionId}`, [browserFocused, activeTabId]);
   const isEntryWatched = useCallback((e: FinishedEntry) => {
