@@ -6,7 +6,7 @@ import { pressValue, usePressGuard } from '../../../hooks/usePressGuard';
 import { useToastClearance } from '../../../hooks/useToastClearance';
 import { isEditableTarget } from '../../../lib/hotkeys/editable';
 import { isImeKey } from '../../../lib/ime';
-import { itemNoticeKeys } from '../../../lib/noticeKeys';
+import { itemNoticeKey } from '../../../lib/noticeKeys';
 import { watchItem } from '../../../lib/watchedChats';
 import '../../chat/chat.css';
 import '../../transcript/transcript.css';
@@ -94,8 +94,8 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
 
   // While it is on screen, no notice tells of what is open here.
   const section = useRef<HTMLElement>(null);
-  const noticeKeys = item && entry?.closed !== true ? itemNoticeKeys(item).join(' ') : '';
-  useEffect(() => (noticeKeys === '' ? undefined : watchItem(noticeKeys.split(' '), section.current!)), [noticeKeys]);
+  const shownKey = item && entry?.closed !== true ? itemNoticeKey(item) : null;
+  useEffect(() => (shownKey === null ? undefined : watchItem(shownKey, section.current!)), [shownKey]);
   const send = useRef<HTMLDivElement>(null);
   useToastClearance(send, visible);
 

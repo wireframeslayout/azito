@@ -77,6 +77,7 @@ import generationRoutes from '../modules/system/generation/routes';
 import { executionGateHook } from '../modules/system/generation/executionGate';
 import agentMisaoRoutes from '../modules/system/misao/agentMisaoRoutes';
 import agentUninstallRoutes from '../modules/servers/agent-deploy/agentUninstallRoutes';
+import { emitTaskStatus } from '../modules/waiting-items/taskStatusWait';
 import transcriptsRoutes from '../modules/transcripts/routes';
 import { TRANSCRIPT_SOURCES, claudeTranscriptSource } from '../modules/transcripts/sources/registry';
 import { TranscriptPaneService } from '../modules/transcripts/TranscriptPaneService';
@@ -1003,9 +1004,9 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   executeTaskUseCase.events.on('log', (entry: { taskId: number; type: string; content: { status?: string; reason?: string } }) => {
     if (entry.type !== 'status_change' || !entry.content.status) return;
     const task = taskRepo.findById(entry.taskId);
-    notificationBus.emit({
-      type: 'task:status',
-      payload: {
+    emitTaskStatus(
+      (taskId, source) => wiring.waitingItems.waitOf(taskId, source),
+      {
         taskId: entry.taskId,
         status: entry.content.status,
         title: task?.title,
@@ -1014,7 +1015,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         // UI; the sentence comes from the frontend i18n); real status transitions have none and the field stays absent.
         ...(entry.content.reason ? { reason: entry.content.reason } : {}),
       },
-    });
+      (payload) => notificationBus.emit({ type: 'task:status', payload }),
+    );
   });
 
   // ─── Phase completion → NotificationBus bridge ───

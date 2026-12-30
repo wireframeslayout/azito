@@ -2,7 +2,7 @@
 const shown = new Map<Element, number>();
 
 /** The waiting items that are open on screen, by the keys of the notices that tell of them. */
-const items = new Map<Element, readonly string[]>();
+const items = new Map<Element, string>();
 const itemListeners = new Set<() => void>();
 
 /** Call with the element that shows a conversation; returns how to take it back. */
@@ -12,8 +12,8 @@ export function watchChat(sessionId: number, element: Element): () => void {
 }
 
 /** Call with the element that shows an item; returns how to take it back. */
-export function watchItem(keys: readonly string[], element: Element): () => void {
-  items.set(element, keys);
+export function watchItem(key: string, element: Element): () => void {
+  items.set(element, key);
   for (const listener of itemListeners) listener();
   return () => { items.delete(element); };
 }
@@ -39,5 +39,5 @@ export function isChatWatched(sessionId: number): boolean {
 }
 
 export function isItemWatched(key: string): boolean {
-  return isSeen([...items].filter(([, keys]) => keys.includes(key)).map(([element]) => element));
+  return isSeen([...items].filter(([, shownKey]) => shownKey === key).map(([element]) => element));
 }

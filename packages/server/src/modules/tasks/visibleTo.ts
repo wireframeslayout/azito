@@ -43,8 +43,11 @@ export function visibleEvent(principal: Principal | undefined, tasks: TaskTitles
   switch (event.type) {
     case 'agent:activity':
       return { ...event, payload: visibleActivity(principal, tasks, windows, event.payload) };
-    case 'task:status':
-      return event.payload.title === undefined ? event : { ...event, payload: { ...event.payload, title: titleForReader(tasks, event.payload.taskId) } };
+    case 'task:status': {
+      // `wait` names a request of the operator's list, which a `read` client has none of.
+      const { wait: _wait, ...payload } = event.payload;
+      return { ...event, payload: payload.title === undefined ? payload : { ...payload, title: titleForReader(tasks, payload.taskId) } };
+    }
     case 'phase:completed':
       return event.payload.summary === null
         ? event

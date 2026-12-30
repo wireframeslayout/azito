@@ -111066,6 +111066,29 @@
                   },
                   "reason": {
                     "type": "string"
+                  },
+                  "wait": {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "run_decision",
+                          "execution_approval"
+                        ]
+                      },
+                      "itemId": {
+                        "type": "string"
+                      },
+                      "rev": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "source",
+                      "itemId",
+                      "rev"
+                    ]
                   }
                 },
                 "required": [

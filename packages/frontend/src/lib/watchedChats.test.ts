@@ -24,9 +24,9 @@ it('tells an item from another one of the same conversation, and only while it i
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   const told = vi.fn();
   const off = onItemWatched(told);
-  const hidden = watchItem(['session_request:1'], element(false));
+  const hidden = watchItem('session_request:1', element(false));
   expect(isItemWatched('session_request:1')).toBe(false);
-  const open = watchItem(['session_request:1'], element(true));
+  const open = watchItem('session_request:1', element(true));
   expect(told).toHaveBeenCalledTimes(2);
   expect(isItemWatched('session_request:1')).toBe(true);
   expect(isItemWatched('session_request:2')).toBe(false);

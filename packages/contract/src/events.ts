@@ -23,7 +23,10 @@ export const notificationEventSchema = z.discriminatedUnion('type', [
   event('subagents:updated', z.object({ windowId: z.number(), sessionId: z.string() })),
   event('sessions:updated', z.object({ serverName: z.string() })),
   event('thread-note:updated', z.object({ threadId: z.number().int().positive(), version: z.number().int().positive() })),
-  event('task:status', z.object({ taskId: z.number(), status: z.string(), title: z.string().optional(), projectId: z.number().optional(), reason: z.string().optional() })),
+  event('task:status', z.object({
+    taskId: z.number(), status: z.string(), title: z.string().optional(), projectId: z.number().optional(), reason: z.string().optional(),
+    wait: z.object({ source: z.enum(['run_decision', 'execution_approval']), itemId: z.string(), rev: z.string() }).optional(),
+  })),
   event('phase:completed', z.object({ taskId: z.number(), unitId: z.number(), phase: z.string(), summary: z.record(z.string(), z.unknown()).nullable() })),
   event('window:created', z.object(windowFields)),
   event('window:destroyed', z.object(windowFields)),
