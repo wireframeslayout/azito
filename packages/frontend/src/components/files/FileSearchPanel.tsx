@@ -6,11 +6,14 @@ import { InlineToggle } from '../ui/InlineToggle';
 import { SearchResultList, type SearchResultGroup, type SearchHitItem, type SearchEngine } from './SearchResultList';
 import { useServerPath } from '../../hooks/useServerPath';
 import { joinRelative } from '../../lib/serverPath';
+import { reportOutsideRefusal } from '../../lib/outsideRefusal';
 
-interface FileSearchPanelProps { serverName: string; projectId: number; root: string; onOpenHit: (path: string, line: number) => void; onClose: () => void; }
+interface FileSearchPanelProps { serverName: string; projectId: number; root: string; onOpenHit: (path: string, line: number) => void; onClose: () => void;
+  /** The hit marked as open (path from `root`), when the owner decides it. */
+  activeHit?: { path: string; line: number } | null; }
 interface SearchApiResult { nameMatches: string[]; contentHits: SearchHitItem[]; engine: SearchEngine; truncated: boolean; elapsedMs: number; }
 
-export function FileSearchPanel({ serverName, projectId, root, onOpenHit, onClose }: FileSearchPanelProps) {
+export function FileSearchPanel({ serverName, projectId, root, onOpenHit, onClose, activeHit: givenHit }: FileSearchPanelProps) {
   const { t } = useTranslation('files');
   const pathApi = useServerPath(serverName);
   const [query, setQuery] = useState('');
@@ -23,7 +26,8 @@ export function FileSearchPanel({ serverName, projectId, root, onOpenHit, onClos
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SearchApiResult | null>(null);
-  const [activeHit, setActiveHit] = useState<{ path: string; line: number } | undefined>();
+  const [ownHit, setActiveHit] = useState<{ path: string; line: number } | undefined>();
+  const activeHit = givenHit === undefined ? ownHit : givenHit ?? undefined;
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(null);
   const abortRef = useRef<AbortController>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -49,6 +53,7 @@ export function FileSearchPanel({ serverName, projectId, root, onOpenHit, onClos
         if (controller.signal.aborted) return;
         if (!res.ok) {
           const body = await res.json().catch(() => ({ error: 'Unknown error' }));
+          reportOutsideRefusal(serverName, root, body.error);
           setError(res.status === 504 ? t('search.timedOut') : body.error || t('search.failed'));
           setLoading(false);
           return;

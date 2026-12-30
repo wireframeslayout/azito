@@ -114,6 +114,13 @@ function withoutTabLabels(saved: string): string | null {
   }));
 }
 
+/** A files tab without the file that was chosen and the folder it looked at. */
+function withoutPaths(tab: Record<string, unknown>): Record<string, unknown> {
+  const { path: _path, storageKey: _key, storageName: _name, place, ...data } = isRecord(tab.data) ? tab.data : {};
+  const { root: _root, ...where } = isRecord(place) ? place : {};
+  return { ...tab, title: null, data: { ...data, ...(isRecord(place) ? { place: where } : {}) } };
+}
+
 function withoutFrameTabTitles(saved: string): string | null {
   const value = parsed(saved);
   if (!isRecord(value) || !Array.isArray(value.tabs)) return null;
@@ -122,7 +129,11 @@ function withoutFrameTabTitles(saved: string): string | null {
     if (typeof kind !== 'string' || !Object.prototype.hasOwnProperty.call(TAB_TITLE_IS_PRIVATE, kind)) return true;
     return TAB_TITLE_IS_PRIVATE[kind as keyof typeof TAB_TITLE_IS_PRIVATE];
   };
-  const tabs = value.tabs.map((tab: unknown) => (isRecord(tab) && isPrivate(tab.kind) ? { ...tab, title: null } : tab));
+  const tabs = value.tabs.map((tab: unknown) => {
+    if (!isRecord(tab)) return tab;
+    if (tab.kind === 'files') return withoutPaths(tab);
+    return isPrivate(tab.kind) ? { ...tab, title: null } : tab;
+  });
   return JSON.stringify({ ...value, tabs });
 }
 

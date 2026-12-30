@@ -150,9 +150,9 @@ export function XlsxSheetEditor({ backend, path, file, onDirtyChange }: Props) {
     <ViewerFrame onKeyDown={onKeyDown} file={file} dirty={changed} actions={actions} menuItems={menuItems} details={[{ label: t('viewer.info.format'), value: 'Excel (XLSX)' }]}>
         {(document.error || exportError) && <Notice tone="danger" role="alert" style={{ margin: 'var(--space-2)' }}>{t('office.saveError')}</Notice>}
         {document.conflict !== undefined && <Notice tone="warning" role="alert" style={{ margin: 'var(--space-2)' }} action={<div className="viewer-notice-actions">
-          <Button size="sm" onClick={() => void document.reload()}>{t('office.reload')}</Button>
-          <Button size="sm" variant="danger" disabled={blocked} onClick={() => void save(true)}>{t('office.overwrite')}</Button>
-        </div>}>{t('office.conflict')}</Notice>}
+          {!document.gone && <Button size="sm" onClick={() => void document.reload()}>{t('office.reload')}</Button>}
+          {document.gone !== 'lost' && <Button size="sm" variant="danger" disabled={blocked} onClick={() => void save(true)}>{t(document.gone ? 'editor.recreate' : 'office.overwrite')}</Button>}
+        </div>}>{t(document.gone === 'lost' ? 'office.goneLost' : document.gone ? 'editor.gone' : 'office.conflict')}</Notice>}
         {blocked && <p role="status" className="viewer-note">{t('office.truncated')}</p>}
         {editing && !blocked && <p role="status" className="viewer-note">{t('office.formatNote')}</p>}
         {editing && doubtful.length > 0 && <p role="status" className="viewer-note">{t('office.doubtfulValues', { cells: doubtful.slice(0, 5).join(', '), count: doubtful.length })}</p>}

@@ -299,6 +299,7 @@
     "fromReply": "From a reply of “{{name}}”",
     "sourceArchived": "The original conversation is archived.",
     "sourceDeleted": "The original conversation has been deleted.",
+    "notCarried": "The original conversation was not carried over: an earlier version started this fork as an empty conversation.",
     "historyFailed": "What was taken over could not be read.",
     "openSource": "Open the original",
     "madeBefore": "An earlier request of this dialog already made a chat with something else.",

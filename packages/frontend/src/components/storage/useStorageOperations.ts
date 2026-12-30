@@ -6,6 +6,8 @@ import type { FileEntry } from '../files/backend/FilesBackend';
 import { StorageApiError, type StorageFilesBackend, type StorageStat } from '../files/backend/StorageFilesBackend';
 import type { RunExclusive } from './useExclusive';
 import { copyText, saveEntryToDisk, storageRawPath } from './storageFiles';
+import type { FileChange } from '../files/fileChange';
+import { parentPath } from './storageList';
 
 const EXPLAINED_CODES = ['exists', 'folder_too_large', 'partial_failure', 'invalid_path'];
 
@@ -17,6 +19,7 @@ interface UseStorageOperationsOptions {
   reload: () => Promise<void>;
   /** Called with a sentence once a change is done. */
   onDone: (message: string) => void;
+  onChange?: (change: FileChange) => void;
 }
 
 function sumStats(stats: StorageStat[]): StorageStat {
@@ -24,7 +27,7 @@ function sumStats(stats: StorageStat[]): StorageStat {
 }
 
 /** The changes a user can make to entries. One runs at a time; failures are explained in a toast. */
-export function useStorageOperations({ projectId, backend, runExclusive, reload, onDone }: UseStorageOperationsOptions) {
+export function useStorageOperations({ projectId, backend, runExclusive, reload, onDone, onChange }: UseStorageOperationsOptions) {
   const { t } = useTranslation('storage');
   const { t: filesT } = useTranslation('files');
   const { showToast } = useToast();
@@ -80,14 +83,26 @@ export function useStorageOperations({ projectId, backend, runExclusive, reload,
       await run(async () => { created = await backend.create(`${prefix}${name}`, 'file'); }, t('done.created', { name }));
       return created;
     },
-    rename: (entry: FileEntry, name: string) => run(() => backend.rename(entry.path, name), t('done.renamed', { name })),
+    rename: (entry: FileEntry, name: string) => run(async () => {
+      await backend.rename(entry.path, name);
+      // A renamed folder moves to a new prefix; a renamed file keeps its key and changes what it is called.
+      const isFolder = entry.type === 'directory';
+      onChange?.({ from: entry.path, to: isFolder ? `${parentPath(entry.path)}${name}/` : entry.path, name: isFolder ? undefined : name, isFolder });
+    }, t('done.renamed', { name })),
     move: (entries: FileEntry[], destination: string) => run(
-      () => backend.moveMany(entries, destination),
+      async () => {
+        await backend.moveMany(entries, destination);
+        for (const entry of entries) {
+          const isFolder = entry.type === 'directory';
+          onChange?.({ from: entry.path, to: `${destination}${entry.path.slice(parentPath(entry.path).length)}`, isFolder });
+        }
+      },
       t('done.moved', { count: entries.length, folder: destination ? destination.slice(0, -1).split('/').pop() : t('list.root') }),
     ),
     remove: (entries: FileEntry[]) => run(async () => {
       if (!await confirmRemoval(entries)) return false;
       await backend.deleteMany(entries);
+      for (const entry of entries) onChange?.({ from: entry.path, to: null, isFolder: entry.type === 'directory' });
     }, t('done.deleted', { count: entries.length })),
     download: (entries: FileEntry[]) => withErrorToast(async () => { for (const entry of entries) await saveEntryToDisk(projectId, entry); }),
     copyUrl: (entry: FileEntry) => withErrorToast(async () => {

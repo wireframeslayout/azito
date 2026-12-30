@@ -864,6 +864,42 @@
       "thread_archived": "Thread archived"
     }
   },
+  "place": {
+    "threadProjects": "Projects of this thread",
+    "otherProjects": "Choose another project",
+    "notFound": "Not found",
+    "server": "Server",
+    "serverMissing": "{{server}} (not found)"
+  },
+  "threadFiles": {
+    "folder": "Files",
+    "storage": "Storage",
+    "sourceLabel": "What is shown",
+    "sourceFolder": "Folder",
+    "sourceStorage": "Storage",
+    "showList": "Show list",
+    "hideList": "Hide list",
+    "resizeList": "List width",
+    "empty": "Choose a file in the list on the left",
+    "gone": "This file is not there",
+    "goneEditing": "This file was deleted from the list. Your edit is kept.",
+    "renamed": "This file is now “{{name}}”. Your edit belongs to the old file.",
+    "openRenamed": "Open under the new name",
+    "discardTitle": "You have unsaved changes",
+    "discardMessage": "Discard the changes to {{name}} and move on?",
+    "discard": "Discard and open",
+    "chooseProject": "Choose a project",
+    "projectMissing": "This project was not found",
+    "projectFailed": "Could not load the project",
+    "noServer": "No server of this project has a working directory",
+    "serverMissing": "This project has no server “{{server}}”",
+    "serversUnavailable": "Could not get the server list: {{reason}}",
+    "rootFailed": "This folder cannot be opened",
+    "chooseAgain": "Choose a place again",
+    "outside": "This folder can be read, but saving, creating and searching work only inside the project’s working directory.",
+    "toWorkingDirectory": "Go to the working directory",
+    "retry": "Retry"
+  },
   "threadReferences": {
     "title": "References and note",
     "filter": "Filter references",

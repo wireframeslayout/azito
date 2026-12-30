@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FilesBackend, FileReadResult, TextUnavailable } from './backend/FilesBackend';
+import type { FilesBackend, FileReadResult, GoneFile, TextUnavailable } from './backend/FilesBackend';
 
 type TextResult = Extract<FileReadResult, { kind: 'text' }>;
 
@@ -13,6 +13,7 @@ export function useTextFileDocument(backend: Pick<FilesBackend, 'source' | 'read
   const [saved, setSaved] = useState(false);
   const [loadRevision, setLoadRevision] = useState(0);
   const [conflict, setConflict] = useState<FileReadResult | null | undefined>(undefined);
+  const [gone, setGone] = useState<GoneFile>();
   const contentRef = useRef(content);
   const documentRef = useRef(document);
   documentRef.current = document;
@@ -50,7 +51,7 @@ export function useTextFileDocument(backend: Pick<FilesBackend, 'source' | 'read
     try {
       const result = await backendRef.current.save(path, snapshot, document.version, force);
       if (generation.current !== current) return;
-      if (result.kind === 'conflict') setConflict(result.latest);
+      if (result.kind === 'conflict') { setGone(result.gone); setConflict(result.latest); }
       else { setDocument({ ...document, content: snapshot, version: result.version }); setConflict(undefined); setSaved(contentRef.current === snapshot); }
     } catch (err) {
       if (generation.current === current) setError(err instanceof Error ? err.message : String(err));
@@ -90,5 +91,5 @@ export function useTextFileDocument(backend: Pick<FilesBackend, 'source' | 'read
     contentRef.current = document.content; setContent(document.content); setSaved(false);
     return true;
   }, [document, conflict]);
-  return { restore, refresh, writeOver, document, content, loading, error, unavailable, saving, saved, dirty, conflict, change, save, reload: load, loadRevision };
+  return { restore, refresh, writeOver, document, content, loading, error, unavailable, saving, saved, dirty, conflict, gone: conflict === undefined ? undefined : gone, change, save, reload: load, loadRevision };
 }

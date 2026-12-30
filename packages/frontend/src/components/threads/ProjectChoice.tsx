@@ -14,10 +14,14 @@ interface ProjectChoiceProps {
   label?: string;
   /** Offers "across projects" above the projects. */
   cross?: { selected: boolean; onSelect: () => void };
+  /** The projects of the thread: they are listed first, apart from the others. */
+  threadProjects?: readonly number[];
+  /** What was chosen is not there any more: it says so, and names no other. */
+  missing?: boolean;
 }
 
 /** Which project something of a thread is for. */
-export default function ProjectChoice({ value, onChange, variant, id, label, cross }: ProjectChoiceProps) {
+export default function ProjectChoice({ value, onChange, variant, id, label, cross, threadProjects, missing }: ProjectChoiceProps) {
   const { t } = useTranslation(['workspace', 'chat']);
   const { allProjects, projectsLoaded, error, refresh } = useWorkspaceCatalog();
 
@@ -29,16 +33,22 @@ export default function ProjectChoice({ value, onChange, variant, id, label, cro
   if (allProjects.length === 0) return <Notice tone="warning">{t('thread.noProjects')}</Notice>;
 
   // A project that is gone is not shown as another one.
-  const listed = allProjects.some((project) => project.id === value) ? value! : '';
+  const listed = !missing && allProjects.some((project) => project.id === value) ? value! : '';
+  const option = (project: { id: number; name: string }) => <option key={project.id} value={project.id}>{project.name}</option>;
   const props = {
     id, 'aria-label': label ?? t('thread.project'), value: cross?.selected ? 'cross' : listed,
     onChange: (e: ChangeEvent<HTMLSelectElement>) => (e.target.value === 'cross' ? cross!.onSelect() : onChange(Number(e.target.value))),
   };
   const options = (
     <>
-      <option value="" disabled>{t('thread.chooseProject')}</option>
+      <option value="" disabled>{t(missing ? 'place.notFound' : 'thread.chooseProject')}</option>
       {cross && <option value="cross">{t('newThread.cross')}</option>}
-      {allProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+      {threadProjects ? (
+        <>
+          <optgroup label={t('place.threadProjects')}>{allProjects.filter((project) => threadProjects.includes(project.id)).map(option)}</optgroup>
+          <optgroup label={t('place.otherProjects')}>{allProjects.filter((project) => !threadProjects.includes(project.id)).map(option)}</optgroup>
+        </>
+      ) : allProjects.map(option)}
     </>
   );
   // The chip is what is drawn: the select in it has no look of its own.
