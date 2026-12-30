@@ -10,7 +10,7 @@ import { initSecretBox } from '../shared/crypto/SecretBox';
 import { resolveHubHostProfile, HostProfileError } from '../shared/os/hostProfile';
 import { TaskTempFiles } from '../shared/os/taskTempFiles';
 import { openDoctorMux } from './doctorMuxRegistry';
-import { SqliteServerRepository } from '../modules/servers/SqliteServerRepository';
+import { connectionServers } from '../modules/servers/connectionServers';
 import { SqliteWindowRepository } from '../modules/windows/SqliteWindowRepository';
 import { agentProcessSource, databaseSources, findActiveWork, type ActiveWorkSource } from '../modules/system/generation/activeWork';
 import { agentWindowsOf } from '../modules/system/generation/agentWindows';
@@ -59,7 +59,7 @@ function runnersOf(paths: DataPaths, host: HostEnv, db: Database.Database, accep
     uid: process.getuid?.() ?? 0,
     listProcesses: () => listProcessesWith(host.platform, (spec) => runCommandSpec(spec, runHostOf(host))),
     conversationIds: (id) => sessions.conversationIds(id),
-    harnessesOf: (id) => processesOf(sessions.find(id)?.harness),
+    harnessesOf: (id) => processesOf(sessions.identity(id)?.harness),
     inspect: processInspector(host.platform, process.getuid?.() ?? 0, (spec) => runCommandSpec(spec, runHostOf(host))),
   });
   const hubHost = resolveHubHostProfile(host);
@@ -68,7 +68,7 @@ function runnersOf(paths: DataPaths, host: HostEnv, db: Database.Database, accep
     local,
     accepted,
     sessions,
-    serverRepo: new SqliteServerRepository(db, hubHost instanceof HostProfileError ? null : hubHost),
+    serverRepo: connectionServers(db, hubHost instanceof HostProfileError ? null : hubHost),
     transportFactory: new TransportFactory('', host, TaskTempFiles.fromHostEnv(host), hubHost),
     hubId,
     records: agentRecords(paths.dir, hubId),
@@ -76,7 +76,7 @@ function runnersOf(paths: DataPaths, host: HostEnv, db: Database.Database, accep
   });
 }
 
-async function stopIdleRunners(paths: DataPaths, host: HostEnv, guard: SecretFileGuard, accepted: ReadonlySet<string>): Promise<void> {
+export async function stopIdleRunners(paths: DataPaths, host: HostEnv, guard: SecretFileGuard, accepted: ReadonlySet<string>): Promise<void> {
   initSecretBox(paths.masterKey, guard);
   const file = generationDbPath(paths.db, CURRENT_GENERATION);
   if (!fs.existsSync(file)) return;
@@ -89,7 +89,7 @@ async function stopIdleRunners(paths: DataPaths, host: HostEnv, guard: SecretFil
 }
 
 /** What is still running or waiting, from the database and from the panes themselves. The database is only read. */
-async function activeWork(paths: DataPaths, host: HostEnv, guard: SecretFileGuard, accepted: ReadonlySet<string>): Promise<string[]> {
+export async function activeWork(paths: DataPaths, host: HostEnv, guard: SecretFileGuard, accepted: ReadonlySet<string>): Promise<string[]> {
   const file = generationDbPath(paths.db, CURRENT_GENERATION);
   if (!fs.existsSync(file)) return [];
   initSecretBox(paths.masterKey, guard);
@@ -97,7 +97,7 @@ async function activeWork(paths: DataPaths, host: HostEnv, guard: SecretFileGuar
   const mux = await openDoctorMux(host, TaskTempFiles.fromHostEnv(host));
   try {
     const hubHost = resolveHubHostProfile(host);
-    const servers = new SqliteServerRepository(db, hubHost instanceof HostProfileError ? null : hubHost);
+    const servers = connectionServers(db, hubHost instanceof HostProfileError ? null : hubHost);
     const windows = new SqliteWindowRepository(db);
     const sources: ActiveWorkSource[] = [
       ...databaseSources(db),

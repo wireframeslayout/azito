@@ -62,7 +62,7 @@ export const claudeDefinition: HarnessDefinition = {
   reader: claudeReader,
   openSchedules: (spec, dir, onFailure) => {
     const file = path.join(dir, '..', RUNNER_FILES.schedules);
-    const scheduleFile = new ScheduleFile(file, spec.sessionGeneration, onFailure);
+    const scheduleFile = new ScheduleFile(file, spec.sessionGeneration, spec.instance, onFailure);
     const opened = scheduleFile.open(conversationOf(spec.args), Date.now(), spec.schedulesUnknown);
     return { ...opened, file, save: (state) => scheduleFile.save(state), retry: () => scheduleFile.retry() };
   },
