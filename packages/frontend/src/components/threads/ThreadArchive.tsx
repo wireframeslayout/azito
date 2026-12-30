@@ -26,13 +26,15 @@ export default function ThreadArchive({ isVisible }: { isVisible: boolean }) {
   // The pressed button was disabled and then taken away with its row: the focus goes to the row now in that place.
   useEffect(() => {
     if (!focusOwed.current || !restoring || busy) return;
-    const left = !threads.some((thread) => thread.id === restoring.id);
-    if (!left && !archive.failure) return;
+    // A read in between may have moved it: a row that stayed is found by its thread.
+    const now = threads.findIndex((thread) => thread.id === restoring.id);
+    if (now >= 0 && !archive.failure) return;
     focusOwed.current = false;
     if (document.activeElement !== document.body) return;
     const rows = page.current!.querySelectorAll('li');
-    const row = left ? rows[Math.min(restoring.index, rows.length - 1)] : rows[restoring.index];
-    const target = left ? row?.querySelector('button') : row?.querySelector<HTMLButtonElement>('button.btn');
+    const target = now >= 0
+      ? rows[now]?.querySelector<HTMLButtonElement>('button.btn')
+      : rows[Math.min(restoring.index, rows.length - 1)]?.querySelector('button');
     (target ?? page.current!).focus();
   }, [threads, busy, restoring, archive.failure]);
 

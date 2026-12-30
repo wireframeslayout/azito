@@ -9,12 +9,22 @@ import { aThread, at } from './testThreads';
 const mocks = vi.hoisted(() => ({
   api: vi.fn(),
   open: vi.fn(),
-  notify: {} as { onThreadUpdated?: () => void },
+  listeners: new Set<{ current: (id: number) => void }>(),
 }));
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: mocks.api }));
-vi.mock('../../hooks/useNotificationChannel', () => ({
-  useNotificationChannel: (handlers: { onThreadUpdated?: () => void }) => { if (!handlers.onThreadUpdated?.length) mocks.notify = handlers; },
-}));
+vi.mock('../../hooks/useNotificationChannel', async () => {
+  const { useEffect, useRef } = await import('react');
+  return {
+    useNotificationChannel: ({ onThreadUpdated }: { onThreadUpdated: (id: number) => void }) => {
+      const handler = useRef(onThreadUpdated);
+      handler.current = onThreadUpdated;
+      useEffect(() => {
+        mocks.listeners.add(handler);
+        return () => { mocks.listeners.delete(handler); };
+      }, []);
+    },
+  };
+});
 vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => [], RETRY_DELAYS_MS: [60_000] }));
 vi.mock('../../hooks/useWorkspaceCatalog', () => ({ useWorkspaceCatalog: () => ({ allProjects: [{ id: 1, name: 'alpha' }] }) }));
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
@@ -34,7 +44,9 @@ const hub = async (route: string, request: { query?: { limit: string; offset: st
   archived = archived.filter((thread) => thread.id !== Number(request.params!.id));
   return { status: 200, body: {} };
 };
-const titles = () => screen.queryAllByRole('listitem').map((row) => row.querySelector('.list-row button > div > div')?.textContent);
+// By selector and by text in the long list: finding by role takes seconds over a hundred rows.
+const titles = () => [...document.querySelectorAll('li')].map((row) => row.querySelector('.list-row button > div > div')?.textContent);
+const announce = () => mocks.listeners.forEach((listener) => listener.current(1));
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(1_100); });
 const press = async (element: HTMLElement) => {
   await act(async () => { fireEvent.click(element); });
@@ -90,6 +102,26 @@ it('keeps the row and says why when a thread cannot be restored', async () => {
   expect(screen.getByRole('alert')).toHaveTextContent('Restore the parent');
 });
 
+it('gives the focus to the row now in the place of the restored one, and back to the button that failed', async () => {
+  archived = [one(1), one(2)];
+  await mount();
+  const button = () => within(screen.getAllByRole('listitem')[0]).getByRole('button', { name: 'Restore' });
+  const restoreFirst = async () => {
+    const pressed = button();
+    pressed.focus();
+    // What a browser does with a button that gets disabled.
+    await act(async () => { fireEvent.click(pressed); pressed.blur(); });
+    await settle();
+  };
+  await restoreFirst();
+  expect(document.activeElement).toHaveTextContent('thread 2');
+  mocks.api.mockImplementation(async (route: string, request: never) => (route === 'GET /api/threads'
+    ? hub(route, request)
+    : { status: 409, body: { error: 'parent', code: 'parent_archived' } }));
+  await restoreFirst();
+  expect(document.activeElement).toBe(button());
+});
+
 it('offers the parent, not restoring, for one archived with it', async () => {
   archived = [one(3, { parentId: 7, archivedWithParent: true })];
   await mount();
@@ -103,22 +135,22 @@ it('reads more by pages, without a thread twice, and anew when the pages do not 
   archived = Array.from({ length: 120 }, (_, index) => one(index + 1));
   await mount();
   expect(titles()).toHaveLength(50);
-  await press(screen.getByRole('button', { name: 'Show more' }));
+  await press(screen.getByText('Show more'));
   expect(titles()).toHaveLength(100);
   expect(reads().at(-1)).toEqual({ archived: 'true', limit: '50', offset: '50' });
   // One restored elsewhere: the next page would skip a thread.
   archived = archived.filter((thread) => thread.id !== 10);
-  await press(screen.getByRole('button', { name: 'Show more' }));
+  await press(screen.getByText('Show more'));
   expect(reads().at(-1)).toEqual({ archived: 'true', limit: '150', offset: '0' });
   expect(titles()).toEqual(archived.map((thread) => thread.title));
-  expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  expect(screen.queryByText('Show more')).toBeNull();
 });
 
 it('reads nothing while it is not seen, and once when it is seen again', async () => {
   archived = [one(1)];
   const view = await mount();
   view.rerender(<ThreadArchive isVisible={false} />);
-  await act(async () => { mocks.notify.onThreadUpdated!(); mocks.notify.onThreadUpdated!(); });
+  await act(async () => { announce(); announce(); });
   await settle();
   expect(reads()).toHaveLength(1);
   view.rerender(<ThreadArchive isVisible />);
