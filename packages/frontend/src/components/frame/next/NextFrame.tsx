@@ -46,7 +46,8 @@ export default function NextFrame() {
   const { pathname } = useLocation();
   const readOnly = useIsReadOnly();
   useNextProject(projectIdOfPath(pathname));
-  const tabs = useNextTabs(isGlobalPagePath(pathname));
+  const covered = isGlobalPagePath(pathname);
+  const tabs = useNextTabs(covered);
   useTabRequests(tabs.open);
   useThreadTabsRetention(tabs);
   useNextBrowserKeepalive();
@@ -56,7 +57,7 @@ export default function NextFrame() {
     <div className="next-frame">
       <main className={tabs.items.length > 0 ? 'next-frame-content has-tabs' : 'next-frame-content'}>
         {tabs.items.length > 0 ? (
-          <TabPanes tabs={tabs} />
+          <TabPanes tabs={tabs} covered={covered} />
         ) : (
           <div ref={emptyRef} className="next-frame-empty" tabIndex={-1}>
             <EmptyState

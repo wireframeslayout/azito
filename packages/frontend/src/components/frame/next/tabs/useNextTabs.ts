@@ -18,7 +18,7 @@ import { activeKey, closeTab, focusPane as focusTabPane, forgetTitles, mergePane
 import { renameServers } from './tabsRename';
 import { loadTabs, saveTabs, TABS_KEY } from './tabsStorage';
 import { findPane, findPaneByTab, listPanes, splitPane } from '../../../../hooks/paneLayoutTree';
-import type { KnownTab, NextTab, OpenPlace, OpenTab, TabBodyProps, TabData, TabKind, TabKindName, TabsLayout, TabsState } from './tabTypes';
+import type { CloseConfirm, KnownTab, NextTab, OpenPlace, OpenTab, TabBodyProps, TabData, TabKind, TabKindName, TabsLayout, TabsState } from './tabTypes';
 
 /** A tab with what the tab bar and the content show of it. */
 export interface TabItem {
@@ -267,7 +267,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
       const rest = stateRef.current.tabs.filter((tab) => tab.key !== key);
       return !collectOpenTabs({ savedAs: storageKey, tabs: rest }).some((tab) => tab.key === key);
     };
-    const remove = () => {
+    const remove = (release: boolean) => {
       const tab = stateRef.current.tabs.find((candidate) => candidate.key === key);
       if (!tab) return;
       const last = isLast();
@@ -275,19 +275,32 @@ export function useTabSet(config: TabSetConfig): TabSet {
       stateRef.current = closeTab(stateRef.current, key);
       setState((current) => closeTab(current, key));
       setDirty(key, false);
-      if (last && tab.status === 'ok') kindFor(tab).onClosed?.(tab.data);
+      if (release && last && tab.status === 'ok') kindFor(tab).onClosed?.(tab.data);
+    };
+    const ask = async (question: CloseConfirm | null) => {
+      if (!question) {
+        remove(true);
+        return;
+      }
+      const { releaseLabel, ...options } = question;
+      let released = false;
+      const confirmed = await confirm({
+        ...options,
+        danger: releaseLabel === undefined,
+        alternative: releaseLabel === undefined ? undefined : { label: releaseLabel, run: () => { released = true; } },
+      });
+      if (released) remove(true);
+      else if (confirmed) remove(releaseLabel === undefined);
     };
     const question = item.tab.status === 'ok'
       ? kindFor(item.tab).closeConfirm({ data: item.tab.data, isLast: isLast(), dirty: item.dirty, name: item.dirty ? listNames(item.unsaved, t) : item.title, t })
       : null;
     if (!question) {
-      remove();
+      remove(true);
       return;
     }
     asking.current = true;
-    void confirm({ ...question, danger: true })
-      .then((ok) => { if (ok) remove(); })
-      .finally(() => { asking.current = false; });
+    void Promise.resolve(question).then(ask).finally(() => { asking.current = false; });
   }, [confirm, setDirty, setState, storageKey, t]);
 
   // The selected tab of the pane last touched counts as watched (its conversation is not announced); one that cannot be

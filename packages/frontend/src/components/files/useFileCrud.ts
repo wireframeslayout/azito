@@ -13,6 +13,7 @@ export interface PendingCreate {
 export interface PendingRename {
   path: string;
   name: string;
+  type: 'file' | 'directory';
 }
 
 interface UseFileCrudOptions {
@@ -24,9 +25,11 @@ interface UseFileCrudOptions {
   expandDir: (path: string) => Promise<void>;
   refreshDir: (path: string) => Promise<void>;
   onFileCreated?: (filePath: string) => void;
+  onRenamed?: (from: string, to: string, type: 'file' | 'directory') => void;
+  onDeleted?: (path: string, type: 'file' | 'directory') => void;
 }
 
-export function useFileCrud({ backend, rootPath, pathApi, loadRoot, expandDir, refreshDir, onFileCreated }: UseFileCrudOptions) {
+export function useFileCrud({ backend, rootPath, pathApi, loadRoot, expandDir, refreshDir, onFileCreated, onRenamed, onDeleted }: UseFileCrudOptions) {
   const { t } = useTranslation('files');
   const { showToast } = useToast();
   const [pendingCreate, setPendingCreate] = useState<PendingCreate | null>(null);
@@ -61,8 +64,8 @@ export function useFileCrud({ backend, rootPath, pathApi, loadRoot, expandDir, r
 
   const cancelCreate = useCallback(() => setPendingCreate(null), []);
 
-  const startRename = useCallback((nodePath: string, nodeName: string) => {
-    setPendingRename({ path: nodePath, name: nodeName });
+  const startRename = useCallback((nodePath: string, nodeName: string, nodeType: 'file' | 'directory') => {
+    setPendingRename({ path: nodePath, name: nodeName, type: nodeType });
     setPendingCreate(null);
   }, []);
 
@@ -72,6 +75,7 @@ export function useFileCrud({ backend, rootPath, pathApi, loadRoot, expandDir, r
       await backend.rename(pendingRename.path, newName);
       const parentDir = parentOrRoot(pathApi, pendingRename.path, rootPath);
       setPendingRename(null);
+      onRenamed?.(pendingRename.path, joinRelative(pathApi, parentDir, newName), pendingRename.type);
       if (parentDir === rootPath) {
         await loadRoot();
       } else {
@@ -80,7 +84,7 @@ export function useFileCrud({ backend, rootPath, pathApi, loadRoot, expandDir, r
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('explorer.renameFailed'));
     }
-  }, [pendingRename, backend, rootPath, pathApi, loadRoot, refreshDir, showToast, t]);
+  }, [pendingRename, backend, rootPath, pathApi, loadRoot, refreshDir, onRenamed, showToast, t]);
 
   const cancelRename = useCallback(() => setPendingRename(null), []);
 
@@ -95,6 +99,7 @@ export function useFileCrud({ backend, rootPath, pathApi, loadRoot, expandDir, r
       await backend.delete(deleteTarget.path, deleteTarget.type);
       const parentDir = parentOrRoot(pathApi, deleteTarget.path, rootPath);
       setDeleteTarget(null);
+      onDeleted?.(deleteTarget.path, deleteTarget.type);
       if (parentDir === rootPath) {
         await loadRoot();
       } else {
@@ -104,7 +109,7 @@ export function useFileCrud({ backend, rootPath, pathApi, loadRoot, expandDir, r
       showToast(error instanceof Error ? error.message : t('explorer.deleteFailed'));
     }
     setDeleteLoading(false);
-  }, [deleteTarget, backend, rootPath, pathApi, loadRoot, refreshDir, showToast, t]);
+  }, [deleteTarget, backend, rootPath, pathApi, loadRoot, refreshDir, onDeleted, showToast, t]);
 
   const cancelDelete = useCallback(() => setDeleteTarget(null), []);
 

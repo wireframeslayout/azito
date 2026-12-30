@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import BrowserPicker from '../frame/next/browser/BrowserPicker';
+import { randomUuid } from '../../lib/uuid';
 import type { OpenPlace, OpenTab } from '../frame/next/tabs/tabTypes';
 import type { IconName } from '../ui/Icon';
 import type { ThreadDetail } from './threadTypes';
@@ -34,6 +35,18 @@ export const PLUS_ITEMS: readonly PlusItem[] = [
     labelKey: 'thread.subchat',
     icon: 'transcript',
     run: ({ thread, open, place }) => open('new-chat', { threadId: thread.id }, null, place),
+  },
+  {
+    key: 'files',
+    labelKey: 'threadFiles.folder',
+    icon: 'folder-open',
+    run: ({ thread, open, place }) => open('files', { id: randomUuid(), threadId: thread.id, source: 'folder' }, null, place),
+  },
+  {
+    key: 'storage',
+    labelKey: 'threadFiles.storage',
+    icon: 'storage',
+    run: ({ thread, open, place }) => open('files', { id: randomUuid(), threadId: thread.id, source: 'storage' }, null, place),
   },
   { key: 'browser', labelKey: 'thread.browser', icon: 'browser', Picker: BrowserPicker },
 ];

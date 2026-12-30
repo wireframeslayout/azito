@@ -9,6 +9,8 @@ export interface ConfirmOptions {
   confirmLabel?: string;
   /** Destructive action (delete/kill/remove/rotate) — renders the confirm button in the danger variant. */
   danger?: boolean;
+  /** A second, destructive way beside the confirm button, which then has the focus. It answers `false` after `run`. */
+  alternative?: { label: string; run: () => void };
 }
 
 type ConfirmFn = (opts: ConfirmOptions) => Promise<boolean>;
@@ -54,6 +56,12 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     setPending(null);
   }, [pending]);
 
+  const takeAlternative = useCallback(() => {
+    if (waiting.current[0] !== pending) return;
+    pending?.alternative?.run();
+    settle(false);
+  }, [pending, settle]);
+
   // The closed dialog gives the focus back after it has gone. The next one opens after that, or the focus would be taken
   // out of it again.
   useEffect(() => {
@@ -78,6 +86,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
         message={pending?.message ?? ''}
         onConfirm={() => settle(true)}
         onCancel={() => settle(false)}
+        alternative={pending?.alternative && { label: pending.alternative.label, onClick: takeAlternative }}
         confirmLabel={pending?.confirmLabel ?? (pending?.danger ? t('actions.delete') : t('actions.confirm'))}
         confirmVariant={pending?.danger ? 'danger' : 'primary'}
       />

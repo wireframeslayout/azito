@@ -3,6 +3,7 @@ import type { TFunction } from 'i18next';
 import type { LayoutNode } from '../../../../hooks/paneLayoutTree';
 import type { ThreadSummary } from '../../../../hooks/useThreads';
 import type { ChatSession } from '../../../chat/sessionTypes';
+import type { Place } from '../../../threads/useThreadPlace';
 import type { IconName } from '../../../ui/Icon';
 
 /** What each kind of tab keeps. A kind added here does not type-check until the table has its entry. */
@@ -26,10 +27,27 @@ export interface TabData {
   references: { threadId: number };
   /** What a thread made, used, changed and did, inside its own tabs only. */
   activity: { threadId: number };
+  /** The files of a folder or of the storage, inside a thread: the list and the chosen file. */
+  files: {
+    /** Made when opened: the tab stays the same tab whatever is chosen in it. */
+    id: string;
+    threadId: number;
+    source: 'folder' | 'storage';
+    /** Absent until the thread says where to start, or one is chosen. */
+    place?: Place;
+    /** The chosen file of the folder. */
+    path?: string;
+    /** The chosen file of the storage, and what it is called. */
+    storageKey?: string;
+    storageName?: string;
+    listHidden?: boolean;
+    listWidth?: number;
+  };
   /** The form for a new thread. `projectId`: the project it was asked for from, until the form has taken it. */
   'new-thread': { projectId?: number };
   /** A browser on a server, with the page last looked at in it. */
-  browser: { serverName: string; groupId: string; pageId?: string };
+  /** `made`: this tab opened it as a new one; without it, someone else did. */
+  browser: { serverName: string; groupId: string; pageId?: string; made?: boolean };
 }
 
 export type TabKindName = keyof TabData;
@@ -44,6 +62,11 @@ export interface CloseConfirm {
   title: string;
   message: string;
   confirmLabel: string;
+  /**
+   * Where given, closing the tab need not let go of what it holds: `confirmLabel` then closes the tab alone, and this
+   * closes it and lets go.
+   */
+  releaseLabel?: string;
 }
 
 export interface TabBodyProps<D> {
@@ -92,7 +115,7 @@ export interface TabKind<D> {
   closable: boolean;
   level: KindLevel;
   /** What to ask before closing; null to close without asking. `isLast`: no other open tab holds the same thing. */
-  closeConfirm(state: { data: D; isLast: boolean; dirty: boolean; name: string; t: TFunction }): CloseConfirm | null;
+  closeConfirm(state: { data: D; isLast: boolean; dirty: boolean; name: string; t: TFunction }): CloseConfirm | null | Promise<CloseConfirm | null>;
   /** The person closed the tab, and no other open tab holds the same thing: what it holds outside the screen is let go. Null: nothing. */
   onClosed: ((data: D) => void) | null;
 }

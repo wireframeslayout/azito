@@ -231,6 +231,28 @@ export class Harness {
     clearTimeout(force);
   }
 
+  /** チャットのランナーは、ハブが終わっても動き続ける作り。このハブのデータを持つものだけを、番号で止める。 */
+  private async endRunners(): Promise<void> {
+    const runners = async (): Promise<number[]> => {
+      const { stdout } = await execFileAsync('ps', ['-eo', 'pid=,args='], { maxBuffer: 16 * 1024 * 1024 });
+      const spec = `${path.join(this.dataDir, 'sessions')}${path.sep}`;
+      return stdout.split('\n').filter((line) => line.includes('/runner/main.ts ') && line.includes(` ${spec}`)).map((line) => Number.parseInt(line, 10));
+    };
+    const signal = (pids: number[], name: NodeJS.Signals): void => {
+      for (const pid of pids) {
+        try {
+          process.kill(pid, name);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
+        }
+      }
+    };
+    signal(await runners(), 'SIGTERM');
+    const deadline = Date.now() + 10_000;
+    while ((await runners()).length > 0 && Date.now() < deadline) await sleep(100);
+    signal(await runners(), 'SIGKILL');
+  }
+
   private async waitUntilHealthy(): Promise<void> {
     const deadline = Date.now() + SERVER_READY_TIMEOUT_MS;
     while (Date.now() < deadline) {
@@ -481,6 +503,7 @@ export class Harness {
       /* tmux サーバーが立っていない場合は何もしなくてよい */
     }
     await this.endHub();
+    await this.endRunners();
     fs.rmSync(this.rootDir, { recursive: true, force: true });
   }
 }

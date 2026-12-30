@@ -2,8 +2,7 @@ import type { TFunction } from 'i18next';
 import { useContext } from 'react';
 import ActionsTab from '../../../actions/ActionsTab';
 import { useServerPathApi } from '../../../../hooks/useServerPath';
-import { hasSavedBrowserTab } from '../../../../hooks/useTabPersistence';
-import { browserTabKey, closeBrowserGroup, isAgentBrowserGroup } from '../../../../lib/browserGroup';
+import { browserTabKey, closeBrowserGroup } from '../../../../lib/browserGroup';
 import { fileDisplayName, fileTabPath, joinRelative } from '../../../../lib/serverPath';
 import ChatTab from '../../../chat/ChatTab';
 import { DiffViewer } from '../../../diff';
@@ -20,6 +19,8 @@ import { ThreadContext } from '../../../threads/threadChatContext';
 import NewThread from '../../../threads/NewThread';
 import ThreadView from '../../../threads/ThreadView';
 import BrowserTab from '../browser/BrowserTab';
+import { confirmBrowserClose } from '../browser/confirmBrowserClose';
+import FilesTab from '../files/FilesTab';
 import { panelDomId } from './domIds';
 import { focusWhenUsable } from './focusWhenUsable';
 import type { CloseConfirm, KnownTab, TabBodyProps, TabData, TabKind, TabKindName, TabTitleContext } from './tabTypes';
@@ -28,6 +29,12 @@ type Guard = (value: unknown) => boolean;
 const text: Guard = (value) => typeof value === 'string' && value !== '';
 const count: Guard = (value) => Number.isInteger(value) && (value as number) > 0;
 const optional = (guard: Guard): Guard => (value) => value === undefined || guard(value);
+const flag: Guard = (value) => typeof value === 'boolean';
+const source: Guard = (value) => value === 'folder' || value === 'storage';
+const place: Guard = (value) => {
+  const saved = asRecord(value);
+  return !!saved && count(saved.projectId) && optional(text)(saved.serverName) && optional(text)(saved.root) && optional(flag)(saved.outside);
+};
 
 export function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -211,17 +218,9 @@ function DiffBody({ data, open }: TabBodyProps<TabData['diff']>) {
 
 const browserId = (data: TabData['browser']): string => browserTabKey(data.serverName, data.groupId);
 
-/** Closing closes the browser on the server: asked first where someone else is working in it. */
-function confirmBrowserClose({ data, isLast, t }: { data: TabData['browser']; isLast: boolean; t: TFunction }): CloseConfirm | null {
-  if (!isLast) return null;
-  const reason = isAgentBrowserGroup(data.groupId) ? 'agent' : hasSavedBrowserTab(data.serverName, data.groupId) ? 'otherScreen' : null;
-  if (!reason) return null;
-  return {
-    title: t(`workspace:frame.next.browser.close.${reason}Title`),
-    message: t(`workspace:frame.next.browser.close.${reason}Message`),
-    confirmLabel: t('workspace:frame.next.browser.close.confirm'),
-  };
-}
+const filesId = (data: TabData['files']): string => `files:${data.id}`;
+const filesName = (data: TabData['files']): string | undefined =>
+  (data.source === 'storage' ? data.storageName : data.path?.split(/[\\/]/).filter(Boolean).pop());
 
 /** Everything that differs between the kinds of tab. */
 export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
@@ -395,6 +394,30 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     closable: true,
     level: 'thread',
   },
+  files: {
+    parse: shape<TabData['files']>({
+      id: text, threadId: count, source, place: optional(place),
+      path: optional(text), storageKey: optional(text), storageName: optional(text), listHidden: optional(flag), listWidth: optional(count),
+    }),
+    idOf: filesId,
+    watchedId: filesId,
+    threadOf: () => null,
+    renameServer: (data, currentName) => (data.place?.serverName === undefined
+      ? data
+      : { ...data, place: { ...data.place, serverName: currentName(data.place.serverName) } }),
+    title: (data, _savedTitle, { t }) => filesName(data) ?? t(`workspace:threadFiles.${data.source}`),
+    icon: (data) => {
+      const name = filesName(data);
+      if (name === undefined) return { name: data.source === 'storage' ? 'storage' : 'folder-open' };
+      const { icon, color } = fileIconFor(name);
+      return { name: icon, color };
+    },
+    Body: FilesTab,
+    closeConfirm: confirmDirtyClose,
+    onClosed: null,
+    closable: true,
+    level: 'thread',
+  },
   'new-thread': {
     parse: shape<TabData['new-thread']>({ projectId: optional(count) }),
     idOf: () => NEW_THREAD_TAB,
@@ -411,7 +434,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     level: 'screen',
   },
   browser: {
-    parse: shape<TabData['browser']>({ serverName: text, groupId: text, pageId: optional(text) }),
+    parse: shape<TabData['browser']>({ serverName: text, groupId: text, pageId: optional(text), made: optional(flag) }),
     idOf: browserId,
     watchedId: browserId,
     threadOf: () => null,

@@ -71,7 +71,8 @@ interface ChoicesProps extends PlusPickerProps {
   usable: string[];
   unusable: string[];
   isSlow: boolean;
-  choose: (serverName: string, groupId: string) => void;
+  /** `made`: the browser is a new one, opened by this. */
+  choose: (serverName: string, groupId: string, made: boolean) => void;
 }
 
 /** Which browser of which server. With one server that has none open, there is nothing to choose. */
@@ -92,7 +93,11 @@ function Choices({ usable, unusable, isSlow, choose, onClose, thread }: ChoicesP
     ],
   })), still, String(thread.id));
 
-  const pick = ({ serverName, group }: Row) => choose(serverName, group ? group.groupId : newBrowserGroupId());
+  const openNew = (serverName: string) => choose(serverName, newBrowserGroupId(), true);
+  const pick = ({ serverName, group }: Row) => {
+    if (group) choose(serverName, group.groupId, false);
+    else openNew(serverName);
+  };
   // A row that grows the list moves the whole dialog under the finger: what was pressed is still what is meant.
   const guard = usePressGuard((_, pressedKey) => {
     const pressed = rows.flatMap((server) => server.rows).find((candidate) => candidate.key === pressedKey && !candidate.gone);
@@ -107,7 +112,7 @@ function Choices({ usable, unusable, isSlow, choose, onClose, thread }: ChoicesP
   useEffect(() => {
     if (!direct || opened.current) return;
     opened.current = true;
-    choose(usable[0], newBrowserGroupId());
+    openNew(usable[0]);
   });
 
   if (!loaded) return isSlow ? <PickerDialog onClose={onClose}><LoadingState /></PickerDialog> : null;
@@ -187,9 +192,9 @@ export default function BrowserPicker(props: PlusPickerProps) {
   if (!project.names || !serversLoaded) return isSlow ? <PickerDialog onClose={onClose}><LoadingState /></PickerDialog> : null;
 
   const inProject = servers.filter((server) => project.names!.includes(server.name));
-  const choose = (serverName: string, groupId: string) => {
+  const choose = (serverName: string, groupId: string, made: boolean) => {
     onClose();
-    open('browser', { serverName, groupId }, null, place);
+    open('browser', made ? { serverName, groupId, made } : { serverName, groupId }, null, place);
     // Once the dialog has given the focus back, to what was opened.
     requestAnimationFrame(() => focusWhenUsable(() => document.getElementById(panelDomId(threadTabScope(thread.id), browserTabKey(serverName, groupId)))));
   };

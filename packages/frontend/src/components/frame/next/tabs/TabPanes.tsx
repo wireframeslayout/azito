@@ -40,10 +40,12 @@ interface TabPanesProps {
   nested?: { scope: string; isVisible: boolean };
   /** At the very end of every pane's row; `isNarrow`: the panes are shown as one. */
   rowEnd?: (paneId: string, isNarrow: boolean) => ReactNode;
+  /** A global page stands over the tabs: none of them is seen. */
+  covered?: boolean;
 }
 
 /** The tabs in one pane or several: a row of tabs for each, and their content laid over them. */
-export default function TabPanes({ tabs, nested, rowEnd }: TabPanesProps) {
+export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProps) {
   const { t } = useTranslation('workspace');
   const rects = usePaneRects();
   const size = useContainerSize(rects.containerRef);
@@ -181,7 +183,7 @@ export default function TabPanes({ tabs, nested, rowEnd }: TabPanesProps) {
           />
         )}
       />
-      <TabHost tabs={tabs} panes={drawnPanes} rects={rects.rects} isDragging={drag !== null} scope={scope} hasRow={hasRow} nested={nested} />
+      <TabHost tabs={tabs} panes={drawnPanes} rects={rects.rects} isDragging={drag !== null} scope={scope} hasRow={hasRow} nested={nested} covered={covered} />
       {menu && <ContextMenu menu={menu} onClose={hide} />}
     </div>
   );
