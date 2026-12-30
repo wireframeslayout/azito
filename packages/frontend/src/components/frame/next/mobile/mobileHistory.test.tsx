@@ -43,6 +43,23 @@ describe('the history of the narrow screen', () => {
     expect(now().list).toBe(false);
   });
 
+  it('closes a sheet that was come back to with "forward"', async () => {
+    const { router, now } = mount();
+    await run(() => layers.openSheet('menu'));
+    await run(() => layers.closeSheet());
+    await run(() => { void router.navigate(1); });
+    expect(now().sheet).toBe('menu');
+    await run(() => layers.closeSheet());
+    expect(now().sheet).toBeNull();
+  });
+
+  it('takes the list of tabs away with the last tab', async () => {
+    const { set, now } = mount('/', 1);
+    await run(() => layers.openSheet('tabs:'));
+    await set({ tabs: 0 });
+    expect(now()).toEqual({ list: true, unprompted: true, sheet: null });
+  });
+
   it('does what was chosen in a sheet only once the sheet has left the history', async () => {
     const { router, now } = mount();
     await run(() => layers.openSheet('menu'));

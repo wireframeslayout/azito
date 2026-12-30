@@ -22,6 +22,9 @@ export function useMobileLayers(): MobileLayerActions {
   const leaving = useRef<string | null>(null);
   const pending = useRef<(() => void) | null>(null);
 
+  // Once left, the entry can be come back to ("forward", or a "back" that was sent forward again).
+  useEffect(() => { leaving.current = null; }, [location.key]);
+
   const showList = useCallback(() => {
     const { pathname, search, state } = current.current;
     if (readLayers(state).list) return;

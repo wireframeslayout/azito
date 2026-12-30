@@ -226,7 +226,7 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
           items={tabs.items}
           activeId={tabs.activeId}
           onSelect={tabs.select}
-          onClose={(key) => closeIn(key, findPaneByTab(view.root, key)!.id)}
+          onClose={tabs.close}
           openerRef={listOpener}
         />
       )}

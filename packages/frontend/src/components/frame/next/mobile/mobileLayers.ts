@@ -10,6 +10,7 @@ export interface MobileLayers {
 
 export const MENU_SHEET = 'menu';
 export const tabsSheet = (scope: string): string => `tabs:${scope}`;
+export const isTabsSheet = (sheet: string | null): boolean => sheet?.startsWith('tabs:') === true;
 
 interface LayerState {
   mobileList?: boolean;

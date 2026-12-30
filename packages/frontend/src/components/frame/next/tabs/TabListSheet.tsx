@@ -1,4 +1,4 @@
-import { useEffect, type MutableRefObject } from 'react';
+import { useEffect, useRef, type MutableRefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { pressValue, usePressGuard } from '../../../../hooks/usePressGuard';
 import { BottomSheet } from '../../../ui/BottomSheet';
@@ -30,6 +30,16 @@ export default function TabListSheet({ scope, items, activeId, onSelect, onClose
   const name = tabsSheet(scope);
     // A row goes as a tab is closed, and titles change: a click is taken only if the press began on the same row.
   const guard = usePressGuard(() => {});
+  const list = useRef<HTMLDivElement>(null);
+  const open = sheet === name;
+
+  // The row that was closed took the keyboard with it: it stays in the sheet.
+  const count = useRef(items.length);
+  useEffect(() => {
+    const fewer = items.length < count.current;
+    count.current = items.length;
+    if (fewer && open && !list.current?.contains(document.activeElement)) list.current?.focus({ preventScroll: true });
+  }, [items.length, open]);
 
   useEffect(() => {
     openerRef.current = () => openSheet(name);
@@ -42,8 +52,10 @@ export default function TabListSheet({ scope, items, activeId, onSelect, onClose
   };
 
   return (
-    <BottomSheet open={sheet === name} onClose={closeSheet} label={t('frame.next.mobile.tabs.title')} holdsHeightWhilePressed>
+    <BottomSheet open={open} onClose={closeSheet} label={t('frame.next.mobile.tabs.title')} holdsHeightWhilePressed>
       <div
+        ref={list}
+        tabIndex={-1}
         className="next-tab-list"
         data-mobile-layer
         {...guard.handlers}
