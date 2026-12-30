@@ -66,6 +66,8 @@ export interface ActionState {
   left: Record<string, Draft>;
   saveFailed: boolean;
   announcement: Announcement | null;
+  /** An item another screen asked to have opened, until the list has taken the request. Not saved. */
+  openRequest: string | null;
 }
 
 interface Override {
@@ -106,7 +108,7 @@ function withoutUndoneFailures(notes: Record<string, RowNote>, list: WaitingRead
 export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setItem'>) {
   let state: ActionState = {
     list: null, error: null, drafts: loadDraftsOnOpen(storage, saysNothing), held: {}, notes: {}, sending: {}, acting: {}, outcomes: {},
-    elsewhere: 0, details: {}, detailErrors: {}, opened: {}, left: {}, saveFailed: false, announcement: null,
+    elsewhere: 0, details: {}, detailErrors: {}, opened: {}, left: {}, saveFailed: false, announcement: null, openRequest: null,
   };
   /** The reads of each detail are numbered, so that an older answer does not take the place of a newer one. */
   const detailReads: Record<string, { asked: number; taken: number }> = {};
@@ -303,6 +305,8 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     },
     setDraft,
     announce,
+    requestOpen: (item: { source: string; id: string }) => update({ openRequest: itemKey({ source: item.source, itemId: item.id }) }),
+    takeOpenRequest: () => update({ openRequest: null }),
 
     editDraft,
     editSent,

@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useHeldStill } from '../../hooks/useHeldStill';
 import { useKeptPlaces } from '../../hooks/useKeptPlaces';
@@ -9,7 +9,7 @@ import { Button, EmptyState, KeyHints, SegmentedToggle } from '../ui';
 import ActionGroup from './ActionGroup';
 import ActionListNotices, { UnavailableNotice } from './ActionListNotices';
 import ClosedActions from './ClosedActions';
-import type { WaitingRead } from './actionTypes';
+import { itemKey, type WaitingRead } from './actionTypes';
 import DetailPane from './detail/DetailPane';
 import { useDetailSelection } from './detail/useDetailSelection';
 import { buildGroups, inThread, isSelected, type ListKind } from './listModel';
@@ -164,6 +164,16 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
     setView(next);
     selection.reset();
   };
+
+  // What another screen asked for is opened once; one that waits no more is not looked for.
+  const openRequest = useActionState(store, (state) => state.openRequest);
+  useEffect(() => {
+    if (openRequest === null) return;
+    store.takeOpenRequest();
+    if (!list.items.some((item) => item.kind === 'confirm' && itemKey(item) === openRequest && inThread(item, threadId))) return;
+    setView('confirm');
+    selection.open(openRequest);
+  }, [openRequest, list, store, threadId, selection]);
 
   return (
     <div ref={split} className="actions-split" data-wide={(selection.wide && view !== 'closed') || undefined}>

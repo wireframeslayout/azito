@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { RouteResponse } from '@azito/contract';
 import { formatWindowId } from '@azito/shared';
 import type { TFunction } from 'i18next';
 import { callApiWithStatus } from '../../api/contractClient';
@@ -43,12 +44,16 @@ function hasOpenConversations(thread: ThreadDetail): boolean {
 
 const nameOf = (thread: ThreadDetail): string => `#${thread.id} ${thread.title}`;
 
+export type KeptThreadWorktree = NonNullable<RouteResponse<'POST /api/threads/:id/archive'>['keptWorktrees']>[number];
+
 export interface ThreadArchive {
   /** What is under way, from the press on; null when nothing is. */
   busy: ThreadArchiveOperation | 'reading' | null;
   failure: SessionRefusal | null;
   /** No answer came back: whether it was done is read again. `checked`: it was read, and it was not done by then. */
   unknown: { threadId: number; operation: ThreadArchiveOperation; checked: boolean } | null;
+  /** The worktrees of workflow runs the last archiving left where they are. */
+  kept: KeptThreadWorktree[];
   archive: (threadId: number) => Promise<void>;
   unarchive: (threadId: number) => Promise<void>;
   /** Closes the notice of a refusal or of a request without an answer. */
@@ -115,6 +120,7 @@ export function useThreadArchive(onChanged: () => void): ThreadArchive {
   const [busy, setBusy] = useState<ThreadArchive['busy']>(null);
   const [failure, setFailure] = useState<ThreadArchive['failure']>(null);
   const [unknown, setUnknown] = useState<ThreadArchive['unknown']>(null);
+  const [kept, setKept] = useState<KeptThreadWorktree[]>([]);
 
   const read = async (threadId: number): Promise<ThreadDetail> => {
     const request = callApiWithStatus('GET /api/threads/:id', { params: { id: String(threadId) } });
@@ -156,7 +162,9 @@ export function useThreadArchive(onChanged: () => void): ThreadArchive {
         : callApiWithStatus('POST /api/threads/:id/unarchive', { params });
       // Not called off when late: the hub may still be at it, and what became of it is read.
       const answer = await within(timeout, request, 'no answer');
-      return answer.status === 200 ? null : refusalFor(answer);
+      if (answer.status !== 200) return refusalFor(answer);
+      if (operation === 'archive') setKept((answer.body as RouteResponse<'POST /api/threads/:id/archive'>).keptWorktrees ?? []);
+      return null;
     } catch {
       const pending = { threadId, operation, checked: false };
       setUnknown(pending);
@@ -193,6 +201,7 @@ export function useThreadArchive(onChanged: () => void): ThreadArchive {
     running.current = true;
     setFailure(null);
     setUnknown(null);
+    setKept([]);
     setBusy(operation === 'archive' ? 'reading' : operation);
     try {
       const outcome = await work();
@@ -227,7 +236,8 @@ export function useThreadArchive(onChanged: () => void): ThreadArchive {
   const dismiss = () => {
     setFailure(null);
     setUnknown(null);
+    setKept([]);
   };
 
-  return { busy, failure, unknown, archive, unarchive, dismiss };
+  return { busy, failure, unknown, kept, archive, unarchive, dismiss };
 }

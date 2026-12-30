@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useOpenThread } from '../frame/next/useOpenThread';
+import KeptWorktreeText from '../workspace/KeptWorktreeText';
 import { Button, Notice } from '../ui';
 import { threadErrorText } from './threadErrors';
 import type { ThreadArchive } from './useThreadArchive';
@@ -16,7 +17,7 @@ interface ThreadFailureNoticeProps {
 export default function ThreadFailureNotice({ archive, parent }: ThreadFailureNoticeProps) {
   const { t } = useTranslation(['workspace', 'chat', 'common']);
   const openThread = useOpenThread();
-  const { busy, failure, unknown, dismiss } = archive;
+  const { busy, failure, unknown, kept, dismiss } = archive;
 
   if (busy) return <p className="thread-progress" role="status">{t(PROGRESS[busy])}</p>;
   const close = <Button size="sm" onClick={dismiss}>{t('common:actions.close')}</Button>;
@@ -27,7 +28,19 @@ export default function ThreadFailureNotice({ archive, parent }: ThreadFailureNo
       </div>
     );
   }
-  if (!failure) return null;
+  if (!failure) {
+    if (kept.length === 0) return null;
+    return (
+      <div className="thread-notice">
+        <Notice tone="warning" action={close}>
+          {t('workflow.kept.title')}
+          <ul className="thread-kept">
+            {kept.map((worktree) => <li key={`${worktree.threadId}:${worktree.path}`}><KeptWorktreeText worktree={worktree} /></li>)}
+          </ul>
+        </Notice>
+      </div>
+    );
+  }
   const openParent = failure.code === 'parent_archived' && parent
     ? <Button size="sm" onClick={() => openThread({ threadId: parent.id, title: parent.title })}>{t('thread.openParent')}</Button>
     : null;

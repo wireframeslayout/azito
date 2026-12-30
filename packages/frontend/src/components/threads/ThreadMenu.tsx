@@ -5,6 +5,7 @@ import { useIsReadOnly } from '../../hooks/useAuthSelf';
 import { useToast } from '../../hooks/useToast';
 import { refusalOf } from '../chat/sessionErrors';
 import type { ContextMenuItem } from '../ContextMenu';
+import type { OpenPlace, OpenTab } from '../frame/next/tabs/tabTypes';
 import { useOpenActions } from '../frame/next/useOpenActions';
 import { useOpenThread } from '../frame/next/useOpenThread';
 import { MenuButton } from '../ui';
@@ -13,6 +14,7 @@ import SubthreadDialog from './SubthreadDialog';
 import { threadErrorText } from './threadErrors';
 import type { ThreadDetail } from './threadTypes';
 import { useThreadActions } from './useThreadActions';
+import WorkflowStartDialog from './workflow/WorkflowStartDialog';
 import type { ThreadArchive } from './useThreadArchive';
 
 interface ThreadMenuProps {
@@ -21,6 +23,8 @@ interface ThreadMenuProps {
   shown: number | null;
   archive: ThreadArchive;
   onChanged: () => void;
+  /** The thread's own tabs. */
+  open: OpenTab<OpenPlace>;
 }
 
 /** The conversation on screen may become the thread's first one when there is another it could be instead. */
@@ -29,13 +33,14 @@ function mayBeMain({ conversationList, mainSessionId }: ThreadDetail, shown: num
   return open.length > 1 && shown !== mainSessionId && open.some((c) => c.id === shown);
 }
 
-export default function ThreadMenu({ thread, shown, archive, onChanged }: ThreadMenuProps) {
+export default function ThreadMenu({ thread, shown, archive, onChanged, open }: ThreadMenuProps) {
   const { t } = useTranslation(['workspace', 'chat']);
   const { showToast } = useToast();
   const readOnly = useIsReadOnly();
   const openThread = useOpenThread();
   const openActions = useOpenActions();
   const [creating, setCreating] = useState(false);
+  const [startingRun, setStartingRun] = useState(false);
   const { itemsFor, dialog } = useThreadActions({ archive, onChanged });
   const { rename, copyLink, archiving } = itemsFor(thread);
   const { parent } = thread;
@@ -54,6 +59,7 @@ export default function ThreadMenu({ thread, shown, archive, onChanged }: Thread
   };
 
   const changes: ContextMenuItem[] = readOnly || archived ? [] : [
+    { label: t('workflow.start.title'), onClick: () => setStartingRun(true) },
     // Two levels at most: a subthread has none under it.
     ...(thread.parentId === null ? [{ label: t('thread.newSubthread'), onClick: () => setCreating(true) }] : []),
     ...(mayBeMain(thread, shown) ? [{ label: t('thread.makeMain'), onClick: () => void makeMain(shown) }] : []),
@@ -76,6 +82,7 @@ export default function ThreadMenu({ thread, shown, archive, onChanged }: Thread
         <Icon name="more" size={16} />
       </MenuButton>
       {dialog}
+      {startingRun && <WorkflowStartDialog thread={thread} open={open} place="here" onClose={() => setStartingRun(false)} />}
       {creating && (
         <SubthreadDialog
           parent={thread}

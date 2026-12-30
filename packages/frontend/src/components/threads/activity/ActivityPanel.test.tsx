@@ -59,6 +59,7 @@ const ROUTES = {
   note: 'GET /api/threads/:id/note',
   changes: 'GET /api/threads/:id/changes',
   activity: 'GET /api/threads/:id/activity',
+  runs: 'GET /api/tasks/:id/runs',
 } as const;
 type Name = keyof typeof ROUTES;
 const ok = (body: unknown): Answer => ({ status: 200, body });
@@ -68,6 +69,7 @@ const EMPTY: Record<Name, Answer> = {
   note: ok({ body: '', version: 0, updatedBy: null, updatedAt: null }),
   changes: ok({ places: [], omitted: 0 }),
   activity: ok({ events: [], next: null }),
+  runs: ok([]),
 };
 let answers: Record<Name, Answer | Promise<Answer>>;
 const nameOf = (route: string) => (Object.keys(ROUTES) as Name[]).find((name) => ROUTES[name] === route)!;

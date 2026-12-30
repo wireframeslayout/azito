@@ -47096,11 +47096,19 @@
                                       "failed",
                                       "archived"
                                     ]
+                                  },
+                                  "engine": {
+                                    "type": "string",
+                                    "enum": [
+                                      "legacy",
+                                      "steps"
+                                    ]
                                   }
                                 },
                                 "required": [
                                   "id",
-                                  "status"
+                                  "status",
+                                  "engine"
                                 ]
                               },
                               {
@@ -47513,11 +47521,19 @@
                                 "failed",
                                 "archived"
                               ]
+                            },
+                            "engine": {
+                              "type": "string",
+                              "enum": [
+                                "legacy",
+                                "steps"
+                              ]
                             }
                           },
                           "required": [
                             "id",
-                            "status"
+                            "status",
+                            "engine"
                           ]
                         },
                         {
@@ -47689,11 +47705,19 @@
                                       "failed",
                                       "archived"
                                     ]
+                                  },
+                                  "engine": {
+                                    "type": "string",
+                                    "enum": [
+                                      "legacy",
+                                      "steps"
+                                    ]
                                   }
                                 },
                                 "required": [
                                   "id",
-                                  "status"
+                                  "status",
+                                  "engine"
                                 ]
                               },
                               {
@@ -48751,11 +48775,19 @@
                                 "failed",
                                 "archived"
                               ]
+                            },
+                            "engine": {
+                              "type": "string",
+                              "enum": [
+                                "legacy",
+                                "steps"
+                              ]
                             }
                           },
                           "required": [
                             "id",
-                            "status"
+                            "status",
+                            "engine"
                           ]
                         },
                         {
@@ -48927,11 +48959,19 @@
                                       "failed",
                                       "archived"
                                     ]
+                                  },
+                                  "engine": {
+                                    "type": "string",
+                                    "enum": [
+                                      "legacy",
+                                      "steps"
+                                    ]
                                   }
                                 },
                                 "required": [
                                   "id",
-                                  "status"
+                                  "status",
+                                  "engine"
                                 ]
                               },
                               {
@@ -49361,11 +49401,19 @@
                                 "failed",
                                 "archived"
                               ]
+                            },
+                            "engine": {
+                              "type": "string",
+                              "enum": [
+                                "legacy",
+                                "steps"
+                              ]
                             }
                           },
                           "required": [
                             "id",
-                            "status"
+                            "status",
+                            "engine"
                           ]
                         },
                         {
@@ -49537,11 +49585,19 @@
                                       "failed",
                                       "archived"
                                     ]
+                                  },
+                                  "engine": {
+                                    "type": "string",
+                                    "enum": [
+                                      "legacy",
+                                      "steps"
+                                    ]
                                   }
                                 },
                                 "required": [
                                   "id",
-                                  "status"
+                                  "status",
+                                  "engine"
                                 ]
                               },
                               {
@@ -98857,11 +98913,19 @@
                                 "failed",
                                 "archived"
                               ]
+                            },
+                            "engine": {
+                              "type": "string",
+                              "enum": [
+                                "legacy",
+                                "steps"
+                              ]
                             }
                           },
                           "required": [
                             "id",
-                            "status"
+                            "status",
+                            "engine"
                           ]
                         },
                         {
@@ -99033,11 +99097,19 @@
                                       "failed",
                                       "archived"
                                     ]
+                                  },
+                                  "engine": {
+                                    "type": "string",
+                                    "enum": [
+                                      "legacy",
+                                      "steps"
+                                    ]
                                   }
                                 },
                                 "required": [
                                   "id",
-                                  "status"
+                                  "status",
+                                  "engine"
                                 ]
                               },
                               {
@@ -100878,11 +100950,19 @@
                                 "failed",
                                 "archived"
                               ]
+                            },
+                            "engine": {
+                              "type": "string",
+                              "enum": [
+                                "legacy",
+                                "steps"
+                              ]
                             }
                           },
                           "required": [
                             "id",
-                            "status"
+                            "status",
+                            "engine"
                           ]
                         },
                         {
@@ -101054,11 +101134,19 @@
                                       "failed",
                                       "archived"
                                     ]
+                                  },
+                                  "engine": {
+                                    "type": "string",
+                                    "enum": [
+                                      "legacy",
+                                      "steps"
+                                    ]
                                   }
                                 },
                                 "required": [
                                   "id",
-                                  "status"
+                                  "status",
+                                  "engine"
                                 ]
                               },
                               {
@@ -101560,11 +101648,19 @@
                                 "failed",
                                 "archived"
                               ]
+                            },
+                            "engine": {
+                              "type": "string",
+                              "enum": [
+                                "legacy",
+                                "steps"
+                              ]
                             }
                           },
                           "required": [
                             "id",
-                            "status"
+                            "status",
+                            "engine"
                           ]
                         },
                         {
@@ -101736,11 +101832,19 @@
                                       "failed",
                                       "archived"
                                     ]
+                                  },
+                                  "engine": {
+                                    "type": "string",
+                                    "enum": [
+                                      "legacy",
+                                      "steps"
+                                    ]
                                   }
                                 },
                                 "required": [
                                   "id",
-                                  "status"
+                                  "status",
+                                  "engine"
                                 ]
                               },
                               {

@@ -1,3 +1,4 @@
+import type { RunEngine } from '../runs/Run';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import type { TaskStatus } from '@azito/contract';
 import { currentRunSql } from '../../shared/db/currentRun';
@@ -16,7 +17,7 @@ export interface ThreadViewRow {
   lastActivityAt: string;
   openSubthreads: number;
   openActions: { confirm: number; todo: number };
-  run: { id: number; status: TaskStatus } | null;
+  run: { id: number; status: TaskStatus; engine: RunEngine } | null;
 }
 
 export interface ThreadConversationRow {
@@ -53,6 +54,7 @@ interface ThreadDbRow {
   open_todos: number;
   run_id: number | null;
   run_status: TaskStatus | null;
+  run_engine: RunEngine | null;
 }
 
 interface ConversationDbRow {
@@ -79,7 +81,7 @@ function threadView(row: ThreadDbRow): ThreadViewRow {
     lastActivityAt: row.last_activity_at,
     openSubthreads: row.open_subthreads,
     openActions: { confirm: row.open_confirms, todo: row.open_todos },
-    run: row.run_id === null || row.run_status === null ? null : { id: row.run_id, status: row.run_status },
+    run: row.run_id === null || row.run_status === null || row.run_engine === null ? null : { id: row.run_id, status: row.run_status, engine: row.run_engine },
   };
 }
 
@@ -96,7 +98,8 @@ const THREAD_SELECT = `
     ${openActionCount('confirm')} AS open_confirms,
     ${openActionCount('todo')} AS open_todos,
     ${currentRunSql('t.id')} AS run_id,
-    ${RUN_STATUS} AS run_status
+    ${RUN_STATUS} AS run_status,
+    (SELECT r.engine FROM runs r WHERE r.id = ${currentRunSql('t.id')}) AS run_engine
   FROM tasks t`;
 
 export class SqliteThreadViewRepository {
